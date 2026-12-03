@@ -220,7 +220,7 @@ def _spend_refusal(exhausted: AllowanceExhausted) -> Refusal:
 
 def _landed(artifacts: ArtifactStore, digest: str) -> bool | None:
     """Whether the pinned object of `digest` exists, `None` when the read fails. The read is
-    `ExistsRead.short`, since its caller holds a permit."""
+    `ExistsRead.short`, since its caller holds a ledger reservation."""
     try:
         return artifacts.exists(digest, tier=Tier.pinned)
     except Exception:

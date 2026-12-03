@@ -19,11 +19,12 @@ from code_index.declarations import CRS, DATASETS
 from code_index.types import PartyRow, RoleAxis, StatVarRow
 from datasets_api import render
 from datasets_api.mint_models import GroupbyOptions, MintOptions
+from datasets_api.move_facts import serving_facts_stamp
 from datasets_api.render import RenderedDefinition, render_and_store
 from materialise.content_version import mint_version, stream_frame_sha256
 from materialise.enrichment import EnrichmentLookup
 from materialise.formats import canonical_frame_rows
-from materialise.groupby_columnar import GroupedTable, rows_table
+from materialise.groupby_codes import GroupedTable, rows_table
 
 from ._artifact_doubles import FakeArtifactStore
 from ._graph_doubles import FakeMintGraphReader
@@ -94,7 +95,7 @@ _INDEX = CodeIndex(
             ("crsCooperationModality", "modality"),
         )
     ),
-    datasets=tuple(dataset for dataset in DATASETS if dataset.provenance == CRS),
+    datasets=tuple(dataset for dataset in DATASETS if dataset.id == CRS),
     # Purpose 130 is a code no StatVar holds, so a selection can list a code no row carries.
     codes=(*_PURPOSES, _purpose("130", None), *_FINANCES, _MODALITY),
     statvars=tuple(
@@ -207,6 +208,7 @@ def _render(
 ) -> tuple[RenderedDefinition, bytes]:
     artifact_store = FakeArtifactStore()
     rendered = render_and_store(
+        facts_stamp=serving_facts_stamp(code_index),
         frame_chunks=lambda: iter((frame,)),
         options=options,
         spec={"spec_id": "spec_columnar"},

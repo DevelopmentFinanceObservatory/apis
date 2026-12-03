@@ -17,6 +17,7 @@ from dataclasses import dataclass
 
 from graph_release.context import served_origin_key
 from origin_catalogue.catalogue import Catalogue
+from origin_catalogue.unit_hold import UnitHold
 
 _BOUND: ContextVar[Catalogue | None] = ContextVar("origin_catalogue", default=None)
 
@@ -57,14 +58,45 @@ def scoped_reads(allowed: frozenset[str] | None) -> AbstractContextManager[objec
 def pinned_reads(allowed: frozenset[str] | None) -> AbstractContextManager[object]:
     """Binds the bound catalogue with its source scope replaced by `allowed`, or with no
     scope when `allowed` is `None` (`Catalogue.unscoped`, `Catalogue.scoped`), for the body
-    of the `with` block, whatever an outer `scoped_reads` narrowed it to. A read under it
-    admits what a Datasets mint pinning `allowed` admits. With `allowed` None and no
-    catalogue bound it binds nothing, as there is no scope to clear. With `allowed` set and
-    none bound it raises `CatalogueNotBound`."""
+    of the `with` block, whatever an outer `scoped_reads` narrowed it to, and with no unit
+    hold (`unit_held_reads`). A read under it admits what a Datasets mint pinning `allowed`
+    admits. With `allowed` None and no catalogue bound it binds nothing, as there is no
+    scope to clear. With `allowed` set and none bound it raises `CatalogueNotBound`."""
     if allowed is None and _BOUND.get() is None:
         return nullcontext()
     catalogue = current_catalogue().unscoped()
     return bound_catalogue(catalogue if allowed is None else catalogue.scoped(allowed))
+
+
+@contextmanager
+def unit_held_reads(hold: UnitHold | None) -> Iterator[UnitEmptied | None]:
+    """Binds the bound catalogue holding facet admission to `hold`
+    (`Catalogue.holding_unit`) for the body of the `with` block, and records there each
+    (StatVar, entity) pair the hold empties (`UnitEmptied`, `note_unit_emptied`), yielding
+    the record. A `scoped_reads` inside keeps the hold; a `pinned_reads` or
+    `unit_lifted_reads` inside drops it. Binds nothing and yields `None` when `hold` is
+    `None`."""
+    if hold is None:
+        yield None
+        return
+    record = UnitEmptied()
+    record_token = _UNIT_EMPTIED.set(record)
+    try:
+        with bound_catalogue(current_catalogue().holding_unit(hold)):
+            yield record
+    finally:
+        _UNIT_EMPTIED.reset(record_token)
+
+
+def unit_lifted_reads() -> AbstractContextManager[object]:
+    """Binds the bound catalogue with no unit hold (`Catalogue.holding_unit`) for the body of
+    the `with` block, keeping its source scope, so a read under it sees every unit the scope
+    admits, as the unit menu lists them. Binds nothing when no catalogue is bound or the
+    bound one holds no unit."""
+    catalogue = _BOUND.get()
+    if catalogue is None or catalogue.unit_hold is None:
+        return nullcontext()
+    return bound_catalogue(catalogue.holding_unit(None))
 
 
 def current_catalogue() -> Catalogue:
@@ -98,6 +130,61 @@ def current_source_scope() -> frozenset[str] | None:
     or none is bound."""
     catalogue = _BOUND.get()
     return None if catalogue is None else catalogue.scope
+
+
+def current_unit_hold() -> UnitHold | None:
+    """The bound catalogue's unit hold (`Catalogue.unit_hold`), or `None` where it holds none
+    or none is bound."""
+    catalogue = _BOUND.get()
+    return None if catalogue is None else catalogue.unit_hold
+
+
+def current_unit_hold_key() -> str | None:
+    """The bound catalogue's unit hold key (`UnitHold.key`), or `None` where it holds none or
+    none is bound. A memo keyed on the source scope keys on it too."""
+    hold = current_unit_hold()
+    return None if hold is None else hold.key
+
+
+class UnitEmptied:
+    """The (StatVar, entity) pairs whose facets provenance admission kept and a unit hold
+    then left with none, over one `unit_held_reads` block, in first-seen order. Reads on
+    worker threads under a copied context add to the same record."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._pairs: dict[tuple[str, str], None] = {}
+
+    def add(self, stat_var: str, entity: str) -> None:
+        with self._lock:
+            self._pairs[stat_var, entity] = None
+
+    def pairs(self) -> tuple[tuple[str, str], ...]:
+        with self._lock:
+            return tuple(self._pairs)
+
+    def entities(self, stat_vars: Iterable[str]) -> frozenset[str]:
+        """The entities the hold emptied for any of `stat_vars`."""
+        wanted = set(stat_vars)
+        with self._lock:
+            return frozenset(entity for stat_var, entity in self._pairs if stat_var in wanted)
+
+
+_UNIT_EMPTIED: ContextVar[UnitEmptied | None] = ContextVar(
+    "origin_catalogue_unit_emptied", default=None
+)
+
+
+def note_unit_emptied(stat_var: str, entity: str) -> None:
+    """Adds the pair to the record bound by `unit_held_reads`. Nothing records outside one."""
+    record = _UNIT_EMPTIED.get()
+    if record is not None:
+        record.add(stat_var, entity)
+
+
+def unit_emptied_record() -> UnitEmptied | None:
+    """The record bound by `unit_held_reads`, or `None` outside one."""
+    return _UNIT_EMPTIED.get()
 
 
 @dataclass(frozen=True, slots=True)
@@ -223,15 +310,22 @@ __all__ = [
     "UnBlockedPlaces",
     "UnReadFailure",
     "UnUnserved",
+    "UnitEmptied",
     "bind_catalogue",
     "bound_catalogue",
     "current_build_id",
     "current_catalogue",
     "current_source_scope",
+    "current_unit_hold",
+    "current_unit_hold_key",
     "current_words_build",
     "note_un_blocked_places",
     "note_un_unserved",
+    "note_unit_emptied",
     "recording_un_blocked_places",
     "un_unavailability_record",
     "unbind_catalogue",
+    "unit_emptied_record",
+    "unit_held_reads",
+    "unit_lifted_reads",
 ]

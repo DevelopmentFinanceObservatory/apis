@@ -10,6 +10,7 @@ activitySource binding marked ``mentioned`` and once marked ``sole_option``; bot
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 
 import pytest
 
@@ -17,8 +18,17 @@ from search.engine.bind import DraftBindingEvidence, SlotBindingDraft
 from search.engine.quantity import quantity_requirement
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region import resolve_variable
-from search.engine.region.alternate_guard import inadmissible_alternates, query_pins
+from search.engine.region.alternate_guard import (
+    AlternateJudge,
+    DerivedReading,
+    inadmissible_alternates,
+    query_pins,
+)
+from search.engine.region.phase_election import BindingProvenance
+from search.engine.region.phase_place_materialise import _named_properties
+from search.engine.retrieval.bound_values import RoleKeys
 from search.engine.shape import ShapeDraft
+from search.engine.source_scope import SourceScope
 from tests.engine._binders import elected_reply
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
@@ -258,6 +268,219 @@ def test_a_property_named_by_the_query_admits_its_specialisation(binding, engine
     )
     result = inadmissible_alternates(pins, _ELECTED, [(1, _GDP_BY_GENDER)])
     assert (_code(result[1]) if result else None) == ("specialisation:gender" if refused else None)
+
+
+# The dataset the gender-specific alternate is served from, for the scope rows.
+_GENDER_DATASET = "dc/d/GenderSpecificGdp"
+_GDP_BY_GENDER_SERVED = dataclasses.replace(_GDP_BY_GENDER, datasets=(_GENDER_DATASET,))
+_FEMALE = _binding("gender", ["Female"])
+_EVERY_GENDER = SlotBindingDraft(
+    axis="how", property_dcid="gender", kind="unbound", evidence="requested_all"
+)
+
+
+def _judged_on_its_own_reading(
+    elected_bindings: list[SlotBindingDraft],
+    alternate: ShapeDraft,
+    bindings: list[SlotBindingDraft],
+    provenance: dict[str, BindingProvenance],
+    scope: SourceScope | None = None,
+) -> AlternateJudge:
+    """A judge of `alternate` beside `_ELECTED` under `elected_bindings`, deriving
+    `alternate`'s reading from `bindings` with each property named as `provenance` gives it
+    under `scope` (`phase_place_materialise._named_properties`)."""
+    reading = DerivedReading(
+        shape=alternate,
+        bindings=tuple(bindings),
+        role_keys=RoleKeys(),
+        named=_named_properties(scope, alternate, provenance),
+    )
+    pins = query_pins(
+        "GDP per capita",
+        quantity=quantity_requirement(["GDP per capita"]),
+        bindings=elected_bindings,
+    )
+    return AlternateJudge(
+        pins, _ELECTED, derive=lambda shape: reading if shape is alternate else None
+    )
+
+
+@pytest.mark.parametrize(
+    ("elected_bindings", "bindings", "provenance", "scope", "refused"),
+    [
+        pytest.param(
+            [], [_EVERY_GENDER], {"gender": "requested_all"}, None, False, id="by-every-value"
+        ),
+        pytest.param([], [_EVERY_GENDER], {}, None, True, id="a-qualifier-tie-names-nothing"),
+        pytest.param(
+            [_FEMALE], [], {}, None, True, id="the-elected-reading-names-it-and-the-alternate-not"
+        ),
+        pytest.param([], [_FEMALE], {"gender": "mentioned"}, None, False, id="mentioned"),
+        pytest.param([], [_FEMALE], {"gender": "when_named"}, None, False, id="when-named"),
+        pytest.param([], [_FEMALE], {"gender": "sole_option"}, None, True, id="sole-option"),
+        pytest.param([], [_FEMALE], {"gender": "pin"}, None, True, id="pin"),
+        pytest.param(
+            [],
+            [_FEMALE],
+            {"gender": "when_open"},
+            SourceScope(allowed=frozenset({_GENDER_DATASET}), named=True),
+            False,
+            id="when-open-the-scope-names-its-dataset",
+        ),
+        pytest.param(
+            [], [_FEMALE], {"gender": "when_open"}, None, True, id="when-open-no-scope-named"
+        ),
+        pytest.param(
+            [],
+            [_FEMALE],
+            {"gender": "when_open"},
+            SourceScope(allowed=frozenset({_GENDER_DATASET}), named=False),
+            True,
+            id="when-open-the-scope-excludes-only",
+        ),
+    ],
+)
+def test_an_alternates_own_bindings_decide_what_it_names(
+    elected_bindings, bindings, provenance, scope, refused
+):
+    """A property the elected reading leaves open is named on an alternate where its own
+    binding came from the question: the reply's mention, a request for every value ("GDP
+    per capita by gender"), a default its words fire, or a default fired on the open slot
+    where the part's sources name the alternate's dataset. A tie that leaves the slot open,
+    a sole option, a pin and a default the scope does not name leave it unnamed, so the
+    gender-specific member specialises the reading, whatever the elected reading's own
+    bindings name."""
+    judge = _judged_on_its_own_reading(
+        elected_bindings, _GDP_BY_GENDER_SERVED, bindings, provenance, scope
+    )
+
+    reason = judge.verdict(_GDP_BY_GENDER_SERVED).reason
+
+    assert (_code(reason) if reason else None) == ("specialisation:gender" if refused else None)
+
+
+def test_an_alternate_is_judged_on_the_members_its_own_bindings_select():
+    """The elected reading holds Female. An alternate of a female and a male member whose
+    own bindings bind Male serves the male member alone, as a question electing it does, so
+    it is another concept; judged on every member, its female member would pass it."""
+    elected = _shape(
+        "GDP per capita, women",
+        "Nominal",
+        {"Amount_GDP_Female": {"activitySource": "GrossDomesticProduction", "gender": "Female"}},
+    )
+    alternate = _shape(
+        "GDP per capita by gender, PPP",
+        "PurchasingPowerParity",
+        {
+            "Amount_GDP_Female_PPP": {
+                "activitySource": "GrossDomesticProduction",
+                "gender": "Female",
+            },
+            "Amount_GDP_Male_PPP": {"activitySource": "GrossDomesticProduction", "gender": "Male"},
+        },
+    )
+    reading = DerivedReading(
+        shape=alternate,
+        bindings=(_binding("gender", ["Male"]),),
+        role_keys=RoleKeys(),
+        named=frozenset({"gender"}),
+    )
+    pins = query_pins("GDP per capita", quantity=quantity_requirement(["GDP per capita"]))
+
+    derived = AlternateJudge(pins, elected, derive=lambda _shape: reading).verdict(alternate)
+    whole = AlternateJudge(pins, elected).verdict(alternate)
+
+    assert derived.reason is not None and _code(derived.reason) == "concept:gender"
+    assert (whole.reason, [m.dcid for m in whole.passing]) == (None, ["Amount_GDP_Female_PPP"])
+
+
+_FEMALE_GDP = _shape(
+    "GDP per capita, women",
+    "Nominal",
+    {"Amount_GDP_Female": {"activitySource": "GrossDomesticProduction", "gender": "Female"}},
+)
+_GDP_PPP_BY_GENDER = _shape(
+    "GDP per capita by gender, PPP",
+    "PurchasingPowerParity",
+    {
+        "Amount_GDP_Female_PPP": {"activitySource": "GrossDomesticProduction", "gender": "Female"},
+        "Amount_GDP_Male_PPP": {"activitySource": "GrossDomesticProduction", "gender": "Male"},
+    },
+)
+
+
+@pytest.mark.parametrize(
+    ("binding", "complete", "code", "passing"),
+    [
+        pytest.param(_binding("gender", ["Male"]), False, "concept:gender", [], id="its-own-value"),
+        pytest.param(
+            SlotBindingDraft(
+                axis="how",
+                property_dcid="gender",
+                kind="value",
+                value_dcids=["Male"],
+                evidence="sole_option",
+                drafted_by="reply",
+                sampled=True,
+            ),
+            False,
+            None,
+            ["Amount_GDP_Female_PPP"],
+            id="a-claim-resting-on-a-recall-sample-reads-open",
+        ),
+        pytest.param(
+            _binding("gender", ["NonBinary"]),
+            True,
+            "pin:gender",
+            [],
+            id="a-value-no-member-holds",
+        ),
+        pytest.param(
+            _binding("gender", ["NonBinary"]),
+            False,
+            None,
+            ["Amount_GDP_Female_PPP"],
+            id="a-value-no-sampled-member-holds-reads-open",
+        ),
+    ],
+)
+def test_an_alternates_own_bindings_select_the_members_judged(binding, complete, code, passing):
+    """Beside a reading of women's GDP, an alternate of a female and a male member is judged
+    on the members its own bindings select. A claim resting on a recall sample selects none
+    until the walk confirms it, so the female member passes. Bindings that select no member
+    of the whole family leave the alternate nothing to offer, and it is refused. On a recall
+    sample a value no sampled member holds reads open, as a member the sample missed may
+    hold it, so the walk decides and the female member passes."""
+    shape = dataclasses.replace(_GDP_PPP_BY_GENDER, sv_arc_facts_complete=complete)
+    reading = DerivedReading(
+        shape=shape,
+        bindings=(binding,),
+        role_keys=RoleKeys(),
+        named=frozenset({"gender"}),
+    )
+    pins = query_pins("GDP per capita", quantity=quantity_requirement(["GDP per capita"]))
+
+    verdict = AlternateJudge(pins, _FEMALE_GDP, derive=lambda _shape: reading).verdict(shape)
+
+    assert (_code(verdict.reason) if verdict.reason else None) == code
+    assert [m.dcid for m in verdict.passing] == passing
+
+
+def test_offering_an_alternate_that_is_no_twin_derives_nothing():
+    """An alternate that is no registry twin of the elected reading is offered whole, and
+    offering it derives no reading (`AlternateJudge.offered`), since a derivation settles
+    the reply on the alternate's shape."""
+    derived: list[ShapeDraft] = []
+
+    def derive(shape: ShapeDraft) -> DerivedReading | None:
+        derived.append(shape)
+        return None
+
+    pins = query_pins("GDP per capita", quantity=quantity_requirement(["GDP per capita"]))
+    judge = AlternateJudge(pins, _FEMALE_GDP, derive=derive)
+
+    assert judge.offered(_GDP_PPP_BY_GENDER) is _GDP_PPP_BY_GENDER
+    assert derived == []
 
 
 def test_elected_values_widen_to_code_index_descendants():

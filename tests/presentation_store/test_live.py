@@ -32,16 +32,23 @@ from dataset_store.migrate import apply_pending
 from presentation_store.migrate import MIGRATIONS_DIR
 from presentation_store.shares import (
     ImportedShare,
+    LiveShareFrame,
     LiveShareStore,
     ShareCard,
     ShareIdTaken,
+    ShareKind,
+    ShareMode,
     ShareNotFound,
     SlotCheck,
+    live_share_frames,
 )
 from presentation_store.store import (
+    DrawnCards,
     LivePresentationStore,
+    count_drawing_cards,
     described_heads,
-    rehash_derived_rendering,
+    frame_heads,
+    read_snapshot,
 )
 from presentation_store.store_errors import GeneratedIdCollision
 
@@ -282,6 +289,169 @@ def test_formatter_profile_migration_fills_2026_8_0_rows_and_refuses_any_other(
         assert len(profiles) == 2
         assert profiles[0] == profiles[1]
         assert profiles[0]["significant_digits"] == 3
+
+
+_CANVAS_MIGRATION = "0020_multi_card_share_to_canvas.sql"
+_CANVAS_TRIGGER = "share_slot_card_to_canvas"
+
+
+def _seed_share(tx, *, kind: str, revisions: list[int], deleted: bool = False) -> str:
+    """Inserts a share whose revision `n` (from 1) fills the first `revisions[n - 1]` of
+    `max(revisions)` slots, as each revision writes every slot the share has had. The caller
+    disables 0020's trigger to seed a share as it was stored before the migration."""
+    share_id = "Zc" + secrets.token_hex(3)
+    tx.execute(
+        "INSERT INTO presentation.share (id, kind, mode, deleted_at) VALUES (%s, %s, 'live', "
+        + ("now()" if deleted else "NULL")
+        + ")",
+        (share_id, kind),
+    )
+    for revision, filled in enumerate(revisions, start=1):
+        tx.execute(
+            "INSERT INTO presentation.share_revision (share_id, revision) VALUES (%s, %s)",
+            (share_id, revision),
+        )
+        for slot in range(1, max(revisions) + 1):
+            card = (f"cmp_{share_id}_{slot}", 1) if slot <= filled else (None, None)
+            tx.execute(
+                "INSERT INTO presentation.share_slot "
+                "(share_id, revision, slot, component_id, component_revision) "
+                "VALUES (%s, %s, %s, %s, %s)",
+                (share_id, revision, slot, *card),
+            )
+    return share_id
+
+
+def _share_rows(tx, share_ids: list[str]) -> tuple[dict[str, str], list[dict]]:
+    kinds = tx.fetch_all("SELECT id, kind FROM presentation.share WHERE id = ANY(%s)", (share_ids,))
+    slots = tx.fetch_all(
+        "SELECT share_id, revision, slot, component_id, component_revision "
+        "FROM presentation.share_slot WHERE share_id = ANY(%s) "
+        "ORDER BY share_id, revision, slot",
+        (share_ids,),
+    )
+    return {row["id"]: row["kind"] for row in kinds}, slots
+
+
+def test_canvas_migration_makes_only_multi_card_card_shares_canvas(live_store):
+    """0020 rerun on shares seeded past its trigger: a card share with a revision filling two
+    slots becomes a canvas, taken down or not, and every other share, every revision and every
+    slot stays as it was."""
+    _apply()
+    with live_store.transaction() as tx:
+        # ALTER TABLE is transactional, so no other session sees the trigger disabled.
+        tx.execute(f"ALTER TABLE presentation.share_slot DISABLE TRIGGER {_CANVAS_TRIGGER}")
+        two_cards = _seed_share(tx, kind="card", revisions=[2])
+        one_card = _seed_share(tx, kind="card", revisions=[1])
+        one_each_time = _seed_share(tx, kind="card", revisions=[1, 1])
+        down_to_one = _seed_share(tx, kind="card", revisions=[2, 1])
+        taken_down = _seed_share(tx, kind="card", revisions=[2], deleted=True)
+        canvas = _seed_share(tx, kind="canvas", revisions=[3])
+        conversation = _seed_share(tx, kind="conversation", revisions=[2])
+        tx.execute(f"ALTER TABLE presentation.share_slot ENABLE TRIGGER {_CANVAS_TRIGGER}")
+    seeded = [two_cards, one_card, one_each_time, down_to_one, taken_down, canvas, conversation]
+    with live_store.transaction() as tx:
+        _kinds, slots_before = _share_rows(tx, seeded)
+
+    with live_store.transaction() as tx:
+        tx.execute(f"DELETE FROM {_BOOKKEEPING_TABLE} WHERE version = %s", (_CANVAS_MIGRATION,))
+    assert _apply() == [_CANVAS_MIGRATION]
+
+    with live_store.transaction() as tx:
+        kinds, slots_after = _share_rows(tx, seeded)
+        every_kind = tx.fetch_all("SELECT id, kind FROM presentation.share ORDER BY id")
+    assert kinds == {
+        two_cards: "canvas",
+        one_card: "card",
+        one_each_time: "card",
+        down_to_one: "canvas",
+        taken_down: "canvas",
+        canvas: "canvas",
+        conversation: "conversation",
+    }
+    assert slots_after == slots_before
+
+    with live_store.transaction() as tx:
+        tx.execute(f"DELETE FROM {_BOOKKEEPING_TABLE} WHERE version = %s", (_CANVAS_MIGRATION,))
+    assert _apply() == [_CANVAS_MIGRATION]
+    with live_store.transaction() as tx:
+        assert tx.fetch_all("SELECT id, kind FROM presentation.share ORDER BY id") == every_kind
+
+
+def _connect_as_runtime():
+    """A connection acting as the runtime role the bootstrap migration grants."""
+    conn = _connect()
+    conn.cursor().execute(f'SET ROLE "{_RUNTIME_USER_PLACEHOLDER}"')
+    conn.commit()
+    return conn
+
+
+def test_the_runtime_roles_write_of_several_cards_in_a_card_share_makes_it_a_canvas(live_store):
+    """Under the runtime role, a create, a replace and an import that write a card share with
+    several cards make it a canvas: 0020's trigger converts the create and the import, and the
+    replace sets the kind itself. A card share of one card per revision stays a card, and a
+    canvas or conversation keeps its kind."""
+    _apply()
+    pool = ConnectionPool(connect=_connect_as_runtime, size=2)
+    try:
+        runtime = LiveDatasetStore(connections=pool)
+        with runtime.transaction() as tx:
+            role = tx.fetch_one("SELECT current_user AS role")
+        shares = LiveShareStore(store=runtime)
+
+        def create(kind: ShareKind, names: list[str], *, mode: ShareMode = "live") -> str:
+            return shares.create_share(
+                kind=kind,
+                mode=mode,
+                title=None,
+                write_token_sha256=None,
+                cards=[_share_card(name) for name in names],
+                renderings={},
+            ).id
+
+        created = create("card", ["cmp_a", "cmp_b"])
+        one = create("card", ["cmp_a"])
+        grown = create("card", ["cmp_a"])
+        shares.replace_share(
+            share_id=grown,
+            revision=1,
+            cards=[_share_card("cmp_b"), _share_card("cmp_c")],
+            renderings={},
+        )
+        replaced_with_one = create("card", ["cmp_a"])
+        shares.replace_share(
+            share_id=replaced_with_one, revision=1, cards=[_share_card("cmp_b")], renderings={}
+        )
+        canvas = create("canvas", ["cmp_a", "cmp_b"])
+        conversation = create("conversation", ["cmp_a", "cmp_b"], mode="snapshot")
+        imported = ImportedShare(
+            id="Ic" + secrets.token_hex(3),
+            kind="card",
+            mode="live",
+            title=None,
+            owner=None,
+            payload=None,
+            created_at=datetime(2026, 9, 1, tzinfo=UTC),
+            write_token_sha256=None,
+            cards=(_share_card("cmp_a"), _share_card("cmp_b")),
+            renderings={},
+        )
+        assert shares.import_share(imported) is True
+        ids = [created, one, grown, replaced_with_one, canvas, conversation, imported.id]
+        kinds = {share_id: shares.read_share(share_id=share_id).kind for share_id in ids}
+    finally:
+        pool.close_all()
+
+    assert role == {"role": _RUNTIME_USER_PLACEHOLDER}
+    assert kinds == {
+        created: "canvas",
+        one: "card",
+        grown: "canvas",
+        replaced_with_one: "card",
+        canvas: "canvas",
+        conversation: "conversation",
+        imported.id: "canvas",
+    }
 
 
 # -- idempotent create against Postgres: the write-token index and the race it settles
@@ -908,60 +1078,44 @@ def test_a_replace_waiting_on_the_share_lock_dates_its_revision_and_history_afte
     assert next(e.component_id for e in entries if e.first_served_at <= between) == "cmp_b"
 
 
-def test_rehash_derived_rendering_moves_only_the_revisions_drawing_the_frame(live_store):
-    """`datasets-maintenance normalise-recipes` moves a frame's cards to its recipe's new hash
-    through the jsonb comparisons of `rehash_derived_rendering`."""
+def test_count_drawing_cards_counts_a_frames_heads_and_revisions_by_its_pair(live_store):
+    """`datasets-maintenance normalise-recipes` counts the cards a frozen recipe reaches, each
+    component's head alone, read through `DISTINCT ON` among the pair's components, and every
+    revision drawing the pair, whatever rendering each recorded."""
     _apply()
     suffix = secrets.token_hex(4)
     frame = {"spec_id": f"ops_{suffix}", "content_version": f"ocv_{suffix}"}
-    old, new = f"rnf_old_{suffix}", f"rnf_new_{suffix}"
-    rows = {
-        f"cmp_drawn_{suffix}": (frame, old),
-        f"cmp_other_frame_{suffix}": ({**frame, "content_version": f"ocv_x_{suffix}"}, old),
-        f"cmp_other_hash_{suffix}": (frame, f"rnf_x_{suffix}"),
+    other = {**frame, "content_version": f"ocv_x_{suffix}"}
+    revisions = {
+        # Both revisions draw the frame, under two recorded renderings: one head.
+        f"cmp_drawn_{suffix}": [(frame, {"normal_form_hash": "rnf_a"}), (frame, None)],
+        # The head moved to another frame.
+        f"cmp_moved_{suffix}": [(frame, None), (other, None)],
+        # Another frame alone.
+        f"cmp_other_{suffix}": [(other, None)],
     }
     with live_store.transaction() as tx:
-        for component_id, (frame_ref, normal_hash) in rows.items():
+        for component_id, drawn in revisions.items():
             _seed_component(tx, component_id)
-            tx.execute(
-                "INSERT INTO presentation.component_revision (component_id, revision, "
-                "stored_intent, resolved_payload, catalog_version, schema_version, "
-                "frame_rendering) VALUES (%s, 1, %s, %s, 'test', 1, %s)",
-                (
-                    component_id,
-                    {"type": "line_chart", "frame_ref": frame_ref},
-                    {},
-                    {"normal_form_hash": normal_hash},
-                ),
-            )
+            for revision, (frame_ref, rendering) in enumerate(drawn, start=1):
+                tx.execute(
+                    "INSERT INTO presentation.component_revision (component_id, revision, "
+                    "stored_intent, resolved_payload, catalog_version, schema_version, "
+                    "frame_rendering) VALUES (%s, %s, %s, %s, 'test', 1, %s)",
+                    (
+                        component_id,
+                        revision,
+                        {"type": "line_chart", "frame_ref": frame_ref},
+                        {},
+                        rendering,
+                    ),
+                )
 
-    def rehash(*, dry_run: bool) -> int:
-        return rehash_derived_rendering(
-            live_store,
-            spec_id=frame["spec_id"],
-            content_version=frame["content_version"],
-            old_hash=old,
-            new_hash=new,
-            dry_run=dry_run,
-        )
+    drawn = count_drawing_cards(
+        live_store, spec_id=frame["spec_id"], content_version=frame["content_version"]
+    )
 
-    def stored() -> dict[str, object]:
-        with live_store.transaction() as tx:
-            found = tx.fetch_all(
-                "SELECT component_id, frame_rendering FROM presentation.component_revision "
-                "WHERE component_id = ANY(%s)",
-                (list(rows),),
-            )
-        return {row["component_id"]: row["frame_rendering"]["normal_form_hash"] for row in found}
-
-    assert rehash(dry_run=True) == 1
-    assert stored()[f"cmp_drawn_{suffix}"] == old
-    assert (rehash(dry_run=False), rehash(dry_run=False)) == (1, 0)
-    assert stored() == {
-        f"cmp_drawn_{suffix}": new,
-        f"cmp_other_frame_{suffix}": old,
-        f"cmp_other_hash_{suffix}": f"rnf_x_{suffix}",
-    }
+    assert drawn == DrawnCards(heads=1, revisions=3)
 
 
 def test_described_heads_lists_each_head_carrying_a_description_and_a_frame(live_store):
@@ -1006,3 +1160,235 @@ def test_described_heads_lists_each_head_carrying_a_description_and_a_frame(live
         (frame["spec_id"], frame["content_version"])
     }
     assert all(isinstance(head.created_at, datetime) for head in heads)
+
+
+def test_frame_heads_lists_each_head_drawing_a_frame_and_no_earlier_revision(live_store):
+    """`datasets-maintenance list-frame-references` reads each component's head once, paging
+    by component id: an earlier revision's frame is left out, and so is a head drawing none."""
+    _apply()
+    suffix = secrets.token_hex(4)
+    old = {"spec_id": f"ops_{suffix}_old", "content_version": f"ocv_{suffix}"}
+    new = {"spec_id": f"spec_{suffix}_new", "content_version": f"cv_{suffix}"}
+    revisions = {
+        f"cmp_{suffix}_a": [old, new],
+        f"cmp_{suffix}_b": [old],
+        f"cmp_{suffix}_c": [new, None],
+        f"cmp_{suffix}_d": [new],
+    }
+    with live_store.transaction() as tx:
+        for component_id, frames in revisions.items():
+            _seed_component(tx, component_id)
+            for revision, frame_ref in enumerate(frames, start=1):
+                intent = {"type": "line_chart"} | ({"frame_ref": frame_ref} if frame_ref else {})
+                tx.execute(
+                    "INSERT INTO presentation.component_revision (component_id, revision, "
+                    "stored_intent, resolved_payload, catalog_version, schema_version) "
+                    "VALUES (%s, %s, %s, '{}', 'test', 1)",
+                    (component_id, revision, intent),
+                )
+
+    with read_snapshot(live_store) as tx:
+        heads = [
+            (head.component_id, head.revision, head.spec_id, head.content_version)
+            for head in frame_heads(tx, page_size=2)
+            if head.component_id.startswith(f"cmp_{suffix}_")
+        ]
+
+    assert heads == [
+        (f"cmp_{suffix}_a", 2, new["spec_id"], new["content_version"]),
+        (f"cmp_{suffix}_b", 1, old["spec_id"], old["content_version"]),
+        (f"cmp_{suffix}_d", 1, new["spec_id"], new["content_version"]),
+    ]
+
+
+def test_read_snapshot_opens_on_a_connection_the_pool_pinged():
+    """The pool pings a connection idle past `validate_after_idle_seconds` before lending it,
+    and the borrower's first statement still opens its transaction, as `SET TRANSACTION`
+    needs."""
+    _apply()
+    pool = ConnectionPool(connect=_connect, size=1, validate_after_idle_seconds=0.0)
+    store = LiveDatasetStore(connections=pool)
+    try:
+        with store.transaction() as tx:
+            tx.fetch_all("SELECT 1")
+        with read_snapshot(store) as tx:
+            row = tx.fetch_one("SELECT current_setting('transaction_isolation') AS level")
+    finally:
+        pool.close_all()
+
+    assert row == {"level": "repeatable read"}
+
+
+def _insert_revision(tx, component_id: str, revision: int, spec_id: str) -> None:
+    intent = {"type": "line_chart", "frame_ref": {"spec_id": spec_id, "content_version": "cv"}}
+    tx.execute(
+        "INSERT INTO presentation.component_revision (component_id, revision, "
+        "stored_intent, resolved_payload, catalog_version, schema_version) "
+        "VALUES (%s, %s, %s, '{}', 'test', 1)",
+        (component_id, revision, intent),
+    )
+
+
+@pytest.mark.parametrize("snapshot", [True, False], ids=["read-snapshot", "plain-transaction"])
+def test_frame_heads_in_a_read_snapshot_miss_every_write_committed_between_pages(
+    live_store, snapshot: bool
+):
+    """A write committed after the first page, adding a card behind the cursor's next page and
+    a revision to a card a later page reads, reaches no page read in `read_snapshot`. In a
+    plain transaction each page reads the writes committed before it."""
+    _apply()
+    suffix = secrets.token_hex(4)
+    first, added, later = (f"cmp_{suffix}_{letter}" for letter in "ace")
+    with live_store.transaction() as tx:
+        for component_id in (first, later):
+            _seed_component(tx, component_id)
+            _insert_revision(tx, component_id, 1, f"spec_{suffix}_old")
+    writer = LiveDatasetStore(connections=_pool(size=1))
+    opened = read_snapshot(live_store) if snapshot else live_store.transaction()
+
+    with opened as tx:
+        heads = []
+        for head in frame_heads(tx, page_size=1):
+            if not head.component_id.startswith(f"cmp_{suffix}_"):
+                continue
+            heads.append((head.component_id, head.revision, head.spec_id))
+            if head.component_id == first:
+                with writer.transaction() as write:
+                    _seed_component(write, added)
+                    _insert_revision(write, added, 1, f"spec_{suffix}_new")
+                    _insert_revision(write, later, 2, f"spec_{suffix}_new")
+
+    read_once = [(first, 1, f"spec_{suffix}_old"), (later, 1, f"spec_{suffix}_old")]
+    read_moving = [
+        (first, 1, f"spec_{suffix}_old"),
+        (added, 1, f"spec_{suffix}_new"),
+        (later, 2, f"spec_{suffix}_new"),
+    ]
+    assert heads == (read_once if snapshot else read_moving)
+
+
+def _share_id(suffix: str, letter: str) -> str:
+    return f"Lf{suffix[:5]}{letter}"
+
+
+def test_live_share_frames_lists_the_frame_slots_of_each_live_shares_latest_revision(
+    live_store,
+):
+    """`datasets-maintenance list-frame-references` reads the slots naming a frame in each live
+    share's latest revision, a page of shares at a time: a snapshot share, one taken down, an
+    earlier revision and an empty slot are left out, and a share with no frame slot still ends
+    its page."""
+    _apply()
+    suffix = "".join(secrets.choice("abcdefghijklmnopqrstuvwxyz") for _ in range(5))
+    frame = (f"ops_{suffix}", f"ocv_{suffix}")
+    component = f"cmp_{suffix}"
+    shares = {
+        # Revision 1 names a frame in slot 1; revision 2 empties slot 1 and fills slot 2.
+        "a": ("live", False, [[frame], [None, frame]]),
+        "b": ("live", False, [[None]]),
+        "c": ("snapshot", False, [[frame]]),
+        "d": ("live", True, [[frame]]),
+        "e": ("live", False, [[frame, frame]]),
+    }
+    with live_store.transaction() as tx:
+        _seed_component(tx, component)
+        tx.execute(
+            "INSERT INTO presentation.component_revision (component_id, revision, "
+            "stored_intent, resolved_payload, catalog_version, schema_version) "
+            "VALUES (%s, 1, '{}', '{}', 'test', 1)",
+            (component,),
+        )
+        for letter, (mode, deleted, revisions) in shares.items():
+            share_id = _share_id(suffix, letter)
+            tx.execute(
+                "INSERT INTO presentation.share (id, kind, mode, deleted_at) "
+                "VALUES (%s, 'canvas', %s, CASE WHEN %s THEN now() END)",
+                (share_id, mode, deleted),
+            )
+            for revision, slots in enumerate(revisions, start=1):
+                tx.execute(
+                    "INSERT INTO presentation.share_revision (share_id, revision) VALUES (%s, %s)",
+                    (share_id, revision),
+                )
+                for slot, pair in enumerate(slots, start=1):
+                    card = (component, 1, *pair) if pair else (None, None, None, None)
+                    tx.execute(
+                        "INSERT INTO presentation.share_slot (share_id, revision, slot, "
+                        "component_id, component_revision, frame_spec_id, "
+                        "frame_content_version) VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                        (share_id, revision, slot, *card),
+                    )
+
+    with read_snapshot(live_store) as tx:
+        listed = [
+            slot
+            for slot in live_share_frames(tx, page_size=1)
+            if slot.share_id.startswith(f"Lf{suffix}")
+        ]
+
+    def at(letter: str, revision: int, slot: int) -> LiveShareFrame:
+        return LiveShareFrame(
+            share_id=_share_id(suffix, letter),
+            revision=revision,
+            slot=slot,
+            component_id=component,
+            component_revision=1,
+            spec_id=frame[0],
+            content_version=frame[1],
+        )
+
+    assert listed == [at("a", 2, 2), at("e", 1, 1), at("e", 1, 2)]
+
+
+def test_live_share_frames_names_the_frame_each_slots_check_holds_for_its_card(live_store):
+    """A live slot serves the frame its check for the slot's card revision holds, which live
+    refresh moves to newer pairs, so `live_share_frames` names it beside the recorded frame. A
+    check held for another card revision is no check."""
+    _apply()
+    suffix = "".join(secrets.choice("abcdefghijklmnopqrstuvwxyz") for _ in range(5))
+    recorded = (f"ops_{suffix}", f"ocv_{suffix}")
+    refreshed = (f"ops_{suffix}_new", f"ocv_{suffix}_new")
+    component = f"cmp_{suffix}"
+    share_id = _share_id(suffix, "a")
+    with live_store.transaction() as tx:
+        _seed_component(tx, component)
+        for revision in (1, 2):
+            tx.execute(
+                "INSERT INTO presentation.component_revision (component_id, revision, "
+                "stored_intent, resolved_payload, catalog_version, schema_version) "
+                "VALUES (%s, %s, '{}', '{}', 'test', 1)",
+                (component, revision),
+            )
+        tx.execute(
+            "INSERT INTO presentation.share (id, kind, mode) VALUES (%s, 'canvas', 'live')",
+            (share_id,),
+        )
+        tx.execute(
+            "INSERT INTO presentation.share_revision (share_id, revision) VALUES (%s, 1)",
+            (share_id,),
+        )
+        for slot, revision in ((1, 2), (2, 2)):
+            tx.execute(
+                "INSERT INTO presentation.share_slot (share_id, revision, slot, component_id, "
+                "component_revision, frame_spec_id, frame_content_version) "
+                "VALUES (%s, 1, %s, %s, %s, %s, %s)",
+                (share_id, slot, component, revision, *recorded),
+            )
+        # Slot 1 checked for its card revision; slot 2 only for an earlier one.
+        for slot, revision in ((1, 2), (2, 1)):
+            tx.execute(
+                "INSERT INTO presentation.share_slot_check (share_id, slot, component_id, "
+                "component_revision, frame_spec_id, frame_content_version, freshness, "
+                "checked_at, next_check_at) VALUES (%s, %s, %s, %s, %s, %s, 'current', now(), "
+                "now() + interval '15 minutes')",
+                (share_id, slot, component, revision, *refreshed),
+            )
+
+    with read_snapshot(live_store) as tx:
+        listed = [slot for slot in live_share_frames(tx) if slot.share_id == share_id]
+
+    assert [(slot.slot, slot.checked) for slot in listed] == [
+        (1, FrameRef(spec_id=refreshed[0], content_version=refreshed[1])),
+        (2, None),
+    ]
+    assert {(slot.spec_id, slot.content_version) for slot in listed} == {recorded}

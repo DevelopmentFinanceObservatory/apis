@@ -13,6 +13,7 @@ from search.engine.departures import (
     breakdown_not_applied,
     exclusion_not_applied,
     measure_not_applied,
+    measure_shown_instead,
     merged_entity_facts,
     price_basis_not_applied,
     qualifier_property,
@@ -1255,6 +1256,12 @@ _MLS_030 = (
             [exclusion_not_applied(asked="grants")],
             ["ODA grants to Kenya."],
             [exclusion_not_applied(asked="grants")],
+        ),
+        # A measure shown in place of the default's names no request words.
+        (
+            [measure_shown_instead(read="net disbursements", shown="gross disbursements")],
+            ["Gross disbursements to Kenya in 2026."],
+            [measure_shown_instead(read="net disbursements", shown="gross disbursements")],
         ),
         # weo-002, weo-045: a price basis the part's byline does not state.
         ([_CURRENT_PRICES], ["GDP."], []),

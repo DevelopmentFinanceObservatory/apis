@@ -4,8 +4,8 @@
 code-index declarations `code_index.export` takes as arguments, `ROLE_AXES` and the authored
 rows. `declarations_json` serialises them with the tables `code_index.export`,
 `dc_graph.visible_arcs` and `search.scope` read from their own modules (the synonym tables,
-short names, concept groups, measure value texts, slot plain names, the scope conventions and
-`IMPORT_ADDED_CONSTRAINT_PROPERTIES`), so the declarations hash moves when any input of the
+short names, concepts, quantities, measure value texts, slot plain names, the scope conventions
+and `IMPORT_ADDED_CONSTRAINT_PROPERTIES`), so the declarations hash moves when any input of the
 DFO layer does.
 """
 
@@ -39,6 +39,7 @@ from code_index.types import (
     PartyKind,
     ShapeSlotDefault,
     StatTypeWordDeclaration,
+    UnitPin,
     WholeTotalSet,
 )
 from dc_graph.visible_arcs import IMPORT_ADDED_CONSTRAINT_PROPERTIES
@@ -50,12 +51,13 @@ _MODULE_TABLES: Final[tuple[tuple[ModuleType, str], ...]] = (
     (code_index_declarations, "CODE_SHORT_NAMES"),
     (code_index_declarations, "CODE_SYNONYMS"),
     (code_index_declarations, "COMPOSITES"),
-    (code_index_declarations, "CONCEPT_GROUPS"),
+    (code_index_declarations, "CONCEPTS"),
     (code_index_declarations, "CONTAINING_TOTALS"),
     (code_index_declarations, "DAC_RECIPIENT_LIST_DATASETS"),
     (code_index_declarations, "DECLARED_MEASURE_VALUES"),
     (code_index_declarations, "MEASURE_VALUE_TEXT"),
     (code_index_declarations, "MEASURE_WORD_SYNONYMS_KEPT"),
+    (code_index_declarations, "QUANTITIES"),
     (code_index_declarations, "SLOT_PLAIN_NAMES"),
     (multilaterals, "ORGANIZATION_TYPE"),
     (scope_conventions, "BASIS_MEASURES"),
@@ -82,11 +84,12 @@ _MODULE_TABLES: Final[tuple[tuple[ModuleType, str], ...]] = (
     (scope_conventions, "SECTOR_GROUPINGS"),
 )
 """The tables read from their modules rather than passed as arguments, each with its module: the
-`code_index.declarations` tables `code_index.export` reads, the composites
-`code_index.loader.parse_index` serves (`COMPOSITES`), the totals `search` binds on an open flow
-side (`CONTAINING_TOTALS`), the datasets that read the DAC's developing countries as every recipient
-they hold (`DAC_RECIPIENT_LIST_DATASETS`), the graph type `code_index.multilaterals` reads a
-multilateral by, and the `code_index.scope_conventions` tables `search.scope` reads. Every name is
+`code_index.declarations` tables `code_index.export` reads, the composites, concepts and
+quantities `code_index.loader.parse_index` serves (`COMPOSITES`, `CONCEPTS`, `QUANTITIES`), the
+totals `search` binds on an open flow side (`CONTAINING_TOTALS`), the datasets that read the
+DAC's developing countries as every recipient they hold (`DAC_RECIPIENT_LIST_DATASETS`), the
+graph type `code_index.multilaterals` reads a multilateral by, and the
+`code_index.scope_conventions` tables `search.scope` reads. Every name is
 unique across modules, since `declarations_json` keys each table by its name alone."""
 
 
@@ -98,6 +101,7 @@ class Declarations:
     code_systems: Sequence[CodeSystemConfig]
     datasets: Sequence[DatasetDeclaration]
     listed_datasets: Sequence[str]
+    source_code_units: Mapping[tuple[str, str], UnitPin]
     party_type_kinds: Mapping[str, PartyKind | None]
     party_kind_overrides: Mapping[str, KindOverride]
     total_groups: Mapping[str, TotalGroup]
@@ -184,6 +188,7 @@ DECLARATIONS: Final[Declarations] = Declarations(
     code_systems=code_index_declarations.CODE_SYSTEMS,
     datasets=code_index_declarations.DATASETS,
     listed_datasets=code_index_declarations.LISTED_DATASETS,
+    source_code_units=code_index_declarations.SOURCE_CODE_UNITS,
     party_type_kinds=code_index_declarations.PARTY_TYPE_KINDS,
     party_kind_overrides=code_index_declarations.PARTY_KIND_OVERRIDES,
     total_groups=code_index_declarations.TOTAL_GROUPS,

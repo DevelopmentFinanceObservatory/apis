@@ -34,9 +34,11 @@ from dc_graph.visible_arcs import mixer_target, visible_mask
 from dc_sdmx.errors import SdmxClientError, SdmxQueryError
 from dc_sdmx.results import SdmxDataResult
 from dfo_platform.roles import RoleAxis
+from entity_resolution.shared import PackRefused, check_pack
 from graph_release.coverage import coverage_rows, role_map
 from graph_release.declarations import Declarations
 from graph_release.dfo import build_dfo_parts, dfo_inputs
+from graph_release.entities import ENTITIES_PART, EntityRefused, ReleaseEntities, parse_entities
 from graph_release.format import DFO, PLATFORM, LoadedRelease, StagedPart, join_part_files
 from graph_release.origin import ReleaseOrigin, origin_view
 from graph_release.platform import PlatformParts, PlatformRefusal
@@ -82,6 +84,7 @@ _OBSERVATION_ABOUT: Final[str] = "observationAbout"
 _STATISTICAL_VARIABLE: Final[str] = "StatisticalVariable"
 _ENTITY_COLUMNS: Final[tuple[str, ...]] = ("entity1", "entity2", "entity3")
 _BASE_PARTIES: Final[str] = "base_parties"
+_NATIONAL_CURRENCIES: Final[str] = "national_currencies"
 _EXAMPLES: Final[int] = 5
 _TYPE_OF: Final[str] = "typeOf"
 _FIVE_TUPLE_ARCS: Final[tuple[str, ...]] = (
@@ -111,6 +114,7 @@ class GateCode(StrEnum):
     CODE_INDEX_EXPORT_REFUSED = "code_index_export_refused"
     COVERAGE_VIEW_REFUSED = "coverage_view_refused"
     CODE_INDEX_UNLOADABLE = "code_index_unloadable"
+    ENTITIES_REFUSED = "entities_refused"
     ORIGIN_VIEW_REFUSED = "origin_view_refused"
     RELEASE_FAMILY_BLIND_SPOT = "release_family_blind_spot"
     RELEASE_FAMILY_SHARED_WITH_BASE = "release_family_shared_with_base"
@@ -132,7 +136,8 @@ class GateFinding:
     """A deterministic failure. `examples` holds a few of the rows or ids at fault, sorted.
     A finding raised for a step's own coded refusal carries that step's code in `detail_code`
     and its first offending rows in `rows` (`PlatformRefusal.detail_code`, `.rows`), at most
-    as many as `examples` holds, with `rows_omitted` counting the rest. Any other finding
+    as many as `examples` holds, with `rows_omitted` counting the rest: the refusal's rows past
+    that cut and the rows it left out itself (`PlatformRefusal.omitted`). Any other finding
     leaves `detail_code` `None`, `rows` empty and `rows_omitted` zero."""
 
     code: GateCode
@@ -159,7 +164,7 @@ class GateFinding:
             examples,
             detail_code=refusal.detail_code,
             rows=refusal.rows[:_EXAMPLES],
-            rows_omitted=max(len(refusal.rows) - _EXAMPLES, 0),
+            rows_omitted=max(len(refusal.rows) - _EXAMPLES, 0) + refusal.omitted,
         )
 
     def summary(self) -> dict[str, object]:
@@ -445,14 +450,22 @@ def _variables_with_arcs(parts: PlatformParts) -> pa.Array:
 def check_dfo_rebuild(
     parts: PlatformParts, *, staged: Sequence[StagedPart], declarations: Declarations
 ) -> tuple[GateFinding, ...]:
-    """Rebuilds the DFO parts from `parts`, `declarations` and the staged `base_parties` file,
-    the mixer's answer the build stored, and compares the bytes with the staged DFO files."""
+    """Rebuilds the DFO parts from `parts`, `declarations` and the staged `base_parties` and
+    `national_currencies` files, the mixer's answers the build stored, and compares the bytes
+    with the staged DFO files."""
     written = {part.ref.name: part.path.read_bytes() for part in staged if part.ref.layer == DFO}
     base_parties = written.get(_BASE_PARTIES)
     if base_parties is None:
         return (GateFinding(GateCode.DFO_REBUILD_MISMATCH, "no base_parties part is staged"),)
+    national_currencies = written.get(_NATIONAL_CURRENCIES)
+    if national_currencies is None:
+        return (
+            GateFinding(GateCode.DFO_REBUILD_MISMATCH, "no national_currencies part is staged"),
+        )
     try:
-        rebuilt = build_dfo_parts(dfo_inputs(parts, declarations), base_parties).blobs()
+        rebuilt = build_dfo_parts(
+            dfo_inputs(parts, declarations), base_parties, national_currencies
+        ).blobs()
     except PlatformRefusal as refusal:
         return (
             GateFinding.from_refusal(
@@ -484,7 +497,8 @@ def check_views(parts: PlatformParts, *, staged: Sequence[StagedPart]) -> tuple[
     `graph_release.views` and `graph_release.origin`, as a serving process builds them from the
     published release, and names each view that does not build: `coverage_view_refused` for
     the `CoverageIndex`, `code_index_unloadable` for the code and measure indexes,
-    `origin_view_refused` for the `ReleaseOrigin`.
+    `origin_view_refused` for the `ReleaseOrigin`, and `entities_refused` for entity records
+    that do not parse or whose resolver pack does not build (`entity_resolution.shared.check_pack`).
 
     The coverage view takes its role axes from the staged `declarations` file. The build year
     only bounds what a read elects, so the view is built without one."""
@@ -517,6 +531,17 @@ def _views(
         staged_code_indexes(read_document(index.read_bytes()))
     except ViewRefused as refusal:
         findings.append(GateFinding(GateCode.CODE_INDEX_UNLOADABLE, str(refusal)))
+    try:
+        entities = next(
+            (part for part in staged if part.ref.layer == DFO and part.ref.name == ENTITIES_PART),
+            None,
+        )
+        if entities is None:
+            raise EntityRefused(f"no {ENTITIES_PART} part is staged")
+        records = parse_entities(entities.path.read_bytes())
+        check_pack(ReleaseEntities(records=records, digest=entities.ref.sha256))
+    except (EntityRefused, PackRefused) as refusal:
+        findings.append(GateFinding(GateCode.ENTITIES_REFUSED, str(refusal)))
     try:
         origin = origin_view(series=parts.series, edges=parts.edges, nodes=parts.nodes)
     except ViewRefused as refusal:

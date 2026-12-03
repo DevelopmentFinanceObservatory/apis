@@ -57,6 +57,7 @@ from origin_catalogue.origins import UN_ID_PREFIX
 from origin_catalogue.schema import UnAgencyCounts
 from origin_catalogue.service import CatalogueService
 from origin_catalogue.un_mirror import EMPTY_UN_MIRROR, UnArc, UnMirror, UnVariable
+from origin_catalogue.unit_hold import UnitHold
 
 FAKE_BUILT_AT = datetime(2026, 9, 29, tzinfo=UTC)
 
@@ -124,6 +125,7 @@ class FakeCatalogue:
     successors: Mapping[str, str] = field(default_factory=dict, compare=False)
     superseded: frozenset[str] = frozenset()
     scope: frozenset[str] | None = None
+    unit_hold: UnitHold | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -144,7 +146,10 @@ class FakeCatalogue:
         return replace(self, scope=allowed if self.scope is None else self.scope & allowed)
 
     def unscoped(self) -> FakeCatalogue:
-        return replace(self, scope=None)
+        return replace(self, scope=None, unit_hold=None)
+
+    def holding_unit(self, hold: UnitHold | None) -> FakeCatalogue:
+        return replace(self, unit_hold=hold)
 
     def is_stale(self, *, now: datetime | None = None) -> bool:
         return False

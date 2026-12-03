@@ -12,6 +12,7 @@ import pyarrow as pa
 import rfc8785
 from dfo_frame_grammar import (
     FRAME_VERSION,
+    REPORTING_ORGANISATION_COLUMN,
     STATUS_COLUMN,
     UNIT_COLUMN,
     VALUE_COLUMN,
@@ -53,6 +54,10 @@ def mint_version_from_chunks(chunks: Iterable[Frame]) -> str:
     return mint_version_from_digest(stream_frame_sha256(chunks))
 
 
+# The columns outside a frame's grain, which `collation_sort_keys` leaves out of the key
+# rows are ordered by (`dfo_frame_grammar.grammar.row_sort_key`).
+_NON_GRAIN_COLUMNS = frozenset((VALUE_COLUMN, STATUS_COLUMN, REPORTING_ORGANISATION_COLUMN))
+
 # Rows serialised per Arrow pass: about 13 MB of row text for a typical frame row.
 _HASH_SLICE_ROWS = 65_536
 
@@ -60,9 +65,10 @@ _HASH_SLICE_ROWS = 65_536
 def stream_frame_sha256(chunks: Iterable[Frame]) -> str:
     """The digest `dfo_frame_grammar.stream_frame_sha256` gives for `chunks`, computed per column.
 
-    The grammar's function builds a dict and calls `rfc8785.dumps` for every row. This one calls
-    `rfc8785.dumps` once per distinct cell of each column within a slice of rows (on the Python
-    value `to_pylist` gives, as the grammar does), takes those bytes back to every row, and joins
+    The grammar's function builds a dict and calls `rfc8785.dumps` for every row. This one builds
+    each column's cell bytes within a slice of rows (`_cell_bytes`: Arrow's text for `float64`
+    values, else `rfc8785.dumps` once per distinct cell on the Python value `to_pylist` gives, as
+    the grammar does), takes those bytes back to every row, and joins
     each row's cells with Arrow string kernels. The bytes hashed are the grammar's canonical
     document bytes, so every digest and `content_version` is the grammar's. It refuses as the
     grammar does: `schema_violation` for no chunks, `column_mismatch` for a chunk whose columns
@@ -85,7 +91,7 @@ def stream_frame_sha256(chunks: Iterable[Frame]) -> str:
                 f"chunk columns {list(frame.columns)!r} differ from the stream's columns "
                 f"{list(columns)!r}",
             )
-        grain = [column for column in columns if column not in (VALUE_COLUMN, STATUS_COLUMN)]
+        grain = [column for column in columns if column not in _NON_GRAIN_COLUMNS]
         table = frame.table
         for start in range(0, table.num_rows, _HASH_SLICE_ROWS):
             rows = table.slice(start, _HASH_SLICE_ROWS)
@@ -137,16 +143,76 @@ def _hash_rows(
 
 
 def _cell_bytes(values: pa.ChunkedArray, *, unit: bool) -> pa.Array:
-    """Each row's canonical JCS cell bytes. `rfc8785.dumps` runs once per distinct value: the
-    `unit_cell_to_json` form of a unit cell, else the value `to_pylist` reads (floats compare by
-    bit pattern, so `0.0` and `-0.0` stay apart)."""
-    codes = unit_codes(values)
+    """Each row's canonical JCS cell bytes, the bytes `rfc8785.dumps` gives for the value
+    `to_pylist` reads (the `unit_cell_to_json` form of a unit cell). A `float64` column takes
+    Arrow's text for its values (`_float64_cells`). Any other column runs `rfc8785.dumps` once per
+    distinct value: by `dictionary_encode` where Arrow can encode the type, else by `unit_codes`."""
     if unit:
+        codes = unit_codes(values)
         distinct = [unit_cell_to_json(cell) for cell in unit_cells(values, codes)]
-    else:
-        distinct = values.take(codes.first_rows).to_pylist()
-    encoded = pa.array([rfc8785.dumps(value) for value in distinct], type=pa.binary())
-    return encoded.take(codes.codes)
+        return pa.array([rfc8785.dumps(cell) for cell in distinct], pa.binary()).take(codes.codes)
+    column = values.combine_chunks()
+    if pa.types.is_float64(column.type):
+        return _float64_cells(column)
+    if _dictionary_encodable(column.type):
+        encoded = column.dictionary_encode(null_encoding="encode")
+        distinct = encoded.dictionary.to_pylist()
+        return pa.array([rfc8785.dumps(cell) for cell in distinct], pa.binary()).take(
+            encoded.indices
+        )
+    codes = unit_codes(column)
+    distinct = column.take(codes.first_rows).to_pylist()
+    return pa.array([rfc8785.dumps(cell) for cell in distinct], pa.binary()).take(codes.codes)
+
+
+def _dictionary_encodable(type_: pa.DataType) -> bool:
+    return (
+        pa.types.is_string(type_)
+        or pa.types.is_large_string(type_)
+        or pa.types.is_integer(type_)
+        or pa.types.is_boolean(type_)
+    )
+
+
+def _float64_cells(column: pa.Array) -> pa.Array:
+    """JCS text of each `float64` cell from Arrow's `cast` to string. Arrow prints the same
+    shortest round-trip digits as Python's `repr`, and its layout matches JCS except for three
+    cases this function rewrites in Python: the exponent form Arrow uses from 1e10 (`1e+10`,
+    where JCS writes digits below 1e21), the sign of negative zero (`-0`), and NaN and the
+    infinities, which `rfc8785.dumps` refuses. `test_content_version` holds the differential
+    against `rfc8785.dumps` that pins this."""
+    text = array_kernel("cast", column, pa.string())
+    rewrite = array_kernel(
+        "or",
+        array_kernel("match_substring", text, "e+"),
+        array_kernel(
+            "or",
+            array_kernel("equal", column, 0.0),
+            array_kernel("invert", array_kernel("is_finite", column)),
+        ),
+    )
+    rewrite = array_kernel("fill_null", rewrite, False)
+    rows = array_kernel("indices_nonzero", rewrite)
+    if len(rows):
+        memo: dict[float, str] = {}
+        replacements = []
+        for value in column.take(rows).to_pylist():
+            assert value is not None  # `rewrite` is false on null rows
+            if (cell := memo.get(value)) is None:
+                cell = memo[value] = _float_text(value)
+            replacements.append(cell)
+        text = array_kernel(
+            "replace_with_mask", text, rewrite, pa.array(replacements, type=pa.string())
+        )
+    return array_kernel("fill_null", text, "null").cast(pa.binary())
+
+
+def _float_text(value: float) -> str:
+    """`rfc8785.dumps(value)` as text. For 1e-4 <= |value| < 1e16, `repr` prints JCS's digits in
+    JCS's positional layout apart from a trailing `.0`."""
+    if 1e-4 <= abs(value) < 1e16:
+        return repr(value).removesuffix(".0")
+    return rfc8785.dumps(value).decode()
 
 
 def mint_version_from_digest(digest: str) -> str:

@@ -26,6 +26,27 @@ page of that walk. A cursor is bound to the path id, and one that does not decod
 for another id refuses `request_invalid` at `/cursor`. `complete` is true on the page that
 reaches the end of the list, and `next_cursor` is null there.
 
+The door also serves `GET /api/datasets/{id}/renderings/{content_version}`, the row naming the
+frame `{id, content_version}`, written with the link of its file or by a mint
+(`datasets_api.rendering_names`): the dataset version it was read from, the rendering members it
+was named by, the artifact digest and enrichment stamp the name holds, and the whole rendering
+the version store records for the link of that file (`artifact_rendering`), an incomplete
+twin's `metadata` marker included. It answers only while the name is current: the file is
+linked under the version with a pinned or unexpired working location, as a snapshot read judges
+servability (`select_servable_locations`), whether or not a snapshot lists it. A file that aged
+out, or whose link a later render replaced under a new digest, which happens only once the old
+file aged out (`version_store._insert_artifact`), refuses `artifact_expired` (410), the code the
+snapshot door answers for files no longer servable; the route never answers another file for the
+row. A version's own pair names the version's frame, which no one file holds, so it answers with
+no file while the version is stored and not revoked, whether or not a row names it. Any other
+pair no mint named refuses `snapshot_not_found` (404), as does a row whose dataset version is not
+stored, and a pair whose dataset version, or its base version, is revoked under the id or a
+served id bound to it refuses `snapshot_revoked` (410), as the snapshot door does. The route reads
+the row and the version under the pair as posted, and reads the registry only for the served ids
+whose revocations it honours, so an unregistered id refuses `spec_not_found` (404) and a
+quarantined one `identity_quarantined`. It is open to every caller, as the list is. It is a lookup and logs no
+`datasets.delivery` line.
+
 Reads run on the surface's read executor, and a full executor refuses retryable
 `service_unavailable` (503). The door mounts before the snapshot door, whose
 `GET /api/datasets/{id}/{content_version}` would otherwise read `versions` as a content
@@ -54,18 +75,32 @@ from pydantic import (
     model_serializer,
 )
 
+from dataset_store.snapshot import (
+    SnapshotNotFound,
+    SnapshotReader,
+    SnapshotRevoked,
+    StoredArtifactLocation,
+    select_servable_locations,
+)
+
 # Register the route converter before building routes.
 from datasets_api import routing  # noqa: F401
 from datasets_api.backpressure import Backpressure
-from datasets_api.codes_snapshot import SpecNotFound
+from datasets_api.codes_snapshot import ArtifactExpired, SpecNotFound
 from datasets_api.deps import DepsCell
+from datasets_api.frame_name import METADATA_KEY, link_name
 from datasets_api.headers import no_store_headers
 from datasets_api.mint_models import GroupbyOptions
 from datasets_api.recorded_rendering import recorded_minting
 from datasets_api.refusals import classify_datasets_refusal
 from datasets_api.subject_ids import served_subject_ids
 from datasets_api.timings import door_call, run_with_timings
-from datasets_api.versions import ListedVersion, VersionLister, VersionsPageKey
+from datasets_api.versions import (
+    ListedVersion,
+    RenderingName,
+    VersionLister,
+    VersionsPageKey,
+)
 from dfo_platform.doors import DoorContribution, route_registry_endpoints
 from dfo_platform.problem import Refusal
 from spec_registry import IdentityQuarantined
@@ -182,6 +217,190 @@ class DatasetVersionsPage(BaseModel):
         description="continues the list after this page's last version; null when complete"
     )
     complete: bool = Field(description="true when this page reaches the end of the list")
+
+
+class RenderingNameModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    spec_id: str
+    frame_version: str = Field(
+        description=(
+            "the content_version a frame read from the artifact is held under: the version's own "
+            "content_version for a rendering with no columns, groupby or party-totals cut, else "
+            "`cv_` and 32 hex digits of the SHA-256 of its rendering, digest and stamp"
+        )
+    )
+    content_version: str = Field(description="the dataset version the mint's manifest named")
+    rendering: dict[str, object] = Field(
+        description=(
+            "the members of the artifact's rendering the name was computed from: `columns`, "
+            "`groupby` and a true `without_party_totals`, each absent when unset"
+        )
+    )
+    artifact_digest: str | None = Field(
+        description="the digest of the file the frame is read from; null for the version's own pair"
+    )
+    enrichment_stamp: str | None = Field(
+        description=(
+            "the file's enrichment_stamp when its columns ask for a party's kind, class or whole "
+            "cells and it carries one; null otherwise"
+        )
+    )
+    artifact_rendering: dict[str, object] | None = Field(
+        description=(
+            "the whole rendering the version store records for the link of the file "
+            "`artifact_digest` names under `content_version`: `format`, `bundle`, `layout`, "
+            "`columns` and every other member, an incomplete twin's `metadata` marker "
+            "included. Null for the version's own pair"
+        )
+    )
+    current: Literal[True] = Field(
+        description=(
+            "always true on a 200. For the version's own pair the route checked that the "
+            "version is stored and not revoked under the id or a served id bound to it. For "
+            "any other name it checked that, and that the file `artifact_digest` names is "
+            "linked under `content_version` with a pinned or unexpired working location. A "
+            "name whose file aged out or was replaced under a new digest refuses "
+            "`artifact_expired` (410)"
+        ),
+    )
+    created_at: datetime | None = Field(
+        description=(
+            "when the first mint to list the rendering named it; null for a version's own pair "
+            "no row names"
+        )
+    )
+
+
+class RenderingNotNamed(SnapshotNotFound):
+    """No mint named the frame pair `{id, content_version}`. Maps to `snapshot_not_found`
+    (404)."""
+
+    def __init__(self, *, id: str, content_version: str) -> None:
+        super().__init__(id=id, content_version=content_version)
+        self.detail = f"no mint named the frame pair {id!r} at {content_version!r}"
+
+
+class RenderingVersionNotStored(SnapshotNotFound):
+    """A row names the frame pair `{id, frame_version}` under a dataset version `id` does not
+    store. Maps to `snapshot_not_found` (404)."""
+
+    def __init__(self, *, id: str, frame_version: str, content_version: str) -> None:
+        super().__init__(id=id, content_version=content_version)
+        self.detail = (
+            f"the frame pair {id!r} at {frame_version!r} names the dataset version "
+            f"{content_version!r}, which {id!r} does not store"
+        )
+
+
+class RenderingFileGone(ArtifactExpired):
+    """The file a frame name holds is no longer the servable file its dataset version links
+    for its rendering: it aged out, or a later render replaced the link under a new digest.
+    Maps to `artifact_expired` (410)."""
+
+    def __init__(self, *, name: RenderingName) -> None:
+        super().__init__(id=name.spec_id, content_version=name.content_version)
+        self.detail = (
+            f"the frame pair {name.spec_id!r} at {name.frame_version!r} names the file "
+            f"{name.artifact_digest!r}, which {name.content_version!r} no longer links with a "
+            "servable location; mint the rendering again"
+        )
+
+
+def read_rendering_name(
+    *,
+    id: str,
+    content_version: str,
+    spec_reader: SpecReader,
+    version_lister: VersionLister,
+    snapshot_reader: SnapshotReader,
+    now: datetime,
+) -> RenderingNameModel:
+    """The row a mint recorded naming the frame `{id, content_version}`, with the rendering of
+    the file it names, while that file is servable at `now` and the dataset version it names is
+    served. A version's own pair answers the version, with no file, whether or not a row names
+    it. Revocations under `id` and every served id bound to it count
+    (`served_subject_ids`), as the snapshot door honours them.
+
+    Raises:
+        SpecNotFound: `id` is not registered.
+        IdentityQuarantined: `id`, or a served id bound to it, is quarantined.
+        RenderingNotNamed: No mint named the pair, and it is no stored version's own pair.
+        RenderingVersionNotStored: The dataset version the row names is not stored under `id`.
+        SnapshotRevoked: The dataset version the row names, or its base version, is revoked
+            under `id` or a served id bound to it, as the snapshot door refuses it.
+        RenderingFileGone: The file the row names is no longer linked under its version with
+            a servable location.
+    """
+    subject_ids = served_subject_ids(id, spec_reader=spec_reader)
+    name = version_lister.read_rendering_name(id, content_version)
+    if name is not None and name.created_at is None:
+        name = None
+    version = name.content_version if name is not None else content_version
+    state = snapshot_reader.read_version_state(id, version, revoked_under=subject_ids)
+    if state is None:
+        if name is None:
+            raise RenderingNotNamed(id=id, content_version=content_version)
+        raise RenderingVersionNotStored(
+            id=id, frame_version=content_version, content_version=version
+        )
+    if state.revocation is not None:
+        raise SnapshotRevoked(id=id, content_version=version, reason=state.revocation.reason)
+    if name is None:
+        return RenderingNameModel(
+            spec_id=id,
+            frame_version=content_version,
+            content_version=content_version,
+            rendering={},
+            artifact_digest=None,
+            enrichment_stamp=None,
+            artifact_rendering=None,
+            current=True,
+            created_at=None,
+        )
+    artifact_rendering: dict[str, object] | None = None
+    if name.artifact_digest is not None:
+        linked = _named_file(name, select_servable_locations(state.locations, now=now))
+        if linked is None:
+            raise RenderingFileGone(name=name)
+        artifact_rendering = dict(linked.rendering)
+    return RenderingNameModel(
+        spec_id=name.spec_id,
+        frame_version=name.frame_version,
+        content_version=name.content_version,
+        rendering=dict(name.rendering),
+        artifact_digest=name.artifact_digest,
+        enrichment_stamp=name.enrichment_stamp,
+        artifact_rendering=artifact_rendering,
+        current=True,
+        created_at=name.created_at,
+    )
+
+
+def _named_file(
+    name: RenderingName, servable: list[StoredArtifactLocation]
+) -> StoredArtifactLocation | None:
+    """The servable location of the file `name` holds whose link's rendering gives `name`
+    (`frame_name.link_name`), a complete rendering before an incomplete twin of the same bytes,
+    else the first in reading order. `None` when no servable link of the file gives it."""
+    named = [location for location in servable if _gives(location, name)]
+    complete = [location for location in named if METADATA_KEY not in location.rendering]
+    return next(iter(complete or named), None)
+
+
+def _gives(location: StoredArtifactLocation, name: RenderingName) -> bool:
+    """Whether the link of `location` is the file `name` holds and its rendering, read under
+    `name`'s stamp, gives `name`'s frame version."""
+    if location.artifact_digest != name.artifact_digest:
+        return False
+    given = link_name(
+        spec_id=name.spec_id,
+        content_version=name.content_version,
+        rendering=location.rendering,
+        artifact_digest=location.artifact_digest,
+        enrichment_stamp=name.enrichment_stamp,
+    )
+    return given is not None and given.frame_version == name.frame_version
 
 
 def read_versions_page(
@@ -308,6 +527,32 @@ def build_versions_door(*, deps: DepsCell) -> DoorContribution:
             headers=no_store_headers(server_timing=call.server_timing),
         )
 
+    @router.get(
+        "/api/datasets/{id:dfo_spec_id}/renderings/{content_version}",
+        response_model=RenderingNameModel,
+    )
+    async def get_rendering_name(id: str, content_version: str) -> JSONResponse:
+        current = deps.get()
+        with door_call("renderings", logger=logger) as call:
+            name = await current.read_executor.run(
+                functools.partial(
+                    run_with_timings,
+                    read_rendering_name,
+                    call.timings,
+                    id=id,
+                    content_version=content_version,
+                    spec_reader=current.spec_reader,
+                    version_lister=current.version_lister,
+                    snapshot_reader=current.snapshot_reader,
+                    now=current.now(),
+                ),
+                refuse=VersionsBackpressure,
+            )
+        return JSONResponse(
+            name.model_dump(mode="json"),
+            headers=no_store_headers(server_timing=call.server_timing),
+        )
+
     return DoorContribution(
         router=router,
         registry_endpoints=route_registry_endpoints(router, "datasets.snapshot"),
@@ -319,6 +564,10 @@ def build_versions_door(*, deps: DepsCell) -> DoorContribution:
             # path id or served id bound to it.
             IdentityQuarantined,
             VersionsBackpressure,
+            RenderingNotNamed,
+            RenderingVersionNotStored,
+            SnapshotRevoked,
+            RenderingFileGone,
         ),
         endpoint_exemplars={
             "datasets.snapshot": (
@@ -326,6 +575,21 @@ def build_versions_door(*, deps: DepsCell) -> DoorContribution:
                 SpecNotFound(id="spec_exemplar"),
                 IdentityQuarantined(subject_id="spec_exemplar", id_kind="spec"),
                 VersionsBackpressure(),
+                RenderingNotNamed(id="spec_exemplar", content_version="cv_exemplar"),
+                RenderingVersionNotStored(
+                    id="spec_exemplar", frame_version="cv_exemplar", content_version="cv_exemplar"
+                ),
+                SnapshotRevoked(id="spec_exemplar", content_version="cv_exemplar", reason=None),
+                RenderingFileGone(
+                    name=RenderingName(
+                        spec_id="spec_exemplar",
+                        frame_version="cv_exemplar",
+                        content_version="cv_exemplar",
+                        rendering={},
+                        artifact_digest="sha256:exemplar",
+                        enrichment_stamp=None,
+                    )
+                ),
             )
         },
     )
@@ -336,8 +600,13 @@ __all__ = [
     "VERSIONS_PAGE_MAX",
     "DatasetVersion",
     "DatasetVersionsPage",
+    "RenderingFileGone",
+    "RenderingNameModel",
+    "RenderingNotNamed",
+    "RenderingVersionNotStored",
     "VersionsBackpressure",
     "VersionsRequestInvalid",
     "build_versions_door",
+    "read_rendering_name",
     "read_versions_page",
 ]

@@ -5,6 +5,7 @@ Schema and capability checks cover document validity, stable ids, model agreemen
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
@@ -51,7 +52,7 @@ from datasets_api.schema import (
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
 from datasets_api.version_store import enriched_rendering_key, rendering_key
-from datasets_api.versions import NullVersionRecordWriter
+from datasets_api.versions import NullVersionRecordWriter, RenderingName
 from dfo_platform import Alternative, ProblemIssue, ProblemSpec
 from dfo_platform.build import build_commit
 from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
@@ -67,7 +68,7 @@ from tests.origin_catalogue.fake_catalogue import FakeCatalogue, fake_catalogue_
 
 from ._app_factories import make_client
 from ._artifact_doubles import FakeArtifactStore
-from ._deps_doubles import fake_deps_cell
+from ._deps_doubles import fake_deps_cell, settings_with
 from ._operation_store import FakeOperationDatasetStore
 from ._snapshot_doubles import (
     FakeSnapshotReader,
@@ -83,6 +84,10 @@ from .test_head_freshness import _redeployed
 from .test_pin_door import FakeArtifactReferenceWriter
 from .test_worker_app import _client as _worker_client
 from .test_worker_app import _run_path, _task_body
+
+# An operation poll reads the release its request scope binds alone, as in production.
+_SCOPE_RELEASE = pytest.mark.usefixtures("release_from_request_scope")
+
 
 _CONFIRMED_AT = datetime(2026, 1, 1, tzinfo=UTC)
 _OP_NOW = datetime(2026, 6, 1, tzinfo=UTC)
@@ -262,6 +267,7 @@ def test_schema_document_matches_the_live_pydantic_models() -> None:
     assert body["operation_resource"] == OperationResource.model_json_schema(mode="serialization")
 
 
+@_SCOPE_RELEASE
 def test_operation_not_found_when_the_door_lifespan_never_ran() -> None:
     """Without lifespan startup, `operation_store` is `None` and the poll route returns
     `operation_not_found`.
@@ -277,6 +283,7 @@ def test_operation_not_found_when_the_door_lifespan_never_ran() -> None:
     assert "op_whatever" in body["detail"]
 
 
+@_SCOPE_RELEASE
 def test_unknown_operation_id_against_a_real_store_refuses_operation_not_found() -> None:
     client = make_client(
         registry=LiveSpecRegistry(store=FakeDatasetStore()),
@@ -289,6 +296,7 @@ def test_unknown_operation_id_against_a_real_store_refuses_operation_not_found()
     assert resp.json()["code"] == "operation_not_found"
 
 
+@_SCOPE_RELEASE
 def test_pending_operation_reports_progress() -> None:
     client = make_client(
         registry=LiveSpecRegistry(store=FakeDatasetStore()),
@@ -306,6 +314,7 @@ def test_pending_operation_reports_progress() -> None:
     assert "error" not in body
 
 
+@_SCOPE_RELEASE
 def test_running_operation_reports_progress_against_the_estimate() -> None:
     client = make_client(
         registry=LiveSpecRegistry(store=FakeDatasetStore()),
@@ -326,6 +335,7 @@ def test_running_operation_reports_progress_against_the_estimate() -> None:
 
 
 @pytest.mark.parametrize("state", ["pending", "running"])
+@_SCOPE_RELEASE
 def test_an_unfinished_poll_paces_the_caller_in_the_body_and_the_header(state: str) -> None:
     """The row is months old, so the pacing sits at its cap."""
     client = make_client(
@@ -355,6 +365,8 @@ def test_an_unfinished_poll_paces_by_the_age_of_the_operation(state: str) -> Non
         settings=DatasetsBuildSettings(),
         enrichment_digest=get_index().enrichment_digest,
         serving_basis=lambda: TEST_BASIS,
+        version_writer=NullVersionRecordWriter(),
+        code_index=get_index(),
     )
 
     assert resource.operation.retry_after_ms == 5_000
@@ -372,6 +384,7 @@ def test_an_unfinished_poll_paces_by_the_age_of_the_operation(state: str) -> Non
         pytest.param(3_600, OPERATION_POLL_MAX_MS, id="old-caps"),
     ],
 )
+@_SCOPE_RELEASE
 def test_poll_interval_is_a_quarter_of_the_age_between_the_floor_and_the_cap(
     age_seconds: int, expected_ms: int
 ) -> None:
@@ -421,6 +434,7 @@ def test_a_resubmission_is_paced_from_its_current_submission(
     assert resource.operation.retry_after_ms == expected_ms
 
 
+@_SCOPE_RELEASE
 def test_a_failed_operation_is_paced_at_the_floor_whatever_its_age() -> None:
     operation = _operation(state="failed")
 
@@ -449,6 +463,7 @@ def test_retry_after_header_is_whole_seconds_rounded_up(
     assert retry_after_headers(envelope) == expected
 
 
+@_SCOPE_RELEASE
 def test_failed_operation_refuses_operation_failed_at_the_registrys_own_status() -> None:
     client = make_client(
         registry=LiveSpecRegistry(store=FakeDatasetStore()),
@@ -466,6 +481,7 @@ def test_failed_operation_refuses_operation_failed_at_the_registrys_own_status()
     assert "excel_limit" in body["detail"]
 
 
+@_SCOPE_RELEASE
 def test_failed_operation_poll_names_its_stored_refusal_code_and_retryable_flag() -> None:
     client = make_client(
         registry=LiveSpecRegistry(store=FakeDatasetStore()),
@@ -533,6 +549,7 @@ def _poll_failed(refusal: ProblemSpec | None, *, refusal_code: str):
     return client.get("/api/datasets/operations/op_1")
 
 
+@_SCOPE_RELEASE
 def test_failed_operation_poll_carries_the_stored_refusals_detail_pointer_and_issues() -> None:
     stored = _STORED_REFUSALS["facet_not_available"]
 
@@ -566,6 +583,7 @@ def test_failed_operation_poll_carries_the_stored_refusals_detail_pointer_and_is
     assert body["constraint_id"] == "unit_required"
 
 
+@_SCOPE_RELEASE
 def test_failed_operation_poll_carries_the_stored_refusals_ceiling_fields() -> None:
     stored = _STORED_REFUSALS["over_ceiling"]
 
@@ -579,6 +597,7 @@ def test_failed_operation_poll_carries_the_stored_refusals_ceiling_fields() -> N
     assert (body["ceiling_kind"], body["count"], body["cap"]) == ("candidate_window", 4000, 4000)
 
 
+@_SCOPE_RELEASE
 def test_failed_operation_poll_keeps_the_stored_causes_entities_under_the_refusal_code() -> None:
     stored = ProblemSpec(
         status=422,
@@ -601,6 +620,7 @@ def test_failed_operation_poll_keeps_the_stored_causes_entities_under_the_refusa
 
 
 @pytest.mark.parametrize("corruption", [{"severity": "high"}, {"count": "many"}])
+@_SCOPE_RELEASE
 def test_failed_operation_poll_with_an_unparseable_stored_refusal_names_the_code_alone(
     corruption: dict[str, object],
 ) -> None:
@@ -640,6 +660,7 @@ def test_failed_operation_poll_with_an_unparseable_stored_refusal_names_the_code
     assert "ceiling_kind" not in body
 
 
+@_SCOPE_RELEASE
 def test_failed_operation_poll_with_no_stored_refusal_names_the_code_alone() -> None:
     resp = _poll_failed(None, refusal_code="facet_not_available")
 
@@ -651,6 +672,7 @@ def test_failed_operation_poll_with_no_stored_refusal_names_the_code_alone() -> 
     assert not body.keys() & {"pointer", "alternatives", "issues", "constraint_id", "count"}
 
 
+@_SCOPE_RELEASE
 def test_failed_operation_poll_keeps_its_own_detail_when_the_stored_refusal_has_none() -> None:
     stored = ProblemSpec(status=404, code="spec_not_found", retryable=False)
 
@@ -721,8 +743,9 @@ def test_each_poll_of_a_done_operation_logs_a_line_under_its_own_caller_and_admi
     location = _stored_rendering(artifact_store, _PARQUET_BUNDLE, data=b"a,b\n1,2\n")
     client = make_client(
         registry=LiveSpecRegistry(store=FakeDatasetStore()),
-        settings=_SITE_SETTINGS.model_copy(
-            update={"caller": CallerSettings(caller_principal=SecretStr("website-secret"))}
+        settings=settings_with(
+            _SITE_SETTINGS,
+            update={"caller": CallerSettings(caller_principal=SecretStr("website-secret"))},
         ),
         spec_reader=FakeSpecReader(spec_ids=["spec_a"]),
         snapshot_reader=FakeSnapshotReader(
@@ -977,6 +1000,7 @@ class _QuarantinedSpecReader(FakeSpecReader):
 @pytest.mark.parametrize(
     "failure", ["spec_not_found", "snapshot_not_found", "snapshot_revoked", "identity_quarantined"]
 )
+@_SCOPE_RELEASE
 def test_a_done_operation_whose_manifest_cannot_be_read_answers_internal_error(
     failure: str, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -1060,6 +1084,14 @@ def _stored_statistics(artifact_store: FakeArtifactStore, *, data: bytes) -> Sto
     )
 
 
+class _NameRecordingWriter(NullVersionRecordWriter):
+    def __init__(self) -> None:
+        self.recorded: list[RenderingName] = []
+
+    def record_rendering_names(self, names: Sequence[RenderingName]) -> None:
+        self.recorded.extend(names)
+
+
 @pytest.mark.parametrize(
     "renderings",
     [
@@ -1072,8 +1104,10 @@ def test_a_done_operation_lists_only_its_own_rendering_and_statistics(
 ) -> None:
     """#1172: two renderings and statistics stored under one `(subject_id, content_version)`.
     Each done operation's poll lists the artifacts of the rendering its request posted plus
-    statistics, the list the synchronous mint answers with."""
+    statistics, the list the synchronous mint answers with, and records the name of the data
+    file it lists (`rendering_names`), so a file linked before names were recorded gains one."""
     artifact_store = FakeArtifactStore()
+    names = _NameRecordingWriter()
     own: dict[int, set[str]] = {}
     locations: list[StoredArtifactLocation] = []
     for index, options in enumerate(renderings):
@@ -1091,7 +1125,7 @@ def test_a_done_operation_lists_only_its_own_rendering_and_statistics(
         ),
         artifact_store=artifact_store,
         reference_writer=FakeArtifactReferenceWriter(),
-        version_writer=NullVersionRecordWriter(),
+        version_writer=names,
         operation_store=_FixedOperationStore(
             {
                 f"op_{index}": _operation(
@@ -1107,11 +1141,15 @@ def test_a_done_operation_lists_only_its_own_rendering_and_statistics(
     )
 
     for index in own:
+        names.recorded.clear()
         resp = client.get(f"/api/datasets/operations/op_{index}")
 
         assert resp.status_code == 200, resp.json()
         listed = {artifact["artifact_digest"] for artifact in resp.json()["manifest"]["artifacts"]}
         assert listed == own[index] | {statistics.artifact_digest}
+        assert [name.artifact_digest or name.frame_version for name in names.recorded] == [
+            next(iter(own[index])) if renderings[index].groupby is not None else "cv1"
+        ]
 
 
 @pytest.mark.parametrize(
@@ -1282,6 +1320,8 @@ def test_a_poll_that_loses_the_demotion_race_answers_from_the_rows_current_state
             settings=_SITE_SETTINGS,
             enrichment_digest=get_index().enrichment_digest,
             serving_basis=lambda: TEST_BASIS,
+            version_writer=NullVersionRecordWriter(),
+            code_index=get_index(),
         )
 
     if current is None:
@@ -1320,6 +1360,8 @@ def _poll_at(operation_store: LiveOperationStore, operation_id: str, at: datetim
         settings=DatasetsBuildSettings(),
         enrichment_digest=get_index().enrichment_digest,
         serving_basis=lambda: TEST_BASIS,
+        version_writer=NullVersionRecordWriter(),
+        code_index=get_index(),
     )
 
 
@@ -1604,6 +1646,8 @@ def _poll(
         settings=DatasetsBuildSettings(),
         enrichment_digest=get_index().enrichment_digest,
         serving_basis=lambda: TEST_BASIS,
+        version_writer=NullVersionRecordWriter(),
+        code_index=get_index(),
     )
 
 
@@ -1668,6 +1712,7 @@ class TestPollEnqueueRecovery:
         assert task_client.enqueued == []
 
 
+@_SCOPE_RELEASE
 def test_the_composed_poll_route_reconciles_through_the_surfaces_task_client() -> None:
     # Submitted long before the route's own clock, so the enqueue is overdue.
     operation_store = LiveOperationStore(store=FakeOperationDatasetStore(), now=lambda: _OP_NOW)

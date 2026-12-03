@@ -5,18 +5,28 @@ partial entries a collapse and a composite keep (`manifest.collapsed_incomplete_
 
 from __future__ import annotations
 
+import math
+import random
 from collections.abc import Mapping
 from dataclasses import replace
 from types import SimpleNamespace
 from typing import cast
 
+import pyarrow as pa
 import pytest
 
 from datasets_api.manifest import collapsed_incomplete_after, incomplete_after
+from dfo_analysis_engine.sums import ExactTotal, summed_total
 from materialise import MaterialisationResult
 from materialise.frame_build import build_frame
 from materialise.generation import elected_entities
-from materialise.reported_share import YearTotalsFold
+from materialise.reported_share import (
+    FoldTooLargeError,
+    YearTotals,
+    YearTotalsFold,
+    fold_observations,
+    reported_share,
+)
 from materialise.statistics import (
     SeriesFigures,
     SeriesStatisticsSink,
@@ -25,6 +35,7 @@ from materialise.statistics import (
 )
 from materialise.window import RequestedWindow
 from origin_catalogue import bound_catalogue
+from tests._group_order import reverse_group_by
 from tests.origin_catalogue.fake_catalogue import dev_provenance_nodes, documenting
 
 from ._version_record_store import FakeVersionRecordDatasetStore
@@ -154,6 +165,24 @@ def test_a_partial_entry_states_how_much_of_its_year_is_reported(
             {"basis": "value", "share": 1.5, "against": 2024},
             id="a-partial-year-above-the-prior-year-states-a-share-above-one",
         ),
+        pytest.param(
+            [
+                _row(_AID, "MWI", 2024, 100.0),
+                _row(_AID, "MWI", 2025, 1.0e308),
+                _row(_AID, "KEN", 2025, 1.0e308),
+            ],
+            None,
+            id="a-partial-year-past-the-float-range-states-no-share",
+        ),
+        pytest.param(
+            [
+                _row(_AID, "MWI", 2024, 1.0e308),
+                _row(_AID, "KEN", 2024, 1.0e308),
+                _row(_AID, "MWI", 2025, 1.0),
+            ],
+            None,
+            id="a-prior-year-past-the-float-range-states-no-share",
+        ),
     ],
 )
 def test_a_value_share_states_only_a_meaningful_ratio(
@@ -166,6 +195,51 @@ def test_a_value_share_states_only_a_meaningful_ratio(
         assert "reported_share" not in entry
     else:
         assert entry["reported_share"] == pytest.approx(share)
+
+
+def test_a_year_total_that_is_nan_states_no_share() -> None:
+    """A raw observation can carry NaN past `build_frame`'s check (`fold_observations`), and
+    its year's total is NaN, which no share states."""
+    totals = YearTotals(series={2024: 1, 2025: 1})
+    totals.value[2024] = ExactTotal()
+    totals.value[2024].add(100.0)
+    totals.value[2025] = ExactTotal()
+    totals.value[2025].add(math.nan)
+
+    assert reported_share([totals], year=2025) is None
+
+
+def test_a_table_past_the_exact_sum_bound_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("materialise.reported_share._MAX_FOLD_ROWS", 2)
+    fold = YearTotalsFold()
+    fold.add(build_frame(role_keys=("recipient",), rows=[_row(_AID, "MWI", 2024, 1.0)]).table)
+
+    rows = [_row(_AID, recipient, 2024, 1.0) for recipient in ("MWI", "KEN")]
+    with pytest.raises(FoldTooLargeError):
+        fold.add(build_frame(role_keys=("recipient",), rows=rows).table)
+
+
+def test_observations_past_the_exact_sum_bound_cap_their_pairs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("materialise.reported_share._MAX_FOLD_ROWS", 2)
+    rows = pa.table(
+        {
+            "recipient": ["MWI", "KEN"],
+            "provenance": [_DAC2A, _IDS],
+            "unit": ["USDollar", "USDollar"],
+            "measurementMethod": [None, None],
+            "TIME_PERIOD": ["2024", "2024"],
+            "OBS_VALUE": ["1", "2"],
+        }
+    )
+
+    totals = fold_observations(rows, stat_var=_AID, roles=["recipient"])
+
+    assert {pair: held.capped for pair, held in totals.items()} == {
+        (_DAC2A, _AID): True,
+        (_IDS, _AID): True,
+    }
 
 
 def test_a_partial_entry_with_no_prior_year_states_no_share() -> None:
@@ -339,3 +413,79 @@ def test_the_entities_a_latest_election_counts_follow_its_opt_in(
         )
 
     assert len(counted) == donors
+
+
+# Three addends whose correctly rounded sum differs from a running sum's, and three whose
+# running sum leaves the float range though their sum does not.
+_ROUNDING = (5.926880003233989e17, 1.4414813738793696e17, -3.6632918424475025e-20)
+_OVERFLOWING = (1e308, 1e308, -1e308)
+
+
+def _drawn(rng: random.Random) -> float:
+    return rng.choice(
+        [
+            rng.uniform(-1e6, 1e6) * 10.0 ** rng.randint(-30, 30),
+            rng.choice((5e-324, -5e-324, 2.2250738585072014e-308, 0.0, -0.0, 1e308, -1e308)),
+        ]
+    )
+
+
+@pytest.mark.parametrize(
+    "values_2025",
+    [
+        pytest.param(_ROUNDING, id="rounding"),
+        pytest.param(_OVERFLOWING, id="overflowing"),
+        *(
+            pytest.param(tuple(_drawn(random.Random(seed)) for _ in range(9)), id=f"seed-{seed}")
+            for seed in range(4)
+        ),
+    ],
+)
+def test_a_value_share_totals_each_year_by_the_one_sum_rule(
+    values_2025: tuple[float, ...],
+) -> None:
+    """A year's value folds over several tables and two variables of one provenance, and
+    its total is `summed_total` of every value, rounded once, whatever the split."""
+    recipients = [f"R{index}" for index in range(len(values_2025))]
+    rows_2025 = [
+        _row(_AID if index % 2 else _DEBT, recipient, 2025, value)
+        for index, (recipient, value) in enumerate(zip(recipients, values_2025, strict=True))
+    ]
+    rows_2024 = [_row(_AID, "MWI", 2024, 3.0), _row(_DEBT, "MWI", 2024, 4.0)]
+    fold = YearTotalsFold()
+    tables = [rows_2024, *(rows_2025[start : start + 2] for start in range(0, len(rows_2025), 2))]
+    for rows in tables:
+        fold.add(build_frame(role_keys=("recipient",), rows=rows).table)
+
+    totals = list(fold.totals.values())
+    assert len(totals) == 2
+    figure = reported_share(totals, year=2025)
+
+    expected = summed_total(values_2025) / summed_total((3.0, 4.0))
+    if not math.isfinite(summed_total(values_2025)) or summed_total(values_2025) < 0:
+        assert figure is None
+    else:
+        assert figure is not None
+        assert repr(figure.share) == repr(expected)
+
+
+def test_year_totals_do_not_follow_arrow_group_order(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The pairs enter the fold in first-row order whatever order Arrow's `group_by` gives
+    its groups in, and their year totals are the same."""
+    rows = [
+        _row(_AID, "MWI", 2024, 0.1, provenance=_IDS),
+        _row(_AID, "KEN", 2024, 0.2, provenance=_IDS),
+        _row(_AID, "TZA", 2024, 0.3, provenance=_IDS),
+        _row(_AID, "MWI", 2024, 1.0),
+    ]
+    table = build_frame(role_keys=("recipient",), rows=rows).table
+    arrow_order = YearTotalsFold()
+    arrow_order.add(table)
+
+    reverse_group_by(monkeypatch)
+    reversed_order = YearTotalsFold()
+    reversed_order.add(table)
+
+    assert list(arrow_order.totals) == [(_IDS, _AID), (_DAC2A, _AID)]
+    assert list(reversed_order.totals) == list(arrow_order.totals)
+    assert reversed_order.totals == arrow_order.totals

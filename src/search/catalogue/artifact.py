@@ -1,8 +1,11 @@
 """The search catalogue artifact: its schema, build key and publication.
 
 `SEARCH_CATALOGUE_URI` (`gs://` or `file://`) is the bucket root. The job
-reads and writes only its format root, `<SEARCH_CATALOGUE_URI>/format-<N>/`,
-which holds `current.json` (the pointer, written last), one
+reads and writes only its format root,
+`<SEARCH_CATALOGUE_URI>/format-<N>-graph-<G>/`, keyed by the catalogue format
+`N` and the graph release format `G` the image reads, so images that differ in
+either never share a pointer. The root holds `current.json` (the pointer,
+written last), one
 `versions/<catalogue_version>/catalogue.json` per build, the job's
 `lease.json`, and `refused.json`, the key of the last build that fell under
 the floor. A build is one JSON document, so a place-scoped answer is a
@@ -31,6 +34,7 @@ from artifact_publication.uri import (
     write_uri_bytes,
     write_uri_bytes_if_unchanged,
 )
+from graph_release.format import FORMAT as GRAPH_RELEASE_FORMAT
 from origin_catalogue.origins import BASE, DFO, UN_SYSTEM
 
 logger = logging.getLogger(__name__)
@@ -39,7 +43,11 @@ FORMAT_VERSION: Final[int] = 5
 """Bumped when a build's JSON changes shape, so an image reads only the
 builds it understands."""
 
-FORMAT_ROOT: Final[str] = f"format-{FORMAT_VERSION}"
+FORMAT_ROOT: Final[str] = f"format-{FORMAT_VERSION}-graph-{GRAPH_RELEASE_FORMAT}"
+"""The image's format root. A build reads the graph release of the image's
+format, so an image at a new graph release format publishes to a root of its
+own, and the image still serving keeps reading its own pointer while the new
+one builds."""
 BUILD_FILE: Final[str] = "catalogue.json"
 REFUSAL_FILE: Final[str] = "refused.json"
 

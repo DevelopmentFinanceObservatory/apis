@@ -32,6 +32,11 @@ route maps a revoked version and an unknown version to the platform's `internal_
 catch-all, as it does stored options that fail
 `MintOptions` validation.
 
+Before a done poll answers, it records the frame name of each data file the manifest lists
+(`rendering_names.record_rendering_names`), as the synchronous mint does, so a file linked before
+`datasets.rendering_name` existed gains its name. A failed write answers
+`datasets_store_unavailable` (503), retryable.
+
 The operations poll checks no caller, as the public mint and snapshot reads
 check none.
 
@@ -70,7 +75,7 @@ from fastapi import APIRouter, Request, Response
 from fastapi.responses import JSONResponse
 
 from code_index.query import CodeIndex
-from code_index.shared import get_index, per_index
+from code_index.shared import per_index
 from dataset_store.clock import Clock
 from dataset_store.snapshot import SnapshotNotFound, SnapshotReader, SnapshotRevoked
 from datasets_api.adapter import family_basis
@@ -84,11 +89,12 @@ from datasets_api.config import (
 )
 from datasets_api.current import served_trace
 from datasets_api.delivery import record_manifest
-from datasets_api.deps import DepsCell
+from datasets_api.deps import DepsCell, index_source
 from datasets_api.doors.snapshot import read_snapshot_manifest
 from datasets_api.headers import no_store_headers
 from datasets_api.manifest_models import Manifest
 from datasets_api.mint_models import MintOptions
+from datasets_api.move_facts import serving_facts_stamp
 from datasets_api.operation_store import (
     Operation,
     OperationBacklogFull,
@@ -105,6 +111,7 @@ from datasets_api.render import (
     rendition_token,
     resolved_rendering_keys,
 )
+from datasets_api.rendering_names import record_rendering_names
 from datasets_api.retention import with_retention
 from datasets_api.schema import (
     OperationEnvelope,
@@ -115,6 +122,7 @@ from datasets_api.schema import (
 )
 from datasets_api.timings import door_call, run_with_timings
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
+from datasets_api.versions import VersionRecordWriter
 from dfo_platform import HealthResponse, ProblemSpec, health_response
 from dfo_platform.build import build_commit
 from dfo_platform.doors import DoorContribution, path_registry_endpoints
@@ -220,7 +228,9 @@ def _load_done_manifest(
     now: Clock,
     settings: DatasetsBuildSettings,
     enrichment_digest: str,
+    code_index: CodeIndex,
     serving_basis: Callable[[], str],
+    move_facts_stamp: str | None = None,
 ) -> Manifest | None:
     """The done operation's manifest, narrowed to the rendering its request posted.
 
@@ -259,6 +269,8 @@ def _load_done_manifest(
             settings=settings,
             rendering_keys=keys,
             enrichment_digest=enrichment_digest,
+            move_facts_stamp=move_facts_stamp,
+            code_index=code_index,
         )
     except (
         SpecNotFound,
@@ -336,7 +348,10 @@ def _resolve_operation(
     now: Clock,
     settings: DatasetsBuildSettings,
     enrichment_digest: str,
+    code_index: CodeIndex,
     serving_basis: Callable[[], str],
+    version_writer: VersionRecordWriter,
+    move_facts_stamp: str | None = None,
 ) -> OperationResource:
     if operation_store is None:
         # Requests before lifespan setup follow the unknown-id path.
@@ -379,9 +394,14 @@ def _resolve_operation(
         now=now,
         settings=settings,
         enrichment_digest=enrichment_digest,
+        code_index=code_index,
         serving_basis=serving_basis,
+        move_facts_stamp=move_facts_stamp,
     )
     if manifest is not None:
+        # The repair the mint door makes for a mint answered at once: a file linked before
+        # `datasets.rendering_name` existed gains its name when a poll lists it.
+        record_rendering_names(manifest, writer=version_writer)
         # A mint answered 202 logs nothing, so each poll that serves the manifest logs a line
         # under its own caller, as a manifest read does.
         record_manifest(manifest)
@@ -406,11 +426,17 @@ def _resolve_operation(
     raise OperationFailed(operation_id=operation.id, refusal_code="internal_error", retryable=True)
 
 
-def build_meta_door(*, deps: DepsCell, settings: DatasetsBuildSettings) -> DoorContribution:
+def build_meta_door(
+    *, deps: DepsCell, settings: DatasetsBuildSettings, code_index: CodeIndex | None = None
+) -> DoorContribution:
     """Build the meta door over the surface's dependency cell. `settings` sets the published
-    capability limits. Operation polls run on the read executor.
+    capability limits. The capabilities document reads the serving code index as a request
+    does (`datasets_api.deps.index_source`): `code_index` when given, else `get_index()`. It
+    reads no lifespan dependency, so it answers before the lifespan opens them. Operation
+    polls run on the read executor.
     """
     router = APIRouter()
+    serving_index = index_source(code_index)
 
     @router.get("/api/datasets/healthz", response_model=HealthResponse)
     async def get_health() -> HealthResponse:
@@ -442,12 +468,12 @@ def build_meta_door(*, deps: DepsCell, settings: DatasetsBuildSettings) -> DoorC
         return freeze_public_json(payload.model_dump(mode="json"), max_age=300)
 
     # Built at construction, so a build failure stops startup.
-    capabilities_document(get_index())
+    capabilities_document(serving_index())
 
     @router.get("/api/datasets/capabilities", response_model=Capabilities)
     async def get_capabilities(request: Request) -> Response:
-        # The document carries the code index's stamp, so it is frozen per index.
-        return capabilities_document(get_index()).respond(request)
+        # The document carries the serving code index's stamp, so it is frozen per index.
+        return capabilities_document(serving_index()).respond(request)
 
     @router.get(
         "/api/datasets/operations/{operation_id}",
@@ -483,7 +509,10 @@ def build_meta_door(*, deps: DepsCell, settings: DatasetsBuildSettings) -> DoorC
                     now=current.now,
                     settings=current.settings,
                     enrichment_digest=current.code_index.enrichment_digest,
+                    code_index=current.code_index,
                     serving_basis=functools.partial(family_basis, current),
+                    version_writer=current.version_writer,
+                    move_facts_stamp=serving_facts_stamp(current.code_index),
                 ),
                 refuse=OperationBackpressure,
             )

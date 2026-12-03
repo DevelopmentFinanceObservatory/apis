@@ -48,7 +48,8 @@ sdmx = ["httpx>=0.28.1", "pyarrow>=18", "google-auth[requests]>=2.55"]
 # materialise.formats's spreadsheet writer needs openpyxl on top of sdmx's
 # own pyarrow (every format writer reads the same pyarrow Table).
 formats = ["dfo-data-tools[sdmx]", "openpyxl>=3.1.5"]
-surface = ["fastapi>=0.138", "starlette", "uvicorn"]
+# 0.139.2 locks the route table an included router builds on its first request.
+surface = ["fastapi>=0.139.2", "starlette", "uvicorn"]
 # entity_resolution's custom BYOD pack. Exact pin -- 0.1.x is pre-1.0 and its
 # API edges move; both the engine and graph extras pull this in through
 # dfo-data-tools, so the whole repo resolves to one version.
@@ -92,11 +93,11 @@ graph-release = ["google-cloud-spanner>=3.57", "dfo-data-tools[coverage]"]
 dfo-analysis-engine = { workspace = true }
 # See the root pyproject.toml's dfo-spec-kit source comment for the
 # pin-consistency invariant this rev must satisfy.
-dfo-spec-kit = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "5cf54062933cbc0e1d793abe16d4a4a0d6c66ca1", subdirectory = "python/spec-kit" }
-dfo-spec-kit-frame-grammar = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "5cf54062933cbc0e1d793abe16d4a4a0d6c66ca1", subdirectory = "python/frame-grammar" }
-dfo-spec-kit-components = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "5cf54062933cbc0e1d793abe16d4a4a0d6c66ca1", subdirectory = "python/dfo-spec-kit-components" }
-dfo-spec-kit-provenance-docs = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "5cf54062933cbc0e1d793abe16d4a4a0d6c66ca1", subdirectory = "python/provenance-docs" }
-dfo-spec-kit-descriptions = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "5cf54062933cbc0e1d793abe16d4a4a0d6c66ca1", subdirectory = "python/descriptions" }
+dfo-spec-kit = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "7955fef0eff77934146f35ced98ced8a2202e277", subdirectory = "python/spec-kit" }
+dfo-spec-kit-frame-grammar = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "7955fef0eff77934146f35ced98ced8a2202e277", subdirectory = "python/frame-grammar" }
+dfo-spec-kit-components = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "7955fef0eff77934146f35ced98ced8a2202e277", subdirectory = "python/dfo-spec-kit-components" }
+dfo-spec-kit-provenance-docs = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "7955fef0eff77934146f35ced98ced8a2202e277", subdirectory = "python/provenance-docs" }
+dfo-spec-kit-descriptions = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "7955fef0eff77934146f35ced98ced8a2202e277", subdirectory = "python/descriptions" }
 
 [build-system]
 requires = ["uv_build>=0.11,<0.12"]

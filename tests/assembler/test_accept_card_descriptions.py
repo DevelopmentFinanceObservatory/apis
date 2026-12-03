@@ -27,8 +27,10 @@ These cases run against the catalogue bundle of the kit checkout `DFO_SPEC_KIT_D
 
 from __future__ import annotations
 
+import csv
 import dataclasses
 import datetime
+import io
 import json
 from collections.abc import Iterator, Mapping, Sequence
 from functools import cache
@@ -42,6 +44,7 @@ from assembler.errors import ResourceExhausted
 from assembler.mint import mint_component
 from assembler.mint.card_description import DescribedRevision, with_card_description
 from assembler.pipeline import get_component, render_component, write_component
+from assembler.pipeline.export_component import export_component_data
 from assembler.ports import FrameRef, ResolvedFrame, RevisionRecord
 from assembler.reply import WriteReply
 from assembler.resolve import resolve_selectors
@@ -49,8 +52,10 @@ from assembler.testing import build_resolved_frame, malaria_ethiopia_frame_ref
 from assembler.write_token import COMPONENT_WRITE_TOKEN_PREFIX, mint_write_token, write_token_digest
 from code_index.shared import get_index, get_measure_index
 from description import blocks as description_blocks
+from description.caveats_text import REPORTERS_SUMMED_TEXT
 from description.facts import (
     Builds,
+    CaveatFact,
     CodeIndexStamp,
     ComputedFacts,
     DescriptionRecord,
@@ -188,8 +193,14 @@ def _record(
 
 
 @cache
-def _vocabulary(ethiopia: str = "Ethiopia", crs: str = _CRS_NAME) -> Vocabulary:
-    """Today's words, as the vocabulary source gives them."""
+def _vocabulary(
+    ethiopia: str = "Ethiopia",
+    crs: str = _CRS_NAME,
+    ghana: str = "Ghana",
+    measure: str | None = None,
+) -> Vocabulary:
+    """Today's words, as the vocabulary source gives them. `measure` labels the malaria
+    variable the frame holds, which the measure is named by."""
     return build_vocabulary(
         index=get_index(),
         measure_index=get_measure_index(),
@@ -197,9 +208,10 @@ def _vocabulary(ethiopia: str = "Ethiopia", crs: str = _CRS_NAME) -> Vocabulary:
             _CRS: crs,
             "src_oecd_dac": "OECD DAC",
             "country/ETH": ethiopia,
-            "country/GHA": "Ghana",
+            "country/GHA": ghana,
             "country/KEN": "Kenya",
-        },
+        }
+        | ({"MalariaGrantDisbursements": measure} if measure is not None else {}),
         sources={
             _CRS: SourceDocumentFacts(
                 publisher=None, last_downloaded=_DOWNLOADED, next_release=_NEXT_RELEASE
@@ -320,13 +332,15 @@ def _source_refs(component: object) -> Iterator[str]:
 # -- case 2: an issued revision keeps its payload ---------------------------------------------
 
 
+_ETHIOPIA_REWORDED = "Federal Democratic Republic of Ethiopia"
+
+
 @pytest.mark.parametrize(
     ("words", "revision"),
     [
-        pytest.param(
-            {"ethiopia": "Federal Democratic Republic of Ethiopia"}, 1, id="no-served-word-moves"
-        ),
+        pytest.param({"ghana": "Republic of Ghana"}, 1, id="no-served-word-moves"),
         pytest.param({"crs": "OECD CRS"}, 2, id="the-source-is-reworded"),
+        pytest.param({"ethiopia": _ETHIOPIA_REWORDED}, 2, id="the-place-the-lead-names-moves"),
     ],
 )
 def test_an_issued_revision_keeps_its_payload_through_a_vocabulary_change(
@@ -337,8 +351,10 @@ def test_an_issued_revision_keeps_its_payload_through_a_vocabulary_change(
 
     A same-intent revise compares what a reader sees. Where no word the card serves moves, it
     is a no-op, though the vocabulary revision moved with the graph generation. Where the
-    source the card names is reworded, it writes a revision with the new words."""
-    today, later = _vocabulary(), _vocabulary(**words)
+    source the card names, or the place its lead names, is reworded, it writes a revision with
+    the new words."""
+    measure = "Malaria grant disbursements"
+    today, later = _vocabulary(measure=measure), _vocabulary(measure=measure, **words)
     frame = _described(_frame())
     frame_store.put(resolved_frame=frame)
     created = _write(
@@ -378,9 +394,13 @@ def test_an_issued_revision_keeps_its_payload_through_a_vocabulary_change(
     if revision == 1:
         assert _bytes(revised.resolved_payload) == issued
         assert _stored(revision_store, created.component_id) == [issued]
-    else:
+    elif "crs" in words:
         sources = _description(revised.resolved_payload)["sources"]
         assert [source["label"] for source in sources] == ["OECD CRS"]
+    else:
+        assert _description(revised.resolved_payload)["lead"] == (
+            f"Malaria grant disbursements for {_ETHIOPIA_REWORDED} stood at US$120 in 2022."
+        )
     read = get_component(
         component_id=created.component_id, revision=1, revision_store=revision_store
     )
@@ -918,9 +938,10 @@ def test_a_live_render_composes_its_description_and_stores_nothing(
     frame_store, revision_store, release_registry
 ):
     """A refresh renders revision 1 on a later frame of the same dataset. Its description
-    carries `rendering: "live"`, that frame, and the vocabulary revision of that frame's read,
-    and the revision store holds exactly what it held before."""
-    issued_with = _vocabulary()
+    carries `rendering: "live"`, that frame, the vocabulary revision of that frame's read and
+    the lead of that frame's values, and the revision store holds exactly what it held
+    before."""
+    issued_with = _vocabulary(measure="Malaria grant disbursements")
     frame = _described(_frame())
     frame_store.put(resolved_frame=frame)
     created = _write(
@@ -953,6 +974,12 @@ def test_a_live_render_composes_its_description_and_stores_nothing(
     assert description["frame"] == {"id": target.spec_id, "content_version": target.content_version}
     assert description["built_from"]["vocabulary"] == _revision(target_frame)
     assert description["describes"]["revision"] == 1
+    assert _description(created.resolved_payload)["lead"] == (
+        "Malaria grant disbursements for Ethiopia stood at US$120 in 2022."
+    )
+    assert (
+        description["lead"] == "Malaria grant disbursements for Ethiopia stood at US$125 in 2022."
+    )
     assert _stored(revision_store, created.component_id) == before
 
 
@@ -2032,6 +2059,66 @@ def _quotient_record(frame: ResolvedFrame) -> DescriptionRecord:
     )
 
 
+@pytest.mark.parametrize("summed", [True, False], ids=["several-reporters", "one-reporter"])
+def test_a_card_over_a_computed_version_states_its_reporters_summed_caveat(
+    frame_store, revision_store, release_registry, summed
+):
+    """The quotient's division adds rows several reporting organisations filed, so its record
+    holds a `reporters_summed` caveat on that step. The card states it, worded, on the payload
+    the card read returns and on a live render, as a share draws it. A division adding one
+    organisation's rows states no caveat."""
+    frame = _computed_frame()
+    record = _quotient_record(frame)
+    assert record.steps is not None
+    if summed:
+        record = record.model_copy(
+            update={
+                "schema_version": 4,
+                "steps": [
+                    *record.steps[:2],
+                    record.steps[2].model_copy(update={"reporters_summed": True}),
+                ],
+                "caveats": [CaveatFact(kind="reporters_summed", step="s3")],
+            }
+        )
+    frame_store.put(resolved_frame=_described(frame, record))
+    created = _write(
+        _intent(frame, "line_chart", title="Malaria grants per dollar of GNI"),
+        vocabulary=_vocabulary(),
+        frame_store=frame_store,
+        revision_store=revision_store,
+        release_registry=release_registry,
+    )
+    read = get_component(
+        component_id=created.component_id, revision=1, revision_store=revision_store
+    )
+    rendered = render_component(
+        component_id=created.component_id,
+        revision=1,
+        target_frame=frame.frame_ref,
+        frame_store=frame_store,
+        revision_store=revision_store,
+        release_registry=release_registry,
+        vocabulary_source=_vocabulary_source(_vocabulary()),
+        clock=_clock,
+    )
+
+    for payload in (
+        cast("Mapping[str, object]", read["resolved_payload"]),
+        rendered.resolved_payload,
+    ):
+        description = _description(payload)
+        (division,) = [step for step in description["steps"] if step["op"] == "quotient"]
+        assert [
+            caveat for caveat in description["caveats"] if caveat["kind"] == "reporters_summed"
+        ] == (
+            [{"kind": "reporters_summed", "step": division["id"], "text": REPORTERS_SUMMED_TEXT}]
+            if summed
+            else []
+        )
+        assert division.get("reporters_summed") == (True if summed else None)
+
+
 def _input_records() -> tuple[DescriptionRecord, DescriptionRecord]:
     """The records of the malaria and GNI versions the quotient was computed from."""
     gni = _record(_frame(frame_ref=_GNI))
@@ -2422,3 +2509,214 @@ def test_a_cards_description_states_the_partial_periods_it_draws(
             for entry in partial_periods
         ] == stated
     assert "freshness" not in described.provenance
+
+
+_WEO = "provenance/IMFWorldEconomicOutlook"
+
+
+def _projected_frame() -> ResolvedFrame:
+    """`_frame` for Ethiopia under IMF WEO, whose 2022 is a projection (`Estimated`) that
+    continues the reported series (`trace.continuations`)."""
+    frame = _frame(recipients=("country/ETH",), provenance=_WEO)
+    columns = cast("list[str]", frame.frame["columns"])
+    rows = [
+        dict(zip(columns, row, strict=True))
+        for row in cast("list[list[object]]", frame.frame["rows"])
+    ]
+    for row in rows:
+        row.pop("status", None)
+        if row["time_period"] == "2022":
+            row["measurementMethod"] = "Estimated"
+    continued = build_resolved_frame(
+        frame_ref=frame.frame_ref,
+        role_keys=("recipient",),
+        rows=rows,
+        labels=frame.labels,
+        manifest={
+            "schema_version": 1,
+            "trace": {
+                "continuations": [
+                    {"axis": "measurementMethod", "method": "Estimated", "periods": ["2022"]}
+                ]
+            },
+        },
+    )
+    return _described(continued, _record(continued, source=_WEO, series=1))
+
+
+@pytest.mark.parametrize(
+    ("recipients", "projected", "lead"),
+    [
+        pytest.param(
+            "country/ETH",
+            False,
+            "Malaria grant disbursements for Ethiopia stood at US$120 in 2022.",
+            id="one-series",
+        ),
+        pytest.param(
+            ["country/ETH", "country/KEN"],
+            False,
+            "In 2022, Kenya had the highest malaria grant disbursements, at US$320, and Ethiopia"
+            " the lowest, at US$120.",
+            id="several-series",
+        ),
+        pytest.param(
+            "country/ETH",
+            True,
+            "Malaria grant disbursements for Ethiopia stood at US$110 in 2021.",
+            id="a-projected-last-year-never-leads",
+        ),
+        pytest.param("country/ETH", False, None, id="a-measure-no-label-names"),
+    ],
+)
+def test_a_minted_card_leads_with_its_latest_reported_figure(
+    frame_store, revision_store, release_registry, recipients, projected, lead
+):
+    """The lead names the frame's latest reported values through the mint, and is `null`
+    while the measure is known by its dcid alone."""
+    frame = _projected_frame() if projected else _described(_frame())
+    frame_store.put(resolved_frame=frame)
+
+    created = _write(
+        _intent(
+            frame,
+            "line_chart",
+            select={"stat_var": "dcid:MalariaGrantDisbursements", "recipient": recipients},
+        ),
+        vocabulary=_vocabulary(measure="Malaria grant disbursements" if lead else None),
+        frame_store=frame_store,
+        revision_store=revision_store,
+        release_registry=release_registry,
+    )
+
+    assert _description(created.resolved_payload)["lead"] == lead
+
+
+def _kenya_ends_in_2021() -> ResolvedFrame:
+    """`_frame` for Ethiopia and Kenya, with no Kenya row in 2022, so 2021 is the last period
+    both hold a value in while Ethiopia also holds 2022."""
+    frame = _frame(recipients=("country/ETH", "country/KEN"))
+    columns = cast("list[str]", frame.frame["columns"])
+    rows = [
+        dict(zip(columns, row, strict=True))
+        for row in cast("list[list[object]]", frame.frame["rows"])
+    ]
+    return _described(
+        build_resolved_frame(
+            frame_ref=frame.frame_ref,
+            role_keys=("recipient",),
+            rows=[
+                {column: cell for column, cell in row.items() if column != "status"}
+                for row in rows
+                if (row["recipient"], row["time_period"]) != ("country/KEN", "2022")
+            ],
+            labels=frame.labels,
+        )
+    )
+
+
+def _shown_values(payload: Mapping[str, object]) -> list[tuple[str, float]]:
+    """The `(period, value)` of each figure a stat card or bar chart shows."""
+    component = cast("dict[str, Any]", payload["component"])
+    if component["type"] == "stat_card":
+        return [(component["period"], component["value"])]
+    return [
+        (point["period"], point["value"])
+        for series in component["series"]
+        for point in series["points"]
+        if "value" in point
+    ]
+
+
+@pytest.mark.parametrize(
+    ("fields", "shown", "lead", "exported", "projected"),
+    [
+        pytest.param(
+            {
+                "type": "stat_card",
+                "change": {"basis": ["2020", "2021"], "derivation": "percent_change"},
+            },
+            [("2021", 110.0)],
+            "Malaria grant disbursements for Ethiopia stood at US$110 in 2021.",
+            [("country/ETH", "2021", "110.0"), ("country/ETH", "2020", "100.0")],
+            False,
+            id="a-key-number-pinned-to-2021",
+        ),
+        pytest.param(
+            {
+                "type": "bar_chart",
+                "select": {
+                    "stat_var": "dcid:MalariaGrantDisbursements",
+                    "recipient": ["country/ETH", "country/KEN"],
+                },
+            },
+            [("2021", 110.0), ("2021", 210.0)],
+            "In 2021, Kenya had the highest malaria grant disbursements, at US$210, and Ethiopia"
+            " the lowest, at US$110.",
+            [("country/ETH", "2021", "110.0"), ("country/KEN", "2021", "210.0")],
+            False,
+            id="a-comparison-at-the-common-2021",
+        ),
+        pytest.param(
+            {
+                "type": "line_chart",
+                "select": {
+                    "stat_var": "dcid:MalariaGrantDisbursements",
+                    "recipient": ["country/ETH", "country/KEN"],
+                },
+                "window": {"start": "2022", "end": "2022"},
+            },
+            [("2022", 120.0)],
+            "Malaria grant disbursements for Ethiopia stood at US$120 in 2022; 1 of 2 series"
+            " reports 2022.",
+            [("country/ETH", "2022", "120.0")],
+            False,
+            id="a-series-missing-at-the-drawn-period",
+        ),
+        pytest.param(
+            {
+                "type": "stat_card",
+                "change": {"basis": ["2021", "2022"], "derivation": "percent_change"},
+            },
+            [("2022", 120.0)],
+            None,
+            [("country/ETH", "2022", "120.0"), ("country/ETH", "2021", "110.0")],
+            True,
+            id="a-projected-headline-never-leads-with-a-basis-period",
+        ),
+    ],
+)
+def test_a_cards_headline_lead_and_export_state_the_same_figures(
+    frame_store, revision_store, release_registry, fields, shown, lead, exported, projected
+):
+    """The lead is chosen from the points the card draws, which its export holds, so a card
+    that draws 2021 while Ethiopia reports 2022 leads with 2021, and a series the card shows
+    without a value at the period it draws, Kenya in a 2022 window, counts among the series
+    that could report."""
+    frame = _projected_frame() if projected else _kenya_ends_in_2021()
+    frame_store.put(resolved_frame=frame)
+
+    created = _write(
+        _intent(frame, fields["type"]) | fields,
+        vocabulary=_vocabulary(measure="Malaria grant disbursements"),
+        frame_store=frame_store,
+        revision_store=revision_store,
+        release_registry=release_registry,
+    )
+    rows = csv.DictReader(
+        io.StringIO(
+            export_component_data(
+                component_id=created.component_id,
+                revision=created.revision,
+                format="csv",
+                bundle=False,
+                revision_store=revision_store,
+                frame_store=frame_store,
+                site_url="https://site.example",
+            ).data.decode("utf-8")
+        )
+    )
+
+    assert _shown_values(created.resolved_payload) == shown
+    assert _description(created.resolved_payload)["lead"] == lead
+    assert [(row["recipient"], row["time_period"], row["value"]) for row in rows] == exported

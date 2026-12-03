@@ -294,7 +294,12 @@ def main() -> None:
         args.deadline_seconds if args.deadline_seconds is not None else settings().request_timeout_s
     )
 
-    shared_resolvekit = _acquire_latency_resolvekit()
+    from graph_release.context import bound_served_release
+    from graph_release.service import get_release_service
+
+    # The resolver's entity pack holds the served release's records.
+    with bound_served_release(get_release_service()):
+        shared_resolvekit = _acquire_latency_resolvekit()
     try:
         print(f"Probing {len(selected)} case(s), {args.runs} runs each -> {args.out}")
         # The eval request asks for skills, so time the served path with the index in place.

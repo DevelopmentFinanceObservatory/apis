@@ -51,7 +51,9 @@ with steps lists at least one. `input_content_versions` names the immediate inpu
 different list for a chained derivation, so the steps are not checked against it. A
 `continue_series` step states the fact a continuation is read from, so its `params` must hold
 `method`, a non-empty string, and `periods`, two strings, the first and last period the
-continuing series supplies. The byte bound
+continuing series supplies. A step's `reporters_combined` is dropped, since a read states it
+from the frame's serving run row; the door refuses a posted `reporters_summed` its record would
+store (`doors.publish._refuse_posted_reporters_summed`). The byte bound
 is the kit's own. The count bound is `description.steps.MAX_COMPUTED_STEPS`, the kit's 64 less the
 two steps a card drawn from the frame adds, so the card's description stays within the kit's
 bound. The largest chain the nine
@@ -72,6 +74,7 @@ from typing import Annotated, Any, Literal, Self
 from dfo_descriptions import MAX_STEPS_BYTES, StepsError, StepsErrorReason, check_steps
 from dfo_frame_grammar import (
     FACET_IDENTITY_COLUMNS,
+    REPORTING_ORGANISATION_COLUMN,
     STAT_VAR_COLUMN,
     STATUS_COLUMN,
     TIME_PERIOD_COLUMN,
@@ -89,6 +92,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+from pydantic.experimental.missing_sentinel import MISSING
 from pydantic_core import InitErrorDetails, PydanticCustomError
 
 from datasets_api.models import _require_schema_version_int
@@ -120,7 +124,14 @@ _REPLAY_KEY_PATTERN = r"^rpk_[0-9a-f]{32}$"
 # Columns that name no series. A left-out series' coordinates must hold `stat_var` or a column
 # outside these, the columns `assembler.bind.series_label` labels a series by.
 _UNNAMING_COLUMNS = frozenset(
-    {TIME_PERIOD_COLUMN, VALUE_COLUMN, UNIT_COLUMN, STATUS_COLUMN, *FACET_IDENTITY_COLUMNS}
+    {
+        TIME_PERIOD_COLUMN,
+        VALUE_COLUMN,
+        UNIT_COLUMN,
+        STATUS_COLUMN,
+        REPORTING_ORGANISATION_COLUMN,
+        *FACET_IDENTITY_COLUMNS,
+    }
 )
 
 OpsSpecId = Annotated[str, Field(pattern=_OPS_SPEC_ID_PATTERN)]
@@ -175,6 +186,11 @@ RowCellValue = Annotated[
 ]
 
 
+PublishRow = Annotated[dict[str, RowCellValue], Field(max_length=MAX_ROW_WIDTH)]
+"""One member of `PublishFrameRequest.rows`, which `publish_body` also validates a slice of
+rows at a time."""
+
+
 def _bound_keys(keys: Iterable[object], *, kind: str) -> None:
     """Refuses a string key over `MAX_CELL_CHARS`, echoing its first `MAX_ECHO_CHARS` characters."""
     for key in keys:
@@ -213,6 +229,41 @@ def _bound_unit_values(unit: object) -> None:
             raise ValueError(
                 f"unit text {text[:MAX_ECHO_CHARS]!r} is {length} characters in NFC form, over {bound}"
             )
+
+
+def check_row_keys(value: object) -> None:
+    """Bounds the keys of each row, of its `unit` mapping, and of either side of a composed
+    unit, on the raw body, and permits a mapping only under `unit`, raising `ValueError` at the
+    first row that breaks a rule. A cell that fails its type is reported at a JSON Pointer that
+    names every key above it, and dict-key type constraints would do the same, so the only
+    mappings a cell parser sees are ones whose keys are bounded. Other shapes, a `value` that
+    is no list included, are left to the model."""
+    if not isinstance(value, list):
+        return
+    for row in value:
+        if not isinstance(row, dict):
+            continue
+        _bound_keys(row, kind="row")
+        for key, cell in row.items():
+            if not isinstance(cell, dict):
+                continue
+            if key != "unit":
+                raise ValueError(
+                    f"row key {str(key)[:MAX_ECHO_CHARS]!r} carries a mapping value; only 'unit' may"
+                )
+            _bound_keys(cell, kind="unit")
+            for side in cell.values():
+                if isinstance(side, dict):
+                    _bound_keys(side, kind="unit")
+
+
+def check_row_units(rows: Iterable[Mapping[str, object]]) -> None:
+    """Bounds the NFC form of each validated row's unit strings and a converted unit's
+    `base_year` (`_bound_unit_values`), raising `ValueError` at the first row that breaks a
+    bound."""
+    for row in rows:
+        if "unit" in row:
+            _bound_unit_values(row["unit"])
 
 
 def _named_steps(step: Step) -> list[tuple[tuple[str, ...], str]]:
@@ -424,13 +475,29 @@ class RecipeLeftOut(BaseModel):
     complete: bool = Field(description="false when the steps dropped more series than listed")
 
 
+def recipe_body_bytes(body: Mapping[str, Any]) -> int:
+    """The bytes of `body` as compact UTF-8 JSON, the size `MAX_RECIPE_BYTES` bounds."""
+    return len(json.dumps(body, separators=(",", ":"), ensure_ascii=False).encode("utf-8"))
+
+
 class Recipe(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    schema_version: Literal[1] = Field(description="recipe schema version; exactly 1")
-    _validate_schema_version = field_validator("schema_version", mode="before")(
-        _require_schema_version_int
+    schema_version: Literal[1, 2] = Field(
+        description=(
+            "recipe schema version: 2 for a recipe in the canonical form the analysis route "
+            "stores, which the store refuses for any other recipe "
+            "(`recipe_store.form_faults`), and 1 for a recipe in the form its writer sent"
+        )
     )
+
+    @field_validator("schema_version", mode="before")
+    @classmethod
+    def _schema_version_is_an_integer(cls, value: object) -> object:
+        # Booleans and floats would coerce to 1 under `Literal[1, 2]`.
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ValueError("schema_version must be the integer 1 or 2")
+        return value
 
     normal_form_hash: str = Field(
         pattern=_NORMAL_FORM_HASH_PATTERN,
@@ -466,22 +533,63 @@ class Recipe(BaseModel):
             "computed them; null for a recipe stored without them"
         ),
     )
+    # `recipe_store.FROZEN_MARK`.
+    frozen: str | None = Field(
+        default=None,
+        max_length=200,
+        description=(
+            "on a schema version 1 recipe its owner accepted as never computed again, the "
+            "reason the migration left it at that version; the analysis route then refuses to "
+            "compute it again with recipe_frozen. Left out on every other recipe"
+        ),
+    )
 
     def stored_body(self) -> dict[str, Any]:
-        """The recipe as the store keeps it: its JSON, without `left_out` when it has none, so
-        a recipe a client publishes is stored as posted."""
-        return self.model_dump(mode="json", exclude={"left_out"} if self.left_out is None else None)
+        """The recipe as the store keeps it: its JSON, without `left_out` when it has none and
+        without `frozen` when it holds no mark, so a recipe a client publishes is stored as
+        posted."""
+        exclude = {
+            name
+            for name, empty in (
+                ("left_out", self.left_out is None),
+                ("frozen", self.frozen is None),
+            )
+            if empty
+        }
+        return self.model_dump(mode="json", exclude=exclude or None)
 
     @model_validator(mode="after")
     def _bound_size(self) -> Self:
-        compact = json.dumps(self.stored_body(), separators=(",", ":"), ensure_ascii=False)
-        size = len(compact.encode("utf-8"))
+        size = recipe_body_bytes(self.stored_body())
         if size > MAX_RECIPE_BYTES:
             raise ValueError(
                 f"recipe is {size} bytes of compact JSON, exceeding "
                 f"MAX_RECIPE_BYTES={MAX_RECIPE_BYTES}"
             )
         return self
+
+
+class PostedRecipe(Recipe):
+    """A recipe a client posts, with its frame (`PublishFrameRequest.recipe`) or alone (`PUT
+    /api/datasets/frames/{spec_id}/{content_version}/recipe`). `left_out` is the output of the
+    run that computes the frame (`analysis.left_out_of`). The seams that take a posted recipe
+    hold the frame and its recipe, which is all they can judge, so a posted recipe that states
+    `left_out` is refused at `left_out`. A recipe holds no `warnings`: the store keeps a run's
+    warnings apart from the recipe (`recipe_store.RunWarnings`), and `extra="forbid"` refuses a
+    posted `warnings` at `warnings`. Only `maintenance normalise-recipes --accept` writes
+    `frozen`, so a posted recipe stating it is refused there."""
+
+    left_out: None = Field(
+        default=None,
+        description=(
+            "null: the series a frame's steps dropped for a data gap are derived by the run "
+            "that computes it, and a posted recipe that states them is refused"
+        ),
+    )
+    frozen: None = Field(
+        default=None,
+        description="null: only the migration writes the mark, so a posted recipe states none",
+    )
 
 
 class PublishFrameRequest(BaseModel):
@@ -512,7 +620,7 @@ class PublishFrameRequest(BaseModel):
             "see this module's own docstring"
         ),
     )
-    rows: list[Annotated[dict[str, RowCellValue], Field(max_length=MAX_ROW_WIDTH)]] = Field(
+    rows: list[PublishRow] = Field(
         max_length=MAX_ROWS,
         description=(
             "`dfo_frame_grammar.Frame.build`'s own `rows` argument; empty is a valid frame "
@@ -541,7 +649,7 @@ class PublishFrameRequest(BaseModel):
         )
     )
 
-    recipe: Recipe | None = Field(
+    recipe: PostedRecipe | None = Field(
         default=None,
         description=(
             "the recipe that produced this frame. The door stores it beside the version, "
@@ -623,6 +731,21 @@ class PublishFrameRequest(BaseModel):
 
     @field_validator("steps", mode="after")
     @classmethod
+    def _drop_posted_reporters_combined(cls, value: list[Step] | None) -> list[Step] | None:
+        """The steps with no `reporters_combined`, which a read states from the frame's serving
+        run row (`description_record.served_record`), so a stored count is read by nothing.
+        A client republishing the steps a description states may carry it, and is accepted."""
+        if value is None:
+            return value
+        return [
+            step.model_copy(update={"reporters_combined": MISSING})
+            if step.reporters_combined is not MISSING
+            else step
+            for step in value
+        ]
+
+    @field_validator("steps", mode="after")
+    @classmethod
     def _check_continuation_params(cls, value: list[Step] | None) -> list[Step] | None:
         """Refuses the first `continue_series` step whose `params` do not state a continuation
         (`_continuation_params`), at a pointer to its `params`."""
@@ -644,39 +767,16 @@ class PublishFrameRequest(BaseModel):
     @field_validator("rows", mode="before")
     @classmethod
     def _bound_row_and_unit_keys(cls, value: object) -> object:
-        """Bounds the keys of each row, of its `unit` mapping, and of either side of a composed
-        unit, on the raw body, and permits a mapping only under `unit`. A cell that fails its
-        type is reported at a JSON Pointer that names every key above it, and dict-key type
-        constraints would do the same, so the only mappings a cell parser sees are ones whose
-        keys are bounded. Other shapes are left to the model."""
-        if not isinstance(value, list):
-            return value
-        for row in value:
-            if not isinstance(row, dict):
-                continue
-            _bound_keys(row, kind="row")
-            for key, cell in row.items():
-                if not isinstance(cell, dict):
-                    continue
-                if key != "unit":
-                    raise ValueError(
-                        f"row key {str(key)[:MAX_ECHO_CHARS]!r} carries a mapping value; only 'unit' may"
-                    )
-                _bound_keys(cell, kind="unit")
-                for side in cell.values():
-                    if isinstance(side, dict):
-                        _bound_keys(side, kind="unit")
+        """Bounds the keys of each row on the raw body (`check_row_keys`)."""
+        check_row_keys(value)
         return value
 
     @field_validator("rows", mode="after")
     @classmethod
     def _bound_units(cls, value: list[dict[str, RowCellValue]]) -> list[dict[str, RowCellValue]]:
-        """Bounds the NFC form of a unit's strings and a converted unit's `base_year`.
-        Pydantic has already checked cell shapes and row widths. This validator walks the
-        bounded rows in place."""
-        for row in value:
-            if "unit" in row:
-                _bound_unit_values(row["unit"])
+        """Bounds the NFC form of a unit's strings and a converted unit's `base_year`
+        (`check_row_units`)."""
+        check_row_units(value)
         return value
 
 
@@ -694,8 +794,29 @@ class PublishedFrameCoordinates(BaseModel):
     )
 
 
+class PublishedRecipeHashes(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    normal_form_hash: str = Field(
+        description="the normal_form_hash the frame's stored recipe holds, which names its cards"
+    )
+    replay_key: str = Field(
+        description=(
+            "the replay_key the frame's stored recipe holds, under which the replays route "
+            "finds the frame; for a recipe sent at schema_version 1, that of its canonical form"
+        )
+    )
+
+
 class PublishFrameResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     schema_version: Literal[1] = 1
     published: PublishedFrameCoordinates
+    recipe: PublishedRecipeHashes | None = Field(
+        default=None,
+        description=(
+            "the hashes the frame's stored recipe holds, as PUT .../recipe answers them; "
+            "null when the publish carried no recipe"
+        ),
+    )

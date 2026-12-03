@@ -34,7 +34,6 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Final
 
-from dfo_frame_grammar import Frame
 from pydantic import BaseModel, JsonValue
 from pydantic.experimental.missing_sentinel import MISSING
 
@@ -43,10 +42,11 @@ from code_index.shared import get_measure_index
 from dataset_store.clock import utc_now
 from dataset_store.snapshot import FrameLineage
 from datasets_api.description_record import (
+    PublishedFrameFacts,
     collapsed_record,
     mint_record,
     named_refs,
-    publish_record,
+    publish_record_of,
     selected_summed_refs,
     with_labels,
 )
@@ -67,8 +67,11 @@ from materialise.statistics import SeriesFigures
 
 logger = logging.getLogger(__name__)
 
-# Members that word a fact without stating one, which a republish may change.
-_WORDING_MEMBERS = frozenset({"label", "at_mint"})
+# Members a republish may change: those that word a fact without stating one, and a step's
+# reporter verdicts, `reporters_summed` and `reporters_combined`, which a read states from the
+# warnings the version's manifest serves whatever the record stores
+# (`description_record.served_record`).
+_WORDING_MEMBERS = frozenset({"label", "at_mint", "reporters_summed", "reporters_combined"})
 
 # A publish's label read has the description route's bound (`doors.description`).
 _PUBLISH_LABEL_READ_SECONDS: Final = 10.0
@@ -141,7 +144,8 @@ class CollapseDescriber:
     holds no record leaves the derived version without one. `summed` is set for a
     multi-contributor collapse (`description_record.collapsed_record`). `variables` are the
     StatVars a `groupby.codes` selection kept (`description_record.selected_summed_refs`),
-    `None` for a sum of every StatVar with data."""
+    `None` for a sum of every StatVar with data. `reporters_summed` says a total of the
+    collapse adds the rows of two or more reporting organisations."""
 
     figures: SeriesFigures
     labels: Mapping[str, str]
@@ -149,6 +153,7 @@ class CollapseDescriber:
     summed: bool = True
     adds: bool = True
     variables: tuple[str, ...] | None = None
+    reporters_summed: bool = False
 
     def describe(
         self, version: VersionRecord, *, base: DescriptionRecord | None
@@ -169,6 +174,7 @@ class CollapseDescriber:
             summed=self.summed,
             adds=self.adds,
             variables=self.variables,
+            reporters_summed=self.reporters_summed,
         )
         return with_labels(record, self.labels, read=self.read)
 
@@ -196,9 +202,12 @@ def mint_describers(
     collapsed_summed: bool = True,
     collapsed_adds: bool = True,
     collapsed_groupby: GroupbyOptions | None = None,
+    collapsed_reporters_summed: bool = False,
 ) -> MintDescribers:
     """The describers of a mint of `version`, and of the derived version it renders, which
     `collapsed_summed` says sums the definition's variables and `collapsed_groupby` summed,
+    adding the rows of two or more reporting organisations into one total where
+    `collapsed_reporters_summed` says so,
     with the labels both records name read in one batch, and the title they compose. A build
     that fails gives neither."""
 
@@ -210,6 +219,7 @@ def mint_describers(
             collapsed_summed=collapsed_summed,
             collapsed_adds=collapsed_adds,
             collapsed_groupby=collapsed_groupby,
+            collapsed_reporters_summed=collapsed_reporters_summed,
             code_index=code_index,
             enrichment=enrichment,
             deadline=deadline,
@@ -230,6 +240,7 @@ def _mint_describers(
     collapsed_summed: bool,
     collapsed_adds: bool = True,
     collapsed_groupby: GroupbyOptions | None = None,
+    collapsed_reporters_summed: bool = False,
 ) -> MintDescribers:
     provisional = mint_record(version, figures=figures, code_index=code_index, title=None)
     refs = named_refs(provisional)
@@ -245,6 +256,7 @@ def _mint_describers(
                 summed=collapsed_summed,
                 adds=collapsed_adds,
                 variables=variables,
+                reporters_summed=collapsed_reporters_summed,
             )
         )
     labels = read_labels(enrichment, refs, deadline=deadline)
@@ -265,6 +277,7 @@ def _mint_describers(
             summed=collapsed_summed,
             adds=collapsed_adds,
             variables=variables,
+            reporters_summed=collapsed_reporters_summed,
         ),
     )
 
@@ -286,10 +299,12 @@ def collapse_describer(
     summed: bool = True,
     adds: bool = True,
     groupby: GroupbyOptions | None = None,
+    reporters_summed: bool = False,
 ) -> CollapseDescriber | None:
     """The describer of a head's derived `version`, which `summed` says sums the definition's
-    variables and `groupby` summed, with the labels of what it names, or `None` when building
-    it failed. The version's facts hold its base's trace, which stands in for the base's
+    variables and `groupby` summed, adding the rows of two or more reporting organisations
+    into one total where `reporters_summed` says so, with the labels of what it names, or
+    `None` when building it failed. The version's facts hold its base's trace, which stands in for the base's
     record here."""
 
     def build() -> CollapseDescriber:
@@ -297,7 +312,13 @@ def collapse_describer(
         variables = _variables(version, groupby, code_index)
         refs = named_refs(
             collapsed_record(
-                base, version, figures=figures, summed=summed, adds=adds, variables=variables
+                base,
+                version,
+                figures=figures,
+                summed=summed,
+                adds=adds,
+                variables=variables,
+                reporters_summed=reporters_summed,
             )
         )
         return CollapseDescriber(
@@ -307,6 +328,7 @@ def collapse_describer(
             summed=summed,
             adds=adds,
             variables=variables,
+            reporters_summed=reporters_summed,
         )
 
     return _guarded(version, build)
@@ -314,7 +336,8 @@ def collapse_describer(
 
 @dataclass(frozen=True)
 class PublishDescriber:
-    """An `ops_` version's record, built from this publish's frame and posted steps.
+    """An `ops_` version's record, built from what this publish read of its frame (`facts`)
+    and its posted steps.
 
     It describes and settles only a stored version holding this publish's frame and lineage,
     which the door verifies apart. A version without a record gets one, unless `describes` is
@@ -331,8 +354,7 @@ class PublishDescriber:
     """
 
     steps: tuple[Step, ...] | None
-    frame: Frame
-    frame_sha256: str
+    facts: PublishedFrameFacts
     input_content_versions: tuple[str, ...]
     computed_at: datetime.datetime
     labels: Mapping[str, str]
@@ -348,8 +370,8 @@ class PublishDescriber:
         if self.built is not None and self.built[0] == version.facts:
             record = self.built[1]
         else:
-            record = publish_record(
-                version, steps=self.steps, frame=self.frame, computed_at=self.computed_at
+            record = publish_record_of(
+                version, steps=self.steps, facts=self.facts, computed_at=self.computed_at
             )
         return with_labels(record, self.labels, read=self.computed_at.date())
 
@@ -380,7 +402,7 @@ class PublishDescriber:
         return (
             isinstance(lineage, FrameLineage)
             and tuple(lineage.input_content_versions) == self.input_content_versions
-            and version.frame_sha256 == self.frame_sha256
+            and version.frame_sha256 == self.facts.frame_sha256
         )
 
 
@@ -388,13 +410,15 @@ def publish_describer(
     version: VersionRecord,
     *,
     steps: Sequence[Step] | None,
-    frame: Frame,
+    facts: PublishedFrameFacts,
     enrichment: EnrichmentLookup | None,
 ) -> PublishDescriber:
-    """The describer of a publish of `version`, computed now, with the labels its record
-    names, read within `_PUBLISH_LABEL_READ_SECONDS`. `version` holds this publish's lineage
-    and frame hash. `enrichment` `None` reads no label. When building the record fails, the
-    describer describes nothing and still settles a stored record."""
+    """The describer of a publish of `version`, computed now from `facts`, what the publish
+    read of its frame, with the labels its record names, read within
+    `_PUBLISH_LABEL_READ_SECONDS`. `version` holds this publish's lineage and frame hash.
+    `enrichment` `None` reads no label. When building the record fails, the describer
+    describes nothing and still settles a stored record. The describer holds no frame, so the
+    publish door reads the labels holding no ledger reservation (`doors.publish`)."""
     assert version.frame_sha256 is not None
     lineage = version.facts
     assert isinstance(lineage, FrameLineage)
@@ -402,8 +426,7 @@ def publish_describer(
     posted = None if steps is None else tuple(steps)
     describer = PublishDescriber(
         steps=posted,
-        frame=frame,
-        frame_sha256=version.frame_sha256,
+        facts=facts,
         input_content_versions=tuple(lineage.input_content_versions),
         computed_at=computed_at,
         labels={},
@@ -413,9 +436,10 @@ def publish_describer(
         return describer
 
     def labelled() -> PublishDescriber:
-        record = publish_record(version, steps=posted, frame=frame, computed_at=computed_at)
+        record = publish_record_of(version, steps=posted, facts=facts, computed_at=computed_at)
+        refs = named_refs(record)
         deadline = time.monotonic() + _PUBLISH_LABEL_READ_SECONDS
-        labels = read_labels(enrichment, named_refs(record), deadline=deadline)
+        labels = read_labels(enrichment, refs, deadline=deadline)
         return replace(describer, labels=labels, built=(lineage, record))
 
     built = _guarded(version, labelled)

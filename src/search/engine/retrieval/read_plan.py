@@ -22,11 +22,11 @@ and every consumer reads that plan rather than derive its own:
 
 Both carry the antichain-minimal members the preview reads and the years it reads
 (`plan_years`). The years apply before anything is counted, ranked or built: a per-pair
-plan builds only the series holding a point in them, and under `latest` serves each
-StatVar's one latest period from the series holding it (`PairPlan.served`), as a mint of
-the answer's Spec does. A role-bearing plan elects that year for each member once, over
-the rows it holds before any reduction (`elected_years`), and each of its `latest`
-reductions, the headline and the download read the year there. Every facet election ranks
+plan builds only the series holding a point in them, and under `latest` serves one period
+for the whole read from the series holding it (`PairPlan.served`), as a mint of the
+answer's Spec does. A role-bearing plan elects that year once, over the pooled rows every
+member holds before any reduction (`elected_years`), and each of its `latest` reductions,
+the headline and the download read the year there. Every facet election ranks
 a facet by the series it holds a point at in the years, then by the years of them its span
 covers, then by its count (`materialise.facets.rank_candidates`, the election a mint of
 the answer's Spec runs under
@@ -49,18 +49,27 @@ from typing import TYPE_CHECKING, NamedTuple
 from code_index.shared import get_index
 from materialise.facets import (
     FACET_AXES,
+    FacetBinding,
     MemberProbe,
+    NationalCurrency,
     overlaps_window,
+    read_as_datasets,
     read_variable_breadths,
     subject_probe,
 )
 from materialise.group_facets import elect_probes, is_populated
-from materialise.window import RequestedWindow, latest_period, latest_periods
+from materialise.national_currency import NationalCurrencyHold
+from materialise.window import RequestedWindow, latest_period
+from origin_catalogue.context import current_unit_hold
 from search.engine import extract as _extract
 from search.engine.clients.graph import Facet
 from search.engine.extract import read_window
 from search.engine.reading_coverage import CoverageYears, ReadingCoverage, observed_years
-from search.engine.retrieval.elected_dataset import elected_datasets, publishes
+from search.engine.retrieval.elected_dataset import (
+    elected_datasets,
+    provenance_axis,
+    publishes,
+)
 from search.engine.retrieval.facet_election import (
     RoleBulkCandidate,
     merge_scope_candidates,
@@ -71,12 +80,13 @@ from search.engine.retrieval.facet_election import (
     select_role_candidate,
     window_of,
 )
-from search.models import HeldKind, TimeWindow, in_window
+from search.models import HeldKind, ServedLatest, TimeWindow, in_window
 from search.observations import PreviewMode, preview_mode
 from search.scope_window import read_range as _read_range
 from search.scope_window import role_read_years
 from series_coverage.coverage_types import COVERAGE_ROLE_AXES
 from series_coverage.index import served_until
+from series_coverage.schema import ABSENT_ENTITY
 from statvar_members import AbsentReading, antichain_minimal_ids
 
 if TYPE_CHECKING:
@@ -91,7 +101,7 @@ if TYPE_CHECKING:
     from series_coverage.schema import YearHorizon
 
 type PlanYears = CoverageYears
-"""The years a preview reads: a year range, `"latest"` for each StatVar's one latest period
+"""The years a preview reads: a year range, `"latest"` for the read's one latest period
 (`materialise.window.latest_period`), or None for every date."""
 
 type YearBounds = tuple[int | None, int | None]
@@ -114,9 +124,10 @@ election of the plan serves it where the members hold it, as a mint of its Spec 
 (`materialise.group_facets.elect_group`)."""
 
 type Election = Callable[[ReadPlan], Mapping[str, int]]
-"""The year each member of a role-bearing plan elects for a `latest` read, counted over the
-rows that plan holds before any reduction (`retrieval.coverage.plan_election`). A member
-that elects no year is absent and serves its own latest period."""
+"""The one year a `latest` read of a role-bearing plan serves every member, counted over the
+pooled rows that plan holds before any reduction (`retrieval.coverage.plan_election`), keyed
+by member. Every member maps to that year, and the mapping is empty when no year is elected,
+where the read serves the newest period across its members."""
 
 
 def _omitted_by_role(omitted: Omissions, stat_var: str) -> dict[str, frozenset[str]]:
@@ -394,7 +405,7 @@ def kept_dates(
     if last is None:
         return dates
     through = served_until(
-        source=facet.provenance_id,
+        source=provenance_axis(facet),
         method=facet.measurement_method,
         newest=last,
         include=include,
@@ -424,7 +435,7 @@ def kept_points(
         d
         for d in dates
         if served_until(
-            source=facet.provenance_id,
+            source=provenance_axis(facet),
             method=facet.measurement_method,
             newest=d,
             include=include,
@@ -559,6 +570,51 @@ def year_of(date: str | None) -> int | None:
         return None
 
 
+def served_latest(
+    plan: ReadPlan,
+    served: Mapping[tuple[str, tuple[tuple[str, str], ...]], Sequence[tuple[object, ...]]],
+    *,
+    read: Collection[tuple[str, tuple[tuple[str, str], ...]]] | None,
+    as_planned: bool,
+) -> ServedLatest | None:
+    """What a `latest` preview of role-bearing `plan` served: the year of the one period its
+    `served` series hold, each keyed by StatVar and role tuple with its points dated first,
+    the series count, each of the plan's graph roles' distinct dcids among them, as a mint
+    of the Spec serving that period counts its rows, the served series themselves
+    (`ServedLatest.served`) and `read`, every series the preview read and succeeded on,
+    None for every series of the plan (`ServedLatest.read`). A series outside `read`, one
+    the preview did not dispatch or whose dispatch failed, keeps the coverage index's
+    dating.
+
+    The answer restates its headline from it where the headline its plan counted
+    (`retrieval.coverage.answer_headline`) no longer describes the read
+    (`observations.fetch._restated_headline`). None for another window, when the preview
+    serves nothing or more than one year, and when the preview found what the plan counted:
+    it served the year every member elected and, `as_planned`, served exactly the series of
+    `read` the plan dates in that year, so the planned headline stands."""
+    if plan.years != "latest" or plan.roles is None or not served:
+        return None
+    years = {year_of(str(point[0])) for points in served.values() for point in points}
+    if len(years) != 1 or (year := years.pop()) is None:
+        return None
+    elected = plan.elected_years or {}
+    if as_planned and all(elected.get(sv) == year for sv in plan.members):
+        return None
+    roles = set(plan.roles.role_names.values())
+    by_role: dict[str, set[str]] = {}
+    for _sv, role_tuple in served:
+        for role, dcid in role_tuple:
+            if role in roles and dcid != ABSENT_ENTITY:
+                by_role.setdefault(role, set()).add(dcid)
+    return ServedLatest(
+        year=year,
+        series=len(served),
+        role_counts={role: len(dcids) for role, dcids in by_role.items()},
+        served=frozenset(served),
+        read=None if read is None else frozenset(read),
+    )
+
+
 def _scope_group(
     series: Sequence[PlanSeries],
     *,
@@ -615,6 +671,7 @@ def _member_groups(
     years: PlanYears,
     index_sourced: bool,
     declared_defaults: DeclaredDefaults,
+    national_currency: NationalCurrency | None,
 ) -> tuple[dict[str, tuple[Facet, ...]], dict[str, frozenset[str]], tuple[str, ...]]:
     """The facets of the one group every member's preview dispatches at every series, in
     serving order, and each member's selection (`PairPlan.selections`): one election over
@@ -627,12 +684,19 @@ def _member_groups(
     order (`GroupElection.unserved`). `index_sourced` lets an index-resolved family's members agree on
     provenance and unit alone, as its mint does (`MaterialisationRequest.index_sourced`), and
     the group serves each of `declared_defaults` it holds. Each member's facets lead with the
-    election's ranked top among those it serves (`GroupElection.served`)."""
+    election's ranked top among those it serves (`GroupElection.served`). Under
+    `national_currency` the group selects no one unit, as a mint of the binding does, since
+    each place's candidates hold only its own currency (`plan_standard`)."""
     group = elect_probes(
         probes,
         window=plan_window(years),
         index_sourced=index_sourced,
         policies=declared_defaults,
+        bindings=(
+            {"unit": FacetBinding(state="national_currency", national_currency=national_currency)}
+            if national_currency is not None
+            else None
+        ),
     )
     if group is None:
         return dict.fromkeys(probes, ()), {}, ()
@@ -655,6 +719,7 @@ def _elect_groups(
     probes: Mapping[str, MemberProbe],
     index_sourced: bool,
     declared_defaults: DeclaredDefaults,
+    national_currency: NationalCurrency | None = None,
 ) -> tuple[tuple[PlanSeries, ...], str | None, dict[str, frozenset[str]], tuple[str, ...]]:
     """Each series with the group its preview dispatches, a scope read's one facet, each
     member's selection (`PairPlan.selections`), and the members the group leaves out
@@ -676,6 +741,7 @@ def _elect_groups(
         years=years,
         index_sourced=index_sourced and len(members) > 1,
         declared_defaults=declared_defaults,
+        national_currency=national_currency,
     )
     ids = {
         sv: tuple(f.facet_id for f in group if f.facet_id is not None)
@@ -749,7 +815,7 @@ class PairPlan:
     group.
 
     `held` keeps the series whose group has a point under `years`, and `served` those of them
-    the preview dispatches. That is every one, except that under `latest` a StatVar serves
+    the preview dispatches. That is every one, except that under `latest` the read serves
     one period, from the series holding it: the year it elected (`elected_years`), or
     without one the newest period its held series reach. `elect` is the election a
     role-bearing plan was built with, which every plan derived from it runs over its own
@@ -799,6 +865,7 @@ class PairPlan:
     served_years: ServedYears | None = None
     request_filtered: bool = field(default=False, compare=False)
     held_runs: tuple[HeldRun, ...] | None = field(default=None, compare=False, repr=False)
+    national_currency: NationalCurrency | None = None
 
     @property
     def declared_defaults(self) -> DeclaredDefaults:
@@ -819,10 +886,11 @@ class PairPlan:
 
     @cached_property
     def elected_years(self) -> Mapping[str, int] | None:
-        """The year each member elects for a `latest` read of this plan, counted once over
-        its held series less the rows it omits (`elect`). A member absent from it serves
-        its own latest period. None for a plan that is not role-bearing, holds no election
-        or reads a range or every date."""
+        """The one year a `latest` read of this plan serves, keyed by member, counted once
+        over the held series of every member less the rows it omits (`elect`). Empty when
+        no year is elected, and the read serves the newest period across its members. None
+        for a plan that is not role-bearing, holds no election or reads a range or every
+        date."""
         return _elected_years(self)
 
     def elected_year(self, sv: str) -> int | None:
@@ -835,28 +903,25 @@ class PairPlan:
     @property
     def served(self) -> tuple[PlanSeries, ...]:
         """The series the preview reads and the answer states. Under `latest`, the held
-        series at their StatVar's one period, as a mint keeps a StatVar's rows at that
-        period alone (`materialise.columnar.latest_rows`). A member that elected its year
-        (`elected_year`) serves the series whose group holds a point in it (`holds_year`).
-        Any other serves the series at its latest period
-        (`materialise.window.latest_periods` over each one's `PlanSeries.latest_period`): a
-        series whose own latest period is earlier serves nothing, and a StatVar none of
-        whose held series states a latest date keeps them all. Otherwise every held
-        series."""
+        series at the read's one period, as a mint of the answer's Spec keeps every
+        member's rows at that period alone (`materialise.generation._GroupRowStreamer`). With
+        a year elected (`elected_years`), the series whose group holds a point in it
+        (`holds_year`). With none, the series at the newest period any held series reaches
+        (`materialise.window.latest_period` over each one's `PlanSeries.latest_period`): a
+        series whose own latest period is earlier serves nothing, and a read none of whose
+        held series states a latest date keeps them all. Otherwise every held series."""
         held = self.held
         if self.years != "latest":
             return held
         elected = self.elected_years or {}
-        latest = latest_periods(
-            (s.stat_var, s.latest_period) for s in held if s.stat_var not in elected
-        )
+        latest = latest_period(s.latest_period for s in held if s.stat_var not in elected)
         return tuple(
             s
             for s in held
             if (
                 holds_year(s, elected[s.stat_var])
                 if s.stat_var in elected
-                else latest.get(s.stat_var) in (None, s.latest_period)
+                else latest in (None, s.latest_period)
             )
         )
 
@@ -899,7 +964,7 @@ class PairPlan:
         """This plan without the series binding an entity whose rows `omitted` leaves out of
         their StatVar. Every group stays as elected, as the read elects over the member's
         whole probe before it leaves those rows out. Under `latest` the rest then decide
-        each StatVar's period (`elected_years`, `served`), as a read omits before it
+        the read's period (`elected_years`, `served`), as a read omits before it
         reduces."""
         if not omitted:
             return self
@@ -917,24 +982,26 @@ class PairPlan:
     def narrowed(self, admits: Admits) -> PairPlan:
         """This plan under a request's facet filter: each series and each member's probe
         keep the candidates `admits` accepts, and every group is elected again from them."""
+
+        def kept(sv: str, candidates: Iterable[Facet]) -> tuple[Facet, ...]:
+            return tuple(c for c in candidates if admits(sv, c))
+
         narrowed = plan_pairs(
-            [
-                replace(s, candidates=tuple(c for c in s.candidates if admits(s.stat_var, c)))
-                for s in self.series
-            ],
+            [replace(s, candidates=kept(s.stat_var, s.candidates)) for s in self.series],
             members=self.members,
             years=self.years,
             scope=self.scope,
             roles=self.roles,
             places=self.places,
             probes={
-                sv: replace(probe, candidates=tuple(c for c in probe.candidates if admits(sv, c)))
+                sv: replace(probe, candidates=kept(sv, probe.candidates))
                 for sv, probe in self.probes.items()
             }
             or None,
             index_sourced=self.index_sourced,
             declared=self.declared,
             elect=self.elect,
+            national_currency=self.national_currency,
         )
         return replace(
             narrowed,
@@ -963,6 +1030,7 @@ class PairPlan:
             index_sourced=self.index_sourced,
             declared=self.declared,
             elect=self.elect,
+            national_currency=self.national_currency,
         )
         return replace(
             dated,
@@ -995,8 +1063,8 @@ class BulkPlan:
     members the group leaves out (`GroupElection.unserved`), as `PairPlan.unserved` does. `omitted` are the
     rows a conversion leaves out (`omitting`), whose pairs the candidates no longer hold,
     and `omitted_served` the members one of whose omitted rows falls in their years
-    (`member_years`). Under `latest` each member serves one year of its own
-    (`member_year`), as a mint reduces each StatVar to its own period. `elect` is the
+    (`member_years`). Under `latest` every member serves the read's one year
+    (`member_year`), as a mint of the answer's Spec reduces every member to one period. `elect` is the
     election the plan was built with, which every plan derived from it runs over its own
     rows (`elected_years`). `index_sourced` marks an index-resolved family, whose members
     agree on provenance and unit alone (`in_elected_datasets`), and `declared` the defaults
@@ -1048,10 +1116,11 @@ class BulkPlan:
 
     @cached_property
     def elected_years(self) -> Mapping[str, int] | None:
-        """The year each member elects for a `latest` read of this plan, counted once over
-        every pair of the facets it dispatches less the rows it omits (`elect`). A member
-        absent from it serves its own latest year (`member_year`). None for a plan that
-        holds no election or reads a range or every date."""
+        """The one year a `latest` read of this plan serves, keyed by member, counted once
+        over every pair of the facets each member dispatches less the rows it omits
+        (`elect`). Empty when no year is elected, and the read serves the year of the newest
+        period across its members (`member_year`). None for a plan that holds no election or
+        reads a range or every date."""
         return _elected_years(self)
 
     @property
@@ -1105,28 +1174,40 @@ class BulkPlan:
         return tuple(sv for sv in self.members if self.selected_candidates(sv))
 
     def member_year(self, sv: str) -> int | None:
-        """The year a `latest` read serves `sv` in: the year it elected (`elected_years`),
-        or for a member that elected none the year of its latest period under the elected
-        facet, the leading year of `materialise.window.latest_period` over its pairs'
-        latest dates less the years a read holds back of each (`kept_dates`). Both are read
-        after any omission (`omitting`). Coverage knows only years, so the plan fixes the
-        year and the bulk read reduces `sv`'s points within it by the same definition. None
-        for a member the facets its group's selection serves it hold no dated pair of."""
+        """The year a `latest` read serves `sv` in, the read's one year: the year it elected
+        (`elected_years`), or with none the year of the newest period across the read, the
+        leading year of `materialise.window.latest_period` over the latest dates of every
+        served member's pairs less the years a read holds back of each (`kept_dates`) and
+        under the facets its group's selection serves it. Both are read after any omission
+        (`omitting`). Coverage knows only years, so the plan fixes the year and the bulk read
+        reduces the points within it by the same definition. None for a member the facets its
+        group's selection serves it hold no dated pair of."""
         if self.elected is None:
             return None
         if (year := (self.elected_years or {}).get(sv)) is not None:
             return year
+        if not any(
+            kept_dates(c, (None, c.latest_date)) is not None for c in self.selected_candidates(sv)
+        ):
+            return None
+        return self._newest_year
+
+    @cached_property
+    def _newest_year(self) -> int | None:
+        """The year of the newest period any served member's pairs reach under the facets
+        its group's selection serves it, less the years a read holds back (`member_year`)."""
         return year_of(
             latest_period(
                 dates[1]
-                for c in self.selected_candidates(sv)
+                for member in self.served_members
+                for c in self.selected_candidates(member)
                 if (dates := kept_dates(c, (None, c.latest_date))) is not None
             )
         )
 
     def member_years(self, sv: str) -> YearBounds:
-        """The years the read serves `sv` in: under `latest` its one year alone
-        (`member_year`), as a mint reduces each StatVar to its own period, else the plan's
+        """The years the read serves `sv` in: under `latest` the read's one year alone
+        (`member_year`), as a mint reduces every member to one period, else the plan's
         range, unbounded for a dateless read."""
         if self.years == "latest":
             year = self.member_year(sv)
@@ -1173,6 +1254,16 @@ class BulkPlan:
             years = self.member_years(sv)
             for candidate in self.served_candidates(sv):
                 yield sv, candidate, years
+
+    @cached_property
+    def pair_members(self) -> frozenset[str]:
+        """The members the pairs hold data for in their member's years under the facets
+        the read dispatches (`member_pairs`, `members_with_data`), read once per plan for
+        the scope an answer lists and its coverage counts (`coverage.scope_members`)."""
+        members: set[str] = set()
+        for _sv, c, (first, last) in self.member_pairs():
+            members |= c.pairs.members_with_data(first_year=first, last_year=last)
+        return frozenset(members)
 
     @property
     def merges(self) -> bool:
@@ -1280,12 +1371,13 @@ class BulkPlan:
             counted[sv] = counts
         return counted
 
-    @property
+    @cached_property
     def population(self) -> int:
         """The series the read can serve: one per full role tuple with an observation in its
         member's years under the facets the read dispatches (`member_pairs`, or
         `counted_pairs` when its pairs read several facets (`merges`)). The bulk read's
-        truncation baseline."""
+        truncation baseline, counted once per plan, which coverage, the answer's facets and
+        each served-nothing gate read."""
         if self.merges:
             return sum(len(counts) for counts in self.counted_pairs.values())
         return sum(
@@ -1507,7 +1599,7 @@ def _collapsed_counts(
     tuples: dict[RoleTuple, int] = {}
     by_year: dict[tuple[RoleTuple, tuple[str | None, ...], int], int] = {}
     for c in candidates:
-        identity = (c.unit, c.measurement_method, c.provenance_id)
+        identity = (c.unit, c.measurement_method, provenance_axis(c))
         for role_tuple, counts in c.pairs.year_counts(first_year=first, last_year=last):
             for year, n_obs in counts:
                 key = (role_tuple, identity, year)
@@ -1620,12 +1712,13 @@ def served_units(plan: ReadPlan) -> frozenset[str | None]:
 
 
 def served_facet_keys(plan: ReadPlan) -> frozenset[tuple[str | None, str | None]]:
-    """The native unit and provenance of each facet `plan` serves (`served_units`)."""
+    """The native unit and provenance-axis value (`provenance_axis`, a declared dataset's id
+    for a member's facet) of each facet `plan` serves (`served_units`)."""
     if isinstance(plan, PairPlan):
-        return frozenset((f.unit, f.provenance_id) for s in plan.served for f in s.group)
+        return frozenset((f.unit, provenance_axis(f)) for s in plan.served for f in s.group)
     if plan.population == 0:
         return frozenset()
-    return frozenset((facet.unit, facet.provenance_id) for facet in plan.served_facets)
+    return frozenset((facet.unit, provenance_axis(facet)) for facet in plan.served_facets)
 
 
 def plan_roles(plan: ReadPlan) -> tuple[str, ...]:
@@ -1693,21 +1786,25 @@ def facets_served(plan: ReadPlan) -> list[Facet]:
 
     A per-series plan lists them by source: most points served first (one per series under
     `latest`, else `series_points` in the plan's years, summed across the series a source
-    serves), then by provenance dcid, then by facet id. The order is the plan's alone, so a
-    first answer and its resubmit cite the same sources in the same order whatever order
-    their places were probed in."""
+    serves), then by provenance axis value (`elected_dataset.provenance_axis`), then by facet
+    id. The order is the plan's alone, so a first answer and its resubmit cite the same
+    sources in the same order whatever order their places were probed in."""
     if isinstance(plan, PairPlan):
         read = plan.years if isinstance(plan.years, TimeWindow) else None
         points: dict[str | None, int] = {}
         facets: list[Facet] = []
         for s in plan.served:
             n = 1 if plan.years == "latest" else series_points(s, read)
-            for provenance in {f.provenance_id for f in s.group}:
+            for provenance in {provenance_axis(f) for f in s.group}:
                 points[provenance] = points.get(provenance, 0) + n
             facets.extend(s.group)
         return sorted(
             facets,
-            key=lambda f: (-points[f.provenance_id], f.provenance_id or "", f.facet_id or ""),
+            key=lambda f: (
+                -points[provenance_axis(f)],
+                provenance_axis(f) or "",
+                f.facet_id or "",
+            ),
         )
     if plan.elected is None:
         return []
@@ -1799,9 +1896,12 @@ def series_facets(plan: ReadPlan | None) -> list[Facet | RoleBulkCandidate]:
 
 def served_provenances(plan: ReadPlan | None) -> tuple[str, ...]:
     """The distinct provenances of the series `plan` serves (`series_facets`), in serving
-    order."""
+    order, each read on the provenance axis (`elected_dataset.provenance_axis`), so a member
+    provenance appears as its declared dataset's id."""
     return tuple(
-        dict.fromkeys(facet.provenance_id for facet in series_facets(plan) if facet.provenance_id)
+        dict.fromkeys(
+            provenance for facet in series_facets(plan) if (provenance := provenance_axis(facet))
+        )
     )
 
 
@@ -1934,6 +2034,26 @@ def held_stat_vars(plan: ReadPlan) -> frozenset[str]:
     if plan.population == 0:
         return frozenset()
     return frozenset(plan.served_members)
+
+
+def stat_vars_with_points(plan: ReadPlan | None) -> frozenset[str]:
+    """The StatVars `plan` serves a point of in the years it serves each: a per-series
+    plan's held series (`PairPlan.held`), a bulk plan's served members whose selected
+    facets hold a pair with data in their own years (`BulkPlan.member_years`). Empty for
+    no plan."""
+    if plan is None:
+        return frozenset()
+    if isinstance(plan, PairPlan):
+        return frozenset(s.stat_var for s in plan.held)
+    return frozenset(
+        sv
+        for sv in plan.served_members
+        for first, last in (plan.member_years(sv),)
+        if any(
+            c.pairs.n_with_data(first_year=first, last_year=last)
+            for c in plan.selected_candidates(sv)
+        )
+    )
 
 
 def newest_served_year(plan: ReadPlan) -> int | None:
@@ -2084,9 +2204,9 @@ def in_elected_datasets(plan: ReadPlan, member_facts: Mapping[str, MemberFacts])
     elected dataset publishes (`elected_dataset.publishes`), and every group and bulk facet
     elected again from them (`narrowed`), under the defaults its populated members then
     declare (`declared_defaults`). A mint filters a member's candidates by the same test
-    before it ranks (`materialise.facets.dataset_candidates`) and agrees on declared defaults
-    over the members still populated (`materialise.group_facets._group_declared_policies`),
-    so an answer and a mint of its Spec elect within one dataset and under one method, and a
+    before it ranks (`materialise.facets.dataset_candidates`), and agrees on declared
+    defaults over the members still populated
+    (`materialise.group_facets._group_declared_policies`), so an answer and a mint of its Spec elect within one dataset and under one method, and a
     member holding data under another dataset alone serves nothing. Every resolver passes
     its plan through here. A plan every member of which has an elected dataset reads an
     index-resolved family, so its group agrees on provenance and unit alone
@@ -2113,6 +2233,27 @@ def plan_probes(plan: ReadPlan | None) -> Mapping[str, MemberProbe] | None:
     return plan.probes if isinstance(plan, PairPlan) else None
 
 
+def _as_datasets(facets: tuple[Facet, ...]) -> tuple[Facet, ...]:
+    """`facets` as a mint reads them (`materialise.facets.read_as_datasets`): `facets` itself
+    when no facet is a declared dataset's member."""
+    read = read_as_datasets(facets)
+    return facets if all(a is b for a, b in zip(read, facets, strict=True)) else tuple(read)
+
+
+def _series_as_datasets(series: PlanSeries) -> PlanSeries:
+    """`series` with its candidates and group read as a mint reads them (`_as_datasets`)."""
+    candidates, group = _as_datasets(series.candidates), _as_datasets(series.group)
+    if candidates is series.candidates and group is series.group:
+        return series
+    return replace(series, candidates=candidates, group=group)
+
+
+def _probe_as_datasets(probe: MemberProbe) -> MemberProbe:
+    """`probe` with its candidates read as a mint reads them (`_as_datasets`)."""
+    candidates = _as_datasets(probe.candidates)
+    return probe if candidates is probe.candidates else replace(probe, candidates=candidates)
+
+
 def plan_pairs(
     series: Iterable[PlanSeries],
     *,
@@ -2126,6 +2267,7 @@ def plan_pairs(
     index_sourced: bool = False,
     declared: DeclaredPolicies,
     elect: Election | None = None,
+    national_currency: NationalCurrency | None = None,
 ) -> PairPlan:
     """A per-series plan over `series`, each member's group elected under `years` from its
     probe: `probes`, or with none each member's own series (`series_probes`), which a plan
@@ -2136,8 +2278,14 @@ def plan_pairs(
     election of the year its `latest` read serves each member in. `index_sourced` marks an
     index-resolved family (`PairPlan.index_sourced`), and `declared` the defaults each
     member declares, those every populated member declares serving where a group holds them
-    (`PairPlan.declared_defaults`)."""
-    series = list(series)
+    (`PairPlan.declared_defaults`). `national_currency` elects under a unit bound to each
+    place's national currency (`PairPlan.national_currency`). Every candidate is read as a mint
+    reads it (`materialise.facets.read_as_datasets`) before any election, so the member
+    provenances of a declared dataset elect as one table whatever dataset a member's family
+    elects."""
+    series = [_series_as_datasets(s) for s in series]
+    if probes is not None:
+        probes = {sv: _probe_as_datasets(probe) for sv, probe in probes.items()}
     if probes is None:
         probes = series_probes(
             series,
@@ -2153,6 +2301,7 @@ def plan_pairs(
         probes=probes,
         index_sourced=index_sourced,
         declared_defaults=declared_defaults,
+        national_currency=national_currency,
     )
     return PairPlan(
         members=tuple(members),
@@ -2168,6 +2317,7 @@ def plan_pairs(
         index_sourced=index_sourced,
         declared=declared,
         elect=elect,
+        national_currency=national_currency,
     )
 
 
@@ -2201,7 +2351,7 @@ def plan_role_read(
     that reads in bulk. Above the cap one bulk read serves the facet
     `facet_election.select_role_candidate` elects from `candidates(members)` inside
     `read_years`. Either plan holds `elect`, the one election of the year its `latest` read
-    serves each member in (`PairPlan.elected_years`, `BulkPlan.elected_years`).
+    serves every member in (`PairPlan.elected_years`, `BulkPlan.elected_years`).
     """
     members = tuple(sv_dcids)
     mode = preview_mode(
@@ -2236,6 +2386,11 @@ def plan_role_read(
     )
 
 
+# The binding a national-currency hold reads under: it holds subject-only reads alone
+# (`pipeline._phase_unit_hold_shape`, `facets.national_currency_unservable`).
+_HELD_NATIONAL_CURRENCY = NationalCurrency(role="observationAbout")
+
+
 def plan_standard(
     facets_by_series: Mapping[tuple[str, str], Sequence[Facet]],
     *,
@@ -2250,7 +2405,10 @@ def plan_standard(
     `observationAbout`, or with `scope` one facet elected across every place, under the
     defaults the members declare (`declared`). `places` are the places the read was asked
     for, including any holding no facet. A plan at one place reads each variable's whole
-    breadth by `deadline` when a tie needs it (`plan_pairs`)."""
+    breadth by `deadline` when a tie needs it (`plan_pairs`). Under a national-currency
+    unit hold (`materialise.national_currency.NationalCurrencyHold`) each place's facets
+    hold only its own currency, so the group selects no one unit, as a mint of the
+    binding does (`PairPlan.national_currency`)."""
     kept = set(members)
     return plan_pairs(
         (
@@ -2266,4 +2424,9 @@ def plan_standard(
         places=places,
         deadline=deadline,
         declared=declared,
+        national_currency=(
+            _HELD_NATIONAL_CURRENCY
+            if isinstance(current_unit_hold(), NationalCurrencyHold)
+            else None
+        ),
     )

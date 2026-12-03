@@ -5,17 +5,23 @@ Frame-level fixtures cover shapes that facet selection cannot produce in the mat
 
 from __future__ import annotations
 
+import gc
 import json
 import math
+import random
+import weakref
 from typing import get_args
 
 import pytest
 
+from materialise.continued_series import ContinuedSeries
 from materialise.frame_build import build_frame
 from materialise.statistics import (
     SERIES_STATISTICS_SCHEMA,
     EntityFigure,
+    RoleEntities,
     RoleFigure,
+    SeriesCounts,
     SeriesFigures,
     SeriesStatisticsSink,
     SourceUnitFigure,
@@ -23,8 +29,12 @@ from materialise.statistics import (
     StatusFigures,
     compute_series_statistics_table,
     count_statuses,
+    fold_series_figures,
     method_status_classes,
+    summarise_series,
 )
+
+from ._canonical_frame import frame_of_document, stored_canonical_frame_959f8bc
 
 _STAT_VAR = "dcid:MalariaGrantDisbursements"
 
@@ -891,4 +901,178 @@ def test_each_roles_entities_count_the_distinct_variables_holding_them_across_ch
                 EntityFigure(ref="dcid:country/KEN", variables=2),
             ),
         ),
+    )
+
+
+def test_fold_frees_each_table_before_the_next_slice_is_read():
+    chunks = [[_row("dcid:A", "2020")], [_row("dcid:B", "2020")], [_row("dcid:C", "2020")]]
+    folded: list[weakref.ref] = []
+    alive_when_read: list[bool] = []
+
+    def slices():
+        for rows in chunks:
+            # The previous slice is already folded, so nothing should still hold it.
+            gc.collect()
+            alive_when_read.extend(ref() is not None for ref in folded)
+            table = compute_series_statistics_table(
+                build_frame(role_keys=("recipient",), rows=rows)
+            )
+            folded.append(weakref.ref(table))
+            yield table
+            del table
+
+    figures = fold_series_figures(slices(), continuing=())
+
+    assert figures.series == 3
+    assert len(folded) == 3
+    assert alive_when_read == [False, False, False]
+
+
+def _counts_of(figures: SeriesFigures) -> SeriesCounts:
+    return SeriesCounts(
+        series=figures.series,
+        span=figures.span,
+        grain=figures.grain,
+        latest_period=figures.latest_period,
+        series_reaching_latest=figures.series_reaching_latest,
+        entities_by_role=tuple(
+            RoleEntities(role=figure.role, entities=figure.entities)
+            for figure in figures.entities_by_role
+        ),
+        by_source_unit=figures.by_source_unit,
+        status=figures.status,
+    )
+
+
+_REPORTED_SOURCE = "provenance/IMFWorldEconomicOutlook"
+_SOURCES = (None, _REPORTED_SOURCE, "provenance/CRS")
+_UNITS = (None, "USDollar", {"currency": "USD", "prices": "constant", "base_year": 2022})
+_METHODS = (None, "Estimated", "Modelled", "Survey")
+
+
+def _generated_case(
+    seed: int,
+) -> tuple[list[list[dict[str, object]]], list[tuple[ContinuedSeries, ...]]]:
+    """Frames cut at identity boundaries and continuation sets, scoped and unscoped, drawn
+    from `seed`. Each identity holds one to three methods, each method's rows ending in its
+    own year, and a few identities end in a month so grains mix."""
+    rng = random.Random(seed)
+    identities = [
+        (f"dcid:Var{stat_var}", f"dcid:country/C{recipient}", source, unit)
+        for stat_var in range(rng.randint(1, 3))
+        for recipient in range(rng.randint(1, 4))
+        for source, unit in ((rng.choice(_SOURCES), rng.choice(_UNITS)), (_SOURCES[1], None))
+    ]
+    rng.shuffle(identities)
+    month = rng.random() < 0.1
+    chunks: list[list[dict[str, object]]] = [[]]
+    seen = set()
+    for stat_var, recipient, source, unit in identities:
+        key = (stat_var, recipient, source, json.dumps(unit, sort_keys=True))
+        if key in seen:
+            continue
+        seen.add(key)
+        if chunks[-1] and rng.random() < 0.4:
+            chunks.append([])
+        for method in rng.sample(_METHODS, rng.randint(1, 3)):
+            start, end = rng.randint(2010, 2018), rng.randint(2018, 2022)
+            periods = [str(year) for year in range(start, end + 1)]
+            if month and rng.random() < 0.3:
+                periods[-1] = f"{end}-06"
+            chunks[-1] += [
+                {
+                    "stat_var": stat_var,
+                    "recipient": recipient,
+                    "time_period": period,
+                    "value": float(index),
+                    "measurementMethod": method,
+                    "provenance": source,
+                    "unit": unit,
+                }
+                for index, period in enumerate(periods)
+            ]
+    continuations = [
+        (),
+        *(
+            tuple(
+                ContinuedSeries(
+                    method=rng.choice([m for m in _METHODS if m is not None]),
+                    continues=rng.choice(_METHODS),
+                    provenance=rng.choice(_SOURCES),
+                )
+                for _ in range(rng.randint(1, 3))
+            )
+            for _ in range(4)
+        ),
+    ]
+    return chunks, continuations
+
+
+def _tables(chunks: list[list[dict[str, object]]], role_keys: tuple[str, ...]) -> list:
+    return [
+        compute_series_statistics_table(build_frame(role_keys=role_keys, rows=rows))
+        for rows in chunks
+    ]
+
+
+@pytest.mark.parametrize("seed", range(150))
+def test_a_series_summary_counts_what_the_fold_counts_under_any_continuations(seed):
+    chunks, continuations = _generated_case(seed)
+    tables = _tables(chunks, ("recipient",))
+
+    summary = summarise_series(tables)
+
+    for continuing in continuations:
+        expected = _counts_of(fold_series_figures(tables, continuing=continuing))
+        assert summary.counted(continuing) == expected, continuing
+
+
+def _continued_rows() -> list[dict[str, object]]:
+    """A reported series to 2024 under a null method, continued by estimates to 2026, beside
+    a second recipient reported only to 2024."""
+    return [
+        {
+            "stat_var": "dcid:Var0",
+            "recipient": recipient,
+            "time_period": str(year),
+            "value": float(year - 2015),
+            "measurementMethod": "Estimated" if year >= 2025 else None,
+            "provenance": _REPORTED_SOURCE,
+        }
+        for recipient in ("country/ZMB", "country/KEN")
+        for year in range(2016, 2027 if recipient == "country/ZMB" else 2025)
+    ]
+
+
+def _fixture_frames() -> list:
+    _, _, document = stored_canonical_frame_959f8bc()
+    return [
+        pytest.param(frame_of_document(document), id="stored-canonical-frame-959f8bc"),
+        pytest.param(
+            build_frame(role_keys=("recipient",), rows=_continued_rows()),
+            id="continued-estimates",
+        ),
+    ]
+
+
+@pytest.mark.parametrize("frame", _fixture_frames())
+@pytest.mark.parametrize(
+    "continuing",
+    [
+        pytest.param((), id="none"),
+        pytest.param(
+            (ContinuedSeries(method="Estimated", continues=None, provenance=_REPORTED_SOURCE),),
+            id="scoped",
+        ),
+        pytest.param(
+            (ContinuedSeries(method="Estimated", continues=None, provenance=None),),
+            id="unscoped",
+        ),
+    ],
+)
+def test_a_fixture_frames_summary_counts_what_the_fold_counts(frame, continuing):
+    tables = [compute_series_statistics_table(frame)]
+
+    assert summarise_series(tables).counted(continuing) == _counts_of(
+        fold_series_figures(tables, continuing=continuing)
     )

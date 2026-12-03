@@ -21,6 +21,7 @@ from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN
 from pydantic import BaseModel, ConfigDict, Field
 
 from dfo_analysis_engine.artifact import Exclusion, Observation, Time
+from dfo_analysis_engine.engine.move_facts import MoveFacts
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -59,6 +60,10 @@ class VerbResult(BaseModel):
       periods with `per_period`. `None` for a call with no `limit` and for
       every other verb.
     - `exclusions`/`time`: as `Trace` carries them.
+    - `move_facts`: the facts over the result frame that guard the calls a
+      caller offers on it (`engine.move_facts.MoveFacts`, the field set of the
+      mint manifest's `move_facts`), keeping their nulls. Absent when they
+      cannot be read.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -74,6 +79,7 @@ class VerbResult(BaseModel):
     ranked_before_limit: int | None = Field(default=None, ge=0)
     exclusions: tuple[Exclusion, ...] = ()
     time: Time = Field(default_factory=Observation)
+    move_facts: MoveFacts | None = Field(default=None, exclude_if=lambda facts: facts is None)
 
 
 VERB_OUTPUT_SCHEMA: dict[str, Any] = VerbResult.model_json_schema(mode="serialization")

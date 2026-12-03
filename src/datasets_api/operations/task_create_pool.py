@@ -5,7 +5,9 @@ A stored read past its head's recheck window records the check's row in the requ
 so the create runs while the read resolves, reads and builds the rest of its answer. The pool
 holds `TASK_CREATE_WORKERS` threads and at most `TASK_CREATE_CAPACITY` creates queued or
 running. A create offered to a full pool, or to one shut down, is refused, and the read answers
-`stale`. The pool starts no thread until its first create.
+`stale`. The pool starts no thread until its first create. An analysis root read hands it the
+queue of a move facts refill too (`analysis_roots.LiveRootSource._offer_refills`), which no
+door joins and which a later read queues again if it is refused or freezes.
 
 Cloud Run throttles an instance's CPU once no request is in flight, so a create still running
 after its response left could freeze until the next request and outlive its deadline. A door

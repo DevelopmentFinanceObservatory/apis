@@ -828,7 +828,7 @@ class ShareOfOpSpec(_TwoSidedOpSpec):
     each side; empty binds nothing, and -- unlike `compare`'s ambiguous-
     slice refusal -- more than one row per period on a side is not an
     error here, it is summed (`dfo_analysis_engine.engine.share_of`'s own
-    docstring: "fsum for any summed side").
+    docstring: `sums.summed_total` totals any summed side).
 
     `numerator_unit`/`denominator_unit` pin each side's unit independently,
     the same disambiguation-retry shape `CompareOpSpec.left_unit`/

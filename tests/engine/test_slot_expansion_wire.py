@@ -375,6 +375,7 @@ class TestNearestRealWiresBothFields:
         suggestions, warnings, _reads, _presence = _suggest_nearest_real(
             scope_selection=ScopeState(),
             operations=(),
+            excluded=frozenset(),
             request_catalogue=None,
             graph=_nr_graph(crs_purpose=_HEALTH, prop_b=_NR_VAL_B_OTHER),
             sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -414,6 +415,7 @@ class TestNearestRealWiresBothFields:
         suggestions, warnings, _reads, _presence = _suggest_nearest_real(
             scope_selection=ScopeState(),
             operations=(),
+            excluded=frozenset(),
             request_catalogue=None,
             graph=_nr_graph(crs_purpose=_NR_UNRELATED_PURPOSE, prop_b=_NR_VAL_B1),
             sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -460,7 +462,7 @@ def _index_carrying_the_fixture_family(*, member_crs_purpose: str) -> CodeIndex:
         measurement_denominator=None,
         observation_properties=("financingProvider", "financingRecipient"),
         constraint_properties={"crsPurpose": member_crs_purpose},
-        provenances=(_TEST_PROVENANCE,),
+        datasets=(_TEST_PROVENANCE,),
     )
     edited = CodeIndex(
         stamp=index.stamp,
@@ -470,7 +472,7 @@ def _index_carrying_the_fixture_family(*, member_crs_purpose: str) -> CodeIndex:
         datasets=(
             *index.datasets.values(),
             DatasetDeclaration(
-                provenance=_TEST_PROVENANCE,
+                id=_TEST_PROVENANCE,
                 label="Test financing flows",
                 description="A test table.",
                 opt_in=False,

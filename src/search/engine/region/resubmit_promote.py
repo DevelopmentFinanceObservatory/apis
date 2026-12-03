@@ -13,11 +13,13 @@ from typing import TYPE_CHECKING
 
 from dfo_spec_kit.identity import IdentityError
 
+from origin_catalogue import UnitEmptied
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.config import settings
 from search.engine.envelope import now_ms
 from search.engine.region.phase_timing import book_unbooked_time, booked_ms
+from search.engine.region.place_roles import place_order
 from search.engine.region.promote_bindings import _phase_build_bindings
 from search.engine.region.promote_edits import _phase_detect_edits
 from search.engine.region.promote_finalize import _phase_finalize
@@ -31,6 +33,7 @@ from search.engine.region.promote_survivors import _phase_resolve_survivors
 from search.engine.region.promote_validate import _phase_validate
 from search.engine.region.related_read import settle_pending_related
 from search.engine.region.requirements import with_requirement_departures
+from search.engine.region.resubmit_request import emptied_unit_refusal, identity_unit_held_reads
 from search.engine.region.result import RegionResult, with_departure_facts
 from search.engine.retrieval.bound_values import ResubmitWalk, RoleClassWalks
 from search.engine.spec_id import identity_spec_id
@@ -125,8 +128,20 @@ def _resolve_standard_promote(
     )
 
     unbooked: dict[str, int] = {}
+    held_reads = contextlib.ExitStack()
+    holding = False
+    emptied: UnitEmptied | None = None
     try:
         for phase in _PROMOTE_PHASES:
+            # Every phase after the member election reads under the identity's unit hold
+            # over the members it elected (`identity_unit_held_reads`).
+            if state.stat_var_dcids and not holding:
+                holding = True
+                emptied = held_reads.enter_context(
+                    identity_unit_held_reads(
+                        state.inp.identity.facets, members=state.stat_var_dcids
+                    )
+                )
             t0, booked_before = now_ms(), booked_ms(state)
             try:
                 result = phase(state)
@@ -142,6 +157,12 @@ def _resolve_standard_promote(
                     booked=booked_ms(state) - booked_before,
                 )
             if result is not None:
+                if result.status == "no_data" and result.no_data_reason == "no_observations":
+                    refusal = emptied_unit_refusal(
+                        _read_places(state), state.stat_var_dcids, emptied
+                    )
+                    if refusal is not None:
+                        raise refusal
                 # Include timings from phases that returned early, the departures of the
                 # posted values the answer leaves unapplied (`with_requirement_departures`),
                 # and the departures raised beside the warnings the result keeps. A resubmit posts no words for any
@@ -163,7 +184,18 @@ def _resolve_standard_promote(
     finally:
         # Grounding starts the related-measures reads and only finalisation takes them, so
         # however the pass ends it waits for them here, and none outlives the answer.
-        settle_pending_related(state.related_read)
+        try:
+            settle_pending_related(state.related_read)
+        finally:
+            held_reads.close()
+
+
+def _read_places(state: _PromoteState) -> list[str]:
+    """The places the resubmit's read resolved (`PlaceContext.roles`), none before the place
+    phase ran."""
+    if state.place is None:
+        return []
+    return place_order(dcid for dcid, _role in state.place.roles.roles)
 
 
 def _walk_spec_id(definition: BaseIdentity) -> str | None:

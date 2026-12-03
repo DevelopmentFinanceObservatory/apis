@@ -69,18 +69,24 @@ def elected_result(
     pool: PolicyPool,
     choice: PolicyChoice,
     reply: _UniversalBindOutput | None = None,
+    drafted: Sequence[SlotBindingDraft] | None = None,
 ) -> BindResult:
     """The result of `binder` electing `request`'s menu shape `elected` with `drafts`, its
     slot drafts with the engine's rules already applied (`bind.ground_bind_output`), from
     the house policies' `pool` and `choice`.
 
     `reply` is a model's reply in the bind schema, whose other fields (`also_plausible`,
-    `unplaced`, `measuring`) the result keeps; None for a bind no model wrote. Raises
+    `unplaced`, `measuring`) the result keeps; None for a bind no model wrote. `drafted` are
+    the drafts before grounding (`bind._UniversalBindOutput.drafted`), where `reply` does
+    not carry them. Raises
     `PolicyContractError` when `elected` is not the shape the policies chose."""
     if elected != choice.survivor or not 0 <= elected < len(request.shapes):
         raise PolicyContractError(
             f"{binder} elected menu shape {elected}, the house policies chose {choice.survivor}"
         )
     base = reply if reply is not None else _UniversalBindOutput(chosen_shape_index=elected)
-    output = base.model_copy(update={"chosen_shape_index": elected, "bindings": list(drafts)})
+    update: dict[str, object] = {"chosen_shape_index": elected, "bindings": list(drafts)}
+    if drafted is not None:
+        update["drafted"] = list(drafted)
+    output = base.model_copy(update=update)
     return BindResult(output=output, binder=binder, policy_pool=pool, policy_choice=choice)

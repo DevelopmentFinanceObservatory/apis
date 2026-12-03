@@ -24,6 +24,7 @@ from assembler.mint.provenance import _partial_period
 from assembler.ports import FrameRef
 from assembler.testing import build_resolved_frame
 from dataset_store.snapshot import ManifestFacts
+from datasets_api import current
 from datasets_api.manifest import (
     incomplete_after,
     judged_record,
@@ -31,6 +32,7 @@ from datasets_api.manifest import (
     year_coverage,
 )
 from datasets_api.manifest_models import Manifest
+from datasets_api.mint_models import MintOptions
 from materialise import MaterialisationRequest, MaterialisationResult
 from materialise.held_runs import HeldRun
 from materialise.window import RequestedWindow
@@ -172,6 +174,47 @@ def test_a_dac1_frame_reaching_2025_is_not_flagged_and_keeps_2025(
     assert minted.coverage.window is not None and minted.coverage.window["end_year"] == 2025
     assert _recorded(rig, minted) == []
     assert not _flagged(rig, minted)
+
+
+# The default enrichment, whose render reads its roles' types, so the file states move facts.
+_FRAME_FILE = MintOptions(format="parquet", bundle=False, layout="frame", enrichment="default")
+
+
+def _frame_file_facts(minted: Manifest) -> object:
+    (facts,) = [entry.move_facts for entry in minted.artifacts if entry.move_facts is not None]
+    return facts
+
+
+@pytest.mark.parametrize("rendered_from", ["mint", "stored_frame"])
+def test_a_frame_file_of_a_version_judged_complete_states_its_last_period_complete(
+    version_store: FakeVersionRecordDatasetStore,
+    monkeypatch: pytest.MonkeyPatch,
+    rendered_from: str,
+) -> None:
+    """A version judged to hold no partial year stores no `held_back` runs. Its frame file
+    states its last period complete, whether the mint wrote the file or a later serve rendered
+    it from the stored frame, since both read the version's judged record."""
+    from_frame: list[object] = []
+    rendered = current._rendered_from_frame
+    monkeypatch.setattr(
+        current,
+        "_rendered_from_frame",
+        lambda **kwargs: from_frame.append(kwargs["options"]) or rendered(**kwargs),
+    )
+    rig = _Rig(version_store, indexed={_AID: _MALAWI})
+
+    with bound_catalogue(_source_as(_DAC2A, marked=False)):
+        if rendered_from == "stored_frame":
+            rig.mint()
+        minted, _ = rig.mint(options=_FRAME_FILE)
+
+    assert _recorded(rig, minted) == []
+    # Each mint renders its file from the frame it stored, the earlier mint's CSV first with
+    # `stored_frame`, and the frame file last.
+    assert len(from_frame) == (2 if rendered_from == "stored_frame" else 1)
+    assert cast("MintOptions", from_frame[-1]).layout == "frame"
+    facts = _frame_file_facts(minted)
+    assert facts.periods.complete_through == facts.periods.last == "2024"
 
 
 def test_a_catalogue_that_does_not_document_the_source_records_nothing(
@@ -376,7 +419,7 @@ def test_a_catalogue_judging_nothing_states_the_runs_the_read_found() -> None:
 
     with bound_catalogue(FakeCatalogue()):
         judged = judged_record(result, requests=[request])
-        members = year_coverage(result, requests=[request], index=None, judged=judged)
+        members = year_coverage(result, requests=[request], members={}, judged=judged)
 
     assert judged is None
     held = cast("list[dict[str, object]]", members["held_back"])

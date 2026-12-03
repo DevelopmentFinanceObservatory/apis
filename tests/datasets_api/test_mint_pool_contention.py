@@ -1,5 +1,5 @@
 """Four concurrent mint requests share a real size-2 `ConnectionPool` beneath the head store,
-the snapshot reader and the version writer, whose one write transaction per mint records the
+the snapshot reader and the version writer, whose inventory write per mint records the
 inventory rows `LiveArtifactStore` defers. The test proves the pool caps concurrent borrows
 during overlapping writes and all three artifact records per mint commit.
 
@@ -25,7 +25,7 @@ from fastapi.testclient import TestClient
 
 from artifact_store import LiveArtifactInventory, LiveArtifactStore, Tier
 from dataset_store import ConnectionPool, LiveDatasetStore
-from dataset_store.snapshot import LiveSnapshotReader
+from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.operation_store import NullOperationStore
 from datasets_api.version_store import LiveHeadStore, LiveVersionRecordWriter
 from dc_sdmx import SdmxClient
@@ -52,8 +52,8 @@ _RECIPIENT = "country/KEN"
 
 # Match the pool default of 2.
 _POOL_SIZE = 2
-# Four matches the default mint concurrency and oversubscribes the pool. `make_client` widens
-# the materialise limit (default 2) so all four mints reach the SDMX barrier together.
+# Four matches the default outside work seats and oversubscribes the pool. `make_app` sizes the
+# ledger at four builds so all four mints reach the SDMX barrier together.
 _CONCURRENT_MINTS = 4
 # Forces queuing while keeping the serial case under a second.
 _SERVICE_TIME_SECONDS = 0.05
@@ -310,7 +310,7 @@ def test_concurrent_mints_never_oversubscribe_the_shared_pool(
 ) -> None:
     """Four concurrent mints reach a real size-2 pool beneath their store work.
 
-    Each mint commits three inventory entries in its version write. The test verifies the
+    Each mint commits three inventory entries in its inventory write. The test verifies the
     peak borrow count reaches 2 without exceeding it. URL signing is faked; the store writes
     and mint call chain remain real.
     """
@@ -357,9 +357,10 @@ def test_concurrent_mints_never_oversubscribe_the_shared_pool(
             graph=graph,
             sdmx=sdmx,
             artifact_store=artifact_store,
-            work_max_concurrency=_CONCURRENT_MINTS,
-            materialise_max_concurrency=_CONCURRENT_MINTS,
-            snapshot_reader=LiveSnapshotReader(store=store),
+            # Two threads past the mints, which Studio keeps, so every outside mint is seated.
+            work_max_concurrency=_CONCURRENT_MINTS + 2,
+            materialise_builds=_CONCURRENT_MINTS,
+            snapshot_reader=LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW),
             version_writer=LiveVersionRecordWriter(store=store),
             head_writer=LiveHeadStore(store=store),
             reference_writer=FakeArtifactReferenceWriter(),

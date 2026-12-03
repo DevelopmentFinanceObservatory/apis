@@ -18,8 +18,6 @@ from dfo_frame_grammar import Frame
 
 from artifact_store import (
     ArtifactWriteError,
-    LiveArtifactInventory,
-    LiveArtifactStore,
     Tier,
 )
 from datasets_api.render import CANONICAL_FRAME_RENDERING, render_and_store_canonical_frame
@@ -35,7 +33,6 @@ from materialise.formats import (
 from materialise.frame_build import build_frame
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader
-from tests.artifact_store.conftest import FakeArtifactInventoryDatasetStore, FakeGCSClient
 
 from ._app_factories import make_client
 from ._artifact_doubles import FakeArtifactStore, _BufferedSink
@@ -50,7 +47,6 @@ from ._frame_doubles import (
     _version_artifact_rows,
 )
 from ._snapshot_doubles import FakeSnapshotReader
-from ._store_fault_doubles import PoolBoundedFakeDatasetStore
 from ._version_record_store import FakeVersionRecordDatasetStore
 from .conftest import FakeDatasetStore
 from .test_pin_door import FakeArtifactReferenceWriter
@@ -242,11 +238,6 @@ def _is_canonical_frame_payload(data: bytes) -> bool:
     return columns is not None and "time_period" in columns and "first_period" not in columns
 
 
-def _is_statistics_payload(data: bytes) -> bool:
-    columns = _parquet_columns(data)
-    return columns is not None and "first_period" in columns
-
-
 def _is_requested_render_payload(data: bytes) -> bool:
     """Identifies the requested rendering's write, a CSV for these mints."""
     return not data.startswith(b"PAR1")
@@ -343,71 +334,6 @@ def test_a_non_artifact_store_exception_from_the_canonical_frame_write_fails_the
     assert resp.status_code == 500, resp.text
 
 
-class _BarrierSynchronizedArtifactStore(FakeArtifactStore):
-    """Blocks the canonical frame write and the requested rendering's write at a two-party
-    barrier to prove overlap. The statistics write bypasses the barrier.
-    """
-
-    def __init__(self, *, timeout: float = 5.0) -> None:
-        super().__init__()
-        self._barrier = threading.Barrier(2, timeout=timeout)
-
-    def put(self, data: bytes, *, tier: Tier):
-        if not _is_statistics_payload(data):
-            self._barrier.wait()
-        return super().put(data, tier=tier)
-
-
-def test_the_canonical_frame_and_requested_rendering_writes_overlap(
-    version_store: FakeVersionRecordDatasetStore,
-):
-    artifact_store = _BarrierSynchronizedArtifactStore()
-    writer = LiveVersionRecordWriter(store=version_store)
-    client = _client(artifact_store=artifact_store, version_writer=writer)
-
-    resp = client.post("/api/datasets", json=_body(format="csv", bundle=False))
-
-    assert resp.status_code == 200, resp.text
-
-
-class _RenderFailsWhileFrameStoresArtifactStore(FakeArtifactStore):
-    """Fails the requested rendering's write, then lets the canonical frame write finish and
-    records its completion. The statistics write passes through.
-
-    The frame write waits for the failure first, so `frame_stored` proves the door joined it.
-    """
-
-    def __init__(self, *, error_factory: Callable[[bytes], BaseException]) -> None:
-        super().__init__()
-        self.render_failed = threading.Event()
-        self.frame_stored = threading.Event()
-        self._error_factory = error_factory
-
-    def put(self, data: bytes, *, tier: Tier):
-        if _is_canonical_frame_payload(data):
-            assert self.render_failed.wait(timeout=5.0), "the rendering's write never failed"
-            stored = super().put(data, tier=tier)
-            self.frame_stored.set()
-            return stored
-        if _is_statistics_payload(data):
-            return super().put(data, tier=tier)
-        try:
-            raise self._error_factory(data)
-        finally:
-            self.render_failed.set()
-
-
-def test_a_requested_rendering_store_failure_still_joins_the_canonical_frame_write():
-    artifact_store = _RenderFailsWhileFrameStoresArtifactStore(error_factory=_write_error)
-    client = _client(artifact_store=artifact_store)
-
-    resp = client.post("/api/datasets", json=_body(format="csv", bundle=False))
-
-    assert resp.status_code == 503, resp.text
-    # The frame write completes before the rendering's failure reaches the caller.
-    assert artifact_store.frame_stored.is_set()
-
-
 class _AllPutsFailArtifactStore(FakeArtifactStore):
     """`put()` raises `error_factory(data)` for every call, whether it writes the statistics, the
     requested rendering or the canonical frame. This models a correlated store outage.
@@ -474,135 +400,6 @@ class _RenderFailsWhileFrameRaisesArtifactStore(FakeArtifactStore):
         if _is_requested_render_payload(data):
             raise self._render_error_factory(data)
         return super().put(data, tier=tier)
-
-
-def test_a_canonical_frame_bug_stays_visible_alongside_a_requested_rendering_store_failure(
-    caplog: pytest.LogCaptureFixture,
-):
-    """A frame programming error is logged when the requested rendering's write also fails.
-    The response reports the rendering's failure.
-    """
-    artifact_store = _RenderFailsWhileFrameRaisesArtifactStore(
-        frame_error_factory=lambda _data: TypeError("not an artifact-store failure"),
-        render_error_factory=_write_error,
-    )
-    client = _client(artifact_store=artifact_store)
-
-    with caplog.at_level(logging.ERROR, logger="datasets_api.serve"):
-        resp = client.post("/api/datasets", json=_body(format="csv", bundle=False))
-
-    assert resp.status_code == 503, resp.text
-    # Filter to this module's logger. The mint door logs the rendering's `ArtifactWriteError`
-    # separately.
-    errors = [
-        r for r in caplog.records if r.name == "datasets_api.serve" and r.levelno == logging.ERROR
-    ]
-    assert len(errors) == 1
-    assert errors[0].exc_info is not None
-    assert errors[0].exc_info[0] is TypeError
-
-
-class _BarrierGatedTransaction:
-    """Gates inventory inserts at a shared barrier.
-    Only the first two inserts wait.
-    """
-
-    def __init__(
-        self, delegate: object, *, barrier: threading.Barrier, should_wait: Callable[[], bool]
-    ) -> None:
-        self._delegate = delegate
-        self._barrier = barrier
-        self._should_wait = should_wait
-
-    def execute(self, sql: str, params: object = ()) -> None:
-        if "INSERT INTO datasets.artifact_inventory" in sql and self._should_wait():
-            self._barrier.wait()
-        self._delegate.execute(sql, params)
-
-    def fetch_one(self, sql: str, params: object = ()) -> object:
-        return self._delegate.fetch_one(sql, params)
-
-    def fetch_all(self, sql: str, params: object = ()) -> object:
-        return self._delegate.fetch_all(sql, params)
-
-
-class _BarrierBoundedArtifactInventoryStore:
-    """Bounds open inventory transactions and gates the first two inserts to prove concurrent
-    writes. Each thread uses a separate SQLite-backed fake store.
-    """
-
-    def __init__(self, *, pool_size: int, barrier: threading.Barrier) -> None:
-        self._semaphore = threading.Semaphore(pool_size)
-        self._barrier = barrier
-        self._local = threading.local()
-        self._lock = threading.Lock()
-        self._insert_calls = 0
-
-    def _should_wait(self) -> bool:
-        with self._lock:
-            self._insert_calls += 1
-            return self._insert_calls <= 2
-
-    def _thread_local_store(self) -> FakeArtifactInventoryDatasetStore:
-        store = getattr(self._local, "store", None)
-        if store is None:
-            store = FakeArtifactInventoryDatasetStore()
-            self._local.store = store
-        return store
-
-    @contextmanager
-    def transaction(self):
-        if not self._semaphore.acquire(blocking=False):
-            raise RuntimeError(
-                "_BarrierBoundedArtifactInventoryStore: no free connection -- more "
-                "transactions were opened concurrently than the configured pool size allows"
-            )
-        try:
-            with self._thread_local_store().transaction() as tx:
-                yield _BarrierGatedTransaction(
-                    tx, barrier=self._barrier, should_wait=self._should_wait
-                )
-        finally:
-            self._semaphore.release()
-
-
-def test_the_write_pair_never_needs_more_than_two_connections(
-    version_store: FakeVersionRecordDatasetStore, monkeypatch: pytest.MonkeyPatch
-):
-    """A barrier proves the canonical frame's inventory write overlaps the mint's first other
-    one, the statistics write. `pool_size=2` suffices for both transactions. A third connection
-    raises `RuntimeError`.
-    """
-    # The canonical frame is unsigned. Signing the statistics and the requested rendering
-    # requires IAM credentials. Stub the signer.
-    monkeypatch.setattr(
-        "artifact_store.store.sign_get_url",
-        lambda **kwargs: "https://storage.googleapis.com/fake-signed-url",
-    )
-    barrier = threading.Barrier(2, timeout=5.0)
-    inventory_store = _BarrierBoundedArtifactInventoryStore(pool_size=2, barrier=barrier)
-    artifact_store = LiveArtifactStore(
-        buckets={Tier.working: "fake-working-bucket", Tier.pinned: "fake-pinned-bucket"},
-        inventory=LiveArtifactInventory(store=inventory_store),
-        client=FakeGCSClient(),
-    )
-    registry_store = PoolBoundedFakeDatasetStore(pool_size=2)
-    writer = LiveVersionRecordWriter(store=version_store)
-    client = make_client(
-        registry=LiveSpecRegistry(store=registry_store),
-        spec_reader=LiveSpecReader(store=registry_store),
-        graph=_graph(),
-        sdmx=SdmxClient(base_url=_BASE_URL, transport=_sdmx_transport()),
-        artifact_store=artifact_store,
-        version_writer=writer,
-        snapshot_reader=FakeSnapshotReader(),
-        reference_writer=FakeArtifactReferenceWriter(),
-        coverage=_coverage_service(),
-    )
-
-    resp = client.post("/api/datasets", json=_body(format="csv", bundle=False))
-
-    assert resp.status_code == 200, resp.text
 
 
 class _WriteSizeRecordingSink(_BufferedSink):

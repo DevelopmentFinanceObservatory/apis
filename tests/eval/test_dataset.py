@@ -1,6 +1,7 @@
 """Tests for case requests, resubmit identities and Langfuse item ids."""
 
 import re
+from typing import Any
 
 import pytest
 
@@ -8,7 +9,7 @@ from search.eval.cases import Case, Resubmit, validate_case
 from search.eval.dataset import item_id_for_case, resubmit_identity
 from search.models import BindingValue, GraphRef, IdentityBindingValue, Slot, SlotKey, SlotValue
 
-_RESUBMIT_CASE = {
+_RESUBMIT_CASE: dict[str, Any] = {
     "id": "resubmit-tza",
     "query": "dataset_resubmit: IMF debt disbursements to Tanzania, 2015 to 2024",
     "door": "dataset_resubmit",
@@ -68,19 +69,32 @@ def _case(raw: dict) -> Case:
     return validate_case(raw, families={})
 
 
-def test_resubmit_identity_carries_roles_window_and_facets():
-    identity = resubmit_identity(_case(_RESUBMIT_CASE).resubmit)
-    dumped = identity.model_dump(mode="json")
+@pytest.mark.parametrize(
+    "unit",
+    [
+        pytest.param(
+            {
+                "state": "value",
+                "request": {"currency": "USD", "prices": "constant", "base_year": 2024},
+            },
+            id="request",
+        ),
+        pytest.param(
+            {"state": "value", "national_currency": {"role": "destination"}},
+            id="national-currency",
+        ),
+    ],
+)
+def test_resubmit_identity_carries_roles_window_and_facets(unit: dict):
+    raw = {**_RESUBMIT_CASE, "resubmit": {**_RESUBMIT_CASE["resubmit"], "facets": {"unit": unit}}}
+    identity = resubmit_identity(_case(raw).resubmit)
+    dumped = identity.model_dump(mode="json", exclude_none=True)
     assert dumped["entities"] == {
         "destination": ["country/TZA"],
         "origin": ["InternationalMonetaryFund"],
     }
     assert dumped["requested_window"] == {"kind": "range", "start_year": 2015, "end_year": 2024}
-    assert dumped["facets"]["unit"]["request"] == {
-        "currency": "USD",
-        "prices": "constant",
-        "base_year": 2024,
-    }
+    assert dumped["facets"]["unit"] == unit
     assert [slot["property"] for slot in dumped["slots"]] == ["financialFlowType"]
 
 

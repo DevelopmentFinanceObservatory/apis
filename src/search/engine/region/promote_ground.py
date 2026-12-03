@@ -6,7 +6,11 @@ import functools
 from typing import cast
 
 from code_index.shared import get_index, get_measure_index
-from materialise.errors import DefaultFacetUndefinedError, FacetNotAvailableError
+from materialise.errors import (
+    DefaultFacetUndefinedError,
+    FacetBindingUnsupportedError,
+    FacetNotAvailableError,
+)
 from materialise.facets import role_bearing_facet_candidates_of
 from materialise.recipes import (
     NonCurrencyUnitError,
@@ -16,6 +20,7 @@ from materialise.recipes import (
     RoleAxisNotDeclaredError,
     cause_from_recipe_error,
 )
+from origin_catalogue import unit_lifted_reads
 from search.engine.clients.graph import Facet
 from search.engine.departures import window_gap_fact
 from search.engine.envelope import now_ms
@@ -45,6 +50,7 @@ from search.engine.region.facets import (
     FilteredAnswer,
     answer_facets,
     filter_answer,
+    national_currency_unservable,
 )
 from search.engine.region.grounding import (
     _build_entity,
@@ -79,6 +85,7 @@ from search.engine.region.resubmit_request import (
     _requested_window_for_id,
     _unit_request_basis_from_facets,
     resubmit_named_groups,
+    unit_hold_emptied,
 )
 from search.engine.region.result import RegionResult
 from search.engine.region.scope import (
@@ -120,6 +127,7 @@ from search.engine.unit.conversion_catalogue import current_conversion_catalogue
 from search.engine.unit.refs import unit_currency, unit_prices
 from search.models import (
     EntityRoleKey,
+    IdentityFacetValueNationalCurrency,
     IdentityFacetValueRequest,
     IdentityUnitRequest,
     NoDataGate,
@@ -250,7 +258,10 @@ def _narrow_ground_facets(state: _PromoteState, mat_result: Materialised) -> Non
     and per-StatVar unit choices included, once before any election (`filter_answer`).
     Grounding cites the sources that plan serves, dates each StatVar from it and lists its
     scope members, so a resubmit states what its first answer did. Without elected units,
-    the filter matches the one cached during materialisation."""
+    the filter matches the one cached during materialisation. A unit bound to each place's
+    national currency was held to it at the read (`resubmit_request.identity_unit_held_reads`),
+    and refuses `facet_binding_unsupported` for an answer it cannot serve
+    (`facets.national_currency_unservable`)."""
     _elected_units = state.elected_units = (
         elected_unit_refs(state.elected_unit) if state.elected_unit is not None else None
     )
@@ -261,12 +272,25 @@ def _narrow_ground_facets(state: _PromoteState, mat_result: Materialised) -> Non
         elected_units=_elected_units,
         deadline=state.deadline,
     )
-    _filtered = filter_answer(
-        mat_result,
-        FacetAdmission(axes=_facet_filter, elected_units=_elected_units),
-        date_request=state.date_request,
-        coverage_index=state.coverage.index,
-    )
+    unit = (state.inp.identity.facets or {}).get("unit")
+    try:
+        if isinstance(unit, IdentityFacetValueNationalCurrency) and (
+            unservable := national_currency_unservable(mat_result.read_plan)
+        ):
+            raise unservable
+        _filtered = filter_answer(
+            mat_result,
+            FacetAdmission(axes=_facet_filter, elected_units=_elected_units),
+            date_request=state.date_request,
+            coverage_index=state.coverage.index,
+        )
+    except (FacetNotAvailableError, FacetBindingUnsupportedError) as exc:
+        raise EngineInputError(
+            exc.detail or str(exc),
+            code=exc.code,
+            status=exc.status,
+            pointer="/input/facets/unit",
+        ) from exc
     _install_narrowed_answer(state, mat_result, _filtered)
 
 
@@ -661,10 +685,14 @@ def _ground_build_gates(
     `no_observations` with a flagged Spec when no asserting member has data at the
     place. Return `no_matching_slice` with a flagged Spec when no place is bound and no member
     asserts every bound property. Both omit observations, after a bound source pin is checked
-    against globally admissible role candidates. Otherwise raise any facet refusal
+    against globally admissible role candidates, and after the facet refusal of a unit hold
+    that emptied a place (`resubmit_request.unit_hold_emptied`), so a place holding data in
+    another unit refuses as a first answer does. Otherwise raise any facet refusal
     (`_raise_facet_refusal`), unless it ran before the conversion (`facet_checked`), or
     return `None` for finalisation."""
-    if state.source_dcids and is_role_bearing(state.shape_draft) and not facet_checked:
+    if (
+        (state.source_dcids and is_role_bearing(state.shape_draft)) or unit_hold_emptied()
+    ) and not facet_checked:
         _raise_facet_refusal(state, mat_result)
         facet_checked = True
     settle_posted(state)
@@ -723,7 +751,11 @@ def _flagged_refusal(
 def _role_candidate_facets(
     state: _PromoteState, mat_result: Materialised
 ) -> tuple[dict[str, list[Facet]], dict[str, list[Facet]]]:
-    """Return the windowed and lifetime role candidates for each materialised member."""
+    """Return the windowed and lifetime role candidates for each materialised member.
+
+    Only a method or unit pin is judged on the windowed candidates
+    (`facet_refusals.candidate_facet_refusal`), so an identity pinning neither, such as a
+    source pin alone, reads the index once and passes its lifetime candidates as both."""
     datasets = elected_datasets(mat_result.member_facts)
     years = mat_result.preview_years
     bounds = (years.start_year, years.end_year) if isinstance(years, TimeWindow) else None
@@ -736,7 +768,8 @@ def _role_candidate_facets(
             coverage=state.coverage.index,
         ).items()
     }
-    if bounds is None:
+    windowed_pins = {"measurementMethod", "unit"} & (state.inp.identity.facets or {}).keys()
+    if bounds is None or not windowed_pins:
         return dict(lifetime), lifetime
     in_years = role_bearing_facet_candidates_of(
         stat_vars=list(lifetime),
@@ -752,10 +785,18 @@ def _role_candidate_facets(
 def _raise_facet_refusal(state: _PromoteState, mat_result: Materialised) -> None:
     """Raise the refusal of a bound facet the resubmit's members do not hold.
 
-    A source pin calls this before the scoped no-data gate. Role-bearing method and unit
-    pins use globally admitted candidates in the requested window; provenance uses their
-    lifetime candidates. The subject path reads entity-keyed facets unwindowed.
+    A source pin, and a unit hold that emptied a place, call this before the scoped
+    no-data gate. Role-bearing method and unit pins use globally admitted candidates in the
+    requested window; provenance uses their lifetime candidates. The subject path reads
+    entity-keyed facets unwindowed, with the unit hold lifted
+    (`origin_catalogue.unit_lifted_reads`), so a refusal names the units held there.
     """
+    with unit_lifted_reads():
+        _raise_unheld_facet_refusal(state, mat_result)
+
+
+def _raise_unheld_facet_refusal(state: _PromoteState, mat_result: Materialised) -> None:
+    """`_raise_facet_refusal`'s judgement, read under no unit hold."""
     # Import locally to avoid a cycle during region package initialisation.
     from search.engine.facet_refusals import (
         candidate_facet_refusal,

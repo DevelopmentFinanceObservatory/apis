@@ -18,10 +18,12 @@ creation time of a taken renewal name the write adopts, creating the row when
 none exists.
 
 An `InventoryEntry` is the row one write owes. `write_entry` applies it inside
-a caller's transaction, which is how a serve records every artifact it wrote
-in the transaction that links them (`InventoryBatch`,
-`LiveArtifactStore.deferred`). `record()` and `renew()` apply one entry in
-their own transaction.
+a caller's transaction. A serve or render stores through a deferred view
+(`LiveArtifactStore.deferred`) while it holds a ledger reservation, collecting
+the rows its writes owe in an `InventoryBatch`, and writes them in a
+transaction of their own once the reservation ends, before the transaction
+that links the artifacts. `record()` and `renew()` apply one entry in their
+own transaction.
 
 Synchronous interface. Async callers use `asyncio.to_thread()`.
 """
@@ -81,7 +83,8 @@ class InventoryBatch:
     """The entries a group of artifact writes owes, held for one caller transaction.
 
     `LiveArtifactStore.deferred` adds to it in place of recording, from any thread, and the
-    caller applies `entries` with `write_entry` in the transaction that links the artifacts.
+    caller applies `entries` with `write_entry` in a transaction of its own
+    (`VersionRecordWriter.write_inventory`) before the transaction that links the artifacts.
     """
 
     def __init__(self) -> None:

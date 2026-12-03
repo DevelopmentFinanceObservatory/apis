@@ -249,13 +249,13 @@ def test_admission_keeps_a_base_facet_where_dfo_also_holds_data():
     places too."""
     facets = [_facet("fWDI", WDI), _facet("fCRS", CRS)]
 
-    assert admit_facets(_snapshot(), facets) == facets
+    assert admit_facets(_snapshot(), facets, stat_var="sv", entity="country/KEN") == facets
 
 
 def test_admission_still_withholds_a_provenance_the_catalogue_does_not_admit():
     facets = [_facet("fWDI", WDI), _facet("fSDG", "dc/base/UN_SDG")]
 
-    assert admit_facets(_snapshot(), facets) == facets[:1]
+    assert admit_facets(_snapshot(), facets, stat_var="sv", entity="country/KEN") == facets[:1]
 
 
 # --- the single-place tie (P12) ------------------------------------------------------------

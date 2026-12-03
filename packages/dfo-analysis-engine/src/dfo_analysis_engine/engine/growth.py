@@ -3,17 +3,19 @@ across each entity's calendar window, read from the window's two endpoint
 years.
 
 Growth is single-op arithmetic -- one subtraction, one division per entity
--- not a reduction over many rows, so `math.fsum` is never used here.
+-- not a reduction over many rows, so `sums.summed_total` is never used here.
 Single-op arithmetic (growth, compare, filter predicates) is IEEE-exact
 as-is: IEEE-754 arithmetic on two already-finite floats is exact for that
 purpose.
 
 Declared policy: `change="relative"` (the default) computes
-`growth_rate = (value_end - value_start) / value_start`, the total
-percentage change across the window -- a plainer, directly
-sanity-checkable number, not a compound annual rate. `change="absolute"`
-computes `value_end - value_start` directly, the change in the input's own
-unit. Both read only the entity's rows in `window_start` and `window_end`.
+`growth_rate = (value_end - value_start) / value_start`, the total change
+across the window as a fraction of its start value -- a plainer, directly
+sanity-checkable number, not a compound annual rate. Each output row states
+it under `dfo_analysis_engine.unit_refs.RELATIVE_CHANGE_UNIT`, a unit of its
+own, so a growth rate never pairs with a share (`Percent`) in a two-sided
+verb. `change="absolute"` computes `value_end - value_start` directly, the
+change in the input's own unit. Both read only the entity's rows in `window_start` and `window_end`.
 An entity with a row in each is computed, whatever years between them it
 lacks; those interior gaps lower its `realised_coverage_fraction` and add a
 warning counting the entities that have them. An entity missing either
@@ -49,7 +51,7 @@ from itertools import pairwise
 from typing import Literal, cast
 
 import pyarrow as pa
-from dfo_frame_grammar import Frame, array_kernel
+from dfo_frame_grammar import Frame, array_kernel, unit_cell_array
 from dfo_frame_grammar.grammar import (
     STAT_VAR_COLUMN,
     TIME_PERIOD_COLUMN,
@@ -58,16 +60,22 @@ from dfo_frame_grammar.grammar import (
     UnitCell,
 )
 
+from dfo_analysis_engine.engine.aggregate import refuse_untyped_code_groups
 from dfo_analysis_engine.engine.columnar import (
     Groups,
+    agreed_cells,
+    attribute_column,
     distinct,
     group_rows,
     in_periods,
     keys_unique,
     repeated,
+    reported,
+    row_cells,
     unit_column,
 )
 from dfo_analysis_engine.engine.common import (
+    NOT_A_FACT,
     ExclusionReason,
     Exclusions,
     FacetSelection,
@@ -80,6 +88,7 @@ from dfo_analysis_engine.engine.common import (
     validate_entity_columns,
 )
 from dfo_analysis_engine.time_grain import span_label
+from dfo_analysis_engine.unit_refs import RELATIVE_CHANGE_UNIT
 
 
 class GrowthEndpointsMissingError(Exception):
@@ -166,7 +175,7 @@ class EntityGrowth:
     identity -- the same "never trust row position" discipline
     `dfo_analysis_engine.engine.aggregate.GroupSummary` follows.
 
-    `growth_rate` is a relative rate (a dimensionless fraction) under
+    `growth_rate` is a relative rate (a fraction of the start value) under
     `change="relative"`, and an absolute change in the input's own unit
     under `change="absolute"` -- the field keeps its established name across
     both, since which reading applies is `GrowthResult.change`'s own job to
@@ -200,6 +209,9 @@ class GrowthResult:
     `window_end` (one with no row inside the window included), then
     `zero_or_sign_crossing_base` and `non_finite`. With
     `len(entity_growths)` they make every entity the narrowed input holds.
+    `reporter_cells` holds, per row of `frame`, its reporter cell, which names
+    the overlapping reporters its value reads (`columnar.reported`) for a next verb;
+    None when no cell names any beside the member it shows.
     """
 
     frame: Frame
@@ -213,6 +225,7 @@ class GrowthResult:
     change: GrowthChange = "relative"
     exclusions: Exclusions = field(default_factory=Exclusions)
     entities_left_out: dict[ExclusionReason, int] = field(default_factory=dict)
+    reporter_cells: pa.Array | None = field(default=None, repr=False, metadata={NOT_A_FACT: True})
 
 
 def _indices(positions: Iterable[int]) -> pa.Array:
@@ -276,12 +289,19 @@ def run_growth(
     entity_by: Sequence[str],
     change: GrowthChange = "relative",
     pinned_unit: UnitCell | None = None,
+    overlapping_reporters: frozenset[str] = frozenset(),
 ) -> GrowthResult:
     """Compute each entity's growth across `[window_start, window_end]`
     (whole calendar years) -- a relative rate or an absolute change per
     `change`. See the module docstring for the endpoint and non-finite-base
     policies; see each raised exception's own docstring for its refusal
-    condition.
+    condition. An `entity_by` ISO code column whose window rows read
+    `untyped` for more than one place refuses
+    (`aggregate.refuse_untyped_code_groups`), since those places would grow
+    as one series.
+    `overlapping_reporters` names the member provenances whose accounts overlap. Each row's
+    reporter cell carries on those its `window_end` row read, the current period
+    (`columnar.agreed_cells`); a growth rate adds none.
     """
     stat_var = require_single_stat_var(frame)
     entity_by = validate_entity_columns(frame, entity_by)
@@ -311,6 +331,7 @@ def run_growth(
         [(column, "ascending") for column in (*entity_by, TIME_PERIOD_COLUMN)]
     )
 
+    refuse_untyped_code_groups(frame, dict.fromkeys(entity_by, "entity_by"), table=windowed)
     if not keys_unique(windowed, (*entity_by, TIME_PERIOD_COLUMN)):
         raise GrowthAmbiguousEntityError(
             entity_by=entity_by, available=available_entity_columns(frame)
@@ -433,17 +454,29 @@ def run_growth(
         VALUE_COLUMN: pa.array([growth.growth_rate for growth in entity_growths], pa.float64()),
         **{column: groups.keys.column(column).take(computed) for column in entity_by},
         **facet_columns(resolved.facet_selections, count=count),
+        # A growth row reads its two endpoint rows alone, so it keeps the members they name.
+        **attribute_column(
+            agreed_cells(
+                row_cells(windowed, _indices(groups.offsets[index] for index in computed)),
+                row_cells(windowed, _indices(groups.offsets[index + 1] - 1 for index in computed)),
+                overlapping=overlapping_reporters,
+                carried=(1,),
+            )
+        ),
     }
-    # A relative growth rate is a unit-less fraction, and a missing `unit`
-    # column builds as nulls. `resolved.unit` still selected which input rows
-    # this entity's `value_start`/`value_end` were read from; it just doesn't
-    # denominate the ratio those two values produced. An absolute change
-    # keeps the input's own unit -- it is that unit's own value, subtracted
-    # -- which is `None` too when the input itself was unitless (a prior
-    # relative-growth result), and `Percent` over a share_of result.
-    if change == "absolute":
-        columns[UNIT_COLUMN] = unit_column(computed_rows, count=count)
-    output_frame = frame_keeping_role_types(columns, role_keys=entity_by, source=frame)
+    # A relative growth rate is a fraction of its start value, whatever unit the input held:
+    # `resolved.unit` selected which input rows this entity's `value_start`/`value_end` were
+    # read from, and the ratio of those two values cancels it. An absolute change keeps the
+    # input's own unit -- it is that unit's own value, subtracted -- which is `None` when the
+    # input itself was unitless, and `Percent` over a share_of result.
+    columns[UNIT_COLUMN] = (
+        unit_column(computed_rows, count=count)
+        if change == "absolute"
+        else unit_cell_array(RELATIVE_CHANGE_UNIT, count)
+    )
+    output_frame, reporter_cells = reported(
+        frame_keeping_role_types(columns, role_keys=entity_by, source=frame)
+    )
 
     return GrowthResult(
         frame=output_frame,
@@ -465,4 +498,5 @@ def run_growth(
             )
             if count
         },
+        reporter_cells=reporter_cells,
     )

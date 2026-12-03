@@ -27,20 +27,69 @@ lands on the UTC day that spent the unit.
 (`Operation.abandoned`) as retryable `internal_error`, so a row nobody polls leaves `pending` or
 `running`. It then deletes `done` and `failed` rows last updated more than
 `WORKING_TIER_RETENTION` ago, the window the capabilities document publishes as
-`operation_retention_days`, and writes one `datasets_operations_aged` line with both counts. It
-reads the runtime database settings and `DATASETS_OPERATION_DEADLINE_SECONDS`, whose default is
-the API's own.
+`operation_retention_days`, then the refused sums analysis roots recorded
+(`datasets.version_sum_refusal`) more than that window ago, which a later read folds again
+(`version_store.delete_aged_sum_refusals`), and writes one `datasets_operations_aged` line with
+the three counts. When deleting the refusals fails it writes the line with
+`deleted_sum_refusals` null, writes a `datasets_maintenance_failed` line and exits 1. It reads
+the runtime database settings and `DATASETS_OPERATION_DEADLINE_SECONDS`, whose default is the
+API's own.
 
-`backfill-frame1` runs once per environment. For every version linking a pinned frame1 document
-and no pinned canonical frame, it reads the document's frame (`store_errors.read_stored_frame`),
-stores it as the canonical frame, checks the stored frame reads back as the same frame, copies
-it to the pinned tier
-and, in one transaction, links it under `render.CANONICAL_FRAME_RENDERING` and copies every
+`backfill-frame1 [--dry-run | --verify]` runs once per environment, before the serving frame1
+decode cap (`DATASETS_FRAME1_DECODE_MAX_BYTES`) takes effect there. It selects every version with
+a frame1 copy that no canonical copy outlives (`_exposed_frame1`): a pinned copy with no pinned
+canonical copy, or a working copy, within retention or past it with its object still in the
+bucket, with no pinned canonical copy and no working one stored at or after it. A read prefers a
+canonical frame only while one serves, so each such copy would serve its frame1 document, and
+meet the cap, once the canonical copies beside it expire. A version whose frame Presentation's
+card load reads as a frame1 document but would refuse as a canonical frame, one of more than
+250,000 rows (`presentation_store.frame_store.frame_refusal`), is left unconverted with one
+`WARNING` `datasets_frame1_backfill_unpresentable` line, judged on the rows its record states or,
+for a version stating none, the rows its document holds, since the card load prefers a
+canonical copy and would stop drawing the card. For each other version it reads the frame
+from the most durable such copy (`store_errors.read_stored_frame`), stores it as the canonical
+frame, checks the stored frame reads back as the same frame, and copies it to the pinned tier
+when that copy is pinned, or renews a working canonical copy stored before it. In one
+transaction it links the canonical frame under `render.CANONICAL_FRAME_RENDERING`, copies every
 `artifact_reference` row the frame1 held under the version to it, so the sweep counts the
-canonical frame referenced exactly as the frame1 was. A second run finds nothing to convert. It
-writes one `datasets_frame1_backfill_failed` line per version it cannot convert and one
-`datasets_frame1_backfilled` line with the converted and failed counts, exits 1 when any version
-failed, and reads the settings `sweep` reads.
+canonical frame referenced exactly as the frame1 was, and records the frame's hash as the
+version's `frame_sha256` when it holds none. It prices each document's decode from its
+recorded size before it reads it, against the job's one-holder ledger
+(`DatasetsBuildSettings.single_holder_bytes`, 3,341 MiB at the defaults), so it converts the
+documents past the serving cap that the cap exists to retire, and leaves one past that budget
+unread as `unconvertible`. It then records the frame hash of every other
+version recording none whose canonical frame a read could serve, such as one an earlier run
+converted, reading the frame only when its Parquet footer counts no more rows than a decode
+within the same budget holds (`_job_decode_rows`). Last it records the
+StatVars of every version whose trace counts no observations, whose StatVars no read recorded,
+and whose stored frame a read could serve, reading that frame's `stat_var` column within the
+same row bound (`analysis_roots.frame_stat_vars`), so an analysis read takes them from records
+and never reads the frame for them. It skips every version `--verify` lists as unhashable or
+unreadable, below, with the same `WARNING` line, since no run changes them. Each version commits
+on its own, so a run cut short resumes where it stopped, and a second run finds nothing to do.
+It writes one `datasets_frame1_backfill_failed` line, with `step` `convert`, `hash` or
+`stat_vars`, per version it cannot convert, hash or record and one `datasets_frame1_backfilled`
+line with the converted, unconvertible, unpresentable, hashed, StatVars-recorded, unhashable,
+StatVars-unreadable and failed counts, exits 1 when any version failed or is unconvertible, so exits 0 whenever the verify
+would pass, and reads the settings `sweep` reads and the Datasets build settings.
+`--dry-run` changes nothing and writes one `datasets_frame1_backfill_planned` line with the count
+of the versions it would convert, in all and per exposure (`pinned`, `working`, `aged`), the
+total, median, 90th-percentile and largest size of their frame1 copies, the count of those it
+would leave unpresentable (`unpresentable`), the count of the others it would hash (`hashless`) and would leave unread as unhashable (`unhashable`), and of
+the versions whose StatVars it would read and record (`stat_vars_unrecorded`) and would leave
+unread (`stat_vars_unreadable`), each as the verify counts it. `--verify` changes nothing, writes one `ERROR`
+`datasets_frame1_backfill_unconverted`, `datasets_frame1_backfill_hashless` or
+`datasets_frame1_backfill_stat_vars_unrecorded` line per version still selected that a run can
+convert, hash or record, one `ERROR` `datasets_frame1_backfill_unconvertible` line per version
+whose decode passes the job's budget, which no read can serve and which is repaired by hand,
+one `WARNING` `datasets_frame1_backfill_unpresentable` line per version a run leaves
+unconverted for the card load, one `WARNING` `datasets_frame1_backfill_unhashable` or
+`datasets_frame1_backfill_stat_vars_unreadable` line per version a run cannot hash or record,
+because no stored copy a read could serve has its object in its bucket (`object_missing`) or its
+record states more rows than the decode holds (`past_decode_bound`), and one
+`datasets_frame1_backfill_verified` line with the same counts, `unpresentable`, `unhashable`
+and `stat_vars_unreadable`, and exits 1 when any version a run can convert, hash or record remains,
+or any is unconvertible.
 
 `settle` runs on every deploy, after the services move to the new image. Between the migration
 job and the service move the previous image can still write a pin reference holding the raw
@@ -171,6 +220,41 @@ it is. A second run changes nothing. It writes one `datasets_party_kind_backfill
 `PartyKindOutcome`, the failures and whether it was a dry run, exits 1 when any version failed,
 and reads the settings `sweep` reads. `--dry-run` reads and counts but writes nothing.
 
+`backfill-reporters-combined [--dry-run]` runs by hand once per environment after the services
+move to an image whose mint stores `reporters_combined`, with `--dry-run` first, and again after
+a release that changes which datasets are declared `members_report_overlapping_accounts`. A
+version minted before then states no `reporters_combined` warning, and a read serves the
+warnings a version stores, so until the task runs its manifest and description state none. It
+selects each raw version row whose warnings hold `reporters_combined`, to count again under the
+current policy, or no reporter warning and whose stored output profile counts two or more
+`reporting_organisation` cells (`ColumnProfile.distinct`, which counts a null cell as a value),
+so most rows are passed over with no read; a row holding `reporters_summed` is never selected. Its verdict is the count of the
+members of the served graph release's overlap policy that the `reporting_organisation` column of
+its stored frame names, read for that column alone from any tier holding its bytes
+(`store_errors.stored_frame_distinct`), by the rule a mint counts by
+(`reporter_counts.FramedReporters`, `named_reporters`). A party-totals cut folds nothing and
+keeps every reporter cell, so a derived version recorded as one is counted as a raw version is.
+A version recorded as a collapse (`frame_summed`) is never selected, and one recorded without
+`frame_summed` whose record says it is a collapse, or cannot say, is left with no frame read and
+counted under `derived_left`: a collapse's stored frame nulls the reporter cell of a total
+adding two reporters, so it cannot give the verdict its mint stores, and a collapse whose stored
+warnings hold no reporter verdict states none until it is minted again. A row whose verdict
+differs from its reporter warning gets the verdict in its place, added, restated or removed, in
+its `warnings` column and in the `warnings` of its `immutable_body`, each written only over the
+value it was read with, a NULL column read as no warning. A row whose frame no tier holds, or
+whose decode passes the job's one-holder ledger (`_job_budget_bytes`), judged on its recorded
+rows, else its stored size before the fetch and its Parquet row count after it, or its frame1
+document's size, before any cell is decoded, is left as it is with one `WARNING`
+`datasets_reporters_combined_backfill_left` line naming the outcome. A row written states its
+verdict, so a second run changes nothing. It writes one `datasets_reporters_combined_backfill_row`
+line per row it changes, one `datasets_reporters_combined_backfill_failed` `ERROR` line per
+version that fails, and one `datasets_reporters_combined_backfilled` line counting each
+`ReportersCombinedOutcome`, `derived_left` among them, the failures and whether it was a dry
+run, exits 1 when any version failed, and reads the settings `sweep` reads and the Datasets
+build settings. `--dry-run` reads and counts but writes nothing. Run it as
+`backfill-within-sets` is run below, with `--args=backfill-reporters-combined,--dry-run` and then
+`--args=backfill-reporters-combined`, dev first.
+
 `backfill-within-sets [--apply]` runs by hand once per environment, after a deploy of this
 image has run `backfill-descriptions`. A record written before records held
 `DimensionFacts.within_set` holds a dimension its definition narrows to a set as if it were
@@ -262,13 +346,30 @@ against its stored frames. It computes every recipe in `datasets.frame_recipe` a
 the analysis runner (`recipe_replay.replay_recipe`) and compares the result frame's `cv_` and
 output digest with the stored frame's. It writes nothing to any store: roots are read only where
 their version already holds the frame or file (`recipe_replay.StoredRootSource`), nothing renders,
-and nothing is published, pinned or recorded. It writes one JSON line per recipe that is not
+and nothing is published, pinned or recorded. Each recipe's stored frame, roots and computed
+frame are read inside one reservation of the job's budget, the one-holder ledger it sizes from
+its own instance (`_job_budget_bytes`, `DatasetsBuildSettings.single_holder_bytes`, 3,341 MiB
+at the defaults), through `_frame_permit`, and `record-recipe-golden` reads each case inside
+one too. That ledger is the task's own and admits one holder, and the task replays one recipe
+at a time, so the reservation never waits: the task holds one recipe's frames at a time
+because it is serial. Every frame1 document it reads, the stored frame's and each root's, is
+bounded by the largest one whose decode fits that budget (`config.frame1_decode_fitting`), so
+a document past the serving decode cap still replays.
+It writes one JSON line per recipe that is not
 equal to `PATH` (default `recipe-diff.jsonl`), each `{spec_id, content_version, family, outcome,
-stored, computed, detail}`, and one `datasets_recipes_diffed` line holding the count of each
-outcome (`equal`, `differs`, `roots_unreadable`, `over_ceiling`, `frame_unreadable`, as
-`recipe_replay` defines them) per family (`compare`,
-`sum_of`, `other`) and in total. It exits 1 when any recipe differs, with that line at `ERROR`
-severity. It reads the settings `sweep` reads.
+read_options_roots, stored, computed, detail}`, and one `datasets_recipes_diffed` line holding
+the count of each outcome (`equal`, `rendering_unproven`, `differs`, `roots_unreadable`,
+`over_ceiling`, `over_job_budget`, `frame_unreadable`, `unavailable`, as `recipe_replay`
+defines them) per family (`compare`, `sum_of`, `other`) and in total, and in
+`read_options_recipes` per outcome the recipes holding a root whose `options`
+`normalise-recipes` rewrote, which the replay reads by the `read_options` the sweep recorded,
+the file its stored frame was computed from. It exits 1 when any recipe differs or could not be
+computed now (`unavailable`: a store failure, backpressure or another failure a rerun can get
+past), with that line at `ERROR` severity. A recipe past the job budget (`over_job_budget`, its
+`detail` naming the bytes priced and the budget) fails every run alike, so it is counted and
+fails nothing: with no failure the line is at `WARNING` severity while that count is above 0.
+Read the count after each run. It reads the settings `sweep` reads and the Datasets build
+settings.
 
 `record-recipe-golden --out DIR [--limit N] [--max-bytes B] [--origin NAME]` writes up to `N`
 (default 50) recipes whose roots and stored frame it can read, with those frames, into `DIR`, one
@@ -281,36 +382,311 @@ its `spec_id`, `content_version` and `ceiling_kind`, and one `datasets_recipe_go
 line counting the cases written and skipped, and the skipped by reason
 (`recipe_golden.CaseOutcome`).
 
-`normalise-recipes [--dry-run]` runs by hand, once after the website's share migration job and
-once per environment after the services move to an image whose converted unit keys name their
-deflation basis (`materialise.unit_cells.unit_key_text`), with `--dry-run` first. It rewrites
-each recipe in `datasets.frame_recipe`, superseded or not, in two ways. Root `options.columns`
-not sorted and listed once, and root `options.groupby.by` not sorted, are sorted as
-`analysis_roots.mint_options` writes them. A unit an op-spec pins in `unit`, `left_unit`,
-`right_unit`, `numerator_unit` or `denominator_unit` (`dfo_analysis_engine.op_spec.PinnedUnit`)
-with a constant-price side and no basis gets the basis of the roots feeding that parameter:
-`left_unit` and `numerator_unit` the roots under `frame_ref`, `right_unit` those under
-`right_frame_ref`, `denominator_unit` those under `denominator_frame_ref`, each of the last two
-the roots under `frame_ref` when its slot is unset, and `unit` every root under the op-spec. Each
-side of a composed unit takes that basis. A root's basis is the one its mint deflated each series
-on, from the recipe and declared roles its version stores per series
-(`datasets_api.manifest.stored_series_conversions`, `materialise.recipes.deflation_basis`), and
-a root whose definition asks no constant prices adds none. Such a pin equals no rebuilt root's
-cell, so without the basis the recipe refuses `unit_not_present` and its frame stops refreshing.
-For each recipe it changes, it recomputes `normal_form_hash` and `replay_key` as the analysis
-route does, moves the card revisions drawing that frame from the old hash to the new one in the
-Presentation database (`presentation_store.store.rehash_derived_rendering`), then rewrites the
-recipe row. Each database commits on its own, revisions first, so a run stopped between them
-leaves the recipe to the next run. It skips a recipe whose stored hashes the stored recipe does
-not reproduce and one whose new replay key another frame's recipe holds. It leaves the pins of a
-recipe as they are where a pin's roots give no basis or several, or a root's version cannot
-tell, and sorts that recipe's root options. Each skip (`RecipeSkip`) gets one
-`datasets_recipe_normalise_skipped` line, which for an undetermined basis also names the pin's
-parameter, its roots and the cause (`BasisCause`). It writes one `datasets_recipes_normalised`
-line with the counts and exits 1 when it skipped any. `--dry-run` counts and changes nothing, and a
-second run changes nothing. Once a pin carries `deflation_basis`, an image from before the basis
-refuses the recipe, since its frame grammar knows no such member. It reads the runtime database
-settings of both stores.
+`normalise-recipes --runner-since INSTANT [--dry-run] [--survey] [--basis
+SPEC_ID@CONTENT_VERSION[:PIN]=BASIS]... [--shared SPEC_ID@CONTENT_VERSION=true|false]...
+[--accept SPEC_ID@CONTENT_VERSION]... [--allow-moved-periods]` runs by hand, once per
+environment around the data-mcp release that reads a recipe's `schema_version`, with
+`--dry-run` first (`deploy/README.md` gives the order).
+It brings each row of `datasets.frame_recipe` whose recipe states `schema_version` 1, superseded
+or not, to the canonical form `recipe_store.RECIPE_FORM` names, recomputes its
+`normal_form_hash` and `replay_key` as the analysis route does, and writes the row with
+`schema_version` 2, all in one Datasets transaction. A row already at 2 is not read. A row it
+cannot bring to that form stays at 1, whole, as does one whose rewritten body would pass
+`publish_models.MAX_RECIPE_BYTES`, the bound every other recipe write keeps (`over_size`). The row's columns hold a derived frame's identity:
+the render door compares them (`presentation_api.doors.render`), card revisions record no
+derived frame's hash, and a cached analysis answer naming other hashes is a miss that the next
+request computes again (`analysis.stored_answer`). The run writes nothing in the Presentation
+database. `INSTANT` is when the analysis route first wrote a recipe in the environment, with its
+UTC offset. `--survey` reads instead and writes one `datasets_recipes_surveyed` line: the rows
+and those at version 2, the newest `recorded_at` of a row holding a root copied from a data-mcp
+mint record (it carries `stat_var_count`), and how many rows holding no such root were recorded
+before `INSTANT`.
+
+The rewrite judges each root copied from a data-mcp mint record that carries no
+`rendering_shared`, from its options as stored, and writes the decision on it. The decision is
+true on a root `_rendering_shared` finds and false on any other copy, a root whose version's
+definition pins one StatVar among them, since every version of its spec holds that StatVar
+alone. A root that carries the member is not judged again. A root is marked true when its count
+is not two or more, its dataset version is raw and holds fewer than two contributing StatVars by
+its trace (`analysis_roots.recorded_contributors`) or cannot be read, and its frame pair does
+not name its groupby (`_names_its_groupby`). Before data-mcp named a groupby in a pair, a summed
+and an unsummed request over a version one StatVar contributes to reached one pair, and the
+recipe copied the first request's record; data-mcp's replay refuses a root marked true. A
+version whose trace counts no observations marks its roots true: only its stored frame, which
+the task does not read, names its contributors, and marking is the safe direction. A root the
+runner recorded states its rendering and is never judged. The mark describes the root's reading,
+which the normal form does not read, so it moves no hash.
+
+It rewrites a root's request and leaves its reading as stored. The request is its `options`,
+which the normal form reads with the dataset's `spec_id` and which a refresh mints from. The
+reading is the `dataset` version, `frame`, any `enrichment_stamp` and `artifact_digest`: the
+file the stored frame was computed from, which only a mint reads again. A root whose `options`
+it rewrites gains `read_options` (`root_options.READ_OPTIONS`), the options it found, part of
+its reading and read by no hash, so `diff-recipes` and `record-recipe-golden` still locate the
+file its stored frame was computed from; a root already holding `read_options` keeps them. A
+restore puts back the body the run found, which holds none. A root stating a `scope`
+other than `{}` has it cleared to `{}`, as the runner records a root, only where the scope is a
+fixed point of the root's spec: the registered definition of its `dataset.spec_id`, with the
+scope applied as a mint applies it (`surgery.apply_scope_surgery`), hashes to that `spec_id`
+again, so the spec names the scoped identity data-mcp served and the runner, which reads a root
+by its dataset alone, reads the rows the scope kept. Any other scoped root, and one whose spec
+is not registered, leaves its row as `scope_unverified`. The normal form reads a root's
+`spec_id` and `options` alone, so clearing moves no hash. A root whose `options.columns` hold
+the legacy `kind` token, which the mint door refuses as `column_unknown`, gets the party kind,
+class and whole columns in its place when the roles its version's stored coverage holds include
+a flow party role, a role on a flow axis as the mint door reads it
+(`materialise.enrichment.is_party_role`), `origin` and `destination` among them, and none
+otherwise. A flow root copied from a data-mcp mint record, one whose version holds such a role,
+gets the request data-mcp's former replay sent for it
+(`data_mcp.frame_materialisation.replayed_mint_options`), since data-mcp replays recorded root
+options as they are. That replay widened every flow root whatever its selection: a root keeps
+its other columns and gains the type column of each flow party role its version holds and the
+three kind columns where it lacks them, a label-only selection and one recorded with no columns
+alike, and a party-totals cut asking for kinds alone reads the three kind columns. That replay
+added the `financingProvider_type` and `financingRecipient_type` columns whatever the version
+held, so a version holding one side refused the other side's as `column_unknown`; the task adds
+the sides the version holds. Without the kind columns the runner's pooling verbs refuse
+`place_levels_mixed`. A flow request that already holds those columns stays as recorded. A root
+on any other version keeps its columns, `kind` aside, where that replay added the kind columns
+its frame cannot hold. A root whose version cannot say its roles is rewritten as any other root
+when its rewrite is the same on every role set it may hold: no flow side, or any of the flow
+party roles the mint door admits, the axis labels and every graph role the spec kit places on an
+axis. Each root's options are then written as the analysis route writes a request
+(`root_options.stated_options`): the frame-layout file stated where the options, left out,
+`null` or `{}` included, leave a member of it out, columns sorted, listed once and dropped when
+empty, and `groupby.by` sorted, every other member of options the route's request cannot say
+kept as stored.
+
+Every tree is rewritten to the canonical form the analysis route stores
+(`recipe_store.canonical_recipe`): its `anchor_roots` on its top node alone, each `{"frame",
+"root"}`, and its roots numbered as the route numbers them. A top node naming `anchor_roots`
+keeps them. Otherwise the top node takes, along each rolling path, the anchor roots of the
+nearest node below it that names them, else that path's rolling roots
+(`dfo_analysis_engine.rolling.anchor_roots_of`), and every inner `anchor_roots` is removed. A
+tree over a derived root the route stored with that root's anchor roots on its node is hoisted
+(`anchors_hoisted`), and where the roots its period is taken over change from the union the
+engine read before (`periods_moved`), the stored frame was computed under another period: an
+exact read of it (`latest: false`) refuses `rolling_anchor_unresolved` with detail
+`literal_differs`, and a refresh on newer data computes the new period under a new pair. Both
+follow from the engine's per-path rule whether or not the task has run, so a run counting any,
+dry or real, stops before it writes with a `datasets_recipes_normalise_refused` line unless
+`--allow-moved-periods` is given.
+
+A unit an op-spec pins in `unit`, `left_unit`, `right_unit`, `numerator_unit` or
+`denominator_unit` (`recipe_store.PIN_SLOTS`) with a constant-price side and no basis gets the
+basis of the roots feeding that parameter: `left_unit` and `numerator_unit` the roots under
+`frame_ref`, `right_unit` those under `right_frame_ref`, `denominator_unit` those under
+`denominator_frame_ref`, each of the last two the roots under `frame_ref` when its slot is
+unset, and `unit` every root under the op-spec. Each side of a composed unit takes that basis. A
+root's basis is the one its mint deflated each series on, from the recipe and declared roles its
+version stores per series (`datasets_api.manifest.stored_series_conversions`,
+`materialise.recipes.deflation_basis`). Such a pin equals no rebuilt root's cell, so without the
+basis the recipe refuses `unit_not_present` and its frame stops refreshing. The run reads every
+root feeding a pin. Where the readable roots give several bases, or none, or a root's version
+cannot tell, the pin is undetermined and its candidates are the bases its readable roots
+deflated on, or every basis when they give none. A pin is named by its parameter, or where the
+tree pins that parameter on several op-specs, by the parameter and the input slots from the top
+node to its op-spec (`_pin_names`). `--basis SPEC_ID@CONTENT_VERSION:PIN=BASIS` gives one pin
+one of its candidates, and `--basis SPEC_ID@CONTENT_VERSION=BASIS` gives the row's undetermined
+pins one basis when it is a candidate of every one. `--shared` settles a `count_unrecorded` row:
+it writes the mark given as `rendering_shared` on each of the row's roots, which the rewrite
+then takes as copies of data-mcp mint records, and the summary counts the rows in
+`shared_applied`. A root carrying `stat_var_count` or a `rendering_shared` mark is such a copy,
+and a root the runner recorded carries neither. A flag naming a pair that holds no version 1 row
+(`pair_not_held`), a pair or a pin flags name twice, or a pair a `--basis` names both whole and
+by pin (`pair_repeated`), a row the rewrite cannot read (`recipe_unreadable`), a `--basis`
+naming a pin the recipe does not hold (`pin_not_held`), one whose pins need none
+(`basis_unneeded`), one outside its pin's candidates or, pair-wide, outside every undetermined
+pin's (`basis_not_candidate`), or a `--shared` for a row that is no `count_unrecorded` row
+(`shared_unneeded`) stops the run before it writes, with one
+`datasets_recipes_normalise_refused` line listing each `--basis` in `bases_refused` and each
+`--shared` in `shared_refused` (`FlagRefusal`).
+
+`--accept SPEC_ID@CONTENT_VERSION` records the owner's acceptance that a row never replays. On a
+row the run leaves at version 1 it writes the top-level member `frozen`
+(`recipe_store.FROZEN_MARK`), holding the row's first skip reason, in the same transaction; the
+hashes read no such member and `schema_version` stays 1, so the row's columns stand. The row's
+verdict is then frozen (`replay_verdict.FrozenReason.ACCEPTED`): the analysis route refuses to
+compute it again with `recipe_frozen`, and the run's exit status leaves it out. The mark ends
+every later analysis on the cards drawing the row's frame, so the row's skip line names
+`card_heads`, the components whose head revision draws it, and `share_slots`, the slots of live
+shares' latest revisions naming it, read from the Presentation database before the transaction
+opens, each null when that database cannot answer. Every later run
+still tries the row, and one that brings it to the canonical form, as once a `--basis` settles
+its pin, writes version 2 without the mark. An `--accept` naming a pair that holds no version 1
+row, such as a version 2 row (`pair_not_held`), or a pair named twice (`pair_repeated`), stops
+the run before it writes, listed in `accepts_refused` on the same refused line, and the task
+exits 2. The accepts are judged once the run's write set is settled, so a row it planned to
+write but left, as `replay_key_held`, takes its mark, and one naming a row it wrote
+(`row_normalised`) rolls the whole transaction back, so the run writes nothing, with the same
+line and exit status. `--survey` beside an `--accept`, which it would not apply, refuses each
+as `survey_reads` on that line and exits 2.
+
+The run reads the rows and every version record the rewrites read, then opens its transaction
+and locks each row it would write. A row it finds at version 2 by then was written by another
+run, and the run rolls back and stops with `swept_elsewhere`. A live row whose new replay key
+another live row holds is written beside a holder at version 2 that stores the same recipe and
+gives its own hashes, and retired (`superseded_at`), counted as `superseded`; it waits while the
+holder is a version 1 row the run has still to write, and the run passes over the waiting rows
+until a pass changes nothing. A superseded row claims no key, since the key's unique index
+covers live rows alone. Each row is written under a savepoint: a live row the route stores after
+the holder check, taking the same key, trips that index, and the run rolls back that row's write
+alone and lists it as `replay_key_held` naming the row that took the key. A row is left at
+version 1 for each reason that applies (`RecipeSkip`), counted under the first in this order:
+`unreproducible`, its stored hashes not reproduced by its recipe; `count_unrecorded`, a row
+recorded before `INSTANT` whose roots carry no `stat_var_count`, a data-mcp row from before the
+count whose copies cannot be judged; `root_unresolved`, a root whose rewrite needs its version's
+roles that it cannot rewrite (`RootCause`: `roles_unread` or `rendering_unparsed`);
+`scope_unverified`, a root whose scope the run cannot clear; `anchor_undetermined`, a rolling
+tree whose rolling roots the engine refuses; `basis_undetermined`, a pin no `--basis` settles
+(`BasisCause`); `form_unreached`, a rewrite that still falls short of the canonical form
+(`recipe_store.form_faults`), or a stored recipe the rewrite cannot read, such as a tree naming
+a root index past its `roots` (`root_options.UNREADABLE_BODY`), which the run lists with the
+class of what reading it raised in `error` and passes over; and `replay_key_held`, its new key
+held by another live row it may not stand beside, or by a row still waiting when a pass changes
+nothing. Each such row gets one `datasets_recipe_normalise_skipped` line naming its `spec_id` and
+`content_version`, `reason`, every reason in `reasons`, what settles it in `settle`, its
+`verdict` as the run
+leaves it (`replay_verdict`: `settleable`, or `frozen` with the reason in `frozen`), the
+owner's mark it holds in `accepted`, whichever rule its verdict follows, and the detail: `holder`, `unresolved_roots`, `unverified_scopes`,
+`anchor_cause`, `pins`, each undetermined pin with its `pin` name, the `roots` feeding it, the
+`unread_roots` whose version cannot tell, its `cause` and the `candidate_bases` a `--basis` may
+give it, `faults` and `error`, with `replay_key` where the rewrite computes one. A row a reason
+leaves takes no `rendering_shared` mark either, so it is judged in the run that writes it.
+
+It writes one `datasets_recipes_normalised` line: `recipes`, the rows read at version 1, and
+each under one outcome, `normalised`, `superseded`, `unchanged` (the rewrite leaves its tree and
+roots but for the marks) or a skip reason, so those counts add up to `recipes`; `current`, the
+rows already at version 2; over the rows written, `kind_roots` and `kind_recipes`,
+`widened_roots` and `widened_recipes` (the roots a flow root's legacy request gives the flow
+enrichment other than for `kind`), `anchor_recipes`, `anchors_hoisted`, `judged_roots`,
+`shared_roots`, `bases_applied` and `shared_applied`; the rows written holding a root marked
+true, which data-mcp's replay refuses (`frozen_recipes`), the cards whose latest revision draws
+one (`frozen_cards`) and every revision drawing one (`frozen_revisions`), read from the
+Presentation database by frame pair (`presentation_store.store.count_drawing_cards`) before the
+Datasets transaction opens, and null, with the class of the failure in `presentation_error`,
+when that database cannot answer; `periods_moved` and `periods_moved_skipped`; over the rows it
+leaves, `left_settleable`, `left_frozen` and `accepted`, those holding the owner's mark as the
+run leaves them, written by it for an `--accept` or by an earlier run, and
+`accepted_card_heads` and `accepted_share_slots`, the card heads and live share slots drawing
+the rows this run marked, null when the Presentation database cannot answer; and `run_id`, the
+run's id, null on a dry run. It exits 1 when it leaves any `settleable` row, one an operator may
+still settle, and 0 when every row it leaves is frozen: a root the runner does not read, a root
+marked `rendering_shared`, a body the runner cannot walk, or the owner's mark.
+In the savepoint of each rewrite, an `--accept` mark included, the run writes the row's
+pre-image to `datasets.frame_recipe_preimage`: the run's `run_id` and `run_at`, the pair, the
+`schema_version` the old body states, the old body, hashes and `superseded_at` copied from the
+row, and the columns the rewrite writes, under `swept_`. A rewrite that rolls back leaves no
+pre-image, nor does a transaction that fails. `--dry-run` runs the same statements in one
+transaction over a temporary copy of the rows the run reads, locking no stored row, and rolls it
+back, so its lines are the real run's, its pre-images go with it, and a second real run reads
+only the rows the first left. `diff-recipes` replays a recipe whose root options it rewrote,
+`kind` included, on the files its roots' `read_options` name, those its stored frame was
+computed from, and reports it as `roots_unreadable` once its version no longer holds one.
+Once a pin carries `deflation_basis`, an image from before the basis refuses the recipe, since
+its frame grammar knows no such member. It reads the runtime database settings of both stores.
+
+`restore-recipes --run RUN_ID [--pair SPEC_ID@CONTENT_VERSION] [--force]` runs by hand to undo
+a `normalise-recipes` run, every row it rewrote or marked for an `--accept`, or the one row
+`--pair` names, in one Datasets transaction. It locks each row and puts back the `recipe`,
+`normal_form_hash`, `replay_key` and `superseded_at` the run found, copied in the database from
+the pre-image, so the row and its hashes are byte for byte the ones the run read. It restores a
+row whose live columns are the ones the run wrote, leaves one already holding the ones it found
+(`already_restored`), so a second restore changes nothing, and refuses any other row as
+`changed_since_run` unless `--force` is given, which restores it too (`forced`). A row whose
+old replay key another live row holds is tried again after the rest, pass after pass while a
+pass restores a row, so a key the run moved from one row to another goes back whatever order
+the rows come in; a row still blocked when a pass restores none, its key held by a row outside
+the run or by a row waiting on it in turn, is refused as `replay_key_held` naming the holder.
+It writes one `datasets_recipe_restore_row_refused` line per refused row and one
+`datasets_recipes_restored` line counting `preimages`, `restored`, `forced`, `already_restored`
+and `refused`, and exits 1 when it refuses any row. A run id and pair holding no pre-image get
+one `datasets_recipes_restore_no_preimage` line (`preimage_not_held`) and exit 1. It undoes the
+sweep's rewrites and accept marks only: a row the analysis route wrote at version 2 has no
+pre-image and keeps version 2, so once the route has written one, no restore lets data-mcp or
+the dfo-ai harness roll back below the release that replays version 2. It reads the runtime
+database settings `sweep` reads.
+
+`list-frame-references [--accept SPEC_ID@CONTENT_VERSION=DISPOSITION]... [--out PATH]` runs by
+hand, around `normalise-recipes` (`deploy/README.md` gives the two points). It reads both
+runtime databases and writes neither. It lists every live reference to a frame pair, reading
+the Presentation database in one REPEATABLE READ transaction so the list is one instant's:
+each card's latest revision
+drawing one (`stored_intent -> 'frame_ref'`, `presentation_store.store.frame_heads`), and each
+slot naming one in the latest revision of each share whose mode is `live` and that is not taken
+down (`share_slot`, `presentation_store.shares.live_share_frames`). It gives each reference the
+first disposition that applies, in this order (`FrameReferenceDisposition`, judged by
+`frame_disposition`), permanent ones before settleable ones. A pair is derived when its
+`spec_id` starts `ops_`, the prefix of an op-spec hash id, and its stored recipe takes a verdict
+(`replay_verdict`); any other pair is a dataset's, served with no recipe. Whether the card load
+reads a pair's stored frame now is the load's own rule
+(`presentation_store.frame_store.drawable_frame`), for both kinds. `artifact_missing` is a pair
+nothing restores: no version row holds a dataset pair, it or its base version is revoked under
+its id or a served id bound to it, its id is quarantined, or the load refuses its frame and its
+recipe is `Frozen`. `recipe_missing` is a derived pair apis holds no recipe for, and may hold no
+version of, which a publish from the bucket restores both of.
+`recipe_frozen` is a derived pair whose frame loads and whose recipe is `Frozen`, so its card
+keeps that frame. `recipe_unmigrated` is a derived pair whose recipe is `Settleable`, which
+`normalise-recipes` may still settle. `artifact_expired` is a pair whose frame the load refuses
+now, as past working retention, and that a refresh restores: a dataset refresh renders it again
+and a derived replay computes it again. Every other pair is `served`. A frame the load's rule finds
+loads only once a metadata read finds its object in its bucket, which downloads nothing, so a
+link whose object the bucket deleted counts as a frame the load refuses. The run closes the
+Presentation snapshot before it judges any pair, so the transaction waits on no dataset store
+or Cloud Storage read. It judges each distinct pair once, and reads each distinct object once,
+`DATASETS_FRAME_REFERENCE_OBJECT_CHECKS` reads at a time (default 16).
+
+It writes one JSON line per reference to stdout, to a new local file `PATH` names, or to a new
+object a `gs://bucket/object` `PATH` names, with exactly the keys `kind` (`card` or `share`),
+`id`, `revision`, `slot` (shares alone), `spec_id`, `content_version` and `disposition`, then
+one `{"totals": {...}, "references": N}` line counting every disposition, zeros included. The
+run writes each reference to a scratch file as it reads it, writes the lines in that order to a
+second scratch file once every pair is judged, and copies that file to the target, so a failed
+run writes nothing there and memory grows with the distinct pairs, not the list. One `datasets_frame_references_listed` line goes
+to stderr with the counts, the accepts that matched a reference in `accepted` and those that
+matched none in `accepts_unmatched`. It exits 0 when every reference is `served` or accepted,
+and 1 otherwise. An `--accept` names one pair and the one disposition the owner accepted it in,
+so it covers every reference drawing that pair while the pair takes that disposition, and a
+pair that takes another, or any other pair, fails the run. An acceptance names the pair, not
+the card, so a card the owner edits after accepting keeps its acceptance while it draws the
+same pair in the same state. It exits 2 on any failure, with one
+`datasets_maintenance_failed` line on stderr holding `error_type`, the exception class, and the
+traceback: an `--accept` not of the form `SPEC_ID@CONTENT_VERSION=DISPOSITION`, naming
+`served` or naming a pair twice, a `PATH` naming an existing file or no `gs://` object, a
+missing setting, a store failure, an object read or a write that fails, or a defect. A `gs://`
+object is streamed up in 8 MiB chunks, written with the runtime identity's credentials and only when no object holds its name, so a run
+never overwrites an earlier list. An object found at the name stands as the write when its
+CRC32C is the list's, since the client retries an upload whose first attempt may have landed;
+any other exits 2. The summary line, written before the upload, still counts the run. On Cloud
+Run stdout reaches only the logs, so the runbook writes the list to the working bucket the Job
+names in `DATASETS_ARTIFACT_BUCKET_WORKING`, under `maintenance/`: the runtime identity may
+create objects there, the bucket's 30-day age rule removes the list, and the reconciliation
+sweep lists only `sha256:` names, so the list is never counted as an orphan. It reads the
+runtime database settings of both stores.
+
+`reference-gate` is the check a deploy that turns on strict recipe reads waits on, run as the
+one fixed command of its own job, whose identity can read both databases and the artifact
+buckets and write none of them (`deploy/README.md` names the job and its grants). It takes no
+argument. It reads its exceptions from `REFERENCE_GATE_ACCEPTS`, which the job's definition
+sets: `SPEC_ID@CONTENT_VERSION=DISPOSITION` entries separated by U+0020 spaces, tabs and
+newlines, `\r\n` read as a newline, with `#` comment lines, each read as `list-frame-references`
+reads an `--accept`. A list past Cloud
+Run's 32 KiB cap on one variable's value goes in an object `REFERENCE_GATE_ACCEPTS_URI` names as
+`gs://bucket/object#GENERATION`, holding the same text, so the list changes only when the job's
+definition names another generation. The gate accepts what either source names and logs one
+`datasets_reference_gate_accepts` line counting each source's entries and naming the object's
+generation and SHA-256. An object it cannot read, a URI that pins no generation, an entry
+outside the id grammar or pairing ids of two families, or a character the text may not hold
+exits 2 before it judges anything. Anywhere in the text, comment lines included, that is a
+`\r` outside `\r\n`, a control character other than tab and newline, a format character such
+as the byte order mark or U+202E, a line or paragraph separator, or a space other than U+0020. It runs that listing to stdout with them, then
+reads every stored recipe row not at schema version 2 and judges it (`replay_verdict`): a
+`Settleable` row is one no sweep has settled, a version 1 row written since the last sweep or
+one the sweep left, and each such row an exception does not name as `recipe_unmigrated` gets one
+`datasets_reference_gate_unswept` line naming its pair. One `datasets_reference_gate` line
+counts `unswept`, `unswept_accepted` and `unswept_refused` and states `references_passed`. It
+exits 0 when the listing passes and no unswept row is refused, 1 otherwise, and 2 on any
+failure as the listing does, a malformed exception among them.
 
 `take-down-share SHARE_ID` runs by hand to take a share down for its owner, as for the ids the
 website's `share_cleanup` table holds. It takes the share down as the owner's delete with its
@@ -335,7 +711,7 @@ where the worker's rendering settings are set: `DFO_PUBLIC_SITE_URL` and
 `DFO_SITE_DATASET_LINKS`, which enter every rendition token, `DATASETS_GRAPH_BASE_URL`,
 `DATASETS_SDMX_BASE_URL`, `UN_GRAPH_BASE_URL`, the served graph release and
 `ORIGIN_CATALOGUE_URI`, beside the buckets and the database. The maintenance Job carries them
-and the worker's 4 GiB.
+and the worker's 6 GiB.
 
 Each task builds only what it uses from the environment the Job sets, so none reads a setting
 of the API surfaces, such as `DFO_PUBLIC_SITE_URL`. `remint-card-descriptions` and
@@ -347,23 +723,34 @@ worker does.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import os
 import re
+import shutil
 import sys
+import tempfile
 import time
 import traceback
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from contextlib import ExitStack
-from dataclasses import replace
-from datetime import datetime, timedelta
+import unicodedata
+from collections import Counter
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack, suppress
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from functools import cache, partial
+from itertools import permutations
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, TextIO, cast
+from typing import TYPE_CHECKING, Any, NamedTuple, TextIO, cast, get_args
+from uuid import uuid4
 
 import pg8000.exceptions
 import pyarrow as pa
 import pyarrow.parquet as pq
+import rfc8785
+from dfo_frame_grammar import frame_sha256
 from dfo_frame_grammar.grammar import (
     ComposedUnit,
     DeflationBasis,
@@ -372,6 +759,7 @@ from dfo_frame_grammar.grammar import (
     unit_cell_from_json,
     unit_cell_to_json,
 )
+from dfo_spec_kit.identity import IdentityError
 from google.api_core.exceptions import RetryError, ServerError, TooManyRequests
 from google.auth.exceptions import TransportError
 from pydantic import Field, ValidationError
@@ -385,38 +773,62 @@ from artifact_store import (
     ArtifactStoreError,
     LiveArtifactInventory,
     LiveArtifactStore,
+    RenewingArtifactStore,
     Tier,
 )
+from artifact_store.errors import ArtifactIntegrityError
 from code_index.query import CodeIndex
 from code_index.shared import get_index
 from code_index.types import PartyRow
 from dataset_store import DatasetStore, Transaction
 from dataset_store.connection import default_is_broken
-from dataset_store.errors import PoolTimeoutError
+from dataset_store.errors import DatasetStoreError, PoolTimeoutError
 from dataset_store.provider import close_shared_pool, shared_pool
 from dataset_store.snapshot import (
+    EVERY_FACTS_ROW,
     WORKING_TIER_RETENTION,
     FrameLineage,
     LiveSnapshotReader,
     ManifestFacts,
+    SnapshotNotFound,
+    SnapshotRevoked,
     StoredArtifactLocation,
     StoredVersion,
+    VersionFactsMissing,
     VersionState,
+    read_servable_version,
     select_servable_locations,
+    working_tier_expired,
 )
 from dataset_store.store import LiveDatasetStore
 from dataset_store.warning_formats import rewrite_old_formats
-from datasets_api.admission import MaterialisePermits
+from datasets_api import pricing
 from datasets_api.allowance import LiveAllowanceLedger
-from datasets_api.analysis import AnalysisTooLarge, FrameUnavailable
+from datasets_api.analysis import (
+    AnalysisTooLarge,
+    FrameUnavailable,
+    RecipeFrozen,
+    RecipeNotMigrated,
+)
+from datasets_api.analysis_roots import (
+    frame_stat_vars,
+    recorded_contributors,
+    stat_vars_frame,
+)
+from datasets_api.codes_snapshot import SpecNotFound
 from datasets_api.config import (
     DEFAULT_OPERATION_DEADLINE_SECONDS,
     DatasetsBuildSettings,
     DatasetsConfigError,
     DatasetsSettings,
-    FoldCeilingSettings,
+    Frame1DecodeSettings,
+    check_pool_covers_holders,
+    frame1_decode_fitting,
+    refuse_ledger_past_memory,
+    stored_render_rows_fitting,
 )
 from datasets_api.current import DefinitionDeps
+from datasets_api.default_enrichment import KIND_COLUMNS, coverage_roles
 from datasets_api.description_record import (
     backfill_record,
     computed_inputs,
@@ -429,9 +841,12 @@ from datasets_api.description_store import (
     read_description,
     validated_record,
 )
+from datasets_api.frame_name import frame_version_for
+from datasets_api.ledger import ByteLedger, CallerClass, Reservation
 from datasets_api.lineage_continuations import derived_continuations, lineage_inputs
 from datasets_api.manifest import provenance_refs_of, stored_series_conversions
-from datasets_api.mint_models import GroupbyOptions, MintOptions
+from datasets_api.manifest_models import CoverageModel
+from datasets_api.mint_models import GroupbyOptions, MintOptions, Scope
 from datasets_api.operation_store import (
     Clock,
     delete_terminal_operations,
@@ -441,9 +856,32 @@ from datasets_api.operation_store import (
 from datasets_api.operations.worker_app import _live_deps_factory
 from datasets_api.party_totals import TRACE_KEY as PARTY_TOTALS_TRACE_KEY
 from datasets_api.party_totals import PartyTotalsCut, cut_frame
+from datasets_api.publish_models import MAX_RECIPE_BYTES, recipe_body_bytes
 from datasets_api.recipe_golden import DEFAULT_MAX_BYTES, CaseOutcome, record_case
-from datasets_api.recipe_replay import ReplayOutcome, StoredRootSource, replay_recipe
-from datasets_api.recipe_store import LiveRecipeStore
+from datasets_api.recipe_replay import (
+    ReplayOutcome,
+    StoredRootSource,
+    replay_recipe,
+)
+from datasets_api.recipe_store import (
+    FROZEN_MARK,
+    LEGACY_KIND_COLUMN,
+    MINT_RECORD_KEY,
+    PIN_SLOTS,
+    RECIPE_FORM,
+    RENDERING_SHARED,
+    FormFault,
+    LiveRecipeStore,
+    NormalisedRecipe,
+    RecipeRecord,
+    canonical_recipe,
+    constant_without_basis,
+    form_faults,
+    form_refusal,
+    recipe_hashes,
+    side_without_basis,
+    states_scope,
+)
 from datasets_api.reconciliation import sweep
 from datasets_api.recorded_rendering import (
     derived_version_sums,
@@ -452,24 +890,48 @@ from datasets_api.recorded_rendering import (
 )
 from datasets_api.render import (
     CANONICAL_FRAME_RENDERING,
+    FoldPastCeiling,
     FrameMode,
     entity_roles,
     groupby_collapse_sha256,
+    is_canonical_frame_rendering,
     is_statistics_rendering,
+    member_coverage,
+    refuse_past_fold_ceiling,
     render_and_store_canonical_frame,
+    reporter_warnings,
     stored_frame_location,
 )
 from datasets_api.render_ahead import RenderedAhead, heads_read_since, render_ahead
+from datasets_api.replay_verdict import (
+    Frozen,
+    Replayable,
+    Settleable,
+    replay_verdict,
+)
+from datasets_api.reporter_counts import overlap_policy_key, overlapping_reporters
 from datasets_api.retention_admission import sweep_copy_claims
+from datasets_api.root_options import (
+    READ_OPTIONS,
+    UNREADABLE_BODY,
+    canonical_options,
+    sorted_options,
+)
 from datasets_api.serve import refs_from_resolved_stat_vars
 from datasets_api.store_errors import (
     DatasetsStoreUnavailable,
     StoredFrameUnreadable,
     read_stored_frame,
+    stored_frame_distinct,
+    stored_frame_row_count,
 )
+from datasets_api.subject_ids import served_subject_ids
+from datasets_api.surgery import apply_scope_surgery
 from datasets_api.version_descriptions import mint_title
 from datasets_api.version_store import (
+    LiveVersionLister,
     LiveVersionRecordWriter,
+    delete_aged_sum_refusals,
     lock_version_links,
     rendering_key,
 )
@@ -480,22 +942,32 @@ from datasets_api.warning_backfill import (
     run_backfill_warnings,
     select_rows,
 )
+from datasets_api.warnings import REPORTER_CODES, REPORTERS_SUMMED, with_verdict_in_place
 from dc_sdmx import SdmxClient
 from description.facts import SCHEMA_VERSION, DescriptionRecord, VariableFacts
-from dfo_analysis_engine.recipe import (
-    normal_form,
-    normal_form_hash,
-    replay_key,
-    root_identity,
+from description.stored import (
+    CONTENT_VERSION_PATTERN,
+    VERSION_ID_PATTERN,
+    same_version_family,
 )
+from dfo_analysis_engine.engine.columnar import named_reporters
+from dfo_analysis_engine.place_type import type_column
+from dfo_analysis_engine.recipe import derived_nodes
+from dfo_analysis_engine.refusal import AnalysisRefused
+from dfo_analysis_engine.rolling import rolling_roots
 from dfo_platform.caller import CALLER_KEY_DIGEST_LENGTH, CALLER_KEY_PREFIXES
+from dfo_platform.columns import REPORTING_ORGANISATION_COLUMN
+from dfo_platform.roles import AXIS_LABELS, ROLE_AXES
 from dfo_platform.store_errors import extract_sqlstate, store_failure_is_permanent
 from graph_release.context import bound_served_release
 from graph_release.service import get_release_service
+from materialise.codes import MaterialisationWarning
 from materialise.content_version import mint_version_from_digest
 from materialise.continued_series import ContinuedSeries, continued_series_of_trace
+from materialise.enrichment import is_party_role
 from materialise.errors import OverCeilingError
 from materialise.formats import (
+    CANONICAL_FRAME_MEDIA_TYPE,
     FRAME1_MEDIA_TYPE,
     Frame,
     frame_entity_columns,
@@ -513,11 +985,15 @@ from origin_catalogue import bound_catalogue
 from origin_catalogue.graph import build_graph_client
 from origin_catalogue.service import get_catalogue_service
 from series_coverage.shared import get_coverage_service
+from spec_registry import LiveSpecReader, recompute_identity
+from spec_registry.errors import IdentityQuarantined
+from spec_registry.reader import SpecReader
 
 if TYPE_CHECKING:
     from assembler.ports import FrameStore, ReleaseRegistry, RevisionStore, VocabularySource
     from presentation_store import ShareStore
-    from presentation_store.frame_store import DescriptionReader
+    from presentation_store.frame_store import DescriptionReader, RowsPastBound
+    from presentation_store.store import DrawnCards
 
 
 class MaintenanceSettings(BaseSettings):
@@ -623,16 +1099,30 @@ class OperationAgeingSettings(BaseSettings):
     operation_deadline_seconds: int = Field(default=DEFAULT_OPERATION_DEADLINE_SECONDS, ge=1)
 
 
-def run_age_operations(*, store: DatasetStore, deadline: timedelta, now: Clock = utc_now) -> None:
-    """Fail abandoned operations, delete terminal ones past the published retention, and emit
-    both counts."""
+def run_age_operations(*, store: DatasetStore, deadline: timedelta, now: Clock = utc_now) -> int:
+    """Fail abandoned operations, delete terminal ones and recorded sum refusals past the
+    published retention, and emit the three counts. A failed refusal delete is logged, its
+    count emitted as `None` beside the other two, and returned as one failure."""
     failed = fail_abandoned_operations(store=store, deadline=deadline, now=now)
     deleted = delete_terminal_operations(store=store, older_than=WORKING_TIER_RETENTION, now=now)
+    refusals: int | None = None
+    try:
+        refusals = delete_aged_sum_refusals(store=store, older_than=WORKING_TIER_RETENTION, now=now)
+    except DatasetsStoreUnavailable as exc:
+        emit(
+            "datasets_maintenance_failed",
+            severity="ERROR",
+            task="age-operations",
+            step="delete_aged_sum_refusals",
+            error=str(exc),
+        )
     emit(
         "datasets_operations_aged",
         failed_abandoned_operations=failed,
         deleted_operations=deleted,
+        deleted_sum_refusals=refusals,
     )
+    return 0 if refusals is not None else 1
 
 
 def _age_operations() -> int:
@@ -642,13 +1132,12 @@ def _age_operations() -> int:
         emit("datasets_maintenance_failed", severity="ERROR", task="age-operations", error=str(exc))
         return 1
     try:
-        run_age_operations(
+        return run_age_operations(
             store=LiveDatasetStore(connections=shared_pool()),
             deadline=timedelta(seconds=settings.operation_deadline_seconds),
         )
     finally:
         close_shared_pool()
-    return 0
 
 
 _LABELLED = "'^({})$'".format(
@@ -781,16 +1270,14 @@ def _rewrite_warnings() -> int:
     return 0
 
 
-def _pinned_frame1_versions(store: DatasetStore) -> list[tuple[str, str, str]]:
-    """`(subject_id, content_version, frame1 digest)` of every version linking a pinned frame1
-    document and no pinned canonical frame."""
+def _frame1_only_versions(store: DatasetStore) -> list[tuple[str, str]]:
+    """`(subject_id, content_version)` of every version linking a frame1 document and no
+    canonical frame with a pinned location, in order. A pinned canonical frame outlives every
+    copy, so these are the versions `_exposed_frame1` reads the locations of."""
     with store.transaction() as tx:
         rows = tx.fetch_all(
-            "SELECT va.subject_id AS subject_id, va.content_version AS content_version, "
-            "va.artifact_digest AS artifact_digest "
+            "SELECT DISTINCT va.subject_id AS subject_id, va.content_version AS content_version "
             "FROM datasets.version_artifact va "
-            "JOIN datasets.artifact_location al "
-            "ON al.artifact_digest = va.artifact_digest AND al.tier = 'pinned' "
             "WHERE va.media_type = %s AND NOT EXISTS ("
             "SELECT 1 FROM datasets.version_artifact frame "
             "JOIN datasets.artifact_location pinned "
@@ -801,10 +1288,682 @@ def _pinned_frame1_versions(store: DatasetStore) -> list[tuple[str, str, str]]:
             "ORDER BY va.subject_id, va.content_version",
             (FRAME1_MEDIA_TYPE, rendering_key(CANONICAL_FRAME_RENDERING)),
         )
-    return [
-        (str(row["subject_id"]), str(row["content_version"]), str(row["artifact_digest"]))
-        for row in rows
+    return [(str(row["subject_id"]), str(row["content_version"])) for row in rows]
+
+
+class Frame1Exposure(StrEnum):
+    """Which copy of a version's frame1 document could serve once no canonical copy does
+    (`_exposed_frame1`), the most durable first."""
+
+    pinned = "pinned"
+    """A pinned copy, which serves for good."""
+    working = "working"
+    """A working copy within retention."""
+    aged = "aged"
+    """A working copy past retention whose object is still in the bucket, which a read renews
+    (`doors.files._renew`) and then serves for another retention period."""
+
+
+def _outlives(canonical: StoredArtifactLocation, frame1: StoredArtifactLocation) -> bool:
+    """Whether the canonical copy `canonical` stays servable at least as long as the frame1 copy
+    `frame1`. A pinned copy serves for good. A working copy serves until its retention ends, so
+    it outlives only a working frame1 copy stored no later than it."""
+    if canonical.tier == Tier.pinned:
+        return True
+    return frame1.tier == Tier.working and canonical.stored_at >= frame1.stored_at
+
+
+def _exposed_frame1(
+    locations: Sequence[StoredArtifactLocation],
+    *,
+    now: datetime,
+    working_objects: Callable[[], frozenset[str]],
+) -> tuple[Frame1Exposure, StoredArtifactLocation] | None:
+    """The most durable frame1 copy among a version's `locations` that no canonical copy
+    outlives (`_outlives`), and its `Frame1Exposure`, or `None` when every frame1 copy that
+    could serve has such a canonical copy. A read prefers a canonical frame to a frame1
+    document only while both serve, so an exposed copy serves a frame1 document, and meets the
+    decode cap, once the canonical copies beside it expire. A working copy past retention counts
+    only while `working_objects`, the working bucket's object names, holds its object."""
+    canonical = [
+        location for location in locations if is_canonical_frame_rendering(location.rendering)
     ]
+    exposed = [
+        location
+        for location in locations
+        if location.media_type == FRAME1_MEDIA_TYPE
+        and not any(_outlives(copy, location) for copy in canonical)
+    ]
+    pinned = next((location for location in exposed if location.tier == Tier.pinned), None)
+    if pinned is not None:
+        return Frame1Exposure.pinned, pinned
+    working = [location for location in exposed if location.tier == Tier.working]
+    live = next(
+        (location for location in working if not working_tier_expired(location.stored_at, now=now)),
+        None,
+    )
+    if live is not None:
+        return Frame1Exposure.working, live
+    aged = next(
+        (
+            location
+            for location in working
+            if _could_serve(location, now=now, working_objects=working_objects)
+        ),
+        None,
+    )
+    return None if aged is None else (Frame1Exposure.aged, aged)
+
+
+def _could_serve(
+    location: StoredArtifactLocation,
+    *,
+    now: datetime,
+    working_objects: Callable[[], frozenset[str]],
+) -> bool:
+    """Whether a read could still serve the copy at `location`: a pinned copy, a working copy
+    within retention, or one past it whose object `working_objects`, the working bucket's
+    object names, still holds, which a read renews (`doors.files._renew`)."""
+    if location.tier == Tier.pinned or not working_tier_expired(location.stored_at, now=now):
+        return True
+    return location.object_name in working_objects()
+
+
+def _bucket_listings(artifact_store: ArtifactStore) -> Callable[[Tier], frozenset[str]]:
+    """Each tier's object names (`ArtifactStore.list`), listed once, on first ask."""
+    listed = {tier: cache(partial(artifact_store.list, tier=tier)) for tier in Tier}
+    return lambda tier: listed[tier]()
+
+
+def _frame1_exposures(
+    store: DatasetStore, *, now: datetime, objects: Callable[[Tier], frozenset[str]]
+) -> Iterator[tuple[str, str, Frame1Exposure, StoredArtifactLocation]]:
+    """`(subject_id, content_version, exposure, location)` of every version with a frame1 copy
+    no canonical copy outlives (`_exposed_frame1`), in order. The working bucket's listing
+    (`objects`) is read only when a version's sole exposed copies are past retention. A version
+    a run has converted is left out, so a rerun selects nothing for it."""
+    reader = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW)
+    working_objects = partial(objects, Tier.working)
+    for subject_id, content_version in _frame1_only_versions(store):
+        exposed = _exposed_frame1(
+            reader.read_artifact_locations(subject_id, content_version),
+            now=now,
+            working_objects=working_objects,
+        )
+        if exposed is not None:
+            yield subject_id, content_version, *exposed
+
+
+def _hashless_versions(store: DatasetStore) -> list[tuple[str, str]]:
+    """`(subject_id, content_version)` of every version recording no `frame_sha256` that links
+    a canonical frame, in order."""
+    with store.transaction() as tx:
+        rows = tx.fetch_all(
+            "SELECT v.subject_id AS subject_id, v.content_version AS content_version "
+            "FROM datasets.version_record v "
+            "WHERE v.frame_sha256 IS NULL AND EXISTS ("
+            "SELECT 1 FROM datasets.version_artifact frame "
+            "WHERE frame.subject_id = v.subject_id "
+            "AND frame.content_version = v.content_version "
+            "AND frame.rendering_key = %s) "
+            "ORDER BY v.subject_id, v.content_version",
+            (rendering_key(CANONICAL_FRAME_RENDERING),),
+        )
+    return [(str(row["subject_id"]), str(row["content_version"])) for row in rows]
+
+
+def _hashless_frames(
+    store: DatasetStore,
+    *,
+    now: datetime,
+    objects: Callable[[Tier], frozenset[str]],
+    leaving: frozenset[tuple[str, str]] = frozenset(),
+) -> Iterator[tuple[str, str, list[StoredArtifactLocation]]]:
+    """`(subject_id, content_version, copies)` of every version recording no `frame_sha256`
+    with a canonical copy a read could still serve (`_could_serve`), in order, but those in
+    `leaving`. `copies` are those canonical copies, pinned first, then the newest working copy
+    first. A version whose canonical copies are all gone holds no frame a read decodes, so it
+    is left out. The working bucket's listing (`objects`) is read only when a version's copies
+    are all past retention."""
+    reader = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW)
+    working_objects = partial(objects, Tier.working)
+    for subject_id, content_version in _hashless_versions(store):
+        if (subject_id, content_version) in leaving:
+            continue
+        canonical = sorted(
+            (
+                location
+                for location in reader.read_artifact_locations(subject_id, content_version)
+                if is_canonical_frame_rendering(location.rendering)
+            ),
+            key=lambda location: (location.tier != Tier.pinned, -location.stored_at.timestamp()),
+        )
+        live = [
+            location
+            for location in canonical
+            if location.tier == Tier.pinned or not working_tier_expired(location.stored_at, now=now)
+        ]
+        copies = live or [
+            location
+            for location in canonical
+            if _could_serve(location, now=now, working_objects=working_objects)
+        ]
+        if copies:
+            yield subject_id, content_version, copies
+
+
+def _stat_vars_unrecorded(
+    store: DatasetStore, *, now: datetime
+) -> Iterator[tuple[str, str, StoredArtifactLocation, int | None]]:
+    """`(subject_id, content_version, location, rows)` of every version whose analysis read
+    would count its StatVars from its stored frame, in order: one whose trace counts no
+    observations, that records no StatVars (`datasets.version_stat_vars`), and whose stored
+    frame a read could serve, at `location` (`analysis_roots.stat_vars_frame`). `rows` are the
+    rows the version records, `None` when it states none. Each version's trace is read on its
+    own, so no more than one is held at a time."""
+    with store.transaction() as tx:
+        rows = tx.fetch_all(
+            "SELECT v.subject_id AS subject_id, v.content_version AS content_version "
+            "FROM datasets.version_record v "
+            "WHERE v.trace IS NOT NULL AND NOT EXISTS ("
+            "SELECT 1 FROM datasets.version_stat_vars s "
+            "WHERE s.subject_id = v.subject_id AND s.content_version = v.content_version) "
+            "ORDER BY v.subject_id, v.content_version"
+        )
+    reader = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW)
+    for row in rows:
+        subject_id, content_version = str(row["subject_id"]), str(row["content_version"])
+        with store.transaction() as tx:
+            facts = tx.fetch_one(
+                "SELECT trace, coverage FROM datasets.version_record "
+                "WHERE subject_id = %s AND content_version = %s",
+                (subject_id, content_version),
+            )
+        if facts is None:
+            continue
+        location = stat_vars_frame(
+            cast("Mapping[str, Any]", facts["trace"]),
+            reader.read_artifact_locations(subject_id, content_version),
+            now=now,
+        )
+        if location is not None:
+            rows = cast("Mapping[str, object]", facts["coverage"] or {}).get("rows")
+            yield (
+                subject_id,
+                content_version,
+                location,
+                rows if isinstance(rows, int) else None,
+            )
+
+
+def _canonical_frame_sha256(
+    copies: Sequence[StoredArtifactLocation], *, artifact_store: ArtifactStore, max_rows: int
+) -> str:
+    """The frame hash (`dfo_frame_grammar.frame_sha256`, as a publish computes it) of the
+    canonical frame the first of `copies` whose object reads holds. The frame's rows are read
+    from its Parquet footer first, and a frame past `max_rows`, the most rows a decode within
+    the job's budget holds (`_job_decode_rows`), is refused before any cell is decoded.
+
+    Raises:
+        ArtifactNotFoundError, ArtifactIntegrityError: No copy's object reads, as the last
+            copy's read raised.
+        OverCeilingError: `rows`, past `max_rows`.
+        StoredFrameUnreadable: The bytes do not decode as a canonical frame.
+    """
+    unread: ArtifactStoreError | None = None
+    for copy in copies:
+        try:
+            data = artifact_store.get(artifact_digest=copy.artifact_digest, tier=Tier(copy.tier))
+        except (ArtifactNotFoundError, ArtifactIntegrityError) as exc:
+            unread = exc
+            continue
+        rows = stored_frame_row_count(data, media_type=copy.media_type, digest=copy.artifact_digest)
+        if rows is not None and rows > max_rows:
+            raise OverCeilingError(
+                f"canonical frame {copy.artifact_digest} holds {rows} rows, past the "
+                f"{max_rows} a decode within the job's budget holds",
+                ceiling_kind="rows",
+                count=rows,
+                cap=max_rows,
+            )
+        frame = read_stored_frame(data, media_type=copy.media_type, digest=copy.artifact_digest)
+        del data
+        return frame_sha256(frame)
+    assert unread is not None, "no canonical copy to read"
+    raise unread
+
+
+def _job_decode_rows(budget: int) -> int:
+    """The most rows of a canonical frame whose decode fits `budget`, the job's one-holder
+    ledger (`_job_budget_bytes`), as a render that folds none holds them
+    (`config.stored_render_rows_fitting`)."""
+    return stored_render_rows_fitting(budget, folds=False, fold_max_rows=0)
+
+
+def _job_budget_bytes() -> int:
+    """The budget of the one-holder ledger a maintenance job sizes from its own memory, as
+    `render-ahead` and the operations worker build it
+    (`config.DatasetsBuildSettings.single_holder_bytes`): the most one serial holder holds
+    within the job's instance, well past the flat charge a serving read decodes within.
+
+    Raises:
+        DatasetsConfigError: A Datasets setting does not load, or `worker_groupby_fold_max_rows`
+            is set below `async_max_rows` (`DatasetsBuildSettings.one_holder_fold_max_rows`).
+        ValueError: `DFO_PUBLIC_SITE_URL`, which the settings read, does not load.
+    """
+    return DatasetsBuildSettings.from_env().single_holder_bytes
+
+
+def _check_one_holder(build: DatasetsBuildSettings, *, task: str) -> None:
+    """Refuse `task`'s start where its one-holder ledger refuses: a worker fold ceiling below
+    `async_max_rows` (`DatasetsBuildSettings.one_holder_fold_max_rows`), or a ledger that,
+    beside the idle process, passes the container's memory limit
+    (`config.refuse_ledger_past_memory`). A limit that is unknown logs one
+    `datasets_memory_limit_unknown` line.
+
+    Raises:
+        DatasetsConfigError: Either refuses."""
+    if refuse_ledger_past_memory(build) is None:
+        emit(
+            "datasets_memory_limit_unknown",
+            severity="WARNING",
+            task=task,
+            ledger_bytes=build.single_holder_bytes,
+            idle_bytes=build.process_idle_bytes,
+        )
+
+
+def _configured_job_budget(task: str) -> int | None:
+    """`_job_budget_bytes`, checked for `task`'s start (`_check_one_holder`), or `None` with one
+    `ERROR` `datasets_maintenance_failed` line naming `task` when a setting it reads does not
+    load or the check refuses."""
+    try:
+        build = DatasetsBuildSettings.from_env()
+        _check_one_holder(build, task=task)
+    except (DatasetsConfigError, ValueError) as exc:
+        emit("datasets_maintenance_failed", severity="ERROR", task=task, error=str(exc))
+        return None
+    return build.single_holder_bytes
+
+
+def _unconvertible(location: StoredArtifactLocation, *, budget: int) -> bool:
+    """Whether the decode of the frame1 document at `location` (`pricing.frame1_decode_bytes`)
+    passes `budget`, the job's one-holder ledger (`_job_budget_bytes`), so no run converts it
+    and no serving read, whose decode bound is smaller, reads it."""
+    return pricing.frame1_decode_bytes(location) > budget
+
+
+def _emit_unconvertible(
+    subject_id: str,
+    content_version: str,
+    exposure: Frame1Exposure,
+    location: StoredArtifactLocation,
+    *,
+    budget: int,
+) -> None:
+    """Emit one `ERROR` `datasets_frame1_backfill_unconvertible` line naming a version whose
+    frame1 document no run decodes within `budget`. No read can serve that version once the
+    decode cap applies, so it blocks the deploy until it is repaired by hand."""
+    emit(
+        "datasets_frame1_backfill_unconvertible",
+        severity="ERROR",
+        subject_id=subject_id,
+        content_version=content_version,
+        exposure=exposure.value,
+        artifact_digest=location.artifact_digest,
+        size_bytes=location.size_bytes,
+        decode_bytes=pricing.frame1_decode_bytes(location),
+        budget_bytes=budget,
+    )
+
+
+def _card_load_frame1_max_bytes() -> int:
+    """The frame1 decode cap Presentation's card load reads a frame1 document within
+    (`presentation_api.config.PresentationSettings`), read from the environment."""
+    return Frame1DecodeSettings.from_env().frame1_decode_max_bytes
+
+
+def _unpresentable(
+    location: StoredArtifactLocation, *, rows: int | None, frame1_max_bytes: int
+) -> RowsPastBound | None:
+    """Why Presentation's card load would refuse a canonical copy of `rows` rows of the frame1
+    document at `location` while it reads the document itself, or `None` when it would not: the
+    load prefers a canonical copy, so linking that copy would turn a card that loads into one
+    that does not (`presentation_store.frame_store.frame_refusal`). A document the load refuses
+    on its `frame1_max_bytes` gains nothing from staying unconverted, and `None` rows judge
+    nothing."""
+    # Presentation is another surface's store, so its modules load for this task alone.
+    from presentation_store.frame_store import RowsPastBound, frame_refusal
+
+    if rows is None:
+        return None
+    if (
+        frame_refusal(
+            location.media_type, size_bytes=location.size_bytes, frame1_max_bytes=frame1_max_bytes
+        )
+        is not None
+    ):
+        return None
+    refusal = frame_refusal(CANONICAL_FRAME_MEDIA_TYPE, rows=rows)
+    return refusal if isinstance(refusal, RowsPastBound) else None
+
+
+def _exposure_unpresentable(
+    reader: LiveSnapshotReader,
+    location: StoredArtifactLocation,
+    *,
+    subject_id: str,
+    content_version: str,
+    artifact_store: ArtifactStore,
+    frame1_max_bytes: int,
+) -> RowsPastBound | None:
+    """`_unpresentable` of the version's exposed frame1 copy at `location`, at the rows its
+    record states, or, for a version stating none such as a published frame, the rows of the
+    document itself, read and decoded. A document that does not read is left to the run, which
+    fails on it."""
+    rows = _recorded_rows(reader, subject_id, content_version)
+    if rows is None:
+        try:
+            rows = read_stored_frame(
+                artifact_store.get(
+                    artifact_digest=location.artifact_digest, tier=Tier(location.tier)
+                ),
+                media_type=FRAME1_MEDIA_TYPE,
+                digest=location.artifact_digest,
+            ).table.num_rows
+        except (ArtifactStoreError, StoredFrameUnreadable):
+            return None
+    return _unpresentable(location, rows=rows, frame1_max_bytes=frame1_max_bytes)
+
+
+def _warn_unpresentable(
+    subject_id: str,
+    content_version: str,
+    exposure: Frame1Exposure,
+    location: StoredArtifactLocation,
+    refusal: RowsPastBound,
+) -> None:
+    """Emit one `WARNING` `datasets_frame1_backfill_unpresentable` line naming a version left
+    unconverted because Presentation's card load would refuse its canonical copy
+    (`_unpresentable`). Its frame1 copy keeps serving."""
+    emit(
+        "datasets_frame1_backfill_unpresentable",
+        severity="WARNING",
+        subject_id=subject_id,
+        content_version=content_version,
+        exposure=exposure.value,
+        artifact_digest=location.artifact_digest,
+        rows=refusal.rows,
+        max_rows=refusal.max_rows,
+    )
+
+
+def _nearest_rank(sizes: Sequence[int], percent: int) -> int:
+    """The nearest-rank `percent` percentile of the sorted, non-empty `sizes`."""
+    return sizes[-(-len(sizes) * percent // 100) - 1]
+
+
+def _exposure_counts(exposures: Iterable[Frame1Exposure]) -> dict[str, int]:
+    """How many of `exposures` each `Frame1Exposure` is, zeros included."""
+    tally = Counter(exposures)
+    return {exposure.value: tally[exposure] for exposure in Frame1Exposure}
+
+
+def _emit_frame1_plan(
+    planned: list[tuple[Frame1Exposure, int]],
+    *,
+    unconvertible: int,
+    unpresentable: int,
+    hashless: int,
+    unhashable: int,
+    stat_vars_unrecorded: int,
+    stat_vars_unreadable: int,
+) -> None:
+    """Emit the count, the count per `Frame1Exposure` and the size distribution of the frame1
+    copies a run would convert, `planned` holding each one's exposure and recorded size, the
+    count of `unconvertible` and `unpresentable` versions it would leave unconverted, of `hashless` versions it would hash and not convert and of `unhashable` ones it would
+    leave unread, and the count of versions whose StatVars it would read and record
+    (`stat_vars_unrecorded`) and would leave unread (`stat_vars_unreadable`)."""
+    sizes = sorted(size for _, size in planned)
+    emit(
+        "datasets_frame1_backfill_planned",
+        versions=len(sizes),
+        **_exposure_counts(exposure for exposure, _ in planned),
+        unconvertible=unconvertible,
+        unpresentable=unpresentable,
+        hashless=hashless,
+        unhashable=unhashable,
+        stat_vars_unrecorded=stat_vars_unrecorded,
+        stat_vars_unreadable=stat_vars_unreadable,
+        total_bytes=sum(sizes),
+        p50_bytes=_nearest_rank(sizes, 50) if sizes else None,
+        p90_bytes=_nearest_rank(sizes, 90) if sizes else None,
+        max_bytes=sizes[-1] if sizes else None,
+    )
+
+
+class Unreadable(StrEnum):
+    """Why a run cannot hash a version recording no frame hash (`_unhashable`) or record the
+    StatVars of a version recording none (`_stat_vars_unreadable`)."""
+
+    object_missing = "object_missing"
+    """No stored copy a read could serve has its object in its bucket."""
+    past_decode_bound = "past_decode_bound"
+    """The version records more rows than a decode within the job's budget holds."""
+
+
+def _unhashable(
+    copies: Sequence[StoredArtifactLocation],
+    *,
+    rows: int | None,
+    max_rows: int,
+    objects: Callable[[Tier], frozenset[str]],
+) -> Unreadable | None:
+    """Why a run cannot hash the version whose canonical `copies` `_hashless_frames` lists,
+    from records and bucket listings alone, or `None` when it can: no copy has its object in
+    its tier's listing (`objects`), or the `rows` the version records pass `max_rows`, which
+    `_canonical_frame_sha256` refuses before it decodes. A version recording no rows is left
+    to the run."""
+    if not any(copy.object_name in objects(Tier(copy.tier)) for copy in copies):
+        return Unreadable.object_missing
+    if rows is not None and rows > max_rows:
+        return Unreadable.past_decode_bound
+    return None
+
+
+def _recorded_rows(reader: LiveSnapshotReader, subject_id: str, content_version: str) -> int | None:
+    """The rows the version's record states its frame holds, `None` when it states none."""
+    version = reader.read_version(subject_id, content_version)
+    if version is None or not isinstance(version.facts, ManifestFacts):
+        return None
+    rows = version.facts.coverage.get("rows")
+    return rows if isinstance(rows, int) else None
+
+
+def _warn_unreadable(
+    event: str,
+    *,
+    subject_id: str,
+    content_version: str,
+    artifact_digest: str,
+    reason: Unreadable,
+    rows: int | None,
+    max_rows: int,
+) -> None:
+    """Emit one `WARNING` `event` line naming a version no run can hash or record StatVars
+    for, and why (`Unreadable`)."""
+    emit(
+        event,
+        severity="WARNING",
+        subject_id=subject_id,
+        content_version=content_version,
+        artifact_digest=artifact_digest,
+        reason=reason.value,
+        rows=rows,
+        max_rows=max_rows,
+    )
+
+
+def _verify_frame1(
+    store: DatasetStore,
+    *,
+    artifact_store: ArtifactStore,
+    now: datetime,
+    max_rows: int,
+    budget: int,
+) -> int:
+    """Emit one `datasets_frame1_backfill_unconverted` `ERROR` line per version with a frame1
+    copy no canonical copy outlives whose decode fits `budget`, one
+    `datasets_frame1_backfill_unconvertible` `ERROR` line per such version whose decode does
+    not (`_unconvertible`), one `datasets_frame1_backfill_unpresentable` `WARNING` line per
+    such version a run leaves unconverted for the card load (`_exposure_unpresentable`), which
+    reads the frame1 document of a version recording no rows, one `datasets_frame1_backfill_hashless` `ERROR` line per
+    other version a run would hash (`_hashless_frames`) and can, one
+    `datasets_frame1_backfill_unhashable` `WARNING` line per such version it cannot, naming why
+    (`_unhashable`), the StatVars lines (`_verify_stat_vars`), and one
+    `datasets_frame1_backfill_verified` line with the count of the first in all and per
+    `Frame1Exposure`, of the unconvertible ones as `unconvertible`, of the unpresentable ones
+    as `unpresentable`, of the second as
+    `hashless`, of the third as `unhashable`, and of the versions whose StatVars a run can and
+    cannot record as `stat_vars_unrecorded` and `stat_vars_unreadable`. Return the count of the
+    versions a run can convert, hash or record StatVars for, and of the unconvertible ones: no
+    read can serve an unconvertible version once the decode cap applies, so it fails the
+    verify until it is repaired by hand. No run changes the unpresentable, unhashable and
+    unreadable ones, and a read still serves them, so they never fail it."""
+    exposures: list[Frame1Exposure] = []
+    exposed: set[tuple[str, str]] = set()
+    unconvertible = unpresentable = 0
+    objects = _bucket_listings(artifact_store)
+    reader = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW)
+    frame1_max_bytes = _card_load_frame1_max_bytes()
+    for subject_id, content_version, exposure, location in _frame1_exposures(
+        store, now=now, objects=objects
+    ):
+        if _unconvertible(location, budget=budget):
+            unconvertible += 1
+            _emit_unconvertible(subject_id, content_version, exposure, location, budget=budget)
+            continue
+        refusal = _exposure_unpresentable(
+            reader,
+            location,
+            subject_id=subject_id,
+            content_version=content_version,
+            artifact_store=artifact_store,
+            frame1_max_bytes=frame1_max_bytes,
+        )
+        if refusal is not None:
+            unpresentable += 1
+            _warn_unpresentable(subject_id, content_version, exposure, location, refusal)
+            continue
+        exposures.append(exposure)
+        exposed.add((subject_id, content_version))
+        emit(
+            "datasets_frame1_backfill_unconverted",
+            severity="ERROR",
+            subject_id=subject_id,
+            content_version=content_version,
+            exposure=exposure.value,
+            artifact_digest=location.artifact_digest,
+            size_bytes=location.size_bytes,
+        )
+    hashless = unhashable = 0
+    for subject_id, content_version, copies in _hashless_frames(
+        store, now=now, objects=objects, leaving=frozenset(exposed)
+    ):
+        rows = _recorded_rows(reader, subject_id, content_version)
+        reason = _unhashable(copies, rows=rows, max_rows=max_rows, objects=objects)
+        if reason is not None:
+            unhashable += 1
+            _warn_unreadable(
+                "datasets_frame1_backfill_unhashable",
+                subject_id=subject_id,
+                content_version=content_version,
+                artifact_digest=copies[0].artifact_digest,
+                reason=reason,
+                rows=rows,
+                max_rows=max_rows,
+            )
+            continue
+        hashless += 1
+        emit(
+            "datasets_frame1_backfill_hashless",
+            severity="ERROR",
+            subject_id=subject_id,
+            content_version=content_version,
+            artifact_digest=copies[0].artifact_digest,
+        )
+    unrecorded, unreadable = _verify_stat_vars(store, now=now, max_rows=max_rows, objects=objects)
+    remaining = len(exposures) + unconvertible + hashless + unrecorded
+    emit(
+        "datasets_frame1_backfill_verified",
+        severity="ERROR" if remaining else "INFO",
+        versions=len(exposures),
+        **_exposure_counts(exposures),
+        unconvertible=unconvertible,
+        unpresentable=unpresentable,
+        hashless=hashless,
+        unhashable=unhashable,
+        stat_vars_unrecorded=unrecorded,
+        stat_vars_unreadable=unreadable,
+    )
+    return remaining
+
+
+def _stat_vars_unreadable(
+    location: StoredArtifactLocation,
+    *,
+    rows: int | None,
+    max_rows: int,
+    objects: Callable[[Tier], frozenset[str]],
+) -> Unreadable | None:
+    """Why a run cannot record the StatVars of the version whose stored frame is at
+    `location`, from records and bucket listings alone, or `None` when it can: the frame has
+    no object in its tier's listing (`objects`), or the `rows` the version records pass
+    `max_rows`, which the run leaves unread (`_record_stat_vars`). A version recording no rows
+    is left to the run."""
+    if location.object_name not in objects(Tier(location.tier)):
+        return Unreadable.object_missing
+    if rows is not None and rows > max_rows:
+        return Unreadable.past_decode_bound
+    return None
+
+
+def _verify_stat_vars(
+    store: DatasetStore,
+    *,
+    now: datetime,
+    max_rows: int,
+    objects: Callable[[Tier], frozenset[str]],
+) -> tuple[int, int]:
+    """Emit one `datasets_frame1_backfill_stat_vars_unrecorded` `ERROR` line per version whose
+    StatVars a run would record (`_stat_vars_unrecorded`) and can, and one
+    `datasets_frame1_backfill_stat_vars_unreadable` `WARNING` line per such version it cannot,
+    naming why (`_stat_vars_unreadable`), and return the count of each."""
+    unrecorded = unreadable = 0
+    for subject_id, content_version, location, rows in _stat_vars_unrecorded(store, now=now):
+        reason = _stat_vars_unreadable(location, rows=rows, max_rows=max_rows, objects=objects)
+        if reason is not None:
+            unreadable += 1
+            _warn_unreadable(
+                "datasets_frame1_backfill_stat_vars_unreadable",
+                subject_id=subject_id,
+                content_version=content_version,
+                artifact_digest=location.artifact_digest,
+                reason=reason,
+                rows=rows,
+                max_rows=max_rows,
+            )
+            continue
+        unrecorded += 1
+        emit(
+            "datasets_frame1_backfill_stat_vars_unrecorded",
+            severity="ERROR",
+            subject_id=subject_id,
+            content_version=content_version,
+            artifact_digest=location.artifact_digest,
+            rows=rows,
+        )
+    return unrecorded, unreadable
 
 
 def _stored_canonical_frame(
@@ -834,27 +1993,206 @@ def _stored_canonical_frame(
     return record
 
 
-def run_backfill_frame1(*, store: DatasetStore, artifact_store: ArtifactStore) -> int:
-    """Link a pinned canonical frame, holding the frame1's references, under every version
-    holding only a pinned frame1 document, emit the counts, and return the number of versions
-    it could not convert. A version that fails, its document unreadable included, emits
-    `datasets_frame1_backfill_failed` naming it, and the run goes on to the next."""
+def _plan_frame1(
+    store: DatasetStore,
+    *,
+    artifact_store: ArtifactStore,
+    now: datetime,
+    max_rows: int,
+    budget: int,
+) -> None:
+    """Emit what a run would do (`_emit_frame1_plan`), counting the versions a run would
+    convert or leave unconvertible (`_unconvertible`) or unpresentable
+    (`_exposure_unpresentable`), hash or leave unhashable
+    (`_unhashable`), and record StatVars for or leave unreadable (`_stat_vars_unreadable`), as
+    the verify does, on one listing of each bucket."""
+    objects = _bucket_listings(artifact_store)
+    reader = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW)
+    frame1_max_bytes = _card_load_frame1_max_bytes()
+    planned: list[tuple[str, str, Frame1Exposure, StoredArtifactLocation]] = []
+    unconvertible = unpresentable = 0
+    for exposed in _frame1_exposures(store, now=now, objects=objects):
+        subject_id, content_version, _, location = exposed
+        if _unconvertible(location, budget=budget):
+            unconvertible += 1
+        elif _exposure_unpresentable(
+            reader,
+            location,
+            subject_id=subject_id,
+            content_version=content_version,
+            artifact_store=artifact_store,
+            frame1_max_bytes=frame1_max_bytes,
+        ):
+            unpresentable += 1
+        else:
+            planned.append(exposed)
+    hashless = unhashable = 0
+    for subject_id, content_version, copies in _hashless_frames(
+        store,
+        now=now,
+        objects=objects,
+        leaving=frozenset(
+            (subject_id, content_version) for subject_id, content_version, *_ in planned
+        ),
+    ):
+        rows = _recorded_rows(reader, subject_id, content_version)
+        if _unhashable(copies, rows=rows, max_rows=max_rows, objects=objects) is None:
+            hashless += 1
+        else:
+            unhashable += 1
+    unrecorded = unreadable = 0
+    for *_, location, rows in _stat_vars_unrecorded(store, now=now):
+        if _stat_vars_unreadable(location, rows=rows, max_rows=max_rows, objects=objects) is None:
+            unrecorded += 1
+        else:
+            unreadable += 1
+    _emit_frame1_plan(
+        [(exposure, location.size_bytes) for _, _, exposure, location in planned],
+        unconvertible=unconvertible,
+        unpresentable=unpresentable,
+        hashless=hashless,
+        unhashable=unhashable,
+        stat_vars_unrecorded=unrecorded,
+        stat_vars_unreadable=unreadable,
+    )
+
+
+def _working_writer(
+    artifact_store: ArtifactStore, *, frame1: StoredArtifactLocation, now: datetime
+) -> ArtifactStore:
+    """The store a working canonical copy outliving the working frame1 copy `frame1` is
+    written through. Bytes already in the working tier deduplicate and keep their `stored_at`,
+    so a renewing view (`RenewingArtifactStore.renewing`) judges retention as far ahead as
+    `frame1` has left, and renews a canonical copy stored before `frame1`."""
+    if not isinstance(artifact_store, RenewingArtifactStore):
+        return artifact_store
+    left = frame1.stored_at + WORKING_TIER_RETENTION - now
+    return artifact_store.renewing(within=max(left, timedelta(0)))
+
+
+def run_backfill_frame1(
+    *,
+    store: DatasetStore,
+    artifact_store: ArtifactStore,
+    dry_run: bool = False,
+    verify: bool = False,
+    max_rows: int | None = None,
+    budget_bytes: int | None = None,
+    now: Clock = utc_now,
+) -> int:
+    """Give every version with a frame1 copy no canonical copy outlives (`_frame1_exposures`)
+    a canonical frame that does, emit the counts, and return the number of versions it could
+    not convert. The frame is read from that frame1 copy and its canonical frame is stored in
+    the working tier, then copied to the pinned tier when the copy is pinned, or written
+    through `_working_writer` when it is not, so the new copy outlives it. In one transaction
+    the canonical frame is linked, given the references of the frame1 document it replaces,
+    and its hash (`dfo_frame_grammar.frame_sha256`, as a publish computes it) recorded as the
+    version's `frame_sha256` when the version holds none. A version that fails, its document
+    unreadable included, emits `datasets_frame1_backfill_failed` naming it, and the run goes on
+    to the next. Each version commits on its own, so a run cut short resumes from the versions
+    still unconverted. Each document's decode is priced from its recorded size
+    (`pricing.frame1_decode_bytes`) before it is read, against `budget_bytes`, the budget of
+    the job's one-holder ledger (`_job_budget_bytes` unless given), so a document past the
+    serving decode cap converts while its decode fits the job's memory. A document past the
+    budget is left unread with the verify's `ERROR` `datasets_frame1_backfill_unconvertible`
+    line, counted `unconvertible` and returned with the failures, since no run converts it and
+    no read serves it. A version whose canonical copy Presentation's card load would refuse
+    while it reads the frame1 document (`_unpresentable`) is left unconverted, judged on the
+    rows its record states before the document is read and on the rows the document holds
+    once it is, with the verify's `WARNING` `datasets_frame1_backfill_unpresentable` line, and
+    counted `unpresentable`, since its frame1 copy keeps serving.
+
+    It then records the frame hash of every version still recording none whose canonical frame
+    a read could serve (`_hashless_frames`), a version converted before conversions recorded
+    it among them, read from its canonical frame within `max_rows`, the rows a decode within
+    the budget holds (`_job_decode_rows`) unless given (`_canonical_frame_sha256`), with the same guard. A version the verify lists as
+    unhashable (`_unhashable`) is left unread with the verify's `WARNING`
+    `datasets_frame1_backfill_unhashable` line, since no run changes it. A version that fails
+    emits `datasets_frame1_backfill_failed` with `step` `hash`, those of the conversion
+    carrying `convert`, and `datasets_frame1_backfilled` counts the `hashed` and `unhashable`
+    versions beside the `converted` and `unconvertible` ones.
+
+    Last it records the StatVars of every version whose analysis read would count them from
+    its stored frame (`_stat_vars_unrecorded`): a version whose trace counts no observations,
+    with no StatVars recorded and a stored frame a read could serve. It reads that frame's
+    `stat_var` column (`analysis_roots.frame_stat_vars`) and records the StatVars as the read
+    would (`VersionLister.record_frame_stat_vars`), so serving reads them from records and
+    never from the frame. A version the verify lists as unreadable (`_stat_vars_unreadable`:
+    its frame's object is not in its bucket, or it records more rows than `max_rows`) is left
+    unread with the verify's `WARNING` `datasets_frame1_backfill_stat_vars_unreadable` line,
+    and a canonical frame past `max_rows` is refused on its Parquet row count before any cell
+    is decoded. A version that fails, its bytes gone after the listing included, emits
+    `datasets_frame1_backfill_failed` with `step` `stat_vars`, and
+    `datasets_frame1_backfilled` counts the `stat_vars_recorded` and `stat_vars_unreadable`.
+    It returns the failed and unconvertible versions, so a run exits 0 whenever its verify
+    would.
+
+    With `dry_run` it writes nothing and emits `datasets_frame1_backfill_planned`
+    (`_plan_frame1`): the count of the versions it would convert, in all and per
+    `Frame1Exposure`, the total, median, 90th-percentile and largest recorded size of their
+    frame1 copies, the count of the other versions it would hash (`hashless`) and would leave
+    unhashable (`unhashable`), and of the versions whose StatVars it would read and record
+    (`stat_vars_unrecorded`) and would leave unreadable (`stat_vars_unreadable`), with the
+    `unpresentable` count, so its counts are the verify's. With `verify` it writes nothing and returns the count of
+    the versions a run can still convert, hash or record StatVars for (`_verify_frame1`),
+    within `max_rows` as the run reads, so the job fails while any remain."""
+    budget = _job_budget_bytes() if budget_bytes is None else budget_bytes
+    rows = _job_decode_rows(budget) if max_rows is None else max_rows
+    if verify:
+        return _verify_frame1(
+            store, artifact_store=artifact_store, now=now(), max_rows=rows, budget=budget
+        )
+    if dry_run:
+        _plan_frame1(store, artifact_store=artifact_store, now=now(), max_rows=rows, budget=budget)
+        return 0
     writer = LiveVersionRecordWriter(store=store)
-    converted = failed = 0
-    for subject_id, content_version, digest in _pinned_frame1_versions(store):
+    reader = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW)
+    frame1_max_bytes = _card_load_frame1_max_bytes()
+    converted = unconvertible = unpresentable = failed = 0
+    for subject_id, content_version, exposure, location in _frame1_exposures(
+        store, now=now(), objects=_bucket_listings(artifact_store)
+    ):
+        digest = location.artifact_digest
+        if _unconvertible(location, budget=budget):
+            unconvertible += 1
+            _emit_unconvertible(subject_id, content_version, exposure, location, budget=budget)
+            continue
+        refusal = _unpresentable(
+            location,
+            rows=_recorded_rows(reader, subject_id, content_version),
+            frame1_max_bytes=frame1_max_bytes,
+        )
+        if refusal is not None:
+            unpresentable += 1
+            _warn_unpresentable(subject_id, content_version, exposure, location, refusal)
+            continue
         try:
             frame = read_stored_frame(
-                artifact_store.get(artifact_digest=digest, tier=Tier.pinned),
+                artifact_store.get(artifact_digest=digest, tier=Tier(location.tier)),
                 media_type=FRAME1_MEDIA_TYPE,
                 digest=digest,
             )
+            refusal = _unpresentable(
+                location, rows=frame.table.num_rows, frame1_max_bytes=frame1_max_bytes
+            )
+            if refusal is not None:
+                unpresentable += 1
+                _warn_unpresentable(subject_id, content_version, exposure, location, refusal)
+                continue
             record = _stored_canonical_frame(
                 frame,
                 subject_id=subject_id,
                 content_version=content_version,
-                artifact_store=artifact_store,
+                artifact_store=(
+                    artifact_store
+                    if exposure == Frame1Exposure.pinned
+                    else _working_writer(artifact_store, frame1=location, now=now())
+                ),
             )
-            artifact_store.copy(record.artifact_digest, from_tier=Tier.working, to_tier=Tier.pinned)
+            if exposure == Frame1Exposure.pinned:
+                artifact_store.copy(
+                    record.artifact_digest, from_tier=Tier.working, to_tier=Tier.pinned
+                )
             writer.record_replacement_artifact(
                 subject_id=subject_id,
                 content_version=content_version,
@@ -864,6 +2202,7 @@ def run_backfill_frame1(*, store: DatasetStore, artifact_store: ArtifactStore) -
                     media_type=record.media_type,
                 ),
                 replaces=digest,
+                frame_sha256=frame_sha256(frame),
             )
         except (
             ArtifactStoreError,
@@ -875,6 +2214,7 @@ def run_backfill_frame1(*, store: DatasetStore, artifact_store: ArtifactStore) -
             emit(
                 "datasets_frame1_backfill_failed",
                 severity="ERROR",
+                step="convert",
                 subject_id=subject_id,
                 content_version=content_version,
                 artifact_digest=digest,
@@ -882,12 +2222,138 @@ def run_backfill_frame1(*, store: DatasetStore, artifact_store: ArtifactStore) -
             )
             continue
         converted += 1
-    emit("datasets_frame1_backfilled", converted=converted, failed=failed)
-    return failed
+    # Listed after the conversions, so the canonical copies they stored are in the listing.
+    objects = _bucket_listings(artifact_store)
+    hashed = unhashable = 0
+    for subject_id, content_version, copies in _hashless_frames(store, now=now(), objects=objects):
+        version_rows = _recorded_rows(reader, subject_id, content_version)
+        reason = _unhashable(copies, rows=version_rows, max_rows=rows, objects=objects)
+        if reason is not None:
+            unhashable += 1
+            _warn_unreadable(
+                "datasets_frame1_backfill_unhashable",
+                subject_id=subject_id,
+                content_version=content_version,
+                artifact_digest=copies[0].artifact_digest,
+                reason=reason,
+                rows=version_rows,
+                max_rows=rows,
+            )
+            continue
+        try:
+            writer.record_frame_sha256(
+                subject_id=subject_id,
+                content_version=content_version,
+                frame_sha256=_canonical_frame_sha256(
+                    copies, artifact_store=artifact_store, max_rows=rows
+                ),
+            )
+        except (
+            ArtifactStoreError,
+            DatasetsStoreUnavailable,
+            OverCeilingError,
+            StoredFrameUnreadable,
+        ) as exc:
+            failed += 1
+            emit(
+                "datasets_frame1_backfill_failed",
+                severity="ERROR",
+                step="hash",
+                subject_id=subject_id,
+                content_version=content_version,
+                artifact_digest=copies[0].artifact_digest,
+                error=f"{type(exc).__name__}: {exc}",
+            )
+            continue
+        hashed += 1
+    recorded, unreadable, stat_vars_failed = _record_stat_vars(
+        store, artifact_store=artifact_store, now=now, max_rows=rows, objects=objects
+    )
+    failed += stat_vars_failed
+    emit(
+        "datasets_frame1_backfilled",
+        converted=converted,
+        unconvertible=unconvertible,
+        unpresentable=unpresentable,
+        hashed=hashed,
+        stat_vars_recorded=recorded,
+        unhashable=unhashable,
+        stat_vars_unreadable=unreadable,
+        failed=failed,
+    )
+    return failed + unconvertible
 
 
-def _backfill_frame1() -> int:
-    return _run_over_artifacts("backfill-frame1", run_backfill_frame1)
+def _record_stat_vars(
+    store: DatasetStore,
+    *,
+    artifact_store: ArtifactStore,
+    now: Clock,
+    max_rows: int,
+    objects: Callable[[Tier], frozenset[str]],
+) -> tuple[int, int, int]:
+    """Record the StatVars of every version `_stat_vars_unrecorded` names, read from its
+    stored frame (`analysis_roots.frame_stat_vars`), and return how many it recorded, how many
+    it left unread and how many failed. A version whose StatVars the verify lists as
+    unreadable (`_stat_vars_unreadable`: its frame's object is not in `objects`, or it records
+    more rows than `max_rows`) is left unread with the verify's `WARNING`
+    `datasets_frame1_backfill_stat_vars_unreadable` line, and each failure is logged as one
+    `datasets_frame1_backfill_failed` `ERROR` line with `step` `stat_vars`."""
+    lister = LiveVersionLister(store=store)
+    recorded = unreadable = failed = 0
+    for subject_id, content_version, location, rows in _stat_vars_unrecorded(store, now=now()):
+        reason = _stat_vars_unreadable(location, rows=rows, max_rows=max_rows, objects=objects)
+        if reason is not None:
+            unreadable += 1
+            _warn_unreadable(
+                "datasets_frame1_backfill_stat_vars_unreadable",
+                subject_id=subject_id,
+                content_version=content_version,
+                artifact_digest=location.artifact_digest,
+                reason=reason,
+                rows=rows,
+                max_rows=max_rows,
+            )
+            continue
+        try:
+            stat_vars = frame_stat_vars(location, artifact_store=artifact_store, max_rows=max_rows)
+            if stat_vars is not None:
+                lister.record_frame_stat_vars(
+                    subject_id, content_version, stat_vars=stat_vars, recorded_at=now()
+                )
+        except (
+            ArtifactStoreError,
+            DatasetsStoreUnavailable,
+            OverCeilingError,
+            StoredFrameUnreadable,
+        ) as exc:
+            error = f"{type(exc).__name__}: {exc}"
+        else:
+            if stat_vars is not None:
+                recorded += 1
+                continue
+            error = "the stored frame's bytes are gone"
+        failed += 1
+        emit(
+            "datasets_frame1_backfill_failed",
+            severity="ERROR",
+            step="stat_vars",
+            subject_id=subject_id,
+            content_version=content_version,
+            artifact_digest=location.artifact_digest,
+            error=error,
+        )
+    return recorded, unreadable, failed
+
+
+def _backfill_frame1(dry_run: bool, verify: bool) -> int:
+    budget = _configured_job_budget("backfill-frame1")
+    if budget is None:
+        return 1
+    return _run_over_artifacts(
+        "backfill-frame1",
+        partial(run_backfill_frame1, dry_run=dry_run, verify=verify, budget_bytes=budget),
+    )
 
 
 # The datasets maintenance Job's timeout is 3600 seconds. A backfill starts no version after
@@ -1068,7 +2534,7 @@ def run_backfill_continuations(*, store: DatasetStore, deadline: datetime, now: 
     to `continuations IS NULL`, so a second run, or a row a publish filled meanwhile, changes
     nothing. A version that fails is logged with its traceback and tried again on the next run.
     """
-    reader = LiveSnapshotReader(store=store)
+    reader = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW)
     with store.transaction() as tx:
         rows = tx.fetch_all(
             "SELECT subject_id, content_version FROM datasets.version_record "
@@ -1138,7 +2604,7 @@ def run_backfill_descriptions(
     described do not. A collapse whose base holds no record, as when the base failed earlier in
     the run, is logged with both content versions and counted as a permanent failure, so a
     later run derives it from the base's record."""
-    reader = LiveSnapshotReader(store=store)
+    reader = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW)
     deadline = now() + budget
     run_backfill_continuations(store=store, deadline=deadline, now=now)
     versions = _unrecorded_versions(store)
@@ -1701,6 +3167,10 @@ class FrameSummedOutcome(StrEnum):
     OWN_FRAME_KNOWN = "own_frame_known"
     """The record already says what the version's own frame holds
     (`recorded_rendering.own_frame_mode`), so the row is left alone."""
+    PAST_FOLD_CEILING = "past_fold_ceiling"
+    """The cut frame is not the version's own, and the base frame a recorded groupby would be
+    tried on holds more rows than the job folds, its fold ceiling, by its recorded count or its
+    decoded rows, so no collapse is tried (`_matched_frame_summed`)."""
 
 
 FRAME_SUMMED_PAGE = 100
@@ -1737,11 +3207,21 @@ def _matched_frame_summed(
     renderings: Sequence[Mapping[str, object]],
     base_frame: Frame,
     code_index: CodeIndex,
+    recorded_rows: int | None,
+    fold_max_rows: int,
 ) -> FrameSummedOutcome:
     """Match `version`'s frame (`_is_own_frame`) against `base_frame` less the party cut its
     trace records (`CUT`), else against a groupby its files record collapsing the cut frame
     (`SUMMED`), else `UNMATCHED`. The cut replays the trace's entries, so a party classified
-    otherwise since the mint cuts as it did then. The collapse reads `code_index`."""
+    otherwise since the mint cuts as it did then. The collapse reads `code_index`.
+
+    A cut folds nothing, so the cut is matched whatever the base holds. The collapse folds
+    beside the whole base frame, and the job's ledger prices one frame of up to `fold_max_rows`
+    rows, its fold ceiling: a base whose rows, the more of `recorded_rows`, its record's count,
+    and its decoded rows, pass the ceiling is tried for no collapse (`PAST_FOLD_CEILING`) and
+    logs one `datasets_frame_summed_past_fold_ceiling` line. Measured locally, the collapse of
+    a 2,000,000-row base cut to 1,999,500 rows, one group a row, peaks at 2,126 to 2,167 MiB
+    above idle, within the 3,341 MiB `single_holder_bytes` holds at the defaults."""
     # Only a dataset version names a base.
     assert isinstance(version.facts, ManifestFacts)
     trace = version.facts.trace
@@ -1759,6 +3239,9 @@ def _matched_frame_summed(
     for minting in recorded_mintings(renderings):
         if minting.groupby is not None and minting.groupby not in groupbys:
             groupbys.append(minting.groupby)
+    held = max(recorded_rows or 0, base_frame.num_rows)
+    if groupbys and _past_fold_ceiling(version, rows=held, fold_max_rows=fold_max_rows):
+        return FrameSummedOutcome.PAST_FOLD_CEILING
     for groupby in groupbys:
         try:
             collapsed = groupby_collapse_sha256(
@@ -1773,6 +3256,13 @@ def _matched_frame_summed(
                     cast("list[Mapping[str, object]]", trace.get("facets", []))
                 ),
                 subject_id=version.subject_id,
+                member_coverage=member_coverage(
+                    get_coverage_service().current,
+                    identity=cast(
+                        "Mapping[str, object]", version.facts.definition.get("identity", {})
+                    ),
+                    code_index=code_index,
+                ),
             )
         except RollupNotSummableError:
             # Under `code_index` the groupby does not sum this frame.
@@ -1780,6 +3270,33 @@ def _matched_frame_summed(
         if collapsed is not None and _is_own_frame(version, frame_sha256=collapsed):
             return FrameSummedOutcome.SUMMED
     return FrameSummedOutcome.UNMATCHED
+
+
+def _recorded_frame_rows(version: StoredVersion) -> int | None:
+    """The frame rows `version`'s record counts (`coverage.rows`), `None` where it counts
+    none."""
+    if not isinstance(version.facts, ManifestFacts):
+        return None
+    rows = version.facts.coverage.get("rows")
+    return rows if isinstance(rows, int) else None
+
+
+def _past_fold_ceiling(version: StoredVersion, *, rows: int, fold_max_rows: int) -> bool:
+    """Whether a base frame of `rows` rows passes `fold_max_rows`, logging one
+    `datasets_frame_summed_past_fold_ceiling` line for derived `version` when it does."""
+    try:
+        refuse_past_fold_ceiling(rows, cap=fold_max_rows)
+    except FoldPastCeiling:
+        emit(
+            "datasets_frame_summed_past_fold_ceiling",
+            severity="WARNING",
+            subject_id=version.subject_id,
+            content_version=version.content_version,
+            rows=rows,
+            cap=fold_max_rows,
+        )
+        return True
+    return False
 
 
 def _backfill_frame_summed_of(
@@ -1790,9 +3307,13 @@ def _backfill_frame_summed_of(
     reader: LiveSnapshotReader,
     artifact_store: ArtifactStore,
     code_index: CodeIndex,
+    fold_max_rows: int,
 ) -> FrameSummedOutcome | None:
     """Set `frame_summed` on one derived version row when its frame hash matches
-    (`_matched_frame_summed`), and return the outcome, `None` for a row no longer recorded."""
+    (`_matched_frame_summed`, which bounds the collapse by `fold_max_rows`), and return the
+    outcome, `None` for a row no longer recorded. The base frame is decoded whole: within the
+    raw-fetch guard, about 3,000,000 rows at about 160 bytes a row, it fits beside the idle
+    process."""
     state = reader.read_version_state(subject_id, content_version)
     if state is None:
         return None
@@ -1801,6 +3322,8 @@ def _backfill_frame_summed_of(
     if own_frame_mode(version, renderings=renderings) is not None:
         return FrameSummedOutcome.OWN_FRAME_KNOWN
     assert version.base_content_version is not None
+    base = reader.read_version_state(subject_id, version.base_content_version)
+    recorded = _recorded_frame_rows(base.version) if base is not None else None
     base_frame = _stored_frame(
         artifact_store,
         reader.read_artifact_locations(subject_id, version.base_content_version),
@@ -1808,7 +3331,12 @@ def _backfill_frame_summed_of(
     if base_frame is None:
         return FrameSummedOutcome.BASE_FRAME_GONE
     outcome = _matched_frame_summed(
-        version, renderings=renderings, base_frame=base_frame, code_index=code_index
+        version,
+        renderings=renderings,
+        base_frame=base_frame,
+        code_index=code_index,
+        recorded_rows=recorded,
+        fold_max_rows=fold_max_rows,
     )
     if outcome in (FrameSummedOutcome.SUMMED, FrameSummedOutcome.CUT):
         with store.transaction() as tx:
@@ -1821,7 +3349,11 @@ def _backfill_frame_summed_of(
 
 
 def run_backfill_frame_summed(
-    *, store: DatasetStore, artifact_store: ArtifactStore, code_index: CodeIndex
+    *,
+    store: DatasetStore,
+    artifact_store: ArtifactStore,
+    code_index: CodeIndex,
+    fold_max_rows: int,
 ) -> int:
     """Set `frame_summed` on every derived version row holding none whose frame hash a re-cut
     of its base frame, or a collapse of that cut, reproduces, emit the count of each
@@ -1829,8 +3361,11 @@ def run_backfill_frame_summed(
 
     Rows are read `FRAME_SUMMED_PAGE` at a time in key order. The update holds the row to
     `frame_summed IS NULL`, so a second run, or a row the previous image left, changes no value
-    already set. A version that fails is logged with its traceback and left NULL."""
-    reader = LiveSnapshotReader(store=store)
+    already set. A version that fails is logged with its traceback and left NULL. A version
+    whose cut does not match, and whose base frame, by its recorded count or its decoded rows,
+    holds more than `fold_max_rows` rows, the job's fold ceiling, is tried for no collapse,
+    logged and left NULL (`PAST_FOLD_CEILING`)."""
+    reader = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW)
     counts = dict.fromkeys(FrameSummedOutcome, 0)
     failed = 0
     after = ("", "")
@@ -1845,6 +3380,7 @@ def run_backfill_frame_summed(
                     reader=reader,
                     artifact_store=artifact_store,
                     code_index=code_index,
+                    fold_max_rows=fold_max_rows,
                 )
             except Exception as exc:
                 # A version that fails is skipped and the run carries on with the others.
@@ -1873,10 +3409,26 @@ def run_backfill_frame_summed(
 
 
 def _backfill_frame_summed() -> int:
+    try:
+        build = DatasetsBuildSettings.from_env()
+        _check_one_holder(build, task="backfill-frame-summed")
+    except (DatasetsConfigError, ValueError) as exc:
+        emit(
+            "datasets_maintenance_failed",
+            severity="ERROR",
+            task="backfill-frame-summed",
+            error=str(exc),
+        )
+        return 1
     # The run reads one code index, the served graph release's.
     with bound_served_release(get_release_service()):
         return _run_over_artifacts(
-            "backfill-frame-summed", partial(run_backfill_frame_summed, code_index=get_index())
+            "backfill-frame-summed",
+            partial(
+                run_backfill_frame_summed,
+                code_index=get_index(),
+                fold_max_rows=build.one_holder_fold_max_rows(),
+            ),
         )
 
 
@@ -2009,7 +3561,7 @@ def run_backfill_party_kind_coverage(
     left alone, so a second run changes nothing. A version that fails is logged with its
     traceback and left as it is, and one whose copies differ is logged at `ERROR`
     (`datasets_party_kind_backfill_copies_differ`) and left as it is."""
-    reader = LiveSnapshotReader(store=store)
+    reader = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW)
     counts = dict.fromkeys(PartyKindOutcome, 0)
     failed = 0
     after = ("", "")
@@ -2068,6 +3620,457 @@ def _backfill_party_kind_coverage(dry_run: bool) -> int:
         )
 
 
+class ReportersCombinedOutcome(StrEnum):
+    """What `run_backfill_reporters_combined` found for one version row it selected
+    (`_reporter_candidates`)."""
+
+    ADDED = "added"
+    """The row held no reporter warning and its frame's verdict is one, which the row gets, or
+    would on a dry run."""
+    RESTATED = "restated"
+    """The row's reporter warning differs from its frame's verdict under the current policy,
+    which replaces it, or would on a dry run."""
+    REMOVED = "removed"
+    """The row's reporter warning no longer holds under the current policy, so it is removed,
+    or would be on a dry run."""
+    UNCHANGED = "unchanged"
+    """The row already states its verdict, none included: read from its frame, or, for a row
+    holding no reporter warning whose output profile counts fewer than two reporters, known
+    with no read. The row takes the policy stamp alone."""
+    FRAME_GONE = "frame_gone"
+    """No tier holds the bytes of the frame the verdict is counted from, so the row is left as
+    it is."""
+    PAST_DECODE_BUDGET = "past_decode_budget"
+    """The frame's decode passes the job's bound, so it is not read and the row is left as it
+    is."""
+    DERIVED_LEFT = "derived_left"
+    """A collapse, or a derived version whose record cannot say whether it is one, left as it
+    is with no frame read: a collapse's stored frame nulls the reporter cell of a total adding
+    two reporters, so it cannot give the verdict its mint stores, and a collapse whose stored
+    warnings hold no reporter verdict states none until it is minted again."""
+    CHANGED_UNDER_RUN = "changed_under_run"
+    """The row's warnings changed between the read and the write, so the row is left as it
+    is."""
+
+
+_LEFT = frozenset(
+    {
+        ReportersCombinedOutcome.FRAME_GONE,
+        ReportersCombinedOutcome.PAST_DECODE_BUDGET,
+    }
+)
+"""The outcomes that leave a row whose frame the run meant to read, each logged as a
+`WARNING`."""
+
+_SKIPPED = frozenset(
+    {
+        ReportersCombinedOutcome.DERIVED_LEFT,
+    }
+)
+"""The outcomes that leave a row the run does not count, each logged as `INFO` with its
+reason."""
+
+_WRITTEN = frozenset(
+    {
+        ReportersCombinedOutcome.ADDED,
+        ReportersCombinedOutcome.RESTATED,
+        ReportersCombinedOutcome.REMOVED,
+    }
+)
+"""The outcomes that change a row's reporter warning."""
+
+
+REPORTERS_COMBINED_PAGE = 100
+"""Version rows `run_backfill_reporters_combined` reads per query."""
+
+
+@dataclass(frozen=True)
+class _ReporterCandidate:
+    """A version row `run_backfill_reporters_combined` selected: its key, whether it is a
+    derived version, its `warnings` column as read, empty where the column is NULL
+    (`warnings_null`), the `warnings` of its `immutable_body`, `None` where the body holds none,
+    and its output profile."""
+
+    subject_id: str
+    content_version: str
+    derived: bool
+    warnings: list[Mapping[str, object]]
+    warnings_null: bool
+    body_warnings: list[Mapping[str, object]] | None
+    profile: Mapping[str, object]
+
+
+@dataclass
+class _Transfer:
+    """The bytes of the stored frames a run fetches, by their recorded size, and the rows it
+    reads of them, by their Parquet row count or, for a frame1 document, its recorded rows."""
+
+    frame_bytes: int = 0
+    frame_rows: int = 0
+
+
+def _profile_counts_reporters(profile: Mapping[str, object]) -> bool:
+    """Whether an output profile counts two or more distinct `reporting_organisation` cells. A
+    null cell counts as a value, so the profile selects a row and the frame gives the count."""
+    columns = cast("Sequence[Mapping[str, object]]", profile.get("columns") or ())
+    return any(
+        column.get("name") == REPORTING_ORGANISATION_COLUMN
+        and isinstance(column.get("distinct"), int)
+        and cast(int, column["distinct"]) >= 2
+        for column in columns
+    )
+
+
+def _reporter_candidates(
+    store: DatasetStore, *, policy_key: str, after: tuple[str, str]
+) -> tuple[list[_ReporterCandidate], tuple[str, str] | None]:
+    """Up to `REPORTERS_COMBINED_PAGE` dataset version rows holding an output profile whose
+    reporter verdict was counted under no policy or another than `policy_key`
+    (`datasets.version_record.reporter_policy_key`), past `after` in key order, and the key of
+    the page's last row, `None` on the last page. A row stamped with `policy_key` already
+    states the verdict a fresh mint stores, so it is not read. Nor are the rows no count of a
+    stored frame can give a verdict for, which stay unstamped and so would be read again on
+    every run: a derived version recorded as a collapse (`frame_summed`), and a row whose
+    `warnings` hold `reporters_summed`."""
+    with store.transaction() as tx:
+        rows = tx.fetch_all(
+            "SELECT subject_id, content_version, base_content_version, output_profile, "
+            "warnings, immutable_body -> 'warnings' AS body_warnings "
+            "FROM datasets.version_record "
+            "WHERE output_profile IS NOT NULL AND trace IS NOT NULL "
+            "AND (reporter_policy_key IS NULL OR reporter_policy_key <> %s) "
+            "AND (base_content_version IS NULL OR frame_summed IS NOT TRUE) "
+            "AND NOT (COALESCE(warnings, '[]'::jsonb) @> %s::jsonb) "
+            "AND (subject_id, content_version) > (%s, %s) "
+            "ORDER BY subject_id, content_version LIMIT %s",
+            (
+                policy_key,
+                json.dumps([{"code": REPORTERS_SUMMED}]),
+                *after,
+                REPORTERS_COMBINED_PAGE,
+            ),
+        )
+    candidates = [
+        _ReporterCandidate(
+            subject_id=str(row["subject_id"]),
+            content_version=str(row["content_version"]),
+            derived=row["base_content_version"] is not None,
+            warnings=cast("list[Mapping[str, object]]", row["warnings"] or []),
+            warnings_null=row["warnings"] is None,
+            body_warnings=cast("list[Mapping[str, object]] | None", row["body_warnings"]),
+            profile=cast("Mapping[str, object]", row["output_profile"]),
+        )
+        for row in rows
+    ]
+    last = rows[-1] if len(rows) == REPORTERS_COMBINED_PAGE else None
+    return candidates, None if last is None else (
+        str(last["subject_id"]),
+        str(last["content_version"]),
+    )
+
+
+def _frame_reporters(
+    location: StoredArtifactLocation,
+    *,
+    artifact_store: ArtifactStore,
+    overlapping: frozenset[str],
+    budget: int,
+    recorded_rows: int | None,
+    transfer: _Transfer,
+) -> int | ReportersCombinedOutcome:
+    """How many members of `overlapping` the `reporting_organisation` column of the stored frame
+    at `location` names (`named_reporters`), or why it is not read, adding what it fetches and
+    reads to `transfer`. The artifact store serves whole objects, so the frame's bytes are
+    fetched whole and that column alone is decoded (`store_errors.stored_frame_distinct`). A
+    frame1 document whose decode passes `budget` (`pricing.frame1_decode_bytes`), or a canonical
+    frame whose recorded or Parquet row count passes the rows a decode within `budget` holds
+    (`_job_decode_rows`), is `PAST_DECODE_BUDGET`, judged before any cell is decoded. A
+    canonical frame whose record counts no rows is judged first by its recorded size, before
+    its bytes are fetched: the store serves no part of an object, so its Parquet row count is
+    read only from bytes already held, and an object larger than `budget` holds more than the
+    ledger whatever its rows."""
+    max_rows = _job_decode_rows(budget)
+    if location.media_type == FRAME1_MEDIA_TYPE:
+        if _unconvertible(location, budget=budget):
+            return ReportersCombinedOutcome.PAST_DECODE_BUDGET
+    elif (recorded_rows is not None and recorded_rows > max_rows) or (
+        recorded_rows is None and location.size_bytes > budget
+    ):
+        return ReportersCombinedOutcome.PAST_DECODE_BUDGET
+    data = _held_bytes(artifact_store, location)
+    if data is None:
+        return ReportersCombinedOutcome.FRAME_GONE
+    transfer.frame_bytes += location.size_bytes
+    rows = stored_frame_row_count(
+        data, media_type=location.media_type, digest=location.artifact_digest
+    )
+    if rows is not None and rows > max_rows:
+        return ReportersCombinedOutcome.PAST_DECODE_BUDGET
+    transfer.frame_rows += rows if rows is not None else recorded_rows or 0
+    cells = stored_frame_distinct(
+        data,
+        media_type=location.media_type,
+        digest=location.artifact_digest,
+        column=REPORTING_ORGANISATION_COLUMN,
+    )
+    return len(named_reporters(pa.array(cells, pa.string()), overlapping))
+
+
+def _verdict(
+    candidate: _ReporterCandidate,
+    *,
+    reader: LiveSnapshotReader,
+    artifact_store: ArtifactStore,
+    overlapping: frozenset[str],
+    budget: int,
+    transfer: _Transfer,
+) -> list[MaterialisationWarning] | ReportersCombinedOutcome:
+    """The reporter warning a fresh mint of `candidate`'s frame stores under `overlapping`, a
+    raw version's or a party-totals cut's: the count of the version's stored frame
+    (`_frame_reporters`), as the mint's tap counts it (`reporter_counts.FramedReporters`); or
+    why it is not counted."""
+    subject_id, content_version = candidate.subject_id, candidate.content_version
+    state = reader.read_version_state(subject_id, content_version)
+    if state is None:
+        return ReportersCombinedOutcome.FRAME_GONE
+    location = stored_frame_location(reader.read_artifact_locations(subject_id, content_version))
+    if location is None:
+        return ReportersCombinedOutcome.FRAME_GONE
+    counted = _frame_reporters(
+        location,
+        artifact_store=artifact_store,
+        overlapping=overlapping,
+        budget=budget,
+        recorded_rows=_recorded_frame_rows(state.version),
+        transfer=transfer,
+    )
+    if isinstance(counted, ReportersCombinedOutcome):
+        return counted
+    return reporter_warnings(summed=0, framed=counted)
+
+
+def _skipped(
+    candidate: _ReporterCandidate, *, reader: LiveSnapshotReader
+) -> ReportersCombinedOutcome | None:
+    """Why the run does not count `candidate`, or `None` when it counts it. A derived version
+    is counted only as a party-totals cut (`FrameMode.CUT`), which folds nothing and keeps
+    every reporter cell; a version recorded with no `frame_summed` whose record says it is a
+    collapse, or cannot say, is `DERIVED_LEFT`. The selection passes over every version
+    recorded as a collapse and every row holding `reporters_summed` (`_reporter_candidates`)."""
+    if candidate.derived:
+        renderings = [
+            location.rendering
+            for location in reader.read_artifact_locations(
+                candidate.subject_id, candidate.content_version
+            )
+        ]
+        state = reader.read_version_state(candidate.subject_id, candidate.content_version)
+        if (
+            state is None
+            or own_frame_mode(state.version, renderings=renderings) is not FrameMode.CUT
+        ):
+            return ReportersCombinedOutcome.DERIVED_LEFT
+    return None
+
+
+def _backfill_reporters_combined_of(
+    candidate: _ReporterCandidate,
+    *,
+    store: DatasetStore,
+    reader: LiveSnapshotReader,
+    artifact_store: ArtifactStore,
+    overlapping: frozenset[str],
+    budget: int,
+    dry_run: bool,
+    transfer: _Transfer,
+) -> ReportersCombinedOutcome:
+    """Count the reporter warning a fresh mint of one candidate's frame stores (`_verdict`)
+    and, unless `dry_run`, stamp the row with the key of `overlapping`
+    (`reporter_counts.overlap_policy_key`), writing the verdict in place of the warning the
+    row holds where the two differ, to the row's `warnings` column and to the `warnings` of
+    its `immutable_body`. The write is held to the warnings the row was read with, so a row
+    any writer changed meanwhile stays (`CHANGED_UNDER_RUN`). A body holding no `warnings` is
+    left as it is. A row holding no reporter warning whose output profile counts fewer than
+    two reporters has no verdict, known with no read, and takes the stamp alone. A row the run
+    does not count (`_skipped`) is left as it is, with no stamp."""
+    skipped = _skipped(candidate, reader=reader)
+    if skipped is not None:
+        return skipped
+    held = [w for w in candidate.warnings if w.get("code") in REPORTER_CODES]
+    if not held and not _profile_counts_reporters(candidate.profile):
+        verdict: list[MaterialisationWarning] | ReportersCombinedOutcome = []
+    else:
+        verdict = _verdict(
+            candidate,
+            reader=reader,
+            artifact_store=artifact_store,
+            overlapping=overlapping,
+            budget=budget,
+            transfer=transfer,
+        )
+    if isinstance(verdict, ReportersCombinedOutcome):
+        return verdict
+    outcome = (
+        ReportersCombinedOutcome.UNCHANGED
+        if [dict(w) for w in held] == [dict(w) for w in verdict]
+        else ReportersCombinedOutcome.ADDED
+        if not held
+        else ReportersCombinedOutcome.RESTATED
+        if verdict
+        else ReportersCombinedOutcome.REMOVED
+    )
+    if dry_run:
+        return outcome
+    assignments = ["reporter_policy_key = %s"]
+    values: list[object] = [overlap_policy_key(overlapping)]
+    condition = ["warnings IS NULL" if candidate.warnings_null else "warnings = %s::jsonb"]
+    read: list[object] = [] if candidate.warnings_null else [json.dumps(candidate.warnings)]
+    if outcome is not ReportersCombinedOutcome.UNCHANGED:
+        assignments.append("warnings = %s::jsonb")
+        values.append(json.dumps(with_verdict_in_place(candidate.warnings, verdict)))
+        if candidate.body_warnings is not None:
+            assignments.append(
+                "immutable_body = jsonb_set(immutable_body, '{warnings}', %s::jsonb)"
+            )
+            condition.append("immutable_body -> 'warnings' = %s::jsonb")
+            values.append(json.dumps(with_verdict_in_place(candidate.body_warnings, verdict)))
+            read.append(json.dumps(candidate.body_warnings))
+    with store.transaction() as tx:
+        written = tx.fetch_one(
+            f"UPDATE datasets.version_record SET {', '.join(assignments)} "
+            "WHERE subject_id = %s AND content_version = %s "
+            f"AND {' AND '.join(condition)} RETURNING subject_id",
+            (*values, candidate.subject_id, candidate.content_version, *read),
+        )
+    return outcome if written is not None else ReportersCombinedOutcome.CHANGED_UNDER_RUN
+
+
+def run_backfill_reporters_combined(
+    *,
+    store: DatasetStore,
+    artifact_store: ArtifactStore,
+    overlapping: frozenset[str],
+    budget: int,
+    dry_run: bool,
+) -> int:
+    """Give every raw dataset version row, and every party-totals cut, the reporter warning a
+    fresh mint of its frame stores under `overlapping`, the served overlap policy
+    (`code_index.members.overlapping_reporters`), and that policy's stamp
+    (`datasets.version_record.reporter_policy_key`), unless `dry_run`; emit the count of each
+    `ReportersCombinedOutcome`, with the bytes of the stored frames the run fetches and the
+    rows it reads of them; and return the number of versions that failed.
+
+    Only rows whose stamp is missing or names another policy are read
+    (`_reporter_candidates`), `REPORTERS_COMBINED_PAGE` at a time in key order, so a run after
+    the overlap policy changes reads exactly the rows counted under the old one, and a second
+    run reads none. A row is written only where its verdict differs from the warning it holds,
+    and stamped. A row holding `reporters_combined`, or neither reporter warning and a stored
+    output profile counting two or more reporters, is counted from its stored frame; a row
+    holding neither and a profile counting fewer has no verdict and takes the stamp with no
+    read. A row holding `reporters_summed` and a version recorded as a collapse are never
+    selected, so a later run passes them with no read. A derived version recorded without
+    `frame_summed` and not known to be a party-totals cut is left unstamped with one `INFO`
+    `datasets_reporters_combined_backfill_skipped` line naming the reason: a collapse's stored
+    frame cannot give its verdict, so a collapse whose stored warnings hold no reporter verdict
+    states none until it is minted again. A row
+    whose frame no tier holds or whose decode passes `budget`, the job's one-holder ledger, is
+    left as it is with one `WARNING` `datasets_reporters_combined_backfill_left` line naming
+    the outcome. A version that fails is logged with its traceback and left as it is."""
+    reader = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW)
+    policy_key = overlap_policy_key(overlapping)
+    counts = dict.fromkeys(ReportersCombinedOutcome, 0)
+    transfer = _Transfer()
+    failed = 0
+    after: tuple[str, str] | None = ("", "")
+    while after is not None:
+        candidates, after = _reporter_candidates(store, policy_key=policy_key, after=after)
+        for candidate in candidates:
+            try:
+                outcome = _backfill_reporters_combined_of(
+                    candidate,
+                    store=store,
+                    reader=reader,
+                    artifact_store=artifact_store,
+                    overlapping=overlapping,
+                    budget=budget,
+                    dry_run=dry_run,
+                    transfer=transfer,
+                )
+            except Exception as exc:
+                # A version that fails is skipped and the run carries on with the others.
+                failed += 1
+                emit(
+                    "datasets_reporters_combined_backfill_failed",
+                    severity="ERROR",
+                    subject_id=candidate.subject_id,
+                    content_version=candidate.content_version,
+                    error=f"{type(exc).__name__}: {exc}",
+                    traceback=traceback.format_exc(),
+                )
+                continue
+            counts[outcome] += 1
+            if outcome in _LEFT:
+                emit(
+                    "datasets_reporters_combined_backfill_left",
+                    severity="WARNING",
+                    subject_id=candidate.subject_id,
+                    content_version=candidate.content_version,
+                    outcome=outcome.value,
+                )
+            elif outcome in _SKIPPED:
+                emit(
+                    "datasets_reporters_combined_backfill_skipped",
+                    severity="INFO",
+                    subject_id=candidate.subject_id,
+                    content_version=candidate.content_version,
+                    reason=outcome.value,
+                )
+            elif outcome in _WRITTEN:
+                emit(
+                    "datasets_reporters_combined_backfill_row",
+                    subject_id=candidate.subject_id,
+                    content_version=candidate.content_version,
+                    outcome=outcome.value,
+                    dry_run=dry_run,
+                )
+    emit(
+        "datasets_reporters_combined_backfilled",
+        **{outcome.value: count for outcome, count in counts.items()},
+        frame_bytes=transfer.frame_bytes,
+        frame_rows=transfer.frame_rows,
+        policy_key=policy_key,
+        failed=failed,
+        dry_run=dry_run,
+    )
+    return failed
+
+
+def _backfill_reporters_combined(dry_run: bool) -> int:
+    try:
+        build = DatasetsBuildSettings.from_env()
+        _check_one_holder(build, task="backfill-reporters-combined")
+    except (DatasetsConfigError, ValueError) as exc:
+        emit(
+            "datasets_maintenance_failed",
+            severity="ERROR",
+            task="backfill-reporters-combined",
+            error=str(exc),
+        )
+        return 1
+    # The run reads one code index, the served graph release's.
+    with bound_served_release(get_release_service()):
+        code_index = get_index()
+        return _run_over_artifacts(
+            "backfill-reporters-combined",
+            partial(
+                run_backfill_reporters_combined,
+                overlapping=overlapping_reporters(code_index),
+                budget=build.single_holder_bytes,
+                dry_run=dry_run,
+            ),
+        )
+
+
 def stored_recipe_pairs(store: DatasetStore) -> list[tuple[str, str]]:
     """`(spec_id, content_version)` of every frame holding a recipe, oldest recipe first."""
     with store.transaction() as tx:
@@ -2079,24 +4082,58 @@ def stored_recipe_pairs(store: DatasetStore) -> list[tuple[str, str]]:
 
 
 def _replay_source(
-    store: DatasetStore, *, artifact_store: ArtifactStore, now: Clock, fold_max_rows: int
+    store: DatasetStore, *, artifact_store: ArtifactStore, now: Clock, frame1_max_bytes: int
 ) -> StoredRootSource:
     return StoredRootSource(
-        snapshot_reader=LiveSnapshotReader(store=store),
+        snapshot_reader=LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW),
         artifact_store=artifact_store,
         recipes=LiveRecipeStore(store=store),
         now=now,
-        fold_max_rows=fold_max_rows,
+        frame1_max_bytes=frame1_max_bytes,
     )
 
 
+def _frame_permit(budget: int) -> Callable[[], Reservation]:
+    """The reservation a maintenance run holds in each phase of one recipe that holds frames,
+    reading and writing no record under it (`recipe_replay.replay_recipe`,
+    `recipe_golden.record_case`): the whole of a ledger of the task's own that admits one
+    holder, `budget` bytes (`_job_budget_bytes`, `pricing.serial`). The task replays one
+    recipe at a time, so the reservation never waits and bounds no memory: the task holds one
+    recipe's frames at a time because it is serial."""
+    ledger = ByteLedger.single(budget)
+
+    def permit() -> Reservation:
+        price = pricing.serial(ledger)
+        reservation = ledger.reserve(price.bytes, caller=CallerClass.outside, timeout=None)
+        if reservation is None:
+            raise RuntimeError("a wait with no timeout ended with no reservation")
+        reservation.kind = price.kind.value
+        return reservation
+
+    return permit
+
+
 def run_diff_recipes(
-    *, store: DatasetStore, artifact_store: ArtifactStore, report: TextIO, now: Clock = utc_now
+    *,
+    store: DatasetStore,
+    artifact_store: ArtifactStore,
+    report: TextIO,
+    budget_bytes: int | None = None,
+    now: Clock = utc_now,
 ) -> int:
-    """Replay every stored recipe, write each one that is not equal to `report` and emit the
-    counts. Return how many differ."""
+    """Replay every stored recipe, one at a time, each inside `_frame_permit` of `budget_bytes`
+    (`_job_budget_bytes` unless given), its frame1 reads bounded by the largest document whose
+    decode fits it (`config.frame1_decode_fitting`), write each one that is not equal to
+    `report` and emit the count of each outcome (`equal`, `differs`, `roots_unreadable`,
+    `over_ceiling`, `over_job_budget`, `frame_unreadable`, `unavailable`). Return how many
+    differ or could not be computed now (`unavailable`), the line's severity `ERROR` when any
+    did, since a run that compared nothing for want of a store proves nothing, else `WARNING`
+    when any recipe is past the job budget, which no rerun changes."""
     counts = {family: dict.fromkeys(ReplayOutcome, 0) for family in ("compare", "sum_of", "other")}
-    fold_max_rows = FoldCeilingSettings.from_env().groupby_fold_max_rows
+    relocated = dict.fromkeys(ReplayOutcome, 0)
+    budget = _job_budget_bytes() if budget_bytes is None else budget_bytes
+    frame1_max_bytes = frame1_decode_fitting(budget)
+    permit = _frame_permit(budget)
     recipes = LiveRecipeStore(store=store)
     for spec_id, content_version in stored_recipe_pairs(store):
         record = recipes.read_recipe(spec_id=spec_id, content_version=content_version)
@@ -2107,29 +4144,44 @@ def run_diff_recipes(
             content_version=content_version,
             recipe=record.body,
             source=_replay_source(
-                store, artifact_store=artifact_store, now=now, fold_max_rows=fold_max_rows
+                store, artifact_store=artifact_store, now=now, frame1_max_bytes=frame1_max_bytes
             ),
+            permit=permit,
+            budget_bytes=budget,
         )
         counts[replay.family][replay.outcome] += 1
+        relocated[replay.outcome] += replay.read_options_roots > 0
         if replay.outcome is not ReplayOutcome.EQUAL:
             report.write(json.dumps(replay.as_json(), sort_keys=True) + "\n")
     totals = {outcome: sum(by[outcome] for by in counts.values()) for outcome in ReplayOutcome}
-    differs = totals[ReplayOutcome.DIFFERS]
+    failures = totals[ReplayOutcome.DIFFERS] + totals[ReplayOutcome.UNAVAILABLE]
+    if failures:
+        severity = "ERROR"
+    elif totals[ReplayOutcome.OVER_JOB_BUDGET]:
+        severity = "WARNING"
+    else:
+        severity = "INFO"
     emit(
         "datasets_recipes_diffed",
-        severity="ERROR" if differs else "INFO",
+        severity=severity,
         **{outcome.value: count for outcome, count in totals.items()},
         families={
             family: {outcome.value: count for outcome, count in by.items()}
             for family, by in counts.items()
         },
+        read_options_recipes={outcome.value: count for outcome, count in relocated.items()},
     )
-    return differs
+    return failures
 
 
 def _diff_recipes(report: Path) -> int:
+    budget = _configured_job_budget("diff-recipes")
+    if budget is None:
+        return 1
     with report.open("w", encoding="utf-8") as sink:
-        return _run_over_artifacts("diff-recipes", partial(run_diff_recipes, report=sink))
+        return _run_over_artifacts(
+            "diff-recipes", partial(run_diff_recipes, report=sink, budget_bytes=budget)
+        )
 
 
 def run_record_recipe_golden(
@@ -2140,12 +4192,17 @@ def run_record_recipe_golden(
     limit: int,
     max_bytes: int,
     origin: str,
+    budget_bytes: int | None = None,
     now: Clock = utc_now,
 ) -> None:
     """Write up to `limit` readable recipes with their frames under `out`, one case each,
-    labelled `origin`."""
+    labelled `origin`, one at a time, each inside `_frame_permit` of `budget_bytes`
+    (`_job_budget_bytes` unless given), its frame1 reads bounded as `run_diff_recipes` bounds
+    them."""
     outcomes = dict.fromkeys(CaseOutcome, 0)
-    fold_max_rows = FoldCeilingSettings.from_env().groupby_fold_max_rows
+    budget = _job_budget_bytes() if budget_bytes is None else budget_bytes
+    frame1_max_bytes = frame1_decode_fitting(budget)
+    permit = _frame_permit(budget)
     for spec_id, content_version in stored_recipe_pairs(store):
         if outcomes[CaseOutcome.WRITTEN] >= limit:
             break
@@ -2154,13 +4211,15 @@ def run_record_recipe_golden(
                 spec_id=spec_id,
                 content_version=content_version,
                 source=_replay_source(
-                    store, artifact_store=artifact_store, now=now, fold_max_rows=fold_max_rows
+                    store, artifact_store=artifact_store, now=now, frame1_max_bytes=frame1_max_bytes
                 ),
                 out=out / f"{spec_id}-{content_version}",
                 origin=origin,
                 max_bytes=max_bytes,
+                permit=permit,
             )
-        except FrameUnavailable:
+        except (FrameUnavailable, RecipeFrozen, RecipeNotMigrated):
+            # A root it cannot read, or a recipe whose verdict refuses a run storing nothing.
             outcome = CaseOutcome.NOT_HELD
         except (AnalysisTooLarge, OverCeilingError) as bounded:
             emit(
@@ -2181,29 +4240,111 @@ def run_record_recipe_golden(
 
 
 def _record_recipe_golden(out: Path, limit: int, max_bytes: int, origin: str) -> int:
+    budget = _configured_job_budget("record-recipe-golden")
+    if budget is None:
+        return 1
     return _run_over_artifacts(
         "record-recipe-golden",
-        partial(run_record_recipe_golden, out=out, limit=limit, max_bytes=max_bytes, origin=origin),
+        partial(
+            run_record_recipe_golden,
+            out=out,
+            limit=limit,
+            max_bytes=max_bytes,
+            origin=origin,
+            budget_bytes=budget,
+        ),
     )
 
 
 class RecipeSkip(StrEnum):
-    """Why `normalise-recipes` leaves a recipe it would rewrite as it is."""
+    """Why `normalise-recipes` leaves a row at schema version 1, in the order a row with several
+    takes its outcome."""
 
     # The stored hashes differ from those the analysis route computes from the stored recipe,
     # as for a tree whose frames different engine builds computed.
     UNREPRODUCIBLE = "unreproducible"
-    # Another frame's recipe holds the replay key the rewritten recipe computes.
-    REPLAY_KEY_HELD = "replay_key_held"
-    # A pin of a constant-price unit without its basis whose roots give no basis or several, or
-    # a root whose stored version cannot tell (`_root_bases`).
+    # A row recorded before the runner first wrote whose roots carry no `stat_var_count`: a
+    # data-mcp row from before the count, whose copied roots the run cannot judge.
+    COUNT_UNRECORDED = "count_unrecorded"
+    # A root whose rewrite needs its version's roles, for the legacy `kind` column or a request
+    # data-mcp's former replay widened, that the run cannot rewrite (`RootCause`).
+    ROOT_UNRESOLVED = "root_unresolved"
+    # A root states a scope the run cannot clear: the registered definition of its
+    # `dataset.spec_id`, with the scope applied, does not hash to that `spec_id`, or no such
+    # definition is registered (`_scope_fixed_point`).
+    SCOPE_UNVERIFIED = "scope_unverified"
+    # A rolling tree naming no `anchor_roots` whose rolling roots the engine cannot give
+    # (`AnchorCause`).
+    ANCHOR_UNDETERMINED = "anchor_undetermined"
+    # A pin of a constant-price unit without its basis whose readable roots give no basis or
+    # several, or one of whose roots' stored versions cannot tell (`_root_bases`), with no
+    # `--basis` settling it (`_UndeterminedPin`).
     BASIS_UNDETERMINED = "basis_undetermined"
+    # The rewritten recipe still falls short of the canonical form (`recipe_store.form_faults`),
+    # or the stored recipe is no recipe the rewrite reads (`root_options.UNREADABLE_BODY`).
+    FORM_UNREACHED = "form_unreached"
+    # The rewritten body passes `publish_models.MAX_RECIPE_BYTES`, as a body at the bound does
+    # once a pin gains its basis.
+    OVER_SIZE = "over_size"
+    # Another frame's live recipe holds the replay key the rewritten recipe computes, and is
+    # neither a schema version 2 row of the same recipe nor a row the run moves off the key.
+    REPLAY_KEY_HELD = "replay_key_held"
+
+
+class WriteSkip(StrEnum):
+    """Why a write keeps a body stating version 1 as sent where `normalise-recipes` would bring
+    its row to version 2 only under a flag (`normalised_record`)."""
+
+    # The rewrite's anchor hoist changes the roots its latest period is taken over
+    # (`_Plan.periods_moved`), which the run writes only under `--allow-moved-periods`.
+    PERIODS_MOVED = "periods_moved"
+
+
+# What settles each skip, named on its line.
+_SETTLES: Mapping[RecipeSkip, str] = {
+    RecipeSkip.UNREPRODUCIBLE: "correct the row's hashes or body by hand",
+    RecipeSkip.COUNT_UNRECORDED: "pass --shared SPEC_ID@CONTENT_VERSION=true|false",
+    RecipeSkip.ROOT_UNRESOLVED: (
+        "record each unresolved root version's coverage, or rewrite its options by hand"
+    ),
+    RecipeSkip.SCOPE_UNVERIFIED: "pass --accept SPEC_ID@CONTENT_VERSION",
+    RecipeSkip.ANCHOR_UNDETERMINED: "correct the tree's rolling predicates by hand",
+    RecipeSkip.BASIS_UNDETERMINED: (
+        "pass --basis SPEC_ID@CONTENT_VERSION:PIN=BASIS for each pin, one of its "
+        "candidate_bases, or SPEC_ID@CONTENT_VERSION=BASIS when one basis fits every pin"
+    ),
+    RecipeSkip.FORM_UNREACHED: "bring the recipe to the canonical form by hand",
+    RecipeSkip.OVER_SIZE: "shorten the recipe by hand to fit MAX_RECIPE_BYTES once rewritten",
+    RecipeSkip.REPLAY_KEY_HELD: "release the key from this row or the holder, then run again",
+}
+
+
+class RootCause(StrEnum):
+    """Why a root whose rewrite needs its version's roles keeps its options
+    (`RecipeSkip.ROOT_UNRESOLVED`)."""
+
+    # Its version is not held as a mint's, holds no facts, or stores coverage that does not
+    # validate, so it cannot say the roles its rewritten columns follow.
+    ROLES_UNREAD = "roles_unread"
+    # Its options state a member the analysis route's request does not write, or a rendering
+    # `root_options.RootRendering` refuses (`root_options.canonical_options`).
+    RENDERING_UNPARSED = "rendering_unparsed"
+
+
+class AnchorCause(StrEnum):
+    """Why a rolling tree naming no `anchor_roots` gets none
+    (`RecipeSkip.ANCHOR_UNDETERMINED`)."""
+
+    # The engine refuses to give the roots its rolling periods are taken over
+    # (`dfo_analysis_engine.rolling.rolling_roots`), as for a predicate that is no object.
+    ROLLING_ROOTS_REFUSED = "rolling_roots_refused"
 
 
 class BasisCause(StrEnum):
     """Why a pin's roots give it no one deflation basis (`RecipeSkip.BASIS_UNDETERMINED`)."""
 
-    # A root's version, or the base version of a derived one, is not held as a mint's.
+    # A root's version, or the base version of a derived one, is not held as a mint's or its
+    # row holds no facts.
     ROOT_UNREAD = "root_unread"
     # A root asks constant prices and stores no per-series conversion record.
     NO_SERIES_RECORD = "no_series_record"
@@ -2217,171 +4358,1886 @@ class BasisCause(StrEnum):
     SEVERAL_BASES = "several_bases"
 
 
-def _recipe_hashes(recipe: Mapping[str, Any]) -> tuple[str, str]:
-    """The `normal_form_hash` and `replay_key` of `recipe`, computed as the analysis route
-    computes them for the frame it runs (`datasets_api.analysis._recipe_hashes`)."""
-    roots = recipe["roots"]
-    normal_hash = normal_form_hash(normal_form(recipe["tree"], roots))
-    key = replay_key(
-        normal_form_hash=normal_hash,
-        root_datasets=[
-            root_identity(root["dataset"], enrichment_stamp=root.get("enrichment_stamp"))
-            for root in roots
-        ],
-        execution_identities=[recipe["execution_identity"]],
+class FlagRefusal(StrEnum):
+    """Why `normalise-recipes` refuses a `--basis`, `--shared` or `--accept` before it writes."""
+
+    # The pair holds no recipe at schema version 1.
+    PAIR_NOT_HELD = "pair_not_held"
+    # The flag names the pair, or one pin, more than once, or a `--basis` names the pair both
+    # whole and by pin.
+    PAIR_REPEATED = "pair_repeated"
+    # The `--basis` names a pin the pair's recipe does not hold (`_pin_names`).
+    PIN_NOT_HELD = "pin_not_held"
+    # The pair's recipe is no recipe the rewrite reads, so no flag settles it.
+    RECIPE_UNREADABLE = "recipe_unreadable"
+    # The pair's pins lack no basis the run cannot give from their roots.
+    BASIS_UNNEEDED = "basis_unneeded"
+    # The basis given is none of the pin's candidates (`_UndeterminedPin.candidates`), or for
+    # the pair-wide form, of every undetermined pin's.
+    BASIS_NOT_CANDIDATE = "basis_not_candidate"
+    # The pair's row is no `count_unrecorded` row, so the run judges its copies itself.
+    SHARED_UNNEEDED = "shared_unneeded"
+    # The run brings the pair's row to the canonical form, so `--accept` leaves no row to mark.
+    ROW_NORMALISED = "row_normalised"
+    # `--survey` reads and writes nothing, so an `--accept` beside it marks no row.
+    SURVEY_READS = "survey_reads"
+
+
+type _RootRoles = Callable[[str, str], tuple[str, ...] | None]
+"""The role columns of a root version's frame (`_root_roles`), by its `spec_id` and
+`content_version`, or `None` when its stored version cannot say."""
+
+
+def _kind_roots(recipe: Mapping[str, Any]) -> int:
+    """How many of `recipe`'s roots name `LEGACY_KIND_COLUMN` among their `options.columns`."""
+    return sum(
+        LEGACY_KIND_COLUMN in ((root.get("options") or {}).get("columns") or ())
+        for root in recipe["roots"]
     )
-    return normal_hash, key
 
 
-def _with_sorted_options(recipe: Mapping[str, Any]) -> dict[str, Any] | None:
-    """`recipe` with each root's `options.columns` sorted and listed once and its
-    `options.groupby.by` sorted, as `analysis_roots.mint_options` writes them, or `None` when
-    every root's already are."""
+# The party kind tokens a recorded selection may hold, the legacy one among them.
+_KIND_TOKENS = frozenset({LEGACY_KIND_COLUMN, *KIND_COLUMNS})
+
+
+def _party_roles(roles: Collection[str]) -> list[str]:
+    """The roles of `roles` that are parties of a flow, sorted, by the mint door's own test
+    (`materialise.enrichment.is_party_role`): a role on a flow axis, `origin` and
+    `destination` among them."""
+    return sorted(role for role in roles if is_party_role(role))
+
+
+def _upgraded_columns(options: Mapping[str, Any], *, roles: Collection[str]) -> list[str]:
+    """The columns data-mcp's former replay sent for a copied root of `options` on a version
+    whose frame holds `roles` (`data_mcp.frame_materialisation.replayed_mint_options`), a flow
+    root being one whose roles hold a flow party role (`_party_roles`). That replay widened
+    every flow root whatever its selection, a label-only one or one already complete
+    included, and this does the same. It differs where that replay's request was refused: the
+    type columns are those of the flow party roles the version holds, where the replay added
+    `financingProvider_type` and `financingRecipient_type` whatever it held, and a non-flow
+    root takes no kind columns, which its version's frame cannot hold.
+
+    On a flow root a cut asking for kinds alone (`without_party_totals`) reads the three kind
+    columns, and any other request keeps its columns but the kind tokens and adds the type
+    column of each flow party role among `roles` and the three kind columns where it lacks
+    them. On any other root the legacy `kind` token gives way to the kinds its roles take,
+    none."""
+    columns = list(options.get("columns") or ())
+    if not (parties := _party_roles(roles)):
+        return [column for column in columns if column != LEGACY_KIND_COLUMN]
+    if options.get("without_party_totals") and columns and set(columns) <= _KIND_TOKENS:
+        return list(KIND_COLUMNS)
+    selected = [column for column in columns if column not in _KIND_TOKENS]
+    additions = (*(type_column(role) for role in parties), *KIND_COLUMNS)
+    return [*selected, *(column for column in additions if column not in selected)]
+
+
+# The role sets a version whose roles the run cannot read may hold, for the outcome of its
+# rewrite: none on a flow axis, or any one of the flow party roles the mint door admits
+# (`materialise.enrichment.is_party_role`): the axis labels and every graph role the spec kit
+# places on an axis (`dfo_platform.roles.ROLE_AXES`), a closed set. The rewrite adds each held
+# party role's type column and the kind columns, so a set of several adds what its members add
+# alone, and the single roles cover every set.
+_UNREAD_ROLE_SETS: tuple[tuple[str, ...], ...] = (
+    (),
+    *((role,) for role in sorted({*AXIS_LABELS, *ROLE_AXES})),
+)
+
+
+def _reads_roles(options: Mapping[str, Any]) -> bool:
+    """Whether the rewrite of a root of `options` needs its version's roles: its upgraded
+    columns (`_upgraded_columns`) differ from its own on some role set its version may hold
+    (`_UNREAD_ROLE_SETS`), as they do on every set for the legacy `kind` token."""
+    stated = set(options.get("columns") or ())
+    return any(
+        set(_upgraded_columns(options, roles=roles)) != stated for roles in _UNREAD_ROLE_SETS
+    )
+
+
+def _kind_replaced(options: Mapping[str, Any], *, roles: Collection[str]) -> list[str]:
+    """The columns of a root of `options` other than a mint-record copy, on a version whose
+    frame holds `roles`, with the legacy `kind` token replaced by the kind columns those roles
+    take: all three when one is a flow party role (`_party_roles`), none otherwise."""
+    columns = [column for column in options.get("columns") or () if column != LEGACY_KIND_COLUMN]
+    if not _party_roles(roles):
+        return columns
+    return [*columns, *(column for column in KIND_COLUMNS if column not in columns)]
+
+
+def _with_canonical_roots(
+    recipe: Mapping[str, Any], *, root_roles: _RootRoles
+) -> tuple[dict[str, Any] | None, list[tuple[str, RootCause]], int]:
+    """`recipe` with each root's request rewritten as the analysis route writes it today
+    (`root_options.stated_options`), or `None` when every root's already is; the
+    `spec_id@content_version` of each root it cannot rewrite, with the cause; and how many
+    roots naming no `kind` it widens.
+
+    A copied mint record (`_is_copy`) takes the columns data-mcp's former replay sent for it
+    (`_upgraded_columns`), whatever its selection, decided by the roles its version's stored
+    coverage holds: the legacy `kind` token gives way, and a flow root gains the type column
+    of each flow party role its version holds and the three kind columns where it lacks them,
+    since data-mcp now replays recorded root options as they are.
+    Any other request keeps its columns, and a root the runner recorded naming `kind` has it
+    replaced by the kind columns its roles take (`_kind_replaced`). A root's request is its
+    `options`;
+    its reading, the `dataset` version, `frame`, any `enrichment_stamp` and `artifact_digest`,
+    and its `scope` stay as stored, since only a mint reads a version again and the normal form
+    reads only `spec_id` and `options`, and a root whose `options` it rewrites records the
+    options it found in `READ_OPTIONS`, which an archived replay reads its file by
+    (`recipe_replay.StoredRootSource`). Any other root whose options the route's request cannot
+    say has its columns sorted and listed once and its `groupby.by` sorted, its other members
+    as stored (`root_options.sorted_options`). A root whose version cannot say its roles is
+    rewritten so when its outcome is the same on every role set it may hold (`_reads_roles`).
+    A root whose rewrite needs its version's roles when the version cannot say them, or whose
+    upgraded options the route's request cannot say, is not rewritten."""
     roots: list[Mapping[str, Any]] = []
+    unresolved: list[tuple[str, RootCause]] = []
+    widened = 0
     for root in recipe["roots"]:
-        options = dict(root.get("options", {}))
-        if (columns := options.get("columns")) is not None:
-            options["columns"] = sorted(set(columns))
-        if (groupby := options.get("groupby")) is not None:
-            options["groupby"] = {**groupby, "by": sorted(groupby["by"])}
-        if options != root.get("options", {}):
-            root = {**root, "options": options}
+        # Options left out or `null` read as `{}`, as the runner reads them
+        # (`root_options.record_rendering`).
+        options = root.get("options")
+        if options is None:
+            options = {}
+        # data-mcp's former replay widened every mint record a recipe copied, and nothing
+        # else: the runner reads its own roots as they state their rendering.
+        widens = _is_copy(root)
+        if widens or LEGACY_KIND_COLUMN in (options.get("columns") or ()):
+            dataset = root["dataset"]
+            spec_id, content_version = str(dataset["spec_id"]), str(dataset["content_version"])
+            roles = root_roles(spec_id, content_version)
+            if roles is None and (not widens or _reads_roles(options)):
+                unresolved.append((f"{spec_id}@{content_version}", RootCause.ROLES_UNREAD))
+                roots.append(root)
+                continue
+            columns = (
+                _upgraded_columns(options, roles=roles or ())
+                if widens
+                else _kind_replaced(options, roles=roles or ())
+            )
+            stated = set(options.get("columns") or ())
+            canonical = canonical_options({**options, "columns": columns})
+            if canonical is None and (LEGACY_KIND_COLUMN in stated or set(columns) != stated):
+                unresolved.append((f"{spec_id}@{content_version}", RootCause.RENDERING_UNPARSED))
+                roots.append(root)
+                continue
+            widened += LEGACY_KIND_COLUMN not in stated and not set(columns) <= stated
+        else:
+            canonical = canonical_options(options)
+        if canonical is None:
+            canonical = sorted_options(options)
+        if canonical == options:
+            roots.append(root)
+        else:
+            # The options it found, unless the root already records those it was read with.
+            roots.append({READ_OPTIONS: options, **root, "options": canonical})
+    if not unresolved and roots == recipe["roots"]:
+        return None, [], 0
+    return {**recipe, "roots": roots}, unresolved, widened
+
+
+@dataclass(frozen=True)
+class _Anchoring:
+    """What the anchor rewrite makes of a stored recipe: `recipe`, the recipe itself when it
+    changes nothing; `cause`, why the engine gives no anchor roots; `filled`, whether a rolling tree
+    naming none gets them; `hoisted`, whether a node below the top names anchor roots the
+    rewrite moves to the top; and
+    `periods_moved`, whether the roots its latest period is taken over change from those the
+    engine read before it placed anchor roots on the top node alone."""
+
+    recipe: Mapping[str, Any]
+    cause: AnchorCause | None = None
+    filled: bool = False
+    hoisted: bool = False
+    periods_moved: bool = False
+
+
+def _with_anchor_roots(recipe: Mapping[str, Any]) -> _Anchoring:
+    """`recipe` in the canonical form the analysis route stores
+    (`recipe_store.canonical_recipe`): its anchor roots on its top node alone, those of a
+    rolling tree naming none derived, those below the top hoisted along each rolling path and
+    removed, and its roots numbered as the route numbers them. With the cause, `recipe` itself
+    when the engine refuses to give them."""
+    tree = cast(Mapping[str, Any], recipe["tree"])
+    try:
+        canonical = canonical_recipe(recipe)
+        before = _former_period_roots(tree)
+    except AnalysisRefused:
+        return _Anchoring(recipe=recipe, cause=AnchorCause.ROLLING_ROOTS_REFUSED)
+    if canonical is recipe:
+        return _Anchoring(recipe=recipe)
+    roots = cast(Sequence[Mapping[str, Any]], recipe["roots"])
+    # A top node's empty `anchor_roots` names none, as `anchor_roots_of` reads it.
+    named = [
+        node
+        for node in derived_nodes(tree)
+        if node.get(_ANCHOR_ROOTS) or (_ANCHOR_ROOTS in node and node is not tree)
+    ]
+    # The period roots compared as the root records they name, since the rewrite renumbers.
+    after = {
+        _root_key(canonical["roots"][node["root"]])
+        for node in canonical["tree"].get(_ANCHOR_ROOTS, ())
+    }
+    return _Anchoring(
+        recipe=canonical,
+        filled=not named and _ANCHOR_ROOTS in canonical["tree"],
+        # An empty `anchor_roots` below the top is removed, but names no root to hoist.
+        hoisted=any(node is not tree and node[_ANCHOR_ROOTS] for node in named),
+        periods_moved=bool(named) and {_root_key(roots[index]) for index in before} != after,
+    )
+
+
+def _root_key(root: Mapping[str, Any]) -> str:
+    """The root record `root` as one comparable string."""
+    return rfc8785.dumps(root).decode()
+
+
+def _former_period_roots(tree: Mapping[str, Any]) -> set[int]:
+    """The roots the engine took `tree`'s latest period over before it read the top node's
+    anchor roots alone: those every node names, else the rolling roots."""
+    nodes = list(derived_nodes(tree))
+    # A tree with no rolling op-spec takes no period, as `anchor_roots_of` reads it, so its
+    # predicates are never read here.
+    if not any(
+        isinstance(node["op_spec"].get("parameters", {}).get(_ROLLING), Mapping) for node in nodes
+    ):
+        return set()
+    named = [root for node in nodes for root in node.get(_ANCHOR_ROOTS, ())]
+    return {node["root"] for node in named or rolling_roots(tree)}
+
+
+_ANCHOR_ROOTS = "anchor_roots"
+_ROLLING = "rolling"
+
+# The longest `by` whose every order data-mcp may have named a frame by
+# (`data_mcp.frame_materialisation.named_groupbys`).
+_MAX_PERMUTED_BY = 4
+
+
+type _RawSingle = Callable[[str, str], bool]
+"""Whether a root's dataset version is raw and holds fewer than two contributing StatVars, or
+cannot be read (`_raw_single`), by its `spec_id` and `content_version`."""
+
+
+def _rendering_shared(root: Mapping[str, Any], *, raw_single: _RawSingle) -> bool:
+    """Whether `root`, as stored, is a mint-record copy whose options may be those of another
+    request that reached its frame pair first: it carries `stat_var_count`, that count is not
+    two or more, its dataset version is raw with fewer than two contributing StatVars or cannot
+    be read (`raw_single`), and its pair does not name its groupby (`_names_its_groupby`).
+
+    Before data-mcp named a groupby in a frame's pair, a summed and an unsummed request over a
+    version one StatVar contributes to reached one pair, and the mint record copied into the
+    recipe is the first request's. Once a second StatVar contributes, the two renderings
+    differ, and only such a root's frame says which it was. A runner record states its
+    rendering and is never marked."""
+    if MINT_RECORD_KEY not in root:
+        return False
+    count = root[MINT_RECORD_KEY]
+    if isinstance(count, int) and count >= 2:
+        return False
+    dataset = root["dataset"]
+    if not raw_single(str(dataset["spec_id"]), str(dataset["content_version"])):
+        return False
+    return not _names_its_groupby(root)
+
+
+def _names_its_groupby(root: Mapping[str, Any]) -> bool:
+    """Whether `root`'s frame pair is one data-mcp named with its options' groupby in the
+    preimage (`common.materialisation.frame_name.frame_ref_for`): `frame_ref_under` with no
+    render format and no sum rule, with `by` in the sorted order, the recorded order or, for a
+    `by` of at most `_MAX_PERMUTED_BY` axes, any order, and with or without the root's
+    `artifact_digest`.
+
+    The root is read as stored, before the task rewrites its options. A sha256 match names the
+    pair's preimage, so a match is never a coincidence; a root whose pair matches none is read
+    as naming no groupby, which marks it shared, as is a root missing its `options` or `frame`."""
+    options, stored_frame = root.get("options"), root.get("frame")
+    if not isinstance(options, Mapping) or not isinstance(stored_frame, Mapping):
+        return False
+    groupby = options.get("groupby")
+    if not isinstance(groupby, Mapping) or stored_frame == root.get("dataset"):
+        return False
+    by = groupby.get("by")
+    if not isinstance(by, list) or not all(isinstance(axis, str) for axis in by):
+        return False
+    orders = dict.fromkeys(
+        (
+            tuple(sorted(by)),
+            tuple(by),
+            *(permutations(by) if len(by) <= _MAX_PERMUTED_BY else ()),
+        )
+    )
+    dataset = root["dataset"]
+    digests = dict.fromkeys((None, root.get("artifact_digest")))
+    frame = {
+        "spec_id": stored_frame.get("spec_id"),
+        "content_version": stored_frame.get("content_version"),
+    }
+    columns = list(options.get("columns") or ())
+    return any(
+        _data_mcp_frame(
+            spec_id=str(dataset["spec_id"]),
+            content_version=str(dataset["content_version"]),
+            columns=columns,
+            groupby={**groupby, "by": list(order)},
+            without_party_totals=options.get("without_party_totals") is True,
+            enrichment_stamp=root.get("enrichment_stamp"),
+            artifact_digest=digest,
+        )
+        == frame
+        for order in orders
+        for digest in digests
+    )
+
+
+def _data_mcp_frame(
+    *,
+    spec_id: str,
+    content_version: str,
+    columns: Sequence[str],
+    groupby: Mapping[str, Any],
+    without_party_totals: bool,
+    enrichment_stamp: str | None,
+    artifact_digest: str | None,
+) -> dict[str, str]:
+    """The pair data-mcp names a frame of these options by
+    (`common.materialisation.frame_name.frame_ref_for` with `keep_by_order`):
+    `frame_name.frame_version_for` with `groupby.by` in the order given, and an
+    `artifact_digest` member when one is given."""
+    return {
+        "spec_id": spec_id,
+        "content_version": frame_version_for(
+            content_version=content_version,
+            columns=columns,
+            groupby=groupby,
+            without_party_totals=without_party_totals,
+            enrichment_stamp=enrichment_stamp,
+            artifact_digest=artifact_digest,
+            keep_by_order=True,
+        ),
+    }
+
+
+def _raw_single(snapshots: LiveSnapshotReader, spec_id: str, content_version: str) -> bool:
+    """Whether the dataset version `spec_id`, `content_version` is raw (no
+    `base_content_version`), holds fewer than two contributing StatVars, as
+    `analysis_roots.LiveRootSource` reads them from its trace (`recorded_contributors`), and
+    could hold another: its definition does not pin one StatVar (`_pins_one_stat_var`). A
+    version not held as a mint's counts as one, as does one whose row holds no facts
+    (`VersionFactsMissing`), and so does one whose trace counts no observations, since only its
+    stored frame, which this task does not read, then names its contributors."""
+    try:
+        version = snapshots.read_version(spec_id, content_version)
+    except VersionFactsMissing:
+        return True
+    if version is None:
+        return True
+    if version.base_content_version is not None:
+        return False
+    if not isinstance(version.facts, ManifestFacts):
+        return True
+    if _pins_one_stat_var(version.facts.definition):
+        return False
+    trace = version.facts.trace
+    if (contributors := recorded_contributors(trace)) is not None:
+        return len(contributors) < 2
+    return True
+
+
+def _pins_one_stat_var(definition: Mapping[str, object]) -> bool:
+    """Whether the stored `definition` pins its one StatVar: its identity's `shape` is the
+    pinned arm (`kind` `stat_var`), which resolves to that StatVar alone
+    (`adapter.resolve_definition_members`). A `spec_id` is the hash of its identity, so every
+    version of the spec holds that StatVar and no other, and a summed and an unsummed read of
+    it are one rendering for good. A composite cannot pin a StatVar
+    (`code_index.composites.component_identities`)."""
+    identity = definition.get("identity")
+    shape = identity.get("shape") if isinstance(identity, Mapping) else None
+    return isinstance(shape, Mapping) and shape.get("kind") == "stat_var"
+
+
+def _with_rendering_marks(
+    recipe: Mapping[str, Any], *, raw_single: _RawSingle
+) -> tuple[Mapping[str, Any], int, int]:
+    """`recipe` with `RENDERING_SHARED` written on each mint-record copy (it carries
+    `stat_var_count`) that holds no such member, judged from the root as stored
+    (`_rendering_shared`); how many it marks true; and how many it judges. A root that
+    carries the member was judged by an earlier run, from the options it then held, so a
+    second run reads the first's decision."""
+    roots: list[Mapping[str, Any]] = []
+    shared = judged = 0
+    for root in recipe["roots"]:
+        if MINT_RECORD_KEY in root and RENDERING_SHARED not in root:
+            mark = _rendering_shared(root, raw_single=raw_single)
+            root = {**root, RENDERING_SHARED: mark}
+            shared += mark
+            judged += 1
         roots.append(root)
-    if roots == recipe["roots"]:
+    return (recipe if not judged else {**recipe, "roots": roots}), shared, judged
+
+
+def _root_roles(
+    snapshots: LiveSnapshotReader, spec_id: str, content_version: str
+) -> tuple[str, ...] | None:
+    """The role columns of the frame of the root version `spec_id`, `content_version`, from the
+    coverage its version stores (`default_enrichment.coverage_roles`), or `None` when the
+    version is not held as a mint's, its row holds no facts (`VersionFactsMissing`), or its
+    coverage does not validate."""
+    try:
+        version = snapshots.read_version(spec_id, content_version)
+    except VersionFactsMissing:
         return None
-    return {**recipe, "roots": roots}
+    if version is None or not isinstance(version.facts, ManifestFacts):
+        return None
+    try:
+        coverage = CoverageModel.model_validate(version.facts.coverage)
+    except ValidationError:
+        return None
+    return coverage_roles(coverage)
+
+
+type _ScopeVerified = Callable[[str, str], bool]
+"""Whether a root's recorded scope, as its sorted JSON, is a fixed point of the registered
+definition of the root's `dataset.spec_id` (`_scope_fixed_point`), by that `spec_id`."""
+
+
+def _scope_fixed_point(specs: SpecReader, spec_id: str, scope: str) -> bool:
+    """Whether the scope `scope`, a root's recorded `scope` as JSON, leaves the registered
+    definition of `spec_id` as it is: that definition with the scope applied as a mint applies
+    it (`surgery.apply_scope_surgery`) hashes to `spec_id` again. data-mcp records a scoped
+    root's `dataset.spec_id` as the identity the mint served after applying the scope, which
+    such a definition is, so the root's spec names the scoped definition and the runner,
+    which reads the spec alone, reads the rows the scope kept. False when no definition is
+    registered under `spec_id`, it is quarantined, or the scope is no mint scope
+    (`mint_models.Scope`)."""
+    try:
+        parsed = Scope.model_validate_json(scope)
+        stored = specs.read_definition(spec_id)
+        if stored is None:
+            return False
+        scoped = apply_scope_surgery(stored.identity, scope=parsed)
+        return recompute_identity(scoped).spec_id == spec_id
+    except (ValidationError, IdentityError, IdentityQuarantined):
+        return False
+
+
+def _with_cleared_scopes(
+    recipe: Mapping[str, Any], *, scope_verified: _ScopeVerified
+) -> tuple[Mapping[str, Any], tuple[str, ...]]:
+    """`recipe` with the `scope` of each root that states one (`recipe_store.states_scope`)
+    cleared to `{}`, as the analysis runner records a root, where the scope is a fixed point of
+    its spec (`scope_verified`), and the `spec_id@content_version` of each root whose scope is
+    not, left as stored. The normal form reads a root's `spec_id` and `options` alone, so
+    clearing moves no hash."""
+    roots: list[Mapping[str, Any]] = []
+    unverified: list[str] = []
+    for root in recipe["roots"]:
+        if not states_scope(root):
+            roots.append(root)
+            continue
+        dataset = root["dataset"]
+        spec_id = str(dataset["spec_id"])
+        scope = root["scope"]
+        if isinstance(scope, Mapping) and scope_verified(
+            spec_id, json.dumps(scope, sort_keys=True)
+        ):
+            roots.append({**root, "scope": {}})
+        else:
+            unverified.append(f"{spec_id}@{dataset['content_version']}")
+            roots.append(root)
+    if roots == recipe["roots"]:
+        return recipe, tuple(unverified)
+    return {**recipe, "roots": roots}, tuple(unverified)
 
 
 def run_normalise_recipes(
-    *, datasets: DatasetStore, presentation: DatasetStore, dry_run: bool = False
+    *,
+    datasets: DatasetStore,
+    presentation: DatasetStore,
+    runner_since: datetime,
+    dry_run: bool = False,
+    allow_moved_periods: bool = False,
+    bases: Sequence[tuple[str, str | None, DeflationBasis]] = (),
+    shared: Sequence[tuple[str, bool]] = (),
+    accepts: Sequence[str] = (),
+    now: Clock = utc_now,
 ) -> int:
-    """Rewrite every stored recipe that lists its root columns or `groupby.by` out of order,
-    or pins a constant-price unit without its deflation basis (`_normalised_recipe`),
-    recompute its two hashes, and move the card revisions drawing its frame to the new
-    `normal_form_hash`.
-    Return how many recipes it skipped (`RecipeSkip`).
+    """Bring every stored recipe at schema version 1 to the canonical form `RECIPE_FORM` names
+    (`_normalised_recipe`), with its two hashes recomputed and `schema_version` 2, in one
+    Datasets transaction, and return how many rows it leaves at version 1 whose verdict is
+    `Settleable` (`replay_verdict.replay_verdict`): rows an operator can still settle. A row it
+    leaves `Frozen`, whose roots the runner does not read or whose owner accepted it, is not
+    counted. `accepts` names, by `spec_id@content_version`, each row the owner accepts as never
+    replaying: the run writes `recipe_store.FROZEN_MARK` on it, holding its first skip reason,
+    when the run leaves it at version 1, judged once its write set is settled. An `--accept`
+    naming a pair holding no version 1 row, or a pair twice, stops the run before it writes, and
+    one naming a row the run wrote rolls its transaction back whole; both raise `AcceptRefused`.
+    `runner_since` is when the analysis route first wrote a recipe: a row recorded before it
+    whose roots carry no `stat_var_count` is a data-mcp row from before the count. `bases`
+    gives the deflation basis of a pin whose roots cannot give it, by its row's
+    `spec_id@content_version` and the pin's name (`_pin_names`), or with no name, of every
+    such pin of the row when it is a candidate of each, and `shared` the `RENDERING_SHARED` mark of a `count_unrecorded`
+    row's roots. A flag the run cannot apply, or a pair named twice, stops it before it
+    writes.
 
-    Each recipe takes one outcome, so the summary's `normalised`, `unchanged` and skip counts
-    add up to its `recipes`. A recipe whose sort is unreproducible or whose new replay key
-    another recipe row holds is left whole under that reason, its line naming any undetermined
-    pin too. One whose pin alone is undetermined is `basis_undetermined`, and its sort is
-    written under the replay key its line names.
+    The run reads the rows and everything their rewrites read before its transaction, then
+    locks each row it would write, writes it, and retires (`superseded_at`) a live row whose
+    new replay key a version 2 row of the same recipe holds. A row whose new key another
+    unswept row holds waits for that row, and the run passes over the waiting rows until a
+    pass changes nothing; a row still waiting holds `replay_key_held`. Each write runs under a
+    savepoint, so a live row the route stores with the same key after the holder check leaves
+    that row alone held (`_write_upgrade`). A row the rewrite cannot read takes
+    `form_unreached` and the run carries on. With `dry_run` the same statements run over a
+    temporary copy of the rows the run reads (`_dry_copy`) and the transaction rolls back, so
+    its lines are the real run's and it locks no stored row.
 
-    The revisions move first, in the Presentation database, then the recipe row, in the
-    Datasets one, so a run stopped between the two leaves the recipe to the next run. With
-    `dry_run` it counts and changes nothing."""
-    # Presentation is another surface's store, so its modules load for this task alone.
-    from presentation_store.store import rehash_derived_rendering
+    Each row takes one outcome, so the summary's `normalised`, `superseded`, `unchanged` and
+    skip counts add up to its `recipes`, the rows read at version 1. A row's skip line names
+    every reason that applies in `reasons`, what settles it in `settle`, its `verdict` as the
+    run leaves it, and the detail of its reasons: `holder`, `unresolved_roots`,
+    `unverified_scopes`, `anchor_cause`, `pins` (each undetermined pin with
+    its `pin` name, `roots`, `unread_roots`, `cause` and `candidate_bases`), `faults`, and
+    `error`, the class of what reading an unreadable recipe raised. `replay_key` is the key the rewrite
+    computes, left out when the run computes none.
 
+    The summary also counts, over the rows written, the roots and recipes whose `kind` it
+    rewrites (`kind_roots`, `kind_recipes`), the other roots and their recipes it gives the
+    flow enrichment (`widened_roots`, `widened_recipes`), the recipes it gives `anchor_roots`
+    (`anchor_recipes`) and those whose inner `anchor_roots` it hoists (`anchors_hoisted`), the
+    mint-record copies it judges (`judged_roots`) and marks shared (`shared_roots`), the rows
+    whose pins a `--basis` settled (`bases_applied`) and whose roots a `--shared` marked
+    (`shared_applied`), the rows holding a root marked shared
+    (`frozen_recipes`), the cards whose latest revision draws one (`frozen_cards`) and every
+    revision drawing one (`frozen_revisions`), these two read before the transaction opens and
+    null when the Presentation database cannot answer. `periods_moved` counts the rows the run
+    would write whose hoist changes the roots their latest period is taken over, which stop the
+    run, dry or real, before it writes unless `allow_moved_periods`, and
+    `periods_moved_skipped` those it leaves. `current` counts the rows already at version 2, which the run does not read.
+
+    Each rewrite writes its row's pre-image under the run's `run_id`, which the summary names
+    and `run_restore_recipes` reads, and a dry run names none."""
+    form = json.dumps(RECIPE_FORM)
     with datasets.transaction() as tx:
-        rows = tx.fetch_all(
-            "SELECT subject_id, content_version, normal_form_hash, replay_key, recipe "
-            "FROM datasets.frame_recipe ORDER BY recorded_at, subject_id, content_version"
+        counted = tx.fetch_one(
+            "SELECT count(*) AS current FROM datasets.frame_recipe "
+            "WHERE recipe -> 'schema_version' = %s::jsonb",
+            (form,),
         )
-    snapshots = LiveSnapshotReader(store=datasets)
+        unswept = tx.fetch_all(
+            "SELECT subject_id, content_version, normal_form_hash, replay_key, recipe, "
+            "recorded_at FROM datasets.frame_recipe "
+            "WHERE (recipe -> 'schema_version' = %s::jsonb) IS NOT TRUE "
+            "ORDER BY recorded_at, subject_id, content_version",
+            (form,),
+        )
+    current = cast(int, cast(Mapping[str, Any], counted)["current"])
+    snapshots = LiveSnapshotReader(store=datasets, facts_stamp=EVERY_FACTS_ROW)
     root_bases = cache(partial(_root_bases, snapshots))
-    normalised = unchanged = revisions = 0
-    skipped: dict[RecipeSkip, int] = dict.fromkeys(RecipeSkip, 0)
-    for row in rows:
-        spec_id, content_version = str(row["subject_id"]), str(row["content_version"])
-        stored = cast(Mapping[str, Any], row["recipe"])
-        old_hash, old_key = str(row["normal_form_hash"]), str(row["replay_key"])
-        new_key: str | None = None
-        skip: RecipeSkip | None = None
-        rewritten, undetermined = _normalised_recipe(stored, root_bases=root_bases)
-        if rewritten is not None:
-            new_hash, new_key = _recipe_hashes(rewritten)
-            if _recipe_hashes(stored) != (old_hash, old_key):
-                skip = RecipeSkip.UNREPRODUCIBLE
-            else:
-                with datasets.transaction() as tx:
-                    holder = tx.fetch_one(
-                        "SELECT subject_id, content_version FROM datasets.frame_recipe "
-                        "WHERE replay_key = %s AND superseded_at IS NULL "
-                        "AND NOT (subject_id = %s AND content_version = %s)",
-                        (new_key, spec_id, content_version),
-                    )
-                if holder is not None:
-                    skip = RecipeSkip.REPLAY_KEY_HELD
-        # A recipe takes one outcome. A sort it cannot take leaves it whole. Otherwise an
-        # undetermined pin is its outcome, and the run writes its sort too.
-        if skip is None and undetermined is not None:
-            skip = RecipeSkip.BASIS_UNDETERMINED
-        if skip is not None:
-            skipped[skip] += 1
-            emit(
-                "datasets_recipe_normalise_skipped",
-                severity="WARNING",
-                spec_id=spec_id,
-                content_version=content_version,
-                reason=skip.value,
-                replay_key=new_key,
-                **(
-                    {}
-                    if undetermined is None
-                    else {
-                        "parameter": undetermined.parameter,
-                        "roots": [f"{root}@{version}" for root, version in undetermined.roots],
-                        "cause": undetermined.cause.value,
-                    }
-                ),
-            )
-            if skip is not RecipeSkip.BASIS_UNDETERMINED:
-                continue
-        if rewritten is None:
-            if skip is None:
-                unchanged += 1
-            continue
-        if skip is None:
-            normalised += 1
-        revisions += rehash_derived_rendering(
-            presentation,
-            spec_id=spec_id,
-            content_version=content_version,
-            old_hash=old_hash,
-            new_hash=new_hash,
-            dry_run=dry_run,
+    root_roles = cache(partial(_root_roles, snapshots))
+    raw_single = cache(partial(_raw_single, snapshots))
+    scope_verified = cache(partial(_scope_fixed_point, LiveSpecReader(store=datasets)))
+    given: dict[str, dict[str | None, DeflationBasis]] = {}
+    for pair, pin, basis in bases:
+        given.setdefault(pair, {})[pin] = basis
+    marks = dict(shared)
+    plans = [
+        _planned(
+            row,
+            runner_since=runner_since,
+            root_bases=root_bases,
+            root_roles=root_roles,
+            raw_single=raw_single,
+            scope_verified=scope_verified,
+            bases=given.get(f"{row['subject_id']}@{row['content_version']}"),
+            shared=marks.get(f"{row['subject_id']}@{row['content_version']}"),
         )
-        if dry_run:
-            continue
+        for row in unswept
+    ]
+    refused = {
+        key: value
+        for key, value in (
+            ("bases_refused", _bases_refused(bases, plans)),
+            ("shared_refused", _shared_refused(shared, plans)),
+            ("accepts_refused", _accepts_refused(accepts, plans)),
+        )
+        if value
+    }
+    if refused:
+        emit(
+            "datasets_recipes_normalise_refused",
+            severity="ERROR",
+            dry_run=dry_run,
+            recipes=len(unswept),
+            **refused,
+        )
+        if "accepts_refused" in refused:
+            raise AcceptRefused
+        return 1
+    # A row whose anchor hoist changes the roots its latest period is taken over holds op-spec
+    # literals resolved under the former roots. Where the period over the new roots differs,
+    # an exact read (`latest` false) of its frame refuses `literal_differs` and a refresh on
+    # newer data computes the new period under a new pair, so the owner reads the count before
+    # allowing the run. A card can draw a superseded row as a live one, so both count.
+    periods_moved = sum(plan.upgraded is not None and plan.periods_moved for plan in plans)
+    periods_moved_skipped = sum(plan.upgraded is None and plan.periods_moved for plan in plans)
+    # A dry run refuses as the real run would, so its lines are the real run's.
+    if periods_moved and not allow_moved_periods:
+        emit(
+            "datasets_recipes_normalise_refused",
+            severity="ERROR",
+            dry_run=dry_run,
+            recipes=len(unswept),
+            periods_moved=periods_moved,
+            periods_moved_skipped=periods_moved_skipped,
+        )
+        return 1
+    # One Presentation failure leaves every card count unknown: `accepted_draws` is `None`
+    # exactly when `presentation_error` names the failure.
+    drawn, presentation_error = _drawing_cards(presentation, plans)
+    accepted_draws: dict[str, _Draws] | None = None
+    if presentation_error is None:
+        accepted_draws, presentation_error = _accepted_draws(presentation, accepts)
+    run = _Run(run_id=uuid4().hex, run_at=now())
+    try:
         with datasets.transaction() as tx:
-            tx.execute(
-                "UPDATE datasets.frame_recipe "
-                "SET normal_form_hash = %s, replay_key = %s, recipe = %s "
-                "WHERE subject_id = %s AND content_version = %s AND replay_key = %s",
-                (
-                    new_hash,
-                    new_key,
-                    {**rewritten, "normal_form_hash": new_hash, "replay_key": new_key},
-                    spec_id,
-                    content_version,
-                    old_key,
-                ),
+            tables = _dry_copy(tx, plans, accepts=frozenset(accepts)) if dry_run else _STORED
+            swept = _upgrade_rows(
+                tx, plans, accepts=frozenset(accepts), run=run, now=now, tables=tables
             )
+            if dry_run:
+                raise _RolledBack(swept)
+    except _RolledBack as rolled:
+        swept = rolled.swept
+    except _AcceptsRefused as normalised:
+        # The transaction rolled back whole, so the run wrote nothing.
+        emit(
+            "datasets_recipes_normalise_refused",
+            severity="ERROR",
+            dry_run=dry_run,
+            recipes=len(unswept),
+            accepts_refused=normalised.refused,
+        )
+        raise AcceptRefused from None
+    except _SweptElsewhere as elsewhere:
+        # Another run wrote a row this one planned; this run's transaction rolled back whole.
+        emit(
+            "datasets_recipes_normalise_refused",
+            severity="ERROR",
+            dry_run=dry_run,
+            recipes=len(unswept),
+            swept_elsewhere=elsewhere.pair,
+        )
+        return 1
+    for skip in swept.skips:
+        _emit_skip(skip, draws=accepted_draws)
+    outcomes: dict[str, int] = dict.fromkeys(("normalised", "superseded", "unchanged"), 0)
+    counts: dict[str, int] = dict.fromkeys(
+        (
+            "kind_roots",
+            "kind_recipes",
+            "widened_roots",
+            "widened_recipes",
+            "anchor_recipes",
+            "anchors_hoisted",
+            "judged_roots",
+            "shared_roots",
+            "bases_applied",
+            "shared_applied",
+            "frozen_recipes",
+        ),
+        0,
+    )
+    frozen_cards = frozen_revisions = 0
+    for plan, superseded in swept.written:
+        found = cast(_Normalised, plan.found)
+        outcome = "superseded" if superseded else "normalised" if found.rewritten else "unchanged"
+        outcomes[outcome] += 1
+        if roots_of_kind := _kind_roots(plan.stored):
+            counts["kind_roots"] += roots_of_kind
+            counts["kind_recipes"] += 1
+        if found.widened:
+            counts["widened_roots"] += found.widened
+            counts["widened_recipes"] += 1
+        counts["anchor_recipes"] += found.anchoring.filled
+        counts["anchors_hoisted"] += found.anchoring.hoisted
+        counts["judged_roots"] += found.judged
+        counts["shared_roots"] += found.shared
+        counts["bases_applied"] += found.basis_used
+        counts["shared_applied"] += plan.shared_used
+        if (cards := drawn.get(plan.pair)) is not None:
+            counts["frozen_recipes"] += 1
+            frozen_cards += cards.heads
+            frozen_revisions += cards.revisions
+    skipped = dict.fromkeys(RecipeSkip, 0)
+    for skip in swept.skips:
+        skipped[skip.reasons[0]] += 1
+    settleable = sum(isinstance(skip.verdict, Settleable) for skip in swept.skips)
     emit(
         "datasets_recipes_normalised",
-        severity="WARNING" if any(skipped.values()) else "INFO",
+        severity="WARNING" if swept.skips else "INFO",
         dry_run=dry_run,
-        recipes=len(rows),
-        normalised=normalised,
-        unchanged=unchanged,
-        revisions=revisions,
+        # The id `restore-recipes --run` takes; a dry run keeps no pre-image to restore.
+        run_id=None if dry_run else run.run_id,
+        recipes=len(unswept),
+        current=current,
+        **outcomes,
+        **counts,
+        # The card counts are unknown when the Presentation database could not be read.
+        frozen_cards=None if presentation_error else frozen_cards,
+        frozen_revisions=None if presentation_error else frozen_revisions,
+        **({} if presentation_error is None else {"presentation_error": presentation_error}),
+        periods_moved=periods_moved,
+        periods_moved_skipped=periods_moved_skipped,
         **{reason.value: count for reason, count in skipped.items()},
+        left_settleable=settleable,
+        left_frozen=len(swept.skips) - settleable,
+        accepted=sum(skip.accepted is not None for skip in swept.skips),
+        # What the accepts this run wrote end: unknown when Presentation could not be read.
+        **_accepted_totals(swept.skips, accepted_draws),
     )
-    return sum(skipped.values())
+    return settleable
 
 
-def _normalise_recipes(dry_run: bool) -> int:
+_PRESENTATION_FAILURES: tuple[type[Exception], ...] = (
+    DatasetStoreError,
+    pg8000.exceptions.Error,
+    OSError,
+)
+"""What reading the Presentation database raises when it cannot answer: a connection the pool
+cannot give (`DatasetStoreError`), a query the database refuses (`pg8000.exceptions.Error`), or
+a socket that fails (`OSError`)."""
+
+
+def _drawing_cards(
+    presentation: DatasetStore, plans: Sequence[_Plan]
+) -> tuple[dict[str, DrawnCards], str | None]:
+    """The cards drawing each row the run would write holding a root marked shared, by pair
+    (`presentation_store.store.count_drawing_cards`), read before the run's transaction opens
+    so a Presentation failure never follows a commit, and `None`. When the Presentation
+    database cannot answer, every such row with no cards counted and the class of the failure,
+    so the summary still counts the frozen rows and states their cards unknown."""
     # Presentation is another surface's store, so its modules load for this task alone.
-    from presentation_store import provider as presentation_provider
+    from presentation_store.store import DrawnCards as Drawn
+    from presentation_store.store import count_drawing_cards
 
+    drawn: dict[str, DrawnCards] = {}
+    for plan in plans:
+        if plan.upgraded is None or not _holds_shared_root(plan.upgraded):
+            continue
+        try:
+            drawn[plan.pair] = count_drawing_cards(
+                presentation, spec_id=plan.spec_id, content_version=plan.content_version
+            )
+        except _PRESENTATION_FAILURES as exc:
+            # The run writes nothing in Presentation, so its counts are reported unknown.
+            return {
+                plan.pair: Drawn(heads=0, revisions=0)
+                for plan in plans
+                if plan.upgraded is not None and _holds_shared_root(plan.upgraded)
+            }, type(exc).__name__
+    return drawn, None
+
+
+@dataclass(frozen=True)
+class _Draws:
+    """What draws one frame: `card_heads`, the components whose head revision draws it
+    (`presentation_store.store.count_drawing_cards`), and `share_slots`, the slots of live
+    shares' latest revisions naming it (`presentation_store.shares.live_share_frames`)."""
+
+    card_heads: int
+    share_slots: int
+
+
+def _accepted_draws(
+    presentation: DatasetStore, accepts: Sequence[str]
+) -> tuple[dict[str, _Draws] | None, str | None]:
+    """The card heads and live share slots drawing each pair `accepts` names, by pair, read
+    before the run's transaction opens so a Presentation failure never follows a commit, and
+    `None`. An acceptance ends every later analysis on those cards, so the run reports them.
+    `None` and the class of the failure when Presentation cannot answer; empty when nothing is
+    accepted, which reads nothing."""
+    if not accepts:
+        return {}, None
+    # Presentation is another surface's store, so its modules load for this task alone.
+    from presentation_store.shares import live_share_frames
+    from presentation_store.store import count_drawing_cards
+
+    try:
+        with presentation.transaction() as tx:
+            slots = Counter(
+                f"{slot.spec_id}@{slot.content_version}" for slot in live_share_frames(tx)
+            )
+        draws: dict[str, _Draws] = {}
+        for pair in accepts:
+            spec_id, _, content_version = pair.partition("@")
+            cards = count_drawing_cards(
+                presentation, spec_id=spec_id, content_version=content_version
+            )
+            draws[pair] = _Draws(card_heads=cards.heads, share_slots=slots[pair])
+    except _PRESENTATION_FAILURES as exc:
+        # The run writes nothing in Presentation, so its counts are reported unknown.
+        return None, type(exc).__name__
+    return draws, None
+
+
+def _accepted_totals(
+    skips: Sequence[_Skip], draws: Mapping[str, _Draws] | None
+) -> dict[str, int | None]:
+    """The summary's `accepted_card_heads` and `accepted_share_slots`: the card heads and live
+    share slots drawing the rows this run marked, each `None` when Presentation could not say."""
+    marked = [skip.plan.pair for skip in skips if skip.written is not None]
+    if draws is None:
+        return {"accepted_card_heads": None, "accepted_share_slots": None}
+    return {
+        "accepted_card_heads": sum(draws[pair].card_heads for pair in marked),
+        "accepted_share_slots": sum(draws[pair].share_slots for pair in marked),
+    }
+
+
+def _holds_copied_root(recipe: object) -> bool:
+    """Whether a root of the stored recipe `recipe` was copied from a data-mcp mint record: it
+    carries `stat_var_count`."""
+    roots = recipe.get("roots") if isinstance(recipe, Mapping) else None
+    if not isinstance(roots, list):
+        return False
+    return any(isinstance(root, Mapping) and MINT_RECORD_KEY in root for root in roots)
+
+
+def _form_of(recipe: object) -> object:
+    """The `schema_version` a stored recipe body states."""
+    return recipe.get("schema_version") if isinstance(recipe, Mapping) else None
+
+
+@dataclass(frozen=True)
+class _Plan:
+    """A stored row at schema version 1 and what the rewrite makes of it, read before the run's
+    transaction: `found`, the rewrite, `None` when the stored recipe is no recipe the rewrite
+    reads, and `error`, the class of what reading it raised; `reasons`, every skip reason it
+    holds but `replay_key_held`; `faults`, how a rewrite that reached no other reason falls
+    short of the canonical form; `upgraded`, the body the run writes, at `RECIPE_FORM` with its
+    new hashes, `None` when a reason leaves the row as it is; and `shared_used`, whether a
+    `--shared` settled its `count_unrecorded`."""
+
+    spec_id: str
+    content_version: str
+    stored: Mapping[str, Any]
+    found: _Normalised | None
+    reasons: tuple[RecipeSkip, ...]
+    faults: tuple[FormFault, ...]
+    upgraded: dict[str, Any] | None
+    error: str | None = None
+    shared_used: bool = False
+
+    @property
+    def pair(self) -> str:
+        return f"{self.spec_id}@{self.content_version}"
+
+    @property
+    def periods_moved(self) -> bool:
+        """Whether the rewrite's anchor hoist changes the roots its latest period is taken
+        over."""
+        return self.found is not None and self.found.anchoring.periods_moved
+
+
+def _planned(
+    row: Mapping[str, Any],
+    *,
+    runner_since: datetime,
+    root_bases: _RootBases,
+    root_roles: _RootRoles,
+    raw_single: _RawSingle,
+    scope_verified: _ScopeVerified,
+    bases: _PinBases | None = None,
+    shared: bool | None = None,
+) -> _Plan:
+    """`row` and its rewrite (`_normalised_recipe`), with the reasons that leave it at schema
+    version 1 and, where none does, the body the run writes. `shared` is the `--shared` given
+    for the row: a `count_unrecorded` row it names has its roots marked so and taken as copies
+    of data-mcp mint records. A stored recipe the rewrite cannot read takes `form_unreached`,
+    with the class of what reading it raised, so one malformed row leaves the others to run.
+    The body the run writes drops any owner's mark (`recipe_store.FROZEN_MARK`), so acceptance
+    never holds back a row that now settles."""
+    stored = cast(Mapping[str, Any], row["recipe"])
+    copied = _holds_copied_root(stored)
+    uncounted = not copied and cast(datetime, row["recorded_at"]) < runner_since
+    shared_used = uncounted and shared is not None
+    error: str | None = None
+    found: _Normalised | None = None
+    try:
+        source = stored if shared is None or not shared_used else _marked_shared(stored, shared)
+        found = _normalised_recipe(
+            source,
+            root_bases=root_bases,
+            root_roles=root_roles,
+            raw_single=raw_single,
+            scope_verified=scope_verified,
+            bases=bases,
+        )
+    except UNREADABLE_BODY as exc:
+        error = type(exc).__name__
+    reasons: list[RecipeSkip] = []
+    try:
+        reproduced = recipe_hashes(stored) == (row["normal_form_hash"], row["replay_key"])
+    except UNREADABLE_BODY:
+        reproduced = False
+    if not reproduced:
+        reasons.append(RecipeSkip.UNREPRODUCIBLE)
+    if uncounted and not shared_used:
+        reasons.append(RecipeSkip.COUNT_UNRECORDED)
+    if found is not None and found.unresolved:
+        reasons.append(RecipeSkip.ROOT_UNRESOLVED)
+    if found is not None and found.unverified:
+        reasons.append(RecipeSkip.SCOPE_UNVERIFIED)
+    if found is not None and found.anchor_cause is not None:
+        reasons.append(RecipeSkip.ANCHOR_UNDETERMINED)
+    if found is not None and found.undetermined:
+        reasons.append(RecipeSkip.BASIS_UNDETERMINED)
+    faults: list[FormFault] = []
+    upgraded: dict[str, Any] | None = None
+    if found is None:
+        reasons.append(RecipeSkip.FORM_UNREACHED)
+    elif not reasons:
+        kept = {key: value for key, value in found.recipe.items() if key != FROZEN_MARK}
+        body = {**kept, "schema_version": RECIPE_FORM}
+        faults = form_faults(body)
+        if faults:
+            reasons.append(RecipeSkip.FORM_UNREACHED)
+        else:
+            # The stored hashes reproduce and the form test passed, so the hashes read the body.
+            normal_hash, key = recipe_hashes(body)
+            upgraded = {**body, "normal_form_hash": normal_hash, "replay_key": key}
+            if recipe_body_bytes(upgraded) > MAX_RECIPE_BYTES:
+                reasons.append(RecipeSkip.OVER_SIZE)
+                upgraded = None
+    return _Plan(
+        spec_id=str(row["subject_id"]),
+        content_version=str(row["content_version"]),
+        stored=stored,
+        found=found,
+        reasons=tuple(reasons),
+        faults=tuple(faults),
+        upgraded=upgraded,
+        error=error,
+        shared_used=shared_used,
+    )
+
+
+def normalised_record(
+    record: RecipeRecord, *, snapshots: LiveSnapshotReader, specs: SpecReader
+) -> NormalisedRecipe:
+    """`record` as `normalise-recipes` would write it: a body stating schema version 1 brought
+    to the canonical form `RECIPE_FORM` names by the sweep's own rewrite (`_planned`), with
+    each rewritten root's former options in `READ_OPTIONS`, its hashes recomputed and version
+    2 stated, reading root versions through `snapshots` and the registered definitions a
+    scoped root's scope is proved against through `specs`. A body stating `RECIPE_FORM` is
+    returned as it is once it passes `form_refusal`.
+
+    A body the sweep would leave at version 1 is returned as sent, with the `RecipeSkip`
+    values that leave it there in `NormalisedRecipe.skipped`, since no flag settles it at
+    write time: the sweep reads its row as one written after `--runner-since`, so a root
+    copied from a mint record must carry `stat_var_count`. A body whose rewrite hoists anchor
+    roots that change the roots its latest period is taken over, which the sweep writes only
+    under `--allow-moved-periods`, is returned as sent with `WriteSkip.PERIODS_MOVED`. A later
+    `normalise-recipes` run brings such a row to version 2 once it can settle it.
+
+    Raises:
+        RecipeFormRefused: The body states `RECIPE_FORM` outside the canonical form or under
+            hashes it does not give.
+    """
+    body = cast(Mapping[str, Any], record.body)
+    if _form_of(body) == RECIPE_FORM:
+        if (refused := form_refusal(record)) is not None:
+            raise refused
+        return NormalisedRecipe(record=record)
+    row = {
+        "subject_id": record.spec_id,
+        "content_version": record.content_version,
+        "normal_form_hash": record.normal_form_hash,
+        "replay_key": record.replay_key,
+        "recipe": body,
+        "recorded_at": _WRITTEN_NOW,
+    }
+    plan = _planned(
+        row,
+        runner_since=_WRITTEN_NOW,
+        root_bases=cache(partial(_root_bases, snapshots)),
+        root_roles=cache(partial(_root_roles, snapshots)),
+        raw_single=cache(partial(_raw_single, snapshots)),
+        scope_verified=cache(partial(_scope_fixed_point, specs)),
+    )
+    if plan.upgraded is None:
+        return NormalisedRecipe(record=record, skipped=tuple(plan.reasons))
+    if plan.periods_moved:
+        return NormalisedRecipe(record=record, skipped=(WriteSkip.PERIODS_MOVED,))
+    return NormalisedRecipe(
+        record=RecipeRecord(
+            spec_id=record.spec_id,
+            content_version=record.content_version,
+            normal_form_hash=plan.upgraded["normal_form_hash"],
+            replay_key=plan.upgraded["replay_key"],
+            body=plan.upgraded,
+        )
+    )
+
+
+# The time `normalised_record` gives a written recipe's row: any time not before
+# `--runner-since`, so a root copied from a mint record is judged by its own `stat_var_count`.
+_WRITTEN_NOW = datetime.min.replace(tzinfo=UTC)
+
+
+def _marked_shared(recipe: Mapping[str, Any], shared: bool) -> Mapping[str, Any]:
+    """`recipe` with `RENDERING_SHARED` written as `shared` on each of its roots, as a
+    `--shared` gives a `count_unrecorded` row's copies."""
+    return {**recipe, "roots": [{**root, RENDERING_SHARED: shared} for root in recipe["roots"]]}
+
+
+def _is_copy(root: Mapping[str, Any]) -> bool:
+    """Whether `root` was copied from a data-mcp mint record: it carries `stat_var_count`, or
+    a `RENDERING_SHARED` mark, which only a copy is given. The runner records its own roots
+    with neither."""
+    return MINT_RECORD_KEY in root or RENDERING_SHARED in root
+
+
+def _repeated(flags: Sequence[tuple[str, object]]) -> set[str]:
+    """The pairs `flags` name more than once."""
+    seen: set[str] = set()
+    repeated: set[str] = set()
+    for pair, _ in flags:
+        (repeated if pair in seen else seen).add(pair)
+    return repeated
+
+
+def _bases_refused(
+    bases: Sequence[tuple[str, str | None, DeflationBasis]], plans: Sequence[_Plan]
+) -> list[dict[str, str]]:
+    """Each `--basis` the run refuses, with its `FlagRefusal`: one naming a pin or a pair more
+    than once, or a pair both whole and by pin; a pair that holds no recipe at schema version
+    1, or one the rewrite cannot read; a pin its recipe does not hold; one that settles no pin;
+    and one that is none of a pin's candidates, or for the pair-wide form, of every pin's
+    its roots cannot settle."""
+    by_pair = {plan.pair: plan for plan in plans}
+    keys = [(pair, pin) for pair, pin, _ in bases]
+    whole = {pair for pair, pin in keys if pin is None}
+    named = {pair for pair, pin in keys if pin is not None}
+    repeated = {key for key in keys if keys.count(key) > 1} | {
+        key for key in keys if key[0] in whole & named
+    }
+    refused: list[dict[str, str]] = []
+    for pair, pin, basis in bases:
+        plan = by_pair.get(pair)
+        found = None if plan is None else plan.found
+        if (pair, pin) in repeated:
+            reason = FlagRefusal.PAIR_REPEATED
+        elif plan is None:
+            reason = FlagRefusal.PAIR_NOT_HELD
+        elif found is None:
+            reason = FlagRefusal.RECIPE_UNREADABLE
+        elif pin is not None and pin not in found.pins:
+            reason = FlagRefusal.PIN_NOT_HELD
+        elif (pin is not None and pin in found.applied) or (pin is None and found.wide_used):
+            continue
+        elif (pin is None and found.undetermined) or any(
+            left.pin == pin for left in found.undetermined
+        ):
+            reason = FlagRefusal.BASIS_NOT_CANDIDATE
+        else:
+            reason = FlagRefusal.BASIS_UNNEEDED
+        refused.append(
+            {"pair": pair, **({} if pin is None else {"pin": pin}), "basis": basis}
+            | {"reason": reason.value}
+        )
+    return refused
+
+
+def _shared_refused(
+    shared: Sequence[tuple[str, bool]], plans: Sequence[_Plan]
+) -> list[dict[str, str | bool]]:
+    """Each `--shared` the run refuses, with its `FlagRefusal`: one naming a pair more than
+    once, a pair that holds no recipe at schema version 1 or one the rewrite cannot read, and
+    one whose row is no `count_unrecorded` row."""
+    by_pair = {plan.pair: plan for plan in plans}
+    repeated = _repeated(shared)
+    refused: list[dict[str, str | bool]] = []
+    for pair, value in shared:
+        plan = by_pair.get(pair)
+        if pair in repeated:
+            reason = FlagRefusal.PAIR_REPEATED
+        elif plan is None:
+            reason = FlagRefusal.PAIR_NOT_HELD
+        elif plan.found is None:
+            reason = FlagRefusal.RECIPE_UNREADABLE
+        elif not plan.shared_used:
+            reason = FlagRefusal.SHARED_UNNEEDED
+        else:
+            continue
+        refused.append({"pair": pair, "shared": value, "reason": reason.value})
+    return refused
+
+
+class AcceptRefused(Exception):
+    """`run_normalise_recipes` refused an `--accept` before it wrote, on its
+    `datasets_recipes_normalise_refused` line: the task exits 2."""
+
+
+def _accepts_refused(accepts: Sequence[str], plans: Sequence[_Plan]) -> list[dict[str, str]]:
+    """Each `--accept` the run refuses before its transaction, with its `FlagRefusal`: one
+    naming a pair more than once, and a pair that holds no recipe at schema version 1. One whose
+    row the run writes is refused once the write set is settled (`_AcceptsRefused`), since a
+    row the run plans to write may still be left, as `replay_key_held`, and a pair whose stored
+    recipe is no JSON object, which holds no body to mark."""
+    held = {plan.pair: plan for plan in plans}
+    repeated = _repeated([(pair, None) for pair in accepts])
+    refused: list[dict[str, str]] = []
+    for pair in accepts:
+        if pair in repeated:
+            reason = FlagRefusal.PAIR_REPEATED
+        elif pair not in held:
+            reason = FlagRefusal.PAIR_NOT_HELD
+        elif not isinstance(held[pair].stored, Mapping):
+            reason = FlagRefusal.RECIPE_UNREADABLE
+        else:
+            continue
+        refused.append({"pair": pair, "reason": reason.value})
+    return refused
+
+
+class _AcceptsRefused(Exception):
+    """An `--accept` names a row the run's transaction wrote at `RECIPE_FORM`, which leaves no
+    row to mark (`FlagRefusal.ROW_NORMALISED`): the transaction rolls back whole, carrying each
+    such `--accept` as `_accepts_refused` lists one."""
+
+    def __init__(self, refused: list[dict[str, str]]) -> None:
+        super().__init__("row_normalised")
+        self.refused = refused
+
+
+@dataclass(frozen=True)
+class _Skip:
+    """A row the run leaves at schema version 1, its reasons in `RecipeSkip` order, the holder
+    of the key it would take, and `written`, the mark the run wrote on it for an `--accept`
+    (`recipe_store.FROZEN_MARK`), else `None`."""
+
+    plan: _Plan
+    reasons: tuple[RecipeSkip, ...]
+    holder: str | None = None
+    written: str | None = None
+
+    @property
+    def body(self) -> Mapping[str, Any]:
+        """The row's recipe as the run leaves it, the mark it wrote included."""
+        body = self.plan.stored
+        return body if self.written is None else {**body, FROZEN_MARK: self.written}
+
+    @property
+    def accepted(self) -> str | None:
+        """The owner's mark the row holds as the run leaves it, written by this run or an
+        earlier one, else `None`. A mark that is no string leaves the body unreadable, and a
+        body that is no JSON object holds no mark."""
+        body = self.body
+        if not isinstance(body, Mapping):
+            return None
+        mark = body.get(FROZEN_MARK)
+        return mark if isinstance(mark, str) else None
+
+    @property
+    def verdict(self) -> Settleable | Frozen:
+        """The verdict of the row as the run leaves it (`replay_verdict.replay_verdict`), the
+        mark it wrote included. A row left at version 1 is never `Replayable`."""
+        verdict = replay_verdict(self.body)
+        assert not isinstance(verdict, Replayable)
+        return verdict
+
+
+@dataclass(frozen=True)
+class _Swept:
+    """What one transaction of the run did: each row it wrote, with whether it retired it, and
+    each row it left, both in table order."""
+
+    written: list[tuple[_Plan, bool]]
+    skips: list[_Skip]
+
+
+class _RolledBack(Exception):
+    """A dry run's transaction, rolled back once it has swept, carrying what it did."""
+
+    def __init__(self, swept: _Swept) -> None:
+        super().__init__("dry run")
+        self.swept = swept
+
+
+@dataclass(frozen=True)
+class _Run:
+    """The id and start of one run of `normalise-recipes`, which each pre-image it writes
+    carries."""
+
+    run_id: str
+    run_at: datetime
+
+
+class _SweptElsewhere(Exception):
+    """A row the run planned holds schema version 2, or no longer exists, when the run locks
+    it: another run wrote it."""
+
+    def __init__(self, pair: str) -> None:
+        super().__init__(pair)
+        self.pair = pair
+
+
+def _in_passes[T, B](items: Sequence[T], attempt: Callable[[T], B | None]) -> list[tuple[T, B]]:
+    """Call `attempt` on each of `items`, in order, and again on each it returned a blocker for,
+    pass after pass while a pass settles at least one item, and return each item still blocked
+    when a pass settles none, with the blocker its last attempt returned.
+
+    A row waiting on a replay key another row of the same task holds settles once that row moves
+    off the key, whichever of the two comes first in `items`. Rows that wait on each other in a
+    cycle never settle, and each is returned with the row it waits on."""
+    waiting = list(items)
+    while True:
+        blocked = [(item, blocker) for item in waiting if (blocker := attempt(item)) is not None]
+        if len(blocked) == len(waiting):
+            return blocked
+        waiting = [item for item, _ in blocked]
+
+
+@dataclass(frozen=True)
+class _SweepTables:
+    """The recipe table a run writes and the table its pre-images go to."""
+
+    recipes: str
+    preimages: str
+
+
+_STORED = _SweepTables(recipes="datasets.frame_recipe", preimages="datasets.frame_recipe_preimage")
+"""The tables a real run writes."""
+
+_DRY = _SweepTables(recipes="sweep_frame_recipe", preimages="sweep_frame_recipe_preimage")
+"""The temporary tables a dry run writes, which `_dry_copy` creates."""
+
+_RECIPE_ROW = (
+    "subject_id, content_version, normal_form_hash, replay_key, recipe, recorded_at, superseded_at"
+)
+
+
+def _dry_copy(tx: Transaction, plans: Sequence[_Plan], *, accepts: frozenset[str]) -> _SweepTables:
+    """Create `_DRY`'s temporary tables in `tx`, with the recipe table's primary key and partial
+    unique index on live replay keys, copy into them every row a run of `plans` marking the
+    rows `accepts` names reads, and return them.
+
+    A run reads the row of each plan it would write or mark and the live holder of each replay
+    key it would give, and moves keys only onto keys of that set, so the copy answers every statement
+    of the run as the stored table would when the copy was taken. Plain reads take no row
+    locks, so a dry run holds none on `datasets.frame_recipe` and keeps no recipe write
+    waiting. The tables are dropped when the dry run's transaction rolls back.
+    """
+    tx.execute(
+        f"CREATE TEMPORARY TABLE {_DRY.recipes} ("
+        "subject_id text NOT NULL, content_version text NOT NULL, "
+        "normal_form_hash text NOT NULL, replay_key text NOT NULL, recipe jsonb NOT NULL, "
+        "recorded_at timestamptz NOT NULL, superseded_at timestamptz, "
+        "PRIMARY KEY (subject_id, content_version))",
+        (),
+    )
+    tx.execute(
+        f"CREATE UNIQUE INDEX {_DRY.recipes}_replay_key_idx "
+        f"ON {_DRY.recipes} (replay_key) WHERE superseded_at IS NULL",
+        (),
+    )
+    tx.execute(
+        f"CREATE TEMPORARY TABLE {_DRY.preimages} ("
+        "run_id text NOT NULL, run_at timestamptz NOT NULL, subject_id text NOT NULL, "
+        "content_version text NOT NULL, schema_version integer, recipe jsonb NOT NULL, "
+        "normal_form_hash text NOT NULL, replay_key text NOT NULL, "
+        "superseded_at timestamptz, swept_recipe jsonb NOT NULL, "
+        "swept_normal_form_hash text NOT NULL, swept_replay_key text NOT NULL, "
+        "swept_superseded_at timestamptz, PRIMARY KEY (run_id, subject_id, content_version))",
+        (),
+    )
+    for plan in plans:
+        if plan.upgraded is None and plan.pair not in accepts:
+            continue
+        tx.execute(
+            f"INSERT INTO {_DRY.recipes} ({_RECIPE_ROW}) SELECT {_RECIPE_ROW} "
+            f"FROM {_STORED.recipes} WHERE subject_id = %s AND content_version = %s "
+            "ON CONFLICT DO NOTHING",
+            (plan.spec_id, plan.content_version),
+        )
+        if plan.upgraded is not None:
+            _copy_holders(tx, _DRY, plan.upgraded["replay_key"])
+    return _DRY
+
+
+def _copy_holders(tx: Transaction, tables: _SweepTables, replay_key: str) -> None:
+    """Copy into a dry run's `tables` the live stored row holding `replay_key` when the copy
+    has no row of its pair, so a row the analysis route stores while the dry run reads is met
+    as the real run meets it. A real run's `tables` are the stored ones, and need no copy."""
+    if tables == _STORED:
+        return
+    tx.execute(
+        f"INSERT INTO {tables.recipes} ({_RECIPE_ROW}) SELECT {_RECIPE_ROW} "
+        f"FROM {_STORED.recipes} WHERE replay_key = %s AND superseded_at IS NULL "
+        "ON CONFLICT DO NOTHING",
+        (replay_key,),
+    )
+
+
+def _upgrade_rows(
+    tx: Transaction,
+    plans: Sequence[_Plan],
+    *,
+    accepts: frozenset[str],
+    run: _Run,
+    now: Clock,
+    tables: _SweepTables,
+) -> _Swept:
+    """Write each planned row that holds no skip reason in `tables` through `tx`, as
+    `run_normalise_recipes` describes, with its pre-image under `run` (`_write_upgrade`), write
+    the owner's mark on each row `accepts` names that it leaves, with its pre-image too
+    (`_accepted`), and return what it wrote and left.
+
+    Raises:
+        _SweptElsewhere: A row it would write or mark is no longer at schema version 1.
+        _AcceptsRefused: `accepts` names a row it wrote.
+    """
+    order = {plan.pair: index for index, plan in enumerate(plans)}
+    skips = [_Skip(plan, plan.reasons) for plan in plans if plan.upgraded is None]
+    pending = [plan for plan in plans if plan.upgraded is not None]
+    live: dict[str, bool] = {}
+    for plan in pending:
+        # The lock holds the row against a second run until this transaction ends.
+        row = tx.fetch_one(
+            f"SELECT recipe, superseded_at FROM {tables.recipes} "
+            "WHERE subject_id = %s AND content_version = %s FOR UPDATE",
+            (plan.spec_id, plan.content_version),
+        )
+        if row is None or _form_of(row["recipe"]) == RECIPE_FORM:
+            raise _SweptElsewhere(plan.pair)
+        live[plan.pair] = row["superseded_at"] is None
+    written: list[tuple[_Plan, bool]] = []
+    remaining = {plan.pair for plan in pending}
+
+    def upgrade(plan: _Plan) -> str | None:
+        upgraded = cast(dict[str, Any], plan.upgraded)
+        _copy_holders(tx, tables, upgraded["replay_key"])
+        # The replay key's unique index covers live rows alone, so a superseded row claims no
+        # key and is written beside any holder.
+        held = (
+            tx.fetch_one(
+                "SELECT subject_id, content_version, normal_form_hash, replay_key, recipe "
+                f"FROM {tables.recipes} WHERE replay_key = %s AND superseded_at IS NULL "
+                "AND NOT (subject_id = %s AND content_version = %s)",
+                (upgraded["replay_key"], plan.spec_id, plan.content_version),
+            )
+            if live[plan.pair]
+            else None
+        )
+        holder = None if held is None else f"{held['subject_id']}@{held['content_version']}"
+        if held is not None and not _is_current_twin(held, upgraded) and holder in remaining:
+            # An unswept row holds the key; it may move off it later in this pass.
+            return holder
+        remaining.discard(plan.pair)
+        if held is None or _is_current_twin(held, upgraded):
+            taker = _write_upgrade(
+                tx, plan, superseding=held is not None, run=run, now=now, tables=tables
+            )
+            if taker is None:
+                written.append((plan, held is not None))
+            else:
+                # A live row the route wrote after the holder check took the key first.
+                skips.append(_Skip(plan, (RecipeSkip.REPLAY_KEY_HELD,), holder=taker.holder))
+        else:
+            skips.append(_Skip(plan, (RecipeSkip.REPLAY_KEY_HELD,), holder=holder))
+        return None
+
+    skips.extend(
+        _Skip(plan, (RecipeSkip.REPLAY_KEY_HELD,), holder=holder)
+        for plan, holder in _in_passes(pending, upgrade)
+    )
+    written.sort(key=lambda item: order[item[0].pair])
+    # The accepts are judged once the write set is settled, so a row the run planned to write
+    # but left, as `replay_key_held`, takes its mark.
+    if normalised := [
+        {"pair": plan.pair, "reason": FlagRefusal.ROW_NORMALISED.value}
+        for plan, _ in written
+        if plan.pair in accepts
+    ]:
+        raise _AcceptsRefused(normalised)
+    skips = [
+        _accepted(tx, skip, run=run, tables=tables) if skip.plan.pair in accepts else skip
+        for skip in skips
+    ]
+    skips.sort(key=lambda skip: order[skip.plan.pair])
+    return _Swept(written=written, skips=skips)
+
+
+def _accepted(tx: Transaction, skip: _Skip, *, run: _Run, tables: _SweepTables) -> _Skip:
+    """Write the owner's mark (`recipe_store.FROZEN_MARK`) on `skip`'s row, which the run
+    leaves at schema version 1, holding its first skip reason, with the row's pre-image under
+    `run` (`_write_preimage`), and return the skip with the mark it wrote. The mark is written
+    on the row as locked, so the body keeps whatever else it holds, and its hashes and
+    `superseded_at` stay, so a restore of the run takes the mark off and leaves the rest.
+
+    Raises:
+        _SweptElsewhere: The row is no longer at schema version 1.
+    """
+    plan = skip.plan
+    pair = (plan.spec_id, plan.content_version)
+    row = tx.fetch_one(
+        f"SELECT recipe, normal_form_hash, replay_key FROM {tables.recipes} "
+        "WHERE subject_id = %s AND content_version = %s FOR UPDATE",
+        pair,
+    )
+    if row is None or _form_of(row["recipe"]) == RECIPE_FORM:
+        raise _SweptElsewhere(plan.pair)
+    mark = skip.reasons[0].value
+    marked = {**cast(Mapping[str, Any], row["recipe"]), FROZEN_MARK: mark}
+    # The mark leaves the replay key as it is, so no unique index can refuse it and the
+    # savepoint only keeps the row and its pre-image together.
+    tx.execute("SAVEPOINT recipe_upgrade", ())
+    _write_preimage(
+        tx,
+        run=run,
+        pair=pair,
+        stated=_form_of(row["recipe"]),
+        swept=(marked, row["normal_form_hash"], row["replay_key"]),
+        retired_at=None,
+        tables=tables,
+    )
+    tx.execute(
+        f"UPDATE {tables.recipes} SET recipe = %s WHERE subject_id = %s AND content_version = %s",
+        (marked, *pair),
+    )
+    tx.execute("RELEASE SAVEPOINT recipe_upgrade", ())
+    return replace(skip, written=mark)
+
+
+def _is_current_twin(held: Mapping[str, Any], upgraded: Mapping[str, Any]) -> bool:
+    """Whether the live row `held` is a schema version 2 row of the recipe `upgraded`: its body
+    states `RECIPE_FORM` and gives its own hashes, which are `upgraded`'s."""
+    body = held["recipe"]
+    if _form_of(body) != RECIPE_FORM:
+        return False
+    hashes = (held["normal_form_hash"], held["replay_key"])
+    try:
+        return hashes == recipe_hashes(cast(Mapping[str, Any], body)) == recipe_hashes(upgraded)
+    except UNREADABLE_BODY:
+        return False
+
+
+_UNIQUE_VIOLATION = "23505"
+"""The SQLSTATE of a write a unique index refuses."""
+
+
+@dataclass(frozen=True)
+class _KeyTaken:
+    """A live row took the replay key a write would give its row: `holder`, its
+    `spec_id@content_version`, `None` when it no longer holds the key by the time the run
+    reads it."""
+
+    holder: str | None
+
+
+def _write_upgrade(
+    tx: Transaction,
+    plan: _Plan,
+    *,
+    superseding: bool,
+    run: _Run,
+    now: Clock,
+    tables: _SweepTables,
+) -> _KeyTaken | None:
+    """Write `plan`'s upgraded body and hashes on its row, retiring it when `superseding`, with
+    the row's pre-image under `run`, and return `None`; or, when a live row has taken its new
+    replay key since the run looked, leave `plan`'s row as it was and name that row
+    (`_KeyTaken`).
+
+    The pre-image (`datasets.frame_recipe_preimage`) copies the row's old body, hashes and
+    `superseded_at` in the database, so `restore-recipes` puts back what the row held, and
+    records what the rewrite writes, so a restore can tell a row changed since. The route keeps
+    writing while the run does, and a row it inserts after the run's holder check, or commits
+    while the update waits on it, trips the key's unique index. Both statements run under a
+    savepoint, so that refusal rolls back this row and its pre-image alone and the run carries
+    on.
+    """
+    upgraded = cast(dict[str, Any], plan.upgraded)
+    retired_at = now() if superseding else None
+    pair = (plan.spec_id, plan.content_version)
+    _copy_holders(tx, tables, upgraded["replay_key"])
+    tx.execute("SAVEPOINT recipe_upgrade", ())
+    try:
+        _write_preimage(
+            tx,
+            run=run,
+            pair=pair,
+            stated=_form_of(plan.stored),
+            swept=(upgraded, upgraded["normal_form_hash"], upgraded["replay_key"]),
+            retired_at=retired_at,
+            tables=tables,
+        )
+        tx.execute(
+            f"UPDATE {tables.recipes} "
+            "SET normal_form_hash = %s, replay_key = %s, recipe = %s, "
+            "superseded_at = COALESCE(superseded_at, %s) "
+            "WHERE subject_id = %s AND content_version = %s",
+            (
+                upgraded["normal_form_hash"],
+                upgraded["replay_key"],
+                upgraded,
+                retired_at,
+                *pair,
+            ),
+        )
+    except Exception as exc:
+        if extract_sqlstate(exc) != _UNIQUE_VIOLATION:
+            raise
+        tx.execute("ROLLBACK TO SAVEPOINT recipe_upgrade", ())
+        taker = tx.fetch_one(
+            f"SELECT subject_id, content_version FROM {tables.recipes} "
+            "WHERE replay_key = %s AND superseded_at IS NULL "
+            "AND NOT (subject_id = %s AND content_version = %s)",
+            (upgraded["replay_key"], plan.spec_id, plan.content_version),
+        )
+        return _KeyTaken(
+            None if taker is None else f"{taker['subject_id']}@{taker['content_version']}"
+        )
+    tx.execute("RELEASE SAVEPOINT recipe_upgrade", ())
+    return None
+
+
+def _write_preimage(
+    tx: Transaction,
+    *,
+    run: _Run,
+    pair: tuple[str, str],
+    stated: object,
+    swept: tuple[Mapping[str, Any], object, object],
+    retired_at: datetime | None,
+    tables: _SweepTables,
+) -> None:
+    """Write the pre-image of `pair`'s row under `run` to `tables.preimages`
+    (`datasets.frame_recipe_preimage` on a real run), before the run rewrites it: the
+    `schema_version` the old body states (`stated`, null when it states no integer), the row's
+    body, hashes and `superseded_at` copied in the database, and what the rewrite writes, `swept` (the body, `normal_form_hash` and `replay_key`) and
+    the `superseded_at` it leaves, the row's own or `retired_at`. Every rewrite of a run goes
+    through it, so `restore-recipes` puts back each one."""
+    body, normal_form_hash, replay_key = swept
+    tx.execute(
+        f"INSERT INTO {tables.preimages} "
+        "(run_id, run_at, subject_id, content_version, schema_version, recipe, "
+        "normal_form_hash, replay_key, superseded_at, swept_recipe, swept_normal_form_hash, "
+        "swept_replay_key, swept_superseded_at) "
+        "SELECT %s, %s, subject_id, content_version, CAST(%s AS integer), recipe, "
+        "normal_form_hash, replay_key, superseded_at, %s, %s, %s, "
+        "COALESCE(superseded_at, %s) "
+        f"FROM {tables.recipes} WHERE subject_id = %s AND content_version = %s",
+        (
+            run.run_id,
+            run.run_at,
+            stated if type(stated) is int else None,
+            body,
+            normal_form_hash,
+            replay_key,
+            retired_at,
+            *pair,
+        ),
+    )
+
+
+def _emit_skip(skip: _Skip, *, draws: Mapping[str, _Draws] | None) -> None:
+    """One `datasets_recipe_normalise_skipped` line for `skip`, naming for a row this run marked
+    the card heads and live share slots drawing it (`draws`, `None` when unknown)."""
+    plan, found = skip.plan, skip.plan.found
+    undetermined = () if found is None else found.undetermined
+    detail: dict[str, Any] = {}
+    if plan.upgraded is not None:
+        detail["replay_key"] = plan.upgraded["replay_key"]
+    if skip.holder is not None:
+        detail["holder"] = skip.holder
+    if plan.error is not None:
+        detail["error"] = plan.error
+    if found is not None and found.unresolved:
+        detail["unresolved_roots"] = [
+            {"root": root, "cause": cause.value} for root, cause in found.unresolved
+        ]
+    if found is not None and found.anchor_cause is not None:
+        detail["anchor_cause"] = found.anchor_cause.value
+    if undetermined:
+        detail["pins"] = [
+            {
+                "pin": pin.pin,
+                "roots": [f"{root}@{version}" for root, version in pin.roots],
+                "unread_roots": [
+                    {"root": f"{root}@{version}", "cause": cause.value}
+                    for (root, version), cause in pin.unread
+                ],
+                "cause": pin.cause.value,
+                "candidate_bases": sorted(pin.candidates),
+            }
+            for pin in undetermined
+        ]
+    if plan.faults:
+        detail["faults"] = [fault.value for fault in plan.faults]
+    if found is not None and found.unverified:
+        detail["unverified_scopes"] = list(found.unverified)
+    verdict = skip.verdict
+    if isinstance(verdict, Frozen):
+        detail["frozen"] = verdict.reason.value
+    # The mark the row holds, whichever rule its verdict follows, as the summary counts it.
+    if skip.accepted is not None:
+        detail["accepted"] = skip.accepted
+    if skip.written is not None:
+        drawing = None if draws is None else draws[skip.plan.pair]
+        detail["card_heads"] = None if drawing is None else drawing.card_heads
+        detail["share_slots"] = None if drawing is None else drawing.share_slots
+    emit(
+        "datasets_recipe_normalise_skipped",
+        severity="WARNING",
+        spec_id=plan.spec_id,
+        content_version=plan.content_version,
+        reason=skip.reasons[0].value,
+        reasons=[reason.value for reason in skip.reasons],
+        settle=_SETTLES[skip.reasons[0]],
+        verdict="settleable" if isinstance(verdict, Settleable) else "frozen",
+        **detail,
+    )
+
+
+def _holds_shared_root(recipe: Mapping[str, Any]) -> bool:
+    """Whether a root of `recipe` is marked `RENDERING_SHARED` true, which data-mcp's replay
+    refuses, so the card drawing its frame stops refreshing."""
+    return any(root.get(RENDERING_SHARED) is True for root in recipe["roots"])
+
+
+def run_survey_recipes(*, datasets: DatasetStore, runner_since: datetime) -> int:
+    """Read every stored recipe and write one `datasets_recipes_surveyed` line: how many rows
+    there are (`recipes`) and how many state schema version 2 (`current`), the newest
+    `recorded_at` of a row holding a root copied from a data-mcp mint record (it carries
+    `stat_var_count`), which says whether a writer of copied records still writes
+    (`newest_copied_recorded_at`, `None` when no row holds one), and how many rows holding no
+    such root at schema version 1 were recorded before `runner_since`, when the analysis route
+    first wrote a recipe (`uncounted_before_runner`): data-mcp rows from before the count,
+    which `normalise-recipes` leaves as `count_unrecorded`. It writes nothing and returns 0."""
+    with datasets.transaction() as tx:
+        rows = tx.fetch_all("SELECT recipe, recorded_at FROM datasets.frame_recipe")
+    copied: list[datetime] = []
+    uncounted = 0
+    for row in rows:
+        recorded_at = cast(datetime, row["recorded_at"])
+        if _holds_copied_root(row["recipe"]):
+            copied.append(recorded_at)
+        elif recorded_at < runner_since and _form_of(row["recipe"]) != RECIPE_FORM:
+            # A row already at version 2 was swept or written in the canonical form, so it
+            # waits on no mark.
+            uncounted += 1
+    emit(
+        "datasets_recipes_surveyed",
+        severity="INFO",
+        recipes=len(rows),
+        current=sum(_form_of(row["recipe"]) == RECIPE_FORM for row in rows),
+        runner_since=runner_since.isoformat(),
+        newest_copied_recorded_at=max(copied).isoformat() if copied else None,
+        uncounted_before_runner=uncounted,
+    )
+    return 0
+
+
+class RestoreRefusal(StrEnum):
+    """Why `restore-recipes` leaves a swept row as it is."""
+
+    # The row's live columns are neither what the run wrote nor what it found, and no `--force`
+    # was given.
+    CHANGED = "changed_since_run"
+    # Another live row holds the replay key the row held before the run.
+    KEY_HELD = "replay_key_held"
+
+
+_RECIPE_COLUMNS = ("recipe", "normal_form_hash", "replay_key", "superseded_at")
+"""The `datasets.frame_recipe` columns `normalise-recipes` rewrites and a restore puts back."""
+
+
+def run_restore_recipes(
+    *,
+    datasets: DatasetStore,
+    run_id: str,
+    pair: tuple[str, str] | None = None,
+    force: bool = False,
+) -> int:
+    """Put back each row run `run_id` of `normalise-recipes` rewrote or marked for an `--accept`,
+    or the one row of `pair`,
+    from its pre-image (`datasets.frame_recipe_preimage`), in one Datasets transaction, and
+    return how many rows it refuses.
+
+    It locks each row and compares its live `recipe`, hashes and `superseded_at` with the
+    pre-image. A row holding what the run wrote takes back what the run found, copied in the
+    database from the pre-image, so the row and its hashes are the ones the run read. A row
+    already holding what the run found is left (`already_restored`), so a second restore
+    changes nothing. Any other row changed since the run and is refused as `changed_since_run`
+    unless `force`, which restores it too (`forced`). A row whose old replay key another live
+    row holds is left under a savepoint and tried again after the rest, pass after pass while a
+    pass restores a row (`_in_passes`), so a key the run moved from one row to another goes back
+    whatever order the rows come in. A row still blocked when a pass restores none is refused
+    as `replay_key_held`, naming the holder: a row outside the run, which a later restore gets
+    past once the holder has moved off the key, or a row of a cycle, each row waiting on the
+    next, which no restore resolves.
+
+    It writes one `datasets_recipe_restore_row_refused` line per refused row and one
+    `datasets_recipes_restored` line with `preimages`, `restored`, `forced`, `already_restored`
+    and `refused`. With no pre-image for `run_id` and `pair` it writes one
+    `datasets_recipes_restore_no_preimage` line and returns 1."""
+    selected = "" if pair is None else " AND subject_id = %s AND content_version = %s"
+    refused: list[tuple[tuple[str, str], RestoreRefusal, str | None]] = []
+    restorable: list[tuple[tuple[str, str], object, bool]] = []
+    already = 0
+    with datasets.transaction() as tx:
+        images = tx.fetch_all(
+            "SELECT subject_id, content_version, recipe, normal_form_hash, replay_key, "
+            "superseded_at, swept_recipe, swept_normal_form_hash, swept_replay_key, "
+            "swept_superseded_at FROM datasets.frame_recipe_preimage WHERE run_id = %s"
+            f"{selected} ORDER BY subject_id, content_version",
+            (run_id, *(pair or ())),
+        )
+        for image in images:
+            held = (cast(str, image["subject_id"]), cast(str, image["content_version"]))
+            live = tx.fetch_one(
+                "SELECT recipe, normal_form_hash, replay_key, superseded_at "
+                "FROM datasets.frame_recipe WHERE subject_id = %s AND content_version = %s "
+                "FOR UPDATE",
+                held,
+            )
+            # The pre-image's foreign key holds the row, and recipe rows are never deleted.
+            assert live is not None
+            now_held = [live[column] for column in _RECIPE_COLUMNS]
+            if now_held == [image[column] for column in _RECIPE_COLUMNS]:
+                already += 1
+                continue
+            changed = now_held != [image[f"swept_{column}"] for column in _RECIPE_COLUMNS]
+            if changed and not force:
+                refused.append((held, RestoreRefusal.CHANGED, None))
+                continue
+            restorable.append((held, image["replay_key"], changed))
+
+        def restore(row: tuple[tuple[str, str], object, bool]) -> _KeyTaken | None:
+            held, replay_key, _ = row
+            return _restore_row(tx, run_id=run_id, pair=held, replay_key=replay_key)
+
+        # A run can move one row off a key and give that key to another, so a row whose old key
+        # a row of this run still holds waits until that row is put back.
+        blocked = _in_passes(restorable, restore)
+    held_back = {row[0] for row, _ in blocked}
+    refused.extend((row[0], RestoreRefusal.KEY_HELD, taken.holder) for row, taken in blocked)
+    refused.sort(key=lambda refusal: refusal[0])
+    restored = len(restorable) - len(blocked)
+    forced = sum(changed for held, _, changed in restorable if held not in held_back)
+    target = None if pair is None else "@".join(pair)
+    if not images:
+        emit(
+            "datasets_recipes_restore_no_preimage",
+            severity="ERROR",
+            run_id=run_id,
+            pair=target,
+            reason="preimage_not_held",
+        )
+        return 1
+    for (spec_id, content_version), reason, holder in refused:
+        emit(
+            "datasets_recipe_restore_row_refused",
+            severity="WARNING",
+            run_id=run_id,
+            spec_id=spec_id,
+            content_version=content_version,
+            reason=reason.value,
+            **({} if holder is None else {"holder": holder}),
+        )
+    emit(
+        "datasets_recipes_restored",
+        severity="WARNING" if refused else "INFO",
+        run_id=run_id,
+        pair=target,
+        force=force,
+        preimages=len(images),
+        restored=restored,
+        forced=forced,
+        already_restored=already,
+        refused=len(refused),
+    )
+    return len(refused)
+
+
+def _restore_row(
+    tx: Transaction, *, run_id: str, pair: tuple[str, str], replay_key: object
+) -> _KeyTaken | None:
+    """Put the pre-image `run_id` holds for `pair` back on its row and return `None`; or, when
+    another live row holds the row's old `replay_key`, leave the row as it is and name that row
+    (`_KeyTaken`). The columns are copied from the pre-image in the database, so the restored
+    body is the stored one, byte for byte."""
+    tx.execute("SAVEPOINT recipe_restore", ())
+    try:
+        tx.execute(
+            "UPDATE datasets.frame_recipe "
+            "SET (recipe, normal_form_hash, replay_key, superseded_at) = "
+            "(SELECT recipe, normal_form_hash, replay_key, superseded_at "
+            "FROM datasets.frame_recipe_preimage "
+            "WHERE run_id = %s AND subject_id = %s AND content_version = %s) "
+            "WHERE subject_id = %s AND content_version = %s",
+            (run_id, *pair, *pair),
+        )
+    except Exception as exc:
+        if extract_sqlstate(exc) != _UNIQUE_VIOLATION:
+            raise
+        tx.execute("ROLLBACK TO SAVEPOINT recipe_restore", ())
+        holder = tx.fetch_one(
+            "SELECT subject_id, content_version FROM datasets.frame_recipe "
+            "WHERE replay_key = %s AND superseded_at IS NULL "
+            "AND NOT (subject_id = %s AND content_version = %s)",
+            (replay_key, *pair),
+        )
+        return _KeyTaken(
+            None if holder is None else f"{holder['subject_id']}@{holder['content_version']}"
+        )
+    tx.execute("RELEASE SAVEPOINT recipe_restore", ())
+    return None
+
+
+def _normalise_recipes(
+    dry_run: bool,
+    *,
+    runner_since: datetime,
+    survey: bool = False,
+    allow_moved_periods: bool = False,
+    basis: Sequence[tuple[str, str | None, DeflationBasis]] = (),
+    shared: Sequence[tuple[str, bool]] = (),
+    accept: Sequence[str] = (),
+) -> int:
+    if survey and accept:
+        emit(
+            "datasets_recipes_normalise_refused",
+            severity="ERROR",
+            dry_run=dry_run,
+            accepts_refused=[
+                {"pair": pair, "reason": FlagRefusal.SURVEY_READS.value} for pair in accept
+            ],
+        )
+        return 2
     datasets = LiveDatasetStore(connections=shared_pool())
     try:
+        if survey:
+            return run_survey_recipes(datasets=datasets, runner_since=runner_since)
+        # Presentation is another surface's store, so its modules load for this task alone.
+        from presentation_store import provider as presentation_provider
+
         presentation = LiveDatasetStore(connections=presentation_provider.shared_pool())
         try:
             skipped = run_normalise_recipes(
-                datasets=datasets, presentation=presentation, dry_run=dry_run
+                datasets=datasets,
+                presentation=presentation,
+                runner_since=runner_since,
+                dry_run=dry_run,
+                allow_moved_periods=allow_moved_periods,
+                bases=basis,
+                shared=shared,
+                accepts=accept,
             )
+        except AcceptRefused:
+            return 2
         finally:
             presentation_provider.close_shared_pool()
     finally:
@@ -2389,78 +6245,265 @@ def _normalise_recipes(dry_run: bool) -> int:
     return 1 if skipped else 0
 
 
+def _restore_recipes(run_id: str, *, pair: tuple[str, str] | None, force: bool) -> int:
+    datasets = LiveDatasetStore(connections=shared_pool())
+    try:
+        refused = run_restore_recipes(datasets=datasets, run_id=run_id, pair=pair, force=force)
+    finally:
+        close_shared_pool()
+    return 1 if refused else 0
+
+
+def _pair_flag(value: str) -> tuple[str, str]:
+    """A `--pair SPEC_ID@CONTENT_VERSION` flag."""
+    spec_id, _, content_version = value.partition("@")
+    if not spec_id or not content_version:
+        raise argparse.ArgumentTypeError(f"{value!r} is not SPEC_ID@CONTENT_VERSION")
+    return spec_id, content_version
+
+
+def _runner_since(value: str) -> datetime:
+    """The `--runner-since` instant, which must state its UTC offset."""
+    instant = datetime.fromisoformat(value)
+    if instant.tzinfo is None:
+        raise argparse.ArgumentTypeError(f"{value!r} states no UTC offset, such as Z")
+    return instant
+
+
+def _shared_flag(value: str) -> tuple[str, bool]:
+    """A `--shared SPEC_ID@CONTENT_VERSION=true|false` flag."""
+    pair, _, mark = value.rpartition("=")
+    spec_id, _, content_version = pair.partition("@")
+    if not spec_id or not content_version or mark not in ("true", "false"):
+        raise argparse.ArgumentTypeError(f"{value!r} is not SPEC_ID@CONTENT_VERSION=true|false")
+    return pair, mark == "true"
+
+
+def _accept_flag(value: str) -> str:
+    """An `--accept SPEC_ID@CONTENT_VERSION` flag."""
+    spec_id, _, content_version = value.partition("@")
+    if not spec_id or not content_version:
+        raise argparse.ArgumentTypeError(f"{value!r} is not SPEC_ID@CONTENT_VERSION")
+    return value
+
+
+def _basis_flag(value: str) -> tuple[str, str | None, DeflationBasis]:
+    """A `--basis SPEC_ID@CONTENT_VERSION:PIN=BASIS` flag, or `SPEC_ID@CONTENT_VERSION=BASIS`
+    for every pin of the row, its basis one of `DeflationBasis`."""
+    target, _, basis = value.rpartition("=")
+    pair, colon, pin = target.partition(":")
+    spec_id, _, content_version = pair.partition("@")
+    bases = get_args(DeflationBasis)
+    if not spec_id or not content_version or (colon and not pin) or basis not in bases:
+        raise argparse.ArgumentTypeError(
+            f"{value!r} is not SPEC_ID@CONTENT_VERSION[:PIN]=BASIS with BASIS one of "
+            f"{', '.join(bases)}"
+        )
+    return pair, pin or None, cast(DeflationBasis, basis)
+
+
 type _RootBases = Callable[[str, str], frozenset[DeflationBasis] | BasisCause]
 """The bases a root version's constant-price conversion deflated on (`_root_bases`), by its
 `spec_id` and `content_version`, or why its stored version cannot tell."""
 
 
-class _BasisUndetermined(Exception):
-    """A pin of a constant-price unit without its basis, on op-spec parameter `parameter`,
-    whose roots give no basis or several. `roots` holds the `(spec_id, content_version)` of the
-    one root whose version cannot tell, or of every root feeding the pin, and `cause` says
-    why."""
+type _PinBases = Mapping[str | None, DeflationBasis]
+"""The `--basis` flags of one row: the basis of each pin by its name (`_pin_names`), and under
+`None` the basis the pair-wide form gives every pin its roots cannot settle."""
 
-    def __init__(
-        self, *, parameter: str, roots: Sequence[tuple[str, str]], cause: BasisCause
-    ) -> None:
-        super().__init__(parameter, cause)
-        self.parameter = parameter
-        self.roots = tuple(roots)
-        self.cause = cause
+
+@dataclass(frozen=True)
+class _UndeterminedPin:
+    """A pin of a constant-price unit without its basis that the run cannot give one.
+
+    `pin` is its name (`_pin_names`); `roots` the `(spec_id, content_version)` of every root
+    feeding it; `unread` those whose stored version cannot tell, each with its `BasisCause`;
+    `cause` why, the first unread root's cause, else `SEVERAL_BASES` or `NO_BASIS`; and
+    `candidates` the bases a `--basis` may give it: those its readable roots deflated on, and
+    every `DeflationBasis` when they give none."""
+
+    pin: str
+    roots: tuple[tuple[str, str], ...]
+    unread: tuple[tuple[tuple[str, str], BasisCause], ...]
+    cause: BasisCause
+    candidates: frozenset[DeflationBasis]
+
+
+@dataclass(frozen=True)
+class _Normalised:
+    """What `_normalised_recipe` makes of one stored recipe.
+
+    `recipe` is the stored recipe with its mint-record copies judged and every rewrite that
+    applies made, and `rewritten` whether a rewrite beyond the marks changes it. `undetermined`
+    holds each pin whose basis the run cannot give, `pins` the name of every unit pin of its
+    tree, `applied` the pins a `--basis` settled and `wide_used` whether the pair-wide form
+    did. `unresolved` is every root whose rewrite needs its version's roles that it cannot
+    rewrite, with the cause, `anchor_cause` why a rolling tree naming no `anchor_roots` gets
+    none, `anchoring` what the anchor rewrite makes of its tree, `widened` how many roots
+    naming no `kind` it gives the flow enrichment, `shared` how many roots it marks
+    `RENDERING_SHARED` true, and `judged` how many roots it writes `RENDERING_SHARED` on.
+    `unverified` is every root whose scope the run cannot clear (`_with_cleared_scopes`)."""
+
+    recipe: Mapping[str, Any]
+    rewritten: bool
+    undetermined: tuple[_UndeterminedPin, ...]
+    unresolved: list[tuple[str, RootCause]]
+    anchor_cause: AnchorCause | None
+    anchoring: _Anchoring
+    widened: int
+    shared: int
+    judged: int
+    pins: frozenset[str] = frozenset()
+    applied: frozenset[str] = frozenset()
+    wide_used: bool = False
+    unverified: tuple[str, ...] = ()
+
+    @property
+    def basis_used(self) -> bool:
+        """Whether a `--basis` settled a pin."""
+        return bool(self.applied)
 
 
 def _normalised_recipe(
-    recipe: Mapping[str, Any], *, root_bases: _RootBases
-) -> tuple[dict[str, Any] | None, _BasisUndetermined | None]:
-    """`recipe` with its root options sorted (`_with_sorted_options`) and each pin of a
-    constant-price unit without its basis given its roots' basis (`_basis_pinned`), or `None`
-    when neither changes it, and the pin whose roots give no basis or several. Each rewrite
-    applies on its own, so a recipe whose pins stay as they are takes the sort."""
-    sorted_recipe = _with_sorted_options(recipe)
-    rewritten = dict(recipe) if sorted_recipe is None else sorted_recipe
-    try:
-        tree = _basis_pinned(rewritten["tree"], roots=rewritten["roots"], root_bases=root_bases)
-    except _BasisUndetermined as undetermined:
-        return sorted_recipe, undetermined
-    if tree is rewritten["tree"]:
-        return sorted_recipe, None
-    return {**rewritten, "tree": tree}, None
+    recipe: Mapping[str, Any],
+    *,
+    root_bases: _RootBases,
+    root_roles: _RootRoles,
+    raw_single: _RawSingle,
+    scope_verified: _ScopeVerified,
+    bases: _PinBases | None = None,
+) -> _Normalised:
+    """`recipe` with each mint-record copy judged (`_with_rendering_marks`), read from its
+    options as stored, then each root's request rewritten as the analysis route writes it
+    (`_with_canonical_roots`), each scope that is a fixed point of its root's spec cleared
+    (`_with_cleared_scopes`), its tree given the canonical form (`_with_anchor_roots`), and
+    each pin of a constant-price unit without its basis given its roots' basis, or the basis
+    `bases` names for it where they cannot (`_basis_pinned`). The pair-wide basis in `bases`
+    settles the pins no named basis settles only when it is a candidate of every one."""
+    marked, shared, judged = _with_rendering_marks(recipe, raw_single=raw_single)
+    rooted, unresolved, widened = _with_canonical_roots(marked, root_roles=root_roles)
+    cleared, unverified = _with_cleared_scopes(
+        marked if rooted is None else rooted, scope_verified=scope_verified
+    )
+    anchoring = _with_anchor_roots(dict(cleared))
+    rewritten = dict(anchoring.recipe)
+    given = dict(bases or {})
+    wide = given.pop(None, None)
+    names = _pin_names(rewritten["tree"])
+    chosen: dict[str, DeflationBasis] = {
+        pin: basis for pin, basis in given.items() if pin is not None
+    }
+
+    def pinned_with(
+        chosen: Mapping[str, DeflationBasis],
+    ) -> tuple[Mapping[str, Any], set[str], list[_UndeterminedPin]]:
+        applied: set[str] = set()
+        undetermined: list[_UndeterminedPin] = []
+        tree = _basis_pinned(
+            rewritten["tree"],
+            roots=rewritten["roots"],
+            root_bases=root_bases,
+            chosen=chosen,
+            names=names,
+            applied=applied,
+            undetermined=undetermined,
+        )
+        return tree, applied, undetermined
+
+    tree, applied, undetermined = pinned_with(chosen)
+    wide_used = (
+        wide is not None
+        and bool(undetermined)
+        and all(wide in pin.candidates for pin in undetermined)
+    )
+    if wide_used:
+        tree, applied, undetermined = pinned_with(
+            {**chosen, **{pin.pin: cast(DeflationBasis, wide) for pin in undetermined}}
+        )
+    rewritten["tree"] = tree
+    return _Normalised(
+        recipe=rewritten,
+        rewritten=any(rewritten[key] != marked[key] for key in ("tree", "roots")),
+        undetermined=tuple(undetermined),
+        unresolved=unresolved,
+        anchor_cause=anchoring.cause,
+        anchoring=anchoring,
+        widened=widened,
+        shared=shared,
+        judged=judged,
+        pins=frozenset(names.values()),
+        applied=frozenset(applied),
+        wide_used=wide_used,
+        unverified=unverified,
+    )
 
 
-# The frame slot whose roots feed each op-spec parameter that pins a unit
-# (`dfo_analysis_engine.op_spec.PinnedUnit`), `None` for every slot. A slot left unset falls
-# back to `frame_ref`, which is then a second slice of the same frame.
-_PIN_SLOTS: Mapping[str, str | None] = {
-    "unit": None,
-    "left_unit": "frame_ref",
-    "right_unit": "right_frame_ref",
-    "numerator_unit": "frame_ref",
-    "denominator_unit": "denominator_frame_ref",
-}
+type _PinPath = tuple[tuple[str, ...], str]
+"""Where a unit pin sits: the input slots from the top node to its op-spec, and the parameter."""
+
+
+def _pin_names(tree: Mapping[str, Any]) -> dict[_PinPath, str]:
+    """The name of each unit pin (`recipe_store.PIN_SLOTS`) of `tree` by where it sits: its
+    parameter, or where the tree pins that parameter on several op-specs, the parameter and the
+    input slots from the top node to its op-spec, as `unit/frame_ref/right_frame_ref`, so a
+    `--basis` names one pin."""
+    found: list[_PinPath] = []
+
+    def walk(node: Mapping[str, Any], path: tuple[str, ...]) -> None:
+        if "root" in node:
+            return
+        for slot, child in node["inputs"].items():
+            walk(child, (*path, slot))
+        parameters = node["op_spec"].get("parameters") or {}
+        found.extend((path, name) for name in sorted(PIN_SLOTS.keys() & parameters.keys()))
+
+    walk(tree, ())
+    repeated = {name for _, name in found if sum(other == name for _, other in found) > 1}
+    return {
+        (path, name): "/".join((name, *path)) if name in repeated else name for path, name in found
+    }
 
 
 def _basis_pinned(
-    node: Mapping[str, Any], *, roots: Sequence[Mapping[str, Any]], root_bases: _RootBases
+    node: Mapping[str, Any],
+    *,
+    roots: Sequence[Mapping[str, Any]],
+    root_bases: _RootBases,
+    chosen: Mapping[str, DeflationBasis],
+    names: Mapping[_PinPath, str],
+    applied: set[str],
+    undetermined: list[_UndeterminedPin],
+    path: tuple[str, ...] = (),
 ) -> Mapping[str, Any]:
     """`node` with each op-spec pin of a constant-price unit without its basis given the basis
-    of the roots feeding that parameter (`_PIN_SLOTS`), on every constant-price side without
-    one. `node` itself when no pin under it lacks a basis.
-
-    Raises:
-        _BasisUndetermined: a pin's roots give no basis or several."""
+    of the roots feeding that parameter (`recipe_store.PIN_SLOTS`), on every constant-price
+    side without one. Every root feeding a pin is read. A pin whose readable roots give one
+    basis and none of whose roots is unread takes it. Any other pin takes the basis `chosen`
+    names for it when that basis is one of its candidates, which `applied` gains, and is
+    otherwise left as it is and added to `undetermined` (`_UndeterminedPin`). `node` itself
+    when no pin under it changes."""
     if "root" in node:
         return node
-    inputs = {
-        slot: _basis_pinned(child, roots=roots, root_bases=root_bases)
+    inputs: dict[str, Mapping[str, Any]] = {
+        slot: _basis_pinned(
+            child,
+            roots=roots,
+            root_bases=root_bases,
+            chosen=chosen,
+            names=names,
+            applied=applied,
+            undetermined=undetermined,
+            path=(*path, slot),
+        )
         for slot, child in node["inputs"].items()
     }
     parameters = node["op_spec"]["parameters"]
     pinned: dict[str, object] = {}
-    for name in _PIN_SLOTS.keys() & parameters.keys():
+    for name in sorted(PIN_SLOTS.keys() & parameters.keys()):
         pin = unit_cell_from_json(parameters[name])
-        if pin is None or not _constant_without_basis(pin):
+        if pin is None or not constant_without_basis(pin):
             continue
-        slot = _PIN_SLOTS[name]
+        slot = PIN_SLOTS[name]
         fed = (
             list(node["inputs"].values())
             if slot is None
@@ -2471,18 +6514,34 @@ def _basis_pinned(
             {(str(dataset["spec_id"]), str(dataset["content_version"])) for dataset in datasets}
         )
         bases: set[DeflationBasis] = set()
+        unread: list[tuple[tuple[str, str], BasisCause]] = []
         for root in fed_roots:
             found = root_bases(*root)
             if isinstance(found, BasisCause):
-                raise _BasisUndetermined(parameter=name, roots=(root,), cause=found)
-            bases |= found
-        if len(bases) != 1:
-            raise _BasisUndetermined(
-                parameter=name,
-                roots=fed_roots,
-                cause=BasisCause.SEVERAL_BASES if bases else BasisCause.NO_BASIS,
+                unread.append((root, found))
+            else:
+                bases |= found
+        if not unread and len(bases) == 1:
+            pinned[name] = unit_cell_to_json(_with_basis(pin, next(iter(bases))))
+            continue
+        named = names[(path, name)]
+        candidates = frozenset(bases) or frozenset(get_args(DeflationBasis))
+        if (basis := chosen.get(named)) is not None and basis in candidates:
+            pinned[name] = unit_cell_to_json(_with_basis(pin, basis))
+            applied.add(named)
+            continue
+        cause = (
+            unread[0][1] if unread else BasisCause.SEVERAL_BASES if bases else BasisCause.NO_BASIS
+        )
+        undetermined.append(
+            _UndeterminedPin(
+                pin=named,
+                roots=tuple(fed_roots),
+                unread=tuple(unread),
+                cause=cause,
+                candidates=candidates,
             )
-        pinned[name] = unit_cell_to_json(_with_basis(pin, bases.pop()))
+        )
     if not pinned and all(inputs[slot] is node["inputs"][slot] for slot in inputs):
         return node
     op_spec = node["op_spec"]
@@ -2502,19 +6561,6 @@ def _root_indexes(node: Mapping[str, Any]) -> Iterator[int]:
         yield from _root_indexes(child)
 
 
-def _constant_without_basis(cell: UnitCell) -> bool:
-    """Whether `cell`, or a side of it when composed, is a converted unit at constant prices
-    that names no deflation basis."""
-    sides = (cell.numerator, cell.denominator) if isinstance(cell, ComposedUnit) else (cell,)
-    return any(_side_without_basis(side) for side in sides)
-
-
-def _side_without_basis(side: object) -> bool:
-    return (
-        isinstance(side, UnitRequest) and side.prices == "constant" and side.deflation_basis is None
-    )
-
-
 def _with_basis(cell: UnitCell, basis: DeflationBasis) -> UnitCell:
     """`cell` with `basis` on it, or on each side of it when composed, that is a converted
     unit at constant prices naming no basis."""
@@ -2527,7 +6573,7 @@ def _with_basis(cell: UnitCell, basis: DeflationBasis) -> UnitCell:
 
 
 def _side_with_basis[T](side: T, basis: DeflationBasis) -> T:
-    if isinstance(side, UnitRequest) and _side_without_basis(side):
+    if isinstance(side, UnitRequest) and side_without_basis(side):
         return replace(side, deflation_basis=basis)
     return side
 
@@ -2540,11 +6586,15 @@ def _root_bases(
     (`stored_series_conversions`), as the conversion labels each converted cell
     (`materialise.recipes.deflation_basis`). A derived version reads its base's. Empty for a
     version whose definition asks no constant prices. The `BasisCause` when the version is not
-    held, stores no series record, names a recipe this build lacks, or holds a series whose
-    declared roles give no single deflator role."""
-    version = snapshots.read_version(spec_id, content_version)
-    if version is not None and version.base_content_version is not None:
-        version = snapshots.read_version(spec_id, version.base_content_version)
+    held or its row, or its base's, holds no facts (`VersionFactsMissing`), stores no series
+    record, names a recipe this build lacks, or holds a series whose declared roles give no
+    single deflator role."""
+    try:
+        version = snapshots.read_version(spec_id, content_version)
+        if version is not None and version.base_content_version is not None:
+            version = snapshots.read_version(spec_id, version.base_content_version)
+    except VersionFactsMissing:
+        return BasisCause.ROOT_UNREAD
     if version is None or not isinstance(version.facts, ManifestFacts):
         return BasisCause.ROOT_UNREAD
     request = stored_unit_request(version.facts.definition)
@@ -2627,6 +6677,7 @@ def _render_ahead() -> int:
     deadline = time.monotonic() + RENDER_AHEAD_BUDGET.total_seconds()
     try:
         build = DatasetsBuildSettings.from_env()
+        _check_one_holder(build, task="render-ahead")
         settings = DatasetsSettings.from_env()
     except (DatasetsConfigError, ValidationError) as exc:
         emit("datasets_maintenance_failed", severity="ERROR", task="render-ahead", error=str(exc))
@@ -2653,6 +6704,8 @@ def _render_ahead() -> int:
                 timeout=build.sdmx_timeout_seconds,
             )
             stack.callback(sdmx.close)
+            ledger = ByteLedger.single(build.single_holder_bytes)
+            check_pool_covers_holders(holders=ledger.most_holders, pool_size=build.store_pool_size)
             deps = _live_deps_factory(
                 store=store,
                 graph=graph,
@@ -2665,7 +6718,7 @@ def _render_ahead() -> int:
                     inventory=LiveArtifactInventory(store=store),
                 ),
                 coverage=get_coverage_service(),
-                materialise_semaphore=MaterialisePermits(1),
+                materialise_ledger=ledger,
                 settings=build,
             )(code_index=get_index())
             failed = run_render_ahead(store=store, deps=deps, deadline=deadline)
@@ -2675,6 +6728,868 @@ def _render_ahead() -> int:
     finally:
         close_shared_pool()
     return 1 if failed else 0
+
+
+class FrameReferenceDisposition(StrEnum):
+    """What a card or live share slot drawing a frame pair finds of the pair, for
+    `list-frame-references`. A reference takes the first member that applies, in declaration
+    order, which `frame_disposition` checks in turn. A permanent disposition comes before a
+    settleable one."""
+
+    ARTIFACT_MISSING = "artifact_missing"
+    """The pair cannot be drawn and nothing restores it: no version row holds a dataset pair,
+    it or its base version is revoked under its id or a served id bound to it, its id is
+    quarantined, its stored frame passes the card load's admission bounds
+    (`frame_store.frame_refusal`), which a refresh of the same rows meets again, or it is a
+    derived pair whose stored frame the card load refuses and whose recipe is `Frozen`
+    (`replay_verdict`)."""
+    RECIPE_MISSING = "recipe_missing"
+    """A derived pair (`ops_`) apis holds no recipe for, and may hold no version of. The card
+    load refuses an unpublished one as `ops_unsupported` until it is published, and a publish
+    from the bucket restores the version and its recipe both."""
+    RECIPE_FROZEN = "recipe_frozen"
+    """A derived pair whose recipe the runner never computes again (`replay_verdict.Frozen`),
+    so its card keeps the frame it loads."""
+    RECIPE_UNMIGRATED = "recipe_unmigrated"
+    """A derived pair whose recipe `normalise-recipes` may still bring to the canonical form
+    (`replay_verdict.Settleable`)."""
+    ARTIFACT_EXPIRED = "artifact_expired"
+    """A pair whose stored frame the card load refuses now (`frame_store.drawable_frame`), such
+    as one past working retention, or a derived pair apis holds no version of whose recipe the
+    runner replays, and that a refresh restores: a dataset refresh renders or builds it again,
+    and a derived replay computes it again."""
+    SERVED = "served"
+    """Every other pair: a dataset pair whose stored frame loads, or a derived pair whose
+    stored frame loads and whose recipe the runner replays (`replay_verdict.Replayable`)."""
+
+
+_DERIVED_SPEC_PREFIX = "ops_"
+
+
+def _revoking_ids(datasets: DatasetStore, spec_id: str) -> tuple[str, ...] | None:
+    """The ids whose revocation withdraws a pair naming `spec_id`, as
+    `presentation_store.LiveFrameStore` reads them: `spec_id` and every served id the registry
+    binds to it (`subject_ids.served_subject_ids`), none for an id no definition registers,
+    such as an `ops_` op-spec. `None` when `spec_id` or a served id bound to it is quarantined,
+    which no read of the pair answers."""
+    try:
+        return served_subject_ids(spec_id, spec_reader=LiveSpecReader(store=datasets))
+    except SpecNotFound:
+        return ()
+    except IdentityQuarantined:
+        return None
+
+
+type ObjectHeld = Callable[[str, str], bool]
+"""Whether a bucket, the first argument, holds the object the second names."""
+
+
+def gcs_object_held(client: Any) -> ObjectHeld:
+    """`ObjectHeld` read from Cloud Storage with `client`, one metadata read per call, which
+    downloads nothing. A failed read raises."""
+
+    def held(bucket: str, object_name: str) -> bool:
+        return client.bucket(bucket).get_blob(object_name) is not None
+
+    return held
+
+
+@dataclass(frozen=True)
+class _ObjectCheck:
+    """A pair whose disposition waits on one metadata read: `held` when the bucket `bucket`
+    holds `object_name`, else `gone`."""
+
+    bucket: str
+    object_name: str
+    held: FrameReferenceDisposition
+    gone: FrameReferenceDisposition
+
+
+def frame_disposition(
+    datasets: DatasetStore,
+    *,
+    spec_id: str,
+    content_version: str,
+    now: datetime,
+    object_held: ObjectHeld,
+) -> FrameReferenceDisposition:
+    """The first `FrameReferenceDisposition` that applies to the pair at `now`.
+
+    The version is read as every read of a pair reads it (`read_servable_version`), under the ids
+    whose revocation withdraws it (`_revoking_ids`), so a revoked version or base version cannot be
+    drawn. A derived pair apis holds no version of is judged by its recipe row alone, as a pair
+    whose frame the load refuses, so it is `recipe_missing` when apis holds no recipe for it
+    either, since a publish from the bucket restores the version with its recipe. A stored frame
+    is judged by the card load's own
+    rule (`presentation_store.frame_store.drawable_frame`), for a dataset and a derived pair alike,
+    and is `artifact_missing` when the load's admission check refuses it
+    (`presentation_store.frame_store.frame_refusal`) on its recorded size or the rows its version
+    records. A published frame records no rows, and the publish door bounds its rows as the load
+    does.
+    A pair is derived when its `spec_id` starts `ops_`, the prefix of an op-spec hash id, and its
+    stored recipe is judged by the runner's own rule (`replay_verdict`), which reads any body and
+    raises nothing. A recipe the sweep can still settle (`Settleable`) reads `recipe_unmigrated`
+    whatever its frame's age, since the sweep settles it first; after the sweep it reads
+    `artifact_expired` when its frame has aged out. A frame the rule finds is read as the load
+    fetches it only once `object_held` finds its object in its bucket, a metadata read, so a
+    link whose object the bucket deleted loads nothing, as at the load. No read is made when
+    the disposition is the same either way. A superseded recipe row still holds its pair's
+    recipe.
+    """
+    judged = _stored_disposition(
+        datasets, spec_id=spec_id, content_version=content_version, now=now
+    )
+    if isinstance(judged, _ObjectCheck):
+        return judged.held if object_held(judged.bucket, judged.object_name) else judged.gone
+    return judged
+
+
+def _stored_disposition(
+    datasets: DatasetStore, *, spec_id: str, content_version: str, now: datetime
+) -> FrameReferenceDisposition | _ObjectCheck:
+    """`frame_disposition` read from the dataset store alone: the disposition, or the object
+    read it waits on and the disposition each answer gives."""
+    # Presentation is another surface's store, so its modules load for this task alone.
+    from assembler.ports import FrameUnavailable
+    from presentation_store.frame_store import drawable_frame, frame_refusal, recorded_frame_rows
+
+    revoked_under = _revoking_ids(datasets, spec_id)
+    if revoked_under is None:
+        return FrameReferenceDisposition.ARTIFACT_MISSING
+    derived = spec_id.startswith(_DERIVED_SPEC_PREFIX)
+    location = None
+    try:
+        stored = read_servable_version(
+            LiveSnapshotReader(store=datasets, facts_stamp=EVERY_FACTS_ROW),
+            subject_id=spec_id,
+            content_version=content_version,
+            now=now,
+            revoked_under=revoked_under,
+        )
+    except SnapshotNotFound:
+        if not derived:
+            return FrameReferenceDisposition.ARTIFACT_MISSING
+    except SnapshotRevoked:
+        return FrameReferenceDisposition.ARTIFACT_MISSING
+    else:
+        with suppress(FrameUnavailable):
+            location = drawable_frame(stored, now=now)
+        if (
+            location is not None
+            and frame_refusal(
+                location.media_type,
+                size_bytes=location.size_bytes,
+                rows=recorded_frame_rows(stored.version),
+                frame1_max_bytes=_card_load_frame1_max_bytes(),
+            )
+            is not None
+        ):
+            return FrameReferenceDisposition.ARTIFACT_MISSING
+    if not derived:
+        held, gone = FrameReferenceDisposition.SERVED, FrameReferenceDisposition.ARTIFACT_EXPIRED
+    else:
+        record = LiveRecipeStore(store=datasets).read_recipe(
+            spec_id=spec_id, content_version=content_version
+        )
+        if record is None:
+            return FrameReferenceDisposition.RECIPE_MISSING
+        match replay_verdict(record.body):
+            case Frozen():
+                held = FrameReferenceDisposition.RECIPE_FROZEN
+                gone = FrameReferenceDisposition.ARTIFACT_MISSING
+            case Settleable():
+                return FrameReferenceDisposition.RECIPE_UNMIGRATED
+            case Replayable():
+                held = FrameReferenceDisposition.SERVED
+                gone = FrameReferenceDisposition.ARTIFACT_EXPIRED
+    if location is None:
+        return gone
+    return _ObjectCheck(
+        bucket=location.bucket, object_name=location.object_name, held=held, gone=gone
+    )
+
+
+type FramePair = tuple[str, str]
+"""A frame pair, `(spec_id, content_version)`."""
+
+
+_ACCEPTED_SPEC_ID = re.compile(VERSION_ID_PATTERN)
+_ACCEPTED_CONTENT_VERSION = re.compile(CONTENT_VERSION_PATTERN)
+
+
+def accepted_reference(value: str) -> tuple[FramePair, FrameReferenceDisposition]:
+    """An `--accept SPEC_ID@CONTENT_VERSION=DISPOSITION` of `list-frame-references`: the pair
+    and the one disposition the owner accepted it in. The spec id and content version follow
+    the stored description's grammar (`description.stored.VERSION_ID_PATTERN` and
+    `CONTENT_VERSION_PATTERN`) and belong to one family (`same_version_family`), so a flag
+    form, a comment or a second entry run into this one is refused.
+
+    Raises:
+        ValueError: `value` names no pair in that grammar, a pair of two families, or a
+            disposition that is not one or is `served`.
+    """
+    pair, _, named = value.rpartition("=")
+    spec_id, _, content_version = pair.partition("@")
+    if not (
+        _ACCEPTED_SPEC_ID.fullmatch(spec_id)
+        and _ACCEPTED_CONTENT_VERSION.fullmatch(content_version)
+    ):
+        raise ValueError(
+            f"{value!r} is not SPEC_ID@CONTENT_VERSION=DISPOSITION with a spec id matching "
+            f"{VERSION_ID_PATTERN} and a content version matching {CONTENT_VERSION_PATTERN}"
+        )
+    if not same_version_family(id=spec_id, content_version=content_version):
+        raise ValueError(f"{value!r} pairs a spec id and a content version of different families")
+    try:
+        disposition = FrameReferenceDisposition(named)
+    except ValueError:
+        raise ValueError(f"{value!r} names no disposition {named!r}") from None
+    if disposition is FrameReferenceDisposition.SERVED:
+        raise ValueError(f"{value!r} accepts served, which passes unaccepted")
+    return (spec_id, content_version), disposition
+
+
+def accepted_references(values: Sequence[str]) -> dict[FramePair, FrameReferenceDisposition]:
+    """The `--accept` flags of `list-frame-references`, by pair (`accepted_reference`).
+
+    Raises:
+        ValueError: A flag is malformed, or two name one pair.
+    """
+    accepted: dict[FramePair, FrameReferenceDisposition] = {}
+    for value in values:
+        pair, disposition = accepted_reference(value)
+        if pair in accepted:
+            raise ValueError(f"--accept names {pair[0]}@{pair[1]} twice")
+        accepted[pair] = disposition
+    return accepted
+
+
+REFERENCE_GATE_ACCEPTS = "REFERENCE_GATE_ACCEPTS"
+"""The environment variable `reference-gate` reads its exceptions from, which the job's own
+definition sets, in the text form `reference_gate_accepts` reads."""
+
+REFERENCE_GATE_ACCEPTS_URI = "REFERENCE_GATE_ACCEPTS_URI"
+"""The environment variable naming the object `reference-gate` also reads its exceptions from,
+for a list past Cloud Run's 32 KiB cap on one variable's value, as
+`gs://bucket/object#GENERATION`. The generation pins the bytes, so the list changes only when
+the job's definition names another. The object holds the text form `reference_gate_accepts`
+reads, in UTF-8."""
+
+
+def _refuse_unsafe_characters(text: str) -> None:
+    """Refuse, in comment lines too, a `\r` not followed by `\n`, a control character other
+    than `\n`, `\r` and `\t`, a format character (Unicode category Cf, the byte order mark
+    among them), a line or paragraph separator, and a space separator other than U+0020, any
+    of which could hide an entry or a comment's end from a reader of the list. `text` has its
+    `\r\n` pairs already turned into `\n`.
+
+    Raises:
+        ValueError: Naming the character and its line and column.
+    """
+    for line_number, line in enumerate(text.split("\n"), start=1):
+        for column, char in enumerate(line, start=1):
+            if char in " \t":
+                continue
+            if unicodedata.category(char) in {"Cc", "Cf", "Zl", "Zp", "Zs"}:
+                raise ValueError(
+                    f"U+{ord(char):04X} at line {line_number} column {column}; entries are "
+                    "separated by U+0020 spaces, tabs and newlines alone"
+                )
+
+
+def reference_gate_accepts(value: str) -> dict[FramePair, FrameReferenceDisposition]:
+    """The exceptions `value` holds, each read as an `--accept` of `list-frame-references`
+    (`accepted_references`). Each `\r\n` is read as `\n` and lines are split on `\n`; a line
+    whose first character other than a space or tab is `#` is a comment, and entries on a line
+    are separated by spaces and tabs. An empty or blank value accepts nothing.
+
+    Raises:
+        ValueError: A character `_refuse_unsafe_characters` refuses, an entry that is
+            malformed, or two naming one pair.
+    """
+    text = value.replace("\r\n", "\n")
+    _refuse_unsafe_characters(text)
+    entries = [
+        entry
+        for line in text.split("\n")
+        if not line.lstrip(" \t").startswith("#")
+        for entry in line.replace("\t", " ").split(" ")
+        if entry
+    ]
+    return accepted_references(entries)
+
+
+class ReferenceGateAcceptsUnreadable(Exception):
+    """The object `REFERENCE_GATE_ACCEPTS_URI` names could not be read as UTF-8 text."""
+
+    def __init__(self, uri: str, cause: Exception) -> None:
+        super().__init__(f"{uri} could not be read: {type(cause).__name__}: {cause}")
+
+
+class AcceptsObject(NamedTuple):
+    """The exceptions a pinned object holds, with the generation read and its bytes' SHA-256."""
+
+    accepts: dict[FramePair, FrameReferenceDisposition]
+    generation: int
+    sha256: str
+
+
+_GENERATION = re.compile(r"[1-9][0-9]*")
+
+
+def reference_gate_accepts_object(uri: str) -> AcceptsObject:
+    """The exceptions the generation of the object `uri` pins holds, as
+    `gs://bucket/object#GENERATION` (`reference_gate_accepts`), read with the runtime
+    identity's default credentials. A later generation of the object is never read.
+
+    Raises:
+        ValueError: `uri` pins no generation or names no `gs://bucket/object`, or the text is
+            malformed; the message names `uri`.
+        ReferenceGateAcceptsUnreadable: The read fails, as when the pinned generation is gone,
+            or the bytes are not UTF-8.
+    """
+    location, marker, generation = uri.rpartition("#")
+    if not marker or not _GENERATION.fullmatch(generation):
+        raise ValueError(f"{uri!r} pins no generation; name gs://bucket/object#GENERATION")
+    try:
+        target = _gcs_object(location)
+    except ValueError as exc:
+        raise ValueError(f"{uri}: {exc}") from None
+    try:
+        held = (
+            _storage_client()
+            .bucket(target.bucket)
+            .blob(target.name, generation=int(generation))
+            .download_as_bytes()
+        )
+        text = held.decode("utf-8")
+    except Exception as exc:
+        raise ReferenceGateAcceptsUnreadable(uri, exc) from exc
+    try:
+        accepts = reference_gate_accepts(text)
+    except ValueError as exc:
+        raise ValueError(f"{uri}: {exc}") from exc
+    return AcceptsObject(
+        accepts=accepts, generation=int(generation), sha256=hashlib.sha256(held).hexdigest()
+    )
+
+
+DEFAULT_FRAME_REFERENCE_OBJECT_CHECKS = 16
+
+
+class FrameReferenceSettings(BaseSettings):
+    """How many Cloud Storage metadata reads `list-frame-references` and `reference-gate` hold
+    open at once."""
+
+    model_config = SettingsConfigDict(env_prefix="DATASETS_")
+
+    frame_reference_object_checks: int = Field(default=DEFAULT_FRAME_REFERENCE_OBJECT_CHECKS, ge=1)
+
+
+def run_list_frame_references(
+    *,
+    datasets: DatasetStore,
+    presentation: DatasetStore,
+    accept: Mapping[FramePair, FrameReferenceDisposition],
+    object_held: ObjectHeld,
+    out: TextIO,
+    now: Clock = utc_now,
+    page_size: int = 500,
+    object_checks: int = DEFAULT_FRAME_REFERENCE_OBJECT_CHECKS,
+) -> int:
+    """Write one JSON line to `out` per live reference to a frame pair, then one line of
+    totals, and return 1 when a reference is neither `served` nor accepted, else 0.
+
+    The references are each card's latest revision drawing a frame
+    (`presentation_store.store.frame_heads`), then each slot naming a frame in the latest
+    revision of each live share not taken down (`presentation_store.shares.live_share_frames`):
+    the frame the slot's newest-data check serves now, else the frame its revision records, then
+    the recorded frame when the check serves another, since the slot falls back to it when a
+    check fails, so such a slot takes two lines, the served frame first. Every page of both is
+    read in one Presentation snapshot (`presentation_store.store.read_snapshot`), so the list is
+    the references of one instant and a write landing during the read changes none of it.
+
+    The run writes each reference to a scratch file as it reads it and closes the snapshot
+    before it judges a pair, so the transaction waits on no dataset store or Cloud Storage
+    read. It then judges each distinct pair once (`frame_disposition`), at one instant, reading
+    the dataset store a pair at a time and each distinct object once with `object_held`, at
+    most `object_checks` reads at a time. Once every pair is judged it writes each line to
+    `out` in the order it read the references, so no line reaches `out` before the snapshot
+    closes, and the run holds the distinct pairs and objects, never the list. A caller that
+    writes the list elsewhere passes a scratch file and copies it once the run returns.
+
+    A card line holds exactly `kind` (`card`), `id`, `revision`, `spec_id`,
+    `content_version` and `disposition`; a share line adds `slot`, with `id` and `revision` the
+    share's. The closing line is `{"totals": {disposition: count, ...}, "references": count}`,
+    with every disposition listed. A reference is accepted when `accept`
+    holds its pair with the disposition it takes now, so a pair accepted in one disposition
+    fails the run once it takes another. One `datasets_frame_references_listed` summary line
+    goes to stderr."""
+    with tempfile.TemporaryFile("w+", encoding="utf-8") as scratch:
+        pairs = _scan_references(presentation, scratch=scratch, page_size=page_size)
+        dispositions = _judge_pairs(
+            datasets, pairs=pairs, now=now(), object_held=object_held, object_checks=object_checks
+        )
+        totals = dict.fromkeys(FrameReferenceDisposition, 0)
+        counts = {"card": 0, "share": 0}
+        refused = 0
+        matched: set[FramePair] = set()
+        scratch.seek(0)
+        for read in scratch:
+            line = json.loads(read)
+            pair = (line["spec_id"], line["content_version"])
+            disposition = dispositions[pair]
+            out.write(json.dumps({**line, "disposition": disposition.value}, sort_keys=True) + "\n")
+            totals[disposition] += 1
+            counts[line["kind"]] += 1
+            if disposition is FrameReferenceDisposition.SERVED:
+                continue
+            if accept.get(pair) is disposition:
+                matched.add(pair)
+            else:
+                refused += 1
+    references = counts["card"] + counts["share"]
+    out.write(
+        json.dumps(
+            {
+                "totals": {disposition.value: count for disposition, count in totals.items()},
+                "references": references,
+            },
+            sort_keys=True,
+        )
+        + "\n"
+    )
+    out.flush()
+    emit(
+        "datasets_frame_references_listed",
+        sys.stderr,
+        severity="ERROR" if refused else "INFO",
+        references=references,
+        cards=counts["card"],
+        share_slots=counts["share"],
+        accepted=sorted(f"{pair[0]}@{pair[1]}={accept[pair].value}" for pair in matched),
+        accepts_unmatched=sorted(
+            f"{pair[0]}@{pair[1]}={disposition.value}"
+            for pair, disposition in accept.items()
+            if pair not in matched
+        ),
+        refused=refused,
+        **{disposition.value: count for disposition, count in totals.items()},
+    )
+    return 1 if refused else 0
+
+
+def _scan_references(
+    presentation: DatasetStore,
+    *,
+    scratch: TextIO,
+    page_size: int,
+) -> dict[FramePair, None]:
+    """Write each reference `run_list_frame_references` lists to `scratch` as one JSON line
+    without its disposition, read in one Presentation snapshot, and return the distinct pairs
+    in the order first read."""
+    # Presentation is another surface's store, so its modules load for this task alone.
+    from presentation_store.shares import live_share_frames
+    from presentation_store.store import frame_heads, read_snapshot
+
+    pairs: dict[FramePair, None] = {}
+
+    def write(line: dict[str, object]) -> None:
+        scratch.write(json.dumps(line) + "\n")
+        pairs[(cast(str, line["spec_id"]), cast(str, line["content_version"]))] = None
+
+    with read_snapshot(presentation) as tx:
+        for head in frame_heads(tx, page_size=page_size):
+            write(
+                {
+                    "kind": "card",
+                    "id": head.component_id,
+                    "revision": head.revision,
+                    "spec_id": head.spec_id,
+                    "content_version": head.content_version,
+                }
+            )
+        for slot in live_share_frames(tx, page_size=page_size):
+            recorded = (slot.spec_id, slot.content_version)
+            served = (
+                recorded
+                if slot.checked is None
+                else (slot.checked.spec_id, slot.checked.content_version)
+            )
+            for spec_id, content_version in dict.fromkeys((served, recorded)):
+                write(
+                    {
+                        "kind": "share",
+                        "id": slot.share_id,
+                        "revision": slot.revision,
+                        "slot": slot.slot,
+                        "spec_id": spec_id,
+                        "content_version": content_version,
+                    }
+                )
+    return pairs
+
+
+def _judge_pairs(
+    datasets: DatasetStore,
+    *,
+    pairs: Iterable[FramePair],
+    now: datetime,
+    object_held: ObjectHeld,
+    object_checks: int,
+) -> dict[FramePair, FrameReferenceDisposition]:
+    """The disposition of each of `pairs` at `now`, as `frame_disposition` judges it, with each
+    distinct object read once and at most `object_checks` reads in flight. A failed read
+    raises and cancels the reads not yet started."""
+    stored = {
+        pair: _stored_disposition(datasets, spec_id=pair[0], content_version=pair[1], now=now)
+        for pair in pairs
+    }
+    objects = list(
+        dict.fromkeys(
+            (judged.bucket, judged.object_name)
+            for judged in stored.values()
+            if isinstance(judged, _ObjectCheck)
+        )
+    )
+    executor = ThreadPoolExecutor(max_workers=object_checks)
+    try:
+        held = dict(zip(objects, executor.map(lambda key: object_held(*key), objects), strict=True))
+    finally:
+        executor.shutdown(cancel_futures=True)
+    return {
+        pair: (
+            (judged.held if held[(judged.bucket, judged.object_name)] else judged.gone)
+            if isinstance(judged, _ObjectCheck)
+            else judged
+        )
+        for pair, judged in stored.items()
+    }
+
+
+def unswept_recipes(datasets: DatasetStore, *, page_size: int = 500) -> list[FramePair]:
+    """Every stored recipe row `normalise-recipes` may still bring to `RECIPE_FORM`, a row whose
+    verdict is `replay_verdict.Settleable`, oldest first. These are the rows the analysis route
+    answers `recipe_not_migrated` once `analysis_refuse_unmigrated_recipes` is on, and so are
+    the rows a version 1 store wrote since the last sweep, whether or not a card draws them now:
+    a derived root nested in another recipe is read only through that recipe. The recipe store
+    writes one for a body its rewrite cannot bring to `RECIPE_FORM` (`recipe_store.RecipeStore.
+    write_recipe`, logged as `datasets_recipe_stored_unnormalised`), so such a row is also one
+    the sweep left, one `restore-recipes` put back, or one an apis release older than that store
+    wrote. The rows are read `page_size` to a transaction, so the run holds one page of
+    bodies, never the table."""
+    form = json.dumps(RECIPE_FORM)
+    unswept: list[FramePair] = []
+    after: tuple[object, str, str] | None = None
+    while True:
+        with datasets.transaction() as tx:
+            rows = tx.fetch_all(
+                "SELECT recorded_at, subject_id, content_version, recipe "
+                "FROM datasets.frame_recipe "
+                "WHERE (recipe -> 'schema_version' = %s::jsonb) IS NOT TRUE "
+                + (
+                    ""
+                    if after is None
+                    else "AND (recorded_at, subject_id, content_version) > (%s, %s, %s) "
+                )
+                + "ORDER BY recorded_at, subject_id, content_version LIMIT %s",
+                (form, *(after or ()), page_size),
+            )
+        unswept.extend(
+            (str(row["subject_id"]), str(row["content_version"]))
+            for row in rows
+            if isinstance(replay_verdict(row["recipe"]), Settleable)
+        )
+        if len(rows) < page_size:
+            return unswept
+        last = rows[-1]
+        after = (last["recorded_at"], str(last["subject_id"]), str(last["content_version"]))
+
+
+def run_reference_gate(
+    *,
+    datasets: DatasetStore,
+    presentation: DatasetStore,
+    accept: Mapping[FramePair, FrameReferenceDisposition],
+    object_held: ObjectHeld,
+    out: TextIO,
+    now: Clock = utc_now,
+    object_checks: int = DEFAULT_FRAME_REFERENCE_OBJECT_CHECKS,
+) -> int:
+    """The check a deploy that turns on strict recipe reads waits on: return 0 when
+    `run_list_frame_references` with `accept` passes and every unswept recipe row
+    (`unswept_recipes`) is one `accept` names as `recipe_unmigrated`, else 1.
+
+    The listing writes its lines to `out` and its summary line to stderr. Each unswept row
+    `accept` does not name gets one `datasets_reference_gate_unswept` line on stderr, then one
+    `datasets_reference_gate` line counts the rows (`unswept`), those accepted
+    (`unswept_accepted`) and those refused (`unswept_refused`), and states whether the listing
+    passed (`references_passed`). An unswept row is a version 1 row that no sweep has reached,
+    so a pass means none was written after the last sweep it saw."""
+    listed = run_list_frame_references(
+        datasets=datasets,
+        presentation=presentation,
+        accept=accept,
+        object_held=object_held,
+        out=out,
+        now=now,
+        object_checks=object_checks,
+    )
+    unswept = unswept_recipes(datasets)
+    unmigrated = FrameReferenceDisposition.RECIPE_UNMIGRATED
+    refused = [pair for pair in unswept if accept.get(pair) is not unmigrated]
+    for spec_id, content_version in refused:
+        emit(
+            "datasets_reference_gate_unswept",
+            sys.stderr,
+            severity="ERROR",
+            spec_id=spec_id,
+            content_version=content_version,
+        )
+    failed = bool(listed or refused)
+    emit(
+        "datasets_reference_gate",
+        sys.stderr,
+        severity="ERROR" if failed else "INFO",
+        references_passed=listed == 0,
+        unswept=len(unswept),
+        unswept_accepted=len(unswept) - len(refused),
+        unswept_refused=len(refused),
+    )
+    return 1 if failed else 0
+
+
+@dataclass(frozen=True)
+class GcsObject:
+    """A `gs://bucket/object` URI, split."""
+
+    bucket: str
+    name: str
+
+
+_GCS_SCHEME = "gs://"
+FRAME_REFERENCES_MEDIA_TYPE = "application/x-ndjson"
+
+
+def _references_out(value: str) -> Path | GcsObject:
+    """The `--out` of `list-frame-references`: a `gs://bucket/object` URI naming both parts,
+    else a local path.
+
+    Raises:
+        ValueError: A `gs://` URI names no bucket or no object.
+    """
+    if not value.startswith(_GCS_SCHEME):
+        return Path(value)
+    return _gcs_object(value)
+
+
+def _gcs_object(value: str) -> GcsObject:
+    """The bucket and object a `gs://bucket/object` URI names.
+
+    Raises:
+        ValueError: `value` is no `gs://` URI, or names no bucket or no object.
+    """
+    bucket, _, name = value.removeprefix(_GCS_SCHEME).partition("/")
+    if not value.startswith(_GCS_SCHEME) or not bucket or not name or name.endswith("/"):
+        raise ValueError(f"{value!r} names no gs://bucket/object")
+    return GcsObject(bucket=bucket, name=name)
+
+
+def _storage_client() -> Any:
+    """The Cloud Storage client the task writes a `gs://` `--out` and reads the gate's
+    exceptions object with, on the runtime identity's default credentials."""
+    from google.cloud import storage
+
+    return storage.Client()
+
+
+def _artifact_objects() -> ObjectHeld:
+    """The `ObjectHeld` the task reads each drawable frame's object with, on the runtime
+    identity's default credentials."""
+    return gcs_object_held(_storage_client())
+
+
+def _list_frame_references(accept: Sequence[str], out: str | None) -> int:
+    """Run `run_list_frame_references` over both runtime databases into a scratch file, then
+    copy the file to stdout, to a new local file `out` names, or to the new `gs://` object it
+    names (`_upload_references`). A local `out` naming an existing file fails before the run
+    reads anything. Every target is written once the run has read every reference, so a failed
+    read writes nothing, a failed copy deletes the local file it began, and the copy streams, so
+    memory does not grow with the list. Any failure, a malformed `--accept` (`accepted_references`), an `out` naming
+    no `gs://` object or an existing file, a missing setting, a store, object read or upload
+    failure, or a defect, exits 2 with one `datasets_maintenance_failed` line on stderr holding
+    the exception class and traceback."""
+    return _listed(
+        task="list-frame-references",
+        accepted=lambda: accepted_references(accept),
+        out=out,
+        run=run_list_frame_references,
+    )
+
+
+def _reference_gate() -> int:
+    """Run `run_reference_gate` over both databases the job's settings name, with the exceptions
+    `_reference_gate_accepted` reads, the listing going to stdout once every reference is read.
+    It takes no argument, so an execution can run nothing else, and it writes to no store and no
+    bucket. Any failure, a malformed exception or an object it cannot read among them, exits 2
+    as `list-frame-references` does, before it judges anything."""
+    return _listed(
+        task="reference-gate",
+        accepted=_reference_gate_accepted,
+        out=None,
+        run=run_reference_gate,
+    )
+
+
+def _reference_gate_accepted() -> dict[FramePair, FrameReferenceDisposition]:
+    """The exceptions `REFERENCE_GATE_ACCEPTS` holds together with those of the object
+    `REFERENCE_GATE_ACCEPTS_URI` names (`reference_gate_accepts_object`). A pair both name
+    must take one disposition in both. With the URI set it writes one
+    `datasets_reference_gate_accepts` line counting the exceptions each source holds and
+    naming the object's generation and SHA-256; unset or
+    blank, it reads no object and writes no line.
+
+    Raises:
+        ValueError: An entry is malformed, or names a pair another names, in its own source or
+            in another disposition in the other.
+        ReferenceGateAcceptsUnreadable: The object cannot be read.
+    """
+    try:
+        accepted = reference_gate_accepts(os.environ.get(REFERENCE_GATE_ACCEPTS, ""))
+    except ValueError as exc:
+        raise ValueError(f"{REFERENCE_GATE_ACCEPTS}: {exc}") from exc
+    uri = os.environ.get(REFERENCE_GATE_ACCEPTS_URI, "").strip()
+    if not uri:
+        return accepted
+    held = reference_gate_accepts_object(uri)
+    united = dict(accepted)
+    for pair, disposition in held.accepts.items():
+        if united.setdefault(pair, disposition) is not disposition:
+            raise ValueError(
+                f"{uri}: {pair[0]}@{pair[1]}={disposition} names a pair "
+                f"{REFERENCE_GATE_ACCEPTS} accepts as {united[pair]}"
+            )
+    emit(
+        "datasets_reference_gate_accepts",
+        sys.stderr,
+        uri=uri,
+        generation=held.generation,
+        sha256=held.sha256,
+        from_environment=len(accepted),
+        from_object=len(held.accepts),
+    )
+    return united
+
+
+def _listed(
+    *,
+    task: str,
+    accepted: Callable[[], Mapping[FramePair, FrameReferenceDisposition]],
+    out: str | None,
+    run: Callable[..., int],
+) -> int:
+    """The body `_list_frame_references` and `_reference_gate` share: `run` over both
+    databases, with the exceptions `accepted` reads, into a scratch file copied to `out` once
+    the run returns."""
+    # Presentation is another surface's store, so its modules load for this task alone.
+    from presentation_store import provider as presentation_provider
+
+    try:
+        exceptions = accepted()
+        object_checks = FrameReferenceSettings().frame_reference_object_checks
+        target = None if out is None else _references_out(out)
+        if isinstance(target, Path) and target.exists():
+            raise FileExistsError(f"{target} exists; name a new file")
+        with ExitStack() as stack:
+            scratch = Path(stack.enter_context(tempfile.TemporaryDirectory())) / "references"
+            with ExitStack() as stores:
+                datasets = LiveDatasetStore(connections=shared_pool())
+                stores.callback(close_shared_pool)
+                presentation = LiveDatasetStore(connections=presentation_provider.shared_pool())
+                stores.callback(presentation_provider.close_shared_pool)
+                with scratch.open("x", encoding="utf-8") as lines:
+                    code = run(
+                        datasets=datasets,
+                        presentation=presentation,
+                        accept=exceptions,
+                        object_held=_artifact_objects(),
+                        out=lines,
+                        object_checks=object_checks,
+                    )
+            if target is None:
+                with scratch.open(encoding="utf-8") as lines:
+                    shutil.copyfileobj(lines, sys.stdout)
+                sys.stdout.flush()
+            elif isinstance(target, Path):
+                with scratch.open("rb") as lines:
+                    file = target.open("xb")
+                    try:
+                        with file:
+                            shutil.copyfileobj(lines, file)
+                    except BaseException:
+                        target.unlink()
+                        raise
+            else:
+                _upload_references(target, scratch)
+    except Exception as exc:
+        emit(
+            "datasets_maintenance_failed",
+            sys.stderr,
+            severity="ERROR",
+            task=task,
+            error=str(exc),
+            error_type=type(exc).__name__,
+            traceback=traceback.format_exc(),
+        )
+        return 2
+    return code
+
+
+class ReferencesObjectTaken(Exception):
+    """The `gs://` object `list-frame-references` writes already holds other bytes."""
+
+    def __init__(self, target: GcsObject) -> None:
+        super().__init__(
+            f"gs://{target.bucket}/{target.name} already holds another list; name a new object"
+        )
+
+
+_UPLOAD_CHUNK_BYTES = 8 * 1024 * 1024
+"""The resumable upload's chunk, a multiple of 256 KiB, so an upload holds one chunk of the
+list in memory, not the whole list."""
+
+
+def _upload_references(target: GcsObject, source: Path) -> None:
+    """Create the object `target` holding the bytes of the file `source`, streamed a chunk at a
+    time, only when no object holds its name (`if_generation_match=0`). When one does, the
+    write stands only if that object's CRC32C is the file's: the client retries an upload whose
+    first attempt may have landed, and the retry then finds the object the first attempt wrote.
+
+    Raises:
+        ReferencesObjectTaken: The object holds other bytes.
+    """
+    import base64
+
+    import google_crc32c
+    from google.api_core.exceptions import PreconditionFailed
+
+    bucket = _storage_client().bucket(target.bucket)
+    blob = bucket.blob(target.name)
+    blob.chunk_size = _UPLOAD_CHUNK_BYTES
+    try:
+        with source.open("rb") as file:
+            blob.upload_from_file(
+                file, content_type=FRAME_REFERENCES_MEDIA_TYPE, if_generation_match=0
+            )
+    except PreconditionFailed:
+        checksum = google_crc32c.Checksum()
+        with source.open("rb") as file:
+            for chunk in iter(lambda: file.read(_UPLOAD_CHUNK_BYTES), b""):
+                checksum.update(chunk)
+        held = bucket.get_blob(target.name)
+        sent = base64.b64encode(checksum.digest()).decode("ascii")
+        if held is None or held.crc32c != sent:
+            raise ReferencesObjectTaken(target) from None
 
 
 def run_take_down_share(*, share_store: ShareStore, share_id: str) -> None:
@@ -2725,9 +7640,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         "age-operations",
         help="fail abandoned operations and delete done and failed ones past their retention",
     ).set_defaults(run=_age_operations)
-    tasks.add_parser(
-        "backfill-frame1", help="link a pinned canonical frame for every pinned frame1 document"
-    ).set_defaults(run=_backfill_frame1)
+    frame1 = tasks.add_parser(
+        "backfill-frame1",
+        help="link a canonical frame for every version a frame1 copy could serve once its "
+        "canonical copies expire",
+    )
+    frame1_mode = frame1.add_mutually_exclusive_group()
+    frame1_mode.add_argument("--dry-run", action="store_true")
+    frame1_mode.add_argument("--verify", action="store_true")
+    frame1.set_defaults(run=_backfill_frame1)
     tasks.add_parser(
         "settle", help="label raw pin principals and count version rows holding no facts"
     ).set_defaults(run=_settle)
@@ -2771,6 +7692,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     party_kind.add_argument("--dry-run", action="store_true")
     party_kind.set_defaults(run=_backfill_party_kind_coverage)
+    reporters = tasks.add_parser(
+        "backfill-reporters-combined",
+        help="warn reporters_combined on each version recorded before versions counted reporters",
+    )
+    reporters.add_argument("--dry-run", action="store_true")
+    reporters.set_defaults(run=_backfill_reporters_combined)
     diff = tasks.add_parser(
         "diff-recipes",
         help="compute every stored recipe again on its own roots and compare its output",
@@ -2788,14 +7715,136 @@ def main(argv: Sequence[str] | None = None) -> int:
     golden.set_defaults(run=_record_recipe_golden)
     normalise = tasks.add_parser(
         "normalise-recipes",
-        help="sort root columns and name pinned units' deflation basis, moving cards to the new hash",
+        help=(
+            "bring each stored recipe at schema version 1 to the canonical form and mark it "
+            "version 2, in one transaction: replace the legacy kind token with the kind columns "
+            "its roles take, give legacy flow roots data-mcp's former request, sort root "
+            "options, clear scopes their roots' specs already apply, place anchor roots on the "
+            "top node, name pinned units' deflation basis, mark mint-record roots whose "
+            "rendering may be shared, and retire a recipe a version 2 row already holds"
+        ),
     )
     normalise.add_argument("--dry-run", action="store_true")
+    normalise.add_argument(
+        "--survey",
+        action="store_true",
+        help="count the rows copied from data-mcp mint records and the rows from before the count",
+    )
+    normalise.add_argument(
+        "--runner-since",
+        type=_runner_since,
+        required=True,
+        help="when the analysis route first wrote a recipe here, with its UTC offset",
+    )
+    normalise.add_argument(
+        "--basis",
+        type=_basis_flag,
+        action="append",
+        default=[],
+        metavar="SPEC_ID@CONTENT_VERSION[:PIN]=BASIS",
+        help=(
+            "the deflation basis of a pin its roots cannot settle, or with no PIN, of every "
+            "such pin of the row"
+        ),
+    )
+    normalise.add_argument(
+        "--shared",
+        type=_shared_flag,
+        action="append",
+        default=[],
+        metavar="SPEC_ID@CONTENT_VERSION=true|false",
+        help=(
+            "the rendering_shared mark of the roots of a row recorded before --runner-since "
+            "whose roots carry no stat_var_count"
+        ),
+    )
+    normalise.add_argument(
+        "--accept",
+        type=_accept_flag,
+        action="append",
+        default=[],
+        metavar="SPEC_ID@CONTENT_VERSION",
+        help=(
+            "mark a row the run leaves at schema version 1 as accepted by its owner, so its "
+            "replay refuses recipe_frozen for good and the run's exit status leaves it out"
+        ),
+    )
+    normalise.add_argument(
+        "--allow-moved-periods",
+        action="store_true",
+        help=(
+            "rewrite recipes though hoisting a tree's anchor roots changes the roots its latest "
+            "period is taken over, leaving its stored frame under another period"
+        ),
+    )
     normalise.set_defaults(run=_normalise_recipes)
+    restore = tasks.add_parser(
+        "restore-recipes",
+        help=(
+            "put back the recipe rows one normalise-recipes run rewrote, or one of them, from "
+            "the pre-images it wrote"
+        ),
+    )
+    restore.add_argument(
+        "--run",
+        dest="run_id",
+        required=True,
+        help="the run_id of the datasets_recipes_normalised line of the run to restore",
+    )
+    restore.add_argument(
+        "--pair",
+        type=_pair_flag,
+        default=None,
+        metavar="SPEC_ID@CONTENT_VERSION",
+        help="restore this row of the run alone",
+    )
+    restore.add_argument(
+        "--force",
+        action="store_true",
+        help="restore a row though it changed since the run",
+    )
+    restore.set_defaults(run=_restore_recipes)
     tasks.add_parser(
         "render-ahead",
         help="render from each dataset's head the sums and cuts analysis roots read recently",
     ).set_defaults(run=_render_ahead)
+    references = tasks.add_parser(
+        "list-frame-references",
+        help=(
+            "list every card and live share slot drawing a frame, with what each finds of the "
+            "frame's file and recipe, and exit 1 unless each is served or accepted"
+        ),
+    )
+    # The task reads both values itself, so a bad one exits 2 with its failure line.
+    references.add_argument(
+        "--accept",
+        action="append",
+        default=[],
+        metavar="SPEC_ID@CONTENT_VERSION=DISPOSITION",
+        help=(
+            "a frame pair whose references do not fail the run while the pair takes this "
+            "disposition, keyed on the pair so an edited card keeps its acceptance, one of "
+            f"{', '.join(d.value for d in FrameReferenceDisposition if d.value != 'served')}; "
+            "repeat per pair"
+        ),
+    )
+    references.add_argument(
+        "--out",
+        default=None,
+        metavar="PATH_OR_GS_URI",
+        help="write the lines to this new local file or new gs://bucket/object in place of stdout",
+    )
+    references.set_defaults(run=_list_frame_references)
+    # No argument: the job runs this task alone and reads its exceptions from its own
+    # definition, so an execution without overrides can run nothing else.
+    tasks.add_parser(
+        "reference-gate",
+        help=(
+            "list-frame-references with the exceptions REFERENCE_GATE_ACCEPTS and the object "
+            "REFERENCE_GATE_ACCEPTS_URI names hold, then "
+            "refuse any recipe row no sweep has settled; reads both databases, writes nothing"
+        ),
+    ).set_defaults(run=_reference_gate)
     take_down = tasks.add_parser(
         "take-down-share", help="take a share down as its owner's delete does, with no token"
     )

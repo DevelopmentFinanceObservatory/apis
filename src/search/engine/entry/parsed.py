@@ -78,6 +78,7 @@ from search.engine.source_scope import (
     compile_part_sources,
     without_source_words,
 )
+from search.engine.sources.wire import listed_sources
 from search.engine.stated_scope import part_scope_intakes
 from search.engine.time_bind import parse_time_text, time_window_defaulted_warning
 from search.models import Operation, ParsedInput, ParsedPart, QueryEcho, RoleAxis, Warning
@@ -769,6 +770,13 @@ async def handle(
             llm_usage=total_usage,
             echo=echo,
         )
+        response = await listed_sources(
+            response,
+            [region],
+            coverage=params.coverage,
+            deadline=params.deadline,
+            timed_out=out.timed_out,
+        )
         for event in answer_events(response):
             yield event
         slot_options_warnings: list[Warning] = []
@@ -783,6 +791,7 @@ async def handle(
                 incomplete_out=incomplete,
                 response=response,
                 answered=[region],
+                coverage=params.coverage,
             )
         ) as events:
             async for ev in events:

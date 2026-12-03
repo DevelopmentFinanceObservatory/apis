@@ -14,6 +14,7 @@ from search.models import (
     IdentityBindingValue,
     IdentityCurrencyRole,
     IdentityFacetValueAbsent,
+    IdentityFacetValueNationalCurrency,
     IdentityFacetValueRequest,
     IdentityUnitRequest,
     ResolvedFacet,
@@ -220,6 +221,36 @@ def test_a_role_currency_request_reads_as_the_roles_currency(role: str, expected
     """A conversion into each entity's own currency names no single unit facet, so the
     byline names the role's currency."""
     _, plan = _render(**_converted(IdentityCurrencyRole(role=role), "constant", 2024))
+    (token,) = [t for t in plan if t.axis == "unit"]
+    assert (token.text, token.binding_ref) == (expected, UNIT_REF)
+
+
+@pytest.mark.parametrize(
+    ("facets", "expected"),
+    [
+        pytest.param(
+            {
+                "unit": ResolvedFacet(
+                    basis="bound",
+                    selection="per_series",
+                    refs=["CurrencyKES", "CurrencyNGN"],
+                    prices=["current"],
+                    stated_prices=["current"],
+                )
+            },
+            "Current national currency",
+            id="per-series",
+        ),
+        pytest.param(_unit("CurrencyKES", "current"), "Current Kenyan shillings", id="one-place"),
+    ],
+)
+def test_a_national_currency_unit_reads_as_the_subjects_currency(facets, expected: str):
+    """A unit bound to each place's own currency names one currency when every series
+    serves it, and the subject's currency when the places serve different ones."""
+    national = IdentityFacetValueNationalCurrency(
+        national_currency=IdentityCurrencyRole(role="observationAbout")
+    )
+    _, plan = _render(facets=facets, identity_facets={"unit": national})
     (token,) = [t for t in plan if t.axis == "unit"]
     assert (token.text, token.binding_ref) == (expected, UNIT_REF)
 

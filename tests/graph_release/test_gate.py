@@ -30,6 +30,8 @@ from dc_graph.visible_arcs import IMPORT_ADDED_CONSTRAINT_PROPERTIES
 from dc_sdmx.errors import SdmxQueryError, SdmxTransportError
 from dc_sdmx.results import SdmxDataResult, SdmxObservation
 from dfo_platform.roles import ROLE_AXES
+from entity_resolution import pack as entity_pack
+from entity_resolution import shared as entity_shared
 from graph_release.coverage import role_map
 from graph_release.dfo import build_dfo_parts, dfo_inputs, stage_dfo_parts
 from graph_release.format import StagedPart, conform_part
@@ -184,13 +186,17 @@ def test_a_platform_refusal_is_a_finding_under_its_own_code() -> None:
     assert not result.passed
 
 
-@pytest.mark.parametrize(("count", "omitted"), [(2, None), (7, 2)])
+@pytest.mark.parametrize(("count", "left_out", "omitted"), [(2, 0, None), (7, 0, 2), (7, 40, 42)])
 def test_a_platform_refusal_carries_its_steps_code_and_first_rows_into_the_report(
-    count: int, omitted: int | None
+    count: int, left_out: int, omitted: int | None
 ) -> None:
     rows = tuple((f"P{at}", "origin") for at in range(count))
     refusal = PlatformRefusal(
-        "code_index_export_refused", "x", detail_code="party_kind_unresolved", rows=rows
+        "code_index_export_refused",
+        "x",
+        detail_code="party_kind_unresolved",
+        rows=rows,
+        omitted=left_out,
     )
 
     (finding,) = refused(refusal).summary()["findings"]
@@ -574,8 +580,7 @@ def _drop_crs_variable(staged: list[StagedPart]) -> str:
     part = next(
         part
         for part in staged
-        if part.ref.name == "series"
-        and part.ref.provenance == SLICE_DECLARATIONS.datasets[0].provenance
+        if part.ref.name == "series" and part.ref.provenance == SLICE_DECLARATIONS.datasets[0].id
     )
     table = pa.ipc.open_file(pa.py_buffer(part.path.read_bytes())).read_all()
     variable = table["variable_measured"].cast(pa.string())[0].as_py()
@@ -597,6 +602,15 @@ def test_a_corrupted_platform_file_fails_the_dfo_rebuild(tmp_path):
     result = check_dfo_rebuild(read_back(staged), staged=staged, declarations=SLICE_DECLARATIONS)
     assert _codes(result) == ["dfo_rebuild_mismatch"]
     assert result[0].examples == ("code_index_blocks",)
+
+
+def test_a_dfo_rebuild_without_the_national_currencies_part_is_a_mismatch(tmp_path):
+    parts, staged = _staged_release(tmp_path)
+    without = [part for part in staged if part.ref.name != "national_currencies"]
+    assert len(without) == len(staged) - 1
+
+    result = check_dfo_rebuild(parts, staged=without, declarations=SLICE_DECLARATIONS)
+    assert _codes(result) == ["dfo_rebuild_mismatch"]
 
 
 def test_a_dfo_rebuild_the_export_refuses_names_the_refusal(tmp_path):
@@ -683,7 +697,7 @@ def _unstamped(document: dict) -> dict:
 
 def _undeclared_dataset(document: dict) -> dict:
     """The document with a dataset declared that no StatVar row belongs to."""
-    extra = {**document["datasets"][0], "provenance": "provenance/NoSuchDataset", "rank": 99}
+    extra = {**document["datasets"][0], "id": "provenance/NoSuchDataset", "rank": 99}
     return {**document, "datasets": [*document["datasets"], extra]}
 
 
@@ -704,6 +718,49 @@ def test_a_code_index_the_service_cannot_load_fails_the_gate(tmp_path, break_ind
     _rewrite_index(staged, break_index)
 
     assert _codes(check_views(parts, staged=staged)) == [code]
+
+
+@pytest.mark.parametrize(
+    "entities",
+    [
+        pytest.param(b"{}", id="malformed"),
+        pytest.param(None, id="missing"),
+        pytest.param(
+            b'[{"dcid": "A", "name": "   ", "kind": "organisation", "aliases": [], '
+            b'"dac_code": null}]',
+            id="blank-name-the-pack-refuses",
+        ),
+    ],
+)
+def test_entity_records_the_service_cannot_read_fail_the_gate(tmp_path, entities):
+    parts, staged = _staged_release(tmp_path)
+    part = next(part for part in staged if part.ref.name == "entities")
+    if entities is None:
+        staged.remove(part)
+    else:
+        part.path.write_bytes(entities)
+
+    assert _codes(check_views(parts, staged=staged)) == ["entities_refused"]
+
+
+@pytest.mark.parametrize(
+    ("target", "name"),
+    [(entity_pack, "build_pack"), (entity_shared.Resolver, "lite")],
+    ids=["pack", "resolver"],
+)
+def test_entity_records_whose_resolver_pack_does_not_build_fail_the_gate(
+    tmp_path, monkeypatch, target, name
+):
+    """Records that parse but whose pack or resolver does not build would stop every serving
+    instance from opening the release, so the gate refuses them."""
+    parts, staged = _staged_release(tmp_path)
+
+    def fail(*_args, **_kwargs):
+        raise ValueError("resolvekit refused the pack")
+
+    monkeypatch.setattr(target, name, fail)
+
+    assert _codes(check_views(parts, staged=staged)) == ["entities_refused"]
 
 
 def test_coverage_rows_the_service_cannot_index_fail_the_gate(tmp_path):

@@ -247,6 +247,47 @@ class TestCacheKeyMovesWithTheOriginCatalogue:
         assert key_a != key_b
 
 
+class TestCacheKeyMovesWithTheNationalCurrencies:
+    def test_a_conversion_catalogue_reload_changes_a_national_currency_key(self):
+        """Under a unit bound to each place's national currency the options read each
+        place's currency off the bound conversion catalogue, so a reload that changes the
+        map moves the key."""
+        from dataclasses import replace
+        from types import MappingProxyType
+
+        from search.engine.unit.conversion_catalogue import (
+            ConversionCatalogue,
+            bound_conversion_catalogue,
+        )
+        from search.models import IdentityCurrencyRole, IdentityFacetValueNationalCurrency
+
+        req = _peers_request(_KENYA_DCID)
+        unit = IdentityFacetValueNationalCurrency(
+            national_currency=IdentityCurrencyRole(role="observationAbout")
+        )
+        target = replace(_peers_target(), facets={"unit": unit})
+        coverage = empty_coverage_snapshot()
+
+        def key_under(currencies: dict[str, str]) -> str:
+            catalogue = ConversionCatalogue(
+                recipes=MappingProxyType({}),
+                tables=MappingProxyType({}),
+                national_currencies=MappingProxyType(currencies),
+                default_base_year=2024,
+            )
+            with bound_conversion_catalogue(catalogue):
+                return options_response_cache_key(
+                    req,
+                    target,
+                    build_commit="commit-x",
+                    coverage=coverage,
+                    catalogue=FakeCatalogue(),
+                )
+
+        assert key_under({_KENYA_DCID: "KES"}) == key_under({_KENYA_DCID: "KES"})
+        assert key_under({_KENYA_DCID: "KES"}) != key_under({_KENYA_DCID: "USD"})
+
+
 class TestCacheKeyMovesWithTheOpenedRole:
     def test_each_opened_role_keys_its_own_entry(self):
         """The key reads the identity the population was elected from, so one posted request

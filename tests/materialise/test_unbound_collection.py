@@ -15,7 +15,6 @@ import pytest
 from dc_sdmx import SdmxClient
 from graph_release.context import current_release
 from materialise import (
-    EnrichmentLookup,
     MaterialisationRequest,
     materialise_group,
     materialise_spec,
@@ -244,7 +243,6 @@ def _group_of_country_and_world_members(*, probe=None):
         [_subject_only(_BARE_B), _subject_only(_BARE_C)],
         sdmx=sdmx,
         graph=graph,
-        enrichment=EnrichmentLookup(graph),
         parties={},
         precomputed_probe=probe,
         **_SERVICE,
@@ -283,7 +281,6 @@ def _mint(mint, requests):
         requests,
         sdmx=sdmx,
         graph=graph,
-        enrichment=EnrichmentLookup(graph),
         parties={},
         **_SERVICE,
     )
@@ -382,7 +379,6 @@ def _wide_mint(graph: FakeGraphReader) -> tuple[str, dict[str, int]]:
         [_subject_only(bare) for bare in _WIDE],
         sdmx=_wide_sdmx(),
         graph=graph,
-        enrichment=EnrichmentLookup(graph),
         parties={},
         **_SERVICE,
     )

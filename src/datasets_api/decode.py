@@ -12,7 +12,11 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
+import pyarrow as pa
+import pyarrow.compute as pc
+
 from code_index.query import CodeIndex
+from code_index.types import StatVarRow
 from dfo_platform.columns import PROVENANCE_COLUMN
 from materialise.reshape import DecodePlan, TableLike
 
@@ -38,6 +42,27 @@ def _bare_dcid(ref: str) -> str:
     return ref.removeprefix(_STAT_VAR_REF_PREFIX)
 
 
+def distinct_string_cells(table: TableLike, column: str) -> list[str]:
+    """The distinct `str` cells of `table`'s `column` in first-seen order, nulls left out.
+
+    A table carrying its Arrow `table` (the grammar `Frame`, `render._FrameSlice`) answers from a
+    string column's `pyarrow.compute.unique`, which keeps first-seen order across chunks; building
+    `Frame.rows` for this costs about 3 s at 2M rows. Any other table or column type reads `rows`.
+    """
+    arrow = getattr(table, "table", None)
+    if isinstance(arrow, pa.Table) and column in arrow.column_names:
+        values = arrow.column(column)
+        if pa.types.is_string(values.type) or pa.types.is_large_string(values.type):
+            return pc.unique(values).drop_null().to_pylist()
+    position = table.columns.index(column)
+    seen: dict[str, None] = {}
+    for row in table.rows:
+        cell = row[position]
+        if isinstance(cell, str):
+            seen[cell] = None
+    return list(seen)
+
+
 def build_decode_plan(
     table: TableLike, *, index: CodeIndex, extra_refs: Iterable[str] = ()
 ) -> DecodePlan | None:
@@ -59,28 +84,19 @@ def build_decode_plan(
     """
     refs: set[str] = set(extra_refs)
     if _STAT_VAR_COLUMN in table.columns:
-        stat_var_pos = table.columns.index(_STAT_VAR_COLUMN)
-        for row in table.rows:
-            cell = row[stat_var_pos]
-            if isinstance(cell, str):
-                refs.add(cell)
+        refs.update(distinct_string_cells(table, _STAT_VAR_COLUMN))
     if not refs:
         return None
     marked = _component_marker_axes(table, index=index)
 
-    bare_refs = {_bare_dcid(ref) for ref in refs}
-    statvar_by_dcid = {row.dcid: row for row in index.statvars if row.dcid in bare_refs}
-
-    code_systems: set[str] = set()
-    for statvar in statvar_by_dcid.values():
-        code_systems.update(statvar.constraint_properties.keys() & index.declarations.keys())
-    code_systems -= marked
+    statvars = _index_rows(refs, index=index)
+    code_systems = set(_code_systems(statvars.values(), index=index)) - marked
     if not code_systems:
         return None
 
     lookup: dict[str, dict[str, str]] = {}
     for ref in refs:
-        statvar = statvar_by_dcid.get(_bare_dcid(ref))
+        statvar = statvars.get(ref)
         cells: dict[str, str] = {}
         for code_system in code_systems:
             if statvar is None:
@@ -97,13 +113,47 @@ def build_decode_plan(
     return DecodePlan(requests=requests, lookup=lookup)
 
 
+def statvar_code_systems(refs: Iterable[str], *, index: CodeIndex) -> frozenset[str] | None:
+    """The declared code systems (`index.declarations`) the index rows of `refs`, bare or
+    `dcid:` StatVar refs, carry as constraint properties. These are the systems a frame of
+    those StatVars decodes, before a composite leaves out its marker axes. `None` where
+    `refs` holds StatVars and the index holds a row of none of them, so their systems are
+    unknown; no refs carry no system."""
+    refs = list(refs)
+    rows = _index_rows(refs, index=index)
+    if refs and not rows:
+        return None
+    return _code_systems(rows.values(), index=index)
+
+
+def _index_rows(refs: Iterable[str], *, index: CodeIndex) -> dict[str, StatVarRow]:
+    """Each of `refs` the index enumerates (`CodeIndex.statvars`) mapped to its row, looked up
+    by dcid. A listed StatVar (`CodeIndex.listed_statvars`), which belongs to no family, and a
+    ref the index does not hold are left out."""
+    rows: dict[str, StatVarRow] = {}
+    for ref in refs:
+        dcid = _bare_dcid(ref)
+        if dcid in index.family_by_dcid and (row := index.statvar_by_dcid(dcid)) is not None:
+            rows[ref] = row
+    return rows
+
+
+def _code_systems(rows: Iterable[StatVarRow], *, index: CodeIndex) -> frozenset[str]:
+    """The declared code systems (`index.declarations`) `rows` carry as constraint
+    properties."""
+    return frozenset(
+        code_system
+        for row in rows
+        for code_system in row.constraint_properties.keys() & index.declarations.keys()
+    )
+
+
 def _component_marker_axes(table: TableLike, *, index: CodeIndex) -> frozenset[str]:
     """The code systems the components of each composite `table`'s rows carry as their
     provenance bind (`build_decode_plan`)."""
     if PROVENANCE_COLUMN not in table.columns:
         return frozenset()
-    position = table.columns.index(PROVENANCE_COLUMN)
-    provenances = {cell for row in table.rows if isinstance(cell := row[position], str)}
+    provenances = distinct_string_cells(table, PROVENANCE_COLUMN)
     return frozenset(
         code_system
         for provenance in provenances

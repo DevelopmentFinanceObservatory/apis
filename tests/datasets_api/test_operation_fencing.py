@@ -17,6 +17,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from code_index.shared import get_index
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.doors.meta import OperationFailed, _resolve_operation
 from datasets_api.mint_models import MintOptions
@@ -27,6 +28,7 @@ from datasets_api.operations.lease import LEASE_SECONDS
 from datasets_api.operations.submit import OperationSubmitted, submit_over_budget
 from datasets_api.operations.task_client import ENQUEUE_TIMEOUT_SECONDS
 from datasets_api.operations.worker import RUN_DEADLINE_SECONDS, run_operation
+from datasets_api.versions import NullVersionRecordWriter
 from materialise.trace import UNKNOWN_FAMILY
 from series_coverage.index import Estimate
 
@@ -165,6 +167,8 @@ def _poll(store: LiveOperationStore, operation_id: str, task_client, clock: _Clo
         settings=_SETTINGS,
         enrichment_digest="digest",
         serving_basis=lambda: TEST_BASIS,
+        version_writer=NullVersionRecordWriter(),
+        code_index=get_index(),
     )
 
 

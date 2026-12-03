@@ -17,9 +17,11 @@ from artifact_store import LiveArtifactInventory
 from assembler.mint.provenance import _partial_period
 from assembler.ports import FrameRef
 from assembler.testing import build_resolved_frame
-from dataset_store.snapshot import FrameLineage, LiveSnapshotReader, SnapshotReader
+from dataset_store.snapshot import EVERY_FACTS_ROW, FrameLineage, LiveSnapshotReader, SnapshotReader
+from datasets_api.description_record import published_frame_facts
 from datasets_api.lineage_incomplete import derived_incomplete_after
 from datasets_api.manifest import version_document
+from tests.materialise._ledger import LEDGER
 
 from ._description_doubles import datasets_client, publish
 from ._version_record_store import FakeVersionRecordDatasetStore
@@ -70,11 +72,12 @@ def _record_root(
     *,
     recorded: list[object] | None,
     built_at: datetime | None = None,
+    source: str = _SOURCE,
 ) -> None:
-    """A dataset version of `_PARTIAL` and `_COMPLETE` from `_SOURCE` storing `recorded`,
+    """A dataset version of `_PARTIAL` and `_COMPLETE` from `source` storing `recorded`,
     or none for `None`, judged by the catalogue build `built_at`."""
     trace = {
-        "facets": [{"axis": "provenance", "ref": _SOURCE}],
+        "facets": [{"axis": "provenance", "ref": source}],
         "resolved_stat_vars": [{"ref": _PARTIAL}, {"ref": _COMPLETE}],
     }
     with store.transaction() as tx:
@@ -123,7 +126,7 @@ def _publish(
         },
     )
     assert response.status_code == 200, response.text
-    stored = LiveSnapshotReader(store=store).read_version(*version)
+    stored = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW).read_version(*version)
     assert stored is not None and isinstance(stored.facts, FrameLineage)
     frame = build_resolved_frame(
         frame_ref=FrameRef(spec_id=version[0], content_version=version[1]),
@@ -259,6 +262,21 @@ def test_a_computation_over_a_computed_version_knows_its_input_s_cells(
     assert flagged is partial
 
 
+def test_a_kept_complete_cell_of_a_declared_dataset_s_partial_root_is_unmarked() -> None:
+    """The root's trace selects `dataset/Ledger` and its rows carry that id, as every row of
+    the dataset's member provenances does (`lineage_incomplete._dataset_cells`), so the kept
+    complete cell is the root's and takes none of its partial periods."""
+    store = FakeVersionRecordDatasetStore()
+    partial = {**_entry([_PARTIAL], source=LEDGER), "provenance": LEDGER}
+    _record_root(store, recorded=[partial], source=LEDGER)
+    rows = [{**row, "provenance": LEDGER} for row in _rows(_COMPLETE)]
+
+    lineage, flagged = _publish(store, _FIRST, inputs=[_ROOT[1]], rows=rows)
+
+    assert lineage.incomplete_after == [{**_entry([_COMPLETE], None), "provenance": LEDGER}]
+    assert flagged is False
+
+
 def _without_provenance(stat_var: str) -> list[dict[str, object]]:
     return [{k: v for k, v in row.items() if k != "provenance"} for row in _rows(stat_var)]
 
@@ -296,9 +314,9 @@ def test_a_frame_with_no_provenance_column_matches_kept_cells_by_variable(
 
 def test_a_computation_over_no_inputs_records_nothing() -> None:
     """With no input to take a judgement from, the record is unknown, and nothing is read."""
-    frame = Frame.build(role_keys=("recipient",), rows=_rows(_RATIO))
+    cells = published_frame_facts(Frame.build(role_keys=("recipient",), rows=_rows(_RATIO))).cells
 
-    assert derived_incomplete_after([], reader=cast("SnapshotReader", None), frame=frame) is None
+    assert derived_incomplete_after([], reader=cast("SnapshotReader", None), cells=cells) is None
 
 
 def test_a_republished_computed_version_takes_the_record_derived_then() -> None:

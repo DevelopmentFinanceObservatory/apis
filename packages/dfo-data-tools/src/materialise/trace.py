@@ -8,12 +8,12 @@ through their `as_trace_entry()` methods.
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import cast
 
-from statvar_members import MemberFamily
+from statvar_members import FiveTuple, MemberFamily
 
 logger = logging.getLogger(__name__)
 
@@ -25,19 +25,43 @@ class ResolvedStatVar:
     `roles` is `request.declared_roles`. `observation_count` is per member,
     after filtering and duplicate-facet collapse. Group coverage reports the
     combined row count and cannot show which member contributed zero rows.
+    `stat_type` and `measurement_denominator` are the arcs a graph read of the StatVar
+    states (`MaterialisationRequest.stat_type`), `None` when none was read.
     """
 
     ref: str
     roles: tuple[str, ...]
     observation_count: int
+    stat_type: str | None = None
+    measurement_denominator: str | None = None
 
     def as_trace_entry(self) -> dict[str, object]:
-        """Returns a JSON-safe entry with `roles` as a list."""
-        return {
+        """Returns a JSON-safe entry with `roles` as a list. It holds `stat_type` and
+        `measurement_denominator`, the latter null for none, only when `stat_type` is set."""
+        entry: dict[str, object] = {
             "ref": self.ref,
             "roles": list(self.roles),
             "observation_count": self.observation_count,
         }
+        if self.stat_type is not None:
+            entry["stat_type"] = self.stat_type
+            entry["measurement_denominator"] = self.measurement_denominator
+        return entry
+
+
+def stated_five_tuples(entries: Iterable[Mapping[str, object]]) -> dict[str, FiveTuple]:
+    """The `statType` and `measurementDenominator` each `resolved_stat_vars` entry states
+    (`ResolvedStatVar.as_trace_entry`), as a `FiveTuple` holding those two arcs, by `ref`. An
+    entry stating no `stat_type`, as every entry of a trace written before entries stated
+    them, is left out."""
+    return {
+        cast(str, entry["ref"]): FiveTuple(
+            stat_type=cast(str, entry["stat_type"]),
+            measurement_denominator=cast("str | None", entry.get("measurement_denominator")),
+        )
+        for entry in entries
+        if isinstance(entry.get("stat_type"), str)
+    }
 
 
 @dataclass(frozen=True)

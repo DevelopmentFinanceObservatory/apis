@@ -1,8 +1,8 @@
 """Background mint admission (`datasets_api.background_admission`): a mint posted with
-`X-DFO-Mint-Admission: background` is admitted only without waiting and only while it leaves a
-place for foreground callers, and is refused 503 `mint_background_declined` otherwise. Once
-admitted it runs as a foreground mint does, so a foreground caller of the same subject joins
-it. A foreground caller takes every limit as usual.
+`X-DFO-Mint-Admission: background` is admitted as the background caller class, only without
+waiting and within its seats and its ledger cap, and is refused 503 `mint_background_declined`
+otherwise. Once admitted it runs as a foreground mint does, so a foreground caller of the same
+subject joins it. A foreground caller takes every limit as usual.
 """
 
 from __future__ import annotations
@@ -18,15 +18,13 @@ import httpx
 import pytest
 
 import datasets_api.render as render_module
-from datasets_api.admission import MaterialisePermits, RebuildFlights, bounded_materialise_slot
-from datasets_api.background_admission import (
-    BACKGROUND_HEADER,
-    HeadroomSemaphore,
-    leaving_headroom,
-)
+from datasets_api import pricing
+from datasets_api.admission import RebuildFlights, bounded_materialise_slot
+from datasets_api.background_admission import BACKGROUND_HEADER, HeadroomSemaphore
 from datasets_api.config import DatasetsBuildSettings
-from datasets_api.door_executor import build_door_executor
+from datasets_api.door_executor import ClassSeats, build_door_executor
 from datasets_api.doors.mint_errors import MintBackgroundDeclined, MintBackpressure
+from datasets_api.ledger import CallerClass, admitting_as
 from datasets_api.operation_store import LiveOperationStore, OperationBacklogFull
 from datasets_api.operations.task_client import FakeTaskClient
 from datasets_api.version_store import LiveHeadStore
@@ -34,6 +32,7 @@ from graph_release.context import bound_release
 from graph_release.service import Release
 from series_coverage.index import Estimate
 
+from ._deps_doubles import BUILD_CHARGE, closable_ledgers, ledger_of, settings_with
 from ._operation_store import FakeOperationDatasetStore
 from ._version_record_store import FakeVersionRecordDatasetStore
 from .test_definition_door import _client as _head_client
@@ -79,75 +78,93 @@ def test_acquire_leaving_takes_a_unit_only_above_the_headroom(units, held, headr
 
 
 @pytest.mark.parametrize(("held", "admitted"), [(0, True), (1, False)])
-def test_the_work_slot_admits_a_background_job_only_with_a_slot_to_spare(held, admitted):
-    """With two slots and `held` taken, a background job runs only when one stays free after
-    it, and a refused one is never submitted."""
-    executor = build_door_executor(2, "background")
-    for _ in range(held):
-        assert executor.semaphore.acquire(blocking=False)
+def test_the_work_executor_seats_a_background_job_only_within_its_background_seats(held, admitted):
+    """With one background seat of three threads and `held` background jobs seated, a
+    background job runs only while its seat is free and is refused at once, never submitted,
+    otherwise. A foreground job takes a seat either way."""
+    executor = build_door_executor(3, "background", seats=ClassSeats(outside=2, background=1))
+    seats = [executor.take_seat(CallerClass.background) for _ in range(held)]
     ran: list[bool] = []
 
     async def _run() -> None:
-        await executor.run(lambda: ran.append(True), refuse=MintBackgroundDeclined, headroom=1)
+        with admitting_as(CallerClass.background):
+            await executor.run(
+                lambda: ran.append(True), refuse=MintBackgroundDeclined, wait_seconds=10
+            )
 
     try:
+        started = time.monotonic()
         if admitted:
             asyncio.run(_run())
         else:
             with pytest.raises(MintBackgroundDeclined):
                 asyncio.run(_run())
+        assert time.monotonic() - started < 1.0
         assert ran == ([True] if admitted else [])
-        # A foreground job takes the last slot either way.
         asyncio.run(executor.run(lambda: ran.append(True), refuse=MintBackpressure))
     finally:
+        for seat in seats:
+            assert seat is not None
+            seat.release()
         executor.executor.shutdown(wait=True)
 
 
 @pytest.mark.parametrize(
-    ("headroom", "held", "outcome"),
+    ("caller", "held_background", "outcome"),
     [
-        pytest.param(1, 0, None, id="background-spare-permit"),
-        pytest.param(1, 1, MintBackgroundDeclined, id="background-last-permit"),
-        pytest.param(0, 1, None, id="foreground-last-permit"),
+        pytest.param(CallerClass.background, 0, None, id="background-within-its-cap"),
+        pytest.param(CallerClass.background, 1, MintBackgroundDeclined, id="background-cap-full"),
+        pytest.param(CallerClass.outside, 1, None, id="foreground-beside-a-full-cap"),
     ],
 )
-def test_the_materialise_permit_admits_a_background_mint_only_with_a_permit_to_spare(
-    headroom, held, outcome
+def test_the_ledger_admits_a_background_mint_only_within_the_background_cap(
+    caller, held_background, outcome
 ):
-    """Of two permits with `held` taken, a background mint enters only when one stays free,
-    and its refusal comes at once although the wait setting is ten seconds."""
-    permits = MaterialisePermits(2)
-    for _ in range(held):
-        assert permits.acquire(timeout=0)
+    """Of a ledger of two builds whose background cap is one, with `held_background` held by
+    background work, a background mint enters only within the cap, and its refusal comes at
+    once although the wait setting is ten seconds. A foreground mint takes the other build."""
+    ledger = ledger_of(2)
+    held = [
+        ledger.try_reserve(BUILD_CHARGE, caller=CallerClass.background)
+        for _ in range(held_background)
+    ]
     entered: list[bool] = []
     started = time.monotonic()
-    with leaving_headroom(headroom):
+    with admitting_as(caller):
         if outcome is None:
-            with bounded_materialise_slot(permits, wait_seconds=10):
+            with bounded_materialise_slot(
+                ledger, charge=pricing.build(ledger.build_charge), wait_seconds=10
+            ):
                 entered.append(True)
         else:
-            with pytest.raises(outcome), bounded_materialise_slot(permits, wait_seconds=10):
+            with (
+                pytest.raises(outcome),
+                bounded_materialise_slot(
+                    ledger, charge=pricing.build(ledger.build_charge), wait_seconds=10
+                ),
+            ):
                 entered.append(True)
     assert time.monotonic() - started < 1.0
     assert entered == ([True] if outcome is None else [])
-    # The slot released what it took: every permit not held by the test is free again.
-    assert [permits.acquire(timeout=0) for _ in range(2 - held)] == [True] * (2 - held)
+    for reservation in held:
+        assert reservation is not None
+        reservation.release()
+    # The slot gave back what it took, so the whole ledger is free.
+    assert ledger.held_by_class() == dict.fromkeys(CallerClass, 0)
 
 
 @pytest.mark.parametrize(
     ("background", "status"),
     [(True, 503), (False, 200)],
 )
-def test_a_one_slot_work_executor_refuses_a_background_mint_and_serves_a_foreground_one(
-    background, status
-):
-    """A work executor of one has no slot to spare, so a background mint answers 503 with the
-    background constraint at once, and a foreground mint is served."""
-    client = _client(
-        graph=_default_graph(),
-        work_max_concurrency=1,
-        settings=DatasetsBuildSettings(mint_timeout_seconds=30),
+def test_a_work_executor_with_no_background_seat_refuses_a_background_mint(background, status):
+    """A work executor with no background seat refuses a background mint 503 with the
+    background constraint at once, and serves a foreground mint."""
+    settings = settings_with(
+        DatasetsBuildSettings(mint_timeout_seconds=30),
+        update={"work_background_max_concurrency": 0},
     )
+    client = _client(graph=_default_graph(), work_max_concurrency=2, settings=settings)
     response = client.post("/api/datasets", json=_BODY, headers=_BACKGROUND if background else None)
 
     assert response.status_code == status, response.text
@@ -159,10 +176,13 @@ def test_a_one_slot_work_executor_refuses_a_background_mint_and_serves_a_foregro
         assert response.headers["retry-after"] == "1"
 
 
-def test_a_background_mint_declined_at_the_permit_is_served_from_the_head_a_foreground_wrote():
-    """With two work slots and one materialise permit, a background mint holds its work slot
-    but has no permit to spare, so it is declined. Once a foreground mint wrote the head, the
-    same background mint is answered from the head, which needs no permit."""
+def test_a_background_mint_declined_at_the_ledger_is_served_from_the_head_a_foreground_wrote(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """While the ledger grants nothing, a background mint holds its work seat but cannot
+    reserve at once, so it is declined. Once a foreground mint wrote the head, the same
+    background mint is answered from the head, which reserves nothing."""
+    ledgers = closable_ledgers(monkeypatch)
     version_store = FakeVersionRecordDatasetStore()
     client = _head_client(
         graph=_default_graph(),
@@ -170,16 +190,20 @@ def test_a_background_mint_declined_at_the_permit_is_served_from_the_head_a_fore
         coverage=_coverage_service(),
         version_store=version_store,
         head_writer=LiveHeadStore(store=version_store),
-        settings=DatasetsBuildSettings(work_max_concurrency=2, materialise_max_concurrency=1),
+        settings=DatasetsBuildSettings(work_max_concurrency=2),
     )
+    [ledger] = ledgers
 
+    ledger.closed = True
     declined = client.post("/api/datasets", json=_BODY, headers=_BACKGROUND)
     assert declined.status_code == 503, declined.text
     assert declined.json()["constraint_id"] == "mint_background_declined"
 
+    ledger.closed = False
     foreground = client.post("/api/datasets", json=_BODY)
     assert foreground.status_code == 200, foreground.text
 
+    ledger.closed = True
     served = client.post("/api/datasets", json=_BODY, headers=_BACKGROUND)
     assert served.status_code == 200, served.text
     assert served.json()["trace"]["served_from"] == "head"
@@ -187,22 +211,25 @@ def test_a_background_mint_declined_at_the_permit_is_served_from_the_head_a_fore
 
 @pytest.mark.parametrize(
     ("swapped_after", "looks"),
-    [pytest.param(0, 1, id="before-the-permit"), pytest.param(1, 2, id="once-it-is-held")],
+    [pytest.param(0, 1, id="before-the-reservation"), pytest.param(1, 2, id="once-it-is-held")],
 )
 def test_a_replaced_release_declines_a_background_mint(swapped_after, looks):
-    """A background mint whose bound release is replaced, seen before it takes a permit or once
-    it holds one, answers the background refusal, takes nothing and gives back what it took."""
-    permits = MaterialisePermits(2)
+    """A background mint whose bound release is replaced, seen before it reserves or once it
+    holds its bytes, answers the background refusal, takes nothing and gives back what it
+    took."""
+    ledger = ledger_of(2)
     release = _ServedRelease(swapped_after=swapped_after)
     with (
         bound_release(cast(Release, release)),
-        leaving_headroom(1),
+        admitting_as(CallerClass.background),
         pytest.raises(MintBackgroundDeclined),
-        bounded_materialise_slot(permits, wait_seconds=10),
+        bounded_materialise_slot(
+            ledger, charge=pricing.build(ledger.build_charge), wait_seconds=10
+        ),
     ):
         pytest.fail("entered under a replaced release")
     assert len(release.looks) == looks
-    assert [permits.acquire(timeout=0) for _ in range(2)] == [True, True]
+    assert ledger.held_by_class() == dict.fromkeys(CallerClass, 0)
 
 
 _SUBJECT = "spec_" + "b" * 32
@@ -216,14 +243,17 @@ def test_a_background_mint_declines_at_once_while_another_rebuild_of_the_subject
     with flights.turn(_SUBJECT, deadline=None, wait_seconds=10):
         started = time.monotonic()
         with (
-            leaving_headroom(1),
+            admitting_as(CallerClass.background),
             pytest.raises(MintBackgroundDeclined),
             flights.turn(_SUBJECT, deadline=time.monotonic() + 10, wait_seconds=10),
         ):
             pytest.fail("entered while the rebuild ran")
         assert time.monotonic() - started < 1.0
         assert flights._running[_SUBJECT] is not None
-    with leaving_headroom(1), flights.turn(_SUBJECT, deadline=None, wait_seconds=10) as waited:
+    with (
+        admitting_as(CallerClass.background),
+        flights.turn(_SUBJECT, deadline=None, wait_seconds=10) as waited,
+    ):
         assert waited is False
 
 
@@ -307,17 +337,23 @@ class _GatedTransport(httpx.MockTransport):
         super().__init__(handler)
 
 
-class _WatchedFoldPermit(threading.BoundedSemaphore):
-    """One fold permit, held at first, that signals `asked` when a render asks for it."""
+class _HeldFold:
+    """The first groupby collapse, held at its start until `release`, which signals `entered`
+    when it reaches the fold."""
 
-    def __init__(self) -> None:
-        super().__init__(1)
-        self.asked = threading.Event()
-        assert super().acquire(blocking=False)
+    def __init__(self, collapse) -> None:
+        self.entered = threading.Event()
+        self._gate = threading.Event()
+        self._collapse = collapse
 
-    def acquire(self, blocking: bool = True, timeout: float | None = None) -> bool:
-        self.asked.set()
-        return super().acquire(blocking, timeout)
+    def __call__(self, *args, **kwargs):
+        if not self.entered.is_set():
+            self.entered.set()
+            assert self._gate.wait(timeout=10), "the test never released the held fold"
+        return self._collapse(*args, **kwargs)
+
+    def release(self) -> None:
+        self._gate.set()
 
 
 def _groupby_client(transport: _GatedTransport):
@@ -348,17 +384,18 @@ def _post_in_thread(client, body: dict, headers: dict | None, into: list) -> thr
         pytest.param(
             "fold",
             {"bundle": False, "groupby": {"by": ["recipient"], "op": "sum"}},
-            id="at-the-fold-permit",
+            id="at-the-fold",
         ),
     ],
 )
 def test_a_foreground_mint_joins_an_admitted_background_mint_with_no_second_fetch(
     monkeypatch: pytest.MonkeyPatch, held_at, options
 ):
-    """An admitted background mint is held during its SDMX fetch, or after it at the fold
-    permit another render holds, where it waits as a foreground mint does. A foreground mint of
-    the same subject arrives, joins its rebuild and is served the version it records, with the
-    SDMX requests of one mint."""
+    """An admitted background mint is held during its SDMX fetch, or after it at its groupby
+    fold. A foreground mint of the same subject arrives, joins its rebuild and is served the
+    version it records, with the SDMX requests of one mint. The rebuild's turn ends once the head advances, and the two then
+    ask for one rendering: the one that asks first renders it, and a background mint that
+    asks second is declined, since the render it would wait on warms the rendering."""
     spec_id, sidecar = _spec_id_and_sidecar()
     body = {
         "schema_version": 1,
@@ -371,28 +408,28 @@ def test_a_foreground_mint_joins_an_admitted_background_mint_with_no_second_fetc
 
     gate = threading.Event()
     transport = _GatedTransport(gate if held_at == "fetch" else None)
-    permit = _WatchedFoldPermit()
-    monkeypatch.setattr(render_module, "_fold_permits", lambda: permit)
+    fold = _HeldFold(render_module._reshape_groupby_collapse)
+    monkeypatch.setattr(render_module, "_reshape_groupby_collapse", fold)
     client = _groupby_client(transport)
     background: list = []
     foreground: list = []
 
     background_thread = _post_in_thread(client, body, _BACKGROUND, background)
-    held = transport.entered if held_at == "fetch" else permit.asked
+    held = transport.entered if held_at == "fetch" else fold.entered
     assert held.wait(timeout=10), "the background mint never reached the point it is held at"
     foreground_thread = _post_in_thread(client, body, None, foreground)
     # Long enough for the foreground mint to reach the rebuild it joins.
     time.sleep(0.3)
     gate.set()
-    permit.release()
+    fold.release()
     background_thread.join(timeout=10)
     foreground_thread.join(timeout=10)
 
-    assert background[0].status_code == 200, background[0].text
     assert foreground[0].status_code == 200, foreground[0].text
     assert transport.requests == alone.requests
-    assert (
-        foreground[0].json()["content_version"]
-        == background[0].json()["content_version"]
-        == alone_response.json()["content_version"]
-    )
+    assert foreground[0].json()["content_version"] == alone_response.json()["content_version"]
+    if background[0].status_code == 200:
+        assert background[0].json()["content_version"] == alone_response.json()["content_version"]
+    else:
+        assert background[0].status_code == 503, background[0].text
+        assert background[0].json()["constraint_id"] == "mint_background_declined"

@@ -16,11 +16,12 @@ import pytest
 from artifact_store import ArtifactNotFoundError, LiveArtifactInventory, Tier
 from code_index.shared import get_index
 from dataset_store.clock import utc_now
-from dataset_store.snapshot import LiveSnapshotReader
-from datasets_api import current, serve
+from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
+from datasets_api import current
 from datasets_api import deps as deps_module
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.doors.snapshot import rendering_servable
+from datasets_api.ledger import holding
 from datasets_api.mint_models import MintOptions
 from datasets_api.render import (
     METADATA_INCOMPLETE,
@@ -114,8 +115,8 @@ def _uncache_labels(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _mark_renders(monkeypatch: pytest.MonkeyPatch, graph: _FlakyGraph) -> None:
     """Sets `graph.rendering` for the length of each definition render, a mint's or a head
-    hit's."""
-    render = serve.render_and_store
+    hit's, both of which render from the stored frame."""
+    render = current.render_and_store
 
     def marked(**kwargs):
         graph.rendering = True
@@ -124,7 +125,6 @@ def _mark_renders(monkeypatch: pytest.MonkeyPatch, graph: _FlakyGraph) -> None:
         finally:
             graph.rendering = False
 
-    monkeypatch.setattr(serve, "render_and_store", marked)
     monkeypatch.setattr(current, "render_and_store", marked)
 
 
@@ -210,7 +210,7 @@ def test_a_bundle_whose_documentation_read_failed_is_linked_incomplete_until_a_r
             site=settings.site,
             enrichment_digest=get_index().enrichment_digest,
         ),
-        snapshot_reader=LiveSnapshotReader(store=version_store),
+        snapshot_reader=LiveSnapshotReader(store=version_store, facts_stamp=EVERY_FACTS_ROW),
         now=utc_now,
         settings=settings,
     )
@@ -398,7 +398,9 @@ def test_a_remint_of_a_fully_cited_version_and_the_options_route_read_no_documen
 ):
     """A re-mint rebuilding the version its head names finds a stored citation with
     documentation and both licence fields set, which needs no live read, and the options route
-    carries no citation."""
+    carries no citation. The first mint reads its documentation twice: to describe the version,
+    then to fill the stored citation's empty fields for the bundle it renders from the record
+    (`serve.bundle_citations`)."""
     stat_vars = ["dcid:LinkingNoRereads"]
     arcs = _arcs(stat_vars)
     arcs[_PROVENANCE_REF] = {**arcs[_PROVENANCE_REF], "license": ("https://example.org/terms",)}
@@ -416,7 +418,7 @@ def test_a_remint_of_a_fully_cited_version_and_the_options_route_read_no_documen
     second = client.post("/api/datasets", json=_bundled(stat_vars))
     options = client.get(f"/api/datasets/{first['definition']['spec_id']}/options")
 
-    assert reads_after_first_mint == 1
+    assert reads_after_first_mint == 2
     assert second.status_code == 200, second.text
     assert options.status_code == 200, options.text
     assert options.json()["trace"]["served_from"] != "head"
@@ -458,7 +460,8 @@ def test_bundle_metadata_reads_end_at_the_request_deadline(version_store, monkey
 def test_a_remint_of_a_linked_bundle_reads_no_documentation_to_fill_its_citation(version_store):
     """The stored citation has no licence URL, but the version's bundle is linked and
     servable, so a re-mint rebuilding the version its head names lists that bundle and reads
-    no documentation."""
+    no documentation. The first mint reads it twice: to describe the version, then to fill the
+    licence URL for the bundle it renders from the record (`serve.bundle_citations`)."""
     stat_vars = ["dcid:LinkingLinkedNoHeal"]
     arcs = _arcs(stat_vars)
     graph = _graph(stat_vars, arcs, _FlakyGraph)
@@ -475,7 +478,7 @@ def test_a_remint_of_a_linked_bundle_reads_no_documentation_to_fill_its_citation
     second = client.post("/api/datasets", json=_bundled(stat_vars))
 
     assert "license_url" not in first["citation"]["sources"][0]
-    assert reads_after_first_mint == 1
+    assert reads_after_first_mint == 2
     assert second.status_code == 200, second.text
     assert len(graph.documentation_budgets) == reads_after_first_mint
     assert _bundle_digest(second.json()) == _bundle_digest(first)
@@ -552,6 +555,45 @@ def test_a_head_hit_bundle_whose_label_read_failed_is_linked_incomplete_until_a_
     assert _bundle_digest(second) in _linked_digests(client, minted)
 
 
+def test_a_head_hit_bundle_reads_its_documentation_before_its_ledger_reservation(
+    version_store, monkeypatch: pytest.MonkeyPatch
+):
+    """A head hit that renders a bundle from the stored frame fills its stored citation's empty
+    documentation from a live graph read before it reserves the bytes of the frame it reads,
+    so the reservation never waits on the graph."""
+    stat_vars = ["dcid:LinkingHeadHitDocumentation"]
+    arcs = _arcs(stat_vars)
+    graph = _graph(stat_vars, arcs, _FlakyGraph)
+    held_at_read: list[bool] = []
+    read_documentation = graph.node_subjects
+
+    def node_subjects(dcid: str, **kwargs):
+        held_at_read.append(holding())
+        return read_documentation(dcid, **kwargs)
+
+    monkeypatch.setattr(graph, "node_subjects", node_subjects)
+    client, _artifact_store = _client(
+        version_store=version_store,
+        stat_vars=stat_vars,
+        arcs=arcs,
+        graph=graph,
+        artifact_store=_ReadableArtifactStore(inventory=LiveArtifactInventory(store=version_store)),
+        head_writer=LiveHeadStore(store=version_store),
+    )
+    graph.fail_documentation = True
+    minted = client.post("/api/datasets", json=_bundled(stat_vars)).json()
+    graph.fail_documentation = False
+    held_at_read.clear()
+
+    hit = client.get(f"/api/datasets/{minted['definition']['spec_id']}?bundle=true&format=parquet")
+
+    assert hit.status_code == 200, hit.text
+    assert hit.json()["trace"]["served_from"] == "head"
+    assert not _is_incomplete(hit.json()["artifacts"][0])
+    assert held_at_read
+    assert not any(held_at_read)
+
+
 class _RivalLinksAfterTheCollapsedInsert:
     """A `VersionRecordWriter` over `delegate` that, once a collapsed version's insert has
     committed, links `rival` under it, as a concurrent head hit of that version would."""
@@ -573,8 +615,16 @@ class _RivalLinksAfterTheCollapsedInsert:
     def record_artifact(self, **kwargs) -> str:
         return self._delegate.record_artifact(**kwargs)
 
+    def write_inventory(self, entries, *, subject_id: str, content_version: str) -> None:
+        self._delegate.write_inventory(
+            entries, subject_id=subject_id, content_version=content_version
+        )
+
     def write_version(self, write: VersionWrite, *, trace_id: str | None = None) -> WrittenVersion:
         return self._delegate.write_version(write, trace_id=trace_id)
+
+    def record_rendering_names(self, names) -> None:
+        self._delegate.record_rendering_names(names)
 
 
 def test_a_head_hit_collapse_whose_label_read_failed_lists_the_bundle_a_concurrent_hit_linked(

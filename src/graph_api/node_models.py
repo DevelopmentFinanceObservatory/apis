@@ -214,7 +214,12 @@ class UnitBlock(ResponseModel):
     model_config = ConfigDict(title="GraphUnitBlock")
 
     unit_class: UnitKind = Field(
-        description="currency, purchasing_power, percent, or other (`unit_words.unit_class`)"
+        description=(
+            "the unit's class (`unit_words.unit_class`): `currency`, `purchasing_power`, "
+            "`percent` or `other`. The class list also holds `relative_change`, the analysis "
+            "engine's growth rate, and `none`, a series with no unit; no graph unit node "
+            "takes either"
+        )
     )
     currency: str | None = Field(description="its ISO 4217 code when it is a currency")
     currency_noun: str | None = Field(

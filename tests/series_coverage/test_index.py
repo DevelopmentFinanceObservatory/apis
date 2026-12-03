@@ -15,17 +15,20 @@ import pytest
 
 import series_coverage.index as coverage_index_module
 from origin_catalogue import bound_catalogue
-from series_coverage.coverage_types import ServedExtent
+from series_coverage.coverage_types import MissingYear, SeriesSelection, ServedExtent
 from series_coverage.index import (
     BoundRoles,
     CoverageIndex,
     Estimate,
     KeptFacets,
+    LatestRead,
     PairRows,
     ProvenanceShape,
     elected_year,
+    series_keys,
 )
 from series_coverage.schema import FacetMetadata, RoleNames, YearHorizon
+from tests._group_order import reverse_group_by
 from tests.origin_catalogue.fake_catalogue import FakeCatalogue, dev_provenance_nodes, documenting
 from tests.series_coverage.support import (
     _ROWS,
@@ -845,6 +848,36 @@ def test_a_read_holds_back_partial_and_projected_years_unless_it_opts_in() -> No
     }
 
 
+def test_a_declared_dataset_holds_back_each_member_from_its_earliest_member_mark() -> None:
+    """`dataset/Ledger` holds one variable under North, which marks 2025 partial, and another
+    under South, which marks none. A mint's rows carry the dataset's id and are cut at its
+    earliest member mark (`materialise.member_folds.partial_mark`), so the index holds back
+    South's 2025 too, and both variables hold what the mint serves."""
+    from tests.materialise._ledger import NORTH, SOUTH, bound_ledger_index
+
+    north, south = "ledger-north", "ledger-south"
+    idx = _election_index(
+        [
+            *_donor_rows(_WINDOW_SV, {2025: 3, 2024: 3}, facet_id=north),
+            *_donor_rows(_SECOND_SV, {2025: 3, 2024: 3}, facet_id=south),
+        ],
+        {
+            north: FacetMetadata(provenance_id=NORTH, unit="USD"),
+            south: FacetMetadata(provenance_id=SOUTH, unit="USD"),
+        },
+    )
+    crs = dev_provenance_nodes()[_CRS_PROVENANCE]
+    unmarked = {prop: values for prop, values in crs.items() if prop != "partialObservationDate"}
+    nodes = {NORTH: {**unmarked, "partialObservationDate": ("2025",)}, SOUTH: unmarked}
+
+    with bound_ledger_index(), bound_catalogue(documenting(nodes)):
+        held = {sv: idx.years_held(variables=[sv]) for sv in (_WINDOW_SV, _SECOND_SV)}
+        opted = idx.years_held(variables=[_SECOND_SV], include=frozenset({"partial"}))
+
+    assert held == {_WINDOW_SV: {2024}, _SECOND_SV: {2024}}
+    assert opted == {2024, 2025}
+
+
 def test_a_facet_without_metadata_is_served_whole_and_logged(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -892,6 +925,122 @@ def test_a_two_variable_headline_names_the_newest_elected_year_and_counts_its_va
         (2024, 11, {"donor": 6, "recipient": 1}),
     ]
     assert extent == ServedExtent(rows=10, series=10, first_year=2024, last_year=2025)
+
+
+def test_a_latest_headline_states_the_series_without_its_year_and_their_latest_years() -> None:
+    """The variable elects 2024, which nine of eleven donors hold. Two hold 2023 at the
+    latest, a third ends in 2022 and a fourth in 2019, so four series have no value in 2024
+    and end between 2019 and 2023. Donor 0 also holds a series of another facet ending in
+    2020, which counts for nothing: its other facet holds 2024 for the same series."""
+    rows = [
+        *_donor_rows(_WINDOW_SV, {2025: 5, 2024: 9, 2023: 11}),
+        (_WINDOW_SV, _WINDOW_FACET, _donor(11), KEN, [2021, 2022]),
+        (_WINDOW_SV, _WINDOW_FACET, _donor(12), KEN, [2019]),
+        (_WINDOW_SV, "facet/other", _donor(0), KEN, [2020]),
+    ]
+    idx = _election_index(rows)
+
+    elected = idx.elected_years(variables=[_WINDOW_SV])
+    headline = idx.headline(variables=[_WINDOW_SV], elected=elected)
+
+    assert elected == {_WINDOW_SV: 2024}
+    assert headline is not None
+    assert (headline.year, headline.series) == (2024, 9)
+    assert headline.missing == MissingYear(series=4, start_year=2019, end_year=2023)
+
+
+def test_a_latest_headline_states_no_series_without_its_year_when_every_series_holds_it() -> None:
+    """Every series holds 2024, the year the read serves, so none is missing it."""
+    idx = _election_index(_donor_rows(_WINDOW_SV, {2024: 3, 2023: 3}))
+
+    headline = idx.headline(variables=[_WINDOW_SV], elected={_WINDOW_SV: 2024})
+
+    assert headline is not None
+    assert (headline.year, headline.missing) == (2024, None)
+
+
+@pytest.mark.parametrize(
+    ("served", "read", "series", "missing"),
+    [
+        pytest.param([1, 2, 3, 4], None, 4, (1, 2023, 2023), id="one-unserved"),
+        pytest.param([0, 1, 2], None, 3, (2, 2023, 2023), id="two-unserved"),
+        pytest.param([1, 2], [0, 1, 2], 4, (1, 2023, 2023), id="two-unread"),
+    ],
+)
+def test_a_latest_headline_counts_a_series_its_read_did_not_serve_as_missing_the_year(
+    served: list[int], read: list[int] | None, series: int, missing: tuple[int, int, int]
+) -> None:
+    """The index dates five donors' series to 2024, which they elect. A series the read
+    read and its cross-section does not hold counts among those missing the year, at its
+    newest indexed year before it, 2023, and is left out of the year's counts. A series the
+    read did not read counts in 2024 as the index dates it. `recent_years` keeps the index's
+    counts of all five."""
+    idx = _election_index(_donor_rows(_WINDOW_SV, {2024: 5, 2023: 5}))
+
+    headline = idx.headline(
+        variables=[_WINDOW_SV],
+        elected={_WINDOW_SV: 2024},
+        latest_read=LatestRead(
+            served=series_keys((_WINDOW_SV, KEN, _donor(i)) for i in served),
+            read=None if read is None else series_keys((_WINDOW_SV, KEN, _donor(i)) for i in read),
+        ),
+    )
+
+    assert headline is not None
+    assert (headline.year, headline.series) == (2024, series)
+    assert headline.missing == MissingYear(*missing)
+    assert headline.recent_years[0].series == 5
+
+
+@pytest.mark.parametrize(
+    ("held", "read", "missing"),
+    [
+        pytest.param(None, None, (1, 2022, 2022), id="index-dated"),
+        pytest.param([0], None, (1, 2022, 2022), id="read-holding-the-index-dated-series"),
+        pytest.param([0, 1], None, None, id="read-holding-a-series-the-index-leaves-undated"),
+        pytest.param([], None, (2, 2022, 2023), id="read-holding-nothing"),
+        pytest.param([], [1], (1, 2022, 2022), id="an-unread-series-the-index-dates"),
+    ],
+)
+def test_missing_year_counts_against_the_read_and_dates_before_the_year(
+    held: list[int] | None, read: list[int] | None, missing: tuple[int, int, int] | None
+) -> None:
+    """Three donors' series: one holding 2023 and 2024, one 2022 and 2025, a gap at 2024,
+    and one 2025 alone, read at 2024. A series the read read and its cross-section does not
+    hold is missing, at its newest indexed year before 2024: the gapped series at 2022,
+    never at 2025. The series holding 2025 alone has no year before 2024 and is not stated.
+    A series the read holds is not missing, though the index does not date it in 2024, and
+    with no read the index's own dating decides, as it does for a series the read did not
+    read (`read`): read at the gapped series alone, the first series, which the index dates
+    in 2024, is not missing."""
+    years = {0: [2023, 2024], 1: [2022, 2025], 2: [2025]}
+    idx = _election_index(
+        [(_WINDOW_SV, _WINDOW_FACET, _donor(i), KEN, held_years) for i, held_years in years.items()]
+    )
+
+    stated = idx.missing_at(
+        selection=SeriesSelection(variables=[_WINDOW_SV]),
+        latest_read=None
+        if held is None
+        else LatestRead(
+            served=series_keys((_WINDOW_SV, KEN, _donor(i)) for i in held),
+            read=None if read is None else series_keys((_WINDOW_SV, KEN, _donor(i)) for i in read),
+        ),
+        year=2024,
+    )
+
+    assert stated == (None if missing is None else MissingYear(*missing))
+
+
+def test_a_window_headline_states_no_series_without_its_year() -> None:
+    """A read of a window serves every year in it, so its headline states no series
+    missing its latest year, whatever series end earlier."""
+    idx = _election_index(_donor_rows(_WINDOW_SV, {2024: 3, 2023: 5}))
+
+    headline = idx.headline(variables=[_WINDOW_SV])
+
+    assert headline is not None
+    assert (headline.year, headline.missing) == (2024, None)
 
 
 @pytest.mark.parametrize("offset", [0, 1])
@@ -1376,8 +1525,15 @@ def _grouped_index() -> CoverageIndex:
     return CoverageIndex(table, _GROUPED_ROLE_NAMES, horizon=horizon)
 
 
-def test_index_rows_are_grouped_by_sorted_variable_and_facet() -> None:
+@pytest.mark.parametrize("reversed_groups", [False, True], ids=["arrow-order", "reversed"])
+def test_index_rows_are_grouped_by_sorted_variable_and_facet(
+    monkeypatch: pytest.MonkeyPatch, reversed_groups: bool
+) -> None:
+    """`PairRows.groups` comes in `(variable, facet_id)` order whatever order Arrow's
+    `group_by` gives its groups in."""
     idx = _grouped_index()
+    if reversed_groups:
+        reverse_group_by(monkeypatch)
     for name in _KEY_COLUMNS:
         dictionary = cast(
             "list[str]",
@@ -2030,3 +2186,164 @@ def test_years_held_and_series_by_year_match_a_row_by_row_count(
 
     assert held == frozenset(expected)
     assert counts == {year: expected.get(year, 0) for year in window}
+
+
+def test_provenance_years_or_every_series_of_the_provenance_across_mask_words() -> None:
+    """Each facet provenance holds the years any of its series holds, over every variable
+    and both mask words, matching a count over the rows themselves, and a provenance no facet
+    names holds none."""
+    table, horizon = coverage_table(_YEARS_HELD_ROWS)
+    idx = CoverageIndex(
+        table,
+        _ELECTION_ROLE_NAMES,
+        {
+            facet: FacetMetadata(provenance_id=provenance, observation_period="P1Y")
+            for facet, provenance in _YEARS_HELD_PROVENANCES.items()
+        },
+        horizon=horizon,
+    )
+    variables = [_WINDOW_SV, _SECOND_SV]
+
+    for facet, provenance in _YEARS_HELD_PROVENANCES.items():
+        assert idx.provenance_years(provenance) == frozenset(_reference_years(variables, [facet]))
+    assert idx.provenance_years("provenance/Unknown") == frozenset()
+
+
+@pytest.mark.parametrize(
+    ("bound", "scoped"),
+    [
+        ({}, False),
+        ({"recipient": frozenset({KEN})}, False),
+        ({"recipient": frozenset()}, False),
+        ({}, True),
+    ],
+    ids=["unbound", "bound-recipient", "bound-to-nothing", "source-scoped"],
+)
+def test_series_provenances_names_each_series_filer_whatever_the_scope(
+    bound: dict[str, frozenset[str]], scoped: bool
+) -> None:
+    """Each series of the variables under `bound` names its facet's provenance, one row per
+    series and provenance, a facet with no metadata naming none, and `filers` names the same
+    provenances. A source scope leaving `provenance/Other` out hides none of its series, since
+    who files a series is a release fact."""
+    table, horizon = coverage_table(_YEARS_HELD_ROWS)
+    idx = CoverageIndex(
+        table,
+        _ELECTION_ROLE_NAMES,
+        {_WINDOW_FACET: FacetMetadata(provenance_id=_CRS_PROVENANCE, observation_period="P1Y")},
+        horizon=horizon,
+    )
+    expected = {
+        (variable, donor, recipient, _CRS_PROVENANCE if facet == _WINDOW_FACET else None)
+        for variable, facet, donor, recipient, _years in _YEARS_HELD_ROWS
+        if variable == _WINDOW_SV and recipient in bound.get("recipient", {recipient})
+    }
+
+    variables = [_WINDOW_SV, "FixtureStatVar_Unknown"]
+
+    def read() -> tuple[pa.Table, frozenset[str | None]]:
+        return (
+            idx.series_provenances(variables=variables, bound=bound),
+            idx.filers(variables=variables, bound=bound),
+        )
+
+    if scoped:
+        with bound_catalogue(FakeCatalogue().scoped(frozenset({_CRS_PROVENANCE}))):
+            found, filers = read()
+    else:
+        found, filers = read()
+
+    assert found.column_names == ["variable", "donor", "recipient", "provenance"]
+    assert {
+        (row["variable"], row["donor"], row["recipient"], row["provenance"])
+        for row in found.to_pylist()
+    } == expected
+    assert found.num_rows == len(expected)
+    assert filers == {provenance for *_series, provenance in expected}
+
+
+@pytest.mark.parametrize("packed", [True, False], ids=["packed-keys", "row-matrix"])
+@pytest.mark.parametrize("open_roles", [(), ("donor",)], ids=["keyed", "open-donor"])
+@pytest.mark.parametrize("unnamed", [False, True], ids=["named-facets", "unnamed-facet"])
+@pytest.mark.parametrize(
+    "provenances",
+    [frozenset({_CRS_PROVENANCE, "provenance/Other"}), frozenset({_CRS_PROVENANCE})],
+    ids=["both-filers", "one-filer"],
+)
+def test_series_filers_counts_and_names_what_series_provenances_lists(
+    provenances: frozenset[str],
+    unnamed: bool,
+    open_roles: tuple[str, ...],
+    packed: bool,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Per group, key and filer, `series_filers` counts the distinct variables the filer
+    files there and those any filer files there, and names the filers of each observed
+    series, as the rows of `series_provenances` give them, whether its keys pack into one
+    int64 or sort as rows. A facet naming no provenance files as the null filer, one naming a
+    provenance outside `provenances` counts for none, and an open role folds its values into
+    one key, so a variable filed at two donors counts once."""
+    if not packed:
+        monkeypatch.setattr(coverage_index_module, "_fits", lambda widths: False)
+    table, horizon = coverage_table(_YEARS_HELD_ROWS)
+    named = {_WINDOW_FACET: _CRS_PROVENANCE} if unnamed else _YEARS_HELD_PROVENANCES
+    idx = CoverageIndex(
+        table,
+        _ELECTION_ROLE_NAMES,
+        {
+            facet: FacetMetadata(provenance_id=provenance, observation_period="P1Y")
+            for facet, provenance in named.items()
+        },
+        horizon=horizon,
+    )
+    groups = {_WINDOW_SV: 0, _SECOND_SV: 1}
+    listed = [
+        row
+        for row in idx.series_provenances(variables=list(groups)).to_pylist()
+        if row["provenance"] is None or row["provenance"] in provenances
+    ]
+    by_filer: dict[tuple[int, str | None, str, str | None], set[str]] = {}
+    by_key: dict[tuple[int, str | None, str], set[str]] = {}
+    by_series: dict[tuple[str, str, str], set[str | None]] = {}
+    for row in listed:
+        donor = None if open_roles else row["donor"]
+        key = (groups[row["variable"]], donor, row["recipient"])
+        by_filer.setdefault((*key, row["provenance"]), set()).add(row["variable"])
+        by_key.setdefault(key, set()).add(row["variable"])
+        by_series.setdefault((row["variable"], row["donor"], row["recipient"]), set()).add(
+            row["provenance"]
+        )
+    queries = [
+        *sorted(by_series),
+        (_WINDOW_SV, FRA, ETH),
+        ("FixtureStatVar_Unknown", FRA, KEN),
+    ]
+    observed = pa.table(
+        {
+            column: [query[position] for query in queries]
+            for position, column in enumerate(("variable", "donor", "recipient"))
+        }
+    )
+
+    found = idx.series_filers(
+        variables=groups, provenances=provenances, open_roles=open_roles, observed=observed
+    )
+
+    assert {
+        (row["group"], row["donor"], row["recipient"], row["provenance"]): (
+            row["series"],
+            row["key_series"],
+        )
+        for row in found.counts.to_pylist()
+    } == {key: (len(variables), len(by_key[key[:3]])) for key, variables in by_filer.items()}
+    assert found.counts.num_rows == len(by_filer)
+    named_filers: dict[int, set[str | None]] = {}
+    for row in found.observed.to_pylist():
+        named_filers.setdefault(row["observed"], set()).add(row["provenance"])
+    expected_filers: dict[int, set[str | None]] = {}
+    for position, (variable, donor, recipient) in enumerate(queries):
+        for (v, d, r), filers in by_series.items():
+            if v == variable and r == recipient and (open_roles or d == donor):
+                expected_filers.setdefault(position, set()).update(filers)
+    assert named_filers == expected_filers
+    assert found.observed.num_rows == sum(len(filers) for filers in expected_filers.values())

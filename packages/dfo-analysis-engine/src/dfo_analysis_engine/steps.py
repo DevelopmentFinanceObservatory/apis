@@ -299,7 +299,7 @@ def _unit_side(part: UnitPart) -> SimpleUnit | VariableSide:
 
 
 RATIO_UNIT = SimpleUnit(ref="dimensionless")
-"""The unit of a dimensionless ratio, such as a relative growth rate."""
+"""The unit of a dimensionless ratio whose rows state no unit."""
 
 
 def step_unit(unit: UnitCell | None, *, ratio: bool = False) -> StepUnit:

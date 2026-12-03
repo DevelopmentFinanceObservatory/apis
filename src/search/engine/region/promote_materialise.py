@@ -7,6 +7,7 @@ from collections.abc import Sequence
 
 from materialise.facets import role_bearing_facet_candidates_of
 from materialise.roles import axis_noun
+from origin_catalogue import unit_lifted_reads
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import Facet
 from search.engine.envelope import now_ms
@@ -51,9 +52,11 @@ def _raise_candidate_facet_refusal(state: _PromoteState, draft: NoDataDraft) -> 
     """Refuse a missing role-bearing facet before returning scoped no-data.
 
     Source admission can leave the served coverage empty before the normal
-    post-materialisation facet gate runs.  A posted pin must still be judged
+    post-materialisation facet gate runs. A posted pin must still be judged
     against globally admitted candidate facets at the same role tuples, so
     an unavailable pin remains a client-correctable ``facet_not_available``.
+    The judgement reads with the identity's unit hold lifted
+    (`origin_catalogue.unit_lifted_reads`), as a first answer reads it.
     """
     if (
         draft.reason != "no_observations"
@@ -61,6 +64,13 @@ def _raise_candidate_facet_refusal(state: _PromoteState, draft: NoDataDraft) -> 
         or not is_role_bearing(state.shape_draft)
     ):
         return
+    with unit_lifted_reads():
+        _raise_role_candidate_refusal(state, draft.sv_dcids)
+
+
+def _raise_role_candidate_refusal(state: _PromoteState, sv_dcids: list[str]) -> None:
+    """Refuse a missing role-bearing facet, judged against globally admitted candidate
+    facets at the read's role tuples."""
     from search.engine.facet_refusals import candidate_facet_refusal
 
     member_facts, _index_sourced = shape_member_facts(
@@ -78,7 +88,7 @@ def _raise_candidate_facet_refusal(state: _PromoteState, draft: NoDataDraft) -> 
     lifetime_candidates_by_sv = {
         sv: published(datasets, sv, lifetime)
         for sv, lifetime in role_bearing_facet_candidates_of(
-            stat_vars=list(draft.sv_dcids),
+            stat_vars=list(sv_dcids),
             role_bindings=state.place.roles.resolved_entities,
             coverage=state.coverage.index,
         ).items()

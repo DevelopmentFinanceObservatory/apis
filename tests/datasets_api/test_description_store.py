@@ -311,10 +311,23 @@ _RECORD_SCHEMA_DIGESTS = {
     1: "0bb8f26a863e0a7ed2a4a5500a078dcb45e96133bf78700fae694df77d640b42",
     2: "d23afdaef1a2f273b0145014153dc85f16d96a9266b652f298b94f9827cf2148",
     3: "af5d6e71ebe944ef6340910dc519b1db475424034eeda786015e792987844332",
+    4: "696ff47415a5c40fc63854e5a5340770729b2149511394c0d2354afc20e5cbef",
+    5: "0d174085f610a352e2c87c430515a453f1aedfd3a69482f3f02804a9ad8d3adb",
 }
 
 # The members each schema version added to the record's models, by model name.
-_ADDED_IN = {2: (("DimensionFacts", "within_set"),), 3: (("SimpleUnit", "deflation_basis"),)}
+_ADDED_IN = {
+    2: (("DimensionFacts", "within_set"),),
+    3: (("SimpleUnit", "deflation_basis"),),
+    4: (("Step", "reporters_summed"),),
+    5: (("Step", "reporters_combined"),),
+}
+
+# The values each schema version added to an enumerated member, by model and member name.
+_VALUES_ADDED_IN = {
+    4: (("CaveatFact", "kind", "reporters_summed"),),
+    5: (("CaveatFact", "kind", "reporters_combined"),),
+}
 
 # The digest of each schema version's record shape (`_record_shape`). Version 1's is that of
 # the version 1 image's own model, descriptions aside.
@@ -322,6 +335,8 @@ _RECORD_SHAPE_DIGESTS = {
     1: "e3197940e10137db6cf5e84378cc620b245468c7a176dc0e19e87e97b3b8aa66",
     2: "f4e469419b8dccce899ed42093ff5c21a009e879af0838f48bfde403fd366af0",
     3: "9a08b1a7da7df70b92bea03a305ec7fe8302209e9023f1ceb4842535df063be2",
+    4: "30527cf8e1061310ff3fec93cc9e374ba04925eac86d4bcfca656703c1808288",
+    5: "dfad7c33e7605e8a72523ef317ecdbb09a29abe8b801902966746b03dcb96ec6",
 }
 
 
@@ -347,6 +362,10 @@ def _record_shape(version: int) -> dict[str, Any]:
         if added > version:
             for model, member in members:
                 del schema["$defs"][model]["properties"][member]
+    for added, values in _VALUES_ADDED_IN.items():
+        if added > version:
+            for model, member, value in values:
+                schema["$defs"][model]["properties"][member]["enum"].remove(value)
     return cast(dict[str, Any], _without_descriptions(schema))
 
 
@@ -367,7 +386,7 @@ def test_the_record_model_is_the_one_its_schema_version_names() -> None:
     )
 
 
-@pytest.mark.parametrize("version", [1, 2, 3])
+@pytest.mark.parametrize("version", [1, 2, 3, 4, 5])
 def test_each_schema_version_reads_the_shape_its_image_validates(version: int) -> None:
     """A record stamped `version` is one an image of that version reads: this model at
     `version` keeps the shape that version's model had, so a change to the record's models

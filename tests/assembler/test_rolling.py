@@ -27,6 +27,8 @@ from assembler.rolling import (
     ROLLING_WINDOW_INVERTED,
     ROLLING_WINDOW_SIDE_OMITTED,
     RollingPeriodInvalid,
+    period_fields,
+    period_mode,
 )
 from assembler.testing import build_resolved_frame, malaria_ethiopia_resolved_frame
 
@@ -974,3 +976,383 @@ def test_a_widened_bar_chart_draws_at_the_period_every_bar_shares(write, render)
     assert _warnings(rendered) == [
         {"kind": "coverage_gap", "detail": "1 series has no 2024 value: Ghana"}
     ]
+
+
+# -- period mode -----------------------------------------------------------------
+
+
+def _drawn(member: str, *, through: str, **fields) -> dict[str, object]:
+    """A minted `member` whose one series holds a value up to `through` and a status after."""
+    points = [
+        {"period": "2015", "value": 1.0},
+        {"period": through, "value": 2.0},
+        {"period": "2030", "status": "missing"},
+    ]
+    if member == "table":
+        return {"type": member, "rows": points, **fields}
+    return {"type": member, "series": [{"id": "series_1", "points": points}], **fields}
+
+
+_LINE = _drawn("line_chart", through="2024")
+_ENTITY_BARS = {"type": "bar_chart", "category_axis": {"mode": "entity", "period": "2023"}}
+_PERIOD_BARS = _drawn("bar_chart", through="2024", category_axis={"mode": "period"})
+
+
+def _stored(member: str, **fields) -> dict[str, object]:
+    return {
+        "type": member,
+        "frame_ref": {"spec_id": _SPEC_ID, "content_version": "cv_" + "1" * 32},
+        "select": {"stat_var": _STAT_VAR, "recipient": "country/KEN"},
+        **fields,
+    }
+
+
+@pytest.mark.parametrize(
+    ("intent", "component", "expected"),
+    [
+        pytest.param(
+            _stored("line_chart", window={"start": "2015", "end": "2024"}),
+            _LINE,
+            "fixed",
+            id="literal-window",
+        ),
+        pytest.param(
+            _stored("line_chart", window={"start": "2015", "end": _LATEST}),
+            _LINE,
+            "rolling",
+            id="relative-end",
+        ),
+        pytest.param(
+            _stored("table", window={"start": _back(-4), "end": "2024"}),
+            {"type": "table"},
+            "rolling",
+            id="relative-start",
+        ),
+        pytest.param(
+            _stored("line_chart", window={"end": "2024"}),
+            _LINE,
+            "rolling",
+            id="omitted-start",
+        ),
+        pytest.param(
+            _stored("line_chart", window={"start": "2015"}),
+            _LINE,
+            "rolling",
+            id="omitted-end",
+        ),
+        pytest.param(_stored("line_chart"), _LINE, "rolling", id="no-window"),
+        pytest.param(
+            _stored("line_chart", window={"start": "2000", "end": "2030"}),
+            _drawn("line_chart", through="2023"),
+            "rolling",
+            id="window-end-past-the-data",
+        ),
+        pytest.param(
+            _stored("table", window={"start": "2000", "end": "2030"}),
+            _drawn("table", through="2023"),
+            "rolling",
+            id="table-window-end-past-the-data",
+        ),
+        pytest.param(
+            _stored("bar_chart", window={"start": "2000", "end": "2030"}),
+            _drawn("bar_chart", through="2023", category_axis={"mode": "period"}),
+            "rolling",
+            id="period-bars-window-end-past-the-data",
+        ),
+        pytest.param(
+            _stored("table", window={"start": "2000", "end": "2023"}),
+            _drawn("table", through="2023"),
+            "fixed",
+            id="window-end-at-the-data-end",
+        ),
+        pytest.param(
+            _stored(
+                "stat_card",
+                window={"start": "2000", "end": "2030"},
+                change={"basis": ["2020", "2023"]},
+            ),
+            {"type": "stat_card", "period": "2023"},
+            "fixed",
+            id="literal-change-basis-window-past-the-data",
+        ),
+        pytest.param(
+            _stored("stat_card", change={"basis": [_back(-1), _LATEST]}),
+            {"type": "stat_card"},
+            "rolling",
+            id="relative-change-basis",
+        ),
+        pytest.param(
+            _stored("stat_card", change={"basis": ["2020", "2023"]}),
+            {"type": "stat_card"},
+            "fixed",
+            id="literal-change-basis-without-window",
+        ),
+        pytest.param(
+            _stored("stat_card", window={"start": "2022", "end": "2024"}),
+            {"type": "stat_card", "period": "2023"},
+            "rolling",
+            id="stat-card-latest-point-before-window-end",
+        ),
+        pytest.param(
+            _stored("stat_card", window={"start": "2022", "end": "2024"}),
+            {"type": "stat_card", "period": "2024"},
+            "fixed",
+            id="stat-card-latest-point-at-window-end",
+        ),
+        pytest.param(
+            _stored("stat_card", window={"start": "2023", "end": "2023"}),
+            {"type": "stat_card", "period": "2023"},
+            "fixed",
+            id="stat-card-one-period-window",
+        ),
+        pytest.param(
+            _stored(
+                "stat_card",
+                window={"start": _back(-5), "end": _LATEST},
+                change={"basis": ["2020", "2023"]},
+            ),
+            {"type": "stat_card", "period": "2023"},
+            "fixed",
+            id="literal-change-basis-relative-window",
+        ),
+        pytest.param(
+            _stored("bar_chart", window={"start": "2022", "end": "2024"}),
+            _ENTITY_BARS,
+            "rolling",
+            id="entity-bars-shared-period-before-window-end",
+        ),
+        pytest.param(
+            _stored("bar_chart", window={"start": "2022", "end": "2024"}),
+            {"type": "bar_chart", "category_axis": {"mode": "entity", "period": "2024"}},
+            "fixed",
+            id="entity-bars-shared-period-at-window-end",
+        ),
+        pytest.param(
+            _stored("bar_chart", window={"start": "2022", "end": "2024"}),
+            _PERIOD_BARS,
+            "fixed",
+            id="period-bars-literal-window",
+        ),
+        pytest.param(
+            {"type": "note_narration", "text": "A note."},
+            {"type": "note_narration"},
+            "fixed",
+            id="note",
+        ),
+    ],
+)
+def test_period_mode_reads_whether_the_drawn_periods_stay_put(intent, component, expected):
+    assert period_mode(intent=intent, component=component) == expected
+
+
+def _line(start: str, end: str, *, values: tuple[str, ...]) -> dict[str, object]:
+    """A minted line chart over the resolved window `start`..`end`, holding a value in each
+    period of `values`."""
+    return {
+        "type": "line_chart",
+        "x_axis": {"window": {"start": start, "end": end}},
+        "series": [{"id": "series_1", "points": [{"period": one, "value": 1.0} for one in values]}],
+    }
+
+
+def _table(periods: tuple[str, ...], *, values: tuple[str, ...]) -> dict[str, object]:
+    """A minted table with one row per period of `periods`, a value in those of `values`
+    and a `missing` status in the rest, as a bound series covers its whole window."""
+    return {
+        "type": "table",
+        "rows": [
+            {"period": one, "value": 1.0} if one in values else {"period": one, "status": "missing"}
+            for one in periods
+        ],
+    }
+
+
+_YEARS = tuple(str(year) for year in range(2020, 2025))
+_STAT_CARD = {"type": "stat_card", "period": "2024", "value": 1.0}
+_STAT_CARD_CHANGE = {
+    **_STAT_CARD,
+    "change": {"derivation": "difference", "basis": ["2023", "2024"], "value": 1.0},
+}
+
+
+@pytest.mark.parametrize(
+    ("intent", "component", "expected"),
+    [
+        pytest.param(
+            _stored("line_chart", window={"start": _back(-4), "end": _LATEST}),
+            _line("2020", "2024", values=_YEARS),
+            ("2020", "2024", 5, "year"),
+            id="latest-five-years",
+        ),
+        pytest.param(
+            _stored("line_chart", window={"start": _back(-4), "end": _LATEST}),
+            _line("2020", "2024", values=_YEARS[1:]),
+            ("2020", "2024", 5, "year"),
+            id="latest-five-years-first-year-empty",
+        ),
+        pytest.param(
+            _stored("table", window={"start": _back(-4), "end": _LATEST}),
+            _table(_YEARS, values=_YEARS[1:]),
+            ("2020", "2024", 5, "year"),
+            id="table-latest-five-years",
+        ),
+        pytest.param(
+            _stored("table", window={"start": _back(-4), "end": _LATEST}),
+            _table(_YEARS[2:], values=_YEARS[2:]),
+            ("2022", "2024", None, "year"),
+            id="table-rows-cover-three-of-five-years",
+        ),
+        pytest.param(
+            _stored("table", window={"start": _back(-4), "end": _LATEST}),
+            _table(_YEARS, values=()),
+            ("2020", "2024", None, "year"),
+            id="table-without-a-value",
+        ),
+        pytest.param(
+            _stored("table", window={"start": "2020", "end": "2024"}),
+            _table(_YEARS, values=_YEARS),
+            ("2020", "2024", None, "year"),
+            id="table-literal-window",
+        ),
+        pytest.param(
+            _stored("line_chart", window={"start": _back(-11), "end": _LATEST}),
+            _line("2024-01", "2024-12", values=("2024-01", "2024-12")),
+            ("2024-01", "2024-12", 12, "month"),
+            id="latest-twelve-months",
+        ),
+        pytest.param(
+            _stored("line_chart", window={"start": "2023-01", "end": "2023-06"}),
+            _line("2023-01", "2023-06", values=("2023-01", "2023-06")),
+            ("2023-01", "2023-06", None, "month"),
+            id="literal-month-window",
+        ),
+        pytest.param(
+            _stored("line_chart", window={"start": "2015", "end": "2024"}),
+            _line("2015", "2024", values=("2015", "2024")),
+            ("2015", "2024", None, "year"),
+            id="literal-window",
+        ),
+        pytest.param(
+            _stored("line_chart", window={"start": "2000", "end": "2030"}),
+            _line("2000", "2030", values=("2015", "2023")),
+            ("2000", "2030", None, "year"),
+            id="literal-window-data-stops-early",
+        ),
+        pytest.param(
+            _stored("line_chart", window={"start": "2015"}),
+            _line("2015", "2024", values=("2015", "2024")),
+            ("2015", "2024", None, "year"),
+            id="one-sided-window",
+        ),
+        pytest.param(
+            _stored("line_chart"),
+            _line("2010", "2024", values=("2010", "2024")),
+            ("2010", "2024", None, "year"),
+            id="no-window",
+        ),
+        pytest.param(
+            _stored("line_chart", window={"start": "2015", "end": _LATEST}),
+            _line("2015", "2024", values=("2015", "2024")),
+            ("2015", "2024", None, "year"),
+            id="literal-start-relative-end",
+        ),
+        pytest.param(
+            _stored("line_chart", window={"start": _back(-4), "end": _back(-1)}),
+            _line("2019", "2023", values=("2019", "2023")),
+            ("2019", "2023", None, "year"),
+            id="relative-end-before-latest",
+        ),
+        pytest.param(
+            _stored("bar_chart", window={"start": _back(-4), "end": _LATEST}),
+            {
+                "type": "bar_chart",
+                "category_axis": {"mode": "period", "window": {"start": "2020", "end": "2024"}},
+                "series": [{"id": "series_1", "points": [{"period": "2024", "value": 1.0}]}],
+            },
+            ("2020", "2024", 5, "year"),
+            id="period-bars-latest-five-years",
+        ),
+        pytest.param(
+            _stored("bar_chart", window={"start": _LATEST, "end": _LATEST}),
+            _ENTITY_BARS,
+            ("2023", "2023", 1, "year"),
+            id="entity-bars-at-the-latest-period",
+        ),
+        pytest.param(
+            _stored("bar_chart", window={"start": _back(-4), "end": _LATEST}),
+            _ENTITY_BARS,
+            ("2023", "2023", None, "year"),
+            id="entity-bars-pick-one-period-of-five",
+        ),
+        pytest.param(
+            _stored("stat_card", window={"start": _LATEST, "end": _LATEST}),
+            _STAT_CARD,
+            ("2024", "2024", 1, "year"),
+            id="stat-card-at-the-latest-period",
+        ),
+        pytest.param(
+            _stored("stat_card", window={"start": _back(-4), "end": _LATEST}),
+            _STAT_CARD,
+            ("2024", "2024", None, "year"),
+            id="stat-card-picks-one-period-of-five",
+        ),
+        pytest.param(
+            _stored(
+                "stat_card",
+                window={"start": _back(-4), "end": _LATEST},
+                change={"basis": [_back(-1), _LATEST]},
+            ),
+            _STAT_CARD_CHANGE,
+            ("2023", "2024", None, "year"),
+            id="stat-card-change",
+        ),
+        pytest.param(
+            _stored(
+                "stat_card",
+                window={"start": _back(-4), "end": _LATEST},
+                change={"basis": [_LATEST, _back(-3)]},
+            ),
+            {
+                **_STAT_CARD,
+                "period": "2021",
+                "change": {"derivation": "difference", "basis": ["2024", "2021"], "value": 1.0},
+            },
+            ("2021", "2024", None, "year"),
+            id="stat-card-change-inverted-basis",
+        ),
+        pytest.param(
+            {"type": "note_narration", "text": "A note."},
+            {"type": "note_narration"},
+            (None, None, None, None),
+            id="note",
+        ),
+    ],
+)
+def test_period_fields_state_the_window_a_card_draws(intent, component, expected):
+    start, end, latest_periods, grain = expected
+
+    fields = period_fields(intent=intent, component=component)
+
+    assert fields == {
+        "period_mode": period_mode(intent=intent, component=component),
+        "period_start": start,
+        "period_end": end,
+        "latest_periods": latest_periods,
+        "period_grain": grain,
+    }
+
+
+def test_a_stored_window_a_render_draws_again_states_its_period_mode(write):
+    """The bar chart the stated-window test draws picks 2023 inside 2022..2024, so a newer
+    frame with 2024 for every series moves it."""
+    frame = _frame(_KENYA_LAGS)
+    intent = _intent(
+        frame,
+        member="bar_chart",
+        recipients=list(_KENYA_LAGS),
+        window={"start": "2022", "end": "2024"},
+    )
+
+    reply = write(frame, intent)
+
+    assert period_mode(intent=intent, component=_component(reply)) == "rolling"

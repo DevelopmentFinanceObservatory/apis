@@ -6,7 +6,9 @@ from __future__ import annotations
 
 import csv
 import dataclasses
+import hashlib
 import io
+import json
 import logging
 import zipfile
 from collections.abc import Callable, Iterator, Mapping
@@ -32,13 +34,14 @@ from assembler.testing import (
 )
 from assembler.write_token import SHARE_WRITE_TOKEN_PREFIX, mint_write_token
 from datasets_api.retention import RetentionUnreadable
+from datasets_api.store_errors import DatasetsStoreUnavailable
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
 from dfo_platform.app import create_app
 from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
 from dfo_platform.config import CallerSettings
 from presentation_api.app import presentation_surface
 from presentation_api.doors.shares import SHARES_DEPS_SLOT
-from presentation_api.newest_frames import NewestNotReady, NewestPending
+from presentation_api.newest_frames import NewestNotReady, NewestPending, NewestUnreplayable
 from presentation_store import LiveShareStore, PresentationStoreUnavailable
 from tests.presentation_api.test_shares_door import _Allowances
 from tests.presentation_store.conftest import FakePresentationStore
@@ -79,14 +82,14 @@ class _Newest:
     check runs."""
 
     def __init__(self) -> None:
-        self.answer: FrameRef | NewestPending | Exception | None = None
+        self.answer: FrameRef | NewestPending | NewestUnreplayable | Exception | None = None
         self.asked: list[FrameRef] = []
         self.renderings: list[Mapping[str, object] | None] = []
         self.during: Callable[[], None] | None = None
 
     def newest(
         self, frame: FrameRef, *, rendering: Mapping[str, object] | None
-    ) -> FrameRef | NewestPending:
+    ) -> FrameRef | NewestPending | NewestUnreplayable:
         self.asked.append(frame)
         self.renderings.append(rendering)
         if (during := self.during) is not None:
@@ -162,12 +165,13 @@ class _Door:
         assert resp.status_code == 201, resp.json()
         return resp.json()["component_id"]
 
-    def share(self, *component_ids: str, latest: bool) -> dict:
+    def share(self, *component_ids: str, latest: bool, kind: str = "card") -> dict:
         resp = self.client.post(
             "/api/presentation/shares",
             json={
                 "cards": [{"component_id": cid, "revision": 1} for cid in component_ids],
                 "latest": latest,
+                "kind": kind,
             },
             headers=_HEADERS,
         )
@@ -216,6 +220,10 @@ def _serve_door(
     app = create_app([surface], cors_origins=cors_origins)
     with TestClient(app, raise_server_exceptions=False, headers=_HEADERS) as client:
         yield _Door(client, frame_store=frame_store, newest=newest, presentation=presentation)
+
+
+def _wire(frame: FrameRef) -> dict[str, str]:
+    return {"spec_id": frame.spec_id, "content_version": frame.content_version}
 
 
 def _values(body: dict) -> list[float]:
@@ -271,6 +279,24 @@ def test_a_live_slots_card_is_drawn_on_the_frame_its_data_serves(
     assert door.newest.renderings == [_rendering(_STORED)]
 
 
+def _frameless_card_etag(share_id: str, body: Mapping[str, Any], *, mode: str) -> str:
+    """The ETag a slot card read carried while its body stated no `frame`: the hash of the
+    share, mode, slot, card, frame, freshness, route and retention, with no body version."""
+    frame = body["frame"]
+    validator = {
+        "share": share_id,
+        "mode": mode,
+        "slot": 1,
+        "card": [body["component_id"], body["revision"]],
+        "frame": [frame["spec_id"], frame["content_version"]],
+        "freshness": body["freshness"],
+        "variant": "card",
+        "drawn_with": [body["retention"], None],
+    }
+    encoded = json.dumps(validator, sort_keys=True, separators=(",", ":")).encode()
+    return f'"{hashlib.sha256(encoded).hexdigest()[:32]}"'
+
+
 def test_a_snapshot_slots_card_is_the_cards_read_with_a_strong_etag(door: _Door):
     card = door.card()
     share = door.share(card, latest=False)
@@ -279,12 +305,19 @@ def test_a_snapshot_slots_card_is_the_cards_read_with_a_strong_etag(door: _Door)
     resp = door.slot_card(share["id"], headers={"accept-encoding": "identity"})
     etag = resp.headers["etag"]
     again = door.slot_card(share["id"], headers={"if-none-match": etag})
+    # A cache holding the body from before the card read stated its frame gets the new body.
+    stale_etag = _frameless_card_etag(share["id"], resp.json(), mode="snapshot")
+    frameless = door.slot_card(
+        share["id"], headers={"if-none-match": stale_etag, "accept-encoding": "identity"}
+    )
 
     assert resp.status_code == 200
-    assert resp.json() == {**read, "freshness": "current"}
+    assert resp.json() == {**read, "frame": _wire(_STORED), "freshness": "current"}
     assert resp.headers["cache-control"] == "public, max-age=300"
     assert etag.startswith('"') and etag.endswith('"')
     assert (again.status_code, again.content) == (304, b"")
+    assert (frameless.status_code, frameless.headers["etag"]) == (200, etag)
+    assert frameless.json()["frame"] == _wire(_STORED)
     served = door.client.get(f"/api/presentation/shares/{share['id']}/history").json()["served"]
     assert [entry["frame"]["content_version"] for entry in served] == [_STORED.content_version]
     assert door.newest.asked == []
@@ -647,6 +680,27 @@ def test_a_live_slot_logs_the_code_of_the_refusal_that_left_it_stale(
     assert getattr(record, JSON_FIELDS_ATTR) == fields
 
 
+@pytest.mark.parametrize("code", ["recipe_not_migrated", "recipe_frozen"])
+def test_a_live_slot_whose_recipe_no_run_replays_stays_stale_without_a_traceback(
+    door: _Door, caplog: pytest.LogCaptureFixture, code: str
+):
+    """A derived card whose recipe no run replays keeps its last frame `stale`, logged with the
+    refusal's code and no traceback, and is checked again only after `FRESHNESS_WINDOW`."""
+    share = door.share(door.card(), latest=True)
+    door.newest.answer = NewestUnreplayable(code=code)
+
+    with caplog.at_level(logging.INFO, logger="presentation_api.share_slots"):
+        first = door.data(share["id"])
+    door.later(minutes=14)
+    inside = door.data(share["id"])
+
+    assert _stated(first) == _stated(inside) == ("stale", _STORED.content_version, "live")
+    assert door.newest.asked == [_STORED]
+    records = [one for one in caplog.records if one.name == "presentation_api.share_slots"]
+    assert [(one.levelno, one.exc_info) for one in records] == [(logging.INFO, None)]
+    assert getattr(records[0], JSON_FIELDS_ATTR) == {"code": code}
+
+
 def test_a_slot_whose_stored_intent_no_longer_draws_tells_its_reader_not_to_retry(door: _Door):
     """The share's reader cannot change the card's stored intent, so a refusal of it states
     `do_not_retry` where the card's own write would state `correct_and_retry`."""
@@ -804,6 +858,9 @@ def test_a_replacement_puts_a_new_card_in_the_slot_with_no_check(door: _Door):
     assert door.newest.asked == [_STORED, _STORED]
 
 
+_FRAME_QUERY = f"spec_id={_STORED.spec_id}&content_version={_STORED.content_version}"
+
+
 @pytest.mark.parametrize(
     ("path", "status", "code"),
     [
@@ -811,8 +868,37 @@ def test_a_replacement_puts_a_new_card_in_the_slot_with_no_check(door: _Door):
         ("slots/0/data", 400, "request_invalid"),
         ("slots/1/data?format=zip", 400, "request_invalid"),
         ("slots/1/data?bundle=true", 400, "request_invalid"),
+        (f"slots/1/data?spec_id={_STORED.spec_id}", 400, "request_invalid"),
+        (f"slots/1?content_version={_STORED.content_version}", 400, "request_invalid"),
+        (
+            f"slots/1?spec_id=spec-x&content_version={_STORED.content_version}",
+            400,
+            "request_invalid",
+        ),
+        (f"slots/1/data?{_FRAME_QUERY}&component_id=c-x", 400, "request_invalid"),
+        (f"slots/1?{_FRAME_QUERY}&revision=1", 400, "request_invalid"),
+        ("slots/1/data?component_id=c-x&revision=1", 400, "request_invalid"),
+        (f"slots/1?{_FRAME_QUERY}&component_id=c-x&revision=0", 400, "request_invalid"),
+        (
+            f"slots/1/data?{_FRAME_QUERY}&component_id=not%20an%20id&revision=1",
+            400,
+            "request_invalid",
+        ),
     ],
-    ids=["no-such-slot", "slot-zero", "unknown-format", "json-bundle"],
+    ids=[
+        "no-such-slot",
+        "slot-zero",
+        "unknown-format",
+        "json-bundle",
+        "spec-id-alone",
+        "content-version-alone",
+        "malformed-spec-id",
+        "component-id-without-revision",
+        "revision-without-component-id",
+        "card-without-frame",
+        "revision-zero",
+        "malformed-component-id",
+    ],
 )
 def test_a_slot_the_share_does_not_have_refuses(door: _Door, path: str, status: int, code: str):
     share = door.share(door.card(), latest=True)
@@ -860,7 +946,7 @@ def test_a_slot_whose_frame_does_not_load_answers_by_cause(
 
 def test_an_emptied_slot_and_a_notes_slot_answer_not_found(door: _Door):
     note = door.card({"type": "note_narration", "text": "Grants rose."})
-    share = door.share(door.card(), note, latest=True)
+    share = door.share(door.card(), note, latest=True, kind="canvas")
     door.client.put(
         f"/api/presentation/shares/{share['id']}",
         json={"cards": [{"component_id": note, "revision": 1}]},
@@ -1020,7 +1106,7 @@ def test_the_history_reads_each_frames_retention_once(door: _Door, monkeypatch: 
         return {"pinned": True}
 
     monkeypatch.setattr(presentation_retention, "frame_retention", stated)
-    share = door.share(door.card(), door.card(), door.card(), latest=True)
+    share = door.share(door.card(), door.card(), door.card(), latest=True, kind="canvas")
     read.clear()
 
     served = door.client.get(f"/api/presentation/shares/{share['id']}/history").json()["served"]
@@ -1057,7 +1143,7 @@ def test_a_create_and_a_replace_record_what_the_slots_show_before_any_read(door:
 
 def test_the_history_records_a_slot_a_replace_empties_and_refills(door: _Door):
     cards = [door.card(), door.card(), door.card()]
-    share = door.share(*cards, latest=True)
+    share = door.share(*cards, latest=True, kind="canvas")
     share_path = f"/api/presentation/shares/{share['id']}"
 
     def replace(*shown: str) -> None:
@@ -1182,6 +1268,7 @@ def test_a_replace_or_a_replayed_create_records_the_frame_a_kept_live_slot_serve
     body = {
         "cards": [{"component_id": kept, "revision": 1}],
         "latest": True,
+        "kind": "canvas",
         "write_token": mint_write_token(prefix=SHARE_WRITE_TOKEN_PREFIX),
     }
     share = door.client.post("/api/presentation/shares", json=body, headers=_HEADERS).json()
@@ -1207,7 +1294,7 @@ def test_a_replace_or_a_replayed_create_records_the_frame_a_kept_live_slot_serve
 
 def test_a_snapshot_conversion_keeps_and_pins_the_frame_each_slot_serves(door: _Door):
     card, other = door.card(), door.card()
-    share = door.share(card, other, latest=True)
+    share = door.share(card, other, latest=True, kind="canvas")
     door.newest.answer = _MOVED
     door.data(share["id"], 1)
     door.frame_store._pins.clear()
@@ -1247,3 +1334,225 @@ def test_a_snapshot_conversion_keeps_and_pins_the_frame_each_slot_serves(door: _
         headers={_TOKEN: share["write_token"]},
     )
     assert (replaced.status_code, replaced.json()["code"]) == (409, "share_not_replaceable")
+
+
+def _hold(
+    monkeypatch: pytest.MonkeyPatch, retention: dict[FrameRef, dict[str, object] | Exception | None]
+) -> list[FrameRef]:
+    """State each frame's retention as `retention` gives it, raising an exception it gives.
+    Returns the frames whose retention was read, in order."""
+    read: list[FrameRef] = []
+
+    def stated(frame_ref: FrameRef, *, snapshot_reader) -> dict[str, object] | None:
+        read.append(frame_ref)
+        answer = retention[frame_ref]
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(presentation_retention, "frame_retention", stated)
+    return read
+
+
+def _named(door: _Door, route: str, share_id: str, frame: FrameRef, **headers: str):
+    path = f"/api/presentation/shares/{share_id}/slots/1{'/data' if route == 'data' else ''}"
+    return door.client.get(path, params=_wire(frame), headers=headers)
+
+
+@pytest.mark.parametrize("route", ["data", "card"])
+@pytest.mark.parametrize(
+    ("frame", "freshness"),
+    [(_STORED, "stale"), (_MOVED, "current")],
+    ids=["served-before-the-newest", "newest-served"],
+)
+def test_a_read_naming_a_frame_the_slot_served_serves_it_with_no_check(
+    door: _Door, monkeypatch: pytest.MonkeyPatch, route: str, frame: FrameRef, freshness: str
+):
+    read = _hold(monkeypatch, {_STORED: {"pinned": True}, _MOVED: {"pinned": True}})
+    share = door.share(door.card(), latest=True)
+    door.newest.answer = _MOVED
+    moved = door.data(share["id"]) if route == "data" else door.slot_card(share["id"])
+    history = door.client.get(f"/api/presentation/shares/{share['id']}/history").json()
+    read.clear()
+
+    named = _named(door, route, share["id"], frame, **{"if-none-match": '"other"'})
+    reads = list(read)
+    again = _named(door, route, share["id"], frame, **{"if-none-match": named.headers["etag"]})
+
+    assert named.status_code == 200, named.json()
+    body = named.json()
+    assert (body["frame"], body["freshness"]) == (_wire(frame), freshness)
+    assert moved.json()["frame"] == _wire(_MOVED)
+    moved_by = _MOVED_BY if frame == _MOVED else 0.0
+    if route == "data":
+        assert _values(body) == [row["value"] + moved_by for row in malaria_ethiopia_rows()]
+    else:
+        assert _drawn_on(body) == frame.content_version
+        assert body["retention"] == {"pinned": True}
+    # One retention read serves the checks, the body and the ETag.
+    assert reads == [frame]
+    assert named.headers["cache-control"] == "public, max-age=300"
+    assert named.headers["x-dfo-freshness"] == freshness
+    assert "x-dfo-checked-at" not in named.headers
+    assert (again.status_code, again.headers["etag"]) == (304, named.headers["etag"])
+    assert again.headers["cache-control"] == "public, max-age=300"
+    # The named reads ran no check and recorded nothing, so the slot still serves its check.
+    assert door.newest.asked == [_STORED]
+    assert door.client.get(f"/api/presentation/shares/{share['id']}/history").json() == history
+    assert door.data(share["id"]).json()["frame"] == _wire(_MOVED)
+
+
+def _revised(door: _Door) -> tuple[str, int]:
+    """A card revised once: its component id and the revision the revise made."""
+    created = door.client.post(
+        "/api/presentation/components",
+        json={
+            "intent": {
+                "type": "line_chart",
+                "frame_ref": _wire(_STORED),
+                "select": {
+                    "stat_var": "dcid:MalariaGrantDisbursements",
+                    "recipient": "country/ETH",
+                },
+                "title": "Malaria grants to Ethiopia",
+            }
+        },
+        headers=_HEADERS,
+    ).json()
+    revised = door.client.patch(
+        f"/api/presentation/components/{created['component_id']}",
+        json={"intent": {"title": "Malaria grants to Ethiopia, revised"}},
+        headers={**_HEADERS, _TOKEN: created["write_token"]},
+    )
+    assert revised.status_code == 200, revised.json()
+    return created["component_id"], revised.json()["revision"]
+
+
+@pytest.mark.parametrize("route", ["data", "card"])
+@pytest.mark.parametrize("replacement", ["other-card", "new-revision"])
+@pytest.mark.parametrize("revalidate", [False, True], ids=["read", "revalidate"])
+def test_a_read_naming_a_card_refuses_once_a_replacement_is_served_on_the_same_frame(
+    door: _Door, monkeypatch: pytest.MonkeyPatch, route: str, replacement: str, revalidate: bool
+):
+    _hold(monkeypatch, {_STORED: {"pinned": True}})
+    if replacement == "other-card":
+        first, then = (door.card(), 1), (door.card(), 1)
+    else:
+        component_id, revision = _revised(door)
+        first, then = (component_id, revision - 1), (component_id, revision)
+    share = door.client.post(
+        "/api/presentation/shares",
+        json={"cards": [{"component_id": first[0], "revision": first[1]}], "latest": True},
+        headers=_HEADERS,
+    ).json()
+    path = f"/api/presentation/shares/{share['id']}/slots/1{'/data' if route == 'data' else ''}"
+
+    def read(card: tuple[str, int] | None, **headers: str):
+        named = _wire(_STORED)
+        if card is not None:
+            named |= {"component_id": card[0], "revision": str(card[1])}
+        return door.client.get(path, params=named, headers=headers)
+
+    before = read(first)
+    assert before.status_code == 200, before.json()
+    replaced = door.client.put(
+        f"/api/presentation/shares/{share['id']}",
+        json={"cards": [{"component_id": then[0], "revision": then[1]}]},
+        headers={_TOKEN: share["write_token"]},
+    )
+    assert replaced.status_code == 200, replaced.json()
+    # Both cards were served on _STORED, so the frame alone names either.
+    assert door.slot_card(share["id"]).json()["frame"] == _wire(_STORED)
+    headers = {"if-none-match": before.headers["etag"]} if revalidate else {}
+
+    pinned_old, pinned_new, frame_only = read(first, **headers), read(then), read(None)
+
+    assert (pinned_old.status_code, pinned_old.json()["code"]) == (404, "frame_not_served")
+    assert pinned_new.status_code == 200, pinned_new.json()
+    assert (pinned_new.json()["component_id"], pinned_new.json()["revision"]) == then
+    assert frame_only.status_code == 200, frame_only.json()
+    assert (frame_only.json()["component_id"], frame_only.json()["revision"]) == then
+    if route == "data":
+        assert _values(pinned_new.json()) == [row["value"] for row in malaria_ethiopia_rows()]
+
+
+_GONE = RetentionUnreadable(
+    subject_id=_STORED.spec_id, content_version=_STORED.content_version, reason="revoked"
+)
+
+
+@pytest.mark.parametrize("route", ["data", "card"])
+@pytest.mark.parametrize("if_none_match", [None, '"any"'], ids=["read", "revalidate"])
+@pytest.mark.parametrize(
+    ("case", "status", "code"),
+    [
+        ("never-served", 404, "frame_not_served"),
+        ("other-card", 404, "frame_not_served"),
+        ("held-until-passed", 410, "frame_expired"),
+        ("no-servable-version", 410, "frame_expired"),
+    ],
+)
+def test_a_read_naming_a_frame_refuses_one_the_slot_never_served_or_whose_retention_ended(
+    door: _Door,
+    monkeypatch: pytest.MonkeyPatch,
+    route: str,
+    if_none_match: str | None,
+    case: str,
+    status: int,
+    code: str,
+):
+    held = (_START - timedelta(days=1)).isoformat()
+    stored = _GONE if case == "no-servable-version" else {"pinned": False, "held_until": held}
+    _hold(monkeypatch, {_STORED: stored, _MOVED: {"pinned": True}})
+    share = door.share(door.card(), latest=True)
+    if case == "other-card":
+        # The slot served _MOVED for its first card, then a replace put another card in it.
+        door.newest.answer = _MOVED
+        door.data(share["id"])
+        door.client.put(
+            f"/api/presentation/shares/{share['id']}",
+            json={"cards": [{"component_id": door.card(), "revision": 1}]},
+            headers={_TOKEN: share["write_token"]},
+        )
+    frame = _MOVED if case in ("never-served", "other-card") else _STORED
+    headers = {} if if_none_match is None else {"if-none-match": if_none_match}
+
+    resp = _named(door, route, share["id"], frame, **headers)
+
+    assert (resp.status_code, resp.json()["code"], resp.json()["retry_mode"]) == (
+        status,
+        code,
+        "do_not_retry",
+    )
+    assert resp.headers["access-control-allow-origin"] == "*"
+
+
+@pytest.mark.parametrize("route", ["data", "card"])
+@pytest.mark.parametrize(
+    ("answer", "status", "code", "retryable"),
+    [
+        (DatasetsStoreUnavailable("exemplar"), 503, "service_unavailable", True),
+        (RuntimeError("retention read failed"), 500, "internal_error", False),
+        (None, 503, "service_unavailable", True),
+    ],
+    ids=["store-unavailable", "unexpected-failure", "no-snapshot-reader"],
+)
+def test_a_read_naming_a_frame_whose_retention_cannot_be_read_answers_its_cause_and_never_410(
+    door: _Door,
+    monkeypatch: pytest.MonkeyPatch,
+    route: str,
+    answer: Exception | None,
+    status: int,
+    code: str,
+    retryable: bool,
+):
+    _hold(monkeypatch, {_STORED: answer})
+    share = door.share(door.card(), latest=True)
+
+    resp = _named(door, route, share["id"], _STORED)
+
+    assert (resp.status_code, resp.json()["code"], resp.json()["retryable"]) == (
+        status,
+        code,
+        retryable,
+    )

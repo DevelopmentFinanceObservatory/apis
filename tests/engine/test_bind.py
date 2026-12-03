@@ -16,12 +16,16 @@ from code_index import shared as code_index_shared
 from code_index.query import CodeIndex
 from code_index.shared import get_index
 from code_index.types import IndexStamp, MeasureValueRow, PartlyStatedValue, StatVarRow
+from origin_catalogue.families import FamilyKey
+from search.engine import bind as bind_module
 from search.engine.bind import (
     SlotBindingDraft,
     _build_universal_bind_prompt,
     _UniversalBindOutput,
     bind_universal,
+    covered_leaves,
     rank_elected,
+    reads_bound_values_alike,
     split_stray_bindings,
 )
 from search.engine.binders import BindRequest, GeminiBinder
@@ -35,13 +39,14 @@ from search.engine.region import value_labels
 from search.engine.region.phase_rank_bind import _stray_requirements
 from search.engine.region.place_set import PlaceNode, PlaceSet
 from search.engine.region.requirements import judge
-from search.engine.region.value_labels import model_only_values
+from search.engine.region.value_labels import _worded_values, named_values
 from search.engine.role_text import DoorRole
 from search.engine.shape import ShapeDraft, SlotKeyDraft
 from search.models import GraphRef, QuantityForm
 from tests.engine._binders import elected_reply, keep_the_pick
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
+from tests.engine._index_slots import CRS, IATI, dataset_flow_slot_keys
 from tests.engine._quantity import NO_QUANTITY
 
 # Helpers
@@ -234,7 +239,7 @@ def _debt_row(dcid: str, population_type: str, provenance: str, **constraints: s
         measurement_denominator=None,
         observation_properties=("financingRecipient",),
         constraint_properties=constraints,
-        provenances=(provenance,),
+        datasets=(provenance,),
     )
 
 
@@ -406,6 +411,11 @@ def test_bind_universal_unbinds_a_value_a_dataset_states_on_only_some_of_its_ser
 _AGE_SLOT = SlotKeyDraft(axis="how", property_dcid="undataAge", label="age")
 
 
+# The family the under-five shape stands for, held whole, so its taxonomy is the
+# family's and a drafted set narrows on it (`bind.narrows_at`).
+_UNDER5_FAMILY = FamilyKey("Person", "count", "measuredValue", None, None, False, False)
+
+
 @pytest.mark.parametrize(
     ("written", "taxonomy", "expected"),
     [
@@ -454,31 +464,53 @@ _AGE_SLOT = SlotKeyDraft(axis="how", property_dcid="undataAge", label="age")
             id="ambiguous-normalised-match-unbinds",
         ),
         pytest.param(
+            ["Female"],
+            ["undata/AGE-Y0T4", "undata/AGE-Y5T9"],
+            SlotBindingDraft(
+                axis="how",
+                property_dcid="undataAge",
+                kind="value",
+                value_dcids=["Female"],
+                drafted_by="reply",
+            ),
+            id="unmatched-value-binds-as-written",
+        ),
+        pytest.param(
             ["undataAGE-Y0T4", "Female"],
             ["undata/AGE-Y0T4", "undata/AGE-Y5T9"],
             SlotBindingDraft(
                 axis="how",
                 property_dcid="undataAge",
-                kind="set",
-                value_dcids=["undata/AGE-Y0T4", "Female"],
+                kind="value",
+                value_dcids=["undata/AGE-Y0T4"],
                 drafted_by="reply",
+                narrowed_out=("Female",),
             ),
-            id="unmatched-value-binds-as-written",
+            id="set-narrows-to-the-held-values",
         ),
     ],
 )
 def test_bind_universal_grounds_values_in_the_chosen_shapes_taxonomy(
-    bind, written, taxonomy, expected
+    bind, written, taxonomy, expected, monkeypatch: pytest.MonkeyPatch
 ):
     """under5-mortality-ethiopia-2015-2020: the model wrote ``undataAGE-Y0T4`` for
     ``undata/AGE-Y0T4``. A value grounds by exact or unique normalised match, an ambiguous
     one opens its slot while the elected shape stays chosen, and one matching nothing binds
-    as written for materialise to refuse as a value no member holds. A value the reply
+    as written for materialise to refuse as a value no member holds. A set holding such a
+    value beside a held one narrows to the held one, and the draft keeps the value it left
+    out (`SlotBindingDraft.narrowed_out`). A value the reply
     drafted stays the reply's draft once grounded, and a slot the engine opens is the
     engine's."""
+    # The UN tables hold the under-five family whole (`bound_values.held_family_exact`).
+    monkeypatch.setattr(
+        bind_module, "held_family_exact", lambda shape: shape.held_family == _UNDER5_FAMILY
+    )
     shapes = [
         _shape("other_shape", slot_keys=(_AGE_SLOT,), slot_taxonomy={"how:undataAge": ["x"]}),
-        _shape("under5", slot_keys=(_AGE_SLOT,), slot_taxonomy={"how:undataAge": taxonomy}),
+        dataclasses.replace(
+            _shape("under5", slot_keys=(_AGE_SLOT,), slot_taxonomy={"how:undataAge": taxonomy}),
+            held_family=_UNDER5_FAMILY,
+        ),
     ]
     output = elected_reply(
         1,
@@ -686,6 +718,34 @@ def test_a_bind_answer_the_schema_refuses_carries_its_usage_and_names_its_detail
     assert "response.parsed is None" in record.getMessage()
 
 
+@pytest.mark.parametrize(
+    ("index_sourced_taxonomy", "bound"),
+    [
+        pytest.param(True, ["Female"], id="taxonomy-of-the-index-rows"),
+        pytest.param(False, ["Female", "Male"], id="taxonomy-of-a-recall-sample"),
+    ],
+)
+def test_a_drafted_set_narrows_only_on_the_taxonomy_of_the_whole_family(
+    monkeypatch: pytest.MonkeyPatch, index_sourced_taxonomy: bool, bound: list[str]
+):
+    """The index carries the family the shape's identity denotes, so its members are the
+    whole family. A drafted set narrows to the values the slot's taxonomy holds only where
+    that taxonomy was read from the index's rows (`bind.narrows_at`); one read from a
+    recall sample may lack a value a member holds, and the set stays as written."""
+    monkeypatch.setattr(bind_module, "identity_member_facts", lambda shape: ({}, True))
+    shape = dataclasses.replace(
+        _shape("by_sex", slot_keys=(_GENDER_SLOT,), slot_taxonomy={"how:gender": ["Female"]}),
+        slot_taxonomy_index_sourced=index_sourced_taxonomy,
+    )
+    drafted = SlotBindingDraft(
+        axis="how", property_dcid="gender", kind="set", value_dcids=["Female", "Male"]
+    )
+
+    (grounded,) = bind_module.grounded_drafts([drafted], shape)
+
+    assert grounded.value_dcids == bound
+
+
 def _value(prop: str, value: str) -> SlotBindingDraft:
     return SlotBindingDraft(axis="how", property_dcid=prop, kind="value", value_dcids=[value])
 
@@ -701,7 +761,7 @@ def _value(prop: str, value: str) -> SlotBindingDraft:
 def test_a_value_bound_on_a_slot_the_elected_shape_lacks_is_disclosed(drafts):
     """The bind elects the population shape, which has no slots, and binds values on
     properties it lacks that no word of "population" names. Each stray value is the
-    model's alone (`model_only_values`), so the population reading answers and departs
+    model's alone (`value_labels.named_values` names it not), so the population reading answers and departs
     `measure_not_applied` under each value's name, and the trace records none of them."""
     result = _resolve_population(_ForeignSlotLLM(drafts))
 
@@ -712,6 +772,18 @@ def test_a_value_bound_on_a_slot_the_elected_shape_lacks_is_disclosed(drafts):
         value for draft in drafts for value in draft.value_dcids
     ]
     assert spec.resolved.trace.query_qualifiers == []
+
+
+def test_a_sole_option_on_a_slot_the_elected_shape_lacks_states_nothing():
+    """A ``sole_option`` value says only that the slot it was drafted on offered one value,
+    so on the population shape, which has no gender slot, it leaves the reply as no stray
+    (`split_stray_bindings`): the answer binds nothing for it, records no requirement and
+    departs nothing."""
+    sole = _value("gender", "Female").model_copy(update={"evidence": "sole_option"})
+    result = _resolve_population(_ForeignSlotLLM([sole]))
+
+    assert result.status == "definite"
+    assert result.departure_facts == {}
 
 
 @pytest.mark.parametrize(
@@ -764,10 +836,12 @@ def test_a_stray_value_is_met_by_an_answer_that_binds_it(monkeypatch, phrase, so
         capped_shapes=[population],
         label_dcids=lambda values: values,
         admitted_qualifiers=(),
+        menu_choices=(),
         query_qualifiers=[],
         variable="population",
         query_text=None,
         dropped_qualifier_phrases=(),
+        entity_texts=(),
     )
     setattr(state, source, (phrase,) if source == "dropped_qualifier_phrases" else phrase)
     stray = [_value("gender", "Female")]
@@ -782,15 +856,74 @@ def test_a_stray_value_is_met_by_an_answer_that_binds_it(monkeypatch, phrase, so
 def test_a_value_name_cannot_span_request_text_sources():
     state = SimpleNamespace(
         admitted_qualifiers=(),
+        menu_choices=(),
         query_qualifiers=[],
         variable="primary",
         query_text=None,
         dropped_qualifier_phrases=("education",),
+        entity_texts=(),
     )
 
-    assert model_only_values(
-        state, "crsPurpose", ["CRSPurposeCode11220"], {"CRSPurposeCode11220": "primary education"}
-    ) == ("CRSPurposeCode11220",)
+    assert (
+        named_values(
+            state,
+            "crsPurpose",
+            ["CRSPurposeCode11220"],
+            {"CRSPurposeCode11220": "primary education"},
+            settled=state,
+        )
+        == ()
+    )
+
+
+@pytest.mark.parametrize(
+    ("variable", "query_text", "places", "worded"),
+    [
+        pytest.param(
+            "aid",
+            "unspecified aid to Kenya",
+            ("Kenya",),
+            ("CRSPurposeCode998",),
+            id="a-name-outside-the-place-supports",
+        ),
+        pytest.param(
+            "aid",
+            "aid to developing countries unspecified",
+            ("developing countries unspecified",),
+            (),
+            id="a-word-of-the-place-supports-none",
+        ),
+        pytest.param(
+            "aid to developing countries unspecified",
+            "aid to developing countries unspecified",
+            ("developing countries unspecified",),
+            (),
+            id="a-variable-that-is-the-query",
+        ),
+    ],
+)
+def test_a_value_name_inside_a_place_is_the_places_word(variable, query_text, places, worded):
+    """ "Unspecified" names CRS purpose 998, but inside "developing countries unspecified",
+    the place the part names, it is the place's word and names no value
+    (`value_labels._worded_values`), also where extraction kept the whole query as the
+    variable."""
+    state = SimpleNamespace(
+        admitted_qualifiers=(),
+        query_qualifiers=[],
+        variable=variable,
+        query_text=query_text,
+        dropped_qualifier_phrases=(),
+        entity_texts=places,
+        entity_words={},
+        frame=SimpleNamespace(places=()),
+    )
+
+    assert (
+        _worded_values(
+            state, "crsPurpose", ["CRSPurposeCode998"], {"CRSPurposeCode998": "unspecified"}
+        )
+        == worded
+    )
 
 
 # The prompt's member sample uses recall members, even when the index has more.
@@ -987,7 +1120,7 @@ _EDUCATION_LEAVES = [
     f"CRSPurposeCode{code}"
     for code in (
         *(11110, 11120, 11130, 11182, 11220, 11230, 11231, 11232),
-        *(11240, 11250, 11260, 11320, 11330, 11420, 11430),
+        *(11240, 11250, 11260, 11320, 11321, 11322, 11330, 11420, 11430),
     )
 ]
 _EDUCATION_AMOUNT = [
@@ -1108,6 +1241,127 @@ def test_the_rank_elects_among_shapes_the_menu_states_alike(
     )
 
     assert rank_elected([first, chosen], output, availability=availability) == elected
+
+
+@pytest.mark.parametrize(
+    ("dataset", "parent", "leaves"),
+    [
+        pytest.param(
+            CRS,
+            "CRSPurposeCode113",
+            ["CRSPurposeCode11320", "CRSPurposeCode11330"],
+            id="crs-shape-past-iati-only-leaves",
+        ),
+        pytest.param(
+            IATI,
+            "CRSPurposeCode123",
+            [
+                *("CRSPurposeCode12310", "CRSPurposeCode12330", "CRSPurposeCode12340"),
+                *("CRSPurposeCode12350", "CRSPurposeCode12382"),
+            ],
+            id="iati-shape-past-a-crs-only-leaf",
+        ),
+    ],
+)
+def test_a_bound_parent_reads_alike_whatever_leaves_only_another_datasets_rows_hold(
+    dataset, parent, leaves
+):
+    """A bound parent on a shape covers the leaves its own dataset's rows hold, `leaves`.
+    Upper secondary education (`CRSPurposeCode113`) on a CRS shape passes over 11321 and
+    11322, which only IATI rows hold, and noncommunicable disease (`CRSPurposeCode123`) on
+    an IATI shape passes over 12320, which only CRS rows hold: a shape listing the parent
+    beside its leaves reads it as one listing the leaves alone."""
+    listing = dataclasses.replace(
+        _shape("parent", slot_taxonomy={"how:crsPurpose": [parent, *leaves]}),
+        pop_type_dcid="FinancialFlow",
+        meas_prop_dcid="amount",
+        meas_qual_dcid="Nominal",
+        slot_keys=dataset_flow_slot_keys(dataset),
+    )
+    alone = dataclasses.replace(
+        listing, shape_id="leaves", slot_taxonomy={"how:crsPurpose": leaves}
+    )
+
+    assert reads_bound_values_alike(listing, alone, [_value("crsPurpose", parent)])
+
+
+def _flow_listing(dataset: str, codes: list[str]) -> ShapeDraft:
+    """A shape of nominal financial-flow amounts built from the family `dataset` publishes,
+    whose purpose slot lists `codes`."""
+    return dataclasses.replace(
+        _shape(f"{dataset}-{'-'.join(codes)}", slot_taxonomy={"how:crsPurpose": codes}),
+        pop_type_dcid="FinancialFlow",
+        meas_prop_dcid="amount",
+        meas_qual_dcid="Nominal",
+        slot_keys=dataset_flow_slot_keys(dataset),
+    )
+
+
+_SECONDARY_CRS_LEAVES = ["CRSPurposeCode11320", "CRSPurposeCode11330"]
+
+
+@pytest.mark.parametrize(
+    ("elected", "other", "alike"),
+    [
+        # Health (`CRSPurposeCode120`) holds 12320, which only CRS rows hold, and 12196,
+        # which only IATI rows hold. Read within both datasets, the parent covers the same
+        # leaves on each shape.
+        pytest.param(
+            (CRS, ["CRSPurposeCode120"]),
+            (IATI, ["CRSPurposeCode120"]),
+            True,
+            id="crs-and-iati-shapes-list-one-parent",
+        ),
+        pytest.param(
+            (CRS, ["CRSPurposeCode113"]),
+            (CRS, _SECONDARY_CRS_LEAVES),
+            True,
+            id="crs-parent-and-its-crs-held-children",
+        ),
+        # The union holds 11321 and 11322, which only IATI rows hold and the CRS shape does
+        # not list, so the check refuses a move between the two.
+        pytest.param(
+            (IATI, ["CRSPurposeCode113"]),
+            (CRS, _SECONDARY_CRS_LEAVES),
+            False,
+            id="iati-parent-and-crs-held-children",
+        ),
+    ],
+)
+def test_two_shapes_read_a_bound_parent_within_both_their_datasets(elected, other, alike):
+    """Two shapes compare a bound parent's leaves within the union of their datasets
+    (`pair_datasets`), so a parent both list covers the same leaves on each, and a shape
+    listing the children its own datasets hold covers fewer than one listing the parent
+    from another dataset."""
+    bound = elected[1][0]
+
+    assert (
+        reads_bound_values_alike(
+            _flow_listing(*elected), _flow_listing(*other), [_value("crsPurpose", bound)]
+        )
+        is alike
+    )
+
+
+def test_a_parent_none_of_whose_leaves_the_rows_hold_covers_itself():
+    """No IATI row holds a code under reimbursable grants (`CRSTypeOfFinance422`), so
+    within the IATI dataset the parent covers itself, and a shape listing only its sibling
+    421 does not read it alike."""
+    listing = dataclasses.replace(
+        _shape("parent", slot_taxonomy={"how:crsTypeOfFinance": ["CRSTypeOfFinance422"]}),
+        pop_type_dcid="FinancialFlow",
+        meas_prop_dcid="amount",
+        meas_qual_dcid="Nominal",
+        slot_keys=dataset_flow_slot_keys(IATI),
+    )
+    sibling = dataclasses.replace(
+        listing, shape_id="sibling", slot_taxonomy={"how:crsTypeOfFinance": ["CRSTypeOfFinance421"]}
+    )
+
+    assert covered_leaves(["CRSTypeOfFinance422"], datasets=(IATI,)) == {"CRSTypeOfFinance422"}
+    assert not reads_bound_values_alike(
+        listing, sibling, [_value("crsTypeOfFinance", "CRSTypeOfFinance422")]
+    )
 
 
 def test_dropped_qualifiers_block_renders_only_when_phrases_exist():

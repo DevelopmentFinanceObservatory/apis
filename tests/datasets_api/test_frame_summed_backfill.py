@@ -54,58 +54,141 @@ def _summed(version_store, cut: dict[str, Any]) -> bool | None:
     )
 
 
+_FOLD_MAX_ROWS = 2_000_000
+"""The job's fold ceiling at the default `DATASETS_ASYNC_MAX_ROWS`."""
+
+
 def _backfilled(
-    version_store, artifact_store, cut: dict[str, Any], *, flow_summable: bool, capsys
+    version_store,
+    artifact_store,
+    cut: dict[str, Any],
+    *,
+    flow_summable: bool,
+    capsys,
+    fold_max_rows: int = _FOLD_MAX_ROWS,
 ) -> tuple[bool | None, dict[str, Any]]:
-    """Run the backfill under the `_CUT_FAMILY` index with `flow_summable`, and return the
-    cut's `frame_summed` and the run's counts line."""
+    """Run the backfill under the `_CUT_FAMILY` index with `flow_summable`, folding up to
+    `fold_max_rows` rows, and return the cut's `frame_summed` and the run's counts line, with
+    the `datasets_frame_summed_past_fold_ceiling` lines it wrote under `past_fold_ceiling_lines`."""
     capsys.readouterr()
     failed = run_backfill_frame_summed(
         store=version_store,
         artifact_store=artifact_store,
         code_index=_cut_family_code_index(flow_summable=flow_summable),
+        fold_max_rows=fold_max_rows,
     )
     assert failed == 0
-    [counts] = [
-        line
-        for line in map(json.loads, capsys.readouterr().out.splitlines())
-        if line.get("event") == "datasets_frame_summed_backfilled"
+    lines = list(map(json.loads, capsys.readouterr().out.splitlines()))
+    [counts] = [line for line in lines if line.get("event") == "datasets_frame_summed_backfilled"]
+    counts["past_fold_ceiling_lines"] = [
+        line for line in lines if line.get("event") == "datasets_frame_summed_past_fold_ceiling"
     ]
     return _summed(version_store, cut), counts
 
 
 @pytest.mark.parametrize("frame_hash", ["recorded", "unrecorded"])
 @pytest.mark.parametrize(
-    ("by", "flow_summable", "summed", "outcome"),
+    ("by", "flow_summable", "fold_max_rows", "summed", "outcome"),
     [
         pytest.param(
-            ["recipient", "testAxis"], False, False, "cut", id="groupby-leaves-the-cut-unchanged"
+            ["recipient", "testAxis"],
+            False,
+            _FOLD_MAX_ROWS,
+            False,
+            "cut",
+            id="groupby-leaves-the-cut-unchanged",
         ),
-        pytest.param(["recipient"], False, False, "cut", id="groupby-keeps-an-unsummed-axis"),
         pytest.param(
-            ["recipient", "testAxis"], True, True, "summed", id="groupby-sums-and-keeps-a-code-axis"
+            ["recipient"], False, _FOLD_MAX_ROWS, False, "cut", id="groupby-keeps-an-unsummed-axis"
+        ),
+        pytest.param(
+            ["recipient", "testAxis"],
+            True,
+            _FOLD_MAX_ROWS,
+            True,
+            "summed",
+            id="groupby-sums-and-keeps-a-code-axis",
+        ),
+        # The base frame's 8 rows are at the ceiling.
+        pytest.param(
+            ["recipient", "testAxis"],
+            True,
+            8,
+            True,
+            "summed",
+            id="base-frame-at-the-fold-ceiling",
+        ),
+        # The base frame's 8 rows, beside which the collapse folds, pass the ceiling, though its
+        # cut's 4 do not.
+        pytest.param(
+            ["recipient", "testAxis"],
+            True,
+            4,
+            None,
+            "past_fold_ceiling",
+            id="base-frame-past-the-fold-ceiling",
+        ),
+        # A cut folds nothing, so a cut version matches whatever its base holds.
+        pytest.param(
+            ["recipient"],
+            False,
+            4,
+            False,
+            "cut",
+            id="cut-version-base-past-the-fold-ceiling",
         ),
     ],
 )
 def test_a_frame_the_recut_or_its_collapse_reproduces_sets_frame_summed(
-    by: list[str], flow_summable: bool, summed: bool, outcome: str, frame_hash: str, capsys
+    by: list[str],
+    flow_summable: bool,
+    fold_max_rows: int,
+    summed: bool | None,
+    outcome: str,
+    frame_hash: str,
+    capsys,
+    monkeypatch: pytest.MonkeyPatch,
 ):
     """The base frame less the recorded cut is the cut's frame, or the recorded groupby's
     collapse of it is, matched on the recorded frame hash or, on a row recorded without one,
     on the content version minted from the hash alone. The value set is the one the mint
-    recorded."""
+    recorded. A collapse beside a base frame of more rows than the job's fold ceiling is not
+    tried, and the version is logged with those rows and the ceiling and left NULL. A cut
+    folds nothing and matches whatever its base holds."""
     version_store, artifact_store, cut = _recorded_without_frame_summed(
         by, flow_summable=flow_summable
     )
     if frame_hash == "unrecorded":
         _clear(version_store, cut, "frame_sha256")
+    decoded: list[object] = []
+    stored_frame = maintenance._stored_frame
+
+    def decoding(*args: Any, **kwargs: Any) -> object:
+        decoded.append(args)
+        return stored_frame(*args, **kwargs)
+
+    monkeypatch.setattr(maintenance, "_stored_frame", decoding)
 
     frame_summed, counts = _backfilled(
-        version_store, artifact_store, cut, flow_summable=flow_summable, capsys=capsys
+        version_store,
+        artifact_store,
+        cut,
+        flow_summable=flow_summable,
+        capsys=capsys,
+        fold_max_rows=fold_max_rows,
     )
 
     assert frame_summed is summed
     assert counts[outcome] == 1
+    assert len(decoded) == 1
+    past = [
+        (line["content_version"], line["rows"], line["cap"])
+        for line in counts["past_fold_ceiling_lines"]
+    ]
+    # The base frame's rows are logged: 8.
+    assert past == (
+        [(cut["content_version"], 8, fold_max_rows)] if outcome == "past_fold_ceiling" else []
+    )
 
 
 def test_a_collapse_the_current_index_no_longer_reproduces_stays_null(capsys):
@@ -211,3 +294,48 @@ def test_a_run_reads_every_page(monkeypatch: pytest.MonkeyPatch, capsys):
     assert counts["summed"] == 2
     assert _summed(version_store, first) is True
     assert _summed(version_store, second) is True
+
+
+def _record_base_rows(version_store, cut: dict[str, Any], rows: int | None) -> None:
+    """Record `rows` as the frame rows (`coverage.rows`) of `cut`'s base version, or none."""
+    with version_store.transaction() as tx:
+        [row] = tx.fetch_all(
+            "SELECT base.content_version, base.coverage FROM datasets.version_record AS cut "
+            "JOIN datasets.version_record AS base ON base.subject_id = cut.subject_id "
+            "AND base.content_version = cut.base_content_version "
+            "WHERE cut.content_version = %s",
+            (cut["content_version"],),
+        )
+        stored = row["coverage"]
+        coverage = dict(json.loads(stored) if isinstance(stored, str) else stored)
+        if rows is None:
+            del coverage["rows"]
+        else:
+            coverage["rows"] = rows
+        tx.execute(
+            "UPDATE datasets.version_record SET coverage = %s WHERE content_version = %s",
+            (json.dumps(coverage), row["content_version"]),
+        )
+
+
+@pytest.mark.parametrize(
+    "recorded_rows",
+    [pytest.param(1, id="base-recording-fewer-rows"), pytest.param(None, id="base-recording-none")],
+)
+def test_a_collapse_beside_a_base_past_the_fold_ceiling_by_its_decoded_rows_is_refused(
+    recorded_rows: int | None, capsys
+):
+    """A base frame that decodes to 8 rows, past a 4-row ceiling, refuses the collapse whether
+    its record counts fewer rows or none, and logs the 8."""
+    version_store, artifact_store, cut = _recorded_without_frame_summed(
+        ["recipient", "testAxis"], flow_summable=True
+    )
+    _record_base_rows(version_store, cut, recorded_rows)
+
+    frame_summed, counts = _backfilled(
+        version_store, artifact_store, cut, flow_summable=True, capsys=capsys, fold_max_rows=4
+    )
+
+    assert frame_summed is None
+    assert counts["past_fold_ceiling"] == 1
+    assert [(line["rows"], line["cap"]) for line in counts["past_fold_ceiling_lines"]] == [(8, 4)]

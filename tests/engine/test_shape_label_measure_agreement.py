@@ -10,7 +10,7 @@ from __future__ import annotations
 import pytest
 
 from code_index.shared import get_index, get_measure_index
-from search.engine.retrieval.bound_values import MeasurePartition, OpenAxisFact, _measure_axis_value
+from search.engine.retrieval.bound_values import MeasurePartition, OpenAxisFact, measure_axis_value
 from search.engine.spec_build import build_spec
 from search.models import (
     CoverageBare,
@@ -54,7 +54,7 @@ def _real_partition(dcid: str) -> MeasurePartition:
     axes = get_measure_index().axes
     row = next(r for r in index.statvars if r.dcid == dcid)
     return MeasurePartition(
-        values=tuple((axis.axis, _measure_axis_value(row, axis)) for axis in axes),
+        values=tuple((axis.axis, measure_axis_value(row, axis)) for axis in axes),
         members=(dcid,),
     )
 

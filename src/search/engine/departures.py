@@ -23,7 +23,14 @@ the Spec the part answers with and the operations it carries (`spec_departure_fa
 no-data answer for years its series holds no point in carries `year_unavailable`
 (`window_gap_fact`), and a no-data answer whose check the engine narrowed carries
 `scope_limited` (`scope_limited_fact`). An answer reading DAC2a's total ODA at a multilateral
-recipient carries `core_contribution_read` (`_core_contribution_facts`).
+recipient carries `core_contribution_read` (`_core_contribution_facts`). An answer binding a
+declared parent code whose data holds a child other than the one the parent's name means
+carries `codes_summed` (`_codes_summed_facts`). An answer the pass
+for a dataset declaring `default_after_others` gives in place of the default datasets'
+no-data answer carries `dataset_defaulted` (`dataset_defaulted`,
+`region.pipeline._default_after_others`), and `measure_not_applied` when it shows another
+measure than the default datasets read (`measure_shown_instead`), beside the answer's other
+unwarned departures (`RegionResult.inferred_facts`).
 
 A part states one `entity_unavailable` per role whichever reads raised it
 (`merged_entity_facts`), and only the facts that tell its reader something its heading and
@@ -38,6 +45,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal
 
 from code_index.composites import binds_composite, provenance_datasets
+from code_index.declarations import CODE_SYSTEMS, DeclaredParent
 from code_index.scope_conventions import destination_side
 from code_index.shared import get_index
 from dfo_platform.roles import role_key_axis
@@ -45,6 +53,7 @@ from search.engine.retrieval.bound_values import identity_dataset
 from search.heading.departure_fact import (
     DepartureFact,
     PartyReason,
+    SummedCode,
     UndirectedRule,
     UnservedMembers,
     ordered_facts,
@@ -72,12 +81,13 @@ from search.models import (
     Warning,
     role_ref,
 )
+from search.render.labels import join_labels
 from search.scope.edits import counted_bilateral_source
 from search.scope.region import is_residual
 from unit_words.currency_nouns import currency_noun
 
 if TYPE_CHECKING:
-    from code_index.types import PartyRow
+    from code_index.types import CodeRow, PartyRow
     from search.engine.retrieval.read_plan import WindowGap
 
 WHEN_REF = "when:"
@@ -87,6 +97,16 @@ type WarningKey = tuple[str, str]
 """A warning's `(code, message)`, the key a raised fact is recorded under."""
 type FactsByWarning = Mapping[WarningKey, DepartureFact]
 """Raised departure facts, each under the key of the warning that discloses it."""
+
+_DECLARED_PARENTS: Mapping[tuple[str, str], DeclaredParent] = MappingProxyType(
+    {
+        (config.code_system, parent.dcid): parent
+        for config in CODE_SYSTEMS
+        for parent in config.declared_parents
+    }
+)
+"""Each parent code DFO declares (`CodeSystemConfig.declared_parents`), keyed by its code
+system and dcid."""
 
 NO_ENTITY_WORDS: Mapping[str, str] = MappingProxyType({})
 """No request words for any entity name, for a part whose door holds none."""
@@ -196,8 +216,11 @@ def stated_facts(
 
 
 def _qualifier_stated(fact: DepartureFact, stated: Sequence[frozenset[str]]) -> bool:
-    """Whether `fact` is a measure qualifier one of `stated` already holds."""
+    """Whether `fact` is a measure qualifier one of `stated` already holds. A measure
+    shown in place of the default's (`measure_shown_instead`) is no qualifier."""
     if fact.code != "measure_not_applied" or fact.binding_ref == UNIT_REF or fact.left_out:
+        return False
+    if fact.shown is not None:
         return False
     asked = content_words(fact.asked or "")
     return any(asked <= words for words in stated)
@@ -219,6 +242,14 @@ def measure_not_applied(*, asked: str, property_dcid: str | None) -> DepartureFa
         binding_ref=f"how:{property_dcid}" if property_dcid else None,
         asked=asked,
     )
+
+
+def measure_shown_instead(*, read: str, shown: str) -> DepartureFact:
+    """An answer showing the measure labelled `shown` where the part's default datasets
+    read the measure labelled `read` ("net ODA"), from a dataset that publishes the years
+    asked on `shown` alone (`region.pipeline._default_after_others`). It names no request
+    words, so it reads the same on every door, and no slot edit clears it."""
+    return DepartureFact(code="measure_not_applied", binding_ref=None, shown=shown, values=(read,))
 
 
 def exclusion_not_applied(*, asked: str) -> DepartureFact:
@@ -289,6 +320,21 @@ def direction_inferred(
     )
 
 
+def dataset_defaulted(
+    *, shown: str, defaulted_from: Sequence[str], last_year: int
+) -> DepartureFact:
+    """An answer from the dataset labelled `shown` to a request naming no dataset, whose
+    years start after `last_year`, the last year the datasets labelled `defaulted_from`
+    publish. Naming a source clears it."""
+    return DepartureFact(
+        code="dataset_defaulted",
+        binding_ref=SOURCE_REF,
+        shown=shown,
+        defaulted_from=tuple(defaulted_from),
+        last_year=last_year,
+    )
+
+
 def spec_departure_facts(
     spec: Spec | None,
     *,
@@ -336,6 +382,7 @@ def spec_departure_facts(
     facts.extend(year_facts)
     facts.extend(_scope_window_facts(spec))
     facts.extend(_core_contribution_facts(spec))
+    facts.extend(_codes_summed_facts(spec))
     if modelled := _modelled_fact(spec):
         facts.append(modelled)
     for role, group in (spec.resolved.entity_groups or {}).items():
@@ -354,20 +401,61 @@ def spec_departure_facts(
         if group.total is not None:
             continue
         excluded, sum_differs = members_left_out(spec, role, group.ref)
+        closure = _party_closure(spec, role, group.ref)
         facts.append(
             DepartureFact(
                 code="group_read_as_members",
                 binding_ref=role_ref(role),
                 asked=words.get(group.label, group.label),
+                shown=join_labels(list(closure.parties)) if closure else None,
                 group=group.label,
                 group_size=len(_role_members(spec, role)),
                 group_dcid=group.ref,
                 excluded=excluded,
                 included=_residuals_bound(spec, role),
                 sum_differs=sum_differs,
+                parties=closure.parties if closure else (),
+                sources=closure.sources if closure else (),
+                party_noun=closure.noun if closure else None,
             )
         )
     return facts
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class _Closure:
+    """The parties a group read through its `parentEntity` closure binds
+    (`place_roles._with_party_closures`): their names in the answer's entity order, the
+    labels of the datasets that publish them on the role's axis, and the noun of the role
+    those datasets declare there (`dfo_platform.columns.role_noun`)."""
+
+    parties: tuple[str, ...]
+    sources: tuple[str, ...]
+    noun: str
+
+
+def _party_closure(spec: Spec, role: str, group: str | None) -> _Closure | None:
+    """The closure `spec` reads `group` through on `role` (`CodeIndex.reads_party_closure`):
+    on IATI "the UK" binds the Foreign, Commonwealth and Development Office. A party is named
+    by its code index label, else its graph name. `None` for a group read as its members."""
+    axis = role_key_axis(role)
+    index = get_index()
+    entities = [entity for entity in spec.resolved.entities if entity.role == role]
+    if axis is None or not index.reads_party_closure(group, [e.ref for e in entities]):
+        return None
+    publishing = [
+        dataset
+        for dataset in sorted(served_datasets(spec))
+        if dataset in index.datasets
+        and any(index.parties[entity.ref].publishes(axis, (dataset,)) for entity in entities)
+    ]
+    return _Closure(
+        parties=tuple(
+            index.parties[entity.ref].label or entity.label or entity.ref for entity in entities
+        ),
+        sources=tuple(index.datasets[dataset].label for dataset in publishing),
+        noun=index.declared_role_noun(publishing, axis),
+    )
 
 
 def _whole_total_fact(
@@ -1025,6 +1113,63 @@ def _core_contribution_facts(spec: Spec) -> list[DepartureFact]:
             )
         )
     return facts
+
+
+def _codes_summed_facts(spec: Spec) -> list[DepartureFact]:
+    """`codes_summed` for each how slot binding a declared parent code
+    (`code_index.declarations.DeclaredParent`) whose served data holds one of its children
+    other than the one its name means (`DeclaredParent.named_for`): the children the
+    StatVars holding points carry (`ResolvedSpec.held_members`), as the code index records
+    their constraints, in the parent's declared order. Data holding `named_for` alone, or no child, states nothing, so "IATI
+    disbursements by UNFPA in 2024", which UNFPA files as expenditure alone, says it shows
+    expenditure, and an answer holding type 3 disbursements alone says nothing."""
+    held = spec.resolved.held_members
+    if not held:
+        return []
+    index = get_index()
+    facts: list[DepartureFact] = []
+    for slot in spec.resolved.slots:
+        prop = slot.key.property
+        if slot.key.axis != "how" or prop is None or slot.binding.kind != "value":
+            continue
+        bound = slot.binding.value.ref
+        parent = _DECLARED_PARENTS.get((prop.ref, bound.ref)) if bound is not None else None
+        if parent is None:
+            continue
+        carried = {
+            row.constraint_properties.get(prop.ref)
+            for sv in held
+            if (row := index.statvar_by_dcid(sv)) is not None
+        }
+        children = [child for child in parent.children if child in carried]
+        if not children or children == [parent.named_for]:
+            continue
+        summed = tuple(_summed_code(index.code_by_dcid(child), child) for child in children)
+        absent = (
+            _summed_code(index.code_by_dcid(parent.named_for), parent.named_for)
+            if parent.named_for is not None and parent.named_for not in children
+            else None
+        )
+        declaration = index.declarations.get(prop.ref)
+        facts.append(
+            DepartureFact(
+                code="codes_summed",
+                binding_ref=f"how:{prop.ref}",
+                shown=join_labels([code.name for code in summed]),
+                summed=summed,
+                code_noun=declaration.plain_name if declaration is not None else None,
+                absent=absent,
+            )
+        )
+    return facts
+
+
+def _summed_code(row: CodeRow | None, dcid: str) -> SummedCode:
+    """A child of a `codes_summed` departure by its short name, else its label, else its
+    dcid, with its classification code."""
+    if row is None:
+        return SummedCode(name=dcid, code=None)
+    return SummedCode(name=row.short_name or row.label, code=row.code)
 
 
 def window_gap_fact(gap: WindowGap | None) -> DepartureFact | None:

@@ -31,7 +31,10 @@ from search.models import (
     GraphRef,
     IdentityBindingSet,
     IdentityBindingValue,
+    IdentityCurrencyRole,
+    IdentityFacetBinding,
     IdentityFacetValueAbsent,
+    IdentityFacetValueNationalCurrency,
     IdentityFacetValueRequest,
     IdentityUnitRequest,
     RoleAxis,
@@ -287,30 +290,45 @@ def test_served_facet_set_reproduces_spec_id() -> None:
     _assert_served_document_reproduces_spec_id(spec_id, base_identity)
 
 
-def test_a_null_method_ref_mints_its_own_id_matching_the_spec_kit_vector() -> None:
-    """A measurementMethod bound to a null ref pins the facets that declare no method. It is a
-    pin, not an unbound axis: the id differs from the unpinned identity's, the served document
-    carries the null ref, and the id equals the `spec-kit` vector
-    `identity/facet-null-ref-measurement-method`."""
+@pytest.mark.parametrize(
+    ("axis", "binding", "vector_id"),
+    [
+        pytest.param(
+            "measurementMethod",
+            IdentityFacetValueAbsent(ref=None),
+            "spec_8972b8b9a034b8fa6754042c2fc02317",
+            id="facet-null-ref-measurement-method",
+        ),
+        pytest.param(
+            "unit",
+            IdentityFacetValueNationalCurrency(
+                national_currency=IdentityCurrencyRole(role="observationAbout")
+            ),
+            "spec_962556674020696f181fe33c86dbdf82",
+            id="facet-national-currency",
+        ),
+    ],
+)
+def test_a_facet_value_pin_mints_its_own_id_matching_the_spec_kit_vector(
+    axis: str, binding: IdentityFacetBinding, vector_id: str
+) -> None:
+    """A null measurementMethod ref pins the facets that declare no method; a national-currency
+    unit pins each entity's own currency. Each is a pin, not an unbound axis: the id differs from
+    the unpinned identity's, the served document carries the binding, and the id equals the
+    `spec-kit` vector named by the row's id."""
     shape = {"kind": "statvar_schema", "measured_property": "developmentFinanceFlow"}
     slots = [_value_slot("how", "DevelopmentFinancePurpose", "Malaria")]
     entities = [_directional_entity("country/FRA", "origin")]
 
     spec_id, base_identity = build_spec_identity(
-        shape,
-        slots,
-        entities=entities,
-        explicit_facets={"measurementMethod": IdentityFacetValueAbsent(ref=None)},
-        open_roles=(),
+        shape, slots, entities=entities, explicit_facets={axis: binding}, open_roles=()
     )
     unpinned_id, _ = build_spec_identity(shape, slots, entities=entities, open_roles=())
 
-    assert spec_id == "spec_8972b8b9a034b8fa6754042c2fc02317"
+    assert spec_id == vector_id
     assert spec_id != unpinned_id
-    assert base_identity.facets == {"measurementMethod": IdentityFacetValueAbsent(ref=None)}
-    assert bound_facet_axes(slots, {"measurementMethod": IdentityFacetValueAbsent(ref=None)}) == {
-        "measurementMethod"
-    }
+    assert base_identity.facets == {axis: binding}
+    assert bound_facet_axes(slots, {axis: binding}) == {axis}
     _assert_served_document_reproduces_spec_id(spec_id, base_identity)
 
 

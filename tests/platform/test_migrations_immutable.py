@@ -128,6 +128,38 @@ _DATASET_STORE = {
     "0051_operation_submission_attempts.sql": (
         "1ed11e731b38dcb53ea578b2140b2024d70a2040a8d06ced4170b3dea0decdaf"
     ),
+    "0052_frame_run_warning.sql": (
+        "50467aad4e6317024b6309fdc5add62ea2ea0edffe11f6105c043407ccd3304e"
+    ),
+    "0053_frame_recipe_preimage.sql": (
+        "7cfd6b07d8179d6185c55be2ef0118e41fd1dd099a37bee628d8830149a93b78"
+    ),
+    "0054_reference_gate_reader.sql": (
+        "6c6ac863af2791c072a6bc647a672eb7eb23ec7f79caf40186aa08402ee56c12"
+    ),
+    "0055_version_artifact_move_facts.sql": (
+        "1340c0bfcc556c8035734db5d1c0973547cb4351b9ab2c0a3f3a7158240d4fec"
+    ),
+    "0056_analysis_answer_facts_basis.sql": (
+        "e225777e7ce8f757e1bdc42ae72829b6992ae952ac9ab6a05d9fdc0e5e913197"
+    ),
+    "0057_version_root_reads.sql": (
+        "164ec39a08b20c6daf35a83524507655b2fb4cc823b30aefaeb02fb24347921b"
+    ),
+    "0058_version_record_labels_incomplete.sql": (
+        "17018d7420c8af9d5d860033f14a904ad142ac34ea2b0cbadf7e907d6ec5e7e5"
+    ),
+    "0059_move_facts.sql": ("72ff87e36b903ca47b65e225f1f1755cf5f40755adbd405d4a63feae006254ff"),
+    "0060_frame_run_warning_reporter_count.sql": (
+        "ad5781f0186d79e2a11d582a63eb53cc4d34cf218dd9b192caa713392bae1fad"
+    ),
+    "0061_rendering_name.sql": ("b7042295334e2aa09bebc8082796c696bcf522d7c825d4d7f480428af5d47646"),
+    "0062_version_record_reporter_policy_key.sql": (
+        "41e6ad5bf552b5786422bfbe43ce3938aa9b5526c58533d67080fa2587412875"
+    ),
+    "0063_version_record_missing_year.sql": (
+        "78af8231149b5226beaff3fea6e7d780a7105ca71dd0c9e381a1125d55ca1f5d"
+    ),
 }
 
 _PRESENTATION_STORE = {
@@ -169,6 +201,15 @@ _PRESENTATION_STORE = {
     "0018_served_frame_share_newest.sql": (
         "58bb4fe9e55208ca901d002654c9d59dcdeafde3730d1ab57204f1cc049883fd"
     ),
+    "0019_served_frame_slot_frame.sql": (
+        "ac6e833587f6f892a250504e8c59eff18010eb98871ddf026ebbbc9fd7099a27"
+    ),
+    "0020_multi_card_share_to_canvas.sql": (
+        "f227e140bf703911fe1ec9bee13a22f500039445a33057a29a82a0be6f376bdc"
+    ),
+    "0021_reference_gate_reader.sql": (
+        "c6d72c8a20d25769e10b9d02fcb3661cb871550c535760eb72e344c0f0fc0549"
+    ),
 }
 
 
@@ -188,3 +229,20 @@ def test_every_migration_file_matches_its_pinned_checksum(directory: Path, pinne
     }
 
     assert on_disk == pinned
+
+
+@pytest.mark.parametrize(
+    "directory",
+    [
+        pytest.param(dataset_migrate.MIGRATIONS_DIR, id="dataset_store"),
+        pytest.param(presentation_migrate.MIGRATIONS_DIR, id="presentation_store"),
+    ],
+)
+def test_no_two_migrations_share_a_number(directory: Path):
+    """Migrations apply in filename order, so two branches that each add the next number would
+    apply in an order neither was written against. Each number prefix names one file."""
+    by_number: dict[str, list[str]] = {}
+    for path in dataset_migrate.discover_migrations(directory):
+        by_number.setdefault(path.name.split("_", 1)[0], []).append(path.name)
+
+    assert {number: names for number, names in by_number.items() if len(names) > 1} == {}

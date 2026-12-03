@@ -17,7 +17,8 @@ the recipe door's
 `PUT` and `GET /api/datasets/frames/{spec_id}/{content_version}/recipe` and
 `GET /api/datasets/recipes/replays/{replay_key}`, `POST /api/datasets/analysis` and its
 `/anchor` route, the derived door's `GET /api/datasets/derived/{ops_id}/{content_version}` and its
-`/file`, `GET /api/datasets/{spec_id}/versions`, the stored-head check
+`/file`, `GET /api/datasets/{spec_id}/versions` and the versions door's
+`GET /api/datasets/{spec_id}/renderings/{content_version}`, the stored-head check
 `GET /api/datasets/heads`, and the exports door's `POST /api/datasets/exports` and
 `GET /api/datasets/exports/{export_id}`.
 Registration stores definitions for later materialisation. The mint route handles four input
@@ -135,14 +136,16 @@ def datasets_doors(
     *,
     deps: DepsCell,
     settings: DatasetsBuildSettings,
+    code_index: CodeIndex | None = None,
     running_analyses: RunningAnalyses | None = None,
     pin_allowed_principals: frozenset[str] | None = None,
     publish_allowed_principals: frozenset[str] | None = None,
 ) -> tuple[DoorContribution, ...]:
     """Every Datasets door over `deps`, in route order, as `datasets_surface` composes them.
-    The doors read the code index as they are built, so call this under a bound release."""
+    `code_index` is the index every request reads, `None` for `get_index()` per request. The
+    doors read the code index as they are built, so call this under a bound release."""
     return (
-        build_meta_door(deps=deps, settings=settings),
+        build_meta_door(deps=deps, settings=settings, code_index=code_index),
         build_register_door(deps=deps),
         build_mint_door(deps=deps),
         build_heads_door(deps=deps),
@@ -205,7 +208,7 @@ def datasets_surface(
     """Build the Datasets `Surface` from its doors.
 
     `settings` defaults to `DatasetsBuildSettings.from_env()` and sizes the read and work
-    executors and the materialise semaphore. Each dependency keyword replaces the live one the
+    executors and the byte ledger. Each dependency keyword replaces the live one the
     lifespan would build (`datasets_api.deps.open_deps`); the caller owns what it passes. A
     store left out is built over one `dataset_store` pool borrow shared by every omitted store.
     `head_writer` is the head store. `task_creates` defaults to a `TaskCreatePool` the lifespan
@@ -229,8 +232,8 @@ def datasets_surface(
     the lifespan acquires the process-wide graph generation the live graph client keys its
     caches on, and registers the default-scope memo on it.
 
-    Each request also binds `release`'s served release, and a swap holds every materialise
-    permit. `release` defaults to the process-wide service, so an unset `GRAPH_RELEASE_URI` or
+    Each request also binds `release`'s served release, and a swap holds the whole
+    ledger. `release` defaults to the process-wide service, so an unset `GRAPH_RELEASE_URI` or
     an unreadable release fails startup.
 
     `deps_cell` is the cell the lifespan sets the surface's `Deps` in, given when another
@@ -256,6 +259,7 @@ def datasets_surface(
         doors = datasets_doors(
             deps=cell,
             settings=_settings,
+            code_index=code_index,
             running_analyses=running_analyses,
             pin_allowed_principals=pin_allowed_principals,
             publish_allowed_principals=publish_allowed_principals,

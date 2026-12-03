@@ -166,8 +166,8 @@ class NoDataOption(StrictModel):
         description=(
             "the request's own words this option settles, in query order: the ambiguous "
             "entity wording, the ambiguous source wording, the part's source_code, the "
-            "part's unit_text, or for role_not_resolved every name whose direction the "
-            "option states"
+            "part's unit_text, for role_not_resolved every name whose direction the "
+            "option states, or for no_observations the part's variable_text"
         )
     )
     label: str = Field(
@@ -272,11 +272,13 @@ class NoData(StrictModel):
             "incompatible role signatures and no partition into candidates was "
             'possible; "source_code_not_held" means no variable held under the part\'s '
             "source_code by a source search serves can answer the part: no served source "
-            "holds the code, the part's sources exclude every source that does, or the "
-            "code's variables cannot answer the part as asked; "
+            "holds the code, the part's sources exclude every source that does, the "
+            "code's variables cannot answer the part as asked, or the part states a unit "
+            "other than the one the code names; "
             '"source_code_ambiguous" means two of the part\'s sources hold its source_code; '
             '"source_code_shares_variable" means the source_code\'s variables answer other '
-            "codes of its source too, so search cannot serve the code alone; "
+            "codes of its source too, and the codes do not each name a different unit, so "
+            "search cannot serve the code alone; "
             '"qualifier_not_bound" means the variable resolved to a '
             "series family, but a narrowing term the request's text named "
             "bound no constraint slot: no code system in the packaged index "
@@ -499,7 +501,9 @@ class NoData(StrictModel):
             "unstated, so that every axis the shape declares a role on and the part does "
             "not ask open holds a place, offered while that gives at most six readings. A "
             "unit option names one of unit_alternatives in place of the ambiguous currency "
-            "words. An option whose part breaks the ParsedPart bounds, or states a "
+            "words. A no_observations refusal offers its sources in "
+            "NoDataPart.sources. An option whose part breaks "
+            "the ParsedPart bounds, or states a "
             "direction its own wording contradicts, is left out. Empty for other reasons; "
             "when the part's inputs exceed the ParsedPart bounds; on a role_not_resolved "
             "refusal with more than six readings, with no reading that leaves a place on "

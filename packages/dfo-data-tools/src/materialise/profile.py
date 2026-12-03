@@ -12,7 +12,7 @@ grouping runs over those codes. State follows distinct values and pivot keys.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from typing import Any, Literal, cast
 
@@ -22,6 +22,7 @@ from dfo_frame_grammar import Frame
 
 from code_index.types import PartyRow
 from dfo_platform.columns import PROVENANCE_COLUMN
+from materialise.columnar import row_positions
 from materialise.enrichment import (
     ENRICHMENT_FIELDS,
     PARTY_KIND_FIELD,
@@ -43,6 +44,8 @@ _SCHEMA_VERSION = 1
 _VALUE_COLUMN = "value"
 _STATUS_COLUMN = "status"
 _UNIT_COLUMN = "unit"
+_STAT_VAR_COLUMN = "stat_var"
+_DCID_PREFIX = "dcid:"
 
 _MAX_NAMED_MISSING_REFS = 10
 """Cap on how many refs an `EnrichmentCoverage.missing` list names, the same
@@ -116,9 +119,17 @@ class OutputProfile:
     one. A column needs more than one distinct value to be a pivot
     candidate, since pivoting on a constant produces nothing useful.
     `enrichments` carries one entry per `(role column, supported field)`
-    pair with `covered > 0`. A pair with zero coverage is omitted. A
+    pair with `covered > 0`. A pair with zero coverage is omitted, except a
+    graph field's in a profile whose graph read failed
+    (`MeasuredProfile.unlabelled`), which lists each such pair at zero. A
     zero-row frame reports its columns with `rows: 0` and empty `pivots`
     and `enrichments`.
+
+    `stat_vars_within_trace` says whether every `stat_var` cell of the frame is a StatVar its
+    trace resolved, as the build that measured it saw (`MeasuredProfile.labelled`). `None`
+    where the build was not given the trace's StatVars, on a frame with no `stat_var` column,
+    and on a profile stored before profiles recorded it, which `to_json` leaves without the
+    key.
     """
 
     schema_version: int
@@ -126,9 +137,13 @@ class OutputProfile:
     columns: tuple[ColumnProfile, ...]
     pivots: tuple[PivotFeasibility, ...]
     enrichments: tuple[EnrichmentCoverage, ...]
+    stat_vars_within_trace: bool | None = None
 
     def to_json(self) -> dict[str, Any]:
-        return asdict(self)
+        body = asdict(self)
+        if self.stat_vars_within_trace is None:
+            del body["stat_vars_within_trace"]
+        return body
 
     @classmethod
     def from_json(cls, body: Mapping[str, Any]) -> OutputProfile:
@@ -143,6 +158,7 @@ class OutputProfile:
             ),
             pivots=tuple(_pivot_feasibility_from_json(p) for p in body["pivots"]),
             enrichments=tuple(_enrichment_coverage_from_json(e) for e in body["enrichments"]),
+            stat_vars_within_trace=body.get("stat_vars_within_trace"),
         )
 
 
@@ -168,6 +184,90 @@ def _enrichment_coverage_from_json(body: Mapping[str, Any]) -> EnrichmentCoverag
         missing=tuple((entry[0], entry[1]) for entry in body["missing"]),
         truncated=body["truncated"],
     )
+
+
+@dataclass(frozen=True)
+class RoleRefs:
+    """The distinct refs of one role column of a measured frame (`MeasuredProfile`) and, where
+    a party's kind can depend on its dataset, the `provenance` cells each shares a row with
+    (`OutputProfileFold`), `None` otherwise."""
+
+    column: str
+    refs: tuple[str, ...]
+    datasets: Mapping[object, frozenset[object]] | None
+
+
+@dataclass(frozen=True)
+class MeasuredProfile:
+    """An output profile whose frame was read and whose role columns' graph fields were not
+    (`OutputProfileFold.measure`). It holds no frame byte, only the facts `OutputProfile` states
+    and each role column's distinct refs, so a holder that read the frame ends before the graph
+    read (`labelled`). `stat_vars` holds the frame's distinct `stat_var` cells, bare of their
+    `dcid:` prefix, `None` for a frame with no `stat_var` column."""
+
+    rows: int
+    columns: tuple[ColumnProfile, ...]
+    pivots: tuple[PivotFeasibility, ...]
+    role_refs: tuple[RoleRefs, ...]
+    parties: Mapping[str, PartyRow]
+    stat_vars: frozenset[str] | None = None
+
+    def labelled(
+        self,
+        enrichment: EnrichmentLookup,
+        *,
+        deadline: float | None = None,
+        resolved_stat_vars: Iterable[str] | None = None,
+    ) -> OutputProfile:
+        """The profile, its role columns' graph fields read through `enrichment` in one lookup
+        bounded by `deadline` (`EnrichmentLookup.lookup`) and their party kinds from `parties`,
+        stating whether every StatVar of the frame is one of `resolved_stat_vars`, the trace's,
+        when they are given (`OutputProfile.stat_vars_within_trace`). It reads the graph and no
+        frame."""
+        refs = sorted({ref for role in self.role_refs for ref in role.refs})
+        resolved = enrichment.lookup(refs, deadline=deadline) if refs else {}
+        return self._profile(resolved, unresolved=False, resolved_stat_vars=resolved_stat_vars)
+
+    def unlabelled(self, *, resolved_stat_vars: Iterable[str] | None = None) -> OutputProfile:
+        """The profile when the graph read of `labelled` failed: every ref of every role column
+        counts as missing each graph field that qualifies the column, so each such pair is
+        listed with nothing covered, and the party kinds come from `parties` as `labelled`
+        reads them, with `stat_vars_within_trace` as `labelled` states it. It reads no graph
+        and no frame."""
+        return self._profile({}, unresolved=True, resolved_stat_vars=resolved_stat_vars)
+
+    def _within_trace(self, resolved_stat_vars: Iterable[str] | None) -> bool | None:
+        if resolved_stat_vars is None or self.stat_vars is None:
+            return None
+        return self.stat_vars <= {ref.removeprefix(_DCID_PREFIX) for ref in resolved_stat_vars}
+
+    def _profile(
+        self,
+        resolved: Mapping[str, Mapping[str, str]],
+        *,
+        unresolved: bool,
+        resolved_stat_vars: Iterable[str] | None,
+    ) -> OutputProfile:
+        return OutputProfile(
+            schema_version=_SCHEMA_VERSION,
+            rows=self.rows,
+            columns=self.columns,
+            pivots=self.pivots,
+            enrichments=tuple(
+                coverage
+                for role in self.role_refs
+                for coverage in _enrichment_coverage_for_column(
+                    role.column,
+                    role.refs,
+                    resolved,
+                    fields=ENRICHMENT_FIELDS,
+                    parties=self.parties,
+                    datasets=role.datasets,
+                    unresolved=unresolved,
+                )
+            ),
+            stat_vars_within_trace=self._within_trace(resolved_stat_vars),
+        )
 
 
 def compute_output_profile(
@@ -207,20 +307,34 @@ def compute_output_profile_from_chunks(
     `enrichment` reads the role columns' graph fields and `parties`, the code index's party
     rows (`CodeIndex.parties`), their party kinds.
     """
+    return measure_output_profile_from_chunks(
+        frame_chunks, role_columns=role_columns, parties=parties
+    ).labelled(enrichment)
+
+
+def measure_output_profile_from_chunks(
+    frame_chunks: Callable[[], Iterator[TableLike]],
+    *,
+    role_columns: Sequence[str],
+    parties: Mapping[str, PartyRow],
+) -> MeasuredProfile:
+    """`compute_output_profile_from_chunks` without the graph read: the profile of the chunks
+    with its role columns' graph fields still to read (`MeasuredProfile.labelled`)."""
     fold = OutputProfileFold(role_columns=role_columns, parties=parties)
     for chunk in frame_chunks():
         fold.add(chunk)
-    return fold.finish(frame_chunks, enrichment=enrichment)
+    return fold.measure(frame_chunks)
 
 
 class OutputProfileFold:
     """The first pass of `compute_output_profile_from_chunks`, fed one chunk at a time
     (`add`), so a caller already passing over the chunks folds the profile in that pass.
     `finish` runs the second pass, when one is needed, over `frame_chunks`, which yields the
-    chunks `add` was given in the same order. Its enrichment entries follow the frame's column
-    order. `party_kind_coverage` counts the `party_kind` coverage alone, which reads no graph;
-    a fold made with `party_kinds_only` keeps only what that reads, the role columns' refs and
-    the datasets serving them, and has no `finish`."""
+    chunks `add` was given in the same order, and `measure` the same pass without the graph
+    read. Its enrichment entries follow the frame's column order. `party_kind_coverage` counts
+    the `party_kind` coverage alone, which reads no graph; a fold made with `party_kinds_only`
+    keeps only what that reads, the role columns' refs and the datasets serving them, and has
+    no `finish`."""
 
     def __init__(
         self,
@@ -325,8 +439,13 @@ class OutputProfileFold:
         self, frame_chunks: Callable[[], Iterator[TableLike]], *, enrichment: EnrichmentLookup
     ) -> OutputProfile:
         """The profile of the chunks `add` was given, its role columns' graph fields read
-        through `enrichment`. Raises `MaterialisationUsageError` when it was given none or the
-        fold counts party kinds alone (`party_kinds_only`)."""
+        through `enrichment` (`measure`, then `MeasuredProfile.labelled`)."""
+        return self.measure(frame_chunks).labelled(enrichment)
+
+    def measure(self, frame_chunks: Callable[[], Iterator[TableLike]]) -> MeasuredProfile:
+        """The profile of the chunks `add` was given, its role columns' graph fields not yet
+        read (`MeasuredProfile`). Raises `MaterialisationUsageError` when it was given none or
+        the fold counts party kinds alone (`party_kinds_only`)."""
         if not self._pivots:
             raise MaterialisationUsageError(
                 "a fold made with party_kinds_only counts party kinds alone and has no profile"
@@ -412,27 +531,24 @@ class OutputProfileFold:
             if a != b
         )
 
-        role_refs = sorted(
-            {
-                ref
-                for role_column in role_columns
-                for ref in books[role_column]
-                if isinstance(ref, str)
-            }
-        )
-        resolved = enrichment.lookup(role_refs) if role_refs else {}
-        enrichments = tuple(
-            coverage
-            for role_column in role_columns
-            for coverage in self._coverage(role_column, resolved, ENRICHMENT_FIELDS)
-        )
-
-        return OutputProfile(
-            schema_version=_SCHEMA_VERSION,
+        return MeasuredProfile(
             rows=total_rows,
             columns=column_profiles,
             pivots=pivots,
-            enrichments=enrichments,
+            role_refs=tuple(
+                RoleRefs(
+                    column=role_column,
+                    refs=tuple(sorted(ref for ref in books[role_column] if isinstance(ref, str))),
+                    datasets=self._datasets_of(role_column),
+                )
+                for role_column in role_columns
+            ),
+            parties=self._parties,
+            stat_vars=(
+                frozenset(str(cell).removeprefix(_DCID_PREFIX) for cell in books[_STAT_VAR_COLUMN])
+                if _STAT_VAR_COLUMN in books
+                else None
+            ),
         )
 
     def party_kind_coverage(
@@ -538,7 +654,7 @@ def _frame_column_codes(frame: Frame, *, name: str, book: dict[object, int]) -> 
     if pa.types.is_struct(column.type):
         local, distinct_count = _struct_local_codes(column)
         # `index_in` answers each code's first position in `local`.
-        first_rows = pc.index_in(pa.array(range(distinct_count), pa.int64()), value_set=local)
+        first_rows = pc.index_in(row_positions(distinct_count), value_set=local)
         position = frame.columns.index(name)
         sample = Frame(columns=frame.columns, table=frame.table.take(first_rows)).rows
         cells = [row[position] for row in sample]
@@ -813,6 +929,7 @@ def _enrichment_coverage_for_column(
     fields: Sequence[str],
     parties: Mapping[str, PartyRow],
     datasets: Mapping[object, Collection[object]] | None,
+    unresolved: bool = False,
 ) -> tuple[EnrichmentCoverage, ...]:
     """The coverage of each of `fields` (`ENRICHMENT_FIELDS`) on `role_column`, whose cells
     hold `refs_seen`: a graph field from `resolved`, the lookup shared across role columns,
@@ -821,7 +938,8 @@ def _enrichment_coverage_for_column(
     (`row_party_cell`), and a pivot, which reads the ref once over the datasets the frame
     serves it from (`pivot_party_cell`). `datasets` gives each ref's `provenance` cells,
     `None` where the frame has no such column or no party's kind depends on its dataset; each
-    row then reads no dataset."""
+    row then reads no dataset. With `unresolved`, the graph read failed, so a graph field
+    that covers no ref is listed with every ref missing in place of being left out."""
     refs = sorted({ref for ref in refs_seen if isinstance(ref, str)})
     if not refs:
         return ()
@@ -862,7 +980,7 @@ def _enrichment_coverage_for_column(
         ):
             continue
         covered_refs = [ref for ref in refs if has(ref, field_name)]
-        if not covered_refs:
+        if not covered_refs and not (unresolved and field_name != PARTY_KIND_FIELD):
             continue
         missing_refs = [ref for ref in refs if not has(ref, field_name)]
         truncated = len(missing_refs) > _MAX_NAMED_MISSING_REFS

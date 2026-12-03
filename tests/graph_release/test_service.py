@@ -26,10 +26,10 @@ import graph_release.service as service_module
 from artifact_publication.uri import write_uri_bytes
 from code_index.composites import PopulationCheck, UnclassifiedDestinations, population_check
 from code_index.shared import get_index
-from datasets_api.admission import MaterialisePermits
 from datasets_api.app import datasets_surface
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.deps import DepsOverrides, open_deps
+from datasets_api.ledger import ByteLedger, CallerClass
 from datasets_api.operation_store import LiveOperationStore
 from datasets_api.operations.oidc import FakeOidcVerifier
 from datasets_api.operations.worker_app import RUN_ROUTE_PATH, build_worker_app
@@ -224,6 +224,11 @@ class TestService:
 
         unregister = service.register_swap_guard(guard)
         service.on_swap(lambda release: events.append(f"swapped to {release.release_id[:6]}"))
+        service.before_serve(
+            lambda release: events.append(
+                f"prepare {release.release_id[:6]} serving {service._served.release.release_id[:6]}"
+            )
+        )
         second = build_test_release(root, tables=_other_tables())
 
         _recheck(service, clock)
@@ -231,6 +236,7 @@ class TestService:
         assert events == [
             "load",
             f"enter serving {first.release_id[:6]}",
+            f"prepare {second.release_id[:6]} serving {first.release_id[:6]}",
             f"exit serving {second.release_id[:6]}",
             f"swapped to {second.release_id[:6]}",
         ]
@@ -239,7 +245,29 @@ class TestService:
         events.clear()
         third = build_test_release(root, tables=sample_tables(), dc_serving_revision="third")
         _recheck(service, clock)
-        assert events == ["load", f"swapped to {third.release_id[:6]}"]
+        assert events == [
+            "load",
+            f"prepare {third.release_id[:6]} serving {second.release_id[:6]}",
+            f"swapped to {third.release_id[:6]}",
+        ]
+
+    def test_a_preparer_that_raises_keeps_the_served_release_until_it_succeeds(
+        self, root: str, local_dir: Path
+    ):
+        first = build_test_release(root, tables=sample_tables())
+        clock = _Clock()
+        service = _service(root, local_dir, clock=clock)
+        failures = [RuntimeError("pack build failed")]
+
+        def prepare(release: object) -> None:
+            if failures:
+                raise failures.pop()
+
+        service.before_serve(prepare)
+        second = build_test_release(root, tables=_other_tables())
+
+        assert _recheck(service, clock).release_id == first.release_id
+        assert _recheck(service, clock).release_id == second.release_id
 
     def test_the_guard_is_free_while_the_new_release_loads(self, root: str, local_dir: Path):
         build_test_release(root, tables=sample_tables())
@@ -549,7 +577,7 @@ class TestViews:
         given its permit back."""
         build_test_release(root, tables=sample_tables())
         clock = _Clock()
-        permits = MaterialisePermits(1)
+        permits = ByteLedger.single(1)
         loaded = threading.Event()
         # Whether a materialisation could take a permit as each release's views were built.
         permit_free: list[bool] = []
@@ -560,26 +588,27 @@ class TestViews:
             return opened
 
         def build_views(_loaded) -> object:
-            free = permits.acquire(timeout=0)
-            if free:
-                permits.release()
-            permit_free.append(free)
+            held = permits.try_reserve(1, caller=CallerClass.outside)
+            if held is not None:
+                held.release()
+            permit_free.append(held is not None)
             return object()
 
         monkeypatch.setattr(service_module, "build_release_views", build_views)
         monkeypatch.setattr(service_module, "release_origin", lambda _loaded: object())
         service = _service(root, local_dir, clock=clock, loader=loader)
-        service.register_swap_guard(permits.every_permit)
+        service.register_swap_guard(permits.exclusive)
         loaded.clear()
         second = build_test_release(root, tables=_other_tables())
 
-        assert permits.acquire(timeout=0)
+        build = permits.try_reserve(1, caller=CallerClass.outside)
+        assert build is not None
         clock.now += _RECHECK
         service.snapshot()
         assert loaded.wait(5)
         time.sleep(0.2)
         assert permit_free == [True], "the new views were built while a permit was held"
-        permits.release()
+        build.release()
         service.close()
 
         assert service.snapshot().release_id == second.release_id
@@ -593,14 +622,14 @@ class TestViews:
         first = build_view_release(root)
         clock = _Clock()
         service = _service(root, local_dir, clock=clock)
-        permits = MaterialisePermits(1)
-        service.register_swap_guard(permits.every_permit)
+        permits = ByteLedger.single(1)
+        service.register_swap_guard(permits.exclusive)
         build_test_release(root, tables=sample_tables())
 
         served = _recheck(service, clock)
 
         assert served.release_id == first.release_id
-        assert permits.acquire(timeout=0)
+        assert permits.try_reserve(1, caller=CallerClass.outside) is not None
         gc.collect()
         assert {path.name for path in local_dir.iterdir()} == _files(first)
 
@@ -685,7 +714,7 @@ class TestDatasetsSurface:
         self, root: str, local_dir: Path, monkeypatch: pytest.MonkeyPatch
     ):
         """The coverage the deps register a load guard on is the release's (`ReleaseCoverage`),
-        and the swap still takes every permit once. A second `every_permit` on the same permits
+        and the swap takes the whole ledger once. A second `exclusive` on the same ledger
         would wait on the first, and the flip would never end."""
         monkeypatch.setenv("GRAPH_RELEASE_URI", root)
         first = build_test_release(root, tables=sample_tables())
@@ -712,15 +741,16 @@ class TestDatasetsSurface:
             async with open_deps(
                 settings=DatasetsBuildSettings.from_env(), overrides=overrides, catalogue=None
             ) as deps:
-                permits: MaterialisePermits = deps.materialise_semaphore
-                assert permits.acquire(timeout=0)
+                permits: ByteLedger = deps.materialise_ledger
+                held = permits.try_reserve(permits.build_charge, caller=CallerClass.outside)
+                assert held is not None
                 clock.now += _RECHECK
                 service.snapshot()
                 # The new release opens while the permit is held, and the flip waits for it.
                 assert loaded.wait(5)
                 await asyncio.sleep(0.2)
                 assert service.snapshot().release_id == first.release_id
-                permits.release()
+                held.release()
                 # Polled, so a flip that waits on itself fails here rather than hanging `close`.
                 for _ in range(50):
                     if service.snapshot().release_id == second.release_id:

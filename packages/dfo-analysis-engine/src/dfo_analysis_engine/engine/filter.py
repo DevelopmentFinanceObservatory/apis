@@ -57,7 +57,7 @@ column except `unit`, this is a *declared*, schema-level check: `value` is
 numeric, `time_period` is an ordered string (`"ordered_str"`:
 `YYYY`/`YYYY-MM`/`YYYY-MM-DD`, zero-padded, comparing lexically across every
 grain), `stat_var`/every role column is a non-null plain `str`, a facet axis
-is `str | None`, and `status` is always `None`. The frame grammar pins
+and `reporting_organisation` are `str | None`, and `status` is always `None`. The frame grammar pins
 each of these domains at construction (`Frame.build`'s own normalisation),
 so the type is knowable without looking at a single cell, the same way
 `AGGREGATIONS` is a closed set checked without looking at data.
@@ -92,6 +92,7 @@ import pyarrow as pa
 from dfo_frame_grammar import Frame, array_kernel, scalar_kernel
 from dfo_frame_grammar.grammar import (
     FACET_IDENTITY_COLUMNS,
+    REPORTING_ORGANISATION_COLUMN,
     STAT_VAR_COLUMN,
     STATUS_COLUMN,
     TIME_PERIOD_COLUMN,
@@ -100,10 +101,15 @@ from dfo_frame_grammar.grammar import (
     UnitCell,
 )
 
-from dfo_analysis_engine.engine.columnar import distinct, frame_from_columns
+from dfo_analysis_engine.engine.columnar import (
+    distinct,
+    frame_from_columns,
+    reported,
+)
 from dfo_analysis_engine.engine.common import (
     BREAKDOWN_PREFIX,
     FACT_WHEN_SET,
+    NOT_A_FACT,
     Exclusions,
     Units,
     record_exclusion,
@@ -245,7 +251,9 @@ class FilterResult:
     `frame.rows`. `units` is every distinct unit the kept rows declare, with
     `None` for rows that declare none. `unmatched_breakdown_values` names each
     predicate on a breakdown column that matched no row, a fact only when there
-    is one (`FACT_WHEN_SET`)."""
+    is one (`FACT_WHEN_SET`). `reporter_cells` holds, per row of `frame`, its reporter cell, which names
+    the overlapping reporters its value reads (`columnar.reported`) for a next verb;
+    None when no cell names any beside the member it shows."""
 
     frame: Frame
     total_row_count: int
@@ -257,6 +265,7 @@ class FilterResult:
     unmatched_breakdown_values: tuple[UnmatchedBreakdownValues, ...] = field(
         default=(), metadata={FACT_WHEN_SET: True}
     )
+    reporter_cells: pa.Array | None = field(default=None, repr=False, metadata={NOT_A_FACT: True})
 
 
 def _predicate_columns(predicates: Sequence[Predicate]) -> tuple[str, ...]:
@@ -287,7 +296,7 @@ def _declared_cell_type(column: str) -> str:
         return "NoneType"
     if column == UNIT_COLUMN:
         return "str | UnitRequest | ComposedUnit | None"
-    if column in FACET_IDENTITY_COLUMNS:
+    if column in FACET_IDENTITY_COLUMNS or column == REPORTING_ORGANISATION_COLUMN:
         return "str | None"
     if column == TIME_PERIOD_COLUMN:
         return "ordered_str"
@@ -492,6 +501,35 @@ def _keep_mask(table: pa.Table, predicates: Sequence[Predicate]) -> pa.Array:
     return keep
 
 
+def _key_pairs(table: pa.Table, column: str) -> list[tuple[str, str]]:
+    """`(column, cell)` for each row of `table`, one tuple per distinct cell,
+    shared by every row that holds it. The column holds no null."""
+    encoded = array_kernel("dictionary_encode", table.column(column).combine_chunks())
+    assert isinstance(encoded, pa.DictionaryArray)
+    cells = cast("list[str]", encoded.dictionary.to_pylist())  # ty: ignore[invalid-argument-type]  # pyarrow-stubs
+    pairs = [(column, cell) for cell in cells]
+    codes = cast("list[int]", encoded.indices.to_pylist())  # ty: ignore[invalid-argument-type]  # pyarrow-stubs
+    return [pairs[index] for index in codes]
+
+
+def _kept_row_summaries(
+    output: pa.Table, *, roles: Sequence[str], units: Units
+) -> tuple[FilterRowSummary, ...]:
+    """One `FilterRowSummary` per row of `output`, in row order. Each key pair
+    and unit is built once per distinct cell and shared by the rows holding
+    it, so the work per row is one key tuple and one summary."""
+    row_keys = zip(
+        *(_key_pairs(output, column) for column in (STAT_VAR_COLUMN, *roles, TIME_PERIOD_COLUMN)),
+        strict=True,
+    )
+    values = cast("list[float]", output.column(VALUE_COLUMN).to_pylist())
+    unit_per_row = [units.cells[code] for code in cast("list[int]", units.codes.to_pylist())]
+    return tuple(
+        FilterRowSummary(row_key=row_key, value=value, unit=unit)
+        for row_key, value, unit in zip(row_keys, values, unit_per_row, strict=True)
+    )
+
+
 def run_filter(
     frame: Frame, *, predicates: Sequence[Predicate], span: str | None = None
 ) -> FilterResult:
@@ -509,12 +547,15 @@ def run_filter(
     if invalid:
         raise FilterUnknownColumnError(invalid, available=list(frame.columns))
 
-    _validate_predicate_types(predicates, frame, span=span)
-    unmatched = _unmatched_breakdown_values(predicates, frame)
+    # A predicate reads the frame as it shows (`columnar.reported`), and the kept rows keep
+    # their reporter cells.
+    shown, _ = reported(frame)
+    _validate_predicate_types(predicates, shown, span=span)
+    unmatched = _unmatched_breakdown_values(predicates, shown)
 
-    table = frame.table
+    table = shown.table
     keep = _keep_mask(table, predicates)
-    kept = table.filter(keep)
+    kept = frame.table.filter(keep)
     exclusions = record_exclusion(
         Exclusions(),
         frame=frame,
@@ -523,43 +564,22 @@ def run_filter(
     )
 
     roles = role_columns(frame)
-    output_frame = frame_from_columns(
-        {column: kept.column(column) for column in frame.columns if column != STATUS_COLUMN},
-        role_keys=roles,
-    )
-
-    output = output_frame.table
-    role_cells = [cast("list[str]", output.column(column).to_pylist()) for column in roles]
-    # One cell per distinct unit, taken back to one per row.
-    units = Units.of(output)
-    unit_per_row = [units.cells[code] for code in cast("list[int]", units.codes.to_pylist())]
-    kept_row_summaries = tuple(
-        FilterRowSummary(
-            row_key=(
-                (STAT_VAR_COLUMN, stat_var),
-                *zip(roles, role_values, strict=True),
-                (TIME_PERIOD_COLUMN, time_period),
-            ),
-            value=value,
-            unit=unit,
-        )
-        for stat_var, *role_values, time_period, value, unit in zip(
-            cast("list[str]", output.column(STAT_VAR_COLUMN).to_pylist()),
-            *role_cells,
-            cast("list[str]", output.column(TIME_PERIOD_COLUMN).to_pylist()),
-            cast("list[float]", output.column(VALUE_COLUMN).to_pylist()),
-            unit_per_row,
-            strict=True,
+    output_frame, reporter_cells = reported(
+        frame_from_columns(
+            {column: kept.column(column) for column in frame.columns if column != STATUS_COLUMN},
+            role_keys=roles,
         )
     )
 
+    units = Units.of(output_frame.table)
     return FilterResult(
         frame=output_frame,
         total_row_count=table.num_rows,
         kept_row_count=kept.num_rows,
         dropped_row_count=table.num_rows - kept.num_rows,
-        kept_row_summaries=kept_row_summaries,
+        kept_row_summaries=_kept_row_summaries(output_frame.table, roles=roles, units=units),
         exclusions=exclusions,
         units=tuple(units.cells),
         unmatched_breakdown_values=unmatched,
+        reporter_cells=reporter_cells,
     )

@@ -5,8 +5,11 @@ coverage grid, and every refusal condition.
 from __future__ import annotations
 
 import json
+import math
 import tracemalloc
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pyarrow as pa
 import pytest
@@ -27,16 +30,20 @@ from dfo_analysis_engine.engine.aggregate import (
 )
 from dfo_analysis_engine.engine.common import (
     Exclusions,
+    PooledParties,
     StatVarUnresolvedError,
     UnitHeterogeneousError,
     UnknownEntityColumnError,
 )
+from dfo_analysis_engine.engine.filter import run_filter
 from dfo_analysis_engine.engine.rank import (
     RankAmbiguousEntityError,
     RankNoRowsInWindowError,
     RankResult,
     run_rank,
 )
+from dfo_analysis_engine.op_spec import CategoryMatchPredicate
+from dfo_analysis_engine.summary import facts_json
 
 _FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -635,7 +642,7 @@ def test_heterogeneous_unit_frame_refuses() -> None:
 
 
 def test_aggregated_ranking_excludes_unitless_rows_like_aggregate_does() -> None:
-    """The same `math.fsum` reduction `aggregate` already applies this
+    """The same `sums.summed_total` reduction `aggregate` already applies this
     policy to: ETH's own unitless row must not be silently ranked inside a
     result the output frame labels `dcid:USDollar`."""
     frame = unit_and_unitless_row_frame()
@@ -731,6 +738,46 @@ def test_non_finite_aggregated_result_refuses() -> None:
             frame,
             rank_by=("reporter",),
             aggregation="sum",
+            window_start=None,
+            window_end=None,
+            ascending=False,
+        )
+
+
+def _stored_frame(rows: list[dict[str, object]], *, value: float, at: int) -> Frame:
+    """`rows` as a stored frame (`Frame.from_table`) whose row `at` holds `value`, which no
+    built frame may hold. `Frame.build` sorts rows by reporter and then period, and `at`
+    indexes that sorted order."""
+    built = _frame(rows)
+    position = built.table.schema.get_field_index("value")
+    values = built.table.column("value").to_pylist()
+    values[at] = value
+    table = built.table.set_column(position, "value", pa.array(values, pa.float64()))
+    return Frame.from_table(columns=built.columns, table=table)
+
+
+@pytest.mark.parametrize("value", [math.inf, math.nan])
+@pytest.mark.parametrize("at", [1, 2], ids=["usa_2020", "usa_2021"])
+@pytest.mark.parametrize("aggregation", ["sum", "mean", "max", "min"])
+@pytest.mark.parametrize("per_period", [True, False])
+def test_a_reduced_cell_holding_a_value_that_is_not_finite_refuses(
+    value: float, at: int, aggregation: str, *, per_period: bool
+) -> None:
+    """The bad value sits in a dcid:USA row, the first (2020) or the last (2021), after a
+    finite 2020 value. A cell reduced by `aggregation` that holds `inf` or NaN refuses: per
+    period a one-row cell, over the window a two-row one."""
+    if aggregation == "min" and value == math.inf:
+        value = -math.inf  # `min` over a finite member and `inf` is that finite member
+    frame = _stored_frame(
+        [_row(year="2020"), _row(year="2021"), _row(reporter="dcid:GBR")], value=value, at=at
+    )
+
+    with pytest.raises(NonFiniteAggregateResultError):
+        run_rank(
+            frame,
+            rank_by=("reporter",),
+            aggregation=aggregation,
+            per_period=per_period,
             window_start=None,
             window_end=None,
             ascending=False,
@@ -1611,3 +1658,282 @@ def test_a_partitioned_rank_names_every_party_total_it_left_out() -> None:
     (record,) = [record for record in result.exclusions.records if record.reason == "party_total"]
     assert record.row_count == 25
     assert record.parties == tuple(f"dcid:T{at:02d}" for at in range(25))
+
+
+# Pooled parties --------------------------------------------------------------------
+
+
+def _pooled_row(provider: str, recipient: str, year: str, value: float, **extra: str) -> dict:
+    return {
+        "stat_var": "dcid:X",
+        "financingProvider": provider,
+        "financingProvider_party_kind": "party",
+        "financingRecipient": recipient,
+        "financingRecipient_party_kind": "party",
+        "time_period": year,
+        "value": value,
+        "unit": "dcid:USDollar",
+        **extra,
+    }
+
+
+_POOLED_ROLES = [
+    "financingProvider",
+    "financingProvider_party_kind",
+    "financingRecipient",
+    "financingRecipient_party_kind",
+]
+
+
+def _three_recipients() -> Frame:
+    """Three donors to Afghanistan, Somalia and Haiti in 2022 and 2023."""
+    return _frame(
+        [
+            _pooled_row(f"country/P{donor}", recipient, year, float(10 * donor + place + 1))
+            for donor in range(3)
+            for place, recipient in enumerate(("country/AFG", "country/SOM", "country/HTI"))
+            for year in ("2022", "2023")
+        ],
+        role_keys=_POOLED_ROLES,
+    )
+
+
+def _afghanistan_only() -> Frame:
+    """`_three_recipients` after a filter keeping Afghanistan's rows."""
+    predicate = CategoryMatchPredicate(column="financingRecipient", values=("country/AFG",))
+    return run_filter(_three_recipients(), predicates=(predicate,)).frame
+
+
+def _sectors_over_providers() -> Frame:
+    """80 providers' rows to one recipient across four sectors in 2023."""
+    return _frame(
+        [
+            _pooled_row(f"country/P{provider:02d}", "country/KEN", "2023", 1.0, sector=sector)
+            for provider in range(80)
+            for sector in ("dcid:Health", "dcid:Education", "dcid:Water", "dcid:Energy")
+        ],
+        role_keys=[*_POOLED_ROLES, "sector"],
+    )
+
+
+def _one_recipient_each() -> Frame:
+    """Three donors in 2022 and 2023, each to one of Afghanistan, Somalia and Haiti."""
+    return _frame(
+        [
+            _pooled_row(f"country/P{donor}", recipient, year, float(donor + 1))
+            for donor, recipient in enumerate(("country/AFG", "country/SOM", "country/HTI"))
+            for year in ("2022", "2023")
+        ],
+        role_keys=_POOLED_ROLES,
+    )
+
+
+def _one_pooling_donor() -> Frame:
+    """P0 gives 1 to each of three recipients in 2023. P1 and P2 give more, to one each."""
+    return _frame(
+        [
+            *(
+                _pooled_row("country/P0", recipient, "2023", 1.0)
+                for recipient in ("country/AFG", "country/SOM", "country/HTI")
+            ),
+            _pooled_row("country/P1", "country/AFG", "2023", 100.0),
+            _pooled_row("country/P2", "country/SOM", "2023", 90.0),
+        ],
+        role_keys=_POOLED_ROLES,
+    )
+
+
+def _total_beside_members() -> Frame:
+    """Two recipients in 2023 by sector. In Health one whole donor total gives to each, in
+    Education two donors do."""
+    return _frame(
+        [
+            *(
+                _pooled_row(
+                    "dcid:DAC",
+                    recipient,
+                    "2023",
+                    50.0,
+                    sector="dcid:Health",
+                    financingProvider_party_kind="total",
+                )
+                for recipient in ("country/AFG", "country/SOM")
+            ),
+            *(
+                _pooled_row(donor, recipient, "2023", 10.0, sector="dcid:Education")
+                for donor in ("country/P0", "country/P1")
+                for recipient in ("country/AFG", "country/SOM")
+            ),
+        ],
+        role_keys=[*_POOLED_ROLES, "sector"],
+    )
+
+
+def _tied_values() -> Frame:
+    """Two donors to Afghanistan and Somalia. P9 gives 50 to each in 2023 and ranks first.
+    P1, whose rows come first, gives 10 to each in 2022 and 2023."""
+    return _frame(
+        [
+            *(
+                _pooled_row("country/P1", recipient, year, 10.0)
+                for recipient in ("country/AFG", "country/SOM")
+                for year in ("2022", "2023")
+            ),
+            *(
+                _pooled_row("country/P9", recipient, "2023", 50.0)
+                for recipient in ("country/AFG", "country/SOM")
+            ),
+        ],
+        role_keys=_POOLED_ROLES,
+    )
+
+
+def _private_recipients() -> Frame:
+    """Two donors in 2023 to recipients classed official or private. P0 gives 30 to
+    Afghanistan and 20 to private Somalia. P1 gives 5 to Afghanistan, 7 to private Haiti and
+    3 to private Somalia."""
+    classes = {"country/AFG": "official", "country/SOM": "private", "country/HTI": "private"}
+    return _frame(
+        [
+            _pooled_row(
+                donor,
+                recipient,
+                "2023",
+                value,
+                financingRecipient_party_class=classes[recipient],
+            )
+            for donor, recipient, value in (
+                ("country/P0", "country/AFG", 30.0),
+                ("country/P0", "country/SOM", 20.0),
+                ("country/P1", "country/AFG", 5.0),
+                ("country/P1", "country/HTI", 7.0),
+                ("country/P1", "country/SOM", 3.0),
+            )
+        ],
+        role_keys=[*_POOLED_ROLES, "financingRecipient_party_class"],
+    )
+
+
+def _pooled(
+    role: str,
+    count: int,
+    periods: int,
+    *,
+    total_count: int = 0,
+    private: tuple[int, int, float] | None = None,
+) -> PooledParties:
+    """The `PooledParties` a test expects. `private` is `(private_count, private_total_count,
+    private_value)`, None where the frame classes no party."""
+    private_count, private_total_count, private_value = private or (None, None, None)
+    return PooledParties(
+        role=role,
+        count=count,
+        total_count=total_count,
+        periods=periods,
+        private_count=private_count,
+        private_total_count=private_total_count,
+        private_value=private_value,
+    )
+
+
+_RECIPIENTS = "financingRecipient"
+_PROVIDERS = "financingProvider"
+
+
+@pytest.mark.parametrize(
+    ("frame", "rank_by", "options", "pooled"),
+    [
+        pytest.param(
+            _three_recipients,
+            (_PROVIDERS,),
+            {},
+            [_pooled(_RECIPIENTS, 3, 2)],
+            id="donors-over-three-recipients",
+        ),
+        pytest.param(
+            _three_recipients,
+            (_PROVIDERS,),
+            {"window_start": "2023", "window_end": "2023"},
+            [_pooled(_RECIPIENTS, 3, 1)],
+            id="counted-inside-the-window",
+        ),
+        pytest.param(
+            _three_recipients,
+            (_PROVIDERS,),
+            {"per_period": True},
+            [_pooled(_RECIPIENTS, 3, 1)],
+            id="per-period-values-hold-one-period",
+        ),
+        pytest.param(
+            _three_recipients,
+            (_PROVIDERS,),
+            {"aggregation": "mean"},
+            [],
+            id="a-mean-sums-nothing",
+        ),
+        pytest.param(_afghanistan_only, (_PROVIDERS,), {}, [], id="after-a-recipient-filter"),
+        pytest.param(_one_recipient_each, (_PROVIDERS,), {}, [], id="each-donor-to-one-recipient"),
+        pytest.param(
+            _one_pooling_donor,
+            (_PROVIDERS,),
+            {},
+            [_pooled(_RECIPIENTS, 3, 1)],
+            id="the-pooling-donor-ranked",
+        ),
+        pytest.param(
+            _one_pooling_donor,
+            (_PROVIDERS,),
+            {"limit": 2},
+            [],
+            id="a-limit-cutting-the-pooling-donor",
+        ),
+        pytest.param(
+            _tied_values,
+            (_PROVIDERS,),
+            {},
+            [_pooled(_RECIPIENTS, 2, 1)],
+            id="a-tie-states-the-first-ranked-value",
+        ),
+        pytest.param(
+            _private_recipients,
+            (_PROVIDERS,),
+            {},
+            [_pooled(_RECIPIENTS, 3, 1, private=(2, 0, 10.0))],
+            id="private-parties-of-the-chosen-value",
+        ),
+        pytest.param(
+            _total_beside_members,
+            (_RECIPIENTS,),
+            {"partition_by": ("sector",)},
+            [_pooled(_PROVIDERS, 2, 1)],
+            id="a-partition-of-totals-beside-one-of-members",
+        ),
+        pytest.param(
+            _sectors_over_providers,
+            ("sector",),
+            {},
+            [_pooled(_PROVIDERS, 80, 1)],
+            id="sectors-over-80-providers",
+        ),
+    ],
+)
+def test_a_summed_rank_states_the_parties_its_values_pool_on_roles_it_does_not_rank(
+    frame: Callable[[], Frame],
+    rank_by: tuple[str, ...],
+    options: dict[str, Any],
+    pooled: list[PooledParties],
+) -> None:
+    """A sum over a party role the rank neither ranks nor partitions by states the parties
+    the kept value summing the most of them pooled, over that value's own rows: its
+    partition's, and its period's under `per_period`. Of values tying on that count, the
+    first ranked is stated. A rank states nothing when no kept value sums two parties of the
+    role, or when it reduces by other than a sum."""
+    result = run_rank(
+        frame(),
+        rank_by=rank_by,
+        ascending=False,
+        **{"aggregation": "sum", "window_start": None, "window_end": None, **options},
+    )
+
+    assert list(result.pooled_parties) == pooled
+    assert ("pooled_parties" in facts_json(result, top=True)) == bool(pooled)

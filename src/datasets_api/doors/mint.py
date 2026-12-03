@@ -9,6 +9,14 @@ timeout itself and maps it to retryable 504. Cancelling a queued future releases
 running thread continues after request cancellation and holds its permit until it returns, and
 each of its reads stops at the deadline.
 
+Every link names its frame in the transaction that writes it (`version_store._insert_artifact`).
+A mint that answers a manifest also records the frame name of each data artifact it lists before
+it answers (`datasets_api.rendering_names.named`), on the work executor, whether it rendered the
+artifact, linked it under a version already on record, or served it from the store, so a file
+linked before `datasets.rendering_name` existed gains its row. The operations poll makes the
+same repair for a mint answered 202. A failed write refuses the mint as
+a store failure does.
+
 A mint posted with `X-DFO-Mint-Admission: background` is admitted only without waiting and
 only while foreground callers keep a place (`datasets_api.background_admission`), and answers
 503 `MintBackgroundDeclined` at once otherwise.
@@ -22,6 +30,7 @@ mapping lives in `datasets_api.doors.mint_errors` and its inventory in
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import functools
 import logging
 import time
@@ -29,12 +38,7 @@ import time
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
-from datasets_api.background_admission import (
-    BACKGROUND_HEADER,
-    BACKGROUND_HEADROOM,
-    BACKGROUND_VALUE,
-    leaving_headroom,
-)
+from datasets_api.background_admission import BACKGROUND_HEADER, BACKGROUND_VALUE
 from datasets_api.delivery import record_manifest
 from datasets_api.deps import MATERIALISE_RAW_FETCH_GUARD_ROWS, Deps, DepsCell
 from datasets_api.doors.definition import (
@@ -51,6 +55,7 @@ from datasets_api.doors.mint_inventory import MINT_EXCEPTION_EXEMPLARS, MINT_EXC
 from datasets_api.headers import no_store_headers
 from datasets_api.kinds.spec_id import mint_spec_id
 from datasets_api.kinds.statvar_set import mint_statvar_set
+from datasets_api.ledger import CallerClass, admitting_as
 from datasets_api.manifest_models import Manifest
 from datasets_api.mint_deps import MintDeps
 from datasets_api.mint_models import MintRequest, StatVarSetInput
@@ -61,6 +66,7 @@ from datasets_api.operations.submit import (
     retry_after_headers,
 )
 from datasets_api.render import check_options_supported
+from datasets_api.rendering_names import named
 from datasets_api.retention import retaining
 from datasets_api.schema import OperationResource
 from datasets_api.timings import door_call, run_with_timings
@@ -100,7 +106,7 @@ def mint_deps(deps: Deps, *, deadline: float | None) -> MintDeps:
         version_writer=deps.version_writer,
         snapshot_reader=deps.snapshot_reader,
         head_store=deps.head_store,
-        materialise_semaphore=deps.materialise_semaphore,
+        materialise_ledger=deps.materialise_ledger,
         deadline=deadline,
         operation_store=deps.operation_store,
         task_client=deps.task_client,
@@ -116,9 +122,9 @@ async def _mint_response(body: MintRequest, *, deps: Deps, background: bool) -> 
     """Run a mint on the work executor and return its manifest, or 202 when work is deferred.
 
     Reject unsupported render options before resolution, writes, or SDMX reads. A `background`
-    mint binds `BACKGROUND_HEADROOM` (`leaving_headroom`) and answers `MintBackgroundDeclined`
-    where a foreground mint would find its work slot, a materialise permit or the operation
-    backlog full.
+    mint is admitted as the background class (`ledger.admitting_as`) and answers
+    `MintBackgroundDeclined` where a foreground mint would find its work seat, its ledger bytes
+    or the operation backlog full.
     """
     trace_id = get_trace_id()
     settings = deps.settings
@@ -145,24 +151,26 @@ async def _mint_response(body: MintRequest, *, deps: Deps, background: bool) -> 
             deps=request_deps,
             trace_id=trace_id,
         )
-    headroom = BACKGROUND_HEADROOM if background else 0
+    admitted = admitting_as(CallerClass.background) if background else contextlib.nullcontext()
     submitted_resource: OperationResource | None = None
     with (
         door_call("mint", logger=logger, delivers=True) as call,
         request_deadline(deadline),
-        leaving_headroom(headroom),
+        admitted,
     ):
         try:
             manifest = await asyncio.wait_for(
                 deps.work_executor.run(
                     functools.partial(
                         run_with_timings,
-                        retaining(mint, reader=deps.snapshot_reader, now=deps.now),
+                        named(
+                            retaining(mint, reader=deps.snapshot_reader, now=deps.now),
+                            writer=deps.version_writer,
+                        ),
                         call.timings,
                     ),
                     refuse=MintBackgroundDeclined if background else MintBackpressure,
                     timings=call.timings,
-                    headroom=headroom,
                 ),
                 timeout=settings.mint_timeout_seconds,
             )

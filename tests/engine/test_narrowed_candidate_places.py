@@ -123,10 +123,12 @@ def _resolve(recalled: list[str], *, bind_guarantee: bool):
             id="the-elected-shape-narrowed-by-a-bound-guarantee",
         ),
         pytest.param(
+            # Recall order picks no member: the alternate settles the reply, which drafts
+            # no guarantee, on its shape, and reads the total as a question electing it does.
             [_GNI_PPP, _BY_CREDITOR_GUARANTEED, _BY_CREDITOR, _TOTAL],
             False,
-            _BY_CREDITOR_GUARANTEED,
-            id="an-alternate-narrowed-by-its-first-member",
+            _TOTAL,
+            id="an-alternate-recalled-by-a-narrow-member-reads-the-total",
         ),
         pytest.param(
             [_GNI_PPP, _TOTAL, _BY_CREDITOR, _BY_CREDITOR_GUARANTEED],

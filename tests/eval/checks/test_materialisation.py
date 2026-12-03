@@ -4,12 +4,16 @@ from __future__ import annotations
 
 import copy
 import functools
+from typing import Literal
 
 import pytest
 
 from code_index.shared import get_index
 from dc_graph import Facet
 from search.eval.checks import CHECKS, MODAL_ONLY_CHECKS, Result, ScoreContext, Verdict, WireSchema
+from search.eval.checks.materialisation import _clipped
+from search.eval.gate import Observation, Outcome, judge
+from search.models import TimeWindow
 from series_coverage.loader import CoverageArtifactError
 from series_coverage.schema import ABSENT_ENTITY
 from tests.conftest import base_response, minimal_spec
@@ -54,11 +58,14 @@ def _members_of(resp: dict):
     return members
 
 
-def check(resp: dict, *, graph=None, coverage=None, case=DEFINITE) -> Result:
+def check(
+    resp: dict, *, graph=None, coverage=None, case=DEFINITE, side: Literal["head", "base"] = "head"
+) -> Result:
     ctx = ScoreContext(
         schema=WireSchema.from_document({"response": response_schema()}),
         graph=graph if graph is not None else StubGraphClient(),
         coverage=Coverage(coverage) if coverage is not None else None,
+        side=side,
         members=_members_of(resp),
     )
     return CHECKS["materialisation"](case, resp, ctx)
@@ -253,6 +260,32 @@ def test_materialisation_exact_counts_the_other_source_when_stated():
     assert _score(_exact_response(20, facets=stated), facets).verdict == FAIL
 
 
+def test_materialisation_exact_counts_a_declared_dataset_over_every_member():
+    """An answer states a declared dataset's id, and the graph serves its series under the
+    member provenances (`tests.materialise._ledger`), so the count reads each facet as its
+    dataset and sums both members."""
+    from tests.materialise._ledger import LEDGER, NORTH, SOUTH, bound_ledger_index
+
+    facets = {
+        _ETH: [
+            _facet("f-north", range(2000, 2010), provenance=NORTH),
+            _facet("f-south", range(2010, 2020), provenance=SOUTH),
+            _facet("f-wdi", range(1990, 2020)),
+        ]
+    }
+    stated = {"provenance": {"basis": "fallback", "ref": LEDGER}}
+
+    with bound_ledger_index():
+        assert _score(_exact_response(20, facets=stated), facets).verdict == PASS
+        assert _score(_exact_response(10, facets=stated), facets).verdict == FAIL
+
+
+@pytest.mark.unbound_release
+def test_materialisation_exact_with_no_release_bound_is_infra():
+    ev = _score(_exact_response(10), _TWO_SOURCES)
+    assert (ev.verdict, ev.infra) == (U, True)
+
+
 def test_materialisation_exact_counts_overlapping_dates_of_one_group_once():
     """Two facets of one group at one observation period share 2015 to 2019: the series
     holds fifteen dates, not twenty."""
@@ -337,15 +370,16 @@ def test_materialisation_exact_sums_series_and_counts_nothing_where_the_source_i
     ("stat_vars", "window", "observed"),
     [
         pytest.param(("sv1",), (2022, 2023), 1, id="ethiopia-ends-before-the-statvar"),
-        pytest.param(("sv1", "sv2"), (2022, 2023), 2, id="each-statvar-its-own-period"),
+        pytest.param(("sv1", "sv2"), (2022, 2023), 1, id="one-period-across-statvars"),
         pytest.param(("sv1",), (2022, 2022), 0, id="window-leaves-out-the-latest-period"),
     ],
 )
 def test_materialisation_exact_latest_counts_the_series_reaching_their_statvars_period(
     stat_vars: tuple[str, ...], window: tuple[int, int], observed: int
 ):
-    """Under `latest` each StatVar serves its newest stated period, one point from each
-    series reaching it: sv1 reaches 2023 at Kenya alone, and sv2 reaches 2022 at Ethiopia."""
+    """Under `latest` the read serves the newest stated period across its StatVars, one
+    point from each series reaching it: sv1 reaches 2023 at Kenya alone, so sv2, which
+    reaches 2022 at Ethiopia, serves nothing."""
     facets = {
         _KEN: [
             _facet("f-wdi", range(2000, 2024)),
@@ -409,6 +443,33 @@ def test_materialisation_exact_counts_the_estimates_continuing_a_series(
     ev = _score(resp, facets)
     assert ev.verdict == PASS, ev.detail
     assert f"observed={observed}," in ev.detail
+
+
+def test_materialisation_exact_counts_another_member_s_estimates_continuing_a_series():
+    """Kenya's reported Ledger series is held by one member to 2024 and the other member's
+    `Estimated` facet runs to 2030. Both read as the Ledger dataset, as in a mint, so the
+    estimates continue the series: 2015 to 2027 counts ten reported years and three
+    estimated ones."""
+    from tests.materialise._ledger import LEDGER, NORTH, SOUTH, bound_ledger_index
+
+    facets = {
+        _KEN: [
+            _facet("f-north", range(2000, 2025), provenance=NORTH),
+            _facet("f-south", range(2020, 2031), provenance=SOUTH, method="Estimated"),
+        ]
+    }
+    resp = _exact_response(
+        13,
+        facets={"provenance": {"basis": "fallback", "ref": LEDGER}},
+        window={"start_year": 2015, "end_year": 2027},
+        entities=("country/KEN",),
+    )
+
+    with bound_ledger_index():
+        ev = _score(resp, facets)
+
+    assert ev.verdict == PASS, ev.detail
+    assert "observed=13," in ev.detail
 
 
 _PER_SERIES = {"provenance": {"basis": "fallback", "selection": "per_series"}}
@@ -693,6 +754,8 @@ def test_materialisation_converted_answer_leaving_rows_out_is_unchecked():
 _IDS = "dc/base/WorldBankInternationalDebtStatistics"
 _IDS_SV = "Amount_FinancialPosition_AmountOutstanding_ByCreditor_Nominal"
 _IDS_FACET = "ids-facet"
+# The IDS provenance whose `Estimated` rows are projections (`materialise/data/method_status.json`).
+_IDS_PROJECTING = "provenance/WorldBankInternationalDebtStatistics"
 _COVERAGE_STAMP = "coverage-stamp"
 
 
@@ -794,16 +857,17 @@ _IDS_SV_B = "Amount_FinancialPosition_AmountOutstanding_ByCreditor_Concessional"
     ("stat_vars", "observed"),
     [
         pytest.param((_IDS_SV,), 1, id="france-ends-before-the-statvar"),
-        pytest.param((_IDS_SV, _IDS_SV_B), 2, id="each-statvar-its-own-period"),
+        pytest.param((_IDS_SV, _IDS_SV_B), 1, id="one-year-across-statvars"),
     ],
 )
 def test_materialisation_role_bearing_latest_counts_the_tuples_reaching_their_statvars_period(
     stat_vars: tuple[str, ...], observed: int
 ):
-    """Under `latest` each StatVar serves its own latest year from the role tuples reaching
-    it: China's claims on Kenya reach 2024 and France's end in 2020, while the second
-    StatVar's China tuple ends in 2020 and still serves its own 2020. The answer's window,
-    2020 to 2024, holds every tuple's latest year."""
+    """Under `latest` the read serves the one year the index elects over the pooled role
+    tuples of every StatVar: China's claims on Kenya reach 2024 and France's end in 2020,
+    and the second StatVar's China tuple ends in 2020, so 2024 is elected and only China's
+    first tuple serves. The answer's window, 2020 to 2024, holds every tuple's latest
+    year."""
     rows = (
         (_IDS_SV, _IDS_FACET, "country/CHN", "country/KEN", range(1983, 2025)),
         (_IDS_SV, _IDS_FACET, "country/FRA", "country/KEN", range(2009, 2021)),
@@ -853,37 +917,106 @@ def test_materialisation_role_bearing_latest_counts_the_series_holding_the_elect
 
 
 @pytest.mark.parametrize(
-    ("window", "observed"),
+    ("window", "observed", "provenance", "include"),
     [
-        pytest.param((2015, 2026), 12, id="estimates-continue-past-the-tuples-end"),
-        pytest.param((2015, 2022), 8, id="tuple-reaches-the-window-end"),
+        pytest.param((2015, 2026), 12, _IDS, None, id="estimates-continue-past-the-tuples-end"),
+        pytest.param((2015, 2022), 8, _IDS, None, id="tuple-reaches-the-window-end"),
+        pytest.param(
+            (2015, 2026),
+            12,
+            _IDS_PROJECTING,
+            ["projected"],
+            id="projections-continue-an-opted-in-window",
+        ),
+        pytest.param(
+            (2015, 2026), 8, _IDS_PROJECTING, None, id="projections-held-back-without-opt-in"
+        ),
     ],
 )
 def test_materialisation_role_bearing_counts_the_estimates_continuing_a_tuple(
-    window: tuple[int, int], observed: int
+    window: tuple[int, int], observed: int, provenance: str, include: list[str] | None
 ):
     """China's reported claims on Kenya run to 2022 and IDS's `Estimated` facet to 2030, so
-    2015 to 2026 serves eight reported years and the four estimated years after them."""
+    2015 to 2026 serves eight reported years and the four estimated years after them. Where
+    the provenance declares `Estimated` a projection (`materialise.member_folds.is_projection`),
+    the estimated years count only under a requested window that opts in to projected years,
+    an opt-in coverage states on the identity alone."""
     rows = (
         (_IDS_SV, _IDS_FACET, "country/CHN", "country/KEN", range(2010, 2023)),
         (_IDS_SV, "ids-estimated", "country/CHN", "country/KEN", range(2020, 2031)),
     )
     start, end = window
     resp = _role_response(
-        observed, (_KEN_DEBTOR, _CHN_CREDITOR), window={"start_year": start, "end_year": end}
+        observed,
+        (_KEN_DEBTOR, _CHN_CREDITOR),
+        window={"start_year": start, "end_year": end},
+        requested={"kind": "range", "start_year": start, "end_year": end}
+        | ({"include": include} if include else {}),
     )
+    resp["parts"][0]["spec"]["resolved"]["facets"]["provenance"]["ref"] = provenance
     coverage = functools.partial(
-        _ids_coverage, rows=rows, methods={_IDS_FACET: None, "ids-estimated": "Estimated"}
+        _ids_coverage,
+        rows=rows,
+        methods={_IDS_FACET: None, "ids-estimated": "Estimated"},
+        provenance=provenance,
     )
     ev = check(resp, coverage=coverage)
     assert ev.verdict == PASS, ev.detail
     assert f"observed={observed}," in ev.detail
 
 
-def test_materialisation_role_bearing_answer_from_another_coverage_stamp_is_unchecked():
+@pytest.mark.parametrize(("side", "verdict"), [("base", U), ("head", NA)])
+def test_materialisation_role_bearing_answer_from_another_coverage_stamp(
+    side: Literal["head", "base"], verdict: Verdict
+):
     resp = _role_response(42, (_KEN_DEBTOR, _CHN_CREDITOR))
-    ev = check(resp, coverage=functools.partial(_ids_coverage, "newer-stamp"))
-    assert (ev.verdict, reason_of(ev)) == (NA, "coverage_stamp_mismatch")
+    ev = check(resp, coverage=functools.partial(_ids_coverage, "newer-stamp"), side=side)
+    assert (ev.verdict, reason_of(ev)) == (verdict, "coverage_stamp_mismatch")
+
+
+@pytest.mark.parametrize(
+    ("head_count", "head_stamp", "base_stamp", "outcome"),
+    [
+        pytest.param(
+            30,
+            _COVERAGE_STAMP,
+            "older-stamp",
+            Outcome.UNVERIFIABLE_AT_BASE,
+            id="base-on-another-stamp",
+        ),
+        pytest.param(
+            30, _COVERAGE_STAMP, _COVERAGE_STAMP, Outcome.REGRESSION, id="base-on-the-read-stamp"
+        ),
+        pytest.param(42, "newer-stamp", _COVERAGE_STAMP, Outcome.PASS, id="head-on-another-stamp"),
+    ],
+)
+def test_gate_reads_a_base_count_on_another_coverage_stamp_as_unverifiable(
+    head_count: int, head_stamp: str, base_stamp: str, outcome: Outcome
+):
+    """A head miscounting China's claims on Kenya regresses from a base whose count the
+    check confirmed, and is unverifiable at base when the base answered from a coverage
+    build the check cannot read. A head minted on another coverage build is n/a, so it
+    never reads as a regression."""
+    entities = (_KEN_DEBTOR, _CHN_CREDITOR)
+    head = check(
+        _role_response(head_count, entities, stamp=head_stamp),
+        coverage=_ids_coverage,
+        side="head",
+    )
+    base = check(
+        _role_response(42, entities, stamp=base_stamp), coverage=_ids_coverage, side="base"
+    )
+
+    def observed(result: Result) -> Observation:
+        return Observation(verdict=result.verdict, parts=result.parts)
+
+    judged = judge(
+        check="materialisation",
+        head=[observed(head)],
+        base=[observed(base)],
+        confirm=(observed(head), observed(base)),
+    )
+    assert judged.outcome == outcome
 
 
 _DAC1 = "provenance/OECDDAC1"
@@ -968,7 +1101,7 @@ _DAC2A_BILATERAL = "provenance/ONEDAC2aBilateral"
 _DAC2A_GROSS_ODA = next(
     row.dcid
     for row in get_index().statvars
-    if row.provenances == (_DAC2A,)
+    if row.datasets == (_DAC2A,)
     and row.measured_property == "amount"
     and row.constraint_properties.get("dac2aAidType") == "DAC2aAidType206"
     and row.constraint_properties.get("nettingBasis") == "Gross"
@@ -1037,6 +1170,42 @@ def test_materialisation_composite_counts_an_open_role_within_its_population(
     ev = check(_bilateral_response(count), coverage=coverage)
     assert ev.verdict == verdict, ev.detail
     assert "observed=3," in ev.detail
+
+
+@pytest.mark.parametrize(
+    ("window", "include"),
+    [
+        pytest.param(None, ["projected"], id="no-coverage-window-takes-the-requested-opt-in"),
+        pytest.param(
+            TimeWindow(start_year=2015, end_year=2026),
+            None,
+            id="a-coverage-window-keeps-its-own-opt-in",
+        ),
+    ],
+)
+def test_composite_component_window_keeps_the_requested_opt_in(
+    window: TimeWindow | None, include: list[str] | None
+):
+    """A component's window clipped from its range carries the request's opt-in to projected
+    years, from the coverage window when there is one and from the requested window when
+    there is none."""
+    requested = {"kind": "range", "start_year": 2019, "end_year": 2021, "include": ["projected"]}
+    clipped = _clipped(window, requested)
+    assert clipped is not None
+    assert (clipped.start_year, clipped.end_year, clipped.include) == (2019, 2021, include)
+
+
+@pytest.mark.parametrize("include", [["forecast"], "projected"])
+def test_materialisation_unknown_requested_include_is_na(include: object):
+    """A requested window opting in to a kind no read holds back is n/a naming the value."""
+    resp = _exact_response(
+        10,
+        window={"start_year": 2010, "end_year": 2019},
+        requested={"kind": "range", "start_year": 2010, "end_year": 2019, "include": include},
+    )
+    ev = _score(resp, {_ETH: [_facet("f-wdi", range(2010, 2020))]})
+    assert (ev.verdict, reason_of(ev)) == (NA, "unknown_window_include")
+    assert repr(include) in ev.detail
 
 
 def _failing_coverage():

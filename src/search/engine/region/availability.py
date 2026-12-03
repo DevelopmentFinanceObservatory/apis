@@ -29,9 +29,10 @@ stamps nothing on the shape, and a part naming no place makes none.
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Protocol
 
+from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import EngineGraphClient, Facet
 from search.engine.config import settings
 from search.engine.degraded_reads import fail_open_reads
@@ -47,7 +48,11 @@ from search.engine.region.place_roles import (
 )
 from search.engine.region.place_set import PlaceSet
 from search.engine.region.state import ResolveState
-from search.engine.retrieval.bound_values import index_carries_shape
+from search.engine.retrieval.bound_values import (
+    index_carries_shape,
+    role_classes_tie,
+    shape_query,
+)
 from search.engine.retrieval.standard import _facet_reads
 from search.engine.shape import ShapeDraft, is_role_bearing
 from search.models import RoleAxis, TimeWindow
@@ -183,23 +188,53 @@ class SeriesReader(Protocol):
     (`series_at_places`)."""
 
     def __call__(
-        self, shape: ShapeDraft, assignment: PlaceAssignment | None = None, /
+        self,
+        shape: ShapeDraft,
+        assignment: PlaceAssignment | None = None,
+        /,
+        *,
+        bindings: Sequence[SlotBindingDraft] = (),
     ) -> bool | None: ...
 
 
 def series_at_places(state: ResolveState) -> SeriesReader:
-    """Whether each role-bearing shape's family holds a series at the places the part
-    names, on the roles an assignment binds them to, else on those `bind_place_roles`
-    gives (`coverage_series.holds_series`). `None` when the shape is subject-only, refuses
-    the places, binds none, or has no member the coverage index holds."""
+    """Whether each role-bearing shape's family, less the members asserting a value
+    `bindings` does not bind, holds a series at the places the part names, on the roles an
+    assignment binds them to, else on those `bind_place_roles` gives
+    (`coverage_series.holds_series`). `None` when the shape is subject-only, refuses the
+    places, binds none, or has no member the coverage index holds."""
 
-    def read(shape: ShapeDraft, assignment: PlaceAssignment | None = None) -> bool | None:
+    def read(
+        shape: ShapeDraft,
+        assignment: PlaceAssignment | None = None,
+        /,
+        *,
+        bindings: Sequence[SlotBindingDraft] = (),
+    ) -> bool | None:
         if not is_role_bearing(shape):
             return None
         bound_roles = bind_place_roles(state, shape) if assignment is None else assignment
         if isinstance(bound_roles, str) or bound_roles.binds_no_place:
             return None
-        return holds_series(state, shape, bound_roles.sets)
+        return holds_series(state, shape, bound_roles.sets, bindings=bindings)
+
+    return read
+
+
+def role_classes_tie_at(state: ResolveState) -> Callable[[ShapeDraft], bool]:
+    """Whether a role-bearing shape's members tie in the role-class election for the roles
+    `bind_place_roles` binds the part's places to, before any slot is bound
+    (`bound_values.role_classes_tie`). `False` for a subject-only shape and one that
+    refuses the places or binds none."""
+
+    def read(shape: ShapeDraft) -> bool:
+        if not is_role_bearing(shape):
+            return False
+        bound_roles = bind_place_roles(state, shape)
+        if isinstance(bound_roles, str) or bound_roles.binds_no_place:
+            return False
+        keys = bound_roles.role_keys
+        return role_classes_tie(shape, shape_query(shape, (), keys.bound, open_role_keys=keys.open))
 
     return read
 

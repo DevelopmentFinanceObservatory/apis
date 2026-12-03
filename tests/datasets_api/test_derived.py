@@ -4,11 +4,14 @@ app factory and live store SQL."""
 
 from __future__ import annotations
 
+import asyncio
+import contextvars
 import csv
 import hashlib
 import io
 import json
 import zipfile
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
@@ -16,22 +19,30 @@ import pyarrow.parquet as pq
 import pytest
 import rfc8785
 from fastapi.testclient import TestClient
+from starlette.types import Message
 
 import datasets_api.doors.analysis as analysis_door
-from artifact_store import Tier
+import datasets_api.render as render_module
+from artifact_store import LiveArtifactInventory, Tier
 from code_index.composites import DECLARED_COMPOSITES
 from code_index.declarations import DAC2A_BILATERAL
 from dataset_store.snapshot import ManifestFacts, StoredVersion
+from datasets_api import pricing
+from datasets_api.admission import bounded_materialise_slot
 from datasets_api.analysis import AnalysisRequest, run_analysis
 from datasets_api.config import DatasetsBuildSettings
-from datasets_api.derived import root_reads, roots_citation
-from datasets_api.doors.derived import DerivedManifestRoot, link_cache_control
-from datasets_api.render import frame_file_location, stored_frame_location
+from datasets_api.deps import build_ledger
+from datasets_api.derived import DerivedFile, root_reads, roots_citation
+from datasets_api.doors.derived import DerivedManifestRoot, _HeldFileResponse, link_cache_control
+from datasets_api.ledger import HandedBytes, hand_over_held, holding
+from datasets_api.render import frame_file_location, frame_file_rendering, stored_frame_location
 from datasets_api.retention import WORKING_TIER_RETENTION
 from datasets_api.version_store import LiveVersionLister
+from materialise.enrichment import EnrichmentLookup
 from materialise.formats import canonical_frame_document, read_canonical_frame_table
 from materialise.frame_build import build_frame
 from spec_registry import LiveSpecRegistry
+from tests.materialise._ledger import LEDGER, MEMBERS, SOLO, ledger_index
 
 from ._analysis_doubles import (
     AID,
@@ -45,9 +56,12 @@ from ._analysis_doubles import (
     step,
 )
 from ._app_factories import make_client
-from ._deps_doubles import closable_permits
-from ._frame_doubles import link_frame1_only
+from ._deps_doubles import closable_ledgers
+from ._frame_doubles import FRAME1_PAST_DECODE_CAP, link_frame1_only, spy_on_requests
+from ._held_io import HeldTransactionRefused, refuse_held_transactions
+from ._release_doubles import IndexServingRelease, bound_index
 from ._render_inputs import SITE
+from ._version_record_store import FakeVersionRecordDatasetStore
 from .conftest import FakeDatasetStore
 
 
@@ -185,6 +199,49 @@ def test_the_manifest_lists_what_every_step_of_the_chain_left_out(
     assert body["left_out_complete"] is True
 
 
+@pytest.mark.parametrize(
+    ("stored", "frozen"),
+    [(2, None), (1, None), (1, "basis_undetermined")],
+    ids=["route-written", "unswept", "accepted"],
+)
+def test_the_manifest_states_the_stored_recipes_schema_version(
+    monkeypatch: pytest.MonkeyPatch, stored: int, frozen: str | None
+) -> None:
+    """The route writes version 2; a row stated at version 1, as one written before the
+    canonical form, is served at 1, as the recipe door serves it. A version 1 row the owner
+    accepted as frozen serves its mark (`recipe_store.FROZEN_MARK`), so a reader of the
+    manifest's recipe tells it from a row the sweep may still settle; any other row serves
+    none."""
+    stores = Stores()
+    member = _stored(stores)
+    pair = (member["spec"]["spec_id"], member["content_version"])
+    marked = {} if frozen is None else {"frozen": frozen}
+    if stored == 1:
+        with stores.store.transaction() as tx:
+            row = tx.fetch_one(
+                "SELECT recipe FROM datasets.frame_recipe "
+                "WHERE subject_id = %s AND content_version = %s",
+                pair,
+            )
+            assert row is not None
+            assert row["recipe"]["schema_version"] == 2  # ty: ignore[not-subscriptable]
+            tx.execute(
+                "UPDATE datasets.frame_recipe SET recipe = %s "
+                "WHERE subject_id = %s AND content_version = %s",
+                ({**row["recipe"], "schema_version": 1, **marked}, *pair),  # ty: ignore[invalid-argument-type]
+            )
+
+    with _client(stores, monkeypatch) as client:
+        manifest = client.get(_path(member))
+
+    assert manifest.status_code == 200, manifest.text
+    recipe = manifest.json()["recipe"]
+    assert (recipe["schema_version"], recipe.get("frozen", "absent")) == (
+        stored,
+        frozen or "absent",
+    )
+
+
 def test_a_derived_root_alone_recomputes_its_recipe_under_its_own_ids(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -215,12 +272,16 @@ def test_a_derived_root_alone_recomputes_its_recipe_under_its_own_ids(
 def test_the_file_route_writes_the_frame_in_each_format(
     monkeypatch: pytest.MonkeyPatch, query: str, media_type: str | None
 ) -> None:
+    """Each format renders under its reservation reading no record there: the recipe and the
+    citation a file names its sources from are read before it (`pricing`, rules 2 and 3)."""
     stores = Stores()
     member = _stored(stores)
+    held = refuse_held_transactions(monkeypatch)
 
     with _client(stores, monkeypatch) as client:
         response = client.get(_path(member, f"/file?{query}"))
 
+    assert held == []
     assert response.status_code == 200, response.text
     if media_type is not None:
         assert response.headers["content-type"].startswith(media_type)
@@ -277,6 +338,49 @@ def test_a_bundle_of_a_frame_over_a_composite_cites_its_tables_and_names_it(
         assert cut in text
 
 
+@pytest.mark.parametrize("declared", [LEDGER, SOLO], ids=["two-members", "one-member"])
+def test_a_bundle_of_a_frame_over_a_declared_dataset_cites_it_once_and_no_member(
+    monkeypatch: pytest.MonkeyPatch, declared: str
+) -> None:
+    """A dataset's rows carry its id, so the derived bundle cites the dataset once, and no
+    file of it names a member provenance."""
+    stores = Stores()
+    growth = step(
+        "growth",
+        dataset(AID, AID_V1),
+        window_start="2021",
+        window_end="2022",
+        entity_by=["financingRecipient"],
+        change="absolute",
+    )
+    monkeypatch.setattr(analysis_door, "LiveRootSource", lambda **_: _roots(stores))
+
+    with bound_index(ledger_index()):
+        member = _stored(stores, aid=_aid(declared), tree=growth)
+        client = make_client(
+            registry=LiveSpecRegistry(store=FakeDatasetStore()),
+            settings=DatasetsBuildSettings.from_env(),
+            artifact_store=stores.artifact_store,
+            snapshot_reader=stores.snapshot_reader,
+            version_writer=stores.version_writer,
+            recipe_store=stores.recipe_store,
+            version_lister=LiveVersionLister(store=stores.store),
+            now=lambda: stores.now,
+            release=IndexServingRelease(ledger_index()),
+        )
+        with client:
+            manifest = client.get(_path(member))
+            response = client.get(_path(member, "/file"))
+
+    assert response.status_code == 200, response.text
+    with zipfile.ZipFile(io.BytesIO(response.content)) as bundle:
+        files = {name: bundle.read(name).decode() for name in bundle.namelist()}
+    descriptor = json.loads(files["datapackage.json"])
+    assert [source["title"] for source in descriptor["sources"]] == [declared]
+    for text in (manifest.text, *files.values()):
+        assert not [m for m in MEMBERS if m in text]
+
+
 def _locations(stores: Stores, member: dict[str, Any]) -> Any:
     return stores.snapshot_reader.read_artifact_locations(
         member["spec"]["spec_id"], member["content_version"]
@@ -297,11 +401,51 @@ def _unit_texts(stores: Stores, member: dict[str, Any]) -> list[str]:
     return [rfc8785.dumps(cell).decode() if isinstance(cell, dict) else cell for cell in cells]
 
 
+def _refuse_held_inventory_writes(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Make an inventory write a store makes for itself refuse while the context holds a ledger
+    reservation, and return the refused calls. A render's deferred view writes none: its rows
+    go to its batch, which the render writes once its reservation ends."""
+    refused: list[str] = []
+    for name in ("record", "renew"):
+        write = getattr(LiveArtifactInventory, name)
+
+        def refusing(self, *args, _write=write, _name=name, **kwargs):
+            if holding():
+                refused.append(_name)
+                raise AssertionError(f"an inventory {_name} ran under a reservation")
+            return _write(self, *args, **kwargs)
+
+        monkeypatch.setattr(LiveArtifactInventory, name, refusing)
+    return refused
+
+
+def _held_lookups(monkeypatch: pytest.MonkeyPatch) -> tuple[list[bool], list[bool]]:
+    """Record, at each `render.render_and_store` call and each enrichment lookup, whether the
+    context holds a ledger reservation, and return the two lists."""
+    renders: list[bool] = []
+    lookups: list[bool] = []
+    render_and_store = render_module.render_and_store
+    lookup = EnrichmentLookup.lookup
+
+    def recorded_render(*args: Any, **kwargs: Any) -> Any:
+        renders.append(holding())
+        return render_and_store(*args, **kwargs)
+
+    def recorded_lookup(self: EnrichmentLookup, *args: Any, **kwargs: Any) -> Any:
+        lookups.append(holding())
+        return lookup(self, *args, **kwargs)
+
+    monkeypatch.setattr(render_module, "render_and_store", recorded_render)
+    monkeypatch.setattr(EnrichmentLookup, "lookup", recorded_lookup)
+    return renders, lookups
+
+
 def test_a_frame_file_whose_bytes_are_gone_renders_again_to_the_ref_digest(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """With the stored frame file's object deleted, bare Parquet renders again from the
-    canonical frame and gives the bytes the ref's digest names."""
+    canonical frame and gives the bytes the ref's digest names. The render runs while its
+    reservation holds the frame's bytes and reads no graph name there (`pricing`, rule 3)."""
     stores = Stores()
     member = _stored(stores)
     frame_file = frame_file_location(_locations(stores, member), site=SITE)
@@ -313,12 +457,104 @@ def test_a_frame_file_whose_bytes_are_gone_renders_again_to_the_ref_digest(
             del bucket.objects[key]
             deleted += 1
     assert deleted == 1
+    refused = _refuse_held_inventory_writes(monkeypatch)
+    held = refuse_held_transactions(monkeypatch)
+    renders, lookups = _held_lookups(monkeypatch)
 
     with _client(stores, monkeypatch) as client:
         response = client.get(_path(member, "/file?format=parquet&bundle=false&layout=frame"))
 
+    assert refused == [] and held == []
+    assert renders == [True]
+    assert True not in lookups
     assert response.status_code == 200, response.text
     assert "sha256:" + hashlib.sha256(response.content).hexdigest() == member["artifact"]["digest"]
+
+
+async def _on_the_loop(open_: Callable[[], None]) -> None:
+    open_()
+
+
+async def _in_the_send(open_: Callable[[], None], handed: HandedBytes) -> None:
+    """Send a one-row file under `handed`, opening a transaction as each message leaves. The
+    response gives `handed` back as it ends."""
+    file = DerivedFile(data=b"a\n1\n", media_type="text/csv", file_name="f.csv", rows=1, columns=1)
+    response = _HeldFileResponse(
+        file, release=handed, headers={}, accept_encoding="", stall_seconds=5.0
+    )
+
+    async def receive() -> Message:
+        return {"type": "http.disconnect"}
+
+    async def send(_message: Message) -> None:
+        open_()
+
+    await response({"type": "http", "asgi": {"spec_version": "2.4"}}, receive, send)
+
+
+@pytest.mark.parametrize(
+    ("opened_in", "refused"),
+    [
+        pytest.param(lambda open_, _handed: open_(), True, id="handing-context"),
+        # The send runs on the event loop, in a context of its own.
+        pytest.param(
+            lambda open_, handed: contextvars.Context().run(
+                asyncio.run, _in_the_send(open_, handed)
+            ),
+            True,
+            id="the-send",
+        ),
+        # Another request's work, on a worker thread in a context of its own, holds none.
+        pytest.param(
+            lambda open_, _handed: contextvars.Context().run(open_), False, id="another-request"
+        ),
+        # Async work on another event loop, which sends none of them, holds none either.
+        pytest.param(
+            lambda open_, _handed: contextvars.Context().run(asyncio.run, _on_the_loop(open_)),
+            False,
+            id="another-loop",
+        ),
+    ],
+)
+def test_no_transaction_runs_while_handed_bytes_are_held(
+    refused_held_transactions: list[str],
+    opened_in: Callable[[Callable[[], None], HandedBytes], None],
+    refused: bool,
+) -> None:
+    """The guard every test runs under (`_held_io`) refuses a transaction opened while bytes a
+    reservation handed over to a send are held past the slot's end, in the context that handed
+    them over or in the send of them (`doors.derived._HeldFileResponse`), and admits one once
+    they are given back: the code holding them writes no record (`pricing`, rule 7). Another
+    request's work and async work on another event loop hold none of them, and open one."""
+    settings = DatasetsBuildSettings.from_env()
+    ledger = build_ledger(settings)
+    store = FakeVersionRecordDatasetStore()
+
+    class Body:
+        pass
+
+    body = Body()
+    try:
+        with bounded_materialise_slot(
+            ledger, charge=pricing.build(settings.materialise_build_charge_bytes), wait_seconds=0
+        ):
+            handed = hand_over_held(body, keep=1)
+
+        def open_transaction() -> None:
+            with store.transaction():
+                pass
+
+        if refused:
+            with pytest.raises(HeldTransactionRefused):
+                opened_in(open_transaction, handed)
+        else:
+            opened_in(open_transaction, handed)
+        handed()
+        opened_in(open_transaction, handed)
+    finally:
+        store.close()
+    assert len(refused_held_transactions) == int(refused)
+    refused_held_transactions.clear()
 
 
 def test_a_frame_stored_without_its_file_links_the_file_its_first_read_stores(
@@ -332,10 +568,12 @@ def test_a_frame_stored_without_its_file_links_the_file_its_first_read_stores(
     with stores.store.transaction() as tx:
         tx.execute("DELETE FROM datasets.version_artifact WHERE artifact_digest = %s", (digest,))
     assert frame_file_location(_locations(stores, member), site=SITE) is None
+    refused = _refuse_held_inventory_writes(monkeypatch)
 
     with _client(stores, monkeypatch) as client:
         response = client.get(_path(member, "/file?format=parquet&bundle=false&layout=frame"))
 
+    assert refused == []
     assert response.status_code == 200, response.text
     assert "sha256:" + hashlib.sha256(response.content).hexdigest() == digest
     linked = frame_file_location(_locations(stores, member), site=SITE)
@@ -345,11 +583,11 @@ def test_a_frame_stored_without_its_file_links_the_file_its_first_read_stores(
 def test_a_frame1_file_past_the_decode_bound_refuses_with_every_permit_held(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A derived frame stored as a frame1 document recorded at 250 MB is past the 216,600,000
-    bytes a read that decodes it alone takes. Its record decides that, so the file route
-    refuses `over_ceiling` (`bytes`) with every materialise permit held, where a wait for one
-    would refuse a retryable 503."""
-    permits = closable_permits(monkeypatch)
+    """A derived frame stored as a frame1 document recorded one byte past
+    `frame1_decode_max_bytes` is past the bound of a read that decodes it. Its record decides
+    that, so the file route refuses `over_ceiling` (`bytes`) with every materialise permit
+    held, where a wait for one would refuse a retryable 503, and never requests the document."""
+    permits = closable_ledgers(monkeypatch)
     stores = Stores()
     member = _stored(stores)
     digest = link_frame1_only(
@@ -361,8 +599,9 @@ def test_a_frame1_file_past_the_decode_bound_refuses_with_every_permit_held(
     with stores.store.transaction() as tx:
         tx.execute(
             "UPDATE datasets.artifact_inventory SET size_bytes = %s WHERE artifact_digest = %s",
-            (250_000_000, digest),
+            (FRAME1_PAST_DECODE_CAP, digest),
         )
+    requested = spy_on_requests(monkeypatch, stores.artifact_store, digest=digest)
 
     with _client(stores, monkeypatch) as client:
         for held in permits:
@@ -371,6 +610,85 @@ def test_a_frame1_file_past_the_decode_bound_refuses_with_every_permit_held(
 
     assert response.status_code == 422, response.text
     assert (response.json()["code"], response.json()["ceiling_kind"]) == ("over_ceiling", "bytes")
+    assert requested == []
+
+
+def _frame_file_link(stores: Stores, member: dict[str, Any]) -> dict[str, Any]:
+    """The link row of the frame file of the pair `member` names."""
+    with stores.store.transaction() as tx:
+        rows = tx.fetch_all(
+            "SELECT * FROM datasets.version_artifact "
+            "WHERE subject_id = %s AND content_version = %s",
+            (member["spec"]["spec_id"], member["content_version"]),
+        )
+    (row,) = [
+        row
+        for row in rows
+        if cast("dict[str, Any]", row["rendering"]) == frame_file_rendering(SITE)
+    ]
+    return dict(row)
+
+
+def test_the_manifest_reads_its_facts_from_the_frame_files_link_alone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The manifest states the record the run wrote on the frame file's link, read in the
+    servable listing of the pair it reads anyway: it reads no stored answer, no stored file,
+    and no version but the pair's and those its roots' citations read."""
+    stores = Stores()
+    result = run_analysis(
+        AnalysisRequest.model_validate({"tree": _CHAIN}),
+        source=_roots(stores),
+        stores=stores.analysis(),
+    )
+    member = result.ref()["members"][0]
+
+    def no_answer(**_: object) -> None:
+        raise AssertionError("the derived manifest read a stored answer")
+
+    monkeypatch.setattr(stores.recipe_store, "read_answer", no_answer)
+
+    def no_frame_read(**_: object) -> bytes:
+        raise AssertionError("the derived manifest read a stored file")
+
+    monkeypatch.setattr(stores.artifact_store, "get", no_frame_read)
+    subjects: list[str] = []
+    for name in ("read_version", "read_version_state", "read_artifact_locations"):
+        read = getattr(stores.snapshot_reader, name)
+
+        def recording(subject_id: str, *args: Any, _read: Any = read, **kwargs: Any) -> Any:
+            subjects.append(subject_id)
+            return _read(subject_id, *args, **kwargs)
+
+        monkeypatch.setattr(stores.snapshot_reader, name, recording)
+
+    with _client(stores, monkeypatch) as client:
+        response = client.get(_path(member))
+
+    assert response.status_code == 200, response.text
+    assert response.json()["move_facts"] == result.body()["summary"]["move_facts"]
+    assert set(subjects) <= {member["spec"]["spec_id"], AID, POPULATION}
+
+
+def test_a_frame_file_with_no_record_states_null_facts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A frame file with no record, as a client's publish links it, states null facts."""
+    stores = Stores()
+    member = _stored(stores)
+    row = _frame_file_link(stores, member)
+    with stores.store.transaction() as tx:
+        tx.execute(
+            "DELETE FROM datasets.move_facts "
+            "WHERE subject_id = %s AND content_version = %s AND artifact_digest = %s",
+            (row["subject_id"], row["content_version"], row["artifact_digest"]),
+        )
+
+    with _client(stores, monkeypatch) as client:
+        response = client.get(_path(member))
+
+    assert response.status_code == 200, response.text
+    assert response.json()["move_facts"] is None
 
 
 def test_an_unknown_frame_refuses_snapshot_not_found(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -686,9 +1004,12 @@ def test_the_digest_link_renews_a_file_past_retention_whose_bytes_are_gone(
     for bucket in stores.gcs.buckets.values():
         for key in [key for key in bucket.objects if hex_digest in str(key)]:
             del bucket.objects[key]
+    refused = _refuse_held_inventory_writes(monkeypatch)
+    held = refuse_held_transactions(monkeypatch)
 
     with _client(stores, monkeypatch) as client:
         response = client.get(_link(member), follow_redirects=False)
 
+    assert refused == [] and held == []
     assert response.status_code == 302, response.text
     assert hex_digest in response.headers["location"]

@@ -42,6 +42,7 @@ from search.engine.region.requirements import judge, meets_stray_values
 from search.engine.region.state import Requirement, ValueRule, unapplied_departure
 from search.engine.shape import ShapeDraft
 from search.models import GraphRef, ResolvedQualifier
+from tests.dc_graph.lone_name_mixer import lone_name_client
 from tests.engine._binders import elected_reply
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
@@ -711,6 +712,14 @@ def test_read_denominators_reads_statvar_denominators_in_one_batch():
         "Area_Land": DenominatorRead(kind="area", name=None, pairs=(("measuredProperty", "area"),)),
         "Unloaded": DenominatorRead(kind="unknown", name=None),
     }
+
+
+def test_read_denominators_names_a_denominator_a_lone_every_arc_read_leaves_unnamed():
+    """The dev mixer leaves the `name` arc of some named nodes out of a `->*` read naming one
+    dcid; a denominator read alone through the graph client still carries its name."""
+    graph = lone_name_client({_GNI: "Gross national income"})
+
+    assert read_denominators([_GNI], graph=graph)[_GNI].name == "Gross national income"
 
 
 def test_read_denominators_skips_the_read_with_no_statvar_denominator():
@@ -1999,11 +2008,12 @@ def test_the_guard_admits_a_stray_value_exactly_where_the_ledger_judges_it_met(
         assert reason is not None and _code(reason) == f"pin:{prop}"
 
 
-def test_the_guard_offers_a_mixed_alternate_as_the_members_that_meet_the_stray():
+def test_the_guard_passes_a_mixed_alternate_on_the_members_that_meet_the_stray():
     """The bind drafted Male on gender, which the elected amount has no slot for. An
-    alternate whose members hold Male and Female is offered narrowed to the Male member
-    (`AlternateJudge.offered`), the one member that applies the stray, and the ledger
-    judges the stray met on the alternate as offered, and unmet on it whole."""
+    alternate whose members hold Male and Female passes on the Male member, the one member
+    that applies the stray, and is offered whole (`AlternateJudge.offered`), as a question
+    electing it settles its bindings on the whole shape. The ledger judges the stray met
+    on the Male member alone."""
     variable = "aid"
     stray = ("gender", "Male")
     pins = query_pins(variable, stray_values=[stray], quantity=quantity_requirement([variable]))
@@ -2028,8 +2038,8 @@ def test_the_guard_offers_a_mixed_alternate_as_the_members_that_meet_the_stray()
 
     assert verdict.reason is None
     assert [member.dcid for member in verdict.passing] == ["Amount_male"]
-    assert list(offered.sv_arc_facts or {}) == ["Amount_male"]
-    assert judge_value_requirements([requirement], offered, []) == ()
+    assert offered is mixed
+    assert judge_value_requirements([requirement], male, []) == ()
     assert judge_value_requirements([requirement], mixed, []) == (requirement,)
 
 

@@ -92,6 +92,7 @@ def code_pinned_bind(request: BindRequest) -> BindResult:
         request,
         elected=0,
         drafts=grounded.bindings,
+        drafted=grounded.drafted,
         binder=CODE_PINNED_BINDER,
         pool=pool,
         choice=choice,

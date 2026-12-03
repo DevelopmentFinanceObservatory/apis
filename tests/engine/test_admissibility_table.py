@@ -48,7 +48,6 @@ from search.engine.region.alternate_guard import (
     query_pins,
     twin_alternates,
 )
-from search.engine.region.candidates import alternate_representative
 from search.engine.region.codes import QUERY_QUALIFIER_DROPPED
 from search.engine.region.equivalent_series import CLUSTER_BY_MEMBER, EquivalentCluster
 from search.engine.region.phase_rank_bind import _named_measure_nouns
@@ -1488,7 +1487,8 @@ def test_a_member_passes_on_the_elected_values_or_a_named_property():
     )
 
     def offered(pins: QueryPins, elected: ShapeDraft) -> list[str]:
-        return list(offered_alternates(pins, elected, {1: _GNI_PPP})[1].sv_arc_facts or {})
+        passing = AlternateJudge(pins, elected).verdict(_GNI_PPP).passing
+        return [member.dcid for member in passing if member.dcid is not None]
 
     assert (
         offered(
@@ -1516,7 +1516,7 @@ def _with_taxonomy(shape: ShapeDraft) -> ShapeDraft:
     return dataclasses.replace(shape, slot_taxonomy={"what:age": ["YearsUpto4"]})
 
 
-def test_the_national_poverty_shape_is_offered_through_its_total():
+def test_the_national_poverty_shape_passes_on_its_total_and_is_offered_whole():
     day1 = _shape("SDG_SI_POV_DAY1", "value", None, None, members=("sdg/SI_POV_DAY1",))
     nahc = _shape(
         "SDG_SI_POV_NAHC",
@@ -1531,15 +1531,14 @@ def test_the_national_poverty_shape_is_offered_through_its_total():
         },
     )
 
-    offered = offered_alternates(
-        query_pins(
-            "poverty in Bangladesh", quantity=quantity_requirement(["poverty in Bangladesh"])
-        ),
-        day1,
-        {1: nahc},
-    )[1]
+    pins = query_pins(
+        "poverty in Bangladesh", quantity=quantity_requirement(["poverty in Bangladesh"])
+    )
 
-    assert list(offered.sv_arc_facts or {}) == ["sdg/SI_POV_NAHC"]
+    passing = AlternateJudge(pins, day1).verdict(nahc).passing
+
+    assert [member.dcid for member in passing] == ["sdg/SI_POV_NAHC"]
+    assert offered_alternates(pins, day1, {1: nahc})[1] is nahc
 
 
 def test_a_rural_reading_is_no_reading_of_a_general_rate():
@@ -1566,30 +1565,27 @@ def test_an_unresolved_per_capita_spelling_stands_in_for_an_empty_one():
     )
 
 
-def test_the_nominal_shape_is_represented_by_nominal_gdp():
+def test_the_nominal_shape_passes_on_nominal_gdp_alone():
     """Beside an inflation-adjusted GDP election with no data, the nominal shape's sector
-    members fail on activitySource and nominal GDP represents it."""
+    members fail on activitySource and nominal GDP passes. The shape is no registry twin,
+    so it is offered whole."""
     pins = query_pins(
         "GDP India", quantity=quantity_requirement(["GDP India"]), bindings=_GDP_SOLE_OPTION
     )
 
+    verdict = AlternateJudge(pins, _INFLATION_ADJUSTED_GDP).verdict(_NOMINAL_GDP_WITH_SECTORS)
     offered = offered_alternates(pins, _INFLATION_ADJUSTED_GDP, {1: _NOMINAL_GDP_WITH_SECTORS})[1]
 
-    assert inadmissible_reason(pins, _INFLATION_ADJUSTED_GDP, _NOMINAL_GDP_WITH_SECTORS) is None
-    assert list(offered.sv_arc_facts or {}) == [_NOMINAL_GDP_SV]
-    assert (
-        alternate_representative(
-            offered, elected_bindings=list(_GDP_SOLE_OPTION), elected_has_data=False
-        )
-        == _NOMINAL_GDP_SV
-    )
+    assert (verdict.reason, [m.dcid for m in verdict.passing]) == (None, [_NOMINAL_GDP_SV])
+    assert offered is _NOMINAL_GDP_WITH_SECTORS
 
 
 def test_the_reason_depends_on_the_binding():
     """With activitySource bound, every member of the real remainder fails on the elected
     values. With it unbound, the elected reading spans value added and GDP by sector, the
     members pass, and the price basis refuses the remainder beside a nominal election with
-    data."""
+    data. The price basis is a shape-level operation, so it refuses before any member is
+    judged where the bound elected reading has data too."""
     remainder = _gdp(
         "RealValue",
         members={
@@ -1602,10 +1598,7 @@ def test_the_reason_depends_on_the_binding():
         },
     )
     bound = query_pins(
-        "GDP India",
-        quantity=quantity_requirement(["GDP India"]),
-        bindings=_GDP_SOLE_OPTION,
-        elected_has_data=True,
+        "GDP India", quantity=quantity_requirement(["GDP India"]), bindings=_GDP_SOLE_OPTION
     )
     unbound = query_pins(
         "GDP India", quantity=quantity_requirement(["GDP India"]), elected_has_data=True
@@ -1617,6 +1610,16 @@ def test_the_reason_depends_on_the_binding():
     )
     assert (
         _code(inadmissible_reason(unbound, _NOMINAL_GDP_WITH_SECTORS, remainder))
+        == "default:qualifier"
+    )
+    assert (
+        _code(
+            inadmissible_reason(
+                dataclasses.replace(bound, elected_has_data=True),
+                _NOMINAL_GDP_WITH_SECTORS,
+                remainder,
+            )
+        )
         == "default:qualifier"
     )
 
@@ -2105,12 +2108,15 @@ def test_ppp_naming_a_crs_purpose_pins_no_price_basis():
 
 def _imputed_pins() -> tuple[ShapeDraft, Mapping[str, str], Mapping[str, str]]:
     """The imputed multilateral shape the index carries, the slots its dataset pins,
-    and the constraints of one of its education rows. DAC2a's aid type 106 shares the
-    five-tuple, so the shape declares the imputed family's properties as slots: those
-    keys select its family, as they do for the shape Search builds from it."""
+    and the constraints of one of its education rows: the one opt-in dataset declaring
+    invariants. DAC2a's aid type 106 shares the five-tuple, so the shape declares the
+    imputed family's properties as slots: those keys select its family, as they do for the
+    shape Search builds from it."""
     index = get_index()
     ((dataset, five_tuple),) = (
-        key for key, pins in index.dataset_pins.items() if pins and index.datasets[key[0]].opt_in
+        key
+        for key, pins in index.dataset_pins.items()
+        if pins and index.datasets[key[0]].opt_in and index.datasets[key[0]].invariants
     )
     (family,) = (
         family for family in index.families_by_five_tuple[five_tuple] if dataset in family.datasets
@@ -2185,7 +2191,7 @@ def _named(name: str) -> dict:
 
 def test_a_member_of_a_larger_shape_reads_residence_from_its_own_name():
     """A total recalled beside its rural sibling, in a shape labelled from the rural one,
-    is not read as rural: it passes and represents the shape."""
+    is not read as rural: it passes, and the shape is offered whole."""
     population = _shape(
         "Person", "count", None, None, label="Total population", members=("sv_total",)
     )
@@ -2203,7 +2209,7 @@ def test_a_member_of_a_larger_shape_reads_residence_from_its_own_name():
     pins = query_pins("population of Kenya", quantity=quantity_requirement(["population of Kenya"]))
 
     assert inadmissible_reason(pins, population, mixed) is None
-    assert list(offered_alternates(pins, population, {1: mixed})[1].sv_arc_facts or {}) == [
+    assert [m.dcid for m in AlternateJudge(pins, population).verdict(mixed).passing] == [
         "Count_Person"
     ]
 

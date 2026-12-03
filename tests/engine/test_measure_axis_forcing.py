@@ -20,8 +20,9 @@ from search.engine.clients.llm import SupportsLLM
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.interpret import Recall
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region.phase_election import _repair_bindings
+from search.engine.region.phase_election import _install, settle_shape
 from search.engine.region.phase_rank_bind import _phase_bind
+from search.engine.region.place_roles import placed_roles
 from search.engine.region.state import ResolveState
 from search.engine.shape import ShapeDraft, SlotKeyDraft
 from tests.engine._binders import elected_reply
@@ -54,7 +55,7 @@ def _row(dcid: str, **constraints: str) -> StatVarRow:
         measurement_denominator=_FIVE_TUPLE["meas_denom_dcid"],
         observation_properties=(),
         constraint_properties=constraints,
-        provenances=("provenance/Test",),
+        datasets=("provenance/Test",),
     )
 
 
@@ -132,13 +133,22 @@ def _state(*, shape_draft: ShapeDraft, bindings: list[SlotBindingDraft]) -> Reso
         rcl=Recall(candidates=[], resolutions={}),
         bind_result=elected_reply(0, bindings=bindings, also_plausible=None),
         shape_draft=shape_draft,
+        capped_shapes=[shape_draft],
         coverage=empty_coverage_snapshot(),
     )
 
 
 def _run_repair(state: ResolveState) -> list[SlotBindingDraft]:
-    result = asyncio.run(_repair_bindings(state))
-    assert result is None, "expected _repair_bindings to fall through"
+    result = _install(
+        state,
+        settle_shape(
+            state,
+            state.shape_draft,
+            state.bind_result.bindings,
+            lambda shape: placed_roles(state, shape),
+        ),
+    )
+    assert result is None, "expected the settled bindings to install"
     return state.bindings
 
 

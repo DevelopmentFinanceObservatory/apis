@@ -3,6 +3,7 @@ SQLite-backed dataset store, so the runner publishes and writes recipes through 
 
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -11,7 +12,8 @@ from dfo_frame_grammar import Frame
 
 from artifact_store import LiveArtifactInventory, LiveArtifactStore, Tier
 from code_index import CodeIndex
-from dataset_store.snapshot import LiveSnapshotReader
+from code_index.shared import get_index
+from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.analysis import (
     STORED,
     AnalysisPending,
@@ -21,19 +23,25 @@ from datasets_api.analysis import (
     LocatedRoot,
     ResolvedRoot,
     RootNotStored,
-    RootRendering,
     SpecRoot,
     StoredHead,
-    recorded_dataset_root,
+    derived_facts_stamp,
 )
-from datasets_api.analysis_roots import mint_options
+from datasets_api.doors.publish import (
+    held_stored_frame_hash,
+    record_published_frame,
+    store_published_frame,
+)
+from datasets_api.move_facts import serving_facts_stamp
 from datasets_api.recipe_store import LiveRecipeStore
+from datasets_api.root_options import RootRendering, mint_options
 from datasets_api.version_store import LiveVersionRecordWriter
+from dfo_analysis_engine.calls import CarriedFacts
 from dfo_analysis_engine.frame_ref import FrameRef
 from materialise.frame_build import build_frame
 from tests.artifact_store.conftest import FakeGCSClient
 
-from ._render_inputs import ENRICHMENT, SITE
+from ._render_inputs import ENRICHMENT, PREPARED_AT, SITE
 from ._version_record_store import FakeVersionRecordDatasetStore
 
 AID = "spec_" + "a" * 32
@@ -50,8 +58,28 @@ def aid_frame(
     scale: float = 1.0,
     stat_var: str = _STAT_VAR,
     years: tuple[str, ...] = ("2021", "2022"),
+    recipient_years: Mapping[str, tuple[str, ...]] | None = None,
 ) -> Frame:
-    """ODA from one donor to two recipients over 2021 and 2022, each recipient a party."""
+    """ODA from one donor to two recipients over 2021 and 2022, each recipient a party.
+    `recipient_years` gives each named recipient its own years instead, one series per
+    recipient, so the half rule's latest period differs between sets of frames."""
+    if recipient_years is not None:
+        return build_frame(
+            role_keys=["financingRecipient", "financingRecipient_party_kind", "origin"],
+            rows=[
+                {
+                    "stat_var": stat_var,
+                    "financingRecipient": recipient,
+                    "financingRecipient_party_kind": "party",
+                    "origin": "country/DEU",
+                    "time_period": year,
+                    "value": (10.0 * (index + 1) + int(year) - 2020) * scale,
+                    "unit": "USDollar",
+                }
+                for index, (recipient, held) in enumerate(sorted(recipient_years.items()))
+                for year in held
+            ],
+        )
     rows = [
         {
             "stat_var": stat_var,
@@ -96,7 +124,7 @@ def population_frame(*, years: tuple[str, ...] = ("2021", "2022")) -> Frame:
 
 
 def _options(rendering: RootRendering) -> dict[str, Any]:
-    """The mint options a root of `rendering` is read with (`analysis_roots.mint_options`), with
+    """The mint options a root of `rendering` is read with (`root_options.mint_options`), with
     no enrichment columns where `rendering` names none."""
     if rendering.columns is None:
         rendering = rendering.model_copy(update={"columns": ()})
@@ -119,7 +147,9 @@ class FakeRootSource:
     still building. A root's version records its frame's rows unless `recorded_rows` is false.
     Breakdown filter values resolve through `code_index` when it is given. Under `latest:
     "stored"` a root reads its dataset's newest version and names it as its head, with the
-    dataset's `freshness`, `current` by default. Every resolve is recorded."""
+    dataset's `freshness`, `current` by default. A root names the datasets its rows come from
+    as `datasets` lists them for its spec, and none known without `datasets`. Every resolve is
+    recorded."""
 
     def __init__(
         self,
@@ -131,8 +161,10 @@ class FakeRootSource:
         recorded_rows: bool = True,
         code_index: CodeIndex | None = None,
         freshness: Mapping[str, Literal["current", "pending", "stale"]] | None = None,
+        datasets: Mapping[str, tuple[str, ...]] | None = None,
     ) -> None:
         self.code_index = code_index
+        self.datasets = None if datasets is None else dict(datasets)
         self.freshness = dict(freshness or {})
         self.frames = dict(frames)
         self.recorded_rows = recorded_rows
@@ -141,6 +173,9 @@ class FakeRootSource:
         self.pending = dict(pending or {})
         self.resolved: list[tuple[str, str | None, bool]] = []
         self.reads = 0
+        # The versions a run reads in place of its heads (`LiveRootSource.versions`): none,
+        # since this source reads `newest` on every resolve.
+        self.versions: Mapping[str, str] = {}
 
     def resolve(
         self,
@@ -180,6 +215,7 @@ class FakeRootSource:
             rendering=options,
             rows=frame.num_rows if self.recorded_rows else None,
             head=head,
+            datasets=None if self.datasets is None else self.datasets.get(root.spec_id, ()),
         )
 
     def locate(self, root: ResolvedRoot) -> LocatedRoot:
@@ -196,8 +232,24 @@ class FakeRootSource:
         record = self.recipes.read_recipe(spec_id=spec_id, content_version=content_version)
         return None if record is None else record.body
 
-    def dataset_root(self, record: Mapping[str, Any]) -> DatasetRoot:
-        return recorded_dataset_root(record)
+
+class CarryingRootSource(FakeRootSource):
+    """`FakeRootSource` whose roots carry `carried`, the facts their renderings' links state
+    (`ResolvedRoot.carried`), as after a refill stored them. `None`, the default, states
+    none."""
+
+    carried: CarriedFacts | None = None
+
+    def resolve(
+        self,
+        root: SpecRoot | DatasetRoot,
+        *,
+        latest: Latest,
+        trace_id: str | None,
+        path_words: frozenset[str] | None = None,
+    ) -> ResolvedRoot:
+        resolved = super().resolve(root, latest=latest, trace_id=trace_id, path_words=path_words)
+        return dataclasses.replace(resolved, carried=self.carried)
 
 
 class Stores:
@@ -213,7 +265,7 @@ class Stores:
             client=self.gcs,
             now=lambda: self.now,
         )
-        self.snapshot_reader = LiveSnapshotReader(store=self.store)
+        self.snapshot_reader = LiveSnapshotReader(store=self.store, facts_stamp=EVERY_FACTS_ROW)
         self.version_writer = LiveVersionRecordWriter(store=self.store, now=lambda: self.now)
         self.recipe_store = LiveRecipeStore(store=self.store, now=lambda: self.now)
 
@@ -226,6 +278,8 @@ class Stores:
             enrichment=ENRICHMENT,
             site=SITE,
             now=lambda: self.now,
+            ledger=None,
+            facts_stamp=derived_facts_stamp(serving_facts_stamp(get_index())),
         )
 
     def version_count(self) -> int:
@@ -233,6 +287,28 @@ class Stores:
             row = tx.fetch_one("SELECT COUNT(*) AS n FROM datasets.version_record", ())
         assert row is not None
         return int(row["n"])  # ty: ignore[invalid-argument-type] -- the fake returns an int
+
+
+def record_frame(stores: Stores, *, spec_id: str, content_version: str, frame: Frame) -> None:
+    """Store `frame` as the canonical frame and frame file of `spec_id` at `content_version`,
+    and record the version, as a publish does (`doors.publish.publish_frame`)."""
+    stored = store_published_frame(
+        frame=frame,
+        spec_id=spec_id,
+        content_version=content_version,
+        artifact_store=stores.artifact_store,
+        site=SITE,
+        prepared_at=PREPARED_AT,
+    )
+    record_published_frame(
+        stored,
+        input_content_versions=[],
+        snapshot_reader=stores.snapshot_reader,
+        version_writer=stores.version_writer,
+        stored_frame_hash=held_stored_frame_hash(
+            ledger=None, wait_seconds=0.0, artifact_store=stores.artifact_store, now=PREPARED_AT
+        ),
+    )
 
 
 def source(stores: Stores, **overrides: Any) -> FakeRootSource:

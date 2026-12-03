@@ -20,20 +20,26 @@ A frame anchor's left-out series are named only when the select admits them
 `StoredSelect`'s rules, whether or not its intent states a relative period.
 
 Every refusal is a `RollingPeriodInvalid`, a `BindingInvalid` whose `code` names the cause.
+
+`period_mode` says whether the periods a stored revision draws stay put when its card is
+drawn on newer data (`"fixed"`) or can move with it (`"rolling"`). `period_fields` adds the
+window the card draws, its grain, and for a card whose window is the latest N periods, N.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import cast
+from typing import Literal, TypedDict, cast
 
 from dfo_frame_grammar import (
     STATUS_COLUMN,
     TIME_PERIOD_COLUMN,
     FrameError,
     RollingError,
+    TimeGrain,
     latest_anchor,
+    parse_time_period,
     shift_period,
 )
 
@@ -48,12 +54,31 @@ __all__ = [
     "ROLLING_SPAN_FRAME",
     "ROLLING_WINDOW_INVERTED",
     "ROLLING_WINDOW_SIDE_OMITTED",
+    "PeriodFields",
+    "PeriodMode",
     "ResolvedRolling",
     "RollingPeriodInvalid",
     "StoredSelect",
     "admitted_left_out",
+    "period_fields",
+    "period_mode",
     "resolve_rolling",
 ]
+
+type PeriodMode = Literal["fixed", "rolling"]
+
+
+class PeriodFields(TypedDict):
+    """The period members a component write reply and a component read state."""
+
+    period_mode: PeriodMode
+    period_start: str | None
+    period_end: str | None
+    latest_periods: int | None
+    period_grain: TimeGrain | None
+
+
+_PERIODLESS_MEMBERS = frozenset({"note_narration", "source_card"})
 
 ROLLING_WINDOW_SIDE_OMITTED = "rolling_window_side_omitted"
 ROLLING_WINDOW_INVERTED = "rolling_window_inverted"
@@ -220,6 +245,214 @@ def resolve_rolling(
         absent=absent,
         window_end_relative=window is not None and _is_relative(window.get("end")),
     )
+
+
+def period_mode(*, intent: Mapping[str, object], component: Mapping[str, object]) -> PeriodMode:
+    """Whether the span of periods a revision draws stays put on newer data, read from its
+    stored `intent` and the `component` it minted (`resolved_payload.component`).
+
+    A stat card with a `change` draws the change's two periods, so it is `"rolling"` when its
+    `change.basis` holds a relative period and `"fixed"` otherwise, whatever its window. Any
+    other card is `"rolling"` when its `window` holds a relative period, since each render
+    resolves it again on the frame it draws, and when it has no window or its window omits a
+    side, since the omitted side runs to the edge of the frame's coverage
+    (`assembler.mint.builders.complete_window`). A card that draws one period it chooses
+    inside a stated window, a stat card without a change at its latest observed point and an
+    entity-mode bar chart at the latest period every series holds, is `"fixed"` when that
+    period is the window's end, which caps it, and `"rolling"` otherwise. Any other card draws
+    every point the frame holds in its window, so it is `"rolling"` when the last period any
+    series draws with a value is earlier than its stated `window.end`, since newer data fills
+    the periods in between, and `"fixed"` otherwise. A `note_narration` or `source_card` draws
+    no period and is `"fixed"`.
+
+    The mode describes the span alone. Newer data can change values or which series appear
+    without moving the span: a lagging series filling in years inside it, or an `order` with
+    no `period` ranking series at the latest period under a series cap. `period_mode` reports
+    neither.
+
+    A derived (`ops_`) frame's rolling anchor sets "latest" for the intent's relative periods
+    alone, so a card on one is classified by the same rules."""
+    member = intent.get("type")
+    if member in _PERIODLESS_MEMBERS:
+        return "fixed"
+    window = intent.get("window")
+    change = intent.get("change")
+    sides = cast("Mapping[str, object]", window) if isinstance(window, Mapping) else {}
+    basis = cast("Sequence[object]", change.get("basis", ())) if isinstance(change, Mapping) else ()
+    if member == "stat_card" and basis:
+        return "rolling" if any(_is_relative(period) for period in basis) else "fixed"
+    if any(_is_relative(period) for period in sides.values()):
+        return "rolling"
+    end = sides.get("end")
+    if sides.get("start") is None or end is None:
+        return "rolling"
+    chooses, chosen = _chosen_period(member=member, component=component)
+    if chooses:
+        return "fixed" if chosen == end else "rolling"
+    drawn_end = _drawn_end(component=component)
+    if drawn_end is None or drawn_end < cast(str, end):
+        return "rolling"
+    return "fixed"
+
+
+def period_fields(*, intent: Mapping[str, object], component: Mapping[str, object]) -> PeriodFields:
+    """`period_mode` of the stored `intent` and the minted `component`, with the window the
+    card draws, its grain, and the count of a window of the latest periods.
+
+    `period_start` and `period_end` are the card's resolved window, period labels in the
+    frame's own grain (`_card_window`). `period_grain` is the grain both share
+    (`dfo_frame_grammar.TimeGrain`). All three are `None` for a card that draws no period, a
+    note or a source card, and `period_grain` is also `None` when the sides differ in grain.
+
+    `latest_periods` is set when the stored `window` states both sides as relative periods
+    with the end at offset 0 and the card draws every period of it: `1 - start.offset`, since
+    offsets count periods of the frame's own grain. A line chart, a period-mode bar chart and
+    a table draw every period once they hold a value. A card that picks one period from the
+    data, a stat card or an entity-mode bar chart, draws every period only of a window from
+    offset 0 to 0, which is then `1`. A table's window is its first and last row period,
+    which a per-period selection or a day grain can leave short of the resolved window, so a
+    table states the count only when its rows span exactly that many periods (`_spans`). It
+    is `None` for any other card, including a window with a literal or omitted side, no
+    window, a table whose rows span fewer periods, and a card that picks one period of a
+    wider window."""
+    member = intent.get("type")
+    window = None if member in _PERIODLESS_MEMBERS else _card_window(component=component)
+    grain = _shared_grain(window) if window is not None else None
+    latest = (
+        _latest_count(intent=intent, member=member, component=component)
+        if grain is not None
+        else None
+    )
+    if latest is not None and member == "table" and not _spans(window, count=latest):
+        latest = None
+    return {
+        "period_mode": period_mode(intent=intent, component=component),
+        "period_start": window[0] if window is not None else None,
+        "period_end": window[1] if window is not None else None,
+        "latest_periods": latest,
+        "period_grain": grain,
+    }
+
+
+def _card_window(*, component: Mapping[str, object]) -> tuple[str, str] | None:
+    """The first and last period of the window `component` draws, else `None`.
+
+    A line chart states it as `x_axis.window` and a period-mode bar chart as
+    `category_axis.window`, each the intent's window resolved and completed from the frame's
+    coverage (`assembler.mint.builders.complete_window`). An entity-mode bar chart draws its
+    `category_axis.period`, and a stat card its `period`, or the earlier and later of its
+    `change.basis` periods when it has a change. A table's rows cover every period of its window for each series, a missing one
+    under a status (`assembler.bind.bind_series`), so its first and last row periods are the
+    window's sides."""
+    member = component.get("type")
+    if member in ("line_chart", "bar_chart"):
+        axis = component.get("x_axis" if member == "line_chart" else "category_axis")
+        if not isinstance(axis, Mapping):
+            return None
+        axis = cast("Mapping[str, object]", axis)
+        if axis.get("mode") == "entity":
+            period = axis.get("period")
+            return (period, period) if isinstance(period, str) else None
+        return _sides(axis.get("window"))
+    if member == "stat_card":
+        change = component.get("change")
+        if isinstance(change, Mapping):
+            basis = cast("Sequence[object]", cast("Mapping[str, object]", change).get("basis", ()))
+            periods = [one for one in basis if isinstance(one, str)]
+            # A basis can run backwards, from the later period to the earlier.
+            if len(periods) == 2 == len(basis):
+                return min(periods), max(periods)
+        period = component.get("period")
+        return (period, period) if isinstance(period, str) else None
+    if member == "table":
+        rows = cast("Sequence[Mapping[str, object]]", component.get("rows") or ())
+        periods = [period for row in rows if isinstance(period := row.get("period"), str)]
+        return (min(periods), max(periods)) if periods else None
+    return None
+
+
+def _spans(window: tuple[str, str] | None, *, count: int) -> bool:
+    """Whether `window` runs over exactly `count` periods of its grain. A grain whose periods
+    cannot move, the day, spans none."""
+    if window is None:
+        return False
+    try:
+        return shift_period(window[1], 1 - count) == window[0]
+    except (RollingError, FrameError):
+        return False
+
+
+def _sides(window: object) -> tuple[str, str] | None:
+    """A `{start, end}` window's two labels, else `None`."""
+    if not isinstance(window, Mapping):
+        return None
+    start = cast("Mapping[str, object]", window).get("start")
+    end = cast("Mapping[str, object]", window).get("end")
+    return (start, end) if isinstance(start, str) and isinstance(end, str) else None
+
+
+def _shared_grain(window: tuple[str, str]) -> TimeGrain | None:
+    """The grain both sides of `window` share, else `None`, as for a label the frame grammar
+    cannot read."""
+    try:
+        grains = {parse_time_period(side).grain for side in window}
+    except FrameError:
+        return None
+    return grains.pop() if len(grains) == 1 else None
+
+
+def _latest_count(
+    *, intent: Mapping[str, object], member: object, component: Mapping[str, object]
+) -> int | None:
+    """How many of the latest periods a card draws every period of, else `None`."""
+    window = intent.get("window")
+    sides = cast("Mapping[str, object]", window) if isinstance(window, Mapping) else {}
+    start, end = sides.get("start"), sides.get("end")
+    if not (_is_relative(start) and _is_relative(end)):
+        return None
+    # The schema's `integer` admits an integral float.
+    start_offset = int(cast("Mapping[str, int | float]", start)["offset"])
+    end_offset = int(cast("Mapping[str, int | float]", end)["offset"])
+    if end_offset != 0:
+        return None
+    if _chosen_period(member=member, component=component)[0]:
+        return 1 if start_offset == 0 else None
+    if _drawn_end(component=component) is None:
+        return None
+    return 1 - start_offset
+
+
+def _chosen_period(
+    *, member: object, component: Mapping[str, object]
+) -> tuple[bool, object | None]:
+    """Whether the card draws one period it picks from the data inside its window, and that
+    period: a stat card's `period`, an entity-mode bar chart's `category_axis.period`."""
+    if member == "stat_card":
+        return True, component.get("period")
+    if member == "bar_chart":
+        axis = component.get("category_axis")
+        if isinstance(axis, Mapping) and axis.get("mode") == "entity":
+            return True, axis.get("period")
+    return False, None
+
+
+def _drawn_end(*, component: Mapping[str, object]) -> str | None:
+    """The last period holding a value that `component` draws, in a line chart's or bar
+    chart's `series[].points` or a table's `rows`, or `None` when it draws none. A frame's
+    period labels share one grain, so they order as strings."""
+    points: list[Mapping[str, object]] = [
+        cast("Mapping[str, object]", point)
+        for one in cast("Sequence[Mapping[str, object]]", component.get("series") or ())
+        for point in cast("Sequence[object]", one.get("points") or ())
+        if isinstance(point, Mapping)
+    ]
+    points += [
+        cast("Mapping[str, object]", row)
+        for row in cast("Sequence[object]", component.get("rows") or ())
+        if isinstance(row, Mapping)
+    ]
+    periods = [cast(str, point["period"]) for point in points if "value" in point]
+    return max(periods, default=None)
 
 
 def _is_relative(period: object) -> bool:

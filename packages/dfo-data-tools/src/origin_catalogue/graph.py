@@ -35,7 +35,9 @@ request's catalogue does not admit is dropped (`admit_facets`), and DFO's and
 base facets for one variable and place are kept alike, so the election
 (`materialise.facets.dfo_precedence`) chooses between them. A catalogue under
 a source scope (`Catalogue.scope`) drops every provenance outside it first, so
-the election runs among the provenances the request allows. Facet reads to
+the election runs among the provenances the request allows. A catalogue holding
+a series code's unit pin (`Catalogue.unit_hold`) then keeps only the facets the
+pin keeps at each place, and records each pair it leaves empty. Facet reads to
 our mixer send the catalogue's admitted hostnames as `filter.domains`, which
 only shrinks the response. Admission decides what serves. With the UN
 origin off, UN dcids read as absent and go to neither backend.
@@ -56,6 +58,7 @@ from __future__ import annotations
 
 import contextvars
 import math
+import os
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
@@ -95,11 +98,13 @@ from origin_catalogue.catalogue import Catalogue
 from origin_catalogue.context import (
     current_catalogue,
     note_un_blocked_places,
+    note_unit_emptied,
     record_un_read_failure,
 )
 from origin_catalogue.frozen_arcs import serves_arcs
 from origin_catalogue.origins import DFO, UN_ID_PREFIX, UN_SYSTEM
 from origin_catalogue.un_mirror import UnArc, wire_arcs
+from origin_catalogue.unit_hold import UnitHold
 
 UN_BASE_URL: Final[str] = "https://unsd-datacommons.gcp.un-icc.cloud/core/api"
 """The UN System Data Commons API root. It needs no token."""
@@ -109,6 +114,27 @@ UN_BASE_URL_ENV: Final[str] = "UN_GRAPH_BASE_URL"
 catalogue job and every serving surface. The job records UN rows and the
 places the UN front door refuses from the deployment it read, so serving
 must read the same one."""
+
+DUPLICATE_LONE_NODE_READS_ENV: Final[str] = "GRAPH_DUPLICATE_LONE_NODE_READS"
+"""Turns on `dc_graph.GraphClient`'s `duplicate_lone_node_reads` for our mixer when `true`."""
+
+UN_DUPLICATE_LONE_NODE_READS_ENV: Final[str] = "UN_GRAPH_DUPLICATE_LONE_NODE_READS"
+"""Turns on `dc_graph.GraphClient`'s `duplicate_lone_node_reads` for the UN deployment when
+`true`."""
+
+
+def duplicate_lone_node_reads_from_env(name: str) -> bool:
+    """The `GraphClient` setting `duplicate_lone_node_reads` that the environment variable
+    `name` (`DUPLICATE_LONE_NODE_READS_ENV` or `UN_DUPLICATE_LONE_NODE_READS_ENV`) holds:
+    unset, empty or `false` is off, `true` is on, and any other value raises. Every builder of
+    a client to that backend reads it here."""
+    value = os.environ.get(name, "").strip().lower()
+    if value in ("", "false"):
+        return False
+    if value == "true":
+        return True
+    raise ValueError(f"{name} must be true or false, got {value!r}")
+
 
 UN_OBSERVATION_GET_URL_BUDGET_BYTES: Final[int] = 7_000
 """Query-string budget for UN observation GETs. The UN front door answers
@@ -1134,7 +1160,9 @@ class OriginGraphClient:
         data. Both live reads select admitted facets, so a place whose only
         data a non-admitted provenance holds does not count. Under a source
         scope (`Catalogue.scope`) every place is read live, since the variable
-        table does not say which provenance holds a variable where. A UN
+        table does not say which provenance holds a variable where, and so is
+        every place of a variable whose unit the catalogue holds
+        (`UnitHold.stat_vars`), since it does not say in which unit. A UN
         variable reads from the UN. Reads run cheapest first and stop once
         every entity has data. `max_bytes` caps each read.
         """
@@ -1142,8 +1170,9 @@ class OriginGraphClient:
         if not variable_dcids or not entity_dcids:
             return []
         dfo, base, un = self._by_origin(catalogue, variable_dcids)
+        live_base, table_base = _split_live(catalogue, base)
         wanted = list(dict.fromkeys(entity_dcids))
-        live = [entity for entity in wanted if not _reads_scan_tables(catalogue, entity)]
+        off_scan = [entity for entity in wanted if not catalogue.is_scan_place(entity)]
         present = set(wanted).intersection(
             place for variable in (*base, *dfo) for place in _scan_places(catalogue, variable)
         )
@@ -1159,8 +1188,10 @@ class OriginGraphClient:
 
         if dfo and (rest := missing(wanted)):
             admitted(dfo, rest)
-        if base and (rest := missing(live)):
-            admitted(base, rest)
+        if live_base and (rest := missing(wanted)):
+            admitted(live_base, rest)
+        if table_base and (rest := missing(off_scan)):
+            admitted(table_base, rest)
         if un and (rest := missing(wanted)):
             by_variable = self._read_un_observations(
                 catalogue,
@@ -1181,11 +1212,12 @@ class OriginGraphClient:
         if not variable_dcids or not entity_dcids:
             return {}
         dfo, base, un = self._by_origin(catalogue, variable_dcids)
+        live_base, table_base = _split_live(catalogue, base)
         present: dict[str, set[str]] = {variable: set() for variable in variable_dcids}
         for variable in (*base, *dfo):
             present[variable].update(_scan_places(catalogue, variable))
         wanted = list(dict.fromkeys(entity_dcids))
-        live = [entity for entity in wanted if not _reads_scan_tables(catalogue, entity)]
+        off_scan = [entity for entity in wanted if not catalogue.is_scan_place(entity)]
         reads: list[Mapping[str, Sequence[str]]] = []
         if dfo:
             reads.append(
@@ -1193,12 +1225,19 @@ class OriginGraphClient:
                     catalogue, self._ours, dfo, wanted, catalogue.mixer_domains, None, deadline
                 )
             )
-        if base and live:
-            reads.append(
-                self._facet_presence(
-                    catalogue, self._ours, base, live, catalogue.mixer_domains, None, deadline
+        for variables, entities in ((live_base, wanted), (table_base, off_scan)):
+            if variables and entities:
+                reads.append(
+                    self._facet_presence(
+                        catalogue,
+                        self._ours,
+                        variables,
+                        entities,
+                        catalogue.mixer_domains,
+                        None,
+                        deadline,
+                    )
                 )
-            )
         if un:
             reads.append(
                 self._read_un_observations(
@@ -1431,7 +1470,12 @@ class OriginGraphClient:
         merged = {**(from_ours or {}), **(from_un or {})}
         return {
             stat_var: {
-                entity: admit_facets(catalogue, merged.get(stat_var, {}).get(entity, []))
+                entity: admit_facets(
+                    catalogue,
+                    merged.get(stat_var, {}).get(entity, []),
+                    stat_var=stat_var,
+                    entity=entity,
+                )
                 for entity in entities
             }
             for stat_var in stat_vars
@@ -1460,7 +1504,12 @@ class OriginGraphClient:
             variable: [
                 entity
                 for entity in entities
-                if admit_facets(catalogue, facets.get(variable, {}).get(entity, []))
+                if admit_facets(
+                    catalogue,
+                    facets.get(variable, {}).get(entity, []),
+                    stat_var=variable,
+                    entity=entity,
+                )
             ]
             for variable in variables
         }
@@ -1488,27 +1537,55 @@ class OriginGraphClient:
         return dfo, base, un
 
 
-def _reads_scan_tables(catalogue: Catalogue, place: str) -> bool:
-    """Whether presence at `place` comes from the variable table. It knows no provenance,
-    so a catalogue under a source scope reads every place live."""
-    return catalogue.scope is None and catalogue.is_scan_place(place)
+def _reads_live(catalogue: Catalogue, variable: str) -> bool:
+    """Whether `variable` is read live at every place: the variable table knows no
+    provenance and no unit, so a catalogue under a source scope, or holding `variable`'s unit
+    (`UnitHold.stat_vars`), cannot read its presence from it."""
+    hold = catalogue.unit_hold
+    return catalogue.scope is not None or (hold is not None and variable in hold.stat_vars)
+
+
+def _split_live(catalogue: Catalogue, variables: Sequence[str]) -> tuple[list[str], list[str]]:
+    """`variables` split into those read live at every place (`_reads_live`) and those whose
+    presence at a scan place the variable table answers, in input order."""
+    live = [variable for variable in variables if _reads_live(catalogue, variable)]
+    return live, [variable for variable in variables if variable not in live]
 
 
 def _scan_places(catalogue: Catalogue, variable: str) -> tuple[str, ...]:
-    """The scan places the variable table holds `variable` at, none under a source scope
-    (`_reads_scan_tables`)."""
-    return (catalogue.base_places(variable) or ()) if catalogue.scope is None else ()
+    """The scan places the variable table holds `variable` at, none for a variable read live
+    (`_reads_live`)."""
+    return () if _reads_live(catalogue, variable) else (catalogue.base_places(variable) or ())
 
 
-def admit_facets(catalogue: Catalogue, facets: Sequence[Facet]) -> list[Facet]:
-    """The facets of one variable at one place that `catalogue` admits, in input
-    order, DFO's and base's alike. A facet with no provenance is dropped."""
+def admit_facets(
+    catalogue: Catalogue, facets: Sequence[Facet], *, stat_var: str, entity: str
+) -> list[Facet]:
+    """The facets of `stat_var` at `entity` that `catalogue` admits, in input order, DFO's
+    and base's alike. A facet with no provenance is dropped. Under a unit hold
+    (`Catalogue.unit_hold`) only the admitted facets the hold keeps are, and a pair the hold
+    leaves with none of the admitted ones is recorded (`context.note_unit_emptied`)."""
     admitted = set(
         catalogue.admit_series(
             facet.provenance_id for facet in facets if facet.provenance_id is not None
         ).admitted
     )
-    return [facet for facet in facets if facet.provenance_id in admitted]
+    kept = [facet for facet in facets if facet.provenance_id in admitted]
+    return held_facets(catalogue.unit_hold, kept, stat_var=stat_var, entity=entity)
+
+
+def held_facets(
+    hold: UnitHold | None, facets: Sequence[Facet], *, stat_var: str, entity: str
+) -> list[Facet]:
+    """The facets of `stat_var` at `entity` that `hold` keeps, in input order, all of them
+    with no hold or for a StatVar the hold does not scope (`UnitHold.stat_vars`). A pair
+    holding facets of which the hold keeps none is recorded (`context.note_unit_emptied`)."""
+    if hold is None or not facets or stat_var not in hold.stat_vars:
+        return list(facets)
+    held = hold.admit(stat_var, entity, facets)
+    if not held:
+        note_unit_emptied(stat_var, entity)
+    return held
 
 
 LABEL_TYPE_CACHE_SIZE: Final[int] = 50_000
@@ -1556,6 +1633,8 @@ def build_graph_client(
     un_base_url: str = UN_BASE_URL,
     un_observation_get_url_budget_bytes: int = UN_OBSERVATION_GET_URL_BUDGET_BYTES,
     un_availability: UnAvailabilityClient | None = None,
+    duplicate_lone_node_reads: bool | None = None,
+    un_duplicate_lone_node_reads: bool | None = None,
     **options: Unpack[GraphClientOptions],
 ) -> OriginGraphClient:
     """Build the origin client. `base_url` and `token` address our mixer,
@@ -1563,13 +1642,30 @@ def build_graph_client(
     observations by GET under `un_observation_get_url_budget_bytes`, and
     keys its caches on `UnGeneration`, the request's bound build and the UTC
     date. `un_availability` is the UN deployment's SDMX client, which the
-    client closes with its backends."""
-    ours = GraphClient(base_url=base_url, token=token, generation=generation, **options)
+    client closes with its backends. `duplicate_lone_node_reads` and
+    `un_duplicate_lone_node_reads` set each backend's `GraphClient` setting of that name, read
+    from `DUPLICATE_LONE_NODE_READS_ENV` and `UN_DUPLICATE_LONE_NODE_READS_ENV` when `None`."""
+    if duplicate_lone_node_reads is None:
+        duplicate_lone_node_reads = duplicate_lone_node_reads_from_env(
+            DUPLICATE_LONE_NODE_READS_ENV
+        )
+    if un_duplicate_lone_node_reads is None:
+        un_duplicate_lone_node_reads = duplicate_lone_node_reads_from_env(
+            UN_DUPLICATE_LONE_NODE_READS_ENV
+        )
+    ours = GraphClient(
+        base_url=base_url,
+        token=token,
+        generation=generation,
+        duplicate_lone_node_reads=duplicate_lone_node_reads,
+        **options,
+    )
     try:
         un = GraphClient(
             base_url=un_base_url,
             generation=UnGeneration(),
             observation_get_url_budget_bytes=un_observation_get_url_budget_bytes,
+            duplicate_lone_node_reads=un_duplicate_lone_node_reads,
             **options,
         )
     except BaseException:
@@ -1580,11 +1676,13 @@ def build_graph_client(
 
 __all__ = [
     "ARCS_CACHE_SIZE",
+    "DUPLICATE_LONE_NODE_READS_ENV",
     "LABEL_TYPE_CACHE_SIZE",
     "OBS_CACHE_SIZE",
     "OBS_PROPERTIES_CACHE_SIZE",
     "UN_BASE_URL",
     "UN_BASE_URL_ENV",
+    "UN_DUPLICATE_LONE_NODE_READS_ENV",
     "UN_OBSERVATION_GET_URL_BUDGET_BYTES",
     "GraphClientOptions",
     "OriginGraphClient",
@@ -1593,6 +1691,7 @@ __all__ = [
     "admit_facets",
     "arcs_mirrored",
     "build_graph_client",
+    "duplicate_lone_node_reads_from_env",
     "is_un_dcid",
     "mirrored_arcs",
 ]

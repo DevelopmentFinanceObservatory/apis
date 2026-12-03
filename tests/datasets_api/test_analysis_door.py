@@ -9,32 +9,55 @@ The door's roots come from a double source (`_analysis_doubles.FakeRootSource`) 
 from __future__ import annotations
 
 import contextvars
+import copy
+import dataclasses
+import gc
 import hashlib
 import logging
 import threading
 import time
-from typing import Any, Literal
+import weakref
+from dataclasses import replace
+from typing import Any, Literal, cast
 
 import pytest
 from dfo_frame_grammar import Frame
+from dfo_frame_grammar.grammar import UnitRequest
 from fastapi.testclient import TestClient
 
 import datasets_api.analysis as analysis
 import datasets_api.doors.analysis as analysis_door
+import datasets_api.render as render
 import presentation_api.newest_frames as newest_frames
 from assembler.ports import FrameRef
-from dataset_store.snapshot import SnapshotRevoked
+from dataset_store.snapshot import SnapshotRevoked, StoredArtifactLocation
+from datasets_api import pricing
+from datasets_api.admission import bounded_materialise_slot
 from datasets_api.analysis import DatasetRoot, LocatedRoot, ResolvedRoot, RootExpired, SpecRoot
-from datasets_api.config import DatasetsBuildSettings
+from datasets_api.analysis_roots import CarriedReads
+from datasets_api.config import DatasetsBuildSettings, Frame1DecodeSettings
 from datasets_api.deps import DepsCell
 from datasets_api.doors.analysis import RunningAnalyses
-from datasets_api.doors.publish import PublishRecordMissing
+from datasets_api.doors.publish import (
+    PUBLISH_MAX_ROWS,
+    PublishRecordMissing,
+    comparable_frame_copies,
+)
+from datasets_api.ledger import CallerClass, Reservation, holding
+from datasets_api.pricing import Price, PriceKind
+from datasets_api.render import Frame1PastDecodeBound
 from datasets_api.version_store import LiveVersionLister
+from dfo_analysis_engine import calls as engine_calls
+from dfo_analysis_engine.calls import CarriedFacts
 from dfo_analysis_engine.frame_ref import FrameRef as EngineFrameRef
+from dfo_analysis_engine.op_spec import Verb
+from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
+from dfo_analysis_engine.summary import facts_json
 from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
 from graph_release.context import bound_release_or_none
 from graph_release.service import get_release_service
 from materialise.errors import OverCeilingError
+from materialise.frame_build import build_frame
 from presentation_api.newest_frames import DatasetsNewestFrames, NewestPending
 from spec_registry import LiveSpecRegistry
 
@@ -44,6 +67,7 @@ from ._analysis_doubles import (
     AID_V2,
     POPULATION,
     POPULATION_V1,
+    CarryingRootSource,
     FakeRootSource,
     Stores,
     aid_frame,
@@ -53,6 +77,7 @@ from ._analysis_doubles import (
     step,
 )
 from ._app_factories import make_client
+from ._deps_doubles import settings_with
 from .conftest import FakeDatasetStore
 
 _PATH = "/api/datasets/analysis"
@@ -70,14 +95,19 @@ def _client(
     monkeypatch: pytest.MonkeyPatch,
     *,
     shared: tuple[DepsCell, RunningAnalyses] | None = None,
+    graph: object | None = None,
     **settings: Any,
 ) -> TestClient:
     monkeypatch.setattr(analysis_door, "LiveRootSource", lambda **_: roots)
-    resolved = DatasetsBuildSettings.from_env().model_copy(update=settings)
+    # `materialise_builds` sizes the ledger (`make_app`). The rest are settings fields.
+    builds = settings.pop("materialise_builds", None)
+    resolved = settings_with(DatasetsBuildSettings.from_env(), update=settings)
     cell, running = shared if shared is not None else (None, None)
     return make_client(
         deps_cell=cell,
         running_analyses=running,
+        materialise_builds=builds,
+        graph=graph,
         registry=LiveSpecRegistry(store=FakeDatasetStore()),
         settings=resolved,
         artifact_store=stores.artifact_store,
@@ -87,6 +117,54 @@ def _client(
         version_lister=LiveVersionLister(store=stores.store),
         now=lambda: stores.now,
     )
+
+
+class _RecordingRows(FakeRootSource):
+    """`FakeRootSource` whose roots record `rows` rows each, whatever their frames hold."""
+
+    def __init__(self, base: FakeRootSource, rows: int) -> None:
+        self.__dict__.update(base.__dict__)
+        self.recorded = rows
+
+    def locate(self, root: ResolvedRoot) -> LocatedRoot:
+        return LocatedRoot.of(replace(root, rows=self.recorded))
+
+
+@pytest.mark.parametrize(
+    ("rows", "status"),
+    [pytest.param(100_000, 200, id="within-the-cap"), pytest.param(300_000, 422, id="past-it")],
+)
+def test_a_run_past_its_class_cap_refuses_from_records_and_reads_nothing(
+    monkeypatch: pytest.MonkeyPatch, rows: int, status: int
+) -> None:
+    """A run is priced from its roots' recorded rows and its verbs before it reads a root
+    (`pricing.analysis`): two roots of 100,000 rows under a `quotient_of`, a row-growing verb,
+    fit the outside cap and answer. Two of 300,000 hold 2,130 bytes a root row above their
+    reads, past the 960 MiB cap, so the run refuses `over_ceiling` (`bytes`) with no root read
+    and no ledger reservation taken."""
+    stores = Stores()
+    roots = _RecordingRows(source(stores), rows)
+    shared = (DepsCell(), RunningAnalyses())
+    with _client(stores, roots, monkeypatch, shared=shared) as client:
+        response = client.post(_PATH, json={"tree": _TREE})
+        ledger = shared[0].get().materialise_ledger
+
+    assert response.status_code == status, response.text
+    held = pricing.analysis_bytes(
+        roots=[pricing.RootRead(rows=rows, held=pricing.root_read_bytes(None, rows=rows))] * 2,
+        steps=[pricing.Step(Verb.QUOTIENT_OF)],
+        max_join_rows=DatasetsBuildSettings.from_env().analysis_max_join_rows,
+    )
+    cap = ledger.cap(CallerClass.outside)
+    if status == 200:
+        assert held <= cap
+        assert roots.reads == 2
+        return
+    body = response.json()
+    assert (body["code"], body["ceiling_kind"]) == ("over_ceiling", "bytes")
+    assert (body["count"], body["cap"]) == (held, cap)
+    assert roots.reads == 0
+    assert sum(ledger.held_by_class().values()) == 0
 
 
 def test_a_tree_answers_its_stored_frame_and_a_rerun_answers_the_same_reading_no_root(
@@ -110,7 +188,7 @@ def test_a_tree_answers_its_stored_frame_and_a_rerun_answers_the_same_reading_no
     assert body["summary"]["verb"] == "quotient_of"
     assert body["rows"] == body["summary"]["rows"] == 4
     assert body["role_keys"] == ["financingRecipient", "financingRecipient_party_kind"]
-    assert body["execution_identity"]["engine_version"] == "0.9.1"
+    assert body["execution_identity"]["engine_version"] == "0.9.2"
     assert first.headers["cache-control"] == "no-store"
     assert stores.snapshot_reader.read_version(member["spec"]["spec_id"], member["content_version"])
     assert again.json() == body
@@ -299,11 +377,13 @@ def test_a_verification_leaves_an_analysis_thread_free_for_runs(
     assert [answer.status_code for answer in answers] == [200, 200]
 
 
-def test_a_verification_leaves_the_last_materialise_permit_to_a_run(
+def test_a_verification_takes_outside_bytes_beside_background_work_and_none_while_an_ask_waits(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Two materialise permits, one held: a verification refuses 503 without taking the
-    other, and a run takes it."""
+    """A ledger of two outside builds has one held by background work, which fills the
+    background cap. A verification reserves within the outside cap, so it answers beside the
+    background work. With the other outside build held and an outside ask waiting for bytes,
+    a verification refuses 503 at once and takes nothing ahead of the waiting ask."""
     stores = Stores()
     roots = source(stores)
     shared = (DepsCell(), RunningAnalyses())
@@ -312,20 +392,90 @@ def test_a_verification_leaves_the_last_materialise_permit_to_a_run(
         roots,
         monkeypatch,
         shared=shared,
-        materialise_max_concurrency=2,
+        materialise_builds=2,
         verify_principal=_PROBE_PRINCIPAL,
     ) as client:
-        permits = shared[0].get().materialise_semaphore
-        assert permits.acquire_leaving(0)
+        stored = _stored_pair(client)
+        verify = {"tree": stored, "verify": True}
+        ledger = shared[0].get().materialise_ledger
+        background = ledger.try_reserve(ledger.build_charge, caller=CallerClass.background)
+        assert background is not None
+        outside = None
         try:
-            refused = client.post(_PATH, json={"tree": _TREE, "verify": True}, headers=_PROBE)
-            ran = client.post(_PATH, json={"tree": _TREE})
+            beside_background = client.post(_PATH, json=verify, headers=_PROBE)
+            outside = ledger.try_reserve(ledger.build_charge, caller=CallerClass.outside)
+            assert outside is not None
+            granted: list[Reservation | None] = []
+            waiting = threading.Thread(
+                target=lambda: granted.append(
+                    ledger.reserve(ledger.build_charge, caller=CallerClass.outside, timeout=2)
+                )
+            )
+            waiting.start()
+            deadline = time.monotonic() + 5
+            while ledger.queued() == 0 and time.monotonic() < deadline:
+                time.sleep(0.01)
+            assert ledger.queued() == 1
+            behind_a_waiter = client.post(_PATH, json=verify, headers=_PROBE)
+            held_then = ledger.held_by_class()
         finally:
-            permits.release()
+            background.release()
+            if outside is not None:
+                outside.release()
+        waiting.join(5)
+        for reservation in granted:
+            if reservation is not None:
+                reservation.release()
+
+    assert beside_background.status_code == 200, beside_background.text
+    assert beside_background.json()["outcome"] == "same"
+    assert behind_a_waiter.status_code == 503, behind_a_waiter.text
+    assert behind_a_waiter.json()["code"] == "service_unavailable"
+    assert held_then == {
+        CallerClass.studio: 0,
+        CallerClass.outside: ledger.build_charge,
+        CallerClass.background: ledger.build_charge,
+    }
+
+
+def test_a_verification_never_waits_for_ledger_bytes_in_any_slot_it_reaches(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With the outside cap held, a slot the verification reaches beyond its run permit (the
+    in-memory render of an aged-out root) refuses at once instead of waiting out its wait."""
+    stores = Stores()
+    roots = source(stores)
+    shared = (DepsCell(), RunningAnalyses())
+    with _client(
+        stores,
+        roots,
+        monkeypatch,
+        shared=shared,
+        materialise_builds=1,
+        verify_principal=_PROBE_PRINCIPAL,
+    ) as client:
+        stored = _stored_pair(client)
+        ledger = shared[0].get().materialise_ledger
+
+        def slot_like_an_unstored_render(*args: Any, **kwargs: Any) -> Any:
+            with bounded_materialise_slot(
+                ledger, charge=Price(ledger.flat_charge, PriceKind.render), wait_seconds=5.0
+            ):
+                raise AssertionError("the outside cap is held")
+
+        monkeypatch.setattr(analysis_door, "verify_analysis", slot_like_an_unstored_render)
+        held = ledger.try_reserve(ledger.build_charge, caller=CallerClass.outside)
+        assert held is not None
+        try:
+            started = time.monotonic()
+            refused = client.post(_PATH, json={"tree": stored, "verify": True}, headers=_PROBE)
+            waited = time.monotonic() - started
+        finally:
+            held.release()
 
     assert refused.status_code == 503, refused.text
     assert refused.json()["code"] == "service_unavailable"
-    assert ran.status_code == 200, ran.text
+    assert waited < 2.0
 
 
 class _ReadBlockingSource(FakeRootSource):
@@ -386,7 +536,7 @@ def test_a_stored_answer_answers_while_every_analysis_thread_and_permit_is_held(
             roots,
             monkeypatch,
             analysis_max_concurrency=1,
-            materialise_max_concurrency=1,
+            materialise_builds=1,
         ) as client,
         caplog.at_level(logging.INFO, logger=_DELIVERY_LOGGER),
     ):
@@ -415,6 +565,75 @@ def test_a_stored_answer_answers_while_every_analysis_thread_and_permit_is_held(
     assert stored_lines == computed_lines
     assert refused.status_code == 503, refused.text
     assert refused.json()["code"] == "service_unavailable"
+
+
+class _CountingOnResolve(FakeRootSource):
+    """Enters a ledger slot of the flat charge on `ledger` for every resolve of a root of
+    `counted`, as a root whose StatVars are counted from its stored frame, noting the thread
+    of each and setting `on_analysis` once one runs off the keying threads."""
+
+    def __init__(self, base: FakeRootSource, *, counted: str) -> None:
+        super().__init__(frames=base.frames, newest=base.newest, recipes=base.recipes)
+        self.counted = counted
+        self.ledger: Any = None
+        self.threads: list[str] = []
+        self.on_analysis = threading.Event()
+        # What a live source names when keying defers the run to its analysis thread.
+        self.versions: dict[str, str] = {}
+        self.carried = CarriedReads()
+
+    def resolve(self, root: Any, **kwargs: Any) -> ResolvedRoot:
+        if root.spec_id == self.counted and self.ledger is not None:
+            thread = threading.current_thread().name
+            self.threads.append(thread)
+            if not thread.startswith("datasets-analysis-key"):
+                self.on_analysis.set()
+            with bounded_materialise_slot(self.ledger, charge=pricing.build(1), wait_seconds=10.0):
+                pass
+        return super().resolve(root, **kwargs)
+
+
+def test_a_full_ledger_never_holds_a_keying_thread_and_a_stored_answer_still_answers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With one keying thread and the ledger full, a request whose keying reaches a ledger
+    slot refuses it at once on the keying thread and is keyed on its analysis thread, where
+    the slot waits. Meanwhile a stored answer keys on the one keying thread and answers, and
+    the waiting run computes once the bytes are free."""
+    stores = Stores()
+    roots = _CountingOnResolve(source(stores), counted=POPULATION)
+    shared = (DepsCell(), RunningAnalyses())
+    with _client(
+        stores,
+        roots,
+        monkeypatch,
+        shared=shared,
+        analysis_key_max_concurrency=1,
+        materialise_builds=1,
+    ) as client:
+        computed = client.post(_PATH, json={"tree": _OTHER_TREE})
+        assert computed.status_code == 200, computed.text
+        ledger = shared[0].get().materialise_ledger
+        roots.ledger = ledger
+        held = ledger.try_reserve(ledger.cap(CallerClass.outside), caller=CallerClass.outside)
+        assert held is not None
+        answered: list[Any] = []
+        counting = threading.Thread(
+            target=lambda: answered.append(client.post(_PATH, json={"tree": _UNSTORED_TREE}))
+        )
+        counting.start()
+        try:
+            assert roots.on_analysis.wait(5), roots.threads
+            stored = client.post(_PATH, json={"tree": _OTHER_TREE})
+        finally:
+            held.release()
+            counting.join(15)
+
+    assert stored.status_code == 200, stored.text
+    assert stored.content == computed.content
+    [run] = answered
+    assert run.status_code == 200, run.text
+    assert [thread.startswith("datasets-analysis-key") for thread in roots.threads] == [True, False]
 
 
 def test_a_verification_with_every_analysis_thread_held_refuses_503(
@@ -603,13 +822,13 @@ def test_an_answer_stored_after_a_run_keyed_answers_without_computing(
         reads, versions = roots.reads, stores.version_count()
         looks: list[bool] = []
 
-        def first_look_misses(prepared: Any, **kwargs: Any) -> dict[str, Any] | None:
+        def first_look_misses(prepared: Any, **kwargs: Any) -> analysis.Answered | None:
             looks.append(True)
             if len(looks) == 1:
                 return None
-            return analysis.stored_answer(prepared, **kwargs)
+            return analysis.stored_answered(prepared, **kwargs)
 
-        monkeypatch.setattr(analysis_door, "stored_answer", first_look_misses)
+        monkeypatch.setattr(analysis_door, "stored_answered", first_look_misses)
         again = client.post(_PATH, json={"tree": _TREE})
 
     assert again.status_code == 200, again.text
@@ -884,7 +1103,8 @@ def _writes(stores: Stores) -> tuple[int, int]:
 class _ExpiringSource(FakeRootSource):
     """`base`, with each version in `expired` refused `RootExpired` by the step it maps to
     (`locate` or `read`), refused `SnapshotRevoked` as it resolves (`revoked`), or refused
-    `OverCeilingError` as it is located, a frame1 document past the decode bound (`decode`)."""
+    `Frame1PastDecodeBound` as it is located, a frame1 document past the decode bound
+    (`decode`)."""
 
     def __init__(self, base: FakeRootSource) -> None:
         super().__init__(frames=base.frames, newest=base.newest, recipes=base.recipes)
@@ -909,7 +1129,7 @@ class _ExpiringSource(FakeRootSource):
         if self.expired.get(pair) == "locate":
             raise RootExpired(spec_id=pair[0], content_version=pair[1], reason="aged out")
         if self.expired.get(pair) == "decode":
-            raise OverCeilingError("frame1 too large", ceiling_kind="bytes", count=2, cap=1)
+            raise Frame1PastDecodeBound("frame1 too large", ceiling_kind="bytes", count=2, cap=1)
         return super().locate(root)
 
     def read(self, root: LocatedRoot) -> Frame:
@@ -949,6 +1169,23 @@ class _RenamingSource(FakeRootSource):
             record=record,
             rendering=resolved.rendering,
             rows=resolved.rows,
+        )
+
+
+def _sweep_marked(stores: Stores, pair: dict[str, str]) -> None:
+    """Give each root of the recipe stored under `pair` the `read_options` the recipe sweep
+    records on a root whose options it rewrites, which no hash reads."""
+    recipe = stores.recipe_store.read_recipe(**pair)
+    assert recipe is not None
+    roots = [
+        {**root, "read_options": {**root["options"], "columns": ["kind"]}}
+        for root in recipe.body["roots"]
+    ]
+    with stores.store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.frame_recipe SET recipe = %s "
+            "WHERE subject_id = %s AND content_version = %s",
+            ({**recipe.body, "roots": roots}, pair["spec_id"], pair["content_version"]),
         )
 
 
@@ -1046,22 +1283,14 @@ def test_verify_names_every_root_whose_pinned_version_cannot_be_read(
     assert _writes(stores) == writes
 
 
-@pytest.mark.parametrize(
-    ("aid_at", "outcome", "unavailable"),
-    [
-        (None, "different", []),
-        ("revoked", "roots_unavailable", [(AID, AID_V1, "snapshot_revoked")]),
-    ],
-)
-def test_verify_records_a_root_past_the_decode_bound_as_over_ceiling(
-    monkeypatch: pytest.MonkeyPatch,
-    aid_at: str | None,
-    outcome: str,
-    unavailable: list[tuple[str, str, str]],
+@pytest.mark.parametrize("aid_at", [None, "revoked"])
+def test_verify_refuses_a_root_past_the_decode_bound_422_with_no_outcome(
+    monkeypatch: pytest.MonkeyPatch, aid_at: str | None
 ) -> None:
-    """A root refused as located for a frame1 document past the decode bound ends the
-    verification with `over_ceiling` recorded, and a root found unreadable before it is still
-    named."""
+    """A root refused as located for a frame1 document past the decode bound refuses the
+    verification 422 `over_ceiling` (`bytes`) with no outcome, a root found unreadable before
+    it or not: the bound is the instance's, derived from its flat charge, so the refusal is
+    for capacity and says nothing about the computation."""
     stores = Stores()
     roots = _ExpiringSource(source(stores))
     with _client(stores, roots, monkeypatch, verify_principal=_PROBE_PRINCIPAL) as client:
@@ -1071,27 +1300,27 @@ def test_verify_records_a_root_past_the_decode_bound_as_over_ceiling(
             roots.expired[(AID, AID_V1)] = aid_at
         response = client.post(_PATH, json={"tree": stored, "verify": True}, headers=_PROBE)
 
-    assert response.status_code == 200, response.text
+    assert response.status_code == 422, response.text
     body = response.json()
-    assert body["outcome"] == outcome
-    assert body["refusal_code"] == "over_ceiling"
-    assert body["refusal_reason"].startswith("bytes: ")
-    assert [
-        (root["spec_id"], root["content_version"], root["code"])
-        for root in body["unavailable_roots"]
-    ] == unavailable
+    assert (body["code"], body["ceiling_kind"]) == ("over_ceiling", "bytes")
+    assert "outcome" not in body
 
 
+@pytest.mark.parametrize("swept", [False, True], ids=["as-recorded", "swept"])
 def test_verify_reports_a_stored_frame_whose_roots_it_named_under_older_pairs_as_the_same(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, swept: bool
 ) -> None:
     """A stored run named its roots' frames under pairs this runner no longer derives, so the
     `quotient_of` step's rows carry another `ops_` id and the frame `cv_`s differ. The output
-    digest names that variable by what was computed, so the answer reproduces."""
+    digest names that variable by what was computed, so the answer reproduces. A root the
+    recipe sweep rewrote records the options it found in `read_options`, which name the file
+    the stored frame was read from and play no part in matching it to the root computed."""
     stores = Stores()
     roots = _RenamingSource(source(stores))
     with _client(stores, roots, monkeypatch, verify_principal=_PROBE_PRINCIPAL) as client:
         stored = _stored_pair(client)
+        if swept:
+            _sweep_marked(stores, stored)
         roots.renamed = True
         response = client.post(_PATH, json={"tree": stored, "verify": True}, headers=_PROBE)
 
@@ -1102,13 +1331,326 @@ def test_verify_reports_a_stored_frame_whose_roots_it_named_under_older_pairs_as
     assert body["stored_output_digest"] == body["output_digest"]
 
 
+def test_verify_answers_a_failed_read_of_the_stored_frame_as_its_error_not_a_refusal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The computation succeeds and reading the stored frame to compare it fails: the
+    verification answers that failure's code, and records no refused computation."""
+    stores = Stores()
+    roots = _RenamingSource(source(stores))
+
+    def refused(*_: Any, **__: Any) -> Any:
+        raise OverCeilingError("frame1 too large", ceiling_kind="bytes", count=2, cap=1)
+
+    with _client(stores, roots, monkeypatch, verify_principal=_PROBE_PRINCIPAL) as client:
+        stored = _stored_pair(client)
+        roots.renamed = True
+        monkeypatch.setattr(analysis, "linked_stored_frame", refused)
+        response = client.post(_PATH, json={"tree": stored, "verify": True}, headers=_PROBE)
+
+    assert response.status_code == 422, response.text
+    assert response.json()["code"] == "over_ceiling"
+
+
+def _planning_refused(*_: Any, **__: Any) -> Any:
+    def usd(basis: str) -> UnitRequest:
+        return UnitRequest(
+            currency="USD", prices="constant", base_year=2024, recipe=None, deflation_basis=basis
+        )
+
+    raise AnalysisRefused(
+        Refusal.cross_frame_unit_mismatch(
+            left_label="aid",
+            left_unit=usd("donor"),
+            right_label="debt",
+            right_unit=usd("recipient"),
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    ("hashed", "held", "status"),
+    [(False, True, 503), (True, True, 200), (False, False, 200)],
+    ids=["frame-read-cap-full", "no-read-cap-full", "frame-read-cap-free"],
+)
+def test_a_verification_whose_planning_refuses_reserves_only_to_read_the_stored_frame(
+    monkeypatch: pytest.MonkeyPatch, hashed: bool, held: bool, status: int
+) -> None:
+    """A verification whose planning refuses computes nothing. It reads the stored frame only
+    when the pair records no frame hash, and only under a reservation: with the outside cap
+    full it refuses retryable 503, as any verification that cannot reserve at once does, and a
+    pair recording its hash answers `different` taking no reservation. Verification reserves as
+    the outside class, so the test fills that class's cap."""
+    stores = Stores()
+    roots = source(stores)
+    shared = (DepsCell(), RunningAnalyses())
+    with _client(
+        stores,
+        roots,
+        monkeypatch,
+        shared=shared,
+        materialise_builds=2,
+        verify_principal=_PROBE_PRINCIPAL,
+    ) as client:
+        stored = _stored_pair(client)
+        monkeypatch.setattr(analysis, "_planned_request", _planning_refused)
+        if not hashed:
+            held_file = analysis._held_file
+            monkeypatch.setattr(
+                analysis,
+                "_held_file",
+                lambda *args: replace(held_file(*args), recorded_frame_sha256=None),
+            )
+        permits = shared[0].get().materialise_ledger
+        outside = (
+            permits.try_reserve(permits.cap(CallerClass.outside), caller=CallerClass.outside)
+            if held
+            else None
+        )
+        assert (outside is not None) == held
+        try:
+            response = client.post(_PATH, json={"tree": stored, "verify": True}, headers=_PROBE)
+        finally:
+            if outside is not None:
+                outside.release()
+
+    assert response.status_code == status, response.text
+    if status == 503:
+        assert response.json()["code"] == "service_unavailable"
+    else:
+        body = response.json()
+        assert body["outcome"] == "different"
+        assert body["refusal_code"] == "cross_frame_unit_mismatch"
+        assert body["stored_frame_content_version"] is not None
+
+
+def test_a_verification_over_roots_past_the_root_row_bound_answers_with_no_reservation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Roots whose recorded rows pass the root-row bound refuse before any frame is read, so
+    the verification answers `different` with `over_ceiling` while the outside cap, the
+    class it reserves as, is full, taking no reservation."""
+    stores = Stores()
+    roots = source(stores)
+    shared = (DepsCell(), RunningAnalyses())
+    with _client(
+        stores,
+        roots,
+        monkeypatch,
+        shared=shared,
+        materialise_builds=2,
+        verify_principal=_PROBE_PRINCIPAL,
+    ) as client:
+        stored = _stored_pair(client)
+        bounds = analysis_door.analysis_bounds
+        monkeypatch.setattr(
+            analysis_door,
+            "analysis_bounds",
+            lambda current: replace(bounds(current), max_root_rows=1),
+        )
+        permits = shared[0].get().materialise_ledger
+        outside = permits.try_reserve(permits.cap(CallerClass.outside), caller=CallerClass.outside)
+        assert outside is not None
+        try:
+            response = client.post(_PATH, json={"tree": stored, "verify": True}, headers=_PROBE)
+        finally:
+            outside.release()
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert (body["outcome"], body["refusal_code"]) == ("different", "over_ceiling")
+    assert body["refusal_reason"].startswith("analysis_root_rows: ")
+
+
+def test_a_verification_frees_its_computed_frame_before_it_gives_its_bytes_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The computed frame a verification compares with the stored one is unreachable when the
+    reservation that prices it is given back, before the stored frame is read under a
+    reservation of its own."""
+    stores = Stores()
+    roots = _RenamingSource(source(stores))
+    computed: list[weakref.ref[object]] = []
+    alive_at_release: list[int] = []
+
+    class Tracked(analysis.Computed):
+        def __init__(self, **fields: Any) -> None:
+            super().__init__(**fields)
+            computed.append(weakref.ref(self))
+
+    release = Reservation.release
+
+    def recorded(reservation: Reservation) -> None:
+        gc.collect()
+        alive_at_release.append(sum(ref() is not None for ref in computed))
+        release(reservation)
+
+    with _client(stores, roots, monkeypatch, verify_principal=_PROBE_PRINCIPAL) as client:
+        stored = _stored_pair(client)
+        roots.renamed = True
+        monkeypatch.setattr(analysis, "Computed", Tracked)
+        monkeypatch.setattr(Reservation, "release", recorded)
+        response = client.post(_PATH, json={"tree": stored, "verify": True}, headers=_PROBE)
+
+    assert response.status_code == 200, response.text
+    assert response.json()["outcome"] == "same"
+    assert computed
+    # The computation's reservation, then the stored frame's read.
+    assert alive_at_release == [0, 0]
+
+
+@pytest.mark.parametrize(
+    ("computed", "hashed"),
+    [(True, True), (True, False), (False, False)],
+    ids=["computed", "computed-hashless", "refused"],
+)
+def test_verify_reads_the_stored_frame_inside_a_ledger_reservation(
+    monkeypatch: pytest.MonkeyPatch, computed: bool, hashed: bool
+) -> None:
+    """Every read of the stored frame a verification compares with is made under a ledger
+    reservation of its own, once the computation's has ended, priced on the pair's links
+    before any is read (`pricing.stored_frame_compare`), and nothing else is held then. A pair
+    recording no frame hash is decoded once, its frame hash and its output digest taken from
+    that one read, and so is the pair a refused computation compares with, with no computed
+    frame."""
+    stores = Stores()
+    roots = _RenamingSource(source(stores))
+    shared = (DepsCell(), RunningAnalyses())
+    # Per stored frame read: the bytes held when it starts, the copy it decodes, its rows, and
+    # the bytes held once that copy is decoded.
+    reads: list[list[Any]] = []
+    linked = analysis.linked_stored_frame
+    decode = render.read_stored_frame
+
+    def held() -> int:
+        return sum(shared[0].get().materialise_ledger.held_by_class().values())
+
+    def recorded(*args: Any, **kwargs: Any) -> Any:
+        reads.append([held()])
+        return linked(*args, **kwargs)
+
+    decodes: list[str] = []
+
+    def decoded(data: bytes, *, media_type: str, digest: str) -> Frame:
+        frame = decode(data, media_type=media_type, digest=digest)
+        decodes.append(digest)
+        reads[-1].extend([digest, frame.num_rows, held()])
+        return frame
+
+    with _client(
+        stores, roots, monkeypatch, shared=shared, verify_principal=_PROBE_PRINCIPAL
+    ) as client:
+        stored = _stored_pair(client)
+        if computed:
+            roots.renamed = True
+        else:
+            roots.frames[(POPULATION, POPULATION_V1)] = aid_frame()
+        if not hashed:
+            held_file = analysis._held_file
+            monkeypatch.setattr(
+                analysis,
+                "_held_file",
+                lambda *args: replace(held_file(*args), recorded_frame_sha256=None),
+            )
+        monkeypatch.setattr(analysis, "linked_stored_frame", recorded)
+        monkeypatch.setattr(render, "read_stored_frame", decoded)
+        response = client.post(_PATH, json={"tree": stored, "verify": True}, headers=_PROBE)
+        locations = {
+            location.artifact_digest: location
+            for location in stores.snapshot_reader.read_artifact_locations(
+                stored["spec_id"], stored["content_version"]
+            )
+        }
+
+    assert response.status_code == 200, response.text
+    assert response.json()["outcome"] == ("same" if computed else "different")
+    assert len(reads) == 1
+    assert len(decodes) == 1
+    for at_start, digest, _rows, at_decode in reads:
+        assert digest in locations
+        assert at_start == at_decode == _compare_price(list(locations.values())).bytes
+
+
+def _compare_price(locations: list[StoredArtifactLocation]) -> Price:
+    """What a comparison's read of a pair's stored frame over `locations` reserves."""
+    return pricing.stored_frame_compare(
+        comparable_frame_copies(
+            locations,
+            frame1_max_bytes=Frame1DecodeSettings.from_env().frame1_decode_max_bytes,
+        ),
+        rows=PUBLISH_MAX_ROWS,
+        ledger=None,
+    )
+
+
+class _CopyingSource(_RenamingSource):
+    """`_RenamingSource` that reads each root as a frame of its own, which `alive` watches."""
+
+    def __init__(self, base: FakeRootSource, alive: list[weakref.ref[object]]) -> None:
+        super().__init__(base)
+        self._alive = alive
+
+    def read(self, root: LocatedRoot) -> Frame:
+        frame = copy.copy(super().read(root))
+        self._alive.append(weakref.ref(frame))
+        return frame
+
+
+@pytest.mark.parametrize("call", ["run", "anchor", "verify"])
+def test_a_door_frees_every_frame_it_read_or_computed_before_it_gives_its_bytes_back(
+    monkeypatch: pytest.MonkeyPatch, call: str
+) -> None:
+    """The root frames a run, an anchor or a verification reads, and the frame it computes,
+    are unreachable when the reservation that prices them is given back."""
+    stores = Stores()
+    alive: list[weakref.ref[object]] = []
+    roots = _CopyingSource(source(stores), alive)
+    alive_at_release: list[int] = []
+
+    class Tracked(analysis.Computed):
+        def __init__(self, **fields: Any) -> None:
+            super().__init__(**fields)
+            alive.append(weakref.ref(self))
+
+    release = Reservation.release
+
+    def recorded(reservation: Reservation) -> None:
+        gc.collect()
+        alive_at_release.append(sum(ref() is not None for ref in alive))
+        release(reservation)
+
+    with _client(stores, roots, monkeypatch, verify_principal=_PROBE_PRINCIPAL) as client:
+        stored = _stored_pair(client) if call == "verify" else None
+        roots.renamed = call == "verify"
+        alive.clear()
+        monkeypatch.setattr(analysis, "Computed", Tracked)
+        monkeypatch.setattr(Reservation, "release", recorded)
+        if call == "verify":
+            response = client.post(_PATH, json={"tree": stored, "verify": True}, headers=_PROBE)
+        elif call == "anchor":
+            body = {
+                "roots": [dataset(AID, AID_V1)],
+                "populations": [{"spec_id": AID, "bindings": {}}],
+            }
+            response = client.post(f"{_PATH}/anchor", json=body)
+        else:
+            response = client.post(_PATH, json={"tree": _TREE})
+
+    assert response.status_code == 200, response.text
+    assert alive
+    # A verification's stored frame is read, compared by its output digest, under a reservation
+    # of its own once the computation's has ended.
+    assert alive_at_release == ([0, 0] if call == "verify" else [0])
+
+
 @pytest.mark.parametrize("refusal", ["output-cap", "engine"])
 def test_verify_reports_a_refused_computation_as_different(
     monkeypatch: pytest.MonkeyPatch, refusal: str
 ) -> None:
     """The computation is refused, its output past the rows the publish door stores or the
     engine declining a pinned root that now holds other data: the answer does not reproduce,
-    and the refusal is recorded, so the probe reads a result."""
+    and the refusal is recorded, so the probe reads a result. The stored pair's records are
+    read once the verification's reservation has ended (`pricing`, rules 2 and 3)."""
     stores = Stores()
     roots = source(stores)
     with _client(stores, roots, monkeypatch, verify_principal=_PROBE_PRINCIPAL) as client:
@@ -1118,8 +1660,17 @@ def test_verify_reports_a_refused_computation_as_different(
         else:
             roots.frames[(POPULATION, POPULATION_V1)] = aid_frame()
         writes = _writes(stores)
+        held_file = analysis._held_file
+        held_at_read: list[bool] = []
+
+        def recorded(*args: Any, **kwargs: Any) -> Any:
+            held_at_read.append(holding())
+            return held_file(*args, **kwargs)
+
+        monkeypatch.setattr(analysis, "_held_file", recorded)
         response = client.post(_PATH, json={"tree": stored, "verify": True}, headers=_PROBE)
 
+    assert held_at_read == [False]
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["outcome"] == "different"
@@ -1200,6 +1751,7 @@ _LEGACY_MEMBERS = [
     "resolved_periods",
     "derived_roots",
     "stat_vars_summed",
+    "warnings",
 ]
 
 
@@ -1270,6 +1822,122 @@ def test_include_manifest_embeds_the_manifest_the_derived_route_answers(
         assert "resolved_roots" not in body
 
 
+def _carrying(stores: Stores) -> CarryingRootSource:
+    """`source(stores)` whose roots carry no facts until a test sets `carried`."""
+    held = source(stores)
+    return CarryingRootSource(frames=held.frames, newest=held.newest, recipes=held.recipes)
+
+
+# Aid summed per year: additive across entities exactly where its root is.
+_SUMMED = step("aggregate", dataset(AID, AID_V1), aggregation="sum", group_by=["time_period"])
+
+
+@pytest.mark.parametrize("include", [[], ["manifest"]], ids=["empty", "manifest"])
+def test_a_stored_answer_whose_roots_move_its_complete_through_is_a_miss_without_its_summary(
+    monkeypatch: pytest.MonkeyPatch, include: list[str]
+) -> None:
+    """A request that leaves `summary` out still checks the record of the frame's facts against
+    its roots' facts now: a root complete through 2022 moves the result's `complete_through`
+    from null, so the stored body is a miss and the run reads its roots again, and the embedded
+    manifest states the recomputed record."""
+    stores = Stores()
+    roots = _carrying(stores)
+    with _client(stores, roots, monkeypatch) as client:
+        first = client.post(_PATH, json={"tree": _TREE, "include": include})
+        reads = roots.reads
+        roots.carried = CarriedFacts(complete_through="2022")
+        again = client.post(_PATH, json={"tree": _TREE, "include": include})
+
+    assert first.status_code == again.status_code == 200, again.text
+    assert roots.reads > reads
+    if "manifest" in include:
+        assert first.json()["manifest"]["move_facts"]["periods"]["complete_through"] is None
+        assert again.json()["manifest"]["move_facts"]["periods"]["complete_through"] == "2022"
+
+
+def _frame_record(stores: Stores) -> dict[str, Any]:
+    """The one derived frame's move facts record row (`datasets.move_facts`)."""
+    with stores.store.transaction() as tx:
+        (row,) = tx.fetch_all("SELECT * FROM datasets.move_facts WHERE subject_id LIKE 'ops_%'", ())
+    return dict(row)
+
+
+@pytest.mark.parametrize(
+    "include", [[], ["summary"], ["summary", "manifest"]], ids=["lean", "summary", "manifest"]
+)
+def test_a_stored_answer_whose_record_lost_a_member_since_is_a_miss_once(
+    monkeypatch: pytest.MonkeyPatch, include: list[str]
+) -> None:
+    """A record of the frame file whose facts lost `sum_all` since its run read it back,
+    which a default would read as a passing check, is one this build cannot read. The stored
+    answer does not stand over it: the run computes the answer again, rewrites the record and
+    states whole facts, and the request after it reads no root."""
+    stores = Stores()
+    roots = _carrying(stores)
+    with _client(stores, roots, monkeypatch) as client:
+        assert client.post(_PATH, json={"tree": _SUMMED}).status_code == 200
+        row = _frame_record(stores)
+        record = cast("dict[str, Any]", row["move_facts"])
+        facts = {k: v for k, v in record["facts"].items() if k != "sum_all"}
+        with stores.store.transaction() as tx:
+            tx.execute(
+                "UPDATE datasets.move_facts SET move_facts = %s "
+                "WHERE subject_id = %s AND content_version = %s AND stamp = %s",
+                (
+                    {**record, "facts": facts},
+                    row["subject_id"],
+                    row["content_version"],
+                    row["stamp"],
+                ),
+            )
+        reads = roots.reads
+        again = client.post(_PATH, json={"tree": _SUMMED, "include": include})
+        recomputed = roots.reads
+        client.post(_PATH, json={"tree": _SUMMED, "include": include})
+
+    assert again.status_code == 200, again.text
+    assert recomputed > reads
+    assert roots.reads == recomputed
+    assert _frame_record(stores)["move_facts"] == record
+    if "summary" in include:
+        assert "sum_all" in again.json()["summary"]["move_facts"]
+    if "manifest" in include:
+        assert again.json()["manifest"]["move_facts"] == again.json()["summary"]["move_facts"]
+
+
+@pytest.mark.parametrize(
+    "include", [["summary", "manifest"], ["manifest"]], ids=["with-summary", "manifest-only"]
+)
+def test_a_root_gaining_facts_recomputes_and_the_response_states_one_set(
+    monkeypatch: pytest.MonkeyPatch, include: list[str]
+) -> None:
+    """Once a root's link gains facts that move the result's additivity, the stored record no
+    longer stands, so a repeat computes the answer again and rewrites the record; its summary,
+    its embedded manifest and the derived GET state that record, with or without the
+    summary."""
+    stores = Stores()
+    roots = _carrying(stores)
+    with _client(stores, roots, monkeypatch) as client:
+        first = client.post(_PATH, json={"tree": _SUMMED, "include": ["summary"]})
+        assert first.status_code == 200, first.text
+        assert first.json()["summary"]["move_facts"]["additive_across_entities"] is None
+        reads = roots.reads
+        roots.carried = CarriedFacts(additive_across_entities=True)
+        response = client.post(_PATH, json={"tree": _SUMMED, "include": include})
+        member = response.json()["ref"]["members"][0]
+        derived = client.get(
+            f"/api/datasets/derived/{member['spec']['spec_id']}/{member['content_version']}"
+        )
+
+    assert response.status_code == derived.status_code == 200, response.text
+    assert roots.reads > reads
+    facts = response.json()["manifest"]["move_facts"]
+    assert facts["additive_across_entities"] is True
+    assert derived.json()["move_facts"] == facts
+    if "summary" in include:
+        assert response.json()["summary"]["move_facts"] == facts
+
+
 @pytest.mark.parametrize("include", [[], ["summary"]], ids=["empty", "summary"])
 def test_include_without_manifest_embeds_none(
     monkeypatch: pytest.MonkeyPatch, include: list[str]
@@ -1327,6 +1995,114 @@ def test_the_answer_store_reads_a_body_without_its_summary(
     assert full is not None and lean is not None
     assert dict(full.body) == body
     assert dict(lean.body) == {k: v for k, v in body.items() if k != "summary"}
+
+
+def _wide_aid_frame(recipients: int, years: tuple[str, ...]) -> Frame:
+    """ODA from one donor to `recipients` recipients over `years`, each a party."""
+    return build_frame(
+        role_keys=["financingRecipient", "financingRecipient_party_kind", "origin"],
+        rows=[
+            {
+                "stat_var": "dcid:Amount_ODA",
+                "financingRecipient": f"country/R{index:05d}",
+                "financingRecipient_party_kind": "party",
+                "origin": "country/DEU",
+                "time_period": year,
+                "value": float((index * 7 + offset) % 50),
+                "unit": "USDollar",
+            }
+            for index in range(recipients)
+            for offset, year in enumerate(years)
+        ],
+    )
+
+
+def test_a_large_answer_sends_and_stores_its_summary_bounded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A rank per period over 3,000 recipients in 3 years answers and stores a summary that
+    holds the head of each year's ranking beside the count of all 9,000 ranks, and a stored
+    hit sets the facts of the frame's record into the same summary (`analysis._with_record`)."""
+    stores = Stores()
+    stated: list[dict[str, Any]] = []
+    with_record = analysis._with_record
+
+    def recording(*args: Any) -> dict[str, Any]:
+        stated.append(with_record(*args))
+        return stated[-1]
+
+    monkeypatch.setattr(analysis, "_with_record", recording)
+    roots = source(
+        stores,
+        frames={(AID, AID_V1): _wide_aid_frame(3000, ("2020", "2021", "2022"))},
+        newest={AID: AID_V1},
+    )
+    tree = step(
+        "rank",
+        dataset(AID, AID_V1),
+        rank_by=["financingRecipient"],
+        aggregation="sum",
+        per_period=True,
+    )
+    with _client(stores, roots, monkeypatch) as client:
+        computed = client.post(_PATH, json={"tree": tree})
+        stored = client.post(_PATH, json={"tree": tree})
+    with stores.store.transaction() as tx:
+        row = tx.fetch_one("SELECT request_key FROM datasets.analysis_answer", ())
+    assert row is not None
+    record = stores.recipe_store.read_answer(request_key=str(row["request_key"]))
+
+    assert computed.status_code == 200, computed.text
+    summary = computed.json()["summary"]
+    result = summary["bounded"]
+    assert "result" not in summary
+    assert (summary["list_cap"], summary["named_cap"], summary["period_cap"]) == (20, 5, 100)
+    assert summary["rows"] == result["kept_rank_count"] == result["entity_rank_count"] == 9000
+    assert result["rank_block_count"] == 3
+    assert [(block["time_period"], block["count"]) for block in result["rank_blocks"]] == [
+        ("2020", 3000),
+        ("2021", 3000),
+        ("2022", 3000),
+    ]
+    assert len(result["entity_ranks"]) == 60
+    assert [rank["rank"] for rank in result["entity_ranks"][:20]] == sorted(
+        rank["rank"] for rank in result["entity_ranks"][:20]
+    )
+    assert "move_facts" in summary
+    assert stated[-1] == summary
+    assert len(stated) == 2
+    assert stored.content == computed.content
+    assert record is not None and record.body["summary"] == summary
+
+
+def test_an_answer_stored_with_its_full_summary_is_not_served(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An answer stored under format 6 states its engine result whole under `result`; the
+    request keys of format 8 (`analysis.ANSWER_FORMAT`) never name it, so the same tree is
+    computed again and answers its bounded summary."""
+    stores = Stores()
+    roots = source(stores)
+    with monkeypatch.context() as earlier:
+        earlier.setattr(analysis, "ANSWER_FORMAT", "analysis_answer/6")
+        earlier.setattr(
+            engine_calls,
+            "bounded_summary",
+            lambda header, result, **_: {**header, "result": facts_json(result, top=True)},
+        )
+        earlier.setattr(analysis, "wire_summary", lambda summary, **_: dict(summary))
+        with _client(stores, roots, monkeypatch) as client:
+            full = client.post(_PATH, json={"tree": _TREE})
+    with _client(stores, roots, monkeypatch) as client:
+        bounded = client.post(_PATH, json={"tree": _TREE})
+    with stores.store.transaction() as tx:
+        answers = tx.fetch_all("SELECT body FROM datasets.analysis_answer", ())
+
+    assert full.status_code == bounded.status_code == 200, bounded.text
+    assert "result" in full.json()["summary"]
+    assert "bounded" in bounded.json()["summary"]
+    assert "result" not in bounded.json()["summary"]
+    assert len(answers) == 2
 
 
 @pytest.mark.parametrize(
@@ -1495,7 +2271,7 @@ def test_an_anchor_and_a_verification_take_threads_before_queued_runs(
             roots,
             monkeypatch,
             analysis_max_concurrency=2,
-            materialise_max_concurrency=4,
+            materialise_builds=4,
             verify_principal=_PROBE_PRINCIPAL,
             **_UNSHARED,
         ) as client,
@@ -1809,18 +2585,19 @@ def test_a_callers_shares_free_after_answers_refusals_faults_and_timeouts(
 ) -> None:
     """Shares of one at both stages: after stored answers, an engine refusal, a server fault, a
     refusal over the share and a run that times out while it computes, the caller's next run
-    still computes, so no outcome keeps a count. The timeout is a second, so the test waits
-    that long."""
+    still computes, so no outcome keeps a count. Only the run meant to time out is given a
+    one-second deadline, which the door reads as the request starts, and the test waits that
+    long; every other request keeps the default, so a slow runner times none of them out."""
     stores = Stores()
     roots = _SwitchingSource(source(stores))
+    cell = DepsCell()
     with _client(
         stores,
         roots,
         monkeypatch,
+        shared=(cell, RunningAnalyses()),
         analysis_key_max_per_caller=1,
         analysis_max_per_caller=1,
-        analysis_timeout_seconds=1.0,
-        definition_timeout_seconds=1.0,
     ) as client:
         answered = [client.post(_PATH, json={"tree": _TREE}).status_code for _ in range(5)]
         refused = client.post(
@@ -1831,8 +2608,18 @@ def test_a_callers_shares_free_after_answers_refusals_faults_and_timeouts(
         faulted = client.post(_PATH, json={"tree": _OTHER_TREE})
         roots.mode = "hold"
         timing_out: list[Any] = []
+        unhurried = cell.get()
+        cell.set(
+            dataclasses.replace(
+                unhurried,
+                settings=unhurried.settings.model_copy(
+                    update={"analysis_timeout_seconds": 1.0, "definition_timeout_seconds": 1.0}
+                ),
+            )
+        )
         held = _posting(client, _UNSTORED_TREE, timing_out)
         assert roots.entered.acquire(timeout=5)
+        cell.set(unhurried)
         over = client.post(_PATH, json={"tree": _OTHER_TREE})
         held.join(5)
         roots.release.set()

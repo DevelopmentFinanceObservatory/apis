@@ -193,7 +193,7 @@ def test_policy_no_shared_period_refuses() -> None:
 
 
 def test_policy_more_than_one_row_per_period_is_summed_not_ambiguous() -> None:
-    """The declared policy: fsum for any summed side. Unlike `compare`'s
+    """The declared policy: `sums.summed_total` totals any summed side. Unlike `compare`'s
     ambiguous-slice refusal, more than one matching row per period on a
     share_of side is a deliberate total."""
     numerator = _frame(
@@ -224,10 +224,10 @@ def test_zero_denominator_refuses_non_finite_before_dividing() -> None:
 @pytest.mark.parametrize(
     ("numerator_values", "denominator_value"),
     [
-        # `math.fsum` raises `OverflowError` for a sum whose exact value
-        # exceeds the finite double range -- the same guard
-        # `aggregate.run_aggregate` and `rank.run_rank` apply to their own
-        # `math.fsum` reduction.
+        # `sums.summed_total` returns the exact total rounded once, which is
+        # `inf` when it exceeds the finite double range, and `share_of`
+        # refuses a non-finite total as `ShareOfNonFiniteResultError`, as
+        # `aggregate.run_aggregate` and `rank.run_rank` refuse theirs.
         pytest.param((1.0e308, 1.0e308), 100.0, id="summed-numerator"),
         # A finite ratio of 2e307 overflows once stated in per cent.
         pytest.param((1.0e307,), 0.5, id="ratio-in-per-cent"),
@@ -485,7 +485,7 @@ def test_unit_unbound_side_refuses_distinctly_from_a_genuine_unit_mismatch() -> 
 
 
 def test_unpinned_summed_side_excludes_unitless_rows_like_aggregate_does() -> None:
-    """The same `math.fsum` reduction `aggregate` already applies this
+    """The same `sums.summed_total` reduction `aggregate` already applies this
     policy to: ETH's own unitless row must not be silently summed into a
     total the output frame labels `dcid:USDollar` -- reported structurally,
     per side, as a `unit_unbound` exclusion tagged `numerator`/`denominator`

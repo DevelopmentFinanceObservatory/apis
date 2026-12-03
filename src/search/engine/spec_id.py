@@ -65,6 +65,7 @@ from search.models import (
     IdentityBindingValue,
     IdentityFacetBinding,
     IdentityFacetValueAbsent,
+    IdentityFacetValueNationalCurrency,
     IdentityFacetValueRequest,
     RequestedWindow,
     RoleAxis,
@@ -158,6 +159,8 @@ def _identity_facet_binding_member(binding: IdentityFacetBinding) -> dict:
         return {"state": "set", "refs": list(binding.refs)}
     if isinstance(binding, IdentityFacetValueRequest):
         return {"state": "value", "request": binding.request.model_dump(exclude_none=True)}
+    if isinstance(binding, IdentityFacetValueNationalCurrency):
+        return {"state": "value", "national_currency": binding.national_currency.model_dump()}
     raise ValueError(f"Unknown IdentityFacetBinding type: {type(binding)!r}")
 
 

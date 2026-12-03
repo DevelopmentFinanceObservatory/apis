@@ -11,7 +11,12 @@ from datetime import datetime, timedelta
 import pytest
 
 from artifact_store import LiveArtifactInventory, StoredArtifact, Tier
-from dataset_store.snapshot import WORKING_TIER_RETENTION, LiveSnapshotReader, StoredVersion
+from dataset_store.snapshot import (
+    EVERY_FACTS_ROW,
+    WORKING_TIER_RETENTION,
+    LiveSnapshotReader,
+    StoredVersion,
+)
 from datasets_api import manifest as manifest_module
 from datasets_api.allowance import AllowanceKind, LiveAllowanceLedger
 from datasets_api.doors.pin import pin_artifact
@@ -230,7 +235,7 @@ def test_the_mint_definition_and_snapshot_doors_report_the_frame_retention_and_s
     artifact_store = _InventoryRecordingArtifactStore(
         inventory=LiveArtifactInventory(store=version_store)
     )
-    reader = LiveSnapshotReader(store=version_store)
+    reader = LiveSnapshotReader(store=version_store, facts_stamp=EVERY_FACTS_ROW)
     dataset_store = FakeDatasetStore()
     client = make_client(
         registry=LiveSpecRegistry(store=dataset_store),

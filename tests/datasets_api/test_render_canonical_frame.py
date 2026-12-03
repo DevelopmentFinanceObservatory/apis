@@ -1,7 +1,7 @@
 """Rendering immutability (I11): every rendering made from a version's stored canonical frame has
 the bytes the mint's own render of the fresh frame wrote, whatever chunks the materialiser
 yielded, and rendering it again from the stored frame gives the same bytes. The render converts
-each frame row to Python objects once."""
+each frame row to Python objects once, and a frame-layout file converts none."""
 
 from __future__ import annotations
 
@@ -12,9 +12,9 @@ import pytest
 from dfo_frame_grammar import Frame
 
 from artifact_store import Tier
-from datasets_api import render
 from datasets_api.mint_models import MintOptions
 from datasets_api.render import render_and_store, render_and_store_canonical_frame
+from materialise import formats
 from materialise.enrichment import EnrichmentLookup
 from materialise.formats import CANONICAL_FRAME_MEDIA_TYPE, read_stored_frame
 from materialise.frame_build import build_frame
@@ -67,6 +67,7 @@ def _fresh_chunks(frame: Frame) -> list[Frame]:
 
 def _render_digest(chunks, *, options: MintOptions, store: FakeArtifactStore) -> str:
     rendered = render_and_store(
+        facts_stamp=None,
         frame_chunks=lambda: iter(chunks),
         options=options,
         spec={"spec_id": "spec_immutable"},
@@ -125,7 +126,9 @@ def test_a_rendering_from_the_stored_frame_has_the_bytes_of_the_fresh_render(
 
     assert stored == fresh
     assert again == stored
-    assert converted_by_stored == _ROWS
+    # A frame-layout file is written from the frame's Arrow table, its decoded columns built in
+    # Arrow too, so it builds no row; every other rendering builds each row once.
+    assert converted_by_stored == (0 if options.layout == "frame" else _ROWS)
 
 
 @_OPTIONS
@@ -149,7 +152,7 @@ def _count_converted_rows(monkeypatch: pytest.MonkeyPatch) -> list[int]:
     `canonical_frame_rows`, in a one-element list."""
     converted = [0]
     frame_rows = Frame.rows.fget
-    rows_of = render.canonical_frame_rows
+    rows_of = formats.canonical_frame_rows
 
     def counted_frame_rows(frame: Frame) -> tuple[tuple[object, ...], ...]:
         converted[0] += frame.table.num_rows
@@ -160,5 +163,5 @@ def _count_converted_rows(monkeypatch: pytest.MonkeyPatch) -> list[int]:
         return rows_of(table)
 
     monkeypatch.setattr(Frame, "rows", property(counted_frame_rows))
-    monkeypatch.setattr(render, "canonical_frame_rows", counted_rows_of)
+    monkeypatch.setattr(formats, "canonical_frame_rows", counted_rows_of)
     return converted

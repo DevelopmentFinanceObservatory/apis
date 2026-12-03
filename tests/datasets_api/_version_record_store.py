@@ -20,11 +20,14 @@ from datasets_api.versions import MaterialisationRecord, Trigger
 
 from ._operation_store import _OPERATION_SCHEMA, _lease_end, _to_sqlite_paramstyle
 
-# The schema covers version records, artifacts and their heads, revocations, references, caller allowances,
-# inventory, frame recipes, analysis answers, exports, description records, materialisation runs, subject heads,
+# The schema covers version records, artifacts and their heads, what analysis reads recorded of a
+# version, revocations, references, caller allowances,
+# inventory, frame recipes and their pre-images, the frame names mints recorded, analysis answers, exports, description records, materialisation runs, subject heads,
 # and the registry's definitions, bindings and quarantine that `LiveHeadStore.read_stored_heads` reads. `LiveRecipeStore` and `LiveVersionLister` over this store are the recipe and
 # version-list doubles.
-# SQLite runs the real reader/writer SQL here, but does not enforce cross-table foreign keys.
+# SQLite runs the real reader/writer SQL here. `frame_run_warning` declares its foreign key to
+# `frame_recipe`, which the connection enforces (`PRAGMA foreign_keys = ON`); the other tables
+# declare none of the foreign keys the migrations hold.
 _VERSION_RECORD_SCHEMA = """
 CREATE TABLE datasets.version_record (
     subject_id TEXT NOT NULL,
@@ -52,8 +55,11 @@ CREATE TABLE datasets.version_record (
     continuations TEXT,
     incomplete_after TEXT,
     incomplete_after_built_at TEXT,
+    labels_incomplete TEXT,
     frame_sha256 TEXT,
     frame_summed INTEGER,
+    reporter_policy_key TEXT,
+    missing_year TEXT,
     PRIMARY KEY (subject_id, content_version)
 );
 CREATE TABLE datasets.version_artifact (
@@ -63,7 +69,18 @@ CREATE TABLE datasets.version_artifact (
     rendering_key TEXT NOT NULL,
     rendering TEXT NOT NULL,
     media_type TEXT NOT NULL,
+    move_facts TEXT,
     PRIMARY KEY (subject_id, content_version, rendering_key)
+);
+CREATE TABLE datasets.move_facts (
+    subject_id TEXT NOT NULL,
+    content_version TEXT NOT NULL,
+    artifact_digest TEXT NOT NULL,
+    stamp TEXT NOT NULL,
+    judged TEXT NOT NULL,
+    move_facts TEXT NOT NULL,
+    written_at TEXT NOT NULL,
+    PRIMARY KEY (subject_id, content_version, artifact_digest, stamp, judged)
 );
 CREATE TABLE datasets.version_artifact_head (
     subject_id TEXT NOT NULL,
@@ -73,6 +90,13 @@ CREATE TABLE datasets.version_artifact_head (
     code_index_stamp TEXT,
     read_at TEXT,
     PRIMARY KEY (subject_id, content_version, rendering_key, head_content_version)
+);
+CREATE TABLE datasets.version_stat_vars (
+    subject_id TEXT NOT NULL,
+    content_version TEXT NOT NULL,
+    stat_vars TEXT NOT NULL,
+    recorded_at TEXT NOT NULL,
+    PRIMARY KEY (subject_id, content_version)
 );
 CREATE TABLE datasets.version_revocation (
     subject_id TEXT NOT NULL,
@@ -125,11 +149,45 @@ CREATE TABLE datasets.frame_recipe (
 );
 CREATE UNIQUE INDEX datasets.frame_recipe_replay_key_idx
     ON frame_recipe (replay_key) WHERE superseded_at IS NULL;
+CREATE TABLE datasets.frame_recipe_preimage (
+    run_id TEXT NOT NULL,
+    run_at TEXT NOT NULL,
+    subject_id TEXT NOT NULL,
+    content_version TEXT NOT NULL,
+    schema_version INTEGER,
+    recipe TEXT NOT NULL,
+    normal_form_hash TEXT NOT NULL,
+    replay_key TEXT NOT NULL,
+    superseded_at TEXT,
+    swept_recipe TEXT NOT NULL,
+    swept_normal_form_hash TEXT NOT NULL,
+    swept_replay_key TEXT NOT NULL,
+    swept_superseded_at TEXT,
+    PRIMARY KEY (run_id, subject_id, content_version)
+);
+CREATE TABLE datasets.frame_run_warning (
+    subject_id TEXT NOT NULL,
+    content_version TEXT NOT NULL,
+    policy_key TEXT NOT NULL,
+    overlapping_reporters TEXT NOT NULL,
+    summed_reporters TEXT NOT NULL,
+    warnings TEXT NOT NULL,
+    reporting_organisation_count INTEGER,
+    reporting_organisation_count_of TEXT,
+    recorded_at TEXT NOT NULL,
+    PRIMARY KEY (subject_id, content_version, policy_key),
+    FOREIGN KEY (subject_id, content_version) REFERENCES frame_recipe (subject_id, content_version),
+    CONSTRAINT frame_run_warning_count CHECK (json_array_length(warnings) BETWEEN 1 AND 16),
+    -- Measures the UTF-8 bytes of the JSON text the store sends, the measure Postgres takes of
+    -- `warnings::text` and `recipe_store.run_warnings_breach` takes.
+    CONSTRAINT frame_run_warning_bytes CHECK (length(CAST(warnings AS BLOB)) <= 16384)
+);
 CREATE TABLE datasets.analysis_answer (
     request_key TEXT PRIMARY KEY,
     subject_id TEXT NOT NULL,
     content_version TEXT NOT NULL,
     body TEXT NOT NULL,
+    facts_basis TEXT,
     recorded_at TEXT NOT NULL
 );
 CREATE TABLE datasets.export (
@@ -201,6 +259,16 @@ CREATE TABLE datasets.identity_quarantine (
     id_kind TEXT NOT NULL,
     subject_id TEXT NOT NULL
 );
+CREATE TABLE datasets.rendering_name (
+    spec_id TEXT NOT NULL,
+    frame_version TEXT NOT NULL,
+    content_version TEXT NOT NULL,
+    rendering TEXT NOT NULL,
+    artifact_digest TEXT,
+    enrichment_stamp TEXT,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (spec_id, frame_version)
+);
 CREATE TABLE datasets.subject_head (
     subject_id TEXT PRIMARY KEY,
     content_version TEXT NOT NULL,
@@ -234,6 +302,24 @@ _JSONB_EQUALS = re.compile(r"(\w+(?: -> '\w+')?) = %s::jsonb")
 """A JSONB column, or one key of it, compared with a parameter in a `WHERE` clause."""
 
 
+_JSONB_CONTAINS = re.compile(r"COALESCE\((\w+), '\[\]'::jsonb\) @> %s::jsonb")
+"""A JSONB array column, NULL read as empty, tested for containing a parameter, SQLite's
+`jsonb_contains` (`_jsonb_contains`)."""
+
+
+def _jsonb_contains(held: str | None, wanted: str) -> bool:
+    """Postgres's `@>` for a JSON array of objects: whether every object of `wanted` has its
+    keys and values in some object of `held`, NULL held as an empty array."""
+    items = json.loads(held) if held is not None else []
+    return all(
+        any(
+            isinstance(item, dict) and all(item.get(key) == value for key, value in want.items())
+            for item in items
+        )
+        for want in json.loads(wanted)
+    )
+
+
 _JSONB_REMOVE = re.compile(r"(\w+) - '(\w+)' AS \1")
 """A JSONB column read without one top-level key, SQLite's `json_remove`."""
 
@@ -245,6 +331,7 @@ def _to_sqlite(sql: str) -> str:
     sql = _JSONB_REPLACE.sub(r"json_replace(\1, '$.\2', json(%s))", sql)
     sql = _JSONB_SET.sub(r"json_set(\1, '$.\2', json(%s))", sql)
     sql = _JSONB_TYPEOF.sub(r"json_type(\1)", sql)
+    sql = _JSONB_CONTAINS.sub(r"jsonb_contains(\1, %s)", sql)
     # A JSONB comparison compares values; `json` minifies both texts alike.
     head, where, condition = sql.partition(" WHERE ")
     sql = head + where + _JSONB_EQUALS.sub(r"json(\1) = json(%s)", condition)
@@ -254,8 +341,9 @@ def _to_sqlite(sql: str) -> str:
 
 
 def _sqlite_param(value: object) -> object:
-    """Encode dicts, datetimes and dates as SQLite text for JSONB, timestamp and date columns."""
-    if isinstance(value, dict):
+    """Encode dicts, lists, datetimes and dates as SQLite text for JSONB, timestamp and date
+    columns."""
+    if isinstance(value, dict | list):
         return json.dumps(value)
     if isinstance(value, date):
         return value.isoformat()
@@ -268,11 +356,15 @@ _JSON_COLUMNS = frozenset(
         "immutable_body",
         "definition",
         "coverage",
+        "missing_year",
         "citation",
         "trace",
         "warnings",
+        "overlapping_reporters",
+        "summed_reporters",
         "output_profile",
         "body_profile",
+        "body_warnings",
         "role_columns",
         "series_conversions",
         "input_content_versions",
@@ -280,9 +372,12 @@ _JSON_COLUMNS = frozenset(
         "continuations",
         "incomplete_after",
         "rendering",
+        "move_facts",
         "signal",
         "recipe",
+        "swept_recipe",
         "body",
+        "facts_basis",
         "record",
         "dependencies",
         "selection",
@@ -292,6 +387,7 @@ _JSON_COLUMNS = frozenset(
         "refusal",
         "spends",
         "family",
+        "stat_vars",
     }
 )
 _TIMESTAMP_COLUMNS = frozenset(
@@ -312,6 +408,7 @@ _TIMESTAMP_COLUMNS = frozenset(
         "dispatched_at",
         "submitted_at",
         "read_at",
+        "run_at",
     }
 )
 _BOOL_COLUMNS = frozenset({"retryable", "final_delivery", "frame_summed"})
@@ -331,6 +428,33 @@ def _decode_row(row: sqlite3.Row) -> dict[str, object]:
     return decoded
 
 
+class UniqueViolation(sqlite3.IntegrityError):
+    """A write a unique index refuses, carrying the SQLSTATE pg8000 reports (`args[0]["C"]`),
+    so code that reads a store failure's SQLSTATE reads the fake's as Postgres's."""
+
+
+def _run(conn: sqlite3.Connection, sql: str, params: Sequence[object]) -> sqlite3.Cursor:
+    try:
+        return conn.execute(_to_sqlite(sql), tuple(_sqlite_param(p) for p in params))
+    except sqlite3.IntegrityError as exc:
+        if "UNIQUE constraint failed" not in str(exc):
+            raise _as_pg8000(exc) from exc
+        raise UniqueViolation({"C": "23505", "M": str(exc)}) from exc
+
+
+_CHECK_FAILED = "CHECK constraint failed: "
+_RUN_WARNING_CHECKS = frozenset({"frame_run_warning_count", "frame_run_warning_bytes"})
+
+
+def _as_pg8000(exc: sqlite3.IntegrityError) -> sqlite3.IntegrityError:
+    """`exc` with pg8000's `{"C": sqlstate, "n": constraint}` payload when it reports a CHECK
+    of `frame_run_warning`, as Postgres reports one under SQLSTATE 23514; else `exc` itself."""
+    constraint = str(exc).removeprefix(_CHECK_FAILED)
+    if constraint not in _RUN_WARNING_CHECKS:
+        return exc
+    return sqlite3.IntegrityError({"C": "23514", "n": constraint})
+
+
 class _VersionRecordFakeTransaction:
     def __init__(self, conn: sqlite3.Connection) -> None:
         self._conn = conn
@@ -339,7 +463,13 @@ class _VersionRecordFakeTransaction:
         if sql.strip().upper().startswith("SELECT PG_ADVISORY_XACT_LOCK"):
             # The store lock serialises transactions, so SQLite needs no advisory-lock function.
             return
-        self._conn.execute(_to_sqlite(sql), tuple(_sqlite_param(p) for p in params))
+        statement = sql.strip().upper()
+        if statement.startswith(("SAVEPOINT", "CREATE")) and not self._conn.in_transaction:
+            # A Postgres transaction is open from its first statement. A SQLite savepoint with
+            # none open starts one, which its RELEASE would commit, and sqlite3 commits DDL run
+            # outside one, so open it first and let a rollback drop what it created.
+            self._conn.execute("BEGIN")
+        _run(self._conn, sql, params)
 
     def fetch_one(self, sql: str, params: Sequence[object] = ()) -> Mapping[str, object] | None:
         rows = self.fetch_all(sql, params)
@@ -350,7 +480,7 @@ class _VersionRecordFakeTransaction:
         return rows[0]
 
     def fetch_all(self, sql: str, params: Sequence[object] = ()) -> list[Mapping[str, object]]:
-        cursor = self._conn.execute(_to_sqlite(sql), tuple(_sqlite_param(p) for p in params))
+        cursor = _run(self._conn, sql, params)
         return [_decode_row(row) for row in cursor.fetchall()]
 
 
@@ -363,8 +493,10 @@ class FakeVersionRecordDatasetStore:
         # The mint worker uses this connection from a different thread.
         self._conn = sqlite3.connect(":memory:", check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
+        self._conn.execute("PRAGMA foreign_keys = ON")
         self._conn.create_function("lease_end", 2, _lease_end, deterministic=True)
         self._conn.create_function("role_columns", 1, _role_columns, deterministic=True)
+        self._conn.create_function("jsonb_contains", 2, _jsonb_contains, deterministic=True)
         self._conn.execute("ATTACH DATABASE ':memory:' AS datasets")
         self._conn.executescript(_VERSION_RECORD_SCHEMA)
         self._conn.executescript(_OPERATION_SCHEMA)

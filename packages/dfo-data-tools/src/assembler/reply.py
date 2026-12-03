@@ -23,6 +23,7 @@ from assembler.errors import ReleaseMismatch, escape_pointer_segment
 from assembler.frame_view import facet_dimension_names
 from assembler.limits import FACT_SUMMARY_SERIES_CAP, FACT_SUMMARY_TOKEN_CAP
 from assembler.order import order_period, units_differ
+from assembler.rolling import PeriodFields, period_fields
 from assembler.select import has_arrayed_dimension
 from materialise.unit_cells import units_by_identity
 
@@ -76,6 +77,9 @@ class WriteReply:
     changed: tuple[ChangedField, ...]
     fact_summary: Mapping[str, object]
     resolved_payload: Mapping[str, object]
+    # `assembler.rolling.period_fields` of the stored intent and the minted component, the
+    # members a component read of this revision states.
+    period: PeriodFields
     # Set only on the create that minted them; revises and no-ops carry `None`.
     write_token: str | None = None
     composition_write_token: str | None = None
@@ -138,6 +142,7 @@ def build_reply(
         changed=changed,
         fact_summary=fact_summary,
         resolved_payload=resolved_payload,
+        period=period_fields(intent=stored_intent, component=component),
         write_token=write_token,
         composition_write_token=composition_write_token,
         frame_ref=cast("Mapping[str, object] | None", stored_intent.get("frame_ref")),

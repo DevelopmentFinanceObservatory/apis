@@ -117,6 +117,7 @@ whole."""
 DepartureCode = Literal[
     "closest_match",
     "measure_not_applied",
+    "codes_summed",
     "operation_not_applied",
     "breakdown_not_applied",
     "entity_unavailable",
@@ -131,6 +132,7 @@ DepartureCode = Literal[
     "direction_inferred",
     "organisation_read_as_party",
     "core_contribution_read",
+    "dataset_defaulted",
     "scope_limited",
 ]
 """Every way an answer can differ from what its request asked (see
@@ -168,6 +170,7 @@ ScopeReasonCode = Literal[
     "multilateral_destination",
     "part_outside_whole",
     "coverage_unknown",
+    "source_excluded",
 ]
 """Every reason a scope option is partial or unavailable, or a carried or stated entry is
 not applied (see `models.scope.OptionAvailability`, `models.scope.DroppedEntry`). A closed vocabulary
@@ -182,6 +185,36 @@ SCOPE_OPTION_ID_PATTERN = r"^(sector|region|measure_basis|provider|donor|recipie
 """An option id: its axis, a colon and the option's declared value (`sector:120+130`,
 `region:members_and_residuals`, `measure_basis:gross`, `provider:inclusive`). One option
 has one id on every part, so carried entries and calculations compare ids."""
+MeasureAskedKind = Literal["named", "elected"]
+"""Whether a request named a measure-axis value its answer reads, or the measure election
+chose it (see `models.asked.AskedMeasure`)."""
+WindowAskedKind = Literal["named", "latest", "all"]
+"""What a request asked of its answer's years: a stated year or range, the most recent year
+with data, or no date (see `models.asked.PartAsked`)."""
+SourceKind = Literal["default", "equivalent", "same_series"]
+"""What one row of a part's sources is (see `models.response.PartSource`): the publisher
+the origin's election reads, after a same-series switch pinned another, a dataset the code
+index declares to publish the answer's quantity, or another publisher of the answer's own
+StatVars."""
+SourceStatus = Literal["offered", "greyed"]
+"""Whether a row of a part's sources carries a request or says why it cannot."""
+SourceGreyReason = Literal[
+    "source_excluded",
+    "role_not_published",
+    "no_counterpart",
+    "not_declared",
+    "measure_not_published",
+    "facet_not_available",
+    "no_data",
+    "mint_failed",
+]
+"""Why a dataset of an answer's quantity offers no request, in the order they are checked:
+the question excludes its table; it publishes no figure on a side the answer binds a place or party on, or on a side the
+question asked to break down by member; a bound code reads as a concept its code systems
+declare absent, or as no concept declared for them; the question named a measure value it
+does not publish; the answer's facet pins (unit, method or provenance) admit none of its
+series; or it holds no series of the request. A row that failed to build greys
+mint_failed."""
 AssumptionKind = Literal["name_corrected", "declared_default", "open_role", "place_scope"]
 """Every kind of value an answer fills that its request did not ask for (see
 `models.assumption.Assumption`), in the order a part's `assumptions` lists them. A closed

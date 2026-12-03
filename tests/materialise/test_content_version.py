@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import importlib.resources
 import json
+import math
 
+import numpy as np
+import pyarrow as pa
 import pytest
+import rfc8785
 from dfo_frame_grammar import Frame, FrameError, canonical_frame_bytes, widen_frame_table
 from dfo_frame_grammar import stream_frame_sha256 as grammar_stream_frame_sha256
 
@@ -131,8 +135,9 @@ def test_stream_frame_sha256_matches_the_grammar_across_chunks_and_slices(monkey
 
 
 def test_stream_frame_sha256_serialises_each_distinct_cell_once(monkeypatch):
-    """Cell bytes come from one `rfc8785.dumps` per distinct cell of each column, so a row adds
-    no call of its own."""
+    """Cell bytes come from one `rfc8785.dumps` per distinct cell of each column other than
+    `value`, so a row adds no call of its own. `float64` values take Arrow's text, and only
+    zero among them reaches `rfc8785.dumps`."""
     rows = [
         {
             "stat_var": f"dcid:Var{index % 2}",
@@ -157,9 +162,50 @@ def test_stream_frame_sha256_serialises_each_distinct_cell_once(monkeypatch):
     monkeypatch.undo()
 
     assert digest == grammar_stream_frame_sha256([frame])
-    # prefix + stat_var 2 + recipient 1,000 + time_period 1 + value 2,000 + unit 1
+    # prefix + stat_var 2 + recipient 1,000 + time_period 1 + value 1 (0.0) + unit 1
     # + measurementMethod, provenance and status 1 each
-    assert calls == 1 + 2 + 1_000 + 1 + 2_000 + 1 + 3
+    assert calls == 1 + 2 + 1_000 + 1 + 1 + 1 + 3
+
+
+def _float_sample() -> list[float | None]:
+    """Seeded float64 values for the cell differential: random bit patterns (every exponent and
+    the subnormals), log-uniform magnitudes, integral values, and the 64 neighbours each side of
+    every power of ten and of the layout thresholds 1e-7, 1e-4, 1e10, 1e16 and 1e21."""
+    rng = np.random.default_rng(20261128)
+    bits = rng.integers(0, 2**63, size=50_000, dtype=np.uint64).view(np.float64)
+    magnitudes = 10.0 ** rng.uniform(-12, 25, 50_000)
+    integral = rng.integers(-(2**60), 2**60, 25_000).astype(np.float64)
+    anchors = [float(f"1e{k}") for k in range(-323, 309)] + [5e-324, 2.0**53]
+    neighbours = []
+    for anchor in anchors:
+        up = down = np.float64(anchor)
+        for _ in range(64):
+            up, down = np.nextafter(up, np.inf), np.nextafter(down, -np.inf)
+            neighbours += [up, down]
+    values = np.concatenate([bits, magnitudes, integral, anchors, neighbours])
+    values = values[np.isfinite(values)]
+    sample: list[float | None] = [*values.tolist(), *(-values).tolist()]
+    return [*sample, 0.0, -0.0, 1.7976931348623157e308, None]
+
+
+def test_float_cells_match_rfc8785_dumps_value_for_value():
+    """Every `float64` cell's bytes are `rfc8785.dumps` of its value, read 65,536 rows at a time
+    as `_hash_rows` reads them. It takes about 0.7 s, spent in `rfc8785.dumps` over
+    about 450,000 values."""
+    sample = _float_sample()
+    values = pa.array(sample, type=pa.float64())
+    cells = []
+    for start in range(0, len(values), 65_536):
+        chunk = pa.chunked_array([values.slice(start, 65_536)])
+        cells += content_version._cell_bytes(chunk, unit=False).to_pylist()
+
+    assert cells == [rfc8785.dumps(value) for value in sample]
+
+
+@pytest.mark.parametrize("value", [math.nan, math.inf, -math.inf])
+def test_float_cells_refuse_what_rfc8785_refuses(value):
+    with pytest.raises(rfc8785.FloatDomainError):
+        content_version._cell_bytes(pa.chunked_array([pa.array([1.0, value])]), unit=False)
 
 
 def _two_row_chunks(first: str, second: str) -> list[Frame]:

@@ -182,9 +182,13 @@ class _InertResolver:
 
 
 class _InertShared:
-    """Stand-in for the shared resolver: the lifespan publishes its membership policy."""
+    """Stand-in for the shared resolver: the lifespan publishes its membership policy and
+    follows release swaps."""
 
     policy = MembershipPolicy([])
+
+    def prepare(self, release: object) -> None:
+        pass
 
 
 def test_lifespan_reentry_with_injected_deps_keeps_serving(monkeypatch: pytest.MonkeyPatch):

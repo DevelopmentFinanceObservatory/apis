@@ -16,7 +16,6 @@ import pytest
 from dc_sdmx import SdmxClient
 from dc_sdmx.errors import SdmxResponseError
 from materialise import (
-    EnrichmentLookup,
     MaterialisationRequest,
     materialise_group,
     materialise_preview,
@@ -539,7 +538,6 @@ def test_a_group_fetch_serves_each_member_only_where_its_own_probe_admitted_the_
         [_request(_VARIABLE, provenance=_BOUND_BASE), _request(_OTHER, provenance=_BOUND_BASE)],
         sdmx=_admission_blind_sdmx(),
         graph=graph,
-        enrichment=EnrichmentLookup(graph),
         parties={},
         materialiser_build="build-123",
         capability_version="cap-v1",
@@ -561,7 +559,6 @@ def test_a_single_member_mint_serves_no_row_where_admission_withheld_its_facet()
         [_request(_VARIABLE, provenance=_BOUND_BASE)],
         sdmx=_admission_blind_sdmx(),
         graph=graph,
-        enrichment=EnrichmentLookup(graph),
         parties={},
         materialiser_build="build-123",
         capability_version="cap-v1",
@@ -594,7 +591,6 @@ def test_a_withheld_row_does_not_set_a_group_member_latest_period():
         ],
         sdmx=_sdmx_serving(*_NEWEST_AT_P1),
         graph=graph,
-        enrichment=EnrichmentLookup(graph),
         parties={},
         materialiser_build="build-123",
         capability_version="cap-v1",
@@ -610,7 +606,10 @@ def test_a_withheld_row_does_not_set_a_group_member_latest_period():
             strict=True,
         )
     )
-    assert served == {(f"dcid:{_VARIABLE}", _P2, "2023"), (f"dcid:{_OTHER}", _P1, "2024")}
+    # The index holds no place-keyed StatVar, so the group elects no year and serves the
+    # newest period its admitted rows hold, 2024. `_VARIABLE`'s withheld row at P1 sets no
+    # period, and its admitted rows end in 2023, so it serves nothing.
+    assert served == {(f"dcid:{_OTHER}", _P1, "2024")}
 
 
 # A row that names no place, or no facet, after rows that serve.
@@ -631,7 +630,6 @@ def test_a_malformed_row_mid_stream_fails_a_group_fetch(missing: str):
             [_request(_VARIABLE, provenance=_BOUND_BASE), _request(_OTHER, provenance=_BOUND_BASE)],
             sdmx=_sdmx_serving(*good, _MALFORMED_AFTER_GOOD[missing]),
             graph=graph,
-            enrichment=EnrichmentLookup(graph),
             parties={},
             materialiser_build="build-123",
             capability_version="cap-v1",
@@ -650,7 +648,6 @@ def test_rows_for_a_member_whose_probe_admitted_nothing_serve_nothing():
         [_request(_VARIABLE, provenance=_BOUND_BASE), _request(_OTHER, provenance=_BOUND_BASE)],
         sdmx=_admission_blind_sdmx(),
         graph=graph,
-        enrichment=EnrichmentLookup(graph),
         parties={},
         materialiser_build="build-123",
         capability_version="cap-v1",
@@ -679,7 +676,6 @@ def test_a_member_whose_probe_admitted_nothing_is_never_requested_and_its_rows_d
         [_request(_VARIABLE, provenance=_BOUND_BASE), _request(_OTHER, provenance=_BOUND_BASE)],
         sdmx=_sdmx_serving(_base_row(_P2, "2023", variable=_OTHER), malformed, sent=sent),
         graph=graph,
-        enrichment=EnrichmentLookup(graph),
         parties={},
         materialiser_build="build-123",
         capability_version="cap-v1",

@@ -8,7 +8,7 @@ import httpx
 import pytest
 
 from dc_sdmx import SdmxClient
-from materialise import EnrichmentLookup, materialise_group, materialise_spec
+from materialise import materialise_group, materialise_spec
 from materialise.errors import OverCeilingError
 from materialise.window import RequestedWindow
 from series_coverage.index import CoverageIndex
@@ -169,7 +169,6 @@ def test_group_member_oversized_stream_aborts_mid_stream_before_reading_every_ch
             requests,
             sdmx=sdmx,
             graph=graph,
-            enrichment=EnrichmentLookup(graph),
             parties={},
             ceiling=ceiling,
             materialiser_build="build-123",
@@ -238,7 +237,6 @@ def test_group_latest_window_over_a_huge_raw_response_does_not_early_refuse_and_
         requests,
         sdmx=sdmx,
         graph=graph,
-        enrichment=EnrichmentLookup(graph),
         parties={},
         ceiling=ceiling,
         materialiser_build="build-123",
@@ -298,7 +296,6 @@ def test_group_shared_raw_budget_refuses_a_combined_total_neither_member_alone_w
             requests,
             sdmx=sdmx,
             graph=graph,
-            enrichment=EnrichmentLookup(graph),
             parties={},
             ceiling=ceiling,
             materialiser_build="build-123",
@@ -317,9 +314,10 @@ def test_group_shared_raw_budget_refuses_a_combined_total_neither_member_alone_w
     assert _STAT_VAR_B in excinfo.value.detail
 
 
-def test_group_latest_window_spans_members_with_different_latest_years():
-    # Each member keeps its own latest year, 2024 for A and 2022 for B.
-    # Coverage must span 2022-2024 and count two years.
+def test_group_latest_window_serves_the_one_year_its_family_elects():
+    # A's series ends in 2024 and B's in 2022. Pooled, 2024 holds one of two series, at the
+    # share of the fullest year, so the family elects 2024 and B, holding no row of it, serves
+    # nothing. Coverage states one year.
     bodies = {
         _BARE_A: _CSV_HEADER
         + _csv_row(
@@ -367,7 +365,18 @@ def test_group_latest_window_spans_members_with_different_latest_years():
             (_BARE_B, _ENTITY): [_SHARED_FACET],
         }
     )
-    coverage = _coverage_for([(_BARE_A, "facet1", _ENTITY), (_BARE_B, "facet1", _ENTITY)])
+    coverage = build_coverage_index(
+        [
+            (_BARE_A, "facet1", "country/DONOR", _ENTITY, [2020, 2024]),
+            (_BARE_B, "facet1", "country/DONOR", _ENTITY, [2019, 2022]),
+        ],
+        role_names=dict.fromkeys(
+            (_BARE_A, _BARE_B), RoleNames(donor="donor", recipient="recipient")
+        ),
+        facet_metadata={
+            "facet1": FacetMetadata(provenance_id="PROV1", measurement_method="METH1", unit="UNIT1")
+        },
+    )
     requests = [
         _request(
             stat_var=_STAT_VAR_A,
@@ -385,7 +394,6 @@ def test_group_latest_window_spans_members_with_different_latest_years():
         requests,
         sdmx=sdmx,
         graph=graph,
-        enrichment=EnrichmentLookup(graph),
         parties={},
         ceiling=10,
         materialiser_build="build-123",
@@ -393,13 +401,12 @@ def test_group_latest_window_spans_members_with_different_latest_years():
         coverage=coverage,
     )
 
-    # Each member contributes its own latest year: 2022 for B and 2024 for A.
-    assert result.coverage.rows == 2
+    assert result.coverage.rows == 1
     years = next(d for d in result.coverage.dimensions if d["label"] == "years")
-    assert years["count"] == 2
+    assert years["count"] == 1
     assert result.trace.applied_window == {
         "kind": "latest",
-        "start_year": 2022,
+        "start_year": 2024,
         "end_year": 2024,
         "origin": "query",
     }
@@ -472,7 +479,6 @@ def test_aggregate_ceiling_trips_on_the_sum_not_per_member():
         requests[0],
         sdmx=sdmx_solo,
         graph=graph_solo,
-        enrichment=EnrichmentLookup(graph_solo),
         parties={},
         ceiling=3,
         materialiser_build="build-123",
@@ -486,7 +492,6 @@ def test_aggregate_ceiling_trips_on_the_sum_not_per_member():
             requests,
             sdmx=sdmx,
             graph=graph,
-            enrichment=EnrichmentLookup(graph),
             parties={},
             ceiling=3,
             materialiser_build="build-123",
@@ -578,7 +583,6 @@ def test_shared_chunk_mid_stream_ceiling_names_a_member_of_the_chunk_not_a_speci
             requests,
             sdmx=sdmx,
             graph=graph,
-            enrichment=EnrichmentLookup(graph),
             parties={},
             ceiling=ceiling,
             materialiser_build="build-123",

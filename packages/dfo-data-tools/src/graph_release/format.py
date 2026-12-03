@@ -19,7 +19,11 @@ names and columns it does not know and reads an absent optional column as
 null, so a new column, part or manifest field ships without a format change.
 A changed type, key, sort order or mask definition, a removed part, or a
 field a reader newly requires bumps `FORMAT`. Format 3 requires `types` on
-every code index party row.
+every code index party row. Format 4 keys a code index dataset row by `id`,
+lists the datasets of a StatVar row under `datasets`, and requires a `members` list on every
+code index dataset row. Format 5 lists a code index declaration's defaults in order under
+`defaults`, where format 4 carries one `default`. Format 6 requires the `entities` part
+(`graph_release.entities`) and an `alternateName` list on every `base_parties` row.
 
 `write_part` and `write_blob_part` stage files locally and upload nothing;
 `graph_release.publish` is the only code that writes to the bucket.
@@ -50,7 +54,13 @@ from dfo_platform.executor import map_in_threads
 
 logger = logging.getLogger(__name__)
 
-FORMAT: Final[int] = 3
+FORMAT: Final[int] = 6
+
+UPGRADES_FROM: Final[int | None] = 5
+"""The earlier format whose platform parts this format reads unchanged, or `None`. Format 6
+differs from format 5 only in DFO parts, so `graph_release.rebuild` can turn a format-5 release
+into a format-6 one by building the DFO layer again over the same platform parts. A format that
+changes a platform part sets `None`."""
 
 FETCH_WORKERS: Final[int] = 8
 """Parts `open_release` downloads at once. Each download streams one GCS object to a file
@@ -194,6 +204,8 @@ JSON_PARTS: Final[Mapping[str, JsonPart]] = {
         JsonPart(name="declarations", layer=DFO, suffix=".json"),
         JsonPart(name="code_index_blocks", layer=DFO, suffix=".json.gz"),
         JsonPart(name="base_parties", layer=DFO, suffix=".json"),
+        JsonPart(name="entities", layer=DFO, suffix=".json"),
+        JsonPart(name="national_currencies", layer=DFO, suffix=".json"),
     )
 }
 
@@ -353,22 +365,25 @@ class Manifest:
         return (json.dumps(payload, sort_keys=True, indent=2) + "\n").encode("utf-8")
 
     @classmethod
-    def from_json(cls, data: bytes) -> Manifest:
-        """Parses a manifest, refusing a foreign `format` before reading
-        anything else and a stored `release_id` its contents do not give.
-        Unknown fields are ignored."""
+    def from_json(cls, data: bytes, *, format_version: int = FORMAT) -> Manifest:
+        """Parses a manifest of `format_version`, this reader's format by default, refusing
+        another `format` before reading anything else and a stored `release_id` its contents
+        do not give. Unknown fields are ignored. Only `graph_release.rebuild` reads a manifest
+        of another format, `UPGRADES_FROM`, to build a release of this one."""
         try:
             payload = json.loads(data)
         except json.JSONDecodeError as exc:
             raise ReleaseFormatError(f"manifest is not JSON: {exc}") from exc
         if not isinstance(payload, dict):
             raise ReleaseFormatError("manifest is not a JSON object")
-        if payload.get("format") != FORMAT:
+        if payload.get("format") != format_version:
             raise ReleaseFormatError(
-                f"manifest has format {payload.get('format')!r}; this reader reads format {FORMAT}"
+                f"manifest has format {payload.get('format')!r}; this reader reads format "
+                f"{format_version}"
             )
         try:
             manifest = cls(
+                format=format_version,
                 import_execution_id=payload["import_execution_id"],
                 import_completed_at=payload["import_completed_at"],
                 ingested_imports=tuple(payload["ingested_imports"]),
@@ -752,8 +767,11 @@ def open_release(
     local_dir: Path,
     release_id: str | None = None,
     parts: Collection[str] | None = None,
+    format_version: int = FORMAT,
 ) -> LoadedRelease:
-    """Opens the pointer's release, or `release_id` when given.
+    """Opens the pointer's release, or `release_id` when given, of `format_version`, this
+    reader's format by default. Only `graph_release.rebuild` opens a release of another format,
+    `UPGRADES_FROM`.
 
     Downloads each part this reader knows and `local_dir` lacks with one
     streamed GET, up to `FETCH_WORKERS` at a time, checks its SHA-256, and maps
@@ -767,11 +785,15 @@ def open_release(
     if parts is not None and (unknown := set(parts) - PART_SCHEMAS.keys() - JSON_PARTS.keys()):
         raise ValueError(f"unknown parts {sorted(unknown)}")
     if release_id is None:
-        pointer = read_pointer(root_uri)
+        pointer = read_pointer(root_uri, format_version=format_version)
         if pointer is None:
-            raise FileNotFoundError(f"no release pointer at {pointer_uri(root_uri)}")
+            raise FileNotFoundError(
+                f"no release pointer at {pointer_uri(root_uri, format_version=format_version)}"
+            )
         release_id = pointer.release_id
-    manifest = Manifest.from_json(read_uri_bytes(manifest_uri(root_uri, release_id)))
+    manifest = Manifest.from_json(
+        read_uri_bytes(manifest_uri(root_uri, release_id)), format_version=format_version
+    )
     if manifest.release_id != release_id:
         raise ReleaseFormatError(f"manifest {release_id!r} holds release {manifest.release_id!r}")
 
@@ -924,6 +946,7 @@ __all__ = [
     "PART_SCHEMAS",
     "PLATFORM",
     "SERIES",
+    "UPGRADES_FROM",
     "JsonPart",
     "LoadedRelease",
     "Manifest",

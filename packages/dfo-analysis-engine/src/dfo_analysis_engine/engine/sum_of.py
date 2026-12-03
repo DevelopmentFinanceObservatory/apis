@@ -20,10 +20,13 @@ other axis unbound, since neither side's value describes the sum.
 `stat_var` on every result row is the caller-supplied `stat_var`, the
 operation's own ref (`dcid:<op_spec_hash>`, which `calls.call_verb` passes in),
 since the sum of two variables is a third. `left_stat_vars` and
-`right_stat_vars` keep what each side measured, for the digest's label.
+`right_stat_vars` keep what each side measured, `same_stat_var_cell_count`
+how many intersected periods carry one StatVar on both sides, and
+`left_entities` and `right_entities` the entities each side holds
+(`dfo_analysis_engine.engine.compare.held_entities`), for the digest's label.
 
 Each period's value is one IEEE-754 addition, which is already correctly
-rounded for two operands, so `math.fsum` would return the same double. Two
+rounded for two operands, so `sums.summed_total` would return the same double. Two
 finite doubles of large magnitude can still add to an infinite result, so
 `run_sum_of` checks each sum the way `compare` checks its delta.
 """
@@ -47,8 +50,22 @@ from dfo_frame_grammar.grammar import (
 )
 
 from dfo_analysis_engine.engine.aggregate import ComposedUnitSumError
-from dfo_analysis_engine.engine.columnar import distinct, frame_from_columns, repeated
+from dfo_analysis_engine.engine.columnar import (
+    attribute_column,
+    cells_of,
+    distinct,
+    equal_rows,
+    frame_from_columns,
+    no_sets,
+    repeated,
+    reported,
+    reporters_of,
+    row_cells,
+    row_members,
+    summed_sets_of,
+)
 from dfo_analysis_engine.engine.common import (
+    NOT_A_FACT,
     Exclusions,
     FacetSelection,
     agreed_facets,
@@ -58,6 +75,7 @@ from dfo_analysis_engine.engine.compare import (
     CompareNonFiniteResultError,
     SideSlice,
     align_periods,
+    held_entities,
     slice_pair,
 )
 
@@ -85,12 +103,22 @@ class PeriodLeftOut:
 class SumOfResult:
     """Everything `dfo_analysis_engine.calls.call_verb` needs to write the store and render the
     digest. `facet_selections` are the axes both sides agree on, the ones
-    the result carries; each side's own selections are kept for the trace."""
+    the result carries; each side's own selections are kept for the trace.
+    `reporters_summed` is the most overlapping reporters (`run_sum_of`'s
+    `overlapping_reporters`) one period's two rows read, where two or more, else 0.
+    `summed_reporters` holds the distinct sets of them each period adding two or
+    more adds (`columnar.summed_sets_of`), none when `reporters_summed` is 0.
+    `reporter_cells` holds, per row of `frame`, its reporter cell, which names
+    the overlapping reporters its value reads (`columnar.reported`) for a next verb;
+    None when no cell names any beside the member it shows."""
 
     frame: Frame
     stat_var: str
     left_stat_vars: tuple[str, ...]
     right_stat_vars: tuple[str, ...]
+    same_stat_var_cell_count: int
+    left_entities: Mapping[str, str]
+    right_entities: Mapping[str, str]
     unit: UnitCell | None
     facet_selections: tuple[FacetSelection, ...]
     left_facet_selections: tuple[FacetSelection, ...]
@@ -104,6 +132,11 @@ class SumOfResult:
     period_sums: tuple[PeriodSum, ...]
     left_out: tuple[PeriodLeftOut, ...] = ()
     exclusions: Exclusions = field(default_factory=Exclusions)
+    reporters_summed: int = field(default=0, metadata={NOT_A_FACT: True})
+    summed_reporters: pa.Array = field(
+        default_factory=no_sets, repr=False, metadata={NOT_A_FACT: True}
+    )
+    reporter_cells: pa.Array | None = field(default=None, repr=False, metadata={NOT_A_FACT: True})
 
 
 def run_sum_of(
@@ -115,6 +148,7 @@ def run_sum_of(
     right_entity: Mapping[str, str],
     left_pinned_unit: UnitCell | None = None,
     right_pinned_unit: UnitCell | None = None,
+    overlapping_reporters: frozenset[str] = frozenset(),
 ) -> SumOfResult:
     """Add `left_frame`'s (narrowed by `left_entity`) and `right_frame`'s
     (narrowed by `right_entity`) single-entity series over their
@@ -122,7 +156,8 @@ def run_sum_of(
     module docstring for the facet policy and `dfo_analysis_engine.engine.compare`
     for the refusals the pairing raises. A side whose resolved unit is
     composed raises `ComposedUnitSumError`, after the pairing's own unit
-    rules.
+    rules. `overlapping_reporters` names the member provenances whose accounts
+    overlap, which `SumOfResult.reporters_summed` counts.
     """
     left, right = slice_pair(
         left_frame,
@@ -166,15 +201,24 @@ def run_sum_of(
         )
 
     count = len(period_sums)
-    output_frame = frame_from_columns(
-        {
-            STAT_VAR_COLUMN: repeated(stat_var, count),
-            TIME_PERIOD_COLUMN: left_matched.column(TIME_PERIOD_COLUMN),
-            VALUE_COLUMN: pa.array([entry.value for entry in period_sums], type=pa.float64()),
-            UNIT_COLUMN: left_matched.column(UNIT_COLUMN),
-            **facet_columns(shared_facets, count=count),
-        },
-        role_keys=(),
+    members = row_members(
+        row_cells(left_matched),
+        row_cells(right_matched),
+        overlapping=overlapping_reporters,
+        adds=True,
+    )
+    output_frame, reporter_cells = reported(
+        frame_from_columns(
+            {
+                STAT_VAR_COLUMN: repeated(stat_var, count),
+                TIME_PERIOD_COLUMN: left_matched.column(TIME_PERIOD_COLUMN),
+                VALUE_COLUMN: pa.array([entry.value for entry in period_sums], type=pa.float64()),
+                UNIT_COLUMN: left_matched.column(UNIT_COLUMN),
+                **facet_columns(shared_facets, count=count),
+                **attribute_column(cells_of(members)),
+            },
+            role_keys=(),
+        )
     )
 
     return SumOfResult(
@@ -182,6 +226,9 @@ def run_sum_of(
         stat_var=stat_var,
         left_stat_vars=tuple(distinct(left_matched, STAT_VAR_COLUMN)),
         right_stat_vars=tuple(distinct(right_matched, STAT_VAR_COLUMN)),
+        same_stat_var_cell_count=equal_rows(left_matched, right_matched, STAT_VAR_COLUMN),
+        left_entities=held_entities(left_frame, left.table, entity=left_entity),
+        right_entities=held_entities(right_frame, right.table, entity=right_entity),
         unit=left.unit,
         facet_selections=shared_facets,
         left_facet_selections=left.facet_selections,
@@ -195,6 +242,9 @@ def run_sum_of(
         period_sums=tuple(period_sums),
         left_out=_left_out(left, right, alignment.intersected_periods),
         exclusions=alignment.exclusions,
+        reporters_summed=reporters_of(members),
+        summed_reporters=summed_sets_of(members),
+        reporter_cells=reporter_cells,
     )
 
 

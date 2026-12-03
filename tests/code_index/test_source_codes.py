@@ -5,10 +5,12 @@ contradict."""
 from __future__ import annotations
 
 import json
+import re
 
 import pytest
 
 from code_index import IndexFormatError, parse_index
+from code_index.types import NationalCurrency
 from tests.code_index.support import INDEX_FIXTURE, load_index
 
 from .conftest import FIXTURE_PATH
@@ -28,7 +30,7 @@ def _listed(dcid: str, *provenances: str) -> dict:
         "measurement_denominator": None,
         "observation_properties": ["financingRecipient"],
         "constraint_properties": {"financialFlowType": "ServicingPayment"},
-        "provenances": list(provenances),
+        "datasets": list(provenances),
     }
 
 
@@ -87,6 +89,96 @@ def test_a_code_names_its_statvars_by_provenance_and_each_statvar_its_codes():
     assert index.shared_codes(_IDS, "NOT.HELD") == ()
 
 
+_UNIT_ROWS = [
+    {"provenance": _IDS, "code": "DT.TDS.DEGG.CD", "dcids": ["Ids_Aggregate"]},
+    {
+        "provenance": _WEO,
+        "code": "NGDP",
+        "dcids": ["Weo_Gdp"],
+        "unit": {"national_currency": {"role": "observationAbout"}},
+    },
+    {"provenance": _WEO, "code": "NGDPD", "dcids": ["Weo_Gdp"], "unit": "CurrencyUSD"},
+]
+
+
+def test_a_code_row_loads_its_unit_pin_and_a_row_without_one_pins_nothing():
+    index = parse_index(_document(_UNIT_ROWS))
+
+    assert index.source_code_unit(_WEO, "NGDPD") == "CurrencyUSD"
+    assert index.source_code_unit(_WEO, "ngdp") == NationalCurrency(role="observationAbout")
+    assert index.source_code_unit(_IDS, "DT.TDS.DEGG.CD") is None
+    assert index.source_code_unit(_WEO, "NOT.HELD") is None
+    assert index.source_code_unit(_OTHER, "NGDP") is None
+    assert [row.unit for row in parse_index(_document(_ROWS)).source_codes] == [None] * 5
+    # `shared_codes` keeps naming every co-held code, whatever the pins.
+    assert index.shared_codes(_WEO, "NGDP") == ("NGDPD",)
+
+
+_NATIONAL = NationalCurrency(role="observationAbout")
+# NGDPD pinned to US dollars beside an unpinned sibling, which the release refuses
+# (`SOURCE_CODE_UNIT_PINS_INCOMPLETE`) and the index still reads as not standing alone.
+_HALF_PINNED_ROWS = [
+    {"provenance": _WEO, "code": "NGDP", "dcids": ["Weo_Gdp"]},
+    {"provenance": _WEO, "code": "NGDPD", "dcids": ["Weo_Gdp"], "unit": "CurrencyUSD"},
+]
+
+
+# NGDPD pinned to US dollars with no sibling code sharing its StatVar.
+_LONE_PINNED_ROWS = [
+    {"provenance": _WEO, "code": "NGDPD", "dcids": ["Weo_Gdp"], "unit": "CurrencyUSD"},
+]
+
+
+@pytest.mark.parametrize(
+    ("rows", "code", "unit", "stands"),
+    [
+        (_UNIT_ROWS, "NGDPD", "CurrencyUSD", True),
+        (_LONE_PINNED_ROWS, "NGDPD", "CurrencyUSD", True),
+        (_LONE_PINNED_ROWS, "NGDPD", "CurrencyEUR", False),
+        (_LONE_PINNED_ROWS, "NGDPD", None, False),
+        (_UNIT_ROWS, "NGDP", _NATIONAL, True),
+        (_UNIT_ROWS, "NGDP", "CurrencyUSD", False),
+        (_UNIT_ROWS, "NGDPD", None, False),
+        (_ROWS, "NGDP", None, False),
+        (_HALF_PINNED_ROWS, "NGDPD", "CurrencyUSD", False),
+    ],
+    ids=[
+        "pin-in-its-unit",
+        "lone-pin-in-its-unit",
+        "lone-pin-in-another-unit",
+        "lone-pin-in-no-unit",
+        "national-pin",
+        "pin-in-another-unit",
+        "pin-in-no-unit",
+        "unpinned-pair",
+        "pin-beside-an-unpinned-sibling",
+    ],
+)
+def test_a_pinned_code_stands_alone_only_in_its_own_distinct_pin(rows, code, unit, stands):
+    index = parse_index(_document(rows))
+
+    assert index.code_stands_alone(_WEO, code, unit) is stands
+
+
+@pytest.mark.parametrize(
+    "unit",
+    [
+        "",
+        " CurrencyUSD",
+        7,
+        {"national_currency": {"role": "somewhere"}},
+        {"national_currency": {"role": "origin"}, "extra": 1},
+        {"currency": {"role": "origin"}},
+    ],
+    ids=["empty", "unstripped", "number", "unknown-role", "extra-key", "other-form"],
+)
+def test_refuses_a_malformed_unit_pin(unit):
+    row = {"provenance": _WEO, "code": "NGDP", "dcids": ["Weo_Gdp"], "unit": unit}
+
+    with pytest.raises(IndexFormatError, match="unit"):
+        parse_index(_document([row]))
+
+
 def test_an_index_without_the_block_holds_no_code():
     index = parse_index(json.loads(FIXTURE_PATH.read_text()))
 
@@ -104,7 +196,7 @@ def test_an_index_without_the_block_holds_no_code():
         ),
         (
             {"provenance": _OTHER, "code": "DT.TDS.DEGG.CD", "dcids": ["Ids_Aggregate"]},
-            "whose row carries provenances",
+            "whose row carries datasets",
         ),
         ({"provenance": _IDS, "code": "dt.tds.degg.cd", "dcids": ["Ids_Aggregate"]}, "upper"),
         ({"provenance": _IDS, "code": " NGDP", "dcids": ["Ids_Aggregate"]}, "upper"),
@@ -146,3 +238,43 @@ def test_the_fixture_index_names_the_debt_service_code_s_aggregate_and_by_credit
     assert {row.dcid for row in index.listed_statvars} == {
         dcid for row in index.source_codes for dcid in row.dcids
     }
+
+
+_LEDGER = "dataset/Ledger"
+_NORTH = "provenance/LedgerNorth"
+
+
+def _ledger_document(provenance: str) -> dict:
+    """`_document` with `dataset/Ledger` declared of two member provenances, one StatVar it
+    holds, and a code for that StatVar under `provenance`."""
+    payload = _document([{"provenance": provenance, "code": "LEDGER.CD", "dcids": ["Ledger_Flow"]}])
+    crs = payload["datasets"][0]
+    payload["datasets"].append(
+        {
+            **crs,
+            "id": _LEDGER,
+            "label": "Ledger",
+            "rank": crs["rank"] + 1,
+            "members": [_NORTH, "provenance/LedgerSouth"],
+        }
+    )
+    payload["statvars"].append(
+        {**payload["statvars"][0], "dcid": "Ledger_Flow", "datasets": [_LEDGER]}
+    )
+    return payload
+
+
+def test_a_code_a_member_provenance_asserts_names_a_statvar_its_dataset_holds():
+    """A code row carries the provenance asserting the code's arc, a member, and a StatVar
+    row the dataset holding it, so the loader compares them through the member map, and
+    the index reads the code under the dataset."""
+    index = parse_index(_ledger_document(_NORTH))
+
+    assert index.source_code_members("LEDGER.CD") == {_LEDGER: ("Ledger_Flow",)}
+    with pytest.raises(IndexFormatError, match="whose row carries datasets"):
+        parse_index(_ledger_document(_OTHER))
+    elsewhere = _ledger_document(_NORTH)
+    elsewhere["statvars"].append({**elsewhere["statvars"][0], "dcid": "Other_Flow"})
+    elsewhere["source_codes"][0]["dcids"] = ["Other_Flow"]
+    with pytest.raises(IndexFormatError, match=re.escape(f"(dataset {_LEDGER!r})")):
+        parse_index(elsewhere)

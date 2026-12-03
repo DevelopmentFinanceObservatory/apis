@@ -62,6 +62,15 @@ class UnservedMembers:
     entities: tuple[str, ...]
 
 
+@dataclass(frozen=True, slots=True)
+class SummedCode:
+    """One code of a `codes_summed` departure: its short name ("expenditure") and its
+    classification code ("4"), `None` for a code the system gives no number."""
+
+    name: str
+    code: str | None
+
+
 @dataclass(frozen=True)
 class DepartureFact:
     """One way a part's answer differs from its request, for code.
@@ -118,6 +127,12 @@ class DepartureFact:
     - `included` (`group_read_as_members`): the labels of the residuals the role binds
       beside the members, where the part sums the group with them (`scope.region`), in the
       answer's entity order.
+    - `parties`, `sources` and `party_noun` (`group_read_as_members`): for a group read
+      through its `parentEntity` closure, a country a dataset publishes through its agencies
+      ("the UK" on IATI), the names of the parties the role binds in the answer's entity
+      order, the labels of the datasets that publish them on the role's axis, and the noun of
+      the role those datasets declare there ("agency"). `shown` then joins the parties' names.
+      Empty, and `None`, for a group read as its members.
     - `sum_differs` (`group_read_as_members`): a dataset the answer serves publishes, on the
       role's flow axis, its own figure for the group, which can differ from one built from its
       members (`PartyRow.sums_members` false).
@@ -170,11 +185,19 @@ class DepartureFact:
     - `values` (`measure_not_applied`): when `asked` is `None`, what the answer does not
       apply: on a door that holds no words (a resubmit) the names of the posted values, and
       for a dropped value no name exists for its slot's words ("a requested gender
-      value").
+      value"); on an answer from a dataset defaulted to after the default's last year, the
+      measure the default datasets read, with `shown` the measure the answer shows.
     - `left_out` (`measure_not_applied`): `asked` is the request's words for something it
       asked to leave out ("excluding humanitarian aid"), which the answer does not.
+    - `summed`, `code_noun` and `absent` (`codes_summed`): the codes of a bound parent whose
+      data the answer sums, in the parent's declared order; the noun of their code system
+      ("transaction type"); and the child the parent's name means when the data holds none
+      of it (`DeclaredParent.named_for`), else `None`. `shown` joins the summed names.
     - `recipient` (`core_contribution_read`): what the multilateral recipient `shown` names
       is, which the text words its figures by.
+    - `defaulted_from` and `last_year` (`dataset_defaulted`): the labels of the datasets the
+      part reads by default, and the last year they publish at any place, before the start
+      of the years asked; `shown` is the label of the dataset that answers.
     """
 
     code: DepartureCode
@@ -194,6 +217,8 @@ class DepartureFact:
     excluded: tuple[str, ...] = ()
     included: tuple[str, ...] = ()
     sum_differs: bool = False
+    parties: tuple[str, ...] = ()
+    party_noun: str | None = None
     whole_of: tuple[PartyClass, ...] = ()
     side_classes: tuple[PartyClass, ...] = ()
     inferred: bool = False
@@ -224,9 +249,14 @@ class DepartureFact:
     limits: tuple[str, ...] = ()
     values: tuple[str, ...] = ()
     left_out: bool = False
+    summed: tuple[SummedCode, ...] = ()
+    code_noun: str | None = None
+    absent: SummedCode | None = None
     read_by: UndirectedRule | None = None
     listed_by: str | None = None
     recipient: ContributionRecipient | None = None
+    defaulted_from: tuple[str, ...] = ()
+    last_year: int | None = None
 
 
 def ordered_facts(facts: Iterable[DepartureFact]) -> tuple[DepartureFact, ...]:

@@ -12,7 +12,7 @@ selector serves (`doors.files`) in the long layout with the version's default en
 it reads: each typed role's `_type` cells beside the layout's own `_label` and `_kind` cells.
 It is the file the version lists under that rendering, else one rendered from its stored frame.
 A derived frame's file is the one its file route renders (`doors.derived.derived_file`). Its
-render and its store run inside one materialise slot, so its bytes stay inside a slot, as a
+render and its store run inside one ledger reservation, so its bytes stay inside it, as a
 dataset file's do. The file is then copied to the pinned tier
 (`retention_admission.PreparingCopy`), which spends the caller's `pin` allowance and the day's
 pin budgets as a pin does. A file with a pinned copy needs no copy and spends nothing, whichever
@@ -100,8 +100,15 @@ import pyarrow.parquet as pq
 import rfc8785
 from pydantic import BaseModel, ConfigDict, Field
 
-from artifact_store import ArtifactNotFoundError, StoredArtifact, Tier
-from dataset_store.snapshot import ServableVersion, SnapshotRevoked, read_servable_version
+from artifact_store import ArtifactNotFoundError, ArtifactStore, StoredArtifact, Tier
+from artifact_store.inventory import InventoryBatch
+from dataset_store.snapshot import (
+    ServableVersion,
+    SnapshotRevoked,
+    StoredArtifactLocation,
+    read_servable_version,
+)
+from datasets_api import pricing
 from datasets_api.admission import bounded_materialise_slot
 from datasets_api.allowance import AllowanceExhausted
 from datasets_api.analysis import AnalysisPending
@@ -426,13 +433,25 @@ def _linked_complete(stored: ServableVersion, digest: str) -> bool:
 
 
 def _stored_file_shape(
-    digest: str, *, request: ExportRequest, current: Deps, deps: DefinitionDeps
+    location: StoredArtifactLocation, *, request: ExportRequest, current: Deps, deps: DefinitionDeps
 ) -> tuple[int, int]:
-    """`file_shape` of the pinned file `digest`, whose bytes stay inside one materialise
-    slot. Only the file states its table's shape, and the artifact store reads a whole object,
-    so the whole file is read."""
+    """`file_shape` of the pinned copy of the file at `location`, whose bytes stay inside one
+    ledger reservation priced from its recorded size and format (`pricing.export_shape`). Only
+    the file states its table's shape, and the artifact store reads a whole object, so the
+    whole file is read.
+
+    Raises:
+        OverCeilingError: `bytes`, when the read passes the caller's class cap.
+    """
+    digest = location.artifact_digest
     with bounded_materialise_slot(
-        current.materialise_semaphore,
+        current.materialise_ledger,
+        charge=pricing.export_shape(
+            location.size_bytes,
+            format=request.format,
+            bundle=request.bundle,
+            ledger=current.materialise_ledger,
+        ),
         wait_seconds=current.settings.materialise_wait_seconds,
         deadline=deps.deadline,
     ):
@@ -521,9 +540,7 @@ def _dataset_record(
         copy=copy,
         current=current,
     )
-    rows, columns = _stored_file_shape(
-        location.artifact_digest, request=request, current=current, deps=deps
-    )
+    rows, columns = _stored_file_shape(location, request=request, current=current, deps=deps)
     return _record(
         request,
         export=export,
@@ -553,16 +570,18 @@ class _StoredDerivedFile:
 
 
 def _stored_derived_file(
-    rendered: DerivedFile, *, request: ExportRequest, current: Deps
+    rendered: DerivedFile, *, request: ExportRequest, artifact_store: ArtifactStore
 ) -> _StoredDerivedFile:
-    """Store the derived frame's file `rendered` in the working tier.
+    """Store the derived frame's file `rendered` in the working tier through `artifact_store`,
+    the caller's deferred view, whose inventory rows the caller writes once its reservation
+    ends.
 
     Raises:
         ExportOverCeiling: The file holds more rows than a CSV or xlsx export may.
     """
     _check_rows(request, rendered.rows)
     with phase("store"):
-        stored = current.artifact_store.put(rendered.data, tier=Tier.working)
+        stored = artifact_store.put(rendered.data, tier=Tier.working)
     return _StoredDerivedFile(
         stored=stored,
         file_name=rendered.file_name,
@@ -615,14 +634,25 @@ def _derived_record(
 ) -> ExportRecord:
     frame = request.frame
     copy.hold()
+    batch = InventoryBatch()
     file = derived_file(
         id=frame.spec_id,
         content_version=frame.content_version,
         options=MintOptions(format=request.format, bundle=request.bundle),
         current=current,
         deadline=cast(float, deps.deadline),
-        then=functools.partial(_stored_derived_file, request=request, current=current),
+        then=functools.partial(
+            _stored_derived_file,
+            request=request,
+            artifact_store=current.artifact_store.deferred(batch),
+        ),
     )
+    # The render's reservation has ended. The copy below reads the file's inventory row.
+    if batch.entries:
+        with phase("record"):
+            current.version_writer.write_inventory(
+                batch.entries, subject_id=frame.spec_id, content_version=frame.content_version
+            )
     stored = file.stored
     bucket, object_name = _pinned_copy(
         digest=stored.digest,
@@ -921,7 +951,7 @@ def prepare_export(
             spent.
         PinUnitHeld: A pin claim holds the last unit.
         CopyClaimUnsettled: This prepare lost its claim, or an earlier copy cannot be settled.
-        MintBackpressure: No materialise permit came free.
+        MintBackpressure: The ledger granted no bytes in time.
     """
     export = export_id(request)
     if waited:

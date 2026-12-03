@@ -8,15 +8,19 @@ the admitted facets.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Literal, Protocol, assert_never, get_args
+from typing import TYPE_CHECKING, Final, Literal, Protocol, assert_never, get_args
 
 from code_index.composites import provenance_account
 from code_index.labels import PRICE_BASIS_AXIS, PricesKind
 from code_index.shared import get_index
+from materialise.errors import FacetBindingUnsupportedError
 from materialise.facets import nominal_currency
+from materialise.national_currency import NationalCurrencyHold
+from origin_catalogue import UnitHold, UnitRefHold
 from search.engine.clients.graph import Facet
+from search.engine.errors import EngineInfraError
 from search.engine.extract import DateRequest
 from search.engine.region.equivalent_series import CLUSTER_BY_MEMBER
 from search.engine.region.result import FacetAxisFilter
@@ -25,14 +29,17 @@ from search.engine.retrieval.coverage import (
     answer_headline,
     citable_source_ids,
 )
+from search.engine.retrieval.elected_dataset import provenance_axis
 from search.engine.retrieval.held_back import contained_kinds, held_runs
 from search.engine.retrieval.read_plan import (
     BulkPlan,
+    PairPlan,
     facets_served,
     opted_in,
     populated_members,
     series_facets,
 )
+from search.engine.unit.conversion_catalogue import current_conversion_catalogue
 from search.engine.unit.lexicon import CURRENCY_DISPLAY_NAMES
 from search.models import (
     Coverage,
@@ -43,6 +50,7 @@ from search.models import (
     IdentityBindingValue,
     IdentityFacetBinding,
     IdentityFacetValueAbsent,
+    IdentityFacetValueNationalCurrency,
     IdentityUnitRequest,
     ResolvedFacet,
     SeriesFacetRef,
@@ -57,8 +65,12 @@ if TYPE_CHECKING:
     from series_coverage.index import CoverageIndex
 
 
+_SUBJECT_ROLE: Final = "observationAbout"
+
+
 def _facet_source_dcid(facet: Facet) -> str | None:
-    """Return the facet's `provenanceId`, or None when it is absent."""
+    """The facet's value on the provenance axis (`citable_source_ids`), which is the id of the
+    declared dataset its provenance is a member of, or None when it declares no provenance."""
     dcids = citable_source_ids([facet])
     return dcids[0] if dcids else None
 
@@ -94,7 +106,8 @@ class _AxisFacetCandidate(Protocol):
 
 def candidate_facet_refs(candidate: _AxisFacetCandidate) -> dict[str, str]:
     """The axis refs `candidate` declares, in `FacetAxis` order, omitting an axis it leaves
-    unset.
+    unset. The provenance ref is its provenance axis value (`elected_dataset.provenance_axis`),
+    the declared dataset's id, as the rows a mint serves carry it.
 
     `assert_never` makes a new `FacetAxis` value a type error and runtime assertion.
     """
@@ -103,7 +116,7 @@ def candidate_facet_refs(candidate: _AxisFacetCandidate) -> dict[str, str]:
         axis: FacetAxis = raw_axis
         match axis:
             case "provenance":
-                ref = candidate.provenance_id
+                ref = provenance_axis(candidate)
             case "measurementMethod":
                 ref = candidate.measurement_method
             case "unit":
@@ -441,31 +454,81 @@ def narrow_facets_by_sv_to_filter(
     return {sv: narrow_facets_to_filter(fs, facet_filter) for sv, fs in facets_by_sv.items()}
 
 
-def cluster_currency_filter(mat: Materialised) -> dict[str, FacetAxisFilter] | None:
-    """The unit filter of an answer whose StatVars all belong to one twin cluster naming a
-    currency (`equivalent_series.CLUSTER_BY_MEMBER`), when its facets report that currency
-    beside others: it keeps the facets in that currency alone. IMF WEO GDP reports national
-    currency beside US dollars and is World Bank GDP's twin in US dollars alone, so either
-    serves US dollars whatever else is on the menu. A facet stating no unit is left out, as
-    the identity binds the currency (`cluster_currency_binding`) and a resubmit of it admits
-    only facets reporting that currency, so the answer serves what its resubmit serves.
-    None for every other answer. A request that binds a unit decides the facets instead, so
-    callers apply this only when none does."""
-    clusters = {CLUSTER_BY_MEMBER.get(dcid) for dcid in mat.sv_dcids}
+def cluster_currency(
+    stat_vars: Iterable[str], facets_by_sv: Mapping[str, Sequence[Facet]] | None
+) -> str | None:
+    """The currency an answer over `stat_vars` narrows to: that of the one twin cluster
+    holding them all and naming a currency (`equivalent_series.CLUSTER_BY_MEMBER`), when
+    `facets_by_sv` report it beside others. IMF WEO GDP reports national currency beside US
+    dollars and is World Bank GDP's twin in US dollars alone, so either serves US dollars
+    whatever else is on the menu. None for every other answer."""
+    clusters = {CLUSTER_BY_MEMBER.get(dcid) for dcid in stat_vars}
     cluster = clusters.pop() if len(clusters) == 1 else None
     if cluster is None or cluster.currency is None:
         return None
     currency = cluster.currency
-    units = {f.unit for facets in (mat.facets_by_sv or {}).values() for f in facets if f.unit}
+    units = {f.unit for facets in (facets_by_sv or {}).values() for f in facets if f.unit}
     if not any(nominal_currency(unit) == currency for unit in units) or all(
         nominal_currency(unit) == currency for unit in units
     ):
         return None
-    return {
-        "unit": FacetAxisFilter(
-            predicate=lambda f: f.unit is not None and nominal_currency(f.unit) == currency
-        )
-    }
+    return currency
+
+
+def in_currency(facet: _AxisFacetCandidate, currency: str) -> bool:
+    """Whether `facet` reports `currency` (`nominal_currency`). A facet stating no unit does
+    not, as the identity binds the currency (`cluster_currency_binding`) and a resubmit of it
+    admits only facets reporting that currency."""
+    return facet.unit is not None and nominal_currency(facet.unit) == currency
+
+
+@dataclass(frozen=True, slots=True)
+class CurrencyHold:
+    """A unit hold (`origin_catalogue.unit_hold.UnitHold`) keeping the facets of `stat_vars`
+    that report `currency` (`in_currency`): a twin cluster's currency (`cluster_currency`)
+    over the cluster's members, held while the part's answer is read
+    (`phase_place_materialise._cluster_hold`)."""
+
+    currency: str
+    stat_vars: frozenset[str]
+
+    @property
+    def key(self) -> str:
+        return f"currency:{self.currency}:{','.join(sorted(self.stat_vars))}"
+
+    def admit(self, stat_var: str, entity: str, facets: Sequence[Facet]) -> list[Facet]:
+        return [facet for facet in facets if in_currency(facet, self.currency)]
+
+
+def cluster_currency_filter(mat: Materialised) -> dict[str, FacetAxisFilter] | None:
+    """The unit filter of an answer read with no cluster hold whose StatVars all belong to
+    one twin cluster naming a currency, when its facets report that currency beside others
+    (`cluster_currency`): it keeps the facets in that currency alone, so the answer serves
+    what its resubmit serves. None for every other answer, and for one read under the
+    cluster's hold, whose facets all report it. A request that binds a unit decides the
+    facets instead, so callers apply this only when none does."""
+    currency = cluster_currency(mat.sv_dcids, mat.facets_by_sv)
+    if currency is None:
+        return None
+    return currency_filter(currency)
+
+
+def held_cluster_filter(mat: Materialised, held: str | None) -> dict[str, FacetAxisFilter] | None:
+    """The unit filter of an answer whose StatVars all belong to one twin cluster naming the
+    currency `held`, the one the part's elected read held (`ResolveState.cluster_currency`):
+    its facets already report only that currency, so the filter narrows nothing and marks
+    the answer as one whose identity binds it (`cluster_currency_binding`). Otherwise the
+    answer's own cluster filter (`cluster_currency_filter`)."""
+    clusters = {CLUSTER_BY_MEMBER.get(dcid) for dcid in mat.sv_dcids}
+    cluster = clusters.pop() if len(clusters) == 1 else None
+    if held is not None and cluster is not None and cluster.currency == held:
+        return currency_filter(held)
+    return cluster_currency_filter(mat)
+
+
+def currency_filter(currency: str) -> dict[str, FacetAxisFilter]:
+    """The unit filter keeping the facets that report `currency` (`in_currency`)."""
+    return {"unit": FacetAxisFilter(predicate=lambda f: in_currency(f, currency))}
 
 
 def cluster_currency_binding(facets: Sequence[Facet]) -> IdentityFacetBinding:
@@ -476,11 +539,103 @@ def cluster_currency_binding(facets: Sequence[Facet]) -> IdentityFacetBinding:
     return IdentityBindingValue(ref=refs[0]) if len(refs) == 1 else IdentityBindingSet(refs=refs)
 
 
+def identity_unit_hold(
+    binding: IdentityFacetBinding | None, *, stat_vars: Iterable[str]
+) -> UnitHold | None:
+    """The unit hold every read of an answer over `stat_vars` whose identity binds `binding`
+    as its unit admits their facets under (`origin_catalogue.unit_held_reads`): a literal
+    unit ref, or a set of them, keeps those units (`UnitRefHold`), and the national-currency
+    form keeps each place's facets in the one currency the loaded conversion catalogue
+    names for it (`NationalCurrencyHold`, `ConversionCatalogue.national_currencies`), as a
+    Datasets mint of the binding keeps them. Any other StatVar read under the hold keeps
+    every facet. None for any other binding (a null ref, a conversion request) or none.
+
+    Raises `FacetBindingUnsupportedError` for the national-currency form on a role other
+    than `observationAbout` (`unit_binding_unheld`), and a retryable `EngineInfraError` for
+    it with no conversion catalogue loaded."""
+    held = frozenset(stat_vars)
+    if isinstance(binding, IdentityBindingValue):
+        return UnitRefHold(units=frozenset({binding.ref}), stat_vars=held)
+    if isinstance(binding, IdentityBindingSet):
+        return UnitRefHold(units=frozenset(binding.refs), stat_vars=held)
+    if not isinstance(binding, IdentityFacetValueNationalCurrency):
+        return None
+    if (refusal := unit_binding_unheld(binding)) is not None:
+        raise refusal
+    catalogue = current_conversion_catalogue()
+    if catalogue is None or catalogue.national_currencies is None:
+        raise EngineInfraError(
+            "no conversion catalogue is loaded, so each place's national currency is unread"
+        )
+    return NationalCurrencyHold(
+        codes={place: frozenset({code}) for place, code in catalogue.national_currencies.items()},
+        stat_vars=held,
+    )
+
+
+def unit_binding_unheld(
+    binding: IdentityFacetBinding | None,
+) -> FacetBindingUnsupportedError | None:
+    """The refusal of a national-currency unit binding on a role other than
+    `observationAbout`: a hold keeps each place's facets in that place's currency, and a
+    Datasets mint serves the binding at its subject places alone
+    (`materialise.national_currency.narrow_to_currencies`). None for any other binding."""
+    if (
+        not isinstance(binding, IdentityFacetValueNationalCurrency)
+        or binding.national_currency.role == _SUBJECT_ROLE
+    ):
+        return None
+    return FacetBindingUnsupportedError(
+        "a national-currency unit binding serves a subject-only variable at its "
+        f"{_SUBJECT_ROLE} places; this identity binds role "
+        f"{binding.national_currency.role!r}",
+        facet_pointer="/facets/unit",
+    )
+
+
+def national_currency_unservable(plan: ReadPlan | None) -> FacetBindingUnsupportedError | None:
+    """The refusal of an answer whose unit binds each place's national currency and whose
+    read plan the binding cannot serve, as a mint refuses a group binding it
+    (`materialise.pipeline`): a role-bearing read, one over a default place scope, or one
+    resolving to several variables. A mint counts the definition's resolved members before
+    any facet narrows them, so a plan reads every member it was built over (`members`),
+    held facets or not. None for a plan the binding serves, or no plan."""
+    if plan is None:
+        return None
+    members = plan.members
+    failed = [
+        *([f"reads {len(members)} variables"] if len(members) > 1 else []),
+        *(
+            ["reads over a default place scope"]
+            if isinstance(plan, PairPlan) and plan.scope
+            else []
+        ),
+        *(
+            ["binds roles beyond observationAbout"]
+            if not isinstance(plan, PairPlan) or plan.roles is not None
+            else []
+        ),
+    ]
+    if not failed:
+        return None
+    return FacetBindingUnsupportedError(
+        "a national-currency unit binding serves one subject-only variable at the places a "
+        f"request names; this answer {_conjoined(failed)}",
+        facet_pointer="/facets/unit",
+    )
+
+
+def _conjoined(clauses: Sequence[str]) -> str:
+    """`clauses` joined by commas and a final "and"."""
+    return clauses[0] if len(clauses) == 1 else f"{', '.join(clauses[:-1])} and {clauses[-1]}"
+
+
 @dataclass(frozen=True)
 class FacetAdmission:
     """A request's facet filter as one rule over a facet's provenance, method and unit: the
     axis predicates `axes` (`facet_admitted`), and per StatVar the units `elected_units`
-    names when a unit request was elected per StatVar."""
+    names when a unit request was elected per StatVar. A literal unit the identity binds and
+    the national-currency form narrow at the read instead (`identity_unit_hold`)."""
 
     axes: Mapping[str, FacetAxisFilter] | None = None
     elected_units: Mapping[str, frozenset[str]] | None = None
@@ -552,7 +707,8 @@ def filter_answer(
     narrowed plan. A unit decision elects a unit only for the members its group serves
     (`elected_units`), so the members holding data that it elects none for are left out, and
     the narrowed plan names them (`ReadPlan.leaving_out`). With no filter, or an answer that
-    read no facets, the answer is unchanged.
+    read no facets, the answer is unchanged. A place the filter leaves without a
+    series serves nothing, and the answer names it (`read_plan.unserved_entities`).
 
     The narrowed plan is marked `ReadPlan.request_filtered` when the axis predicates
     (`FacetAdmission.axes`) leave out a candidate the unit elections admit. A twin cluster's

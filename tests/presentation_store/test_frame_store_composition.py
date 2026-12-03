@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 
 from artifact_store import ArtifactNotFoundError, Tier
 from assembler.ports import FrameRef
-from dataset_store.snapshot import LiveSnapshotReader
+from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.reference_store import ReferenceWrite
 from datasets_api.render import render_and_store_canonical_frame
 from datasets_api.version_store import LiveVersionRecordWriter
@@ -218,7 +218,7 @@ def _frame_store(
     version_store: FakeVersionRecordDatasetStore, *, artifact_store: _ArtifactStore
 ) -> LiveFrameStore:
     return LiveFrameStore(
-        snapshots=LiveSnapshotReader(store=version_store),
+        snapshots=LiveSnapshotReader(store=version_store, facts_stamp=EVERY_FACTS_ROW),
         artifacts=artifact_store,
         graph=None,
         reference_writer=_NoOpReferenceWriter(),

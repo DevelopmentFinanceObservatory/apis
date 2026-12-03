@@ -36,6 +36,7 @@ def _mint_bundle(
     """Return one bundled CSV's bytes and digest from a fresh fake store."""
     artifact_store = FakeArtifactStore()
     rendered = render_and_store(
+        facts_stamp=None,
         frame_chunks=lambda: iter((_TABLE,)),
         options=MintOptions(format="csv", bundle=True),
         spec={"spec_id": spec_id},
@@ -77,6 +78,7 @@ def test_bundle_zip_streamed_via_open_put_is_a_valid_archive_with_the_expected_m
     # ZIP_STORED preserves the CSV bytes the bare rendering writes.
     artifact_store = FakeArtifactStore()
     bare = render_and_store(
+        facts_stamp=None,
         frame_chunks=lambda: iter((_TABLE,)),
         options=MintOptions(format="csv", bundle=False),
         spec={"spec_id": "bundle-streaming-test"},

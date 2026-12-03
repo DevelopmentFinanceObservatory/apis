@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import functools
 import itertools
-import threading
 from dataclasses import dataclass, field, replace
 
 import pytest
@@ -16,7 +15,6 @@ from materialise.group_facets import group_served
 from materialise.series_conversion import series_key
 from search.engine.app import _note_breadth_fallback
 from search.engine.clients.graph import Facet
-from search.engine.config import settings
 from search.engine.degraded_reads import recording_degraded_reads
 from search.engine.errors import GraphInfraError
 from search.engine.extract import DateRequest, TrailingSpan
@@ -61,7 +59,7 @@ from search.scope_window import WindowTooLong
 from series_coverage.coverage_types import BoundRoles
 from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames, YearHorizon
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
-from tests.engine._fake_sdmx import CountingSdmxClient, FakeSdmxClient, plan_observations
+from tests.engine._fake_sdmx import FakeSdmxClient, plan_observations
 from tests.engine._harness import lead_selected
 from tests.fixtures import FakeGraph
 
@@ -594,9 +592,9 @@ def test_a_latest_headline_and_download_count_the_year_the_held_series_elect(
         role_names={_TOTAL: RoleNames(donor=None, recipient="debtor")},
     )
     elections: list[object] = []
-    elect = index.elected_years
+    elect = index.elected_family_year
     monkeypatch.setattr(
-        index, "elected_years", lambda **rows: elections.append(rows) or elect(**rows)
+        index, "elected_family_year", lambda **rows: elections.append(rows) or elect(**rows)
     )
     plan = _election_plan(index, [_TOTAL], date_request)
     assert isinstance(plan, BulkPlan if bulk else PairPlan)
@@ -648,13 +646,15 @@ def test_a_latest_headline_and_download_count_the_year_the_held_series_elect(
 
 
 @pytest.mark.parametrize("bulk", [False, True], ids=["per_pair", "bulk"])
-def test_a_two_member_latest_headline_counts_the_member_serving_its_year(
+def test_a_two_member_latest_read_serves_the_year_elected_over_both_members(
     search_settings, bulk: bool
 ) -> None:
-    """The total holds 2025 at four of five debtors and elects it. Its health part holds
-    2025 at one of six and elects 2024. The headline names 2025 with the total's four
-    series, the preview reads the total in 2025, per pair at all five debtors, and the
-    part's six series in 2024, and the file holds those ten rows, on both routes."""
+    """The total holds 2025 at four of five debtors and would elect it alone. Its health
+    part holds 2025 at one of six. Pooled, 2025 is held by five of eleven series and 2024
+    by all eleven, so the read elects 2024 for both, as a mint of the two does. The
+    headline names 2024 with the eleven series, the preview reads both members in 2024,
+    per pair at all eleven series and in bulk in one read naming both, and the file holds
+    those eleven rows, on both routes."""
     if bulk:
         search_settings(obs_preview_max_pairs=1)
     index = build_coverage_index(
@@ -663,21 +663,24 @@ def test_a_two_member_latest_headline_counts_the_member_serving_its_year(
     )
     plan = _election_plan(index, [_TOTAL, _HEALTH], _LATEST)
     assert isinstance(plan, BulkPlan if bulk else PairPlan)
-    assert plan.elected_years == {_TOTAL: 2025, _HEALTH: 2024}
+    assert plan.elected_years == {_TOTAL: 2024, _HEALTH: 2024}
     # A plan narrowed by a facet filter elects for itself, here over the same rows.
     assert plan.narrowed(lambda _sv, _candidate: True).elected_years == plan.elected_years
     if isinstance(plan, BulkPlan):
-        assert _bulk_pairs(plan) == {_TOTAL: 4, _HEALTH: 6}
-        # Only the part ends after its year, and its read names no year of the total's.
-        assert _bulk_reads(plan) == [([_TOTAL, _HEALTH], "LATEST"), ([_HEALTH], ["2024"])]
+        assert _bulk_pairs(plan) == {_TOTAL: 5, _HEALTH: 6}
+        # Both members hold a pair ending after 2024, and one read names both that year.
+        assert _bulk_reads(plan) == [
+            ([_TOTAL, _HEALTH], "LATEST"),
+            ([_TOTAL, _HEALTH], ["2024"]),
+        ]
     else:
-        assert _latest_read(plan) == {_TOTAL: (2025, 5), _HEALTH: (2024, 6)}
-    assert served_dates(plan) == {_TOTAL: ("2025", "2025"), _HEALTH: ("2024", "2024")}
-    # A conversion checks each member's rows in the year it serves them.
+        assert _latest_read(plan) == {_TOTAL: (2024, 5), _HEALTH: (2024, 6)}
+    assert served_dates(plan) == {_TOTAL: ("2024", "2024"), _HEALTH: ("2024", "2024")}
+    # A conversion checks each member's rows in the year the read serves.
     assert {
         sv: {block.year for rows in keys.values() for block in rows()}
         for sv, keys in _served_keys(plan).items()
-    } == {_TOTAL: {2025}, _HEALTH: {2024}}
+    } == {_TOTAL: {2024}, _HEALTH: {2024}}
 
     headline = answer_headline(plan, index, date_request=_LATEST)
     download = download_facts(
@@ -685,12 +688,12 @@ def test_a_two_member_latest_headline_counts_the_member_serving_its_year(
     )
 
     assert headline is not None
-    assert (headline.year, headline.series, headline.role_counts) == (2025, 4, {"debtor": 4})
+    assert (headline.year, headline.series, headline.role_counts) == (2024, 11, {"debtor": 6})
     assert [(c.year, c.series) for c in headline.recent_years[:2]] == [(2025, 5), (2024, 11)]
     assert (download.rows, download.series, download.window) == (
-        10,
-        10,
-        TimeWindow(start_year=2024, end_year=2025),
+        11,
+        11,
+        TimeWindow(start_year=2024, end_year=2024),
     )
 
 
@@ -745,60 +748,9 @@ def test_a_member_the_index_cannot_elect_for_serves_its_newest_year(
     )
 
 
-def test_a_second_bulk_read_names_each_member_only_the_year_it_elected(search_settings) -> None:
-    """Fifty members each hold every year from 1975 at 180 debtors, member `i` up to
-    `1975 + i`, and one debtor holds the year after, so each elects a different year and
-    ends after it. The answer keeps 9,000 rows. Each read after `LATEST` names its members
-    only the year they elected, so the reads return 9,000 rows each way, where one read
-    naming every member every elected year would return 229,549, past the SDMX row cap."""
-    search_settings(obs_preview_max_pairs=1)
-    debtors = [f"country/R{i:03d}" for i in range(180)]
-    members = [f"TEST/PreviewRoute_Member{i:02d}" for i in range(50)]
-    index = build_coverage_index(
-        [
-            (
-                sv,
-                "f1",
-                ABSENT_ENTITY,
-                debtor,
-                [*range(1975, 1976 + i), *([1976 + i] if d == 0 else [])],
-            )
-            for i, sv in enumerate(members)
-            for d, debtor in enumerate(debtors)
-        ],
-        role_names={sv: RoleNames(donor=None, recipient="debtor") for sv in members},
-    )
-    plan = _role_plan(
-        members,
-        member_facts={sv: _Constraints({"sector": sv}) for sv in members},
-        names={"destination": "debtor"},
-        subject_dcids=debtors,
-        origin_dcids=[],
-        bound_roles={"recipient": frozenset(debtors)},
-        years=read_plan.role_years(_LATEST, index.horizon),
-        coverage_index=index,
-        declared=NO_DECLARED_POLICIES,
-    )
-    assert isinstance(plan, BulkPlan) and plan.elected_years is not None
-    sdmx = CountingSdmxClient(observations=plan_observations(plan))
-
-    observations, _warning = _bulk_role_series(
-        plan, members, sdmx=sdmx, graph=FakeGraph(), facet_filter=None
-    )
-
-    newest, *named = sdmx.series_calls
-    assert (newest["time_period"], newest["rows"]) == ("LATEST", 9_000)
-    assert sorted(sv for call in named for sv in call["variables"]) == sorted(members)
-    for call in named:
-        assert all(call["time_period"] == [str(plan.elected_years[sv])] for sv in call["variables"])
-        assert call["rows"] <= settings().sdmx_max_rows
-    assert sum(call["rows"] for call in named) == plan.observation_count == 9_000
-    assert observations.omitted is None
-
-
-def _two_year_plan(search_settings) -> BulkPlan:
-    """A bulk plan whose total elects 2024 and whose health part elects 2023, each with
-    debtors ending after its year, so a `latest` read asks `LATEST` and then each year."""
+def _lagging_plan(search_settings) -> BulkPlan:
+    """A bulk plan whose total and health part elect 2024 together, the total with debtors
+    ending after it, so a `latest` read asks `LATEST` and then 2024."""
     search_settings(obs_preview_max_pairs=1)
     index = build_coverage_index(
         _election_rows(_TOTAL, {2025: 5, 2024: 9, 2023: 11})
@@ -807,43 +759,8 @@ def _two_year_plan(search_settings) -> BulkPlan:
     )
     plan = _election_plan(index, [_TOTAL, _HEALTH], _LATEST)
     assert isinstance(plan, BulkPlan)
-    assert plan.elected_years == {_TOTAL: 2024, _HEALTH: 2023}
+    assert plan.elected_years == {_TOTAL: 2024, _HEALTH: 2024}
     return plan
-
-
-class _MeetingSdmx(FakeSdmxClient):
-    """Holds each year-named `role_series` call until `together` of them are in flight,
-    and breaks when they do not meet."""
-
-    def __init__(self, *, together: int, **fixtures) -> None:
-        super().__init__(**fixtures)
-        self._meet = threading.Barrier(together, timeout=10)
-
-    def role_series(self, **read):
-        if read["time_period"] != "LATEST":
-            self._meet.wait()
-        return super().role_series(**read)
-
-
-def test_the_bulk_reads_of_each_elected_year_are_in_flight_together(search_settings) -> None:
-    """The reads of 2023 and 2024 that follow `LATEST` run at once, each under the
-    preview's deadline and naming its member its own year, and both members are served."""
-    plan = _two_year_plan(search_settings)
-    sdmx = _MeetingSdmx(together=2, observations=plan_observations(plan))
-
-    observations, _warning = _bulk_role_series(
-        plan, [_TOTAL, _HEALTH], sdmx=sdmx, graph=FakeGraph(), facet_filter=None, deadline=123.0
-    )
-
-    assert sorted(
-        (call["variables"], call["time_period"], call["deadline"]) for call in sdmx.series_calls[1:]
-    ) == [([_HEALTH], ["2023"], 123.0), ([_TOTAL], ["2024"], 123.0)]
-    assert sdmx.series_calls[0]["deadline"] == 123.0
-    assert observations.omitted is None
-    assert {(s.stat_var.ref, p.date) for s in observations.series for p in s.points} == {
-        (_TOTAL, "2024"),
-        (_HEALTH, "2023"),
-    }
 
 
 @pytest.mark.parametrize(
@@ -858,20 +775,20 @@ def test_the_bulk_reads_of_each_elected_year_are_in_flight_together(search_setti
 def test_a_failed_year_read_of_a_bulk_preview_serves_no_series(
     search_settings, failure: BaseException, reason: str
 ) -> None:
-    """The bulk read asks `LATEST` and then 2023 and 2024. When one of those two reads
-    fails or crosses the deadline the preview is omitted for that reason with no series,
-    as when the first read fails: the member whose year was read is not served alone, and
-    no `LATEST` row stands in for the year that could not be read."""
-    plan = _two_year_plan(search_settings)
+    """The bulk read asks `LATEST` and then 2024. When the read of 2024 fails or crosses
+    the deadline the preview is omitted for that reason with no series, as when the first
+    read fails: no member is served from `LATEST` rows alone, and no `LATEST` row stands in
+    for the year that could not be read."""
+    plan = _lagging_plan(search_settings)
     sdmx = FakeSdmxClient(
-        observations=plan_observations(plan), raise_series=lambda i: failure if i == 2 else None
+        observations=plan_observations(plan), raise_series=lambda i: failure if i == 1 else None
     )
 
     observations, warning = _bulk_role_series(
         plan, [_TOTAL, _HEALTH], sdmx=sdmx, graph=FakeGraph(), facet_filter=None
     )
 
-    assert len(sdmx.series_calls) == 3
+    assert len(sdmx.series_calls) == 2
     assert observations.omitted is not None and observations.omitted.reason == reason
     assert observations.series == []
     assert warning is not None and warning.code == reason
@@ -922,9 +839,9 @@ def test_a_plan_less_omitted_rows_elects_again_over_the_rows_it_keeps(
         role_names={_TOTAL: RoleNames(donor=None, recipient="debtor")},
     )
     elections: list[object] = []
-    elect = index.elected_years
+    elect = index.elected_family_year
     monkeypatch.setattr(
-        index, "elected_years", lambda **rows: elections.append(rows) or elect(**rows)
+        index, "elected_family_year", lambda **rows: elections.append(rows) or elect(**rows)
     )
     plan = _election_plan(index, [_TOTAL], _LATEST)
     kept = plan.omitting(frozenset((_TOTAL, "debtor", d) for d in _ELECTION_DEBTORS[4:9]))
@@ -1205,7 +1122,11 @@ _TWO_METHOD_ROWS = [
     [
         _Constraints(),
         _Constraints(
-            dataset=ElectedDataset(provenance=_ONE_CLIMATE, member_provenances=(_ONE_CLIMATE,))
+            dataset=ElectedDataset(
+                provenance=_ONE_CLIMATE,
+                provenances=(_ONE_CLIMATE,),
+                recorded_provenances=(_ONE_CLIMATE,),
+            )
         ),
     ],
     ids=["recalled", "indexed"],
@@ -2091,9 +2012,9 @@ def test_a_scope_place_whose_short_read_ends_before_the_window_is_not_served() -
 
 
 def test_a_filtered_latest_bulk_plan_serves_the_latest_year_its_pairs_keep(search_settings):
-    """`latest` in bulk over flow A (to 2018) and flow B (to 2024) serves each flow its own
-    latest year, A's 2018 and B's 2024, one series each. A filter keeping flow A alone
-    keeps A's 2018, with one series."""
+    """`latest` in bulk over flow A (to 2018) and flow B (to 2024) serves the one year
+    elected over both, 2024, so flow A serves nothing and the read one series. A filter
+    keeping flow A alone elects over its series and keeps A's 2018, with one series."""
     search_settings(obs_preview_max_pairs=1)
     flow_a, flow_b = "TEST/FlowA", "TEST/FlowB"
     index = build_coverage_index(
@@ -2117,9 +2038,9 @@ def test_a_filtered_latest_bulk_plan_serves_the_latest_year_its_pairs_keep(searc
         declared=NO_DECLARED_POLICIES,
     )
     assert isinstance(plan, BulkPlan)
-    assert plan.member_years(flow_a) == (2018, 2018)
+    assert plan.member_years(flow_a) == (2024, 2024)
     assert plan.member_years(flow_b) == (2024, 2024)
-    assert plan.population == 2
+    assert plan.population == 1
 
     narrowed = plan.narrowed(lambda sv, _candidate: sv == flow_a)
     assert narrowed.member_years(flow_a) == (2018, 2018)
@@ -2471,6 +2392,55 @@ def test_a_one_role_continuation_counts_the_observations_of_every_row_of_a_membe
     assert plan.continued_pairs == {sv: expected}
     assert plan.observation_count == 11
     assert plan.max_pair_observations == 11
+
+
+def test_a_bulk_plan_reads_its_pairs_once_for_its_scope_and_population(monkeypatch) -> None:
+    """A bulk plan's scope members and population each read its pairs once, however many
+    readers ask: coverage, the stated scope and each served-nothing gate read the same
+    plan, which over a CRS family's hundreds of members cost a coverage scan apiece."""
+    from search.engine.retrieval.coverage import scope_members
+    from search.engine.retrieval.facet_election import merge_role_candidates
+    from search.engine.retrieval.read_plan import BulkPlan
+    from search.engine.retrieval.role_scope import role_index_for_named_entities
+
+    sv, kenya = "TESTFIXTURE/BulkScopeOnce/Flow", "country/KEN"
+    index = build_coverage_index(
+        [
+            (sv, "f1", "country/CHN", kenya, [2021, 2022]),
+            (sv, "f1", "country/FRA", kenya, [2022]),
+            (sv, "f1", "country/USA", kenya, [2019]),
+        ],
+        role_names={sv: RoleNames(donor="creditor", recipient="debtor")},
+    )
+    candidates = merge_role_candidates(
+        role_index_for_named_entities(
+            [sv], {"debtor": [kenya]}, time_period=["2021", "2022"], coverage_index=index
+        ),
+        [sv],
+    )
+    plan = BulkPlan(
+        members=(sv,),
+        years=TimeWindow(start_year=2021, end_year=2022),
+        facet_id="f1",
+        selected=lead_selected(candidates, "f1"),
+        candidates=candidates,
+        declared=NO_DECLARED_POLICIES,
+    )
+    reads: list[BulkPlan] = []
+    read = BulkPlan.member_pairs
+
+    def counted(self: BulkPlan):
+        reads.append(self)
+        return read(self)
+
+    monkeypatch.setattr(BulkPlan, "member_pairs", counted)
+    form = CoverageForm(open_axis=("creditors", "donor"))
+
+    assert [scope_members(plan, form) for _ in range(3)] == [[kenya]] * 3
+    assert [plan.population for _ in range(3)] == [2] * 3
+    assert len(reads) == 2
+    assert BulkPlan.population.__get__(replace(plan), BulkPlan) == 2
+    assert len(reads) == 3
 
 
 def test_a_plan_read_in_years_keeps_a_series_by_its_group_or_its_filtered_candidates() -> None:

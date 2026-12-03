@@ -64,6 +64,7 @@ import pyarrow as pa
 from dfo_frame_grammar import Frame, array_kernel, unit_cells, unit_codes
 from dfo_frame_grammar.grammar import (
     FACET_IDENTITY_COLUMNS,
+    REPORTING_ORGANISATION_COLUMN,
     STAT_VAR_COLUMN,
     STATUS_COLUMN,
     TIME_PERIOD_COLUMN,
@@ -74,11 +75,11 @@ from dfo_frame_grammar.grammar import (
 )
 
 from dfo_analysis_engine.engine.columnar import (
+    constant,
     count_distinct,
     distinct,
     frame_from_columns,
     group_rows,
-    repeated,
 )
 from dfo_analysis_engine.place_type import (
     PARTY_KINDS,
@@ -98,6 +99,7 @@ from dfo_analysis_engine.place_type import (
     type_column,
     whole_column,
 )
+from dfo_analysis_engine.sums import summed_total
 
 # The closed set of reasons a narrowing step drops rows: `narrow_and_resolve`'s
 # unit narrowing (`unit_unbound`, `unit_not_selected`) and entity narrowing
@@ -173,8 +175,19 @@ FACT_WHEN_SET = "fact_when_set"
 # pydantic model layer).
 _ENTITY_CAP = 20
 
+# The columns `grammar.derive_columns` places itself, every one but the roles. A
+# `reporting_organisation` column, the member provenance of a declared dataset's row, is an
+# attribute of the row: it names no entity, and each verb carries it as
+# `engine.columnar.group_cells` and `engine.columnar.agreed_cells` read it.
 _FIXED_COLUMNS = frozenset(
-    {STAT_VAR_COLUMN, TIME_PERIOD_COLUMN, VALUE_COLUMN, UNIT_COLUMN, STATUS_COLUMN}
+    {
+        STAT_VAR_COLUMN,
+        TIME_PERIOD_COLUMN,
+        VALUE_COLUMN,
+        UNIT_COLUMN,
+        STATUS_COLUMN,
+        REPORTING_ORGANISATION_COLUMN,
+    }
 ) | frozenset(FACET_IDENTITY_COLUMNS)
 
 
@@ -694,10 +707,8 @@ def pooled_parties(table: pa.Table, roles: Iterable[str]) -> tuple[PooledParties
         if private is not None:
             private_count = count_distinct(private, role) if private.num_rows else 0
             private_total_count = _total_count(private, role)
-            try:
-                private_value = math.fsum(private.column(VALUE_COLUMN).to_pylist())  # ty: ignore[invalid-argument-type]  # pyarrow-stubs
-            except OverflowError:
-                private_value = None
+            total = float(summed_total(private.column(VALUE_COLUMN).to_pylist()))  # ty: ignore[invalid-argument-type]  # pyarrow-stubs
+            private_value = total if math.isfinite(total) else None
         pooled.append(
             PooledParties(
                 role=role,
@@ -1228,8 +1239,9 @@ def table_before_unitless_exclusion(frame: Frame, *, pinned_unit: UnitCell | Non
 
 
 def facet_columns(facet_selections: Sequence[FacetSelection], *, count: int) -> dict[str, pa.Array]:
-    """Each selected facet's ref on `count` output rows, by axis."""
-    return {selection.axis: repeated(selection.ref, count) for selection in facet_selections}
+    """Each selected facet's ref on `count` output rows, by axis, as `constant`
+    columns."""
+    return {selection.axis: constant(selection.ref, count) for selection in facet_selections}
 
 
 def agreed_facets(
@@ -1352,7 +1364,14 @@ def cross_side_one_sided_facet_axes(
 # role-key-collision reason). `join` does reuse `available_entity_columns`
 # below to shape its refusal's retry candidates.
 _DISALLOWED_ENTITY_COLUMNS = frozenset(
-    {VALUE_COLUMN, STATUS_COLUMN, UNIT_COLUMN, STAT_VAR_COLUMN, TIME_PERIOD_COLUMN}
+    {
+        VALUE_COLUMN,
+        STATUS_COLUMN,
+        UNIT_COLUMN,
+        STAT_VAR_COLUMN,
+        TIME_PERIOD_COLUMN,
+        REPORTING_ORGANISATION_COLUMN,
+    }
     | set(FACET_IDENTITY_COLUMNS)
 )
 
@@ -1373,7 +1392,7 @@ class UnknownEntityColumnError(Exception):
     `rank_by`, or similar) name a column this frame lacks the grain for --
     either the column does not appear in `frame.columns`, or it is a
     disallowed reduction/reserved column (`value`, `status`, `unit`,
-    `stat_var`, `time_period`, or a facet axis). Same shape as
+    `stat_var`, `time_period`, a facet axis, or `reporting_organisation`). Same shape as
     `dfo_analysis_engine.engine.aggregate.UnknownGroupByColumnError` -- both map to
     the `role_ambiguous` refusal.
     """

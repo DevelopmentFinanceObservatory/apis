@@ -1,15 +1,19 @@
 """Build a version's `DescriptionRecord` from what the site that writes its version row holds.
 
 A record holds a version's facts and evidence, fixed when the version is made. Three builders
-cover the four version-writing sites, and each is pure:
+cover the four version-writing sites. Each is pure but for one side effect: `publish_record`
+and `backfill_record` can log the `FIGURES_UNORDERED_EVENT` warning through `frame_figures`, and
+`published_frame_facts` through `frame_summary`.
 
 - `mint_record` builds a `spec_` version's record from its stored facts (`ManifestFacts`), the
   `SeriesFigures` of its series statistics, and the code index.
 - `collapsed_record` derives a multi-contributor collapse's record, at mint or from a collapsed
   head, from its base version's record and the collapse's own figures, adding one step that
   names what was summed.
-- `publish_record` builds an `ops_` version's record from its lineage (`FrameLineage`), the
-  posted step records and the published frame, since publish stores no statistics artifact.
+- `publish_record_of` builds an `ops_` version's record from its lineage (`FrameLineage`), the
+  posted step records and the facts read from the published frame before it was freed
+  (`published_frame_facts`), since publish stores no statistics artifact. `publish_record`
+  builds the same record from the frame itself.
 - `backfill_record` builds the record of a version made before records existed, from its
   stored facts, what its artifacts still hold, and today's code index.
 
@@ -32,11 +36,23 @@ from __future__ import annotations
 import datetime
 import hashlib
 import importlib.resources
-from collections.abc import Callable, Iterable, Mapping, Sequence
+import logging
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass
 from functools import cache
 from typing import Literal, NamedTuple, cast
 
-from dfo_frame_grammar import DeflationBasis, Frame
+import numpy as np
+import pyarrow as pa
+import pyarrow.compute as pc
+from dfo_frame_grammar import (
+    STAT_VAR_COLUMN,
+    TIME_PERIOD_COLUMN,
+    DeflationBasis,
+    Frame,
+    collation_sort_keys,
+    frame_sha256,
+)
 from pydantic.experimental.missing_sentinel import MISSING
 
 from code_index.flow_family import flow_family
@@ -46,6 +62,7 @@ from dataset_store.snapshot import FrameLineage, ManifestFacts, StoredVersion
 from datasets_api.groupby import selected_contributors
 from datasets_api.mint_models import GroupbyOptions
 from datasets_api.versions import VersionRecord
+from datasets_api.warnings import REPORTERS_COMBINED, REPORTERS_SUMMED
 from description.facts import (
     Basis,
     Builds,
@@ -86,14 +103,27 @@ from description.steps import (
 from description.steps_text import bound_entities
 from description.stored import LONG_TEXT_MAX_LENGTH, TEXT_MAX_LENGTH, clipped
 from description.vocabulary import Vocabulary
+from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
+from dfo_platform.columns import PROVENANCE_COLUMN
 from dfo_platform.roles import FlowFamily, axis_for_role, declared_role_for
 from materialise.continued_series import continued_series_of_entries
 from materialise.statistics import (
     RoleFigure,
+    SeriesCounts,
     SeriesFigures,
-    SeriesStatisticsSink,
+    SeriesSummary,
     compute_series_statistics_table,
+    fold_series_figures,
+    summarise_series,
 )
+
+logger = logging.getLogger(__name__)
+
+FIGURES_UNORDERED_EVENT = "datasets_figures_frame_unordered"
+"""The `event` of the line logged when `frame_figures` folds a frame in which a group
+appears in more than one run in one pass; it carries the frame's `rows`. It fires only for
+frames longer than `FIGURES_SLICE_ROWS`: a shorter frame folds in one pass before group
+detection runs."""
 
 WarningDestination = Literal["gap", "diagnostics", "step", "caveat", "warning", "retired"]
 """Where a warning code's fact goes: a description gap, the manifest's diagnostics, a step, a
@@ -118,6 +148,8 @@ WARNING_DESTINATIONS: Mapping[str, WarningRoute] = {
     "deflator_missing_omitted": WarningRoute("step", "steps.left_out"),
     "withheld_by_registry": WarningRoute("caveat", "caveats.coverage_gap"),
     "un_system_unavailable": WarningRoute("caveat", "caveats.coverage_gap"),
+    "reporters_summed": WarningRoute("caveat", "caveats.reporters_summed"),
+    "reporters_combined": WarningRoute("caveat", "caveats.reporters_combined"),
     "coverage_below_scope": WarningRoute("warning", "warnings"),
     "empty_result": WarningRoute("warning", "warnings"),
     "enrichment_unavailable": WarningRoute("warning", "warnings"),
@@ -141,6 +173,7 @@ _CONVERT_OP = "convert"
 _CONVERT_POLICY = "convert_by_rate_and_deflator"
 _CONTINUE_SERIES_POLICY = "continue_with_source_estimates"
 _RETRIEVE_OP = "retrieve"
+_COMBINED = "reporters_combined"
 
 # `materialise.facets` names this reason when a deployment's default policy picks one of
 # several candidates that disagree; an unopposed fallback is no choice.
@@ -201,17 +234,20 @@ def mint_record(
     steps = mint_steps(
         trace=trace, definition=facts.definition, deflation_basis=shared_deflation_basis(series)
     )
+    caveats = _mint_caveats(facts, steps)
     return DescriptionRecord(
         id=version.subject_id,
         content_version=version.content_version,
-        schema_version=lowest_schema_version(variables=variables, series=series, steps=steps),
+        schema_version=lowest_schema_version(
+            variables=variables, series=series, steps=steps, caveats=caveats
+        ),
         basis="mint",
         index_stamp=_index_stamp(code_index) if variables.dimensions is not None else None,
         variables=variables,
         computed=None,
         series=series,
         steps=steps,
-        caveats=_mint_caveats(facts, steps),
+        caveats=caveats,
         evidence=Evidence(
             prepared=facts.prepared_at.date(),
             title=bounded_text(title),
@@ -238,6 +274,7 @@ def collapsed_record(
     summed: bool = True,
     adds: bool = True,
     variables: Sequence[str] | None = None,
+    reporters_summed: bool = False,
 ) -> DescriptionRecord:
     """The record of a derived version (`datasets_api.render.DerivedVersion`), derived from
     its base version's record. A `summed` version that `adds` nothing, a re-key keeping each
@@ -245,6 +282,9 @@ def collapsed_record(
     keeps the base's steps and caveats. `variables` are the StatVars the sum added, as bare
     dcids, where a `groupby.codes` selection kept some of those with data
     (`selected_summed_refs`); `None` reads every one with data in the trace (`summed_refs`).
+    `reporters_summed` says a total of the sum adds the rows of two or more reporting
+    organisations (`groupby.ReporterCheck`): the `sum_variables` step states it and a
+    `reporters_summed` caveat points at that step.
 
     It keeps the base's population, sources and builds, takes its series facts and its
     dimensions from the derived version's own figures and coverage (`_collapsed_variables`).
@@ -275,6 +315,7 @@ def collapsed_record(
         summed=summed,
         adds=adds,
         added=variables,
+        reporters_summed=reporters_summed,
     )
 
 
@@ -288,12 +329,15 @@ def _collapsed(
     summed: bool,
     adds: bool = True,
     added: Sequence[str] | None = None,
+    reporters_summed: bool = False,
 ) -> DescriptionRecord:
     """`base` as the record of the derived version `content_version`, holding `series` and the
     dimensions its role `columns` keep. A `summed` version that `adds` StatVars adds, after the
     base's steps, a `sum_variables` step naming `added`, else the variables with data in
-    the trace (`collapse_steps`), and where the base's steps are unknown the sum is the step
-    known to follow them. Any other keeps the base's steps and caveats."""
+    the trace, stating `reporters_summed` (`collapse_steps`), and where the base's steps are
+    unknown the sum is the step known to follow them. Its caveats are the base's as they hold
+    for the sum, then the `reporters_summed` caveat the sum step gives (`_step_caveats`). Any
+    other keeps the base's steps and caveats."""
     variables = (
         None
         if base.variables is None
@@ -302,21 +346,30 @@ def _collapsed(
     steps = base.known_steps
     if summed and adds:
         summed_variables = list(added) if added is not None else summed_refs(facts.trace)
-        steps = collapse_steps(base.known_steps, trace=facts.trace, variables=summed_variables)
+        steps = collapse_steps(
+            base.known_steps,
+            trace=facts.trace,
+            variables=summed_variables,
+            reporters_summed=reporters_summed,
+        )
         update: dict[str, object] = {
             "steps": None if base.steps is None else steps,
             "steps_after_unknown": steps if base.steps is None else MISSING,
             "caveats": None
             if base.caveats is None
-            else _collapsed_caveats(base.caveats, variable=base.id, summed=summed_variables),
+            else [
+                *_collapsed_caveats(base.caveats, variable=base.id, summed=summed_variables),
+                *_reporter_caveats(steps[-1:]),
+            ],
         }
     else:
         update = {}
+    caveats = cast("list[CaveatFact] | None", update.get("caveats", base.caveats))
     record = base.model_copy(
         update={
             "content_version": content_version,
             "schema_version": lowest_schema_version(
-                variables=variables, series=series, steps=steps
+                variables=variables, series=series, steps=steps, caveats=caveats
             ),
             "variables": variables,
             "series": series,
@@ -465,10 +518,12 @@ def collapse_steps(
     *,
     trace: Mapping[str, object],
     variables: Sequence[str] | None = None,
+    reporters_summed: bool = False,
 ) -> list[Step]:
     """The steps of a multi-contributor collapse of a version whose steps are `steps`: those,
     then a `sum_variables` step naming `variables`, the variables the sum added, else those
-    with data in the version's `trace`."""
+    with data in the version's `trace`. The step states `reporters_summed` when a total adds
+    the rows of two or more reporting organisations."""
     summed = list(variables) if variables is not None else summed_refs(trace)
     sum_step = Step(
         id=_next_step_id(steps),
@@ -478,6 +533,7 @@ def collapse_steps(
             count=len(summed),
             variables=[StepRef(ref=ref) for ref in summed[:MAX_SUMMED_NAMED]],
         ),
+        reporters_summed=True if reporters_summed else MISSING,
     )
     return [*steps, sum_step]
 
@@ -504,6 +560,55 @@ def selected_summed_refs(
     )
 
 
+@dataclass(frozen=True)
+class PublishedFrameFacts:
+    """What a publish's checks and record read of its frame, taken while the frame is held so
+    the frame can be freed before any record is read (`published_frame_facts`).
+
+    Every field is a count, a digest, or a set the records written from it hold: `cells` is
+    one entry per distinct `(provenance, stat_var)` cell, as the version's `incomplete_after`
+    record lists them (`lineage_incomplete.derived_incomplete_after`), and `summary` one entry
+    per distinct provenance, unit and method sequence, as its record's `by_source_unit` list
+    does (`materialise.statistics.SeriesSummary`)."""
+
+    frame_sha256: str
+    rows: int
+    periods: int
+    cells: frozenset[tuple[str | None, str]]
+    summary: SeriesSummary
+
+
+def published_frame_facts(frame: Frame) -> PublishedFrameFacts:
+    """The `PublishedFrameFacts` of the published `frame`: its hash (`frame_sha256`), its row
+    and period counts, its cells and its series summary (`frame_summary`)."""
+    table = frame.table
+    return PublishedFrameFacts(
+        frame_sha256=frame_sha256(frame),
+        rows=table.num_rows,
+        periods=_period_count(table),
+        cells=_frame_cells(table),
+        summary=frame_summary(frame),
+    )
+
+
+def _frame_cells(table: pa.Table) -> frozenset[tuple[str | None, str]]:
+    """The distinct `(provenance, stat_var)` cells of `table`'s rows, `None` for a frame with no
+    `provenance` column."""
+    if STAT_VAR_COLUMN not in table.column_names:
+        return frozenset()
+    stat_vars = table.column(STAT_VAR_COLUMN).to_pylist()
+    provenances = (
+        table.column(PROVENANCE_COLUMN).to_pylist()
+        if PROVENANCE_COLUMN in table.column_names
+        else [None] * len(stat_vars)
+    )
+    return frozenset(
+        (provenance, stat_var)
+        for stat_var, provenance in zip(stat_vars, provenances, strict=True)
+        if isinstance(stat_var, str)
+    )
+
+
 def publish_record(
     version: VersionRecord,
     *,
@@ -511,24 +616,43 @@ def publish_record(
     frame: Frame,
     computed_at: datetime.datetime,
 ) -> DescriptionRecord:
+    """The record of a published `ops_` version (`publish_record_of`), from the published
+    `frame` itself.
+
+    Raises:
+        ValueError: `version` holds a dataset version's facts.
+    """
+    return publish_record_of(
+        version, steps=steps, facts=published_frame_facts(frame), computed_at=computed_at
+    )
+
+
+def publish_record_of(
+    version: VersionRecord,
+    *,
+    steps: Sequence[Step] | None,
+    facts: PublishedFrameFacts,
+    computed_at: datetime.datetime,
+) -> DescriptionRecord:
     """The record of a published `ops_` version.
 
     Its inputs are the root versions its `retrieve` steps name, each with its id. Series facts
-    come from the frame's rows. Each step that left data out gets a `coverage_gap` caveat
-    pointing at it. Without steps, each input is a posted content version, the frame's
-    immediate lineage, with an unknown id, and the caveats and label evidence are unknown until
-    a later publish fills the steps (`version_descriptions.PublishDescriber.settle`).
+    come from the frame's rows, counted from `facts` under the continuations `version`'s
+    lineage stores (`SeriesSummary.counted`), as `frame_figures` counts them from the frame.
+    Each step that left data out gets a `coverage_gap` caveat pointing at it. Without steps,
+    each input is a posted content version, the frame's immediate lineage, with an unknown id,
+    and the caveats and label evidence are unknown until a later publish fills the steps
+    (`version_descriptions.PublishDescriber.settle`).
 
     Args:
         version: the version as recorded, with its frame lineage.
         steps: the posted step records, or `None` when the publish carried none.
-        frame: the published frame.
+        facts: what the publish read of its frame (`published_frame_facts`).
         computed_at: when the version was computed, which its citation gives as its date.
 
     Raises:
         ValueError: `version` holds a dataset version's facts.
     """
-    table = frame.table
     lineage = version.facts
     if not isinstance(lineage, FrameLineage):
         raise ValueError(f"{version.subject_id} holds no published frame's lineage")
@@ -537,9 +661,9 @@ def publish_record(
         basis="publish",
         steps=steps,
         series=series_facts(
-            frame_figures(frame, lineage=lineage),
-            rows=table.num_rows,
-            periods=len(set(table.column("time_period").to_pylist())),
+            facts.summary.counted(continued_series_of_entries(lineage.continuations)),
+            rows=facts.rows,
+            periods=facts.periods,
         ),
         computed_at=computed_at,
     )
@@ -559,7 +683,12 @@ def _computed_record(
     return DescriptionRecord(
         id=version.subject_id,
         content_version=version.content_version,
-        schema_version=lowest_schema_version(variables=None, series=series, steps=steps or ()),
+        schema_version=lowest_schema_version(
+            variables=None,
+            series=series,
+            steps=steps or (),
+            caveats=None if steps is None else _step_caveats(steps),
+        ),
         basis=basis,
         index_stamp=None,
         variables=None,
@@ -659,7 +788,7 @@ def backfill_record(
             series = series_facts(
                 frame_figures(frame, lineage=facts),
                 rows=table.num_rows,
-                periods=len(set(table.column("time_period").to_pylist())),
+                periods=_period_count(table),
             )
         record = _computed_record(
             version, basis="backfill", steps=None, series=series, computed_at=recorded_at
@@ -707,7 +836,9 @@ def _backfilled_dataset_record(
     record = DescriptionRecord(
         id=version.subject_id,
         content_version=version.content_version,
-        schema_version=lowest_schema_version(variables=variables, series=series, steps=steps or ()),
+        schema_version=lowest_schema_version(
+            variables=variables, series=series, steps=steps or (), caveats=caveats
+        ),
         basis="backfill",
         index_stamp=_index_stamp(code_index) if variables.dimensions is not None else None,
         variables=variables,
@@ -743,7 +874,9 @@ def _backfilled_collapse(
     summed: bool,
 ) -> DescriptionRecord:
     """A collapse's backfilled record: derived from `base` with `own`'s series facts and the
-    dimensions its `statistics`, else its stored output profile, say its frame keeps."""
+    dimensions its `statistics`, else its stored output profile, say its frame keeps. Its sum
+    step states `reporters_summed`, and a `reporters_summed` caveat points at it, when the
+    stored warnings hold that code, as the minted record does (`collapsed_record`)."""
     record = _collapsed(
         base,
         facts,
@@ -751,6 +884,7 @@ def _backfilled_collapse(
         series=own.series,
         columns=_collapse_columns(facts, statistics),
         summed=summed,
+        reporters_summed=any(warning.get("code") == REPORTERS_SUMMED for warning in facts.warnings),
     )
     return record.model_copy(update={"basis": "backfill"})
 
@@ -819,16 +953,22 @@ def stored_warning_facts(
     (`trace.origin_gaps`), as `_mint_caveats` reads them. A code routed to a gap, diagnostics or
     the manifest's warnings adds nothing to the record.
 
+    The codes routed to a step are read first, so a caveat code reads the steps they add.
+    `reporters_summed` states the flag on the last `sum_variables` step, the trace's or the
+    one `stat_vars_summed` adds, and a `reporters_summed` caveat pointing at it, as the mint
+    states them on the sum it appends (`collapse_steps`).
+
     A code whose fact cannot be stated, because its message names nothing in a format its
-    producer wrote or the trace holds no step for it to point at, adds nothing and is listed
-    in the third member. A step it should have stated leaves the steps incomplete, so they
-    are `None`, served as a gap, and each caveat pointing at a step goes with them.
+    producer wrote or the steps hold none for it to point at, adds nothing and is listed in
+    the third member; `reporters_summed` with no `sum_variables` step is one. A step it should
+    have stated leaves the steps incomplete, so they are `None`, served as a gap, and each
+    caveat pointing at a step goes with them.
     """
     steps = list(steps)
     caveats = _mint_caveats(facts, steps)
     unstated: list[str] = []
     steps_incomplete = False
-    for warning in facts.warnings:
+    for warning in sorted(facts.warnings, key=_caveat_route):
         code = warning.get("code")
         route = WARNING_DESTINATIONS.get(code) if isinstance(code, str) else None
         if route is None or route.destination not in ("step", "caveat"):
@@ -841,6 +981,13 @@ def stored_warning_facts(
     if steps_incomplete:
         return None, [caveat for caveat in caveats if caveat.step is None], unstated
     return steps, caveats, unstated
+
+
+def _caveat_route(warning: Mapping[str, object]) -> bool:
+    """Whether `warning`'s code routes to anything but a step, so step codes sort first."""
+    code = warning.get("code")
+    route = WARNING_DESTINATIONS.get(code) if isinstance(code, str) else None
+    return route is None or route.destination != "step"
 
 
 class _Unstated(Exception):
@@ -930,6 +1077,136 @@ def _un_unread_caveat(
     caveats.append(CaveatFact(kind="coverage_gap", entities=entities, count=count))
 
 
+def _reporters_caveat(
+    _warning: Mapping[str, object],
+    _facts: ManifestFacts,
+    steps: list[Step],
+    caveats: list[CaveatFact],
+) -> None:
+    # The caveat points at the last sum step; with none it has nothing to point at.
+    summed = [index for index, step in enumerate(steps) if step.op == _SUM_VARIABLES_OP]
+    if not summed:
+        raise _Unstated
+    step = steps[summed[-1]].model_copy(update={"reporters_summed": True})
+    steps[summed[-1]] = step
+    caveat = CaveatFact(kind="reporters_summed", step=step.id)
+    if caveat not in caveats:
+        caveats.append(caveat)
+
+
+def served_record(
+    record: DescriptionRecord, *, warnings: Sequence[Mapping[str, object]]
+) -> DescriptionRecord:
+    """`record` with the reporter verdict `warnings` give, the warnings the version's manifest
+    serves: a dataset version's stored warnings, a computed version's derived manifest warnings
+    from its serving run row (`derived.served_run_warnings`). The warnings decide which kind
+    the description states, as step members and as caveats, so the description and the manifest
+    agree whoever wrote the record.
+
+    Where the warnings hold `reporters_summed`, the steps the record flags `reporters_summed`
+    keep their flags, since the warning names no step and the run that flagged them knew which
+    one summed; a record flagging none gets the flag on a dataset version's last sum step, as a
+    mint states it, or on a computed version's last step, the step whose result is the frame.
+    Each flagged step has a caveat pointing at it, and a record with no step to flag keeps the
+    `reporters_summed` caveats it stores. Else, where they hold `reporters_combined`, one caveat
+    naming nothing counts its `reporting_organisation_count`, and a computed version's last step
+    states the same count. Every other reporter flag, count and caveat gives way. A reporter
+    caveat the served record states takes the place of a stored one, in order, and one with no
+    stored place is appended; a record already stating the verdict is returned as it is. A pure
+    function of the warnings, reading no frame. A record whose caveats are unknown keeps them
+    unknown, and its steps are restated."""
+    summed = any(warning.get("code") == REPORTERS_SUMMED for warning in warnings)
+    combined = [] if summed else _combined_caveats(warnings)
+    steps = [
+        step.model_copy(
+            update={
+                "reporters_combined": MISSING,
+                **({} if summed else {"reporters_summed": MISSING}),
+            }
+        )
+        if step.reporters_combined is not MISSING
+        or (not summed and step.reporters_summed is not MISSING)
+        else step
+        for step in record.steps or ()
+    ]
+    stated: list[CaveatFact] = []
+    if summed:
+        flagged = [
+            index for index, step in enumerate(steps) if step.reporters_summed is not MISSING
+        ]
+        if not flagged:
+            if record.computed is None:
+                flagged = [i for i, step in enumerate(steps) if step.op == _SUM_VARIABLES_OP][-1:]
+            elif steps:
+                flagged = [len(steps) - 1]
+            for index in flagged:
+                steps[index] = steps[index].model_copy(update={"reporters_summed": True})
+        stated = (
+            [CaveatFact(kind="reporters_summed", step=steps[index].id) for index in flagged]
+            if flagged
+            else [c for c in record.caveats or () if c.kind == "reporters_summed"]
+        )
+    if combined:
+        stated = combined
+        if record.computed is not None and steps:
+            steps[-1] = steps[-1].model_copy(update={"reporters_combined": combined[0].count})
+    caveats = None if record.caveats is None else _in_stored_places(record.caveats, stated)
+    served_steps = steps if record.steps is not None else None
+    if caveats == record.caveats and served_steps == record.steps:
+        return record
+    version = lowest_schema_version(
+        variables=record.variables,
+        series=record.series,
+        steps=served_steps or [],
+        caveats=caveats or [],
+    )
+    return record.model_copy(
+        update={
+            "caveats": caveats,
+            "steps": served_steps,
+            "schema_version": max(record.schema_version, version),
+        }
+    )
+
+
+def _in_stored_places(
+    stored: Sequence[CaveatFact], stated: Sequence[CaveatFact]
+) -> list[CaveatFact]:
+    """`stored` with its reporter caveats replaced, in order, by `stated`: each stored one takes
+    the next stated one or is dropped when none is left, and stated ones left over are
+    appended."""
+    pending = iter(stated)
+    served: list[CaveatFact] = []
+    for caveat in stored:
+        if caveat.kind not in (_COMBINED, "reporters_summed"):
+            served.append(caveat)
+        elif (replacement := next(pending, None)) is not None:
+            served.append(replacement)
+    served.extend(pending)
+    return served
+
+
+def _combined_caveat(
+    _warning: Mapping[str, object],
+    _facts: ManifestFacts,
+    _steps: list[Step],
+    _caveats: list[CaveatFact],
+) -> None:
+    """States nothing: a read states a dataset version's `reporters_combined` caveat from its
+    stored warnings (`served_record`)."""
+
+
+def _combined_caveats(warnings: Sequence[Mapping[str, object]]) -> list[CaveatFact]:
+    """The `reporters_combined` caveat of a version whose `warnings` hold that code, counting
+    the reporting organisations its `reporting_organisation_count` states. It names nothing: it
+    holds for the whole frame. A warning stated without a count of two or more gives none."""
+    for warning in warnings:
+        count = warning.get("reporting_organisation_count")
+        if warning.get("code") == REPORTERS_COMBINED and isinstance(count, int) and count >= 2:
+            return [CaveatFact(kind=_COMBINED, count=count)]
+    return []
+
+
 def _counted_refs(warning: Mapping[str, object], field: str) -> tuple[list[str], int | None]:
     """The bare dcids of the refs a warning's counted `field` carries, and how many it counts
     in all when it carries only some (`CountedRefsModel`). Raises `_Unstated` when the warning
@@ -950,6 +1227,8 @@ _STORED_WARNING_TRANSLATIONS: Mapping[str, _Translation] = {
     "deflator_projected": _projected_caveat,
     "withheld_by_registry": _withheld_caveat,
     "un_system_unavailable": _un_unread_caveat,
+    "reporters_summed": _reporters_caveat,
+    "reporters_combined": _combined_caveat,
 }
 """How a backfill states each code `WARNING_DESTINATIONS` routes to a step or caveat."""
 
@@ -1250,8 +1529,11 @@ def _resolved(trace: Mapping[str, object]) -> list[tuple[str, int | None]]:
 # Series facts
 
 
-def series_facts(figures: SeriesFigures, *, rows: int | None, periods: int | None) -> SeriesFacts:
-    """A version's series facts, from its series figures and its row and period counts. Role
+def series_facts(
+    figures: SeriesFigures | SeriesCounts, *, rows: int | None, periods: int | None
+) -> SeriesFacts:
+    """A version's series facts, from its series figures, or the counts of its series summary
+    under its continuations (`SeriesSummary.counted`), and its row and period counts. Role
     names and source refs pass through `bounded_text`, since a published frame's cells hold
     longer text than a record does."""
     return SeriesFacts(
@@ -1281,13 +1563,109 @@ def series_facts(figures: SeriesFigures, *, rows: int | None, periods: int | Non
     )
 
 
+FIGURES_SLICE_ROWS = 5_000
+"""The rows `frame_figures` computes statistics over at once: a slice holds at most this many
+unless one `(stat_var, role cells)` group alone holds more, and a short slice may precede a
+group longer than the bound. Two cases defeat the bound: a frame in which a group appears in
+more than one run is folded in one pass, and group detection reads the `stat_var` and role
+columns of the whole frame. Smaller slices lower the peak memory of the record build and add
+per-slice time."""
+
+
 def frame_figures(frame: Frame, *, lineage: FrameLineage) -> SeriesFigures:
     """The series figures of an `ops_` version's frame, folded as a mint folds its statistics
     tables, a series and the estimates continuing it counting once under the continuations its
-    `lineage` stores (`FrameLineage.continuations`), as Presentation groups them."""
-    sink = SeriesStatisticsSink(continuing=continued_series_of_entries(lineage.continuations))
-    sink.write(compute_series_statistics_table(frame))
-    return sink.finish().figures
+    `lineage` stores (`FrameLineage.continuations`), as Presentation groups them.
+
+    The statistics are computed over `_series_slices` of the frame and folded with no
+    Parquet file, so one pass holds at most one slice's rows in working memory; the figures
+    equal one pass over the whole frame. Two cases defeat the slicing: a frame in which a
+    group appears in more than one run is folded in one pass (logged as
+    `FIGURES_UNORDERED_EVENT`, only for a frame longer than `FIGURES_SLICE_ROWS`; a shorter
+    frame folds in one pass before group detection runs), and group detection reads the
+    `stat_var` and role columns of the whole frame."""
+    return fold_series_figures(
+        (
+            compute_series_statistics_table(part)
+            for part in _series_slices(frame, rows=FIGURES_SLICE_ROWS)
+        ),
+        continuing=continued_series_of_entries(lineage.continuations),
+    )
+
+
+def frame_summary(frame: Frame) -> SeriesSummary:
+    """The series summary of an `ops_` version's frame (`materialise.statistics.SeriesSummary`),
+    computed over the slices `frame_figures` folds, so `frame_summary(frame).counted(continuing)`
+    gives the figures `frame_figures` gives under the lineage storing those continuations."""
+    return summarise_series(
+        compute_series_statistics_table(part)
+        for part in _series_slices(frame, rows=FIGURES_SLICE_ROWS)
+    )
+
+
+def _series_slices(frame: Frame, *, rows: int) -> Iterator[Frame]:
+    """`frame` in consecutive slices of at most `rows` rows, each cut where the
+    `(stat_var, role cells)` group changes, so a group longer than `rows` is one slice.
+
+    A series' grain adds unit, method and provenance to that group, and a continuing row pairs
+    with a row of the same group (`continued_series.continuation_leads`), so no series and no
+    continuation spans two slices. Slices keep the frame's row order, so the statistics rows of
+    the slices, in order, are the rows of the whole frame in its order, and the fold
+    (`fold_series_figures`) gives the same figures.
+
+    A canonical frame orders its rows by `collation_sort_keys` over `stat_var`, the role
+    columns, then the rest of its grain (`grammar.derive_columns`), so each group's rows are
+    contiguous; a publish checks that order when it hashes the frame (`frame_sha256`). Groups
+    contiguous in any order slice alike, and the figures stay in first-appearance order. A
+    frame in which a group appears in more than one run is one slice."""
+    table = frame.table
+    count = table.num_rows
+    if count <= rows:
+        yield frame
+        return
+    starts = _group_starts(frame)
+    if starts is None:
+        logger.warning(
+            "description record: a frame group appears in more than one run, "
+            "computing figures in one pass rows=%d",
+            count,
+            extra={JSON_FIELDS_ATTR: {"event": FIGURES_UNORDERED_EVENT, "rows": count}},
+        )
+        yield frame
+        return
+    cut = 0
+    while cut < count:
+        end = int(starts[np.searchsorted(starts, cut + rows, side="right") - 1])
+        if end <= cut:
+            end = int(starts[np.searchsorted(starts, cut, side="right")])
+        yield Frame(columns=frame.columns, table=table.slice(cut, end - cut))
+        cut = end
+
+
+def _group_starts(frame: Frame) -> np.ndarray | None:
+    """The row positions where each `(stat_var, role cells)` group of `frame` starts, then
+    its row count, or `None` when a group appears in more than one run (more runs than
+    distinct group keys), the one case in which slicing would split a group. The whole-frame
+    comparison arrays are freed on return, before the first slice is cut."""
+    table = frame.table
+    count = table.num_rows
+    group_columns = frame.columns[: frame.columns.index(TIME_PERIOD_COLUMN)]
+    keys = collation_sort_keys(table, group_columns)
+    # Each row against the one before it: `same` where its group key is equal, compared
+    # column by column.
+    same = pa.repeat(pa.scalar(True), count - 1)
+    for column in keys.columns:
+        values = column.chunk(0) if column.num_chunks == 1 else column.combine_chunks()
+        same = pc.and_(pc.equal(values.slice(1), values.slice(0, count - 1)), same)
+    starts = np.concatenate(([0], pc.add(pc.indices_nonzero(pc.invert(same)), 1).to_numpy()))
+    if keys.take(starts).group_by(keys.column_names).aggregate([]).num_rows < len(starts):
+        return None
+    return np.concatenate((starts, [count]))
+
+
+def _period_count(table: pa.Table) -> int:
+    """How many distinct `time_period` cells `table` holds, a null counting as one."""
+    return pc.count_distinct(table.column(TIME_PERIOD_COLUMN), mode="all").as_py()
 
 
 def unit_from_cell(cell: str | Mapping[str, object] | None) -> Unit:
@@ -1506,11 +1884,27 @@ def computed_inputs(steps: Sequence[Step]) -> list[InputVersion]:
 
 
 def _step_caveats(steps: Sequence[Step]) -> list[CaveatFact]:
-    """A `coverage_gap` caveat pointing at each step that left data out."""
+    """A `coverage_gap` caveat pointing at each step that left data out, then a
+    `reporters_summed` caveat pointing at each step that summed the rows of several reporting
+    organisations (`_reporter_caveats`)."""
     return [
-        CaveatFact(kind="coverage_gap", step=step.id)
+        *(
+            CaveatFact(kind="coverage_gap", step=step.id)
+            for step in steps
+            if isinstance(step.left_out, list) and step.left_out
+        ),
+        *_reporter_caveats(steps),
+    ]
+
+
+def _reporter_caveats(steps: Sequence[Step]) -> list[CaveatFact]:
+    """A `reporters_summed` caveat pointing at each of `steps` that states
+    `Step.reporters_summed`. No record stores the `reporters_combined` caveat: a read states it
+    (`served_record`)."""
+    return [
+        CaveatFact(kind="reporters_summed", step=step.id)
         for step in steps
-        if isinstance(step.left_out, list) and step.left_out
+        if step.reporters_summed is not MISSING
     ]
 
 

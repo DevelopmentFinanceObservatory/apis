@@ -23,8 +23,9 @@ import httpx
 import pytest
 
 from datasets_api import version_descriptions
-from datasets_api.description_record import publish_record
+from datasets_api.description_record import publish_record_of
 from datasets_api.description_store import DESCRIPTION_RECORD_INVALID_MARKER
+from datasets_api.ledger import Reservation, held_reservation
 from datasets_api.version_descriptions import MintDescriber, PublishDescriber
 from datasets_api.versions import DESCRIPTION_BUILD_FAILED_MARKER
 from dc_graph import GraphCapExceededError, GraphDeadlineExceededError
@@ -148,6 +149,45 @@ def test_a_collapsed_head_writes_a_record_derived_from_its_base_versions_record(
     assert raw is not None
     assert derived is not None
     _assert_derived_from_raw(derived, raw)
+
+
+def _watch_label_reads(monkeypatch: pytest.MonkeyPatch) -> list[Reservation | None]:
+    """For each description label read from here on, the reservation the context holds."""
+    reads: list[Reservation | None] = []
+    read_labels = version_descriptions.read_labels
+
+    def reading(*args, **kwargs):
+        reads.append(held_reservation())
+        return read_labels(*args, **kwargs)
+
+    monkeypatch.setattr(version_descriptions, "read_labels", reading)
+    return reads
+
+
+@pytest.mark.parametrize("served", ["mint", "head"])
+def test_a_collapse_label_read_holds_no_reservation(
+    monkeypatch: pytest.MonkeyPatch, served: str
+) -> None:
+    """A mint's and a head render's description label reads wait on the graph after every file
+    is stored, so each runs once its reservation has ended, and both records are stored with
+    the labels read. A mint reads the raw version's labels, then the collapse's once the
+    rendering that collapses it has ended."""
+    store = FakeVersionRecordDatasetStore()
+    client = datasets_client(store, fixture="family")
+    if served == "mint":
+        reads = _watch_label_reads(monkeypatch)
+        manifest = mint_family(client, options=GROUPBY_OPTIONS)
+    else:
+        raw = mint_family(client, options={"bundle": False})
+        reads = _watch_label_reads(monkeypatch)
+        response = client.get(f"/api/datasets/{raw['definition']['spec_id']}?{GROUPBY_QUERY}")
+        assert response.status_code == 200, response.text
+        manifest = response.json()
+        assert manifest["trace"]["served_from"] == "head"
+
+    assert reads == ([None, None] if served == "mint" else [None])
+    spec_id = manifest["definition"]["spec_id"]
+    assert read_record(store, subject_id=spec_id, content_version=manifest["content_version"])
 
 
 def test_a_collapsed_head_whose_base_holds_no_record_is_logged_without_one(
@@ -292,7 +332,9 @@ def _publish(client) -> tuple[str, str]:
         pytest.param((version_descriptions, "mint_record"), _mint, id="mint-before-the-write"),
         pytest.param((MintDescriber, "describe"), _mint, id="mint-in-the-write"),
         pytest.param(
-            (version_descriptions, "publish_record"), _publish, id="publish-before-the-write"
+            (version_descriptions, "publish_record_of"),
+            _publish,
+            id="publish-before-the-write",
         ),
         pytest.param((PublishDescriber, "describe"), _publish, id="publish-in-the-write"),
     ],
@@ -442,6 +484,30 @@ def test_a_publish_label_read_is_bounded_and_a_failed_one_still_stores_the_recor
     assert record.evidence.labels == []
 
 
+def test_a_publish_label_read_holds_no_reservation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The publish's label read waits on the graph, so it runs once the publish's reservation
+    has ended, and the record is stored with the labels read."""
+    held_at_read: list[bool] = []
+    lookup = EnrichmentLookup.lookup
+
+    def watched(self: EnrichmentLookup, refs, *, deadline: float | None = None):
+        held_at_read.append(held_reservation() is not None)
+        return lookup(self, refs, deadline=deadline)
+
+    monkeypatch.setattr(EnrichmentLookup, "lookup", watched)
+    store = FakeVersionRecordDatasetStore()
+
+    response = publish(datasets_client(store), publish_body(steps=_summing_steps()))
+
+    assert response.status_code == 200, response.text
+    assert held_at_read == [False]
+    record = read_record(store, subject_id=OPS_ID, content_version=OCV)
+    assert record is not None
+    assert served_steps(record) == _summing_steps()
+
+
 def test_a_publish_reads_its_labels_under_the_requests_graph_release() -> None:
     """The label read on the work executor reads the code index from the release the request
     bound, so the record is stored. Lost on the pool thread, the binding would fail the read and
@@ -462,9 +528,9 @@ def test_a_publish_builds_its_record_once(monkeypatch: pytest.MonkeyPatch) -> No
 
     def counted(*args: object, **kwargs: object) -> object:
         built.append(args)
-        return publish_record(*args, **kwargs)
+        return publish_record_of(*args, **kwargs)
 
-    monkeypatch.setattr(version_descriptions, "publish_record", counted)
+    monkeypatch.setattr(version_descriptions, "publish_record_of", counted)
     store = FakeVersionRecordDatasetStore()
 
     response = publish(datasets_client(store), publish_body(steps=quotient_steps()))

@@ -14,11 +14,21 @@ import logging
 import time
 from collections.abc import AsyncGenerator, Sequence
 from dataclasses import dataclass
+from typing import cast
 
 from search.engine.assemble import definite_departures
+from search.engine.conjoin import BINDING_FOLDED
+from search.engine.deadline import _await_bounded
 from search.engine.departures import NO_ENTITY_WORDS, surviving_facts
 from search.engine.errors import GraphInfraError
-from search.engine.events import Event, LateDepartures, ObservationsEvent, PlaceOptionsEvent
+from search.engine.events import (
+    Event,
+    FacetOptionsEvent,
+    LateDepartures,
+    ObservationsEvent,
+    PartSources,
+    PlaceOptionsEvent,
+)
 from search.engine.region import (
     OBSERVATIONS_TIMED_OUT,
     OPTION_COVERAGE_TIMED_OUT,
@@ -27,7 +37,9 @@ from search.engine.region import (
     _OptionProbeResult,
 )
 from search.engine.region.un_system import refused_places, refused_places_fact
-from search.models import DefinitePart, Resolution, Warning, omitted_observations
+from search.engine.sources.wire import SOURCES_STEP, part_readings, sources_of
+from search.models import DefinitePart, FacetOptions, Resolution, Warning, omitted_observations
+from series_coverage.shared import CoverageSnapshot
 
 logger = logging.getLogger(__name__)
 
@@ -114,6 +126,7 @@ async def _stream_slot_options(
     response: Resolution | None,
     answered: Sequence[RegionResult],
     place_options_budget_s: float = PLACE_OPTIONS_BUDGET_S,
+    coverage: CoverageSnapshot | None = None,
 ) -> AsyncGenerator[Event]:
     """Stream trailing enrichment events as slot, observation, or place tasks finish.
 
@@ -136,7 +149,9 @@ async def _stream_slot_options(
     part of `response` a finished observations read changes (`late_departures`) to
     `late_departures_out`, for the caller to include in `done`. `answered` holds the
     region each part of `response` was built from, in part order; a `None` response
-    (a caller with no parts to restate) collects no late departures.
+    (a caller with no parts to restate) collects no late departures. A provenance
+    facet_options event carries the complete `sources` of each part answering with its Spec,
+    minted against `coverage`, the request's snapshot (`_with_part_sources`).
     """
     task_kind, task_deadline = _place_options_task_kind_deadlines(
         regions,
@@ -247,6 +262,14 @@ async def _stream_slot_options(
                     if (late := late_departures(source, events=events, warnings=warns)) is not None
                 )
                 for ev in events:
+                    if isinstance(ev, FacetOptionsEvent) and ev.axis == "provenance":
+                        ev = await _bounded_part_sources(
+                            ev,
+                            response=response,
+                            answered=answered,
+                            coverage=coverage,
+                            deadline=deadline,
+                        )
                     yield ev
     finally:
         for t in all_tasks:
@@ -280,6 +303,92 @@ async def stream_place_options(
             if not t.done():
                 t.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+
+
+async def _bounded_part_sources(
+    event: FacetOptionsEvent,
+    *,
+    response: Resolution | None,
+    answered: Sequence[RegionResult],
+    coverage: CoverageSnapshot | None,
+    deadline: float,
+) -> FacetOptionsEvent:
+    """`event` with its parts' sources (`_with_part_sources`), rebuilt off the event loop
+    and bounded by `deadline`, the request's monotonic deadline. Unchanged once the deadline
+    has passed, where the rebuild runs past it, and where it raises, which is logged, so the
+    stream goes on."""
+    if time.monotonic() >= deadline:
+        return event
+    try:
+        return await _await_bounded(
+            asyncio.to_thread(
+                _with_part_sources,
+                event,
+                response=response,
+                answered=answered,
+                coverage=coverage,
+            ),
+            deadline=deadline,
+        )
+    except TimeoutError:
+        logger.warning("the sources of %s ran past the deadline", event.spec_id)
+    except Exception:
+        logger.exception("the sources of %s failed to rebuild", event.spec_id)
+    return event
+
+
+def _with_part_sources(
+    event: FacetOptionsEvent,
+    *,
+    response: Resolution | None,
+    answered: Sequence[RegionResult],
+    coverage: CoverageSnapshot | None,
+) -> FacetOptionsEvent:
+    """`event`, a provenance facet_options event, carrying the complete `sources` of each
+    definite part of `response` answering with its Spec, rebuilt with the event's options on
+    that Spec (`sources.wire.sources_of`) from what each part's region gives
+    (`sources.wire.part_readings`), each read with the streamed options, so a part that is
+    its own origin carries them as its origin's publishers. Unchanged without a response
+    or coverage, and where no
+    part answers with the Spec. The time the rebuild took is logged under `sources`."""
+    if response is None or coverage is None or len(answered) != len(response.parts):
+        return event
+    parts = list(response.parts)
+    indices = [
+        index
+        for index, part in enumerate(parts)
+        if isinstance(part, DefinitePart) and part.spec.spec_id == event.spec_id
+    ]
+    if not indices:
+        return event
+    streamed = FacetOptions(
+        axis=event.axis, options=event.options, truncated=event.truncated, source="observed"
+    )
+    for index in indices:
+        part = cast("DefinitePart", parts[index])
+        resolved = part.spec.resolved
+        facet_options = [*(o for o in resolved.facet_options if o.axis != event.axis), streamed]
+        spec = part.spec.model_copy(
+            update={"resolved": resolved.model_copy(update={"facet_options": facet_options})}
+        )
+        parts[index] = part.model_copy(update={"spec": spec})
+    started = time.monotonic()
+    readings = part_readings(answered, parts)
+    sources = [
+        PartSources(
+            part_index=index,
+            sources=sources_of(parts, readings, index, echo=response.query_echo, coverage=coverage),
+        )
+        for index in indices
+    ]
+    logger.info(
+        "%s of %d part(s) rebuilt for the provenance options of %s in %.0f ms",
+        SOURCES_STEP,
+        len(indices),
+        event.spec_id,
+        (time.monotonic() - started) * 1000,
+    )
+    return event.model_copy(update={"sources": sources})
 
 
 @dataclass(frozen=True)
@@ -342,9 +451,10 @@ def late_departures(
     returned, or `None` when they equal the list the part shipped.
 
     The list is built as the part built its own (`assemble.definite_departures`), from its
-    own heading words, warnings and operations and the facts raised beside the warnings the
-    part, its envelope or its region's unapplied qualifiers hold, so a folded part keeps the
-    list of a folded part. The read's observations join the Spec, so `modelled_values` reads
+    own heading words, warnings and operations, the facts raised beside the warnings the
+    part, its envelope or its region's unapplied qualifiers hold, and the facts no warning
+    discloses (`RegionResult.inferred_facts`, `unpublished_whole_facts`), so a folded part
+    keeps the list of a folded part. The read's observations join the Spec, so `modelled_values` reads
     modelled and projected series, and places the UN front door refused during the read join
     as raised `entity_unavailable` facts (`un_system.refused_places_fact`), merged into one
     per role with those the part states. A client replaces the part's list with it."""
@@ -381,6 +491,16 @@ def late_departures(
             *source.envelope_warnings,
         ],
     )
+    # The departures no warning discloses join the list as `conjoin._build_part` joins them,
+    # on every part but a folded one.
+    unwarned = (
+        ()
+        if any(warning.code == BINDING_FOLDED for warning in part.warnings)
+        else (
+            *source.representative.inferred_facts,
+            *source.representative.unpublished_whole_facts.get(spec.spec_id, ()),
+        )
+    )
     read = (
         spec
         if observed is None
@@ -391,7 +511,7 @@ def late_departures(
     learned = definite_departures(
         read,
         variable_text=part.variable_text,
-        raised=[*raised, *refused],
+        raised=[*raised, *unwarned, *refused],
         operations=part.operations,
         entity_words=entity_words,
         members_in_words=source.region.members_in_words,

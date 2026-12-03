@@ -18,7 +18,6 @@ from materialise import (
 )
 from materialise.ceiling import DEFAULT_SYNC_CEILING_ROWS
 from materialise.convert import merged_record
-from materialise.enrichment import EnrichmentLookup
 from materialise.errors import MaterialisationUsageError, OverCeilingError
 from materialise.facets import FacetBinding, UnitRequest
 from materialise.frame_build import Frame
@@ -221,7 +220,6 @@ def test_member_converts_to_eur_current_and_unit_cells_are_the_struct():
         graph=graph,
         materialiser_build="test-build",
         capability_version="v1",
-        enrichment=EnrichmentLookup(graph),
         parties={},
         rate_cache=RateTableCache(),
         coverage=coverage,
@@ -264,7 +262,6 @@ def test_member_loads_both_tables_for_constant_prices():
         graph=graph,
         materialiser_build="test-build",
         capability_version="v1",
-        enrichment=EnrichmentLookup(graph),
         parties={},
         rate_cache=RateTableCache(),
         coverage=coverage,
@@ -314,7 +311,6 @@ def _constant_usd_member(
         "graph": graph,
         "materialiser_build": "test-build",
         "capability_version": "v1",
-        "enrichment": EnrichmentLookup(graph),
         "parties": {},
         "rate_cache": RateTableCache(),
         "ceiling": ceiling,
@@ -354,7 +350,6 @@ def test_native_current_passes_values_through():
         graph=graph,
         materialiser_build="test-build",
         capability_version="v1",
-        enrichment=EnrichmentLookup(graph),
         parties={},
         rate_cache=RateTableCache(),
         coverage=coverage,
@@ -386,7 +381,6 @@ def test_ref_form_unit_binding_stays_unconverted():
         graph=graph,
         materialiser_build="test-build",
         capability_version="v1",
-        enrichment=EnrichmentLookup(graph),
         parties={},
         coverage=coverage,
     )
@@ -448,7 +442,6 @@ def test_recipe_not_declared_refuses_before_any_data_request():
             graph=graph,
             materialiser_build="test-build",
             capability_version="v1",
-            enrichment=EnrichmentLookup(graph),
             parties={},
             rate_cache=RateTableCache(),
         )
@@ -470,7 +463,6 @@ def test_member_with_request_unit_binding_and_no_rate_cache_raises_before_any_sd
             graph=graph,
             materialiser_build="test-build",
             capability_version="v1",
-            enrichment=EnrichmentLookup(graph),
             parties={},
         )
     assert requests == []  # no SDMX call at all: refused before any fetch
@@ -518,7 +510,6 @@ def test_latest_window_refuses_rate_coverage_gap_on_the_chosen_year_only():
             graph=graph,
             materialiser_build="test-build",
             capability_version="v1",
-            enrichment=EnrichmentLookup(graph),
             parties={},
             rate_cache=RateTableCache(),
             coverage=coverage,
@@ -587,7 +578,6 @@ def test_group_with_request_unit_binding_and_no_rate_cache_raises_before_any_sdm
             graph=graph,
             materialiser_build="test-build",
             capability_version="v1",
-            enrichment=EnrichmentLookup(graph),
             parties={},
         )
     assert requests == []  # no SDMX call at all: refused before any fetch
@@ -617,7 +607,6 @@ def test_group_with_ref_unit_binding_stays_unconverted():
         graph=graph,
         materialiser_build="test-build",
         capability_version="v1",
-        enrichment=EnrichmentLookup(graph),
         parties={},
         coverage=coverage,
     )
@@ -718,7 +707,6 @@ def test_group_converts_both_members_to_eur_current_with_one_concat_schema():
         graph=graph,
         materialiser_build="test-build",
         capability_version="v1",
-        enrichment=EnrichmentLookup(graph),
         parties={},
         rate_cache=RateTableCache(),
         coverage=coverage,
@@ -828,7 +816,6 @@ def test_group_plans_no_conversion_for_a_member_it_leaves_unserved():
         graph=graph,
         materialiser_build="test-build",
         capability_version="v1",
-        enrichment=EnrichmentLookup(graph),
         parties={},
         rate_cache=RateTableCache(),
         coverage=coverage,
@@ -877,7 +864,6 @@ def test_group_with_an_empty_member_keeps_the_struct_unit_type():
         graph=graph,
         materialiser_build="test-build",
         capability_version="v1",
-        enrichment=EnrichmentLookup(graph),
         parties={},
         rate_cache=RateTableCache(),
         coverage=coverage,
@@ -952,7 +938,6 @@ def test_group_uniform_request_passes_groupby_homogeneity():
         graph=graph,
         materialiser_build="test-build",
         capability_version="v1",
-        enrichment=EnrichmentLookup(graph),
         parties={},
         rate_cache=RateTableCache(),
         coverage=coverage,
@@ -1014,7 +999,6 @@ def test_group_role_shaped_request_refuses_groupby_homogeneity():
         graph=graph,
         materialiser_build="test-build",
         capability_version="v1",
-        enrichment=EnrichmentLookup(graph),
         parties={},
         rate_cache=RateTableCache(),
         coverage=coverage,
@@ -1078,7 +1062,6 @@ def test_group_rate_coverage_gap_preempts_the_pooled_ceiling_check():
             graph=graph,
             materialiser_build="test-build",
             capability_version="v1",
-            enrichment=EnrichmentLookup(graph),
             parties={},
             rate_cache=RateTableCache(),
             ceiling=1,
@@ -1163,7 +1146,6 @@ def test_group_role_shaped_rate_coverage_gap_preempts_the_pooled_ceiling_check()
             graph=graph,
             materialiser_build="test-build",
             capability_version="v1",
-            enrichment=EnrichmentLookup(graph),
             parties={},
             rate_cache=RateTableCache(),
             ceiling=1,
@@ -1348,7 +1330,6 @@ def test_a_converted_group_sharing_one_provenance_reads_the_graph_once_more_than
             graph=graph,
             materialiser_build="test-build",
             capability_version="v1",
-            enrichment=EnrichmentLookup(graph),
             parties={},
             rate_cache=RateTableCache(),
             coverage=coverage,
@@ -1444,7 +1425,6 @@ def test_group_members_share_one_table_when_the_refresh_date_moves_between_loads
         graph=graph,
         materialiser_build="test-build",
         capability_version="v1",
-        enrichment=EnrichmentLookup(graph),
         parties={},
         rate_cache=RateTableCache(),
         coverage=_coverage_for(
@@ -1606,7 +1586,6 @@ def test_a_converted_mint_stores_the_records_a_series_roles_preview_gives(
         graph=graph,
         materialiser_build="test-build",
         capability_version="v1",
-        enrichment=EnrichmentLookup(graph),
         parties={},
         rate_cache=RateTableCache(),
         coverage=coverage,
@@ -1681,3 +1660,60 @@ def test_a_preview_with_series_roles_requires_a_series_limit(series_limit: int |
             series_roles=("financingProvider",),
             series_limit=series_limit,
         )
+
+
+def test_a_latest_group_electing_no_year_converts_only_the_rows_at_the_period_it_serves():
+    """The index is built before every year it holds, so the group elects no year and serves
+    the newest period across the read, A's 2023. B's one row, of 2022, serves nothing, so it
+    is not converted: the rate table holds no 2022 rate, which a conversion of B would
+    refuse, and the result records A's conversion alone."""
+    arcs = _base_arcs(bare_stat_vars=(_BARE_STAT_VAR, _BARE_STAT_VAR_B))
+    sdmx, _requests = _router_sdmx(
+        role_bodies={
+            _BARE_STAT_VAR: _ROLE_HEADER + _role_row(year="2023", value="100"),
+            _BARE_STAT_VAR_B: (
+                _ROLE_HEADER + _role_row(stat_var=_BARE_STAT_VAR_B, year="2022", value="200")
+            ),
+        },
+        subject_bodies={_EXCHANGE_VAR: _eur_exchange_rate_body(year="2023")},
+    )
+    eur_request = FacetBinding(state="request", request=UnitRequest("EUR", "current"))
+    members = [
+        _request(stat_var=_STAT_VAR, unit=eur_request, window=RequestedWindow(kind="latest")),
+        _request(stat_var=_STAT_VAR_B, unit=eur_request, window=RequestedWindow(kind="latest")),
+    ]
+    coverage = build_coverage_index(
+        [
+            (_BARE_STAT_VAR, "f1", "country/FRA", "country/KEN", [2023]),
+            (_BARE_STAT_VAR_B, "f1", "country/FRA", "country/KEN", [2022]),
+        ],
+        role_names={
+            bare: RoleNames(donor="financingProvider", recipient="financingRecipient")
+            for bare in (_BARE_STAT_VAR, _BARE_STAT_VAR_B)
+        },
+        facet_metadata={
+            "f1": FacetMetadata(
+                provenance_id=_MEMBER_PROVENANCE,
+                measurement_method="GrantEquivalent",
+                unit="CurrencyUSD",
+            )
+        },
+        build_year=2014,
+    )
+
+    result = materialise_group(
+        members,
+        sdmx=sdmx,
+        graph=_graph(arcs),
+        materialiser_build="test-build",
+        capability_version="v1",
+        parties={},
+        rate_cache=RateTableCache(),
+        coverage=coverage,
+    )
+
+    frame = only_chunk(result)
+    assert list(
+        zip(frame.table["stat_var"].to_pylist(), frame.table["value"].to_pylist(), strict=True)
+    ) == [(_STAT_VAR, pytest.approx(100.0 * 0.9))]
+    assert {bare for bare, _roles in result.series_conversions} == {_BARE_STAT_VAR}

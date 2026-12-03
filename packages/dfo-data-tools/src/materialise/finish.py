@@ -5,7 +5,7 @@ Previews reuse member warnings without a trace."""
 from __future__ import annotations
 
 import time
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING, Protocol
 
 from dfo_frame_grammar import FRAME_GRAMMAR_VERSION, frame_sha256
@@ -27,7 +27,6 @@ from materialise.codes import (
 from materialise.content_version import mint_version_from_digest
 from materialise.convert import ConversionRecord
 from materialise.dependencies import Dependencies
-from materialise.enrichment import EnrichmentLookup
 from materialise.errors import MaterialisationUsageError
 from materialise.facets import FacetSelection, binds_no_place, selected_continued_series
 from materialise.frame_build import fold_method_periods
@@ -40,7 +39,7 @@ from materialise.generation import (
     _PreviewOutcome,
     bare_stat_var_ref,
 )
-from materialise.profile import compute_output_profile, compute_output_profile_from_chunks
+from materialise.profile import measure_output_profile_from_chunks
 from materialise.statistics import SeriesStatisticsSink, compute_series_statistics_table
 from materialise.trace import ManifestTrace, ResolvedStatVar
 from materialise.window import (
@@ -208,14 +207,14 @@ def _finish_member(
     *,
     materialiser_build: str,
     capability_version: str,
-    enrichment: EnrichmentLookup,
     parties: Mapping[str, PartyRow],
     dependencies: Dependencies,
     graph_revision: str | None,
 ) -> pipeline.MaterialisationResult:
     """After generation returns, builds the version, warnings, per-series statistics, output
-    profile, and trace. `output_profile_seconds` records the
-    profile computation time."""
+    profile, and trace. The output profile is measured, its role columns' graph fields left to
+    the caller (`profile.MeasuredProfile.labelled`), so finishing reads no graph.
+    `output_profile_seconds` records the profile computation time."""
     frame_digest = frame_sha256(outcome.frame)
     content_version = mint_version_from_digest(frame_digest)
     # Statistics derive from the frame but do not enter its content-version preimage.
@@ -223,11 +222,8 @@ def _finish_member(
     statistics_sink.write(compute_series_statistics_table(outcome.frame))
     series_statistics = statistics_sink.finish()
     profile_start = time.perf_counter()
-    output_profile = compute_output_profile(
-        outcome.frame,
-        role_columns=request.declared_roles,
-        enrichment=enrichment,
-        parties=parties,
+    output_profile = measure_output_profile_from_chunks(
+        lambda: iter((outcome.frame,)), role_columns=request.declared_roles, parties=parties
     )
     output_profile_seconds = time.perf_counter() - profile_start
     method_periods: dict[str, tuple[str, str]] = {}
@@ -244,6 +240,8 @@ def _finish_member(
                 ref=request.stat_var,
                 roles=request.declared_roles,
                 observation_count=outcome.coverage.rows,
+                stat_type=request.stat_type,
+                measurement_denominator=request.measurement_denominator,
             ).as_trace_entry(),
         ),
         facets=tuple(selection.as_trace_entry() for selection in outcome.selections.values()),
@@ -282,6 +280,7 @@ def _finish_member(
         held_runs=outcome.held_runs,
         probe_empty=outcome.probe_empty,
         latest_years=outcome.latest_years,
+        latest_served=outcome.latest_served,
         read_series=outcome.read_series,
         countries_fallback=_countries_fallback(outcome.coverage.rows, outcome),
     )
@@ -329,15 +328,15 @@ def _finish_group(
     *,
     materialiser_build: str,
     capability_version: str,
-    enrichment: EnrichmentLookup,
     parties: Mapping[str, PartyRow],
     dependencies: Dependencies,
     graph_revision: str | None,
-    absent_reads_zero: bool = False,
+    zero_absent_members: Collection[str] = frozenset(),
 ) -> pipeline.MaterialisationResult:
     """Runs after generation returns. Mints from `outcome.frame_sha256`, computed
     during the group's single fetch, so hashing rereads no rows. The group's single fetch builds
-    per-series statistics. The output profile consumes chunks one at a time.
+    per-series statistics. The output profile consumes chunks one at a time and is measured,
+    its role columns' graph fields left to the caller (`profile.MeasuredProfile.labelled`).
 
     Sorts `resolved_stat_vars` by StatVar and looks up counts by StatVar, so zero-row members
     remain in the trace regardless of request order. The output profile uses the shared role
@@ -347,11 +346,8 @@ def _finish_group(
     converted = _sorted_converted_members(outcome.member_conversion_records)
     series_statistics = outcome.series_statistics
     profile_start = time.perf_counter()
-    output_profile = compute_output_profile_from_chunks(
-        outcome.frame_chunks,
-        role_columns=requests[0].declared_roles,
-        enrichment=enrichment,
-        parties=parties,
+    output_profile = measure_output_profile_from_chunks(
+        outcome.frame_chunks, role_columns=requests[0].declared_roles, parties=parties
     )
     output_profile_seconds = time.perf_counter() - profile_start
 
@@ -360,6 +356,8 @@ def _finish_group(
             ref=request.stat_var,
             roles=request.declared_roles,
             observation_count=outcome.member_observation_counts[request.stat_var],
+            stat_type=request.stat_type,
+            measurement_denominator=request.measurement_denominator,
         ).as_trace_entry()
         for request in sorted(requests, key=lambda r: r.stat_var)
     )
@@ -390,7 +388,7 @@ def _finish_group(
         content_version=content_version,
         trace=trace,
         coverage=outcome.coverage,
-        warnings=_build_warnings(requests[0], outcome, absent_reads_zero=absent_reads_zero),
+        warnings=_build_warnings(requests[0], outcome, zero_absent_members=zero_absent_members),
         series_statistics=series_statistics,
         output_profile=output_profile,
         conversion_record=None,
@@ -403,6 +401,7 @@ def _finish_group(
         held_runs=outcome.held_runs,
         probe_empty=outcome.probe_empty,
         latest_years=outcome.latest_years,
+        latest_served=outcome.latest_served,
         read_series=outcome.read_series,
         countries_fallback=_countries_fallback(outcome.row_count, outcome),
         unserved_members=outcome.unserved_members,
@@ -413,7 +412,7 @@ def _build_warnings(
     request: MaterialisationRequest,
     outcome: _MemberOutcome | _GroupOutcome | _PreviewOutcome,
     *,
-    absent_reads_zero: bool = False,
+    zero_absent_members: Collection[str] = frozenset(),
 ) -> tuple[MaterialisationWarning, ...]:
     """Adds `empty_result` for zero rows, which suppresses `coverage_below_scope`. Its message
     says the request's places hold no observations when the facet probe returned no candidate
@@ -424,9 +423,9 @@ def _build_warnings(
     The members are those at another observation period in the requested years
     (`_GroupOutcome.off_cadence_members`), and those holding observations only outside them
     (`_GroupOutcome.out_of_window_members`), and those holding no facet of the elected group
-    (`_GroupOutcome.unserved_members`). The second are left out with `absent_reads_zero`,
-    when the served dataset reads an absent member as zero, since such a member adds nothing
-    to the requested years. One `coverage_below_scope` states every cause that applies.
+    (`_GroupOutcome.unserved_members`). The second are left out where they are among
+    `zero_absent_members`, those the served dataset reads as zero in every requested year
+    (`generation.absent_zero_members`), since such a member adds nothing to those years. One `coverage_below_scope` states every cause that applies.
     `currency_unmapped_omitted` applies when any conversion record omitted an entity's rows;
     an omitted entity the request bound counts as reported there, so `coverage_below_scope`
     does not count it. `deflator_missing_omitted` applies when any record left out rows for a
@@ -482,7 +481,9 @@ def _build_warnings(
     member_count = 0
     if isinstance(outcome, _GroupOutcome) and row_count:
         off_cadence = outcome.off_cadence_members
-        out_of_window = () if absent_reads_zero else outcome.out_of_window_members
+        out_of_window = tuple(
+            member for member in outcome.out_of_window_members if member not in zero_absent_members
+        )
         unserved_members = outcome.unserved_members
         member_count = len(outcome.member_observation_counts)
     if writes_coverage_below_scope(

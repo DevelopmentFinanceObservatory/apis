@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+import dataclasses
+import gc
+import logging
+import stat
 import threading
 import time
+from pathlib import Path
 
 import pytest
 
@@ -12,10 +17,14 @@ from entity_resolution.groups import build_group_registry
 from entity_resolution.membership import Projection, build_policy
 from entity_resolution.shared import (
     acquire_shared,
+    follow_swaps,
     release_shared,
     shared_membership_policy,
     shared_memberships,
 )
+from graph_release.context import bound_release, current_release
+from graph_release.entities import ReleaseEntities
+from graph_release.service import Release
 
 
 @pytest.fixture(autouse=True)
@@ -68,9 +77,39 @@ def test_sequential_acquires_build_the_wordings_once_until_an_input_changes(tmp_
         release_shared(acquire_shared(cache_dir=tmp_path))
     assert len(builds) == 1
 
-    monkeypatch.setattr(shared_module, "_wordings_key", lambda pack_dir: (pack_dir.name, "changed"))
+    monkeypatch.setattr(
+        shared_module, "_wordings_key", lambda entities: (entities.digest, "changed")
+    )
     release_shared(acquire_shared(cache_dir=tmp_path))
     assert len(builds) == 2
+
+
+def _set_writable(root: Path, *, writable: bool) -> None:
+    for path in (root, *root.rglob("*")):
+        mode = path.stat().st_mode
+        path.chmod(mode | stat.S_IWUSR if writable else mode & ~WRITE_BITS)
+
+
+WRITE_BITS = stat.S_IWUSR | stat.S_IWGRP | stat.S_IWOTH
+
+
+def test_the_pack_builds_over_a_read_only_cache_and_its_files_go_with_the_resolver(tmp_path):
+    """The serving image bakes the composed geo store and mounts the resolvekit cache
+    read-only. Acquiring over that cache builds the pack elsewhere; releasing the last holder
+    deletes the pack's files."""
+    release_shared(acquire_shared(cache_dir=tmp_path))  # composes the geo store, as the bake does
+    _set_writable(tmp_path, writable=False)
+    try:
+        shared = acquire_shared(cache_dir=tmp_path)
+    finally:
+        _set_writable(tmp_path, writable=True)
+    pack_dir = shared.pack().pack_dir
+    try:
+        assert not pack_dir.is_relative_to(tmp_path)
+        assert shared.run(shared.resolver.resolve, "France").result(timeout=30) is not None
+    finally:
+        release_shared(shared)
+    assert not pack_dir.exists()
 
 
 def test_release_shared_refuses_an_object_it_never_returned(tmp_path):
@@ -105,6 +144,93 @@ def test_close_drains_the_worker_before_closing_the_resolver(tmp_path):
         closer.join(timeout=5)
 
     assert shared.resolver._closed
+
+
+def _without_imf(release: Release) -> Release:
+    """`release` with entity records that lack the IMF, under a digest of their own."""
+    entities = ReleaseEntities(
+        records=tuple(
+            r for r in release.views.entities.records if r.dcid != "InternationalMonetaryFund"
+        ),
+        digest="without-imf",
+    )
+    return dataclasses.replace(release, views=dataclasses.replace(release.views, entities=entities))
+
+
+def test_a_request_resolves_with_the_pack_of_the_release_bound_to_it(tmp_path):
+    """Two releases with other entity records each read their own pack: a request bound to the
+    release without the IMF stores none of its names, while one bound to the served release
+    still does. Preparing a release whose records the served one shares builds nothing."""
+    release = current_release()
+    shared = acquire_shared(cache_dir=tmp_path)
+    try:
+        served = shared.pack()
+        shared.prepare(release)
+        assert shared.pack() is served
+
+        other = _without_imf(release)
+        shared.prepare(other)
+        with bound_release(other):
+            assert shared.pack().digest == "without-imf"
+            assert not shared.alias_index.owners_of("International Monetary Fund")
+        assert shared.pack() is served
+        assert shared.alias_index.owners_of("International Monetary Fund")
+        assert shared.run(served.resolver.resolve, "France").result(timeout=30) is not None
+    finally:
+        release_shared(shared)
+
+
+def test_a_release_no_service_prepared_builds_its_pack_on_first_request(tmp_path):
+    shared = acquire_shared(cache_dir=tmp_path)
+    try:
+        with bound_release(_without_imf(current_release())):
+            assert shared.pack().digest == "without-imf"
+    finally:
+        release_shared(shared)
+
+
+def test_an_evicted_pack_closes_its_resolver_and_deletes_its_files_once_no_request_holds_it(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(shared_module, "PACKS_KEPT", 1)
+    shared = acquire_shared(cache_dir=tmp_path)
+    try:
+        held = shared.pack()
+        shared.prepare(_without_imf(current_release()))
+        shared.run(lambda: None).result(timeout=30)
+        assert not held.resolver._closed
+        resolver, pack_dir = held.resolver, held.pack_dir
+        del held
+        gc.collect()
+        shared.run(lambda: None).result(timeout=30)
+        assert resolver._closed
+        assert not pack_dir.exists()
+    finally:
+        release_shared(shared)
+
+
+def test_follow_swaps_prepares_each_release_before_the_service_serves_it(tmp_path, caplog):
+    release = current_release()
+    callbacks = []
+
+    class _Service:
+        def before_serve(self, callback):
+            callbacks.append(callback)
+            return lambda: callbacks.remove(callback)
+
+    shared = acquire_shared(cache_dir=tmp_path)
+    try:
+        stop = follow_swaps(shared, _Service())
+        (callback,) = callbacks
+        other = _without_imf(release)
+        callback(other)
+        with bound_release(other), caplog.at_level(logging.WARNING):
+            assert shared.pack().digest == "without-imf"
+        assert "entity_pack_built_on_request" not in caplog.text
+        stop()
+        assert callbacks == []
+    finally:
+        release_shared(shared)
 
 
 def _refuse_to_build(*_args: object) -> None:

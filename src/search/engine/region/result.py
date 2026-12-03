@@ -50,6 +50,7 @@ from search.models import (
     Operation,
     Ordering,
     ParsedPart,
+    PartOrigin,
     PartScope,
     ResolvedQualifier,
     RoleAxis,
@@ -300,6 +301,25 @@ class RegionResult:
     # (`render.assumptions.assumptions_for`). None when the entry echoes none and on every
     # other door.
     assumption_echo: tuple[Assumption, ...] | None = None
+    # The measure-axis values the request named, as (axis, value dcid) pairs: those the
+    # question's words name (`ResolveState.measure_query_matches`) and those the stated or
+    # carried measure-basis entry binds (`engine.asked.basis_values`). The part's `asked`
+    # reads each value its identity holds as named or elected against them
+    # (`engine.asked.part_asked`), each part from its own region's set, a part a same-shape
+    # merge serves included. Outside the identity and its hash. Empty on the
+    # dataset_resubmit door, whose part reads every posted value as named
+    # (`posted_identity`).
+    named_measure: frozenset[tuple[str, str]] = frozenset()
+    # The first answer a dataset_resubmit identity entry switched this part from
+    # (`ResubmitIdentityEntry.origin`), echoed onto its part. None on every other door and
+    # on an entry that posts none.
+    origin: PartOrigin | None = None
+    # The member provenances the part's source mentions exclude (`SourceScope.excluded`), or
+    # those a dataset resubmit entry echoes (`ResubmitIdentityEntry.excluded_sources`), on
+    # every result of the part. A scope rebuilt over its answer reads them
+    # (`PartFacts.excluded`), its part echoes them (`DefinitePart.excluded_sources`), and a
+    # same-shape merge joins only members that agree on them.
+    excluded_sources: frozenset[str] = frozenset()
     # How the part was counted (`ResolvedSpec.scope_choices`), set on a definite result
     # whose request posted scope entries or whose binders settled a scope axis. Its definite
     # part attaches it to its own Spec; a part folded into a same-shape merge does not.
@@ -546,6 +566,7 @@ def unserved_scope_refusal(region: RegionResult) -> RegionResult | None:
         admitted_qualifier_phrases=region.admitted_qualifier_phrases,
         unapplied_qualifier_warnings=region.unapplied_qualifier_warnings,
         name_corrections=region.name_corrections,
+        origin=region.origin,
         degraded=True,
     )
 

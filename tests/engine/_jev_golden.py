@@ -14,7 +14,7 @@ an item without them nominates none.
 `replay` runs an item through the Jev request builders and `jev_assemble`, then through the
 steps the engine applies after a binder returns (`bind.split_stray_bindings`, the menu-rank
 election among the house policies' survivors `phase_rank_bind._elected_index`, and the
-settlement of the elected shape's bindings `phase_election._settle_bindings`), and reads
+settlement of the elected shape's bindings `phase_election._settle_reply`), and reads
 the result in the form `expected` holds (`canonical`). The items store no query qualifier
 matches, so the settlement forces no query code.
 
@@ -57,7 +57,7 @@ from search.engine.clients.llm import SupportsLLM
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.interpret import Recall
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region.phase_election import _settle_bindings
+from search.engine.region.phase_election import _install_reply, _settle_reply
 from search.engine.region.phase_rank_bind import _elected_index, _HousePolicyStep, _names_base
 from search.engine.region.state import ResolveState
 from search.engine.shape import ShapeDraft
@@ -166,7 +166,10 @@ def load_item(path: Path) -> GoldenItem:
         code_index=get_index(),
     )
     request = BindRequest(
-        **args, query_text="", apply_policies=step, policy_chooses_on=step.chooses_on
+        **args,
+        query_text="",
+        apply_policies=step,
+        policy_chooses_on=step.chooses_on,
     )
     quantity = {k: decode(v) for k, v in record["quantity_args"].items()}
     return GoldenItem(
@@ -287,7 +290,7 @@ def after_bind(result: BindResult, request: BindRequest) -> dict[str, Any]:
     """`canonical` of a binder's result after the steps the engine applies once the binder
     returns: the stray split, the menu-rank election among the house policies' survivors
     (`_elected_index`), and the settlement of the elected shape's bindings
-    (`_settle_bindings`)."""
+    (`_settle_reply`)."""
     shapes = request.shapes
     output, strays = split_stray_bindings(result.output.model_copy(deep=True), shapes)
     if output.ask or not 0 <= output.chosen_shape_index < len(shapes):
@@ -295,7 +298,7 @@ def after_bind(result: BindResult, request: BindRequest) -> dict[str, Any]:
     state = _state(result, request)
     state.bind_result = output
     elected = _elected_index(state)
-    _settle_bindings(state, shapes[elected])
+    _install_reply(state, _settle_reply(state, shapes[elected], output.bindings))
     return canonical(state.bind_result, strays, elected, state.applied_dropped_qualifier_phrases)
 
 

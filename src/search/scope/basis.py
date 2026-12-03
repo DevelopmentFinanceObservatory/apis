@@ -53,6 +53,7 @@ from search.models import (
     IdentityBindingSet,
     IdentityBindingValue,
     IdentityCurrencyRole,
+    IdentityFacetValueNationalCurrency,
     IdentityFacetValueRequest,
     IdentityShapeDenominatorRef,
     IdentityShapeSchema,
@@ -63,7 +64,7 @@ from search.models import (
     ShapeBinding,
     TimeWindow,
 )
-from search.scope.composite import table_document
+from search.scope.composite import excluded_availability, table_document
 from search.scope.edits import HEADLINE_PROVENANCE, ScopeTableError, apply_binding
 from search.scope.state import AxisRecord
 from search.scope.tables import AxisTable, ScopeFacts, allowed_values
@@ -541,9 +542,10 @@ def basis_rule(
     dataset holding every other binding of `base` with a series in the coverage index,
     `option_not_covered` when the dataset publishes such a member with no series there, and
     `basis_not_published` otherwise. The headline is available when both bases it splices
-    are (`_headline_availability`). A composite base is read through the identity its option was
-    set on (`table_document`). The labels are written without a deflation basis, which `with_deflation_basis`
-    adds from the answer."""
+    are (`_headline_availability`), and unavailable, held or not, where the part's source
+    mentions exclude one of its tables (`composite.excluded_availability`). A composite base
+    is read through the identity its option was set on (`table_document`). The labels are
+    written without a deflation basis, which `with_deflation_basis` adds from the answer."""
     dataset = basis_dataset(base, facts.index)
     held_id = held_option(base)
     if dataset is None or held_id is None:
@@ -565,13 +567,16 @@ def basis_rule(
         for row, binding in zip(BASIS_MEASURES, measures, strict=True)
     ]
     if headline:
+        withheld = excluded_availability(HEADLINE_PROVENANCE, facts)
         options.append(
             Option(
                 option_id=HEADLINE_OPTION,
                 label=OPTION_LABELS.oecd_headline,
                 binding=HEADLINE_BINDING,
                 availability=(
-                    OptionAvailability(status="available")
+                    withheld
+                    if withheld is not None
+                    else OptionAvailability(status="available")
                     if held_id == HEADLINE_OPTION
                     else _headline_availability(base, bindings, dataset=dataset, facts=facts)
                 ),
@@ -644,8 +649,9 @@ def basis_label(
     "net disbursements, constant 2024 USD, donor prices", naming whose prices deflate it
     (`deflated_by`, `deflation_phrase`), and one converted to a role's currency "net
     disbursements, current donor currency". Without one, the prices are the shape's price
-    basis (`PRICES_BY_QUALIFIER`) in the conventions' currency (`CONVENTION_CURRENCY`), and
-    the words stand alone when the shape states no price basis."""
+    basis (`PRICES_BY_QUALIFIER`) in the conventions' currency (`CONVENTION_CURRENCY`), or
+    the bound role's own currency for a national-currency unit ("current national
+    currency"), and the words stand alone when the shape states no price basis."""
     shape = identity.shape
     if isinstance(shape, IdentityShapeSchema) and _is_unpriced_quotient(shape):
         return OPTION_LABELS.measure_basis_unpriced.format(words=row.words)
@@ -668,9 +674,12 @@ def basis_label(
     qualified = PRICES_BY_QUALIFIER.get(qualifier) if qualifier is not None else None
     if qualified is None:
         return OPTION_LABELS.measure_basis_unpriced.format(words=row.words)
-    return OPTION_LABELS.measure_basis.format(
-        words=row.words, prices=qualified, currency=CONVENTION_CURRENCY
+    currency = (
+        _ROLE_CURRENCIES[unit.national_currency.role]
+        if isinstance(unit, IdentityFacetValueNationalCurrency)
+        else CONVENTION_CURRENCY
     )
+    return OPTION_LABELS.measure_basis.format(words=row.words, prices=qualified, currency=currency)
 
 
 def _is_unpriced_quotient(shape: IdentityShapeSchema) -> bool:

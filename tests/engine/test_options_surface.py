@@ -31,7 +31,9 @@ from search.models import (
     IdentityBindingSet,
     IdentityBindingUnbound,
     IdentityBindingValue,
+    IdentityCurrencyRole,
     IdentityFacetValueAbsent,
+    IdentityFacetValueNationalCurrency,
     IdentityFacetValueRequest,
     IdentitySlot,
     IdentityUnitRequest,
@@ -787,6 +789,53 @@ class TestObservationAboutFacetBoundMembership:
         assert set(by_dcid) == {"country/GTM"}
         assert by_dcid["country/GTM"].coverage.observation_count == 5
 
+    def test_a_national_currency_pin_offers_only_places_with_a_facet_in_their_own(self):
+        """Guatemala carries a quetzal series and the United States a dollar series, each
+        its own currency. Aruba carries only a dollar series while the graph names the
+        Aruban florin its currency, as WEO holds Panama's GDP in dollars beside the balboa.
+        Vatican City, given the dollar as its currency here, carries only constant 2015
+        dollars, which the answer never serves as its own currency. Pinning each place's own currency offers
+        Guatemala and the United States."""
+        from types import MappingProxyType
+
+        from search.engine.unit.conversion_catalogue import (
+            ConversionCatalogue,
+            bound_conversion_catalogue,
+        )
+
+        def series(unit: str) -> list[dict]:
+            return [{"earliestDate": "2010", "latestDate": "2014", "obsCount": 5, "unit": unit}]
+
+        obs = {
+            f"{_LIFE_EXPECTANCY_SV}|country/GTM": series("CurrencyGTQ"),
+            f"{_LIFE_EXPECTANCY_SV}|country/USA": series("CurrencyUSD"),
+            f"{_LIFE_EXPECTANCY_SV}|country/ABW": series("CurrencyUSD"),
+            f"{_LIFE_EXPECTANCY_SV}|country/VAT": series("ConstantPriceUSDollar2015"),
+        }
+        catalogue = ConversionCatalogue(
+            recipes=MappingProxyType({}),
+            tables=MappingProxyType({}),
+            national_currencies=MappingProxyType(
+                {
+                    "country/GTM": "GTQ",
+                    "country/USA": "USD",
+                    "country/ABW": "AWG",
+                    "country/VAT": "USD",
+                }
+            ),
+            default_base_year=2024,
+        )
+        national = IdentityFacetValueNationalCurrency(
+            national_currency=IdentityCurrencyRole(role="observationAbout")
+        )
+        req = _place_request(entities={}, facets={"unit": national})
+        with bound_conversion_catalogue(catalogue):
+            _target, resp = _options_response(req, graph=_place_graph(obs=obs))
+        assert sorted(i.value.ref.ref for i in resp.options.items) == [
+            "country/GTM",
+            "country/USA",
+        ]
+
     def test_a_null_method_pin_offers_only_places_with_a_facet_declaring_no_method(self):
         """Guatemala carries a recorded series with no method; the United States only an
         Estimated projection. Pinning the facets that declare no method offers Guatemala."""
@@ -859,7 +908,8 @@ class TestObservationAboutFacetBoundMembership:
                     datasets={
                         _LIFE_EXPECTANCY_SV: ElectedDataset(
                             provenance=elected,
-                            member_provenances=("dc/base/Other", "dc/base/WHO"),
+                            provenances=(elected,),
+                            recorded_provenances=("dc/base/Other", "dc/base/WHO"),
                         )
                     },
                 ),

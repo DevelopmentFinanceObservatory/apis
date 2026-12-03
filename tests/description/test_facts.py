@@ -36,6 +36,7 @@ from description.facts import (
     InputVersion,
     LabelEvidence,
     LateField,
+    ReportedValue,
     SelectionFacts,
     SeriesFacts,
     SourceEvidence,
@@ -220,8 +221,10 @@ def _selection() -> SelectionFacts:
                 values=8,
                 missing=3,
                 status=StatusCounts(estimated=None, provisional=None),
+                latest=ReportedValue(period="2019", value=1.5e6, partial=True),
             )
         ],
+        entity_columns=["recipient"],
     )
 
 
@@ -666,7 +669,10 @@ def test_a_record_is_of_the_lowest_version_that_describes_it_or_a_later_one(
 
     assert (
         lowest_schema_version(
-            variables=record.variables, series=record.series, steps=record.known_steps
+            variables=record.variables,
+            series=record.series,
+            steps=record.known_steps,
+            caveats=record.caveats,
         )
         == lowest
     )

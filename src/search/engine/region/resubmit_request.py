@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import AbstractContextManager
 
 from code_index.composites import DECLARED_COMPOSITES
 from code_index.members import pinned_refs
+from code_index.query import CodeIndex
 from code_index.shared import get_index
 from code_index.types import ANY_DATASET
 from dfo_platform.executor import submit_with_context
@@ -18,7 +19,12 @@ from entity_resolution.membership import Membership, MembershipPolicy, UnknownMe
 from entity_resolution.regions import replacing_group_id
 from entity_resolution.shared import shared_memberships
 from materialise import facet_axis_value
-from origin_catalogue import scoped_reads
+from origin_catalogue import (
+    UnitEmptied,
+    scoped_reads,
+    unit_emptied_record,
+    unit_held_reads,
+)
 from search.engine.axis import classify_axis
 from search.engine.clients.graph import EngineGraphClient, SubjectsCoverage
 from search.engine.config import settings
@@ -27,17 +33,23 @@ from search.engine.errors import EngineInputError, GraphInfraError
 from search.engine.extract import DateRequest
 from search.engine.named_group import NamedGroup
 from search.engine.place import expand_places
-from search.engine.region.facets import _facet_source_dcid, binding_admits_value
+from search.engine.region.facets import (
+    _facet_source_dcid,
+    binding_admits_value,
+    identity_unit_hold,
+    unit_binding_unheld,
+)
 from search.engine.region.grounding import (
     reject_reversed_window,
     requested_window_from_date_request,
 )
 from search.engine.region.refs import provenance_labels
 from search.engine.region.result import FacetAxisFilter
-from search.engine.region.whole_totals import containing_reading
+from search.engine.region.whole_totals import containing_reading, with_containing_total
 from search.engine.retrieval.bound_values import identity_dataset
 from search.engine.retrieval.facts import read_constraints
 from search.engine.retrieval.whole_reading import plain_whole_set, whole_groups_over_identity
+from search.engine.source_scope import read_provenances
 from search.engine.unit.refs import expressible as _unit_request_expressible
 from search.engine.unit.refs import satisfies as _unit_request_satisfies
 from search.models import (
@@ -48,6 +60,7 @@ from search.models import (
     BindingValue,
     EntityGroup,
     EntityRoleKey,
+    Entry,
     FacetBasis,
     GraphRef,
     IdentityBinding,
@@ -74,7 +87,10 @@ from search.models import (
     TimeWindow,
     ValueKind,
 )
+from search.scope.provider import without_uncounted_inclusive
 from search.scope.region import without_residuals
+from search.scope.tables import PartFacts, ScopeFacts
+from series_coverage.shared import CoverageSnapshot
 
 logger = logging.getLogger(__name__)
 
@@ -173,18 +189,60 @@ def _source_dcids_from_facets_provenance(
 
 
 def pinned_provenance_scope(
-    facets: dict[str, IdentityFacetBinding] | None,
+    facets: dict[str, IdentityFacetBinding] | None, *, code_index: CodeIndex
 ) -> AbstractContextManager[object]:
-    """Bind the request's catalogue narrowed to the posted `facets.provenance` refs
-    (`origin_catalogue.scoped_reads`), so a pinned source is admitted before DFO precedence
-    and a base pin serves at a place where a DFO table also holds data. Binds nothing when
+    """Bind the request's catalogue narrowed to the provenances the posted
+    `facets.provenance` refs name under `code_index` (`source_scope.read_provenances`, every
+    member provenance of a dataset's id and a member's id alone;
+    `origin_catalogue.scoped_reads`), so a pinned source is admitted before DFO precedence and a base pin serves at a place where a DFO table also holds data. Binds nothing when
     provenance is unbound, or binds a declared composite, whose reads are those of the
     identity its option was set on (`code_index.composites.table_identity`), which pins no
     provenance."""
     binding = (facets or {}).get("provenance")
     if isinstance(binding, IdentityBindingValue) and binding.ref in DECLARED_COMPOSITES:
         return scoped_reads(None)
-    return scoped_reads(frozenset(_source_dcids_from_facets_provenance(facets)) or None)
+    pinned = _source_dcids_from_facets_provenance(facets)
+    return scoped_reads(read_provenances(pinned, code_index=code_index) or None)
+
+
+def identity_unit_held_reads(
+    facets: dict[str, IdentityFacetBinding] | None, *, members: Iterable[str]
+) -> AbstractContextManager[UnitEmptied | None]:
+    """Bind a resubmit's reads of its elected `members` to the identity's literal unit, set
+    of units or national-currency form, held at facet admission
+    (`facets.identity_unit_hold`, `origin_catalogue.unit_held_reads`), as a Datasets mint
+    of the identity serves them: availability, window gaps, year spans and the election of
+    `members` see only the bound unit's facets, and any other StatVar read under it, a
+    related measure's among them, keeps every unit. Yields the record of the (StatVar,
+    place) pairs the hold emptied, `None` with no hold. The provenance refs bind for the
+    whole resubmit (`pinned_provenance_scope`)."""
+    return unit_held_reads(identity_unit_hold((facets or {}).get("unit"), stat_vars=members))
+
+
+def unit_hold_emptied() -> bool:
+    """Whether the resubmit's unit hold (`identity_unit_held_reads`) has so far emptied a
+    (StatVar, place) pair, that is a place holding data with none of it in the bound unit."""
+    record = unit_emptied_record()
+    return record is not None and bool(record.pairs())
+
+
+def emptied_unit_refusal(
+    places: Iterable[str], members: Iterable[str], emptied: UnitEmptied | None
+) -> EngineInputError | None:
+    """The `facet_not_available` refusal of a resubmit whose unit hold
+    (`identity_unit_held_reads`) emptied every place in `places`, the ones its read resolved,
+    for its elected `members`, so each holds data and none of it is in the bound unit, which
+    for the national-currency form is each place's own currency. None while any place kept
+    a facet of a member, or for a read over no place or under no hold."""
+    wanted = list(dict.fromkeys(places))
+    if emptied is None or not wanted or not set(wanted) <= emptied.entities(members):
+        return None
+    return EngineInputError(
+        "facet axis 'unit' binds a unit no place holds a facet in: " + ", ".join(sorted(wanted)),
+        code="facet_not_available",
+        status=422,
+        pointer="/input/facets/unit",
+    )
 
 
 def _accounting_slots_with_translated_provenance(
@@ -208,7 +266,7 @@ def _accounting_slots_with_translated_provenance(
 
 
 def _facet_filter_from_bindings(
-    graph: EngineGraphClient,
+    graph: EngineGraphClient | None,
     source_dcids: list[str],
     facets: dict[str, IdentityFacetBinding] | None,
     *,
@@ -217,20 +275,25 @@ def _facet_filter_from_bindings(
 ) -> Mapping[str, FacetAxisFilter] | None:
     """Build the request's facet filter from the posted source, method, and unit bindings.
 
-    Provenance uses `source_dcids`; a `provenance` key in `identity.facets` is ignored. The
-    resubmit already reads under `pinned_provenance_scope`, so the provenance filter keeps
-    what admission kept. Each
+    Provenance admits a facet whose provenance axis value (`_facet_source_dcid`, the
+    declared dataset's id) or own member provenance is one of `source_dcids`, so a pin of
+    one member admits that member's facets alone, and a `provenance` key in
+    `identity.facets` is ignored. The resubmit already reads under
+    `pinned_provenance_scope`, so the provenance filter keeps what admission kept. Each
     other axis tests its value through `_facet_binding_admits`, the one matching rule every
     filtered election applies, so a null ref admits the facets that declare no value on the
     axis. Elected units are supplied when per-StatVar narrowing replaces the unit axis, which
     then adds no unit filter here. A unit request reads the graph's currency units within
-    the absolute monotonic `deadline`. Return `None` when no axis is constrained.
+    the absolute monotonic `deadline`, and with no `graph` adds no unit filter
+    (`posted_facet_filter`). Return `None` when no axis is constrained.
     """
     result: dict[str, FacetAxisFilter] = {}
     if source_dcids:
         allowed_sources = frozenset(source_dcids)
         result["provenance"] = FacetAxisFilter(
-            predicate=lambda f: _facet_source_dcid(f) in allowed_sources,
+            predicate=lambda f: (
+                _facet_source_dcid(f) in allowed_sources or f.provenance_id in allowed_sources
+            ),
         )
     for axis in ("measurementMethod", "unit"):
         admits = _facet_binding_admits(
@@ -244,7 +307,7 @@ def _facet_filter_from_bindings(
 
 
 def _facet_binding_admits(
-    graph: EngineGraphClient,
+    graph: EngineGraphClient | None,
     binding: IdentityFacetBinding | None,
     *,
     elected_units: Mapping[str, frozenset[str]] | None = None,
@@ -253,20 +316,37 @@ def _facet_binding_admits(
     """The matching rule for one facet binding over an axis value, `None` for a facet that
     carries no value on the axis.
 
-    Ref, set and null-ref bindings apply `binding_admits_value`. Request-form units use
-    `satisfies`, and a facet without a unit fails them. With `elected_units`, unit admission
-    is handled per StatVar elsewhere, so return `None`. Unbound bindings also return `None`.
+    Ref, set and null-ref bindings apply `binding_admits_value`. A literal unit ref or set
+    has already narrowed the reads of the elected members (`identity_unit_held_reads`), so
+    its predicate admits every facet they return. Request-form units use `satisfies`, and a
+    facet without a unit fails them. With `elected_units`, unit admission is handled per
+    StatVar elsewhere, so return `None`, and with no `graph` to read currency units from.
+    Unbound bindings also return `None`, as does a national-currency unit, which the reads
+    hold to each place's own currency (`identity_unit_held_reads`).
     """
     if isinstance(binding, IdentityBindingValue | IdentityBindingSet | IdentityFacetValueAbsent):
         return lambda value, binding=binding: binding_admits_value(binding, value)
     if isinstance(binding, IdentityFacetValueRequest):
-        if elected_units is not None:
+        if elected_units is not None or graph is None:
             return None
         request = binding.request
         return lambda value, request=request: (
             value is not None and _unit_request_satisfies(graph, request, value, deadline=deadline)
         )
     return None
+
+
+def posted_facet_filter(
+    facets: dict[str, IdentityFacetBinding] | None,
+) -> Mapping[str, FacetAxisFilter] | None:
+    """The facet filter a resubmit of an identity binding `facets` reads its coverage under
+    (`_facet_filter_from_bindings`), its provenance refs those `facets.provenance` pins, read
+    with no graph: a ref, set or null ref on the provenance, method or unit axis admits the
+    facets it matches, and a unit request, which needs the graph's currency units, filters
+    nothing. None when no axis is constrained."""
+    return _facet_filter_from_bindings(
+        None, _source_dcids_from_facets_provenance(facets), facets, deadline=None
+    )
 
 
 def _unit_request_basis_from_facets(
@@ -289,12 +369,22 @@ def _unit_request_basis_from_facets(
 
 
 def _reject_inexpressible_unit(facets: dict[str, IdentityFacetBinding] | None) -> None:
-    """Reject an inexpressible request-form unit before other graph reads.
+    """Reject an inexpressible request-form unit, and a national-currency form on a role
+    other than `observationAbout`, before other graph reads.
 
-    The refusal is `facet_binding_unsupported` (501), the same as the later facet check.
-    The check reads nothing from the graph. Ref and set bindings need no check.
+    The first refusal is `facet_binding_unsupported` (501), the same as the later facet
+    check. The second is `facet_binding_unsupported` (422), as a Datasets mint refuses it
+    (`facets.unit_binding_unheld`), before the conversion catalogue the hold reads is
+    consulted. The check reads nothing from the graph. Ref and set bindings need no check.
     """
     unit_binding = (facets or {}).get("unit")
+    if (unheld := unit_binding_unheld(unit_binding)) is not None:
+        raise EngineInputError(
+            unheld.detail or str(unheld),
+            code="facet_binding_unsupported",
+            status=422,
+            pointer="/input/identity/facets/unit",
+        )
     if isinstance(unit_binding, IdentityFacetValueRequest) and not _unit_request_expressible(
         unit_binding.request
     ):
@@ -336,8 +426,34 @@ def _rebind_source_slot(
     ]
 
 
+def served_posted_identity(
+    identity: BaseIdentity,
+    entries: Sequence[Entry] | None,
+    *,
+    excluded: frozenset[str],
+    coverage: CoverageSnapshot,
+) -> tuple[BaseIdentity, Sequence[Entry] | None]:
+    """A posted `identity` and its scope `entries` as a fresh search of the identity would
+    serve them, read alike for identity and candidate entries: each flow side the identity
+    leaves open binds its dataset's containing total where a fresh search would
+    (`whole_totals.with_containing_total`), and an inclusive composite whose providers a
+    fresh search would not offer the inclusive scope, as where the entry echoes an exclusion
+    of one of its tables (`excluded`, `PartFacts.excluded`), serves its bilateral line, with
+    that scope a carried entry (`scope.provider.without_uncounted_inclusive`). Reads coverage
+    and scans families, so callers run it off the event loop."""
+    bound = with_containing_total(identity, coverage=coverage.index)
+    facts = ScopeFacts(index=get_index(), coverage=coverage, part=PartFacts(excluded=excluded))
+    return without_uncounted_inclusive(bound, entries, facts=facts)
+
+
 def _date_request_for_resubmit(inp: ResubmitIdentityPayload) -> DateRequest | None:
-    """Build the materialisation window from the identity's requested window.
+    """Build the materialisation window from the identity's requested window
+    (`posted_date_request`)."""
+    return posted_date_request(inp.identity.requested_window)
+
+
+def posted_date_request(window: IdentityWindow) -> DateRequest | None:
+    """The date request a posted identity's `window` reads, None for every year.
 
     An explicit `latest` sentinel resolves against the current latest year on
     each resubmit. A concrete range is applied directly, reading the held-back years its
@@ -345,7 +461,7 @@ def _date_request_for_resubmit(inp: ResubmitIdentityPayload) -> DateRequest | No
     (`DateRequest.posted_opt_in`), so Search answers under the spec_id posted, including
     once a partial year it names has completed; a window narrowed from it settles again.
     """
-    requested_window = _requested_window_from_identity(inp.identity.requested_window)
+    requested_window = _requested_window_from_identity(window)
     if requested_window == "latest":
         return DateRequest(window=None, latest=True)
     if requested_window is not None:

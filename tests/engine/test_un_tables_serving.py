@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from concurrent.futures import wait
 from types import SimpleNamespace
 from typing import cast
@@ -16,6 +16,7 @@ import pytest
 
 from materialise import place_scope
 from origin_catalogue import BASE, DFO, UN_SYSTEM
+from origin_catalogue.un_mirror import UnArc, UnVariable
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import DetectedSV, DetectLegs, admit_legs
 from search.engine.clients.graph_client import LiveGraphClient
@@ -24,7 +25,8 @@ from search.engine.config import settings
 from search.engine.degraded_reads import recording_degraded_reads
 from search.engine.extract import DateRequest
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region import availability, phase_place_materialise
+from search.engine.region import availability, candidate_collapse, phase_place_materialise
+from search.engine.region.candidate_grounding import _GroundedCandidates
 from search.engine.region.codes import PLACE_SCOPE_DEFAULTED
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import EngineOptions, ResolveState
@@ -37,9 +39,10 @@ from search.engine.retrieval.standard import (
 )
 from search.engine.shape import ShapeDraft
 from search.engine.stated_words_read import StatedWordsOutput
-from search.models import TimeWindow
+from search.models import Spec, TimeWindow
 from statvar_members import member_digest
-from tests.engine._binders import elected_reply
+from tests.engine._alternate_replay import assert_stand_in_replays
+from tests.engine._binders import ReplyBinder, elected_reply
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import walk_options
@@ -565,7 +568,7 @@ def test_the_breakdown_read_is_chunked_and_bounded(monkeypatch: pytest.MonkeyPat
     graph = _RecordingFacets()
     state = cast(ResolveState, SimpleNamespace(shape_draft=shape, graph=graph, deadline=None))
 
-    asyncio.run(phase_place_materialise._breakdown_coverage(state, Candidates(members=members)))
+    phase_place_materialise._breakdown_coverage(state, shape, Candidates(members=members))
 
     asked = [sv for stat_vars, _places in graph.requests for sv in stat_vars]
     assert len(graph.requests) > 1
@@ -592,6 +595,353 @@ def test_one_breakdown_left_with_data_answers_by_it_with_a_departure(bind_catalo
         answer.spec_id
     ]
     assert [departure.code for departure in result.departure_facts.values()] == ["closest_match"]
+
+
+_AGE = "undataAge"
+_BY_AGE = {
+    f"undata/who/MORT_U5_RATE.AGE--{code}": {_AGE: f"undata/AGE-{code}"}
+    for code in ("Y0T4", "Y5T14")
+}
+_BY_AGE_AND_SEX = {
+    f"{sv}__SEX--{sex}": constraints | {_SEX: f"undata/SEX-{sex}"}
+    for sv, constraints in _BY_AGE.items()
+    for sex in ("F", "M")
+}
+
+
+_BY_AGE_AND_WEALTH = {
+    f"{sv}__WEALTH--Q{quintile}": constraints | {_WEALTH: f"undata/WEALTH-Q{quintile}"}
+    for sv, constraints in _BY_AGE.items()
+    for quintile in (1, 5)
+}
+
+
+_UNQUALIFIED = "under-five mortality"
+
+
+def _members_graph(
+    bind_catalogue, members: Mapping[str, dict[str, str]], *, query: str
+) -> FakeGraph:
+    """Bind tables holding a WHO series of `members`, each mapped to its slot values, and
+    return the graph in which every member holds five points at Kenya and recall answers
+    `query` with every member."""
+    bind_catalogue(
+        restrictive_catalogue(
+            provenances=[provenance_row("undata/p/WHO", UN_SYSTEM, segment="who")],
+            un_mirror=un_mirror(
+                {
+                    sv: un_variable(
+                        _SERIES,
+                        name=sv,
+                        constraints={
+                            prop: (prop, value, value) for prop, value in constraints.items()
+                        },
+                    )
+                    for sv, constraints in members.items()
+                }
+            ),
+        )
+    )
+    return FakeGraph(
+        nodes={
+            "country/KEN": {"label": "Kenya", "type": "Country"},
+            _SERIES: {"label": "Under-five mortality rate"},
+            _AGE: {"label": "Age"},
+            _SEX: {"label": "Sex"},
+            _WEALTH: {"label": "Wealth quintile"},
+            **{sv: _member_node(sv, constraints) for sv, constraints in members.items()},
+        },
+        obs={
+            f"{sv}|country/KEN": [{"earliestDate": "2010", "latestDate": "2014", "obsCount": 5}]
+            for sv in members
+        },
+        detect={
+            query: {
+                "svs": list(members),
+                "cosine_scores": [0.9 - 0.01 * i for i in range(len(members))],
+            }
+        },
+        resolve={"Kenya": "country/KEN"},
+    )
+
+
+def test_a_breakdown_nested_in_another_answers_alone_by_the_larger_one(
+    bind_catalogue,
+) -> None:
+    """The WHO series has no total, and breaks down by age and by age and sex, every member
+    holding data in Kenya. A copy by age would serve the by-age members the copy by age and
+    sex serves as the sex totals, so the part answers definite by age and sex alone, its
+    sex slot inapplicable, serving the by-age members of the six, warning that the family
+    has no total with the `closest_match` departure."""
+    members = _BY_AGE | _BY_AGE_AND_SEX
+    graph = _members_graph(bind_catalogue, members, query=_WEALTH_QUERY)
+
+    result = _resolve_two_breakdowns(graph)
+
+    assert result.status == "definite"
+    (answer,) = result.specs
+    assert [slot.property for slot in answer.definition.identity.slots] == [_AGE, _SEX]
+    assert {sv.ref.ref for sv in answer.resolved.members} == set(_BY_AGE)
+    assert answer.resolved.stat_vars.member_count == len(members)
+    assert _SEX in answer.resolved.inapplicable_slots
+    assert [w.spec_id for w in result.warnings if w.code == "family_total_absent"] == [
+        answer.spec_id
+    ]
+    assert [departure.code for departure in result.departure_facts.values()] == ["closest_match"]
+
+
+def test_two_breakdowns_serving_the_same_series_answer_as_one(bind_catalogue) -> None:
+    """The WHO series has no total and breaks down by age, by age and sex, and by age and
+    wealth quintile, every member holding data in Kenya. The copies by age and sex and by
+    age and wealth each serve the by-age members, the totals over their extra slot, so they
+    are one reading of the same series: the part answers definite by the first, serving the
+    by-age members, warning that the family has no total with the `closest_match`
+    departure."""
+    members = _BY_AGE | _BY_AGE_AND_SEX | _BY_AGE_AND_WEALTH
+
+    result = _resolve_two_breakdowns(
+        _members_graph(bind_catalogue, members, query=_UNQUALIFIED), query=_UNQUALIFIED
+    )
+
+    assert result.status == "definite"
+    (answer,) = result.specs
+    assert {sv.ref.ref for sv in answer.resolved.members} == set(_BY_AGE)
+    assert [w.spec_id for w in result.warnings if w.code == "family_total_absent"] == [
+        answer.spec_id
+    ]
+    assert [departure.code for departure in result.departure_facts.values()] == ["closest_match"]
+
+
+class _ElectedFirst(dict):
+    """Grounded candidates by spec id whose first is the elected one."""
+
+    elected_spec_id = "0"
+
+
+@pytest.mark.parametrize(
+    ("readings", "kept"),
+    [
+        pytest.param(
+            [(None, {"age"}), ("breakdown", {"age"})], ["0"], id="breakdowns-serving-the-same"
+        ),
+        pytest.param(
+            [(None, {"age"}), ("breakdown", {"age", "age-and-sex"})],
+            ["1"],
+            id="a-breakdown-serving-within-a-later-one",
+        ),
+        pytest.param(
+            [(None, {"age", "age-and-sex"}), ("breakdown", {"age"}), ("breakdown", {"age"})],
+            ["0"],
+            id="breakdowns-serving-within-the-elected",
+        ),
+        pytest.param(
+            [(None, {"age", "age-and-sex"}), ("breakdown", {"age", "age-and-wealth"})],
+            ["0", "1"],
+            id="breakdowns-serving-different-series",
+        ),
+        pytest.param(
+            [(None, {"gdp"}), ("measure", {"gdp"})], ["0", "1"], id="a-level-and-a-per-capita"
+        ),
+    ],
+)
+def test_a_breakdown_copy_serving_series_another_copy_serves_folds_into_it(
+    monkeypatch: pytest.MonkeyPatch, readings, kept
+) -> None:
+    """A breakdown copy (the elected reading beside `breakdown` rivals) answers no series
+    another copy does not, when its served series are the other's or a subset of them, so it
+    folds into it, the first-ranked among equals. Readings that are no breakdown copies, a
+    level and a per-capita reading of one StatVar serving the same series under two unit
+    requests, stay apart."""
+    served = {str(i): series for i, (_basis, series) in enumerate(readings)}
+    monkeypatch.setattr(
+        candidate_collapse,
+        "_served_series",
+        lambda plan: (frozenset(served[plan]), None, None),
+    )
+    grounded = _ElectedFirst(
+        (str(i), SimpleNamespace(plan=str(i), candidate=SimpleNamespace(basis=basis)))
+        for i, (basis, _series) in enumerate(readings)
+    )
+    specs = [SimpleNamespace(spec_id=str(i)) for i in range(len(readings))]
+
+    folded = candidate_collapse._one_reading_per_series(
+        cast(list[Spec], specs), cast(_GroundedCandidates, grounded)
+    )
+
+    assert [spec.spec_id for spec in folded] == kept
+
+
+def test_two_breakdowns_serving_different_series_stay_two_readings(bind_catalogue) -> None:
+    """The WHO series breaks down by age and sex and by age and wealth quintile, with no
+    by-age member, so each copy serves its own members and the part offers both."""
+    result = _resolve_two_breakdowns(
+        _members_graph(bind_catalogue, _BY_AGE_AND_SEX | _BY_AGE_AND_WEALTH, query=_UNQUALIFIED),
+        query=_UNQUALIFIED,
+    )
+
+    assert result.status == "candidates"
+    assert {frozenset(sv.ref.ref for sv in spec.resolved.members) for spec in result.specs} == {
+        frozenset(_BY_AGE_AND_SEX),
+        frozenset(_BY_AGE_AND_WEALTH),
+    }
+
+
+# The WHO series read two ways: by sex alone, and estimated, by sex and by the highest
+# wealth quintile, with no total either way. Each member maps to its name, its one slot,
+# that slot's value and whether it is estimated.
+_ESTIMATED = "fixtureEstimated"
+_READ_TWO_WAYS = {
+    "undata/who/MORT_U5_RATE.SEX--F": ("Under-five mortality rate [Sex=Female]", _SEX, "F", False),
+    "undata/who/MORT_U5_RATE.SEX--M": ("Under-five mortality rate [Sex=Male]", _SEX, "M", False),
+    "undata/who/MORT_U5_EST.WEALTH_QUANTILE--Q5": (
+        "Estimated under-five mortality rate [Wealth quantile=Highest quintile]",
+        _WEALTH,
+        "Q5",
+        True,
+    ),
+    "undata/who/MORT_U5_EST.SEX--F": (
+        "Estimated under-five mortality rate [Sex=Female]",
+        _SEX,
+        "F",
+        True,
+    ),
+    "undata/who/MORT_U5_EST.SEX--M": (
+        "Estimated under-five mortality rate [Sex=Male]",
+        _SEX,
+        "M",
+        True,
+    ),
+}
+
+
+_WITH_DATA_TWO_WAYS = ("undata/who/MORT_U5_EST.SEX--F", "undata/who/MORT_U5_EST.SEX--M")
+
+
+def _read_two_ways(bind_catalogue, *, recalled: Sequence[str] = tuple(_READ_TWO_WAYS)):
+    """Bind tables holding the WHO series read two ways (`_READ_TWO_WAYS`), with data at
+    Kenya for the estimated by-sex members, and return a run of "under-five mortality" in
+    Kenya whose recall returns `recalled`."""
+    bind_catalogue(
+        restrictive_catalogue(
+            provenances=[provenance_row("undata/p/WHO", UN_SYSTEM, segment="who")],
+            un_mirror=un_mirror(
+                {
+                    sv: _estimated(
+                        un_variable(
+                            _SERIES,
+                            name=name,
+                            constraints={prop: (prop, f"undata/{prop}-{value}", value)},
+                        ),
+                        estimated=estimated,
+                    )
+                    for sv, (name, prop, value, estimated) in _READ_TWO_WAYS.items()
+                }
+            ),
+        )
+    )
+    query = "under-five mortality"
+
+    def resolve():
+        nodes = {}
+        for sv, (name, prop, value, estimated) in _READ_TWO_WAYS.items():
+            nodes[sv] = _member_node(name, {prop: f"undata/{prop}-{value}"})
+            if estimated:
+                nodes[sv]["arcs"]["measurementQualifier"] = {"nodes": [{"dcid": _ESTIMATED}]}
+        graph = FakeGraph(
+            nodes={
+                "country/KEN": {"label": "Kenya", "type": "Country"},
+                _SERIES: {"label": "Under-five mortality rate"},
+                _SEX: {"label": "Sex"},
+                **nodes,
+            },
+            obs={
+                f"{sv}|country/KEN": [{"earliestDate": "2010", "latestDate": "2014", "obsCount": 5}]
+                for sv in _WITH_DATA_TWO_WAYS
+            },
+            detect={
+                query: {
+                    "svs": list(recalled),
+                    "cosine_scores": [0.9 - 0.01 * i for i in range(len(recalled))],
+                }
+            },
+            resolve={"Kenya": "country/KEN"},
+        )
+        return asyncio.run(
+            resolve_variable(
+                query,
+                entities=["Kenya"],
+                date_request=None,
+                detect_query=query,
+                role_query=query,
+                pac=True,
+                graph=graph,
+                resolver=make_resolver(graph),
+                sdmx=FakeSdmxClient(observations={}, availability={}),
+                llm=_BindNothingLLM(),
+                binder=ReplyBinder(),
+                base_timing={},
+                coverage=empty_coverage_snapshot(),
+                options=EngineOptions(deadline=None),
+            )
+        )
+
+    return resolve
+
+
+def test_a_stand_in_with_no_total_states_the_breakdown_it_answers_by(
+    bind_catalogue, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ "under-five mortality" in Kenya elects the by-sex reading, which has no data there,
+    and its estimated sibling stands in. The sibling's family has no total and two
+    breakdowns, and only its by-sex members hold data, so it answers by sex and states
+    `family_total_absent`, as the same question electing it does
+    (`assert_stand_in_replays`)."""
+    answer = assert_stand_in_replays(monkeypatch, _read_two_ways(bind_catalogue))
+
+    assert {sv.ref.ref for sv in answer.resolved.members} == set(_WITH_DATA_TWO_WAYS)
+    assert [slot.property for slot in answer.definition.identity.slots] == [_SEX]
+
+
+def test_an_alternate_plans_breakdown_read_runs_off_the_event_loop(
+    bind_catalogue, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With `max_candidates` at 1 the estimated sibling's two breakdowns are cut to one,
+    and recall missed its wealth-quintile member, so the sibling's plan reads that member's
+    coverage (`_breakdown_unread`). The read runs off the event loop, made before the
+    status rule's synchronous judgement reads the plan (`ready_alternate_plans`)."""
+    monkeypatch.setattr(settings(), "max_candidates", 1)
+    reads: list[tuple[list[str], bool]] = []
+
+    def read_coverage(stat_vars, **kwargs):
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            on_loop = False
+        else:
+            on_loop = True
+        reads.append((list(stat_vars), on_loop))
+        return availability.read_coverage(stat_vars, **kwargs)
+
+    monkeypatch.setattr(phase_place_materialise, "read_coverage", read_coverage)
+
+    _read_two_ways(
+        bind_catalogue,
+        recalled=[sv for sv in _READ_TWO_WAYS if not sv.endswith("WEALTH_QUANTILE--Q5")],
+    )()
+
+    assert reads
+    assert {sv for stat_vars, _ in reads for sv in stat_vars} == {
+        "undata/who/MORT_U5_EST.WEALTH_QUANTILE--Q5"
+    }
+    assert not any(on_loop for _, on_loop in reads)
+
+
+def _estimated(variable: UnVariable, *, estimated: bool) -> UnVariable:
+    """`variable`, measured as an estimate when `estimated`."""
+    if not estimated:
+        return variable
+    qualifier = UnArc(property="measurementQualifier", dcid=_ESTIMATED, name="Estimated")
+    return dataclasses.replace(variable, arcs=(*variable.arcs, qualifier))
 
 
 _BY_SEX = {
@@ -744,7 +1094,6 @@ _QUINTILES = {
 
 _RESIDENCE = "undataResidenceArea"
 _URBAN = ("undata/RES-U", "Urban")
-_AGE = "undataAge"
 _UNDER_FIVE = ("undata/AGE-Y0T4", "Under 5 years old")
 
 

@@ -23,7 +23,7 @@ fourth, `_BROAD`'s donor-and-recipient rows and `_DONORS`' donor-only rows diffe
 measure axis `netting`. On a fifth, `_TOTALS` publishes donor-only rows without `sector`
 beside `_BROAD`'s rows by sector and channel, so the two are separate families. The
 perturbation tests show which cells the rank order, opt-in and the exact-role-set preference
-decide. The repair-step tests drive `_repair_bindings` from places the question
+decide. The repair-step tests drive `settle_shape` from places the question
 names. The drill-down tests read the answer's slot menus (`offers_slot`) and each option's
 coverage under the dataset its election serves (`option_families`) on the fifth five-tuple,
 for each of its families.
@@ -90,6 +90,7 @@ from search.engine.region import phase_election as phase_election_module
 from search.engine.region import phase_rank_bind as phase_rank_bind_module
 from search.engine.region import related_read as related_read_module
 from search.engine.region.alternate_guard import AlternateJudge, inadmissible_reason, query_pins
+from search.engine.region.arcs import standard_bindings_from_arcs
 from search.engine.region.candidates import walk_alternate
 from search.engine.region.grounding import _ground_answer
 from search.engine.region.option_coverage import (
@@ -98,10 +99,12 @@ from search.engine.region.option_coverage import (
     option_axis_facts,
 )
 from search.engine.region.phase_election import (
+    _install,
+    _install_repaired,
     _phase_settle,
-    _repair_bindings,
-    _vet_election,
+    _settle_repair,
     judge_coverage,
+    settle_shape,
 )
 from search.engine.region.phase_rank_bind import (
     _dataset_candidates,
@@ -119,6 +122,7 @@ from search.engine.region.place_roles import (
     bind_place_roles,
     bound_after_election,
     lacks_query_axis,
+    placed_roles,
 )
 from search.engine.region.related_read import start_answer_related_read
 from search.engine.region.requirements import judge
@@ -205,6 +209,7 @@ from series_coverage.schema import FacetMetadata, RoleNames
 from statvar_members import FiveTuple, MemberEnumerator, member_digest
 from tests.datasets_api._graph_doubles import FakeMintGraphReader
 from tests.datasets_api._member_bounds import mint_bounds
+from tests.engine._binders import as_bound
 from tests.engine._builders import place_sets, settled_place_roles
 from tests.engine._fake_coverage import empty_coverage_snapshot, patch_coverage
 from tests.engine._harness import offline_resolve
@@ -253,7 +258,7 @@ def _row(
         measurement_denominator=None,
         observation_properties=roles,
         constraint_properties=constraints,
-        provenances=provenances,
+        datasets=provenances,
     )
 
 
@@ -335,7 +340,7 @@ _OPT_IN = frozenset({_ALONE, _BESIDE})
 def _invariants(rows: tuple[StatVarRow, ...], provenance: str) -> dict[str, str]:
     """The constraint values every row of `provenance` in `rows` holds, which the fixture
     declares as the dataset's invariants (`DatasetDeclaration.invariants`)."""
-    held = [row.constraint_properties for row in rows if provenance in row.provenances]
+    held = [row.constraint_properties for row in rows if provenance in row.datasets]
     if not held:
         return {}
     return {
@@ -378,7 +383,7 @@ def _index(
                 summable=True,
                 absent_reading="not_declared",
                 plain_name=prop,
-                default=defaults.get(prop),
+                defaults=(defaults[prop],) if prop in defaults else (),
             )
             for prop in _PROPERTIES
         ),
@@ -397,7 +402,7 @@ def _index(
         statvars=rows,
         datasets=tuple(
             DatasetDeclaration(
-                provenance=provenance,
+                id=provenance,
                 label=provenance,
                 description="A test table.",
                 opt_in=provenance in opt_in,
@@ -543,7 +548,7 @@ def _first_resolve(
         SlotBindingDraft(axis="how", property_dcid=prop, kind="value", value_dcids=[value])
         for prop, value in model.items()
     ]
-    # Vetting names the dataset the elected shape names (`_vet_election`).
+    # Vetting names the dataset the elected shape names (`_phase_settle`).
     if shape.named_dataset is not None:
         drafted.append(source_binding(shape.named_dataset))
     return _minted(shape, drafted, roles, window=window)
@@ -897,7 +902,11 @@ def _assert_cell(cell: Cell, outcome: Outcome) -> None:
     assert outcome.withheld == cell.scenario.withheld
     assert outcome.elected == expected.elected
     assert outcome.members == {
-        dcid: ElectedDataset(provenance=expected.elected, member_provenances=recorded)
+        dcid: ElectedDataset(
+            provenance=expected.elected,
+            provenances=(expected.elected,),
+            recorded_provenances=recorded,
+        )
         for dcid, recorded in expected.members.items()
     }
     assert outcome.identity is not None
@@ -955,7 +964,9 @@ def test_a_code_only_the_second_dataset_carries_elects_it_at_every_door(index):
 
     assert outcome.elected == _DETAIL
     assert outcome.members == {
-        "detail_d_k1": ElectedDataset(provenance=_DETAIL, member_provenances=(_DETAIL,))
+        "detail_d_k1": ElectedDataset(
+            provenance=_DETAIL, provenances=(_DETAIL,), recorded_provenances=(_DETAIL,)
+        )
     }
     assert outcome.identity is not None
     assert _bound_slots(outcome.identity) == {"channel": "K1"}
@@ -1078,7 +1089,7 @@ def _worded_resolve(
     or exclude the `_excluded` one (`_worded_scope`), where the bind model binds `model` and
     the query text matches the codes `admitted`: candidacy under the scope
     (`_dataset_candidates`), whose refusal names the scope's sources
-    (`_out_of_scope_records`), then vetting (`_vet_election`). The minted outcome, or
+    (`_out_of_scope_records`), then vetting (`_phase_settle`). The minted outcome, or
     the refusal."""
     scope = _worded_scope(source)
     assert scope is not None
@@ -1100,7 +1111,7 @@ def _worded_resolve(
     state.scope = scope
     state.query_qualifier_matches = {shape_vocabulary(shape): admitted}
     state.admitted_qualifiers = admitted
-    result = _vet_election(state)
+    result = asyncio.run(_phase_settle(as_bound(state)))
     if result is not None:
         return result
     return _minted(state.shape_draft, list(state.bind_result.bindings), roles)
@@ -1265,7 +1276,7 @@ def test_an_alternate_under_an_exclusion_mints_the_identity_a_fresh_question_min
     state.capped_shapes = [pinned, shared]
     state.bind_result.also_plausible = [1]
     state.scope = scope
-    assert _vet_election(state) is None
+    assert asyncio.run(_phase_settle(as_bound(state))) is None
     alternate = state.capped_shapes[1]
     roles = bind_place_roles(state, alternate)
     assert isinstance(roles, PlaceAssignment)
@@ -1273,7 +1284,7 @@ def test_an_alternate_under_an_exclusion_mints_the_identity_a_fresh_question_min
     walked = walk_alternate(
         alternate,
         roles.role_keys,
-        "donors_a",
+        standard_bindings_from_arcs(shape=alternate, rep_sv_dcid="donors_a"),
         graph=cast(EngineGraphClient, None),
         scope=state.scope,
     )
@@ -1313,7 +1324,9 @@ def test_words_that_leave_no_table_refuse_naming_the_excluded_and_opt_in_tables(
         assert isinstance(outcome, Outcome)
         assert outcome.elected == _BESIDE
         assert outcome.members == {
-            "slotted_beside": ElectedDataset(provenance=_BESIDE, member_provenances=(_BESIDE,))
+            "slotted_beside": ElectedDataset(
+                provenance=_BESIDE, provenances=(_BESIDE,), recorded_provenances=(_BESIDE,)
+            )
         }
     else:
         assert isinstance(outcome, RegionResult)
@@ -1475,7 +1488,7 @@ def test_a_named_part_refuses_a_code_only_another_table_holds_once_bound(
         )
         if record.evidence == "unavailable"
     ]
-    vetted = _vet_election(state)
+    vetted = asyncio.run(_phase_settle(as_bound(state)))
 
     assert unavailable == ([[sector]] if refused else [])
     if refused:
@@ -1486,7 +1499,18 @@ def test_a_named_part_refuses_a_code_only_another_table_holds_once_bound(
         ]
     else:
         assert vetted is None
-        assert asyncio.run(_repair_bindings(state)) is None
+        assert (
+            _install(
+                state,
+                settle_shape(
+                    state,
+                    state.shape_draft,
+                    state.bind_result.bindings,
+                    lambda shape: placed_roles(state, shape),
+                ),
+            )
+            is None
+        )
         assert [b.value_dcids for b in state.bindings if b.property_dcid == "sector"] == [[sector]]
 
 
@@ -1622,7 +1646,7 @@ def _flow_shape(
 def _repair_state(
     shape: ShapeDraft, places: Mapping[str, RoleAxis], model: Mapping[str, str]
 ) -> ResolveState:
-    """The state `_repair_bindings` reads, for a question naming `places` whose bind
+    """The state `settle_shape` reads, for a question naming `places` whose bind
     model binds `model` on `shape`."""
     return ResolveState(
         variable="aid",
@@ -1665,15 +1689,20 @@ def _repair_state(
             ask=None,
         ),
         shape_draft=shape,
+        capped_shapes=[shape],
         coverage=empty_coverage_snapshot(),
     )
 
 
 def _repair(
-    monkeypatch: pytest.MonkeyPatch, state: ResolveState, *axes: MeasureAxis
+    monkeypatch: pytest.MonkeyPatch,
+    state: ResolveState,
+    *axes: MeasureAxis,
+    vetted: bool = True,
 ) -> list[SlotBindingDraft]:
-    """Run `_repair_bindings` under the measure `axes`, and return the bindings the
-    qualifier dispositions read."""
+    """Run `settle_shape` and `_install` under the measure `axes`, and return the bindings the
+    qualifier dispositions read. `vetted=False` runs the repair stage alone on the drafts as
+    given (`_settle_repair`, `_install_repaired`), so vetting pins no dataset invariant."""
     monkeypatch.setattr(
         phase_election_module,
         "get_measure_index",
@@ -1686,7 +1715,25 @@ def _repair(
         return []
 
     monkeypatch.setattr(phase_election_module, "_query_records", _dispositions)
-    assert asyncio.run(_repair_bindings(state)) is None
+    if vetted:
+        settled = settle_shape(
+            state,
+            state.shape_draft,
+            state.bind_result.bindings,
+            lambda shape: placed_roles(state, shape),
+        )
+        assert _install(state, settled) is None
+    else:
+        repair = _settle_repair(
+            state,
+            state.shape_draft,
+            state.bind_result.bindings,
+            lambda shape: placed_roles(state, shape),
+            admitted_qualifiers=state.admitted_qualifiers,
+            menu_choices=state.menu_choices,
+            engine_authored_properties=state.measure_elected_properties,
+        )
+        assert _install_repaired(state, repair) is None
     (bindings,) = disposed
     assert bindings == state.bindings
     return bindings
@@ -1754,7 +1801,9 @@ def test_a_question_naming_no_place_elects_under_no_role_key_at_every_door(index
     assert query.role_keys == frozenset()
     assert outcome.elected == _BROAD
     assert outcome.members == {
-        "broad_a": ElectedDataset(provenance=_BROAD, member_provenances=(_BROAD,))
+        "broad_a": ElectedDataset(
+            provenance=_BROAD, provenances=(_BROAD,), recorded_provenances=(_BROAD,)
+        )
     }
     assert _bound_slots(outcome.identity) == {"sector": "A"}
     assert outcome.pins == _BROAD_PINS
@@ -1779,7 +1828,7 @@ def test_unbinding_a_default_and_the_measure_partition_takes_back_what_they_stat
         SlotBindingDraft(axis="how", property_dcid="sector", kind="unbound")
     ]
     state.dropped_qualifier_phrases = ["sector"]
-    _repair(monkeypatch, state, _NETTING)
+    _repair(monkeypatch, state, _NETTING, vetted=False)
     assert (state.defaulted_properties, state.measure_elected_properties) == (
         {"sector"},
         {"netting"},
@@ -1863,7 +1912,7 @@ def test_the_measure_vote_reads_the_dataset_the_role_keys_elect(index, monkeypat
     shape = _flow_shape(_MEASURED, roles=_DONOR_RECIPIENT)
     state = _repair_state(shape, _PLACES["donor"], {"sector": "A"})
 
-    bindings = _repair(monkeypatch, state, _NETTING)
+    bindings = _repair(monkeypatch, state, _NETTING, vetted=False)
 
     assert _values(bindings) == {"sector": "A", "netting": "Net"}
     assert state.measure_elected_partition is not None
@@ -2173,10 +2222,12 @@ def test_resubmitting_a_picked_option_elects_the_table_its_coverage_read(
     assert families is not None
     assert families[value].provenance == picked.elected == _BROAD
     assert picked.members == {
-        dcid: ElectedDataset(provenance=_BROAD, member_provenances=recorded)
+        dcid: ElectedDataset(
+            provenance=_BROAD, provenances=(_BROAD,), recorded_provenances=recorded
+        )
         for dcid, recorded in members.items()
     }
-    assert {row.dcid: row.provenances for row in families[value].rows} == members
+    assert {row.dcid: row.datasets for row in families[value].rows} == members
     _assert_doors_agree(picked, index)
 
 
@@ -3187,7 +3238,7 @@ def _named_part_shape(part: NamedPart) -> ShapeDraft:
     if part.recorded_in is None:
         return _derived_shape(_SHARED, index_rows=part.rows)
     recorded = next(row for row in part.rows if row.dcid == part.recorded_in)
-    shape = _derived_shape(_SHARED, index_rows=part.rows, family_of=recorded.provenances[0])
+    shape = _derived_shape(_SHARED, index_rows=part.rows, family_of=recorded.datasets[0])
     return dataclasses.replace(
         shape,
         slot_keys=tuple(key for key in shape.slot_keys if key.property_dcid != "channel"),
@@ -3206,7 +3257,7 @@ def _rows_held(
     return {
         row.dcid
         for row in rows
-        if set(row.provenances) & set(tables)
+        if set(row.datasets) & set(tables)
         and row.constraint_properties.keys() <= keys
         and all(row.constraint_properties.get(prop) == code for prop, code in codes.items())
     }
@@ -3388,7 +3439,7 @@ def _settle(monkeypatch: pytest.MonkeyPatch, state: ResolveState) -> RegionResul
     )
     monkeypatch.setattr(phase_election_module, "_query_records", lambda _state: [])
     monkeypatch.setattr(phase_election_module, "_resolve_query_qualifiers", lambda _state: [])
-    return asyncio.run(_phase_settle(state))
+    return asyncio.run(_phase_settle(as_bound(state)))
 
 
 def _refused_names(result: RegionResult | None) -> list[list[str]]:
@@ -3520,6 +3571,7 @@ def _record_stray_female(state: ResolveState) -> None:
         capped_shapes=[],
         label_dcids=lambda values: values,
         admitted_qualifiers=(),
+        menu_choices=(),
         query_qualifiers=[],
         variable="female",
         query_text=None,
@@ -3820,7 +3872,7 @@ def test_an_excluded_table_does_not_serve_after_a_slot_default(monkeypatch):
         *state.bind_result.bindings,
     ]
 
-    assert _vet_election(state) is None
+    assert asyncio.run(_phase_settle(as_bound(state))) is None
     assert state.scope is not None
     assert _DETAIL not in state.scope.allowed
     assert state.shape_draft.datasets == (_BROAD,)

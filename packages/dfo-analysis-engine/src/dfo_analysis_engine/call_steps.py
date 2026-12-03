@@ -60,7 +60,7 @@ from dfo_analysis_engine.steps import (
     step_unit,
     window_params,
 )
-from dfo_analysis_engine.unit_refs import PERCENT_UNIT
+from dfo_analysis_engine.unit_refs import PERCENT_UNIT, growth_unit
 
 __all__ = ["COVERAGE_MEMBERS", "VERB_POLICIES", "call_step", "shed_coverage"]
 
@@ -223,20 +223,21 @@ def _growth(op_spec: GrowthOpSpec, result: GrowthResult, *, trace: _CallTrace, r
             ),
             *left_out_from_exclusions(result.exclusions, row_reasons=("unit_unbound",)),
         ],
-        unit=step_unit(result.resolved_unit if result.change == "absolute" else None, ratio=ratio),
+        unit=step_unit(growth_unit(result.change, result.resolved_unit), ratio=ratio),
     )
 
 
 def _rank(op_spec: RankOpSpec, result: RankResult, *, trace: _CallTrace, ratio: bool) -> Step:
     params = window_params(caller_params(trace.execution_record.content))
     params["order"] = "ascending" if params.pop("ascending", False) else "descending"
+    ranking = result.entity_ranks
     coverage = {
-        entity_rank.entity_key: (
-            entity_ref(entity_rank.entity_key),
-            entity_rank.period_count,
+        ranking.entity_keys[entity]: (
+            entity_ref(ranking.entity_keys[entity]),
+            ranking.period_counts[entity],
             result.window_period_count,
         )
-        for entity_rank in result.kept_ranks
+        for entity in result.kept_ranks.entity_order()
     }
     return build_step(
         op="rank",

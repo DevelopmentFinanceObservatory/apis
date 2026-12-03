@@ -16,9 +16,9 @@ from fastapi.testclient import TestClient
 from artifact_store import ArtifactStore
 from code_index.shared import get_index
 from dataset_store.snapshot import LiveSnapshotReader
-from datasets_api.admission import MaterialisePermits
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.doors.meta import _resolve_operation
+from datasets_api.ledger import ByteLedger
 from datasets_api.operation_store import LiveOperationStore, Operation, OperationStore
 from datasets_api.operations.lease import LEASE_SECONDS
 from datasets_api.operations.oidc import FakeOidcVerifier, OidcVerifier
@@ -35,6 +35,7 @@ from datasets_api.operations.worker_app import (
 )
 from datasets_api.publish_models import MAX_ROWS as _MATERIALISE_RAW_FETCH_GUARD_ROWS
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
+from datasets_api.versions import NullVersionRecordWriter
 from dc_sdmx import SdmxClient
 from materialise.graph import GraphReader
 from materialise.trace import UNKNOWN_FAMILY
@@ -1001,6 +1002,8 @@ class TestFinalAttempt:
                 settings=DatasetsBuildSettings(),
                 enrichment_digest="digest",
                 serving_basis=lambda: TEST_BASIS,
+                version_writer=NullVersionRecordWriter(),
+                code_index=get_index(),
             )
             polled.append(resource.operation.status)
             _complete_run(operation=operation, deps=deps, operation_store=operation_store)
@@ -1140,7 +1143,7 @@ class TestLiveDefinitionDepsConstruction:
     dependencies, since none of them do any I/O merely by being
     constructed or referenced."""
 
-    _semaphore = MaterialisePermits(1)
+    _semaphore = ByteLedger.single(2**20)
 
     def _factory(self):
         return _live_deps_factory(
@@ -1149,7 +1152,7 @@ class TestLiveDefinitionDepsConstruction:
             sdmx=SdmxClient(base_url="https://example.org"),
             artifact_store=cast(ArtifactStore, object()),
             coverage=cast(ServedCoverage, object()),
-            materialise_semaphore=self._semaphore,
+            materialise_ledger=self._semaphore,
         )
 
     def _deps(self):
@@ -1172,7 +1175,16 @@ class TestLiveDefinitionDepsConstruction:
 
     def test_materialisation_takes_the_process_semaphore(self):
         """The worker takes a materialise permit, as the doors do."""
-        assert self._deps().materialise_semaphore is self._semaphore
+        assert self._deps().materialise_ledger is self._semaphore
+
+    def test_runs_fold_to_the_worker_ceiling(self):
+        """A run holds one frame at a time, so it folds up to the worker's ceiling, past the
+        serving surface's, which a shared ledger class cap bounds."""
+        settings = DatasetsBuildSettings()
+
+        folds = self._deps().settings.groupby_fold_max_rows
+
+        assert folds == settings.worker_groupby_fold_max_rows > settings.groupby_fold_max_rows
 
     def test_the_factory_holds_no_code_index(self):
         """Each run completes the factory with the index its own bindings read, so the

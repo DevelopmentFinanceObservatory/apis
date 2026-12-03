@@ -62,9 +62,9 @@ def repo(tmp_path: Path) -> Path:
 
 _SERVING = "dfo-dev-apis-00001-aaa"
 _STAGED = "dfo-dev-apis-00002-bbb"
-_JOB = "dfo-dev-origin-catalogue"
-# Revisions record their image by digest, and a finished deploy points the scheduled origin
-# catalogue job at the serving revision's digest.
+_JOBS = ("dfo-dev-origin-catalogue", "dfo-dev-graph-release", "dfo-dev-search-catalogue")
+# Revisions record their image by digest, and a finished deploy points each scheduled job at the
+# serving revision's digest.
 _SERVING_DIGEST = "host/repo/dfo-apis@sha256:aaa"
 _STAGED_DIGEST = "host/repo/dfo-apis@sha256:bbb"
 
@@ -95,14 +95,17 @@ def _fake_gcloud(
     service: dict | None = None,
     exit_code: int = 0,
     job_image: str | None = _STAGED_DIGEST,
+    jobs: tuple[str, ...] = _JOBS,
 ) -> None:
-    """A PATH shim standing in for `gcloud run`, serving `service`, the two revisions' digests
-    and the scheduled origin catalogue job on `job_image`, or no such job when it is None."""
+    """A PATH shim standing in for `gcloud run`, serving `service`, the two revisions' digests,
+    the scheduled jobs in `jobs` on `job_image`, or absent when it is None, and the other
+    scheduled jobs on the serving revision's digest."""
+    images = dict.fromkeys(_JOBS, _STAGED_DIGEST) | dict.fromkeys(jobs, job_image)
     cloud_run_fake.install(
         bin_dir,
         service=service or {},
         revisions={_SERVING: _SERVING_DIGEST, _STAGED: _STAGED_DIGEST},
-        jobs={} if job_image is None else {_JOB: job_image},
+        jobs={job: image for job, image in images.items() if image is not None},
         fail=exit_code != 0,
     )
 
@@ -124,7 +127,7 @@ def _run_decide(
             "REGION": "northamerica-northeast1",
             "PROJECT_ID": "dev-fin-observatory",
             "TARGET": target,
-            "JOB": _JOB,
+            "JOBS": " ".join(_JOBS),
             "FORCE": force,
             "GITHUB_OUTPUT": str(output_file),
         },
@@ -282,6 +285,7 @@ def test_force_with_live_equal_to_target_still_deploys(repo: Path, tmp_path: Pat
     assert output == "deploy=true\n"
 
 
+@pytest.mark.parametrize("job", _JOBS)
 @pytest.mark.parametrize(
     "job_image",
     [
@@ -291,12 +295,14 @@ def test_force_with_live_equal_to_target_still_deploys(repo: Path, tmp_path: Pat
     ],
     ids=["previous-image", "tag"],
 )
-def test_a_released_service_with_the_job_behind_deploys(repo: Path, tmp_path: Path, job_image):
+def test_a_released_service_with_a_job_behind_deploys(
+    repo: Path, tmp_path: Path, job_image: str, job: str
+):
     """A run whose scheduled job update failed or never ran leaves the service released, so the
     same commit deploys again and the workflow's reconcile step moves the job."""
     sha = _commit(repo, "init", {"src/app.py": "1\n"})
     bin_dir = tmp_path / "bin"
-    _fake_gcloud(bin_dir, service=_service(sha), job_image=job_image)
+    _fake_gcloud(bin_dir, service=_service(sha), job_image=job_image, jobs=(job,))
 
     result, output = _run_decide(repo, bin_dir, tmp_path, target=sha)
 
@@ -304,10 +310,11 @@ def test_a_released_service_with_the_job_behind_deploys(repo: Path, tmp_path: Pa
     assert output == "deploy=true\n"
 
 
-def test_an_unreadable_job_exits_nonzero(repo: Path, tmp_path: Path):
+@pytest.mark.parametrize("job", _JOBS)
+def test_an_unreadable_job_exits_nonzero(repo: Path, tmp_path: Path, job: str):
     sha = _commit(repo, "init", {"src/app.py": "1\n"})
     bin_dir = tmp_path / "bin"
-    _fake_gcloud(bin_dir, service=_service(sha), job_image=None)
+    _fake_gcloud(bin_dir, service=_service(sha), job_image=None, jobs=(job,))
 
     result, output = _run_decide(repo, bin_dir, tmp_path, target=sha)
 

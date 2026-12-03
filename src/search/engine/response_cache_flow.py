@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import AsyncGenerator, Callable, Mapping, Sequence
+from collections.abc import AsyncGenerator, Callable, Iterable, Mapping, Sequence
 from contextlib import aclosing
 from dataclasses import asdict, dataclass, replace
 from functools import cached_property
@@ -30,7 +30,7 @@ from search.engine.deadline import _await_bounded
 from search.engine.degraded_reads import DegradedReads
 from search.engine.enrichment import stream_place_options
 from search.engine.envelope import _terminal_events, now_ms
-from search.engine.events import DoneEvent, Event, PlaceOptionsEvent, ResponseEvent
+from search.engine.events import DoneEvent, Event, PlaceOptionsEvent, ResponseEvent, RouteEvent
 from search.engine.extract import ExtractedDate, ExtractedEntity
 from search.engine.qualifier_match import (
     CodedQualifier,
@@ -61,8 +61,13 @@ from search.engine.response_cache_keys import (
     to_entry,
 )
 from search.engine.response_cache_memo import PartMemo
-from search.engine.role_text import DoorRole, every_member_axis, role_contradicted
-from search.engine.stated_scope import intake_key_document
+from search.engine.role_text import (
+    DoorRole,
+    every_member_axis,
+    parsed_role_query,
+    role_contradicted,
+)
+from search.engine.stated_scope import intake_key_document, without_scope_phrases
 from search.engine.unit.conversion_catalogue import current_conversion_catalogue
 from search.engine.written_phrase import written_phrase
 from search.models import (
@@ -233,6 +238,28 @@ class _Final:
         return to_entry(self.entry)
 
 
+def _folded(text: str) -> str:
+    """`text` with its whitespace folded to single spaces, as the keyed texts are held."""
+    return " ".join(text.split())
+
+
+def _held_texts(texts: Iterable[str], stated_scopes: Sequence[ScopeIntake]) -> frozenset[str]:
+    """`texts`, each as given and less the provider phrases a part's stated scope reads
+    (`stated_scope.without_scope_phrases`), as the part's pass reads it (`fanout`),
+    whitespace folded. A key that holds the texts and the scopes holds every such text."""
+    given = set(texts)
+    stripped = {without_scope_phrases(text, intake) for text in given for intake in stated_scopes}
+    return frozenset(_folded(text) for text in given | stripped if text)
+
+
+def _parsed_texts(parsed: ParsedInput, stated_scopes: Sequence[ScopeIntake]) -> frozenset[str]:
+    """The texts a parsed request's layer-2 key holds (`parsed_key`): each part's role
+    query (`role_text.parsed_role_query`) as `_held_texts` reads it. The key leaves out
+    the user's message and the carried entries, so a text read from them is none of
+    these."""
+    return _held_texts((parsed_role_query(part) for part in parsed.parts), stated_scopes)
+
+
 class CacheScope:
     """One request's access to the two-layer response cache.
 
@@ -251,7 +278,20 @@ class CacheScope:
     any query with the same extraction, which holds only while the bind reads the
     extraction alone. A binder that reads the query's own text
     (`Binder.reads_query_text`) skips the extraction-keyed lookup (`lookup_parsed`),
-    and layer 1, which keys on the query, serves its repeats.
+    and layer 1, which keys on the query, serves its repeats. Each key records the request
+    texts it holds as it is built, each as posted and less the provider phrases its stated
+    scope reads (`_held_texts`): a single-variable raw-text request's query as its
+    exclusions leave it (`Layer2Signals.query_text_value_source`), which with those
+    phrases gone is the text `ResolveState.query_text` holds; each part's role query of a
+    parsed request (`_parsed_texts`), whose key leaves out the user's message and the
+    carried entries but for the scope they state; and no text for a raw-text request of
+    several parts. A request whose answer asked a model about a text of its own the key
+    does not hold
+    (`degraded_reads.note_words_read`, the house move's questions over a part's
+    `query_text` or `role_query`) abandons its layer-2 lease, so neither the key nor a
+    follower of another wording takes an answer that wording would not give
+    (`_publish`). A follower of the same wording joined the leader on layer 1, which a
+    raw-text request looks up first.
     `fallbacks` is the request's record of calls its binder served from a fallback
     (`binders.recording_fallbacks`). A request that holds any stores nothing, since its
     answer is not the one its key names. `request_reads` is the request's record of the
@@ -273,6 +313,12 @@ class CacheScope:
     awaits any second sample still running. The LLM memo replays each sample of a
     wording for `llm_memo_ttl_s` whether or not they agreed. Cache clearing belongs to
     app wiring.
+    `studio_routing` is the routing a routed request runs under
+    (`studio_router.StudioRouting.key_document`), None for any other, and joins the scope.
+    A routed request whose router had not answered when its parse returned, or failed in a
+    way that may pass (`studio_router.JevOutcome.unsettled`), decided without it
+    (`note_route_unsettled`), so layer 1 stores nothing under its query, and the next
+    request of the wording asks again or routes on the verdict the router memoised.
     """
 
     def __init__(
@@ -293,6 +339,7 @@ class CacheScope:
         coverage: CoverageSnapshot,
         trailing: bool,
         generation: GenerationProvider = UNKNOWN_GENERATION,
+        studio_routing: Mapping[str, object] | None = None,
     ) -> None:
         self._cache = cache
         self._fallbacks = fallbacks
@@ -330,6 +377,7 @@ class CacheScope:
                 binder=binder.name,
                 model=binder.model,
                 engine_model=config.settings().engine_model,
+                move_decision_model=config.settings().move_decision_model,
                 seed=seed,
                 today=today,
                 graph_generation=self._stamp.key,
@@ -338,6 +386,7 @@ class CacheScope:
                 origin_catalogue=origin.build_id,
                 un_system_enabled=origin.un_system_enabled,
                 bundle=trailing,
+                studio_routing=studio_routing,
             )
             if self.active
             else None
@@ -345,6 +394,9 @@ class CacheScope:
         self._layer1_lease: Lease | None = None
         self._layer2_lease: Lease | None = None
         self._layer2_key: str | None = None
+        # The request texts the layer-2 key holds, whitespace folded, set as the key is
+        # built (`_unkeyed_words`).
+        self._keyed_texts: frozenset[str] = frozenset()
         # The second samples of this request's reads, closed by `release`.
         self._samples = SecondSamples()
         self._agreements: tuple[AnyAgreement, ...] = ()
@@ -358,6 +410,7 @@ class CacheScope:
         self._served_timed_out = False
         self._served_degraded_leg = False
         self._served_storable = True
+        self._route_unsettled = False
         # Events from `response` on, while this request records its bundle.
         self._recorded: list[Event] = []
         # The stored bundle a hit replays.
@@ -520,6 +573,8 @@ class CacheScope:
             stated_scopes=[intake_key_document(intake) for intake in stated_scopes],
         )
         self._layer2_key = key
+        if signals.query_text_value_source is not None:
+            self._keyed_texts = _held_texts([signals.query_text_value_source], stated_scopes)
         value, self._layer2_lease = await self._acquire(key)
         if value is None:
             return None
@@ -537,6 +592,7 @@ class CacheScope:
         if not self.active:
             return None
         assert self._scope is not None
+        self._keyed_texts = _parsed_texts(parsed, stated_scopes)
         value, self._layer2_lease = await self._acquire(
             parsed_key(
                 parsed=parsed,
@@ -631,6 +687,16 @@ class CacheScope:
         self._degraded_leg = self._degraded_leg or degraded_leg
         self._trailing_incomplete = self._trailing_incomplete or trailing_incomplete
 
+    def note_route_unsettled(self) -> None:
+        """Mark the request as routed without the router's answer, which keeps its answer
+        out of layer 1 (`_publish`)."""
+        self._route_unsettled = True
+
+    @property
+    def served_unstored(self) -> bool:
+        """Whether a lookup served a leader's answer that the leader did not store."""
+        return not self._served_storable
+
     async def observe(self, event: Event) -> None:
         """Take one event of the live stream; publish the answer once it is complete.
 
@@ -721,8 +787,9 @@ class CacheScope:
 
         Cache errors are logged and never reach the pipeline. Both layers publish the one
         entry and verdict (`_finalise`), and layer 1 also needs an agreed reading
-        (`note_extraction`). Entry lifetime comes from the generation stamp captured
-        before lookup.
+        (`note_extraction`). Layer 2 abandons its lease when the request read a text of
+        its own its key does not hold (`_unkeyed_words`). Entry lifetime comes from the
+        generation stamp captured before lookup.
         """
         if not self.active:
             return
@@ -732,12 +799,19 @@ class CacheScope:
             # No lease means this request cannot publish a cache entry on this layer.
             return
         try:
+            if layer == 2 and self._unkeyed_words():
+                # The answer read words the layer-2 key does not hold, so it stores nothing
+                # there and its followers run again under their own words.
+                self._layer2_lease = None
+                await self._cache.abandon(lease)
+                return
             entry, size = final.encoded
             await self._cache.publish(
                 lease,
                 entry,
                 size,
-                storable=final.storable and (layer == 2 or self._reading_agreed()),
+                storable=final.storable
+                and (layer == 2 or (self._reading_agreed() and not self._route_unsettled)),
                 timed_out=final.timed_out,
                 degraded_leg=final.degraded_leg,
                 max_age_s=self._stamp.max_age_s,
@@ -748,6 +822,13 @@ class CacheScope:
                 self._layer2_lease = None
         except Exception:
             logger.exception("response cache store failed; serving the fresh answer uncached")
+
+    def _unkeyed_words(self) -> list[str]:
+        """The texts of the request a model call read (`DegradedReads.words`) that the
+        layer-2 key does not hold, whitespace folded."""
+        return [
+            text for text in self._request_reads.words if _folded(text) not in self._keyed_texts
+        ]
 
     def _reading_agreed(self) -> bool:
         """Whether layer 1 may store under the query: no agreement was noted, or all
@@ -811,8 +892,13 @@ class CacheScope:
         start_ms: int,
         llm_usage: dict | None = None,
         place_options: ReplayedPlaceOptions | None = None,
+        route_frame: bool = False,
     ) -> AsyncGenerator[Event]:
         """The events a cache hit sends for the `response` a lookup returned.
+
+        With `route_frame`, a response whose route offers Studio is preceded by the `route`
+        event a fresh run sends before it. Layer 1 sets it. A layer-2 hit replays inside a
+        run that has sent its own.
 
         The `response` and `done` events are fresh (trace id, timing, usage). A bundle hit
         sends the stored slot-options and observations events after `response`, then the
@@ -825,6 +911,8 @@ class CacheScope:
         layer-1 or layer-2 hit has no leader and reports neither, and neither applies: no
         layer stores a timed-out or degraded answer (`is_storable`).
         """
+        if route_frame and response.route is not None and response.route.mode == "offer":
+            yield RouteEvent.of(response.route, trace_id=response.diagnostics.trace_id)
         yield ResponseEvent(response=response)
         if self._replay is not None:
             for event in self._replay.trailing:

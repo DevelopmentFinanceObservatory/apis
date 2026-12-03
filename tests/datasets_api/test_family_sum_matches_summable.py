@@ -25,7 +25,7 @@ from code_index.composites import DECLARED_COMPOSITES
 from code_index.declarations import COMPOSITES, DAC2A_BILATERAL
 from code_index.shared import get_index
 from code_index.types import StatVarRow
-from dataset_store.snapshot import LiveSnapshotReader
+from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api import render
 from datasets_api.adapter import resolve_definition_members
 from datasets_api.config import DatasetsBuildSettings
@@ -45,6 +45,7 @@ from search.scope.tables import ScopeFacts
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader
 from statvar_members import MemberEnumerator
+from tests._group_order import reverse_group_by
 from tests.code_index.aid_identity import (
     AID_TYPE,
     CRS_MEMBER_COUNT,
@@ -102,7 +103,7 @@ def _index_where_the_imputed_dataset_declares_no_absence_reading() -> CodeIndex:
         statvars=index.statvars,
         datasets=tuple(
             dataclasses.replace(dataset, absent_observation="unknown")
-            if dataset.provenance == IMPUTED_PROVENANCE
+            if dataset.id == IMPUTED_PROVENANCE
             else dataset
             for dataset in index.datasets.values()
         ),
@@ -519,6 +520,31 @@ def test_a_spliced_cell_lacking_a_member_of_its_own_component_is_refused():
     assert "dcid:TwinNet" in str(refused.value)
 
 
+def test_a_spliced_refusal_names_the_first_noted_cell_whatever_arrow_s_group_order(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Each refusal names the first cell noted that breaks it, with Arrow's `group_by`
+    giving its groups in reverse. Each cell is noted in a chunk of its own, so the reversal
+    of the chunks' cells and of the merged cells do not cancel."""
+    reverse_group_by(monkeypatch)
+    net, twin, grant = f"dcid:{download._NET}", "dcid:TwinNet", f"dcid:{download._GRANT_EQUIVALENT}"
+    overlapping = _headline_check(missing_reads_zero=False)
+    _note(overlapping, [(net, "2017"), (grant, "2017")])
+    _note(overlapping, [(net, "2018"), (grant, "2018")])
+    with pytest.raises(RollupNotSummableError) as overlap:
+        overlapping.refuse_structure()
+    lacking = _headline_check(missing_reads_zero=False)
+    _note(lacking, [(net, "2017")])
+    _note(lacking, [(net, "2018")])
+    with pytest.raises(RollupNotSummableError) as missing:
+        lacking.refuse_missing()
+
+    first_cell = {"financingProvider": _PROVIDER, "time_period": "2017"}
+    assert (overlap.value.precondition, overlap.value.cell) == ("spliced_overlap", first_cell)
+    assert (missing.value.precondition, missing.value.cell) == ("missing_members", first_cell)
+    assert twin in str(missing.value)
+
+
 def test_a_spliced_row_with_no_stat_var_is_refused_unless_absence_reads_zero():
     """The fold reads a spliced cell's absent members as no row, so the splice keeps its
     refusal of a row holding no member."""
@@ -539,7 +565,7 @@ def test_a_spliced_row_with_no_stat_var_is_refused_unless_absence_reads_zero():
 
 _STRAY = _net_copy(
     "StrayNet",
-    provenances=("provenance/OECDDAC2A",),
+    datasets=("provenance/OECDDAC2A",),
     constraint_properties={
         **_net_copy("StrayNet").constraint_properties,
         "dac1AidType": "DAC1AidType1015",
@@ -583,7 +609,7 @@ def _time_sum_description(identity: dict, populated: download._Populated) -> dic
     client = make_client(
         registry=LiveSpecRegistry(store=registry),
         spec_reader=LiveSpecReader(store=registry),
-        snapshot_reader=LiveSnapshotReader(store=store),
+        snapshot_reader=LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW),
         graph=FakeMintGraphReader(labels={_PROVIDER: "France", _RECIPIENT: "Kenya"}),
         sdmx=SdmxClient(
             base_url=definition_fixture._BASE_URL,

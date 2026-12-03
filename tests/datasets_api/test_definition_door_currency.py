@@ -22,12 +22,19 @@ import datasets_api.deps as deps_module
 from artifact_store import ArtifactNotFoundError, LiveArtifactInventory, StoredArtifact, Tier
 from code_index import CodeIndex, CodeRow, CodeSystemDeclaration, IndexStamp
 from code_index.types import StatVarRow
-from dataset_store.snapshot import LiveSnapshotReader
-from datasets_api.render import CANONICAL_FRAME_RENDERING
+from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
+from datasets_api.config import stored_render_bytes
+from datasets_api.ledger import ByteLedger
+from datasets_api.pricing import frame1_decode_bytes, stored_render_charge
+from datasets_api.render import (
+    CANONICAL_FRAME_RENDERING,
+    servable_frame_location,
+)
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import LiveVersionRecordWriter, rendering_key
 from datasets_api.versions import SubjectHead
 from dc_graph import GraphReadError
+from materialise.formats import FRAME1_MEDIA_TYPE
 from materialise.graph import Facet
 from materialise.recipe_bodies import RECIPE_BODIES
 from materialise.trace import RecordedFamily
@@ -44,6 +51,7 @@ from tests.materialise._rate_table_support import (
     recipe_table_bodies,
 )
 
+from ._deps_doubles import ledger_of
 from ._frame_doubles import _version_artifact_rows, link_frame1_only
 from ._graph_doubles import FakeMintGraphReader
 from ._identity_builders import pinned_identity, register_body
@@ -67,7 +75,7 @@ from .test_definition_door import (
     _client as _base_client,
 )
 from .test_materialise_semaphore import (
-    _FrameTrackingPermits,
+    _FrameTrackingLedger,
 )
 from .test_snapshot_lifecycle import _InventoryRecordingArtifactStore
 
@@ -846,7 +854,7 @@ def test_definition_and_options_head_hits_sign_no_artifacts():
         sdmx_transport=transport,
         head_writer=head_store,
         version_writer=LiveVersionRecordWriter(store=version_store),
-        snapshot_reader=LiveSnapshotReader(store=version_store),
+        snapshot_reader=LiveSnapshotReader(store=version_store, facts_stamp=EVERY_FACTS_ROW),
         artifact_store=artifact_store,
         coverage=_CoverageFromFacets(facets),
     )
@@ -925,10 +933,12 @@ def test_snapshot_route_is_unaffected_by_currency():
 
 
 @pytest.mark.parametrize("stored_frame", ["frame1", "canonical"])
-def test_head_hit_renders_a_missing_rendering_on_demand_and_reuses_it(stored_frame: str):
+def test_head_hit_renders_a_missing_rendering_on_demand_and_reuses_it(
+    stored_frame: str, monkeypatch: pytest.MonkeyPatch
+):
     """A head hit renders a missing Parquet variant from the stored frame, a canonical frame or
-    a frame1 document alone, and records it. The next identical GET reuses it without another
-    artifact write."""
+    a frame1 document alone, under one reservation priced from that frame's recorded rows and
+    size, and records it. The next identical GET reuses it without another artifact write."""
     facets = {(_STAT_VAR, _RECIPIENT): [_FACET]}
     graph = _mutable_graph(facets)
     body_ref = {"text": _CSV_HEADER + _row(stat_var_ref=_STAT_VAR_REF, obs_value="1000")}
@@ -941,7 +951,7 @@ def test_head_hit_renders_a_missing_rendering_on_demand_and_reuses_it(stored_fra
         sdmx_transport=transport,
         head_writer=head_store,
         version_writer=LiveVersionRecordWriter(store=version_store),
-        snapshot_reader=LiveSnapshotReader(store=version_store),
+        snapshot_reader=LiveSnapshotReader(store=version_store, facts_stamp=EVERY_FACTS_ROW),
         artifact_store=artifact_store,
         coverage=_CoverageFromFacets(facets),
     )
@@ -955,11 +965,38 @@ def test_head_hit_renders_a_missing_rendering_on_demand_and_reuses_it(stored_fra
         )
     sdmx_calls_after_mint = sdmx_calls.n
     puts_after_mint = artifact_store.put_calls
+    asks: list[int] = []
+    reserve = ByteLedger.reserve
+
+    def logged(ledger, ask, **kwargs):
+        asks.append(ask)
+        return reserve(ledger, ask, **kwargs)
+
+    monkeypatch.setattr(ByteLedger, "reserve", logged)
 
     first = client.get(f"/api/datasets/{spec_id}?format=parquet&bundle=false")
 
     assert first.status_code == 200, first.text
     first_body = first.json()
+    located = servable_frame_location(
+        LiveSnapshotReader(
+            store=version_store, facts_stamp=EVERY_FACTS_ROW
+        ).read_artifact_locations(spec_id, first_body["content_version"]),
+        now=datetime.now(UTC),
+    )
+    assert located is not None
+    assert (located.media_type == FRAME1_MEDIA_TYPE) is (stored_frame == "frame1")
+    charge = stored_render_charge(
+        located, rows=first_body["coverage"]["rows"], folds=False, fold_max_rows=0
+    )
+    # A frame1 document's decode is priced on its recorded size, past its few rows' charge.
+    assert asks == [charge]
+    if stored_frame == "frame1":
+        assert (
+            charge
+            == frame1_decode_bytes(located)
+            > stored_render_bytes(first_body["coverage"]["rows"], folds=False, fold_max_rows=0)
+        )
     assert first_body["trace"]["served_from"] == "head"
     assert len(first_body["artifacts"]) == 2
     requested = next(
@@ -1030,7 +1067,7 @@ def test_head_hit_reads_and_renders_the_stored_frame_inside_a_materialise_slot(
         sdmx_transport=transport,
         head_writer=_FakeHeadStore(),
         version_writer=LiveVersionRecordWriter(store=version_store),
-        snapshot_reader=LiveSnapshotReader(store=version_store),
+        snapshot_reader=LiveSnapshotReader(store=version_store, facts_stamp=EVERY_FACTS_ROW),
         artifact_store=_SlotObservingArtifactStore(
             inventory=LiveArtifactInventory(store=version_store)
         ),
@@ -1072,8 +1109,8 @@ def test_a_head_hit_render_frees_the_stored_frame_before_its_permit_is_released(
     body_ref = {"text": _CSV_HEADER + _row(stat_var_ref=_STAT_VAR_REF, obs_value="1000")}
     transport, _sdmx_calls = _counting_transport(body_ref)
     version_store = FakeVersionRecordDatasetStore()
-    permits = _FrameTrackingPermits(1)
-    monkeypatch.setattr(deps_module, "MaterialisePermits", lambda _permits: permits)
+    permits = ledger_of(1, _FrameTrackingLedger)
+    monkeypatch.setattr(deps_module, "build_ledger", lambda _settings: permits)
     tracking: list[bool] = []
 
     class _TrackingArtifactStore(_RenderableArtifactStore):
@@ -1086,7 +1123,7 @@ def test_a_head_hit_render_frees_the_stored_frame_before_its_permit_is_released(
         sdmx_transport=transport,
         head_writer=_FakeHeadStore(),
         version_writer=LiveVersionRecordWriter(store=version_store),
-        snapshot_reader=LiveSnapshotReader(store=version_store),
+        snapshot_reader=LiveSnapshotReader(store=version_store, facts_stamp=EVERY_FACTS_ROW),
         artifact_store=_TrackingArtifactStore(inventory=LiveArtifactInventory(store=version_store)),
         coverage=_CoverageFromFacets(facets),
     )
@@ -1114,7 +1151,7 @@ def test_head_hit_serves_an_already_stored_rendering_without_rendering_on_demand
         sdmx_transport=transport,
         head_writer=head_store,
         version_writer=LiveVersionRecordWriter(store=version_store),
-        snapshot_reader=LiveSnapshotReader(store=version_store),
+        snapshot_reader=LiveSnapshotReader(store=version_store, facts_stamp=EVERY_FACTS_ROW),
         artifact_store=artifact_store,
         coverage=_CoverageFromFacets(facets),
     )
@@ -1147,7 +1184,7 @@ def test_head_hit_with_no_stored_frame_re_materialises_instead_of_rendering_on_d
         sdmx_transport=transport,
         head_writer=head_store,
         version_writer=LiveVersionRecordWriter(store=version_store),
-        snapshot_reader=LiveSnapshotReader(store=version_store),
+        snapshot_reader=LiveSnapshotReader(store=version_store, facts_stamp=EVERY_FACTS_ROW),
         artifact_store=artifact_store,
         coverage=_CoverageFromFacets(facets),
     )
@@ -1310,7 +1347,7 @@ def test_a_head_hit_lists_only_the_matching_rendering_among_several_stored():
         sdmx_transport=transport,
         head_writer=head_store,
         version_writer=LiveVersionRecordWriter(store=version_store),
-        snapshot_reader=LiveSnapshotReader(store=version_store),
+        snapshot_reader=LiveSnapshotReader(store=version_store, facts_stamp=EVERY_FACTS_ROW),
         artifact_store=artifact_store,
         coverage=_CoverageFromFacets(facets),
     )

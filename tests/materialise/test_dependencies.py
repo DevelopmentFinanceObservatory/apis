@@ -20,7 +20,7 @@ from code_index.loader import parse_index
 from code_index.scope_conventions import destination_side
 from dc_sdmx import SdmxClient
 from graph_release.context import current_release
-from materialise import EnrichmentLookup, MaterialisationRequest, materialise_group
+from materialise import MaterialisationRequest, materialise_group
 from materialise.content_version import recipe_dependency_fingerprint
 from materialise.convert import ConversionRecord
 from materialise.dependencies import (
@@ -31,8 +31,15 @@ from materialise.dependencies import (
     dependency_changes,
     members_digest,
     refreshed_dependencies,
+    run_imported_data,
+    serves_several_latest_periods,
 )
-from materialise.facets import FacetBinding, ProvenanceRefresh, probe_collection_facets
+from materialise.facets import (
+    FacetBinding,
+    ProvenanceRefresh,
+    _probe_provenance_refresh,
+    probe_collection_facets,
+)
 from materialise.graph import Facet
 from materialise.recipe_bodies import RECIPE_BODIES
 from materialise.window import LatestYear, RequestedWindow, election_window
@@ -48,6 +55,7 @@ from tests.origin_catalogue.fake_catalogue import (
     provenance_row,
 )
 
+from ._ledger import LEDGER, NORTH, PLAIN, SOLO, SOLO_MEMBER, SOUTH, bound_ledger_index
 from .conftest import FakeGraphReader
 
 
@@ -89,6 +97,7 @@ def _stored(**changes: Any) -> dict[str, object]:
         pytest.param(None, ("schema",), id="no-stored-fingerprint"),
         pytest.param({**_BASE.as_json(), "schema": 1}, ("schema",), id="earlier-schema"),
         pytest.param({**_BASE.as_json(), "schema": 2}, ("schema",), id="schema-two"),
+        pytest.param({**_BASE.as_json(), "schema": 4}, ("schema",), id="later-schema"),
         pytest.param({"schema": 2, "members": "x"}, ("schema",), id="malformed"),
         pytest.param({**_BASE.as_json(), "imported_data": 7}, ("schema",), id="non-text-import"),
         pytest.param(_stored(members=members_digest(["A"])), ("members",), id="members"),
@@ -189,6 +198,83 @@ def test_build_dependencies_records_each_latest_member_and_the_stored_shape_read
         {"stat_var": "dcid:B", "elected": None, "served": None, "facet_ids": [], "omitted": []},
     ]
     assert decode_dependencies(dependencies.as_json()) == dependencies
+
+
+@pytest.mark.parametrize(
+    ("stat_vars", "served", "changed"),
+    [
+        pytest.param(("A", "B"), (2023, 2024), True, id="group-served-several-years"),
+        pytest.param(("A", "B"), (2024, 2024), False, id="group-served-one-year"),
+        pytest.param(("A", "B"), (2024, None), False, id="group-member-served-nothing"),
+        pytest.param(("A",), (2024,), False, id="single-stat-var"),
+    ],
+)
+def test_a_stored_latest_head_rebuilds_only_when_its_members_served_several_years(
+    stat_vars, served, changed
+):
+    """A head stored under the current schema whose `latest` members served different years
+    differs once refreshed, the rebuild a read serving one year needs; a group that served
+    one year, a member that served nothing, and a single StatVar compare as stored."""
+    latest = RequestedWindow(kind="latest")
+    stored = replace(
+        _BASE,
+        latest_years=tuple(
+            (f"dcid:{name}", LatestYear(elected=None, served=year))
+            for name, year in zip(stat_vars, served, strict=True)
+        ),
+    )
+
+    current = refreshed_dependencies(
+        stored,
+        [_request(f"dcid:{name}", latest) for name in stat_vars],
+        graph=FakeGraphReader(
+            arcs={
+                "provenance/OECDDAC2A": {"lastDataRefreshDate": ("2026-10-07",)},
+                "provenance/ONEConversionTablesDAC": {"lastDataRefreshDate": ("2026-09-30",)},
+            }
+        ),
+        coverage=None,
+        code_index=_INDEX,
+    )
+
+    assert ("latest_years" in dependency_changes(stored.as_json(), current)) is changed
+
+
+def _entry(elected: int | None, served: int | None, period: str | None = None) -> dict[str, Any]:
+    """One stored `latest_years` entry, recording `served_period` when `period` is set."""
+    entry: dict[str, Any] = {"stat_var": "dcid:M", "elected": elected, "served": served}
+    return entry | ({"served_period": period} if period is not None else {})
+
+
+@pytest.mark.parametrize(
+    ("entries", "several"),
+    [
+        pytest.param([_entry(2024, 2024), _entry(2024, 2023)], True, id="two-years"),
+        pytest.param([_entry(2024, 2024), _entry(2024, 2024)], False, id="one-elected-year"),
+        pytest.param([_entry(2024, 2024), _entry(2024, None)], False, id="a-member-serving-none"),
+        pytest.param(
+            [_entry(None, 2024, "2024-06"), _entry(None, 2024, "2024-03")],
+            True,
+            id="two-periods-of-one-year",
+        ),
+        pytest.param(
+            [_entry(None, 2024, "2024-06"), _entry(None, 2024, "2024-06")],
+            False,
+            id="one-period",
+        ),
+        pytest.param(
+            [_entry(None, 2024), _entry(None, 2024)], True, id="year-only-with-no-elected-year"
+        ),
+        pytest.param([_entry(None, 2024)], False, id="one-member-year-only"),
+        pytest.param([_entry(2024, 2024), _entry(2024, 2024)], False, id="year-only-elected"),
+    ],
+)
+def test_a_stored_latest_head_serves_several_periods(entries, several):
+    """A multi-member `latest` head serves several periods when its members recorded
+    different served years or periods, and, recorded before members recorded a period, when
+    its members elected no year, as a sub-annual group does: such a head rebuilds once and
+    records each member's period. A head electing a year and a single StatVar do not."""
+    assert serves_several_latest_periods({"latest_years": entries}) is several
 
 
 def test_a_refreshed_fingerprint_reads_every_stored_ref_in_one_call():
@@ -381,6 +467,225 @@ def test_applied_horizons_records_marks_and_declared_projections():
     assert applied_horizons([crs]) == ()
 
 
+def _ledger_nodes(north: str | None, south: str | None) -> dict[str, dict[str, tuple[str, ...]]]:
+    """`LEDGER`'s member provenances as the catalogue documents them, each marking the partial
+    period given, or none."""
+    crs = dev_provenance_nodes()["provenance/OECDCreditorReportingSystem"]
+    unmarked = {prop: values for prop, values in crs.items() if prop != "partialObservationDate"}
+    return {
+        provenance: unmarked if mark is None else {**unmarked, "partialObservationDate": (mark,)}
+        for provenance, mark in ((NORTH, north), (SOUTH, south))
+    }
+
+
+@pytest.mark.parametrize(
+    ("north", "south", "horizon"),
+    [
+        pytest.param("2026", None, ((f"partial:{LEDGER}", "2026"),), id="one-member"),
+        pytest.param("2026", "2026", ((f"partial:{LEDGER}", "2026"),), id="both-agree"),
+        pytest.param("2026", "2025", ((f"partial:{LEDGER}", "2025,2026"),), id="both-differ"),
+        pytest.param(None, None, (), id="none"),
+    ],
+)
+def test_a_dataset_of_two_member_provenances_holds_back_each_period_a_member_marks(
+    north, south, horizon
+):
+    """`dataset/Ledger`'s series sit under two member provenances, which the catalogue
+    documents, and the dataset holds back every period either marks partial. The members come
+    from the bound code index, whatever dataset the request elects; outside it the id is a
+    provenance the catalogue does not document."""
+    request = _request(_STAT_VAR, RequestedWindow(kind="all"))
+
+    with bound_catalogue(documenting(_ledger_nodes(north, south))):
+        assert applied_horizons([LEDGER]) == ()
+        with bound_ledger_index():
+            assert applied_horizons([LEDGER]) == horizon
+            dependencies = build_dependencies(
+                [request],
+                source_refs=[LEDGER],
+                provenance_refresh={},
+                conversion_records=(),
+                latest_years={},
+                candidate_provenances=(),
+                scope_settled=True,
+            )
+    assert dependencies.held_back == horizon
+
+
+# A third member provenance the Ledger gains in a later code index.
+_EAST = "provenance/LedgerEast"
+
+
+@pytest.mark.parametrize(
+    ("source", "before", "after", "changed"),
+    [
+        pytest.param(
+            LEDGER,
+            {NORTH: "2026-01-01", SOUTH: "2026-03-01"},
+            {NORTH: "2026-02-01", SOUTH: "2026-03-01"},
+            (f"revisions:{LEDGER}",),
+            id="a-member-moves-under-a-newer-member",
+        ),
+        pytest.param(
+            LEDGER,
+            {NORTH: "2026-01-01", SOUTH: "2026-03-01"},
+            {NORTH: "2026-01-01", SOUTH: "2026-03-01", _EAST: "2026-02-01"},
+            (f"member_sets:{LEDGER}", f"revisions:{LEDGER}"),
+            id="a-member-added",
+        ),
+        pytest.param(
+            LEDGER,
+            {NORTH: "2026-01-01", SOUTH: "2026-03-01"},
+            {NORTH: "2026-01-01", SOUTH: "2026-03-01", _EAST: None},
+            (f"member_sets:{LEDGER}",),
+            id="a-member-added-with-no-date",
+        ),
+        pytest.param(
+            LEDGER,
+            {NORTH: "2026-01-01", SOUTH: "2026-03-01"},
+            {SOUTH: "2026-03-01"},
+            (f"member_sets:{LEDGER}", f"revisions:{LEDGER}"),
+            id="a-member-removed",
+        ),
+        pytest.param(
+            LEDGER,
+            {NORTH: None, SOUTH: "2026-03-01"},
+            {SOUTH: "2026-03-01"},
+            (f"member_sets:{LEDGER}", f"revisions:{LEDGER}"),
+            id="a-member-with-no-date-removed",
+        ),
+        pytest.param(
+            LEDGER,
+            {NORTH: "2026-01-01", SOUTH: "2026-03-01"},
+            {NORTH: None, SOUTH: "2026-03-01"},
+            (),
+            id="a-member-date-unread-is-unknown",
+        ),
+        pytest.param(
+            PLAIN, {PLAIN: "2026-03-01"}, {PLAIN: "2026-03-01"}, (), id="plain-table-unchanged"
+        ),
+    ],
+)
+def test_a_declared_dataset_is_stale_when_a_member_moves_or_its_membership_changes(
+    source, before, after, changed
+):
+    """The run records the dataset's newest member date in `sources`, a digest of each
+    member with its own date in `revisions` and a digest of the members alone in
+    `member_sets`. A member moving from January to February under another at March leaves
+    the newest date at March and moves the revision. A member added or removed moves the
+    member set, whether or not its date is known. A member whose date the graph stops
+    serving makes the revision unknown, and an unknown revision never differs. A plain table
+    records its date alone and no `revisions` or `member_sets` entry."""
+    request = _request(_STAT_VAR, RequestedWindow(kind="all"))
+
+    def graph(dates: dict[str, str | None]) -> FakeGraphReader:
+        return FakeGraphReader(
+            arcs={
+                dcid: {"lastDataRefreshDate": (date,)}
+                for dcid, date in dates.items()
+                if date is not None
+            }
+        )
+
+    def members(dates: dict[str, str | None]) -> tuple[str, ...]:
+        return tuple(sorted(dates.keys() - {PLAIN}))
+
+    with bound_ledger_index(members(before)):
+        stored = build_dependencies(
+            [request],
+            source_refs=[source],
+            provenance_refresh=_probe_provenance_refresh([source], graph=graph(before)),
+            conversion_records=(),
+            latest_years={},
+            candidate_provenances=(),
+            scope_settled=True,
+        )
+    with bound_ledger_index(members(after)) as index:
+        refreshed = refreshed_dependencies(
+            stored, [request], graph=graph(after), coverage=None, code_index=index
+        )
+
+    assert stored.sources == refreshed.sources == ((source, "2026-03-01"),)
+    assert dependency_changes(stored.as_json(), refreshed) == changed
+    if source == PLAIN:
+        assert not {"revisions", "member_sets"} & stored.as_json().keys()
+        assert stored == refreshed
+
+
+@pytest.mark.parametrize(
+    ("after", "changed"),
+    [
+        pytest.param({NORTH: "2026-01-01", SOUTH: "2026-03-01"}, (), id="same-set"),
+        pytest.param(
+            {NORTH: "2026-01-01", SOUTH: "2026-03-01", _EAST: "2026-02-01"},
+            (f"revisions:{LEDGER}",),
+            id="a-member-added",
+        ),
+    ],
+)
+def test_a_stored_fingerprint_with_no_member_sets_key_does_not_know_the_member_set(after, changed):
+    """A fingerprint stored before `member_sets` was recorded names no member set, so its
+    member set is unknown, as an unknown date is, and never differs; its other members
+    compare as stored."""
+    request = _request(_STAT_VAR, RequestedWindow(kind="all"))
+    before = {NORTH: "2026-01-01", SOUTH: "2026-03-01"}
+
+    def graph(dates: dict[str, str]) -> FakeGraphReader:
+        return FakeGraphReader(
+            arcs={dcid: {"lastDataRefreshDate": (date,)} for dcid, date in dates.items()}
+        )
+
+    with bound_ledger_index(tuple(sorted(before))):
+        stored = build_dependencies(
+            [request],
+            source_refs=[LEDGER],
+            provenance_refresh=_probe_provenance_refresh([LEDGER], graph=graph(before)),
+            conversion_records=(),
+            latest_years={},
+            candidate_provenances=(),
+            scope_settled=True,
+        )
+    with bound_ledger_index(tuple(sorted(after))) as index:
+        refreshed = refreshed_dependencies(
+            stored, [request], graph=graph(after), coverage=None, code_index=index
+        )
+    unkeyed = stored.as_json()
+    assert unkeyed.pop("member_sets")
+
+    assert dependency_changes(unkeyed, refreshed) == changed
+
+
+@pytest.mark.parametrize(
+    ("source", "origins", "keyed"),
+    [
+        pytest.param(LEDGER, {NORTH: DFO, SOUTH: DFO}, True, id="two-dfo-members"),
+        pytest.param(LEDGER, {NORTH: DFO, SOUTH: BASE}, False, id="a-base-member"),
+        pytest.param(LEDGER, {NORTH: DFO}, False, id="an-unlisted-member"),
+        pytest.param(SOLO, {SOLO_MEMBER: DFO}, True, id="one-member"),
+    ],
+)
+def test_a_mint_of_a_declared_dataset_keys_on_the_import_its_members_name(source, origins, keyed):
+    """The run's source is the dataset's id, which the catalogue does not list; its member
+    provenances are what the catalogue lists, so the run keys on the import when each is
+    DFO's."""
+    catalogue = FakeCatalogue(
+        provenances={ref: provenance_row(ref, origin) for ref, origin in origins.items()},
+        dfo_variables=frozenset({_BARE_STAT_VAR}),
+    )
+    with bound_catalogue(catalogue), bound_ledger_index():
+        dependencies = build_dependencies(
+            [_request(_STAT_VAR, RequestedWindow(kind="all"))],
+            source_refs=[source],
+            provenance_refresh={},
+            conversion_records=(),
+            latest_years={},
+            candidate_provenances=[next(iter(origins))],
+            scope_settled=True,
+        )
+
+    assert dependencies.imported_data == (current_release().imported_data if keyed else None)
+
+
 def test_a_source_with_no_date_on_both_sides_is_unchanged():
     current = replace(_BASE, sources=(("provenance/IMF", None),))
     assert dependency_changes(current.as_json(), current) == ()
@@ -520,7 +825,12 @@ def test_a_run_over_a_statvar_another_origin_holds_keys_on_no_import():
 
 @pytest.mark.unbound_release
 def test_a_run_with_no_release_bound_keys_on_none():
-    assert _keyed_run({"provenance/X": DFO}, DFO).imported_data is None
+    catalogue = FakeCatalogue(
+        provenances={"provenance/X": provenance_row("provenance/X", DFO)},
+        dfo_variables=frozenset({_BARE_STAT_VAR}),
+    )
+    with bound_catalogue(catalogue):
+        assert run_imported_data(stat_vars=[_STAT_VAR], provenances=["provenance/X"]) is None
 
 
 @pytest.mark.parametrize(
@@ -672,7 +982,6 @@ def _materialise(
         requests,
         sdmx=sdmx,
         graph=graph,
-        enrichment=EnrichmentLookup(graph),
         parties={},
         materialiser_build="build-1",
         capability_version="cap-1",

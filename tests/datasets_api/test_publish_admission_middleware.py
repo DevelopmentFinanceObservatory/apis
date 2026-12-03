@@ -1,24 +1,30 @@
 """Tests `datasets_api.doors.publish._admit_publish_body_size` through HTTP. Middleware
-admission runs before FastAPI reads and decodes the body.
+admission runs before the door reads and decodes the body.
 """
 
 from __future__ import annotations
 
+import contextvars
 from collections.abc import Iterator
 
+import pytest
+from fastapi import Request
 from fastapi.testclient import TestClient
 
 from artifact_store import LiveArtifactInventory, LiveArtifactStore, Tier
-from dataset_store.snapshot import LiveSnapshotReader
+from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.codes import DATASETS_CODE_CATALOGUE
 from datasets_api.config import DatasetsBuildSettings
+from datasets_api.deps import build_ledger
 from datasets_api.doors.publish import (
-    MAX_PUBLISH_BODY_BYTES,
-    PublishBodyTooLarge,
     PublishContentLengthRequired,
+    _admit_publish_body_size,
+    _publish_body_over_cap,
     build_publish_door,
     classify_publish_exception,
+    publish_decoded_cap,
 )
+from datasets_api.ledger import CallerClass
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
 from datasets_api.version_store import LiveVersionRecordWriter
 from datasets_api.versions import NullVersionRecordWriter
@@ -31,18 +37,24 @@ from ._deps_doubles import fake_deps_cell
 from ._snapshot_doubles import FakeSnapshotReader, make_client_for_door
 from ._version_record_store import FakeVersionRecordDatasetStore
 
+# The admission check runs before the request scope binds a release, so the tests bind none of their own.
+pytestmark = pytest.mark.usefixtures("release_from_request_scope")
+
 _PUBLISH_ROUTE = "/api/datasets/frames/publish"
 _PRINCIPAL = "publisher-principal"
 _AUTH_HEADERS = {"x-dfo-principal": _PRINCIPAL}
 
-# Any Content-Length strictly above MAX_PUBLISH_BODY_BYTES trips the
-# check; +1 is the tightest such value and so the strongest test of the
-# boundary itself.
-_OVER_LIMIT_CONTENT_LENGTH = MAX_PUBLISH_BODY_BYTES + 1
-_UNDER_LIMIT_CONTENT_LENGTH = MAX_PUBLISH_BODY_BYTES - 1
+# The cap every client here gets, since its ledger is built from the default settings.
+_CAP = publish_decoded_cap(
+    build_ledger(DatasetsBuildSettings.from_env()), caller=CallerClass.outside
+)
+# Any Content-Length strictly above the cap trips the check. +1 is the tightest such value, so
+# it is the strongest test of the boundary itself.
+_OVER_LIMIT_CONTENT_LENGTH = _CAP + 1
+_UNDER_LIMIT_CONTENT_LENGTH = _CAP - 1
 
 
-def _client() -> TestClient:
+def _client(*, ceiling: int | None = None) -> TestClient:
     door = build_publish_door(
         deps=fake_deps_cell(
             artifact_store=FakeArtifactStore(),
@@ -51,6 +63,7 @@ def _client() -> TestClient:
         ),
         settings=DatasetsBuildSettings.from_env(),
         allowed_principals=frozenset({_PRINCIPAL}),
+        **({} if ceiling is None else {"ceiling": ceiling}),
     )
     return make_client_for_door(door)
 
@@ -66,7 +79,7 @@ def _real_publish_client() -> TestClient:
     door = build_publish_door(
         deps=fake_deps_cell(
             artifact_store=artifact_store,
-            snapshot_reader=LiveSnapshotReader(store=store),
+            snapshot_reader=LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW),
             version_writer=LiveVersionRecordWriter(store=store),
         ),
         settings=DatasetsBuildSettings.from_env(),
@@ -111,14 +124,15 @@ def test_oversized_content_length_with_malformed_json_refuses_before_decode() ->
         },
     )
 
-    assert response.status_code == 400
+    assert response.status_code == 422
     body = response.json()
-    assert body["code"] == "request_invalid"
-    assert "admission" in body["detail"] and "Content-Length" in body["detail"]
+    assert body["code"] == "over_ceiling"
+    assert body["ceiling_kind"] == "publish_body_decoded_bytes"
+    assert (body["count"], body["cap"]) == (_OVER_LIMIT_CONTENT_LENGTH, _CAP)
 
 
 def test_under_limit_malformed_json_reaches_the_ordinary_decode_failure() -> None:
-    """The same malformed body below the limit reaches FastAPI's JSON decoder."""
+    """The same malformed body below the limit reaches the JSON decoder."""
     client = _client()
 
     response = client.post(
@@ -134,10 +148,10 @@ def test_under_limit_malformed_json_reaches_the_ordinary_decode_failure() -> Non
     assert response.status_code == 400
     body = response.json()
     assert body["code"] == "request_invalid"
-    assert "admission" not in body["detail"]
+    assert body["detail"].startswith("JSON decode error")
 
 
-def test_response_matches_a_door_raised_request_invalid_refusal_field_by_field() -> None:
+def test_response_matches_a_door_raised_over_ceiling_refusal_field_by_field() -> None:
     """The middleware and route exception paths render the same envelope apart from `trace_id`."""
     client = _client()
 
@@ -149,10 +163,10 @@ def test_response_matches_a_door_raised_request_invalid_refusal_field_by_field()
             "content-type": "application/json",
         },
     )
-    assert response.status_code == 400
+    assert response.status_code == 422
 
     spec = classify_publish_exception(
-        PublishBodyTooLarge(content_length=_OVER_LIMIT_CONTENT_LENGTH, limit=MAX_PUBLISH_BODY_BYTES)
+        _publish_body_over_cap(count=_OVER_LIMIT_CONTENT_LENGTH, cap=_CAP, measured=False)
     )
     assert spec is not None
     envelope = Envelope(
@@ -164,10 +178,24 @@ def test_response_matches_a_door_raised_request_invalid_refusal_field_by_field()
         code=spec.code,
         detail=spec.detail,
         retryable=spec.retryable,
+        ceiling_kind=spec.ceiling_kind,
+        count=spec.count,
+        cap=spec.cap,
     )
 
     body = response.json()
-    for field in ("type", "title", "status", "detail", "code", "capability_version", "retryable"):
+    for field in (
+        "type",
+        "title",
+        "status",
+        "detail",
+        "code",
+        "capability_version",
+        "retryable",
+        "ceiling_kind",
+        "count",
+        "cap",
+    ):
         assert body[field] == getattr(expected, field), field
 
     assert response.headers["content-type"] == "application/problem+json"
@@ -178,8 +206,8 @@ def test_response_matches_a_door_raised_request_invalid_refusal_field_by_field()
 
 
 def test_response_matches_a_genuinely_door_raised_refusal_over_the_wire() -> None:
-    """Compares middleware output with a duplicate-row `PublishFrameInvalid` response."""
-    client = _client()
+    """Compares middleware output with the door's own row-ceiling `over_ceiling` response."""
+    client = _client(ceiling=1)
 
     row = {
         "stat_var": "dcid:Exemplar",
@@ -194,14 +222,15 @@ def test_response_matches_a_genuinely_door_raised_refusal_over_the_wire() -> Non
             "spec_id": "ops_abc123",
             "content_version": "ocv_abc123",
             "role_keys": ["recipient"],
-            "rows": [row, row],  # duplicate grain -> Frame.build's own FrameError
+            "rows": [row, {**row, "time_period": "2021"}],  # two rows past a ceiling of one
             "input_content_versions": ["cv_00000000000000000000000000abc123"],
         },
         headers={"x-dfo-principal": _PRINCIPAL},
     )
-    assert door_raised.status_code == 400
+    assert door_raised.status_code == 422
     door_raised_body = door_raised.json()
-    assert door_raised_body["code"] == "request_invalid"
+    assert door_raised_body["code"] == "over_ceiling"
+    assert door_raised_body["ceiling_kind"] == "rows"
 
     admission_refused = client.post(
         _PUBLISH_ROUTE,
@@ -211,9 +240,9 @@ def test_response_matches_a_genuinely_door_raised_refusal_over_the_wire() -> Non
             "content-type": "application/json",
         },
     )
-    assert admission_refused.status_code == 400
+    assert admission_refused.status_code == 422
     admission_body = admission_refused.json()
-    assert admission_body["code"] == "request_invalid"
+    assert admission_body["code"] == "over_ceiling"
 
     for field in ("type", "title", "status", "code", "capability_version", "retryable"):
         assert admission_body[field] == door_raised_body[field], field
@@ -258,14 +287,16 @@ def test_chunked_request_with_no_content_length_refuses_before_reaching_the_rout
     assert "Content-Length" in body["detail"]
 
 
-def test_unparseable_content_length_refuses_the_same_way_as_absent() -> None:
-    """An unparseable `Content-Length` receives the same 400 refusal as a missing header."""
+@pytest.mark.parametrize("content_length", ["not-a-number", "-5", " 12 ", "1_000", "+5"])
+def test_unparseable_content_length_refuses_the_same_way_as_absent(content_length: str) -> None:
+    """A `Content-Length` that is not ASCII digits receives the same 400 refusal as a missing
+    header, a negative or padded one included."""
     client = _client()
 
     response = client.post(
         _PUBLISH_ROUTE,
         content=b"irrelevant -- never read",
-        headers={"content-length": "not-a-number", "content-type": "application/json"},
+        headers={"content-length": content_length, "content-type": "application/json"},
     )
 
     assert response.status_code == 400
@@ -274,7 +305,7 @@ def test_unparseable_content_length_refuses_the_same_way_as_absent() -> None:
     assert "Content-Length" in body["detail"]
 
     spec = classify_publish_exception(
-        PublishContentLengthRequired(content_length_header="not-a-number")
+        PublishContentLengthRequired(content_length_header=content_length)
     )
     assert spec is not None
     assert body["detail"] == spec.detail
@@ -290,3 +321,24 @@ def test_normal_request_with_valid_content_length_under_the_limit_still_publishe
     body = response.json()
     assert body["published"]["created"] is True
     assert body["published"]["spec_id"] == "ops_abc123"
+
+
+def test_the_size_check_refuses_with_no_release_bound() -> None:
+    """Surface middleware runs before the request scope binds a release, so the size check
+    reads the bundle as it stands and refuses an oversized length in a context holding no
+    release."""
+    admit = _admit_publish_body_size(fake_deps_cell())
+    request = Request(
+        {
+            "type": "http",
+            "method": "POST",
+            "path": _PUBLISH_ROUTE,
+            "headers": [(b"content-length", str(_OVER_LIMIT_CONTENT_LENGTH).encode())],
+        }
+    )
+
+    refusal = contextvars.Context().run(admit, request)
+
+    assert refusal == classify_publish_exception(
+        _publish_body_over_cap(count=_OVER_LIMIT_CONTENT_LENGTH, cap=_CAP, measured=False)
+    )

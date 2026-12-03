@@ -27,6 +27,7 @@ from typing import Final
 
 from code_index.labels import HOW_PHRASE_LEADS_WITH_PREPOSITION
 from code_index.types import PartyClass
+from dfo_platform.columns import UNKNOWN_ROLE_NOUN, plural_noun
 from dfo_platform.roles import GENERIC_ROLE_WORDING, FlowFamily, role_wording
 from search.heading.departure_fact import DepartureFact, ordered_facts
 from search.models import (
@@ -131,7 +132,8 @@ def _measure_not_applied(fact: DepartureFact, _family: FlowFamily | None, shows_
     other dropped phrase is the user's own words, quoted; one that asked to leave something
     out (`DepartureFact.left_out`) says the search did not apply it. With no words (`asked`
     `None`: a resubmit, or a value no name exists for) it names what was left out
-    (`DepartureFact.values`)."""
+    (`DepartureFact.values`), or with `shown` the measure the answer shows in place of the
+    default's (`departures.measure_shown_instead`)."""
     if fact.binding_ref == UNIT_REF:
         if fact.shown is None:
             raise ValueError("a price basis departure needs the price basis shown")
@@ -141,6 +143,9 @@ def _measure_not_applied(fact: DepartureFact, _family: FlowFamily | None, shows_
         if not fact.values:
             raise ValueError("measure_not_applied with nothing asked needs the values left out")
         values = join_labels(list(fact.values))
+        if fact.shown is not None:
+            verb = "shows" if shows_data else "checked"
+            return f"This {verb} {fact.shown}, not {values}."
         if shows_data:
             return f"This shows the measure without {values}."
         return f"This check left out {values}."
@@ -150,6 +155,30 @@ def _measure_not_applied(fact: DepartureFact, _family: FlowFamily | None, shows_
     if shows_data:
         return f"{asked} This shows the measure without it."
     return f"{asked} This check left it out."
+
+
+def _codes_summed(fact: DepartureFact, _family: FlowFamily | None, shows_data: bool) -> str:
+    """The children of a bound parent code the figures add, by short name with their
+    codes: "These figures add type 3 disbursements and expenditure (transaction types 3
+    and 4)." One child is said to stand alone, and beside it the child the parent's name
+    means when the data holds none (`DepartureFact.absent`): "These figures are
+    expenditure (transaction type 4) alone, with no type 3 disbursements." A check that
+    shows no data names what it covered."""
+    if not fact.summed:
+        raise ValueError("codes_summed needs the codes the figures add")
+    names = join_labels([code.name for code in fact.summed])
+    numbers = [code.code for code in fact.summed if code.code is not None]
+    noun = fact.code_noun or "code"
+    codes = ""
+    if len(numbers) == len(fact.summed):
+        nouns = noun if len(numbers) == 1 else plural_noun(noun)
+        codes = f" ({nouns} {join_labels(numbers)})"
+    if not shows_data:
+        return f"This check covered {names}{codes}."
+    if len(fact.summed) > 1:
+        return f"These figures add {names}{codes}."
+    absent = f", with no {fact.absent.name}" if fact.absent is not None else ""
+    return f"These figures are {names}{codes} alone{absent}."
 
 
 def _without_preposition(phrase: str) -> str:
@@ -490,6 +519,8 @@ def _group_read_as_members(
             ", and the source publishes its own figure for the group, "
             "which can differ from one built from its members"
         )
+    if fact.parties:
+        return _closure_read(fact, verb)
     if fact.asked is not None:
         members = group_members_text(fact.group_dcid)
         return f"You asked for {_asked(fact)}. This {verb} {members}, each on its own{left_out}."
@@ -498,6 +529,30 @@ def _group_read_as_members(
     group = EntityGroup(ref=fact.group_dcid, label=fact.group)
     members = group_text(fact.group_size, group)
     return f"This {verb} {members}, each on its own{left_out}."
+
+
+CLOSURE_PARTIES_NAMED: Final = 3
+"""The most parties a closure's `group_read_as_members` text names; past it, it counts them."""
+
+
+def _closure_read(fact: DepartureFact, verb: str) -> str:
+    """A group read through its `parentEntity` closure (`DepartureFact.parties`): the
+    datasets record the country's aid by agency, so the answer shows its agencies. "You
+    asked for the UK. IATI records its aid by agency, so this shows its agency: Foreign,
+    Commonwealth and Development Office." Up to `CLOSURE_PARTIES_NAMED` parties are named
+    after a colon, so no name needs an article; more are counted. A door holding no words for
+    the group names it by its label."""
+    noun = fact.party_noun or UNKNOWN_ROLE_NOUN
+    asked = _asked(fact) if fact.asked is not None else fact.group
+    sources = join_labels(list(fact.sources)) or "The data"
+    count = len(fact.parties)
+    if count == 1:
+        shown = f"its {noun}: {fact.parties[0]}"
+    else:
+        shown = f"its {count} {plural_noun(noun)}, each on its own"
+        if count <= CLOSURE_PARTIES_NAMED:
+            shown += f": {'; '.join(fact.parties)}"
+    return f"You asked for {asked}. {sources} records its aid by {noun}, so this {verb} {shown}."
 
 
 WHOLE_MEMBER_NOUNS: Final[Mapping[RoleAxis, str]] = MappingProxyType(
@@ -708,6 +763,19 @@ def _core_contribution_read(
             )
 
 
+def _dataset_defaulted(fact: DepartureFact, _family: FlowFamily | None, shows_data: bool) -> str:
+    """The dataset the part reads by default (`defaulted_from`), the last year it
+    publishes, and the dataset that answers in its place (`shown`)."""
+    if not fact.shown or not fact.defaulted_from or fact.last_year is None:
+        raise ValueError("dataset_defaulted needs both datasets and the default's last year")
+    publishes = "publishes" if len(fact.defaulted_from) == 1 else "publish"
+    verb = "shows" if shows_data else "checked"
+    return (
+        f"{join_labels(list(fact.defaulted_from))} {publishes} data up to {fact.last_year}, "
+        f"so this {verb} {fact.shown}."
+    )
+
+
 def _scope_limited(fact: DepartureFact, _family: FlowFamily | None, _shows_data: bool) -> str:
     return no_data_limit_text(fact.limits)
 
@@ -723,6 +791,7 @@ _TEXT_BY_CODE: Final[Mapping[DepartureCode, _TextWriter]] = MappingProxyType(
     {
         "closest_match": _closest_match,
         "measure_not_applied": _measure_not_applied,
+        "codes_summed": _codes_summed,
         "operation_not_applied": _operation_not_applied,
         "breakdown_not_applied": _breakdown_not_applied,
         "entity_unavailable": _entity_unavailable,
@@ -737,6 +806,7 @@ _TEXT_BY_CODE: Final[Mapping[DepartureCode, _TextWriter]] = MappingProxyType(
         "direction_inferred": _direction_inferred,
         "organisation_read_as_party": _organisation_read_as_party,
         "core_contribution_read": _core_contribution_read,
+        "dataset_defaulted": _dataset_defaulted,
         "scope_limited": _scope_limited,
     }
 )

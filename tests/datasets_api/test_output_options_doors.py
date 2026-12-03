@@ -9,8 +9,8 @@ from __future__ import annotations
 import httpx
 
 import datasets_api.capabilities as capabilities_module
-from artifact_store import LiveArtifactInventory, StoredArtifact, Tier
-from dataset_store.snapshot import LiveSnapshotReader
+from artifact_store import LiveArtifactInventory
+from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
 from datasets_api.version_store import LiveVersionRecordWriter
 from dc_sdmx import SdmxClient
@@ -26,6 +26,7 @@ from ._graph_doubles import FakeMintGraphReader
 from ._snapshot_doubles import FakeSnapshotReader
 from .conftest import FakeDatasetStore
 from .test_pin_door import FakeArtifactReferenceWriter
+from .test_snapshot_lifecycle import _InventoryRecordingArtifactStore
 
 _STAT_VAR = "MalariaGrantDisbursements"
 _STAT_VAR_REF = f"dcid:{_STAT_VAR}"
@@ -187,26 +188,6 @@ def test_definition_retrieval_carries_output_options():
     _assert_output_options_shape(resp.json()["output_options"])
 
 
-class _InventoryRecordingArtifactStore(FakeArtifactStore):
-    """Records each stored artifact in the inventory used by `LiveSnapshotReader`."""
-
-    def __init__(self, *, inventory: LiveArtifactInventory) -> None:
-        super().__init__()
-        self._inventory = inventory
-
-    def put(self, data: bytes, *, tier: Tier) -> StoredArtifact:
-        stored = super().put(data, tier=tier)
-        self._inventory.record(
-            digest=stored.digest,
-            tier=tier,
-            bucket=stored.bucket,
-            object_name=stored.object_name,
-            size_bytes=stored.size_bytes,
-            uploaded=not stored.deduplicated,
-        )
-        return stored
-
-
 def _mint_and_snapshot_client(version_store):
     """Wires a minting client and snapshot reader to the shared `version_store`."""
     artifact_store = _InventoryRecordingArtifactStore(
@@ -215,7 +196,7 @@ def _mint_and_snapshot_client(version_store):
     return _client(
         artifact_store=artifact_store,
         version_writer=LiveVersionRecordWriter(store=version_store),
-        snapshot_reader=LiveSnapshotReader(store=version_store),
+        snapshot_reader=LiveSnapshotReader(store=version_store, facts_stamp=EVERY_FACTS_ROW),
     )
 
 

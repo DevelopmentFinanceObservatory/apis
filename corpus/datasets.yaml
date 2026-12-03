@@ -167,6 +167,17 @@
       entities: [{dcid: country/DEU, role: origin}, {dcid: country/KEN, role: destination}]
       operations: []
 
+- id: dataset-oda-kenya
+  query: ODA to Kenya in 2022
+  why: ODA to a recipient over every sector reads DAC2a in net disbursements, as aid to a recipient does, whichever table the binder rates first.
+  tags: {theme: aid, entity: country, direction: destination_only, door: raw_text, dataset: none}
+  expect:
+    definite:
+      measure: {family: dac2a.oda_net_received}
+      provenance: {origin: dfo, dataset: provenance/ONEDAC2aBilateral}
+      entities: [{dcid: DACOfficialDonors, role: origin}, {dcid: country/KEN, role: destination}]
+      window: {kind: range, start: 2022, end: 2022}
+
 - id: dataset-net-bilateral-oda-kenya
   query: net bilateral ODA to Kenya in 2024
   why: Every DAC2a flow to a recipient country is bilateral, so the word restricts nothing and the net received family answers.
@@ -210,12 +221,12 @@
 
 - id: dataset-aid-attributed-to-donors-via-multilaterals
   query: aid attributed to donors via multilaterals
-  why: DAC2a's imputed multilateral line and ONE's imputed table both attribute multilateral outflows to donors; with no sector named, either answers.
+  why: DAC2a's imputed multilateral line attributes multilateral outflows to donors and, with no donor named, reads them over all official donors.
   tags: {theme: aid, entity: none, door: raw_text, dataset: described}
   expect:
     definite:
-      measure: {family: [dac2a.imputed_multilateral, mls.imputed]}
-      entities: []
+      measure: {family: dac2a.imputed_multilateral}
+      entities: [{dcid: DACOfficialDonors, role: origin}]
       operations: []
 
 - id: dataset-oda-kenya-by-sector
@@ -265,10 +276,10 @@
 
 - id: dataset-imputed-rent-kenya
   query: imputed rent in Kenya
-  why: Imputed rent is a national-accounts measure no served dataset publishes, so the variable resolves to nothing.
+  why: No served dataset publishes imputed rent; the nearest reading, imputed multilateral aid, cannot apply "rent", so the part refuses naming that word.
   tags: {theme: economy, entity: country, door: raw_text, dataset: none}
   expect:
-    no_data: {reason: variable_not_resolved, category: unresolved}
+    no_data: {reason: qualifier_not_bound, category: absent}
 
 - id: dataset-education-aid-kenya-from-crs
   query: education aid to Kenya from the CRS

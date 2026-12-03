@@ -16,7 +16,7 @@ from code_index import shared as code_index_shared
 from code_index.query import CodeIndex
 from code_index.types import DatasetDeclaration, IndexStamp, StatVarRow
 from origin_catalogue import BASE
-from search.engine.bind import DraftBindingEvidence, SlotBindingDraft
+from search.engine.bind import DraftBindingEvidence, SlotBindingDraft, claim_needs_walk
 from search.engine.region.phase_election import (
     _keep_the_noun_pinned_property,
     _settle_sole_options,
@@ -99,7 +99,7 @@ def _row(dcid: str, *, provenance: str = _DATASET, **constraints: str) -> StatVa
         measurement_denominator=None,
         observation_properties=("financingProvider",),
         constraint_properties=constraints,
-        provenances=(provenance,),
+        datasets=(provenance,),
     )
 
 
@@ -118,7 +118,7 @@ def _use_index(monkeypatch: pytest.MonkeyPatch, *rows: StatVarRow) -> None:
         statvars=rows,
         datasets=tuple(
             DatasetDeclaration(
-                provenance=provenance,
+                id=provenance,
                 label=provenance,
                 description="A test table.",
                 opt_in=False,
@@ -245,7 +245,9 @@ def test_a_sole_option_claim_on_a_held_family_stands_only_when_every_member_asse
     """ "Life expectancy in Kenya" names no resident status. The family the catalogue holds
     offers `Resident` as the slot's one value, but a member holding no resident status
     leaves the slot unforced, whether or not it is the family's total. Recall found one
-    member, so only the held family shows the others."""
+    member, so only the held family shows the others. A family of base variables is a floor
+    a walk may extend (`bound_values.held_family_exact`), but a claim every held member
+    asserts stands unsampled (`bind.claim_needs_walk`)."""
     arcs = {dcid: _LIFE_EXPECTANCY_ARCS[dcid] for dcid in family}
     bind_catalogue(
         restrictive_catalogue(
@@ -275,6 +277,43 @@ def test_a_sole_option_claim_on_a_held_family_stands_only_when_every_member_asse
     assert (validated == binding) is kept
     assert validated.kind == ("value" if kept else "unbound")
     assert validated.sampled is False
+
+
+def test_a_held_family_whose_members_the_tables_lack_is_the_recall_sample(bind_catalogue):
+    """A shape stamped with a held family whose members the bound catalogue's tables do
+    not hold stands for its recall sample alone (`bound_values.holds_family_members`), so
+    a claim the sample does not refute goes to the walk marked sampled
+    (`bind.claim_needs_walk`), as on any recall sample."""
+    arcs = {dcid: _LIFE_EXPECTANCY_ARCS[dcid] for dcid in (_RESIDENT, _FEMALE_RESIDENT)}
+    bind_catalogue(
+        restrictive_catalogue(
+            provenances=[provenance_row(_WDI, BASE)],
+            base_variables={dcid: ([_WDI], []) for dcid in arcs},
+            arcs=build_arc_tables(dfo={}, base=arcs, schema={}),
+        )
+    )
+    graph = FakeGraph(
+        nodes={dcid: {"label": dcid, "arcs": a} for dcid, a in arcs.items()},
+        obs={},
+        detect={},
+        resolve={},
+    )
+    (shape,) = derive_shapes(confirmed_svs=[_FEMALE_RESIDENT], graph=graph)
+    assert shape.held_family is not None
+    bind_catalogue(restrictive_catalogue(provenances=[provenance_row(_WDI, BASE)]))
+    binding = SlotBindingDraft(
+        axis="what",
+        property_dcid="residentStatus",
+        kind="value",
+        value_dcids=["Resident"],
+        evidence="sole_option",
+    )
+
+    (validated,) = _validate_sole_option_bindings([binding], shape)
+
+    assert claim_needs_walk(shape) is True
+    assert validated.value_dcids == ["Resident"]
+    assert validated.sampled is True
 
 
 # ---------------------------------------------------------------------------

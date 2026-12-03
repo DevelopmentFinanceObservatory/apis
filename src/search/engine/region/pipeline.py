@@ -13,19 +13,25 @@ from typing import Final
 
 import dc_graph
 from code_index.composites import binds_composite
+from code_index.query import IndexFamily
 from code_index.shared import get_index
 from code_index.types import PartyWord
 from dc_sdmx import SdmxCapExceededError
 from entity_resolution import Admission, EntityResolver, Resolution
 from materialise.member_conversion import request_conversion_reader
 from origin_catalogue import (
+    UnitHold,
     current_catalogue,
     note_un_unserved,
     recording_un_blocked_places,
     scoped_reads,
+    unit_held_reads,
 )
+from search.catalogue.check import REFUSING_DEPARTURES
+from search.engine.asked import named_measure_values
+from search.engine.bind import SlotBindingDraft
 from search.engine.binders import Binder, GeminiBinder
-from search.engine.clients.graph import EngineGraphClient
+from search.engine.clients.graph import EngineGraphClient, late_families_of
 from search.engine.clients.llm import SupportsLLM, recording_llm_usage, sum_usage
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.concurrency import continuation_semaphore
@@ -34,14 +40,21 @@ from search.engine.degraded_reads import (
     DegradedReads,
     carry,
     note_degraded_read,
+    note_lost_read,
     recording_degraded_reads,
 )
-from search.engine.departures import warning_key
+from search.engine.departures import (
+    dataset_defaulted,
+    measure_shown_instead,
+    spec_departure_facts,
+    warning_key,
+)
 from search.engine.envelope import now_ms
 from search.engine.errors import (
     RATE_TABLE_REFUSALS,
     DefaultScopeIndexSourcedError,
     EngineInfraError,
+    EngineInputError,
 )
 from search.engine.events import Event, EventSink
 from search.engine.extract import DateRequest
@@ -51,7 +64,14 @@ from search.engine.qualifier_match import CodedQualifier
 from search.engine.region.candidate_admission import alternates_unevaluated_warning
 from search.engine.region.codes import ALTERNATES_UNEVALUATED, UN_SYSTEM_UNAVAILABLE
 from search.engine.region.composite_answer import CompositeRelaunch, settled_composite
+from search.engine.region.coverage_series import (
+    elected_measure_values,
+    requested_window,
+    variables_years_held_anywhere,
+    years_held_anywhere,
+)
 from search.engine.region.decisions import PartyReadingWithdrawn
+from search.engine.region.facets import identity_unit_hold, unit_binding_unheld
 from search.engine.region.phase_answer import _phase_outcome
 from search.engine.region.phase_election import _phase_settle, judge_coverage, log_would_refuse
 from search.engine.region.phase_intake import (
@@ -73,7 +93,7 @@ from search.engine.region.phase_rank_bind import (
     _phase_prune_and_rank,
     exclusion_records,
 )
-from search.engine.region.phase_shared import settle_unjudged_refusal
+from search.engine.region.phase_shared import _unsupported, settle_unjudged_refusal
 from search.engine.region.phase_timing import book_unbooked_time, booked_ms
 from search.engine.region.place_roles import (
     bound_entity_refs,
@@ -97,20 +117,43 @@ from search.engine.region.scope_decision import ScopeDecision, scope_facts
 from search.engine.region.source_choice import (
     allows_un_system,
     answer_provenances,
+    idle_exclusion_warnings,
     idle_inclusion_warnings,
     with_idle_inclusions,
+    with_withheld_composites,
 )
 from search.engine.region.state import EngineOptions, PartExclusions, ResolveState
 from search.engine.region.un_system import with_un_unavailable_warning
 from search.engine.region.weak_score import _representative_score_is_weak
 from search.engine.region.whole_totals import whole_total_unpublished_facts
 from search.engine.region.withheld import elected_series, with_withheld_warning
-from search.engine.retrieval.bound_values import RoleClassWalks, elects_within, held_family_memo
+from search.engine.retrieval.bound_values import (
+    RoleClassWalks,
+    elects_within,
+    held_family_memo,
+    shape_family,
+)
 from search.engine.role_text import DoorRole
-from search.engine.shape import Pool, ShapeDraft
-from search.engine.source_code import SeriesCodeMembers
-from search.engine.source_scope import SourceScope
-from search.models import Entry, EntryPath, Operation, PartScope, RoleAxis, Warning
+from search.engine.shape import Pool, ShapeDraft, is_role_bearing
+from search.engine.source_code import SeriesCodeMembers, pin_binding
+from search.engine.source_scope import (
+    SourceScope,
+    compile_sources,
+    read_provenances,
+    source_label,
+)
+from search.engine.spec_build import measure_label_for_partition
+from search.heading.departure_fact import DepartureFact
+from search.models import (
+    Entry,
+    EntryPath,
+    Operation,
+    PartScope,
+    RoleAxis,
+    SourceMention,
+    Warning,
+)
+from search.render.labels import join_labels
 from search.scope.basis import identity_basis_record
 from search.scope.build import build_part_scope
 from search.scope.state import ScopeIntake
@@ -240,7 +283,10 @@ async def resolve_variable(
     provenances that served it, and a no-data result carries the scope
     (`RegionResult.source_scope`). `source_code` is the StatVars the part's series code names
     (`search.engine.source_code`), which recall reads in place of the embedding resolve
-    (`ResolveState.source_code`); such a part gets no UN pass (`_un_pass_skip`).
+    (`ResolveState.source_code`); such a part gets no UN pass (`_un_pass_skip`). It reads
+    only the dataset that files the code, every member of it, as a part naming that source
+    does, and each answer's identity binds it (`_read_scope`, `_pin_scope`); its scope and stated sources stay the ones its
+    mentions name.
     `unit_text` carries a parsed-door request and the raw-text door's typed unit phrase. A bound, expressible unit narrows
     observation facets. With `unit_text_best_effort`, a unit the elected data cannot convert
     to is withdrawn and the leg answers unconverted (`phase_shared.withdraw_typed_unit`).
@@ -263,7 +309,17 @@ async def resolve_variable(
     Commons' resolve and shape derivation run beside it (`ResolveState.un_leg`). When our
     pass ends `no_data`, or answers on a pick its binder rated "none of the shapes" above,
     a UN pass elects over the UN pool's shapes (`_fill_gap`). Any other part answered on
-    our pass never waits for the UN leg. A part whose UN leg failed or was late and that
+    our pass never waits for the UN leg. When the answer that stands then is `no_data` with
+    `no_observations`, for years after the last year our elected shape's datasets publish,
+    a further pass resolves the part again within the datasets that declare
+    `default_after_others` and publish those years, on the time left before the deadline,
+    and its answer stands when it is definite, undoubted, reads known measure values,
+    applies what the question named in our pass's reading and departs from the question in
+    no way that answers another (`_default_after_others`); one on another measure states
+    it. The pass reads the part as the reading
+    that starts it does, and it runs once per part: a party reading's pass can bind the
+    party within that dataset, and the reading without party words after a party reading
+    that started it or was withdrawn runs none. A part whose UN leg failed or was late and that
     the UN pass could have changed carries `un_system_unavailable`, which keeps the
     response out of the response cache. With `SEARCH_UN_ON_FIRST_MENU`, a part holding no
     strong shape of its own waits for the UN leg and its menu also holds the UN pool's
@@ -298,6 +354,8 @@ async def resolve_variable(
     )
 
     exclusions = exclusions or PartExclusions()
+    # Whether a reading of the part has started the default-after-others pass.
+    default_pass = _DefaultPassStarted()
 
     def new_state(
         *,
@@ -306,14 +364,19 @@ async def resolve_variable(
         deadline: float | None,
         timing: dict[str, int],
         party_words_off: bool,
+        scope: SourceScope | None = source_scope,
+        recall_detection: Detected | None = detected,
     ) -> ResolveState:
+        """A resolution of the part in `pool`. `scope` is the part's source scope, unless a
+        pass reads it under another, and `recall_detection` the door's detection, made
+        under the part's own scope."""
         return ResolveState(
             party_words_off=party_words_off,
             variable=variable,
             entities=entities,
             date_request=date_request,
             detect_query=detect_query,
-            detected=detected,
+            detected=recall_detection,
             role_query=role_query,
             entity_roles=entity_roles or {},
             member_entities=member_entities,
@@ -347,10 +410,10 @@ async def resolve_variable(
             stream_observations=_options.stream_observations,
             unit_text=unit_text,
             unit_text_best_effort=unit_text_best_effort,
-            scope=source_scope,
+            scope=scope,
             request_catalogue=request_catalogue,
             source_code=source_code,
-            pin_served_provenance=source_scope is not None,
+            pin_scope=_pin_scope(scope, source_code),
             materialise_graph=materialise_graph,
             materialise_sdmx=_options.materialise_sdmx,
             rate_cache=_options.rate_cache,
@@ -394,13 +457,14 @@ async def resolve_variable(
         # (`_phase_prune_and_rank`): its scope binds for recall, which reads it only to recall
         # in-scope families past the cut (`with_rival_families`), for each pass once its menu
         # stands (`_run_phases`), and for the withheld warning.
-        allowed = None if source_scope is None else source_scope.allowed
+        allowed = None if source_scope is None else source_scope.provenances
         lost = DegradedReads()
         try:
             with (
                 held_family_memo(),
                 recording_degraded_reads() as lost,
-                scoped_reads(allowed if source_scope is not None and source_scope.named else None),
+                scoped_reads(_read_scope(source_scope, source_code)),
+                unit_held_reads(_unit_hold(source_code)),
             ):
                 if carried is not None:
                     carry(carried, consulted=carried_consulted)
@@ -425,6 +489,28 @@ async def resolve_variable(
                                 party_words_off=True,
                             ),
                         )
+                        # The pass reads the part as this reading does, so a party reading's
+                        # pass can bind the party within the later dataset. It runs once per
+                        # part: a reading without party words after a party reading that
+                        # started it, or was withdrawn, runs none, since its answer would
+                        # drop the party.
+                        if not default_pass.started:
+                            enter_phase("default_after_others")
+                            result = await _default_after_others(
+                                result,
+                                first=state,
+                                deadline=_options.deadline,
+                                scoped_state=lambda scope, bound: new_state(
+                                    pool="ours",
+                                    emit=None,
+                                    deadline=bound,
+                                    timing={},
+                                    party_words_off=party_words_off,
+                                    scope=scope,
+                                    recall_detection=None,
+                                ),
+                                started=default_pass,
+                            )
                     finally:
                         if state.un_leg is not None:
                             state.un_leg.task.cancel()
@@ -472,6 +558,8 @@ async def resolve_variable(
                 marked = with_idle_inclusions(state.scope, served)
                 warnings = (*result.warnings, *idle_inclusion_warnings(marked))
                 result = dataclasses.replace(result, warnings=warnings)
+        if source_scope is not None:
+            result = dataclasses.replace(result, excluded_sources=source_scope.excluded)
         if result.status == "no_data" and state.scope is not None:
             # Every no-data outcome of a scoped part, from candidacy, election or the read, names
             # the sources that limited it. A no-data result is our pass's, whose scope marks
@@ -512,6 +600,7 @@ async def resolve_variable(
                 )
             except PartyReadingWithdrawn as withdrawn:
                 carried, no_data = withdrawn.lost, False
+                default_pass.party_withdrawn = True
             else:
                 if binds_each_party(first, named):
                     if emit is not None:
@@ -535,21 +624,108 @@ def binds_each_party(result: RegionResult, named: Sequence[PartyWord]) -> bool:
     )
 
 
+def _read_scope(
+    source_scope: SourceScope | None, source_code: SeriesCodeMembers | None
+) -> frozenset[str] | None:
+    """The provenances every read of a part admits from its start (`scoped_reads`): the
+    members of the dataset that files the part's series code (`SeriesCodeMembers.provenance`,
+    `source_scope.read_provenances`), which its source mentions allow
+    (`source_code.compile_part_code`); else the ones a part naming a source allows
+    (`SourceScope.provenances`); else none, for a part that names no source or only excludes
+    some."""
+    if source_code is not None:
+        return read_provenances({source_code.provenance}, code_index=get_index())
+    if source_scope is not None and source_scope.named:
+        return source_scope.provenances
+    return None
+
+
+def _pin_scope(
+    scope: SourceScope | None, source_code: SeriesCodeMembers | None
+) -> SourceScope | None:
+    """The scope under which each answer's identity binds the datasets that served it
+    (`ResolveState.pin_scope`): the pass's source scope where the part names or excludes a
+    source; else, for a part naming a series code, the one dataset that files the code
+    (`SeriesCodeMembers.provenance`), so the identity binds it as a part naming that source
+    does; else none."""
+    if scope is not None:
+        return scope
+    if source_code is not None:
+        return SourceScope(allowed=frozenset({source_code.provenance}), named=True)
+    return None
+
+
+def _unit_hold(source_code: SeriesCodeMembers | None) -> UnitHold | None:
+    """The hold every read of a part admits facets under from its start (`unit_held_reads`):
+    the unit its series code pins (`SeriesCodeMembers.unit`) over the code's StatVars
+    (`SeriesCodeMembers.dcids`), held as the identity binding it mints holds it
+    (`facets.identity_unit_hold`, `source_code.pin_binding`), so a related measure read
+    under it keeps every unit. None for a part naming no pinning code, and for a
+    national-currency pin on a role other than `observationAbout`, which the shape phase
+    refuses (`_phase_unit_hold_shape`). Raises a retryable `EngineInfraError` for a
+    national-currency pin with no conversion catalogue loaded."""
+    if source_code is None or source_code.unit is None:
+        return None
+    binding = pin_binding(source_code.unit)
+    if unit_binding_unheld(binding) is not None:
+        return None
+    return identity_unit_hold(binding, stat_vars=source_code.dcids)
+
+
+_SUBJECT_ROLE: Final = "observationAbout"
+
+
+async def _phase_unit_hold_shape(state: ResolveState) -> RegionResult | None:
+    """Refuse `facet_binding_unsupported` for a part whose series code pins a unit
+    (`_unit_hold`) when the elected shape is role-bearing or a national-currency pin names
+    a role other than the subject's: a hold admits facets by place, which a role-bearing
+    read does not reach through. Every declared pin is subject-only."""
+    code = state.source_code
+    if code is None or code.unit is None:
+        return None
+    if not is_role_bearing(state.shape_draft) and (
+        isinstance(code.unit, str) or code.unit.role == _SUBJECT_ROLE
+    ):
+        return None
+    return _unsupported(
+        state,
+        "facet_binding_unsupported",
+        pointer="/identity/facets/unit",
+        detail=(
+            f"the series code {code.code!r} pins a unit, which serves a subject-only variable "
+            "at its observationAbout places; this answer binds other roles"
+        ),
+        llm_usage=state.var_usage,
+        facets={"unit": state.code_unit} if state.code_unit is not None else None,
+    )
+
+
 def _within_source_code(result: RegionResult, state: ResolveState) -> RegionResult:
     """`result`, or the refusal of a part whose series code named its StatVars
     (`ResolveState.source_code`) and one of whose Specs mints an identity whose Datasets
     mint serves StatVars outside them, or ones the code index does not resolve in memory
-    (`bound_values.elects_within`). The orchestrator fetches the Spec by its spec_id, so
-    such an answer would serve another series than the code's."""
+    (`bound_values.elects_within`), or that binds a provenance outside the dataset that files
+    the code and its members (`source_choice.answer_provenances`,
+    `CodeIndex.provenances_of`). The orchestrator fetches the Spec by its spec_id,
+    so such an answer would serve another series than the code's. A code that shares its
+    StatVars answers only when it pins a unit (`source_code.compile_part_code`), and every
+    Spec of such a part binds its unit facet to the pin (`ResolveState.code_unit`), so the
+    unit needs no check here."""
     code = state.source_code
     if code is None:
         return result
+    filing = {code.provenance, *get_index().provenances_of(code.provenance)}
     for spec in result.specs:
-        if not elects_within(spec.definition.identity, code.dcids):
+        served = answer_provenances([spec])
+        if not elects_within(spec.definition.identity, code.dcids) or (
+            served is not None and (not served or not served <= filing)
+        ):
             logger.info(
-                "source code %s: spec %s serves StatVars outside the code's",
+                "source code %s: spec %s serves StatVars outside the code's, ones the code "
+                "index does not resolve, or another provenance than %s",
                 code.code,
                 spec.spec_id,
+                code.provenance,
             )
             return state.no_data("variable_not_resolved", llm_usage=result.llm_usage)
     return result
@@ -697,7 +873,12 @@ def merged_scope_choices(
         base=identity,
         entries=entries,
         records={} if basis is None else {"measure_basis": basis},
-        facts=scope_facts(spec, operations=merged.operations, coverage=coverage),
+        facts=scope_facts(
+            spec,
+            operations=merged.operations,
+            excluded=merged.excluded_sources,
+            coverage=coverage,
+        ),
         refuse=False,
     )
     assert isinstance(built, PartScope)
@@ -725,6 +906,358 @@ def _stating_unevaluated(result: RegionResult, state: ResolveState) -> RegionRes
     note_degraded_read("alternate presence")
     warning = alternates_unevaluated_warning(state.alternates_presence_failure)
     return dataclasses.replace(result, warnings=(*result.warnings, warning))
+
+
+@dataclasses.dataclass(slots=True)
+class _DefaultPassStarted:
+    """Whether a reading of the part started the pass `_default_after_others` runs, which
+    runs once per part whatever readings resolve it, and whether the part's party reading
+    was withdrawn (`PartyReadingWithdrawn`), after which no reading runs it."""
+
+    started: bool = False
+    party_withdrawn: bool = False
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class _DefaultAfterOthers:
+    """The plan of the pass `_default_after_others` runs: the scope it reads the part
+    under, the datasets of our pass's elected shape and the last year they publish at any
+    place."""
+
+    scope: SourceScope
+    defaults: tuple[str, ...]
+    last_year: int
+
+
+def _default_after_others_plan(
+    result: RegionResult, first: ResolveState
+) -> _DefaultAfterOthers | str:
+    """The pass `_default_after_others` runs after our pass's `result`, or why it runs none.
+
+    It runs when all of these hold:
+
+    - `result` is `no_data` with `no_observations` on an elected shape whose datasets
+      (`ShapeDraft.datasets`) are known;
+    - the part names no source and no series code: its scope only excludes, or it has
+      none, and `ResolveState.source_code` is `None`;
+    - the part's window (`coverage_series.requested_window`) has a start year, which a
+      request for the latest year lacks;
+    - that start year is later than the last year the elected shape's family holds at any
+      place (`coverage_series.years_held_anywhere`); a family the coverage holds no year
+      of runs none;
+    - some late family of the elected shape's family (`clients.graph.late_families_of`),
+      a family of its five-tuple whose datasets all declare `default_after_others` and
+      that holds its measure values, holds a year of the window at some place. Those
+      families' datasets are the pass's. The code index decides them, so a part whose
+      recall found no shape of the late dataset runs the pass as one that did.
+
+    The scope compiles the part's own mentions with one mention of each such dataset by
+    its ref (`source_scope.compile_sources`), so a part excluding the dataset compiles to an
+    empty scope and runs none, as does a scope the catalogue refuses."""
+    elected = first.shape_draft
+    if result.status != "no_data" or result.no_data_reason != "no_observations":
+        return "no_observations_absent"
+    if elected is None or not elected.datasets:
+        return "no_elected_dataset"
+    if (first.scope is not None and first.scope.named) or first.source_code is not None:
+        return "source_named"
+    window = requested_window(first.date_request)
+    start = None if window is None else window.start_year
+    if window is None or start is None:
+        return "no_start_year"
+    last = max(years_held_anywhere(first, elected), default=None)
+    if last is None:
+        return "default_years_unknown"
+    if last >= start:
+        return "default_holds_window"
+    first_year, end = start, window.end_year
+    index = get_index()
+    family = shape_family(elected, index)
+    if family is None:
+        return "no_elected_family"
+
+    def reaches(late: IndexFamily) -> bool:
+        return any(
+            year >= first_year and (end is None or year <= end)
+            for year in variables_years_held_anywhere(first, [row.dcid for row in late.rows])
+        )
+
+    datasets = sorted(
+        {
+            dataset
+            for late in late_families_of(family, index=index)
+            if reaches(late)
+            for dataset in late.datasets
+        }
+    )
+    if not datasets:
+        return "no_late_dataset"
+    mentions = (
+        *(() if first.scope is None else first.scope.mentions),
+        *(SourceMention(ref=dataset) for dataset in datasets),
+    )
+    catalogue = first.request_catalogue
+    if catalogue is None:
+        return "no_catalogue"
+    try:
+        scope = compile_sources(
+            mentions,
+            catalogue=catalogue,
+            pointers=[f"/sources/{i}" for i in range(len(mentions))],
+            refuse_empty=False,
+        )
+    except EngineInputError:
+        return "scope_refused"
+    if not isinstance(scope, SourceScope) or not scope.allowed:
+        return "scope_empty"
+    return _DefaultAfterOthers(scope=scope, defaults=tuple(elected.datasets), last_year=last)
+
+
+async def _default_after_others(
+    result: RegionResult,
+    *,
+    first: ResolveState,
+    deadline: float | None,
+    scoped_state: Callable[[SourceScope, float | None], ResolveState],
+    started: _DefaultPassStarted,
+) -> RegionResult:
+    """`result`, the answer that stands after our pass and the UN pass (`_fill_gap`), or the
+    answer of a pass reading the part within the datasets that publish the years after our
+    elected shape's last year.
+
+    The pass runs when `_default_after_others_plan` gives a plan, so only while `result`
+    is `no_data` with `no_observations`. It is a full resolution of the part under the
+    plan's scope (`scoped_state`): its own recall and phases, read through the catalogue
+    scoped to the scope, with no detection of the door's and no events, the stream's
+    describing our pass. It runs on the time the passes before it left, ending
+    `_UN_PASS_RESERVE_S` before `deadline`, and a pass with none left does not start, which
+    notes a cut read so no cache stores the no data that an eligible source might answer. Its
+    answer stands when it is `definite`, its binder did not rate "none of the shapes" above
+    its pick (`BindResult.none_first`), its elected shape names its datasets, and the
+    members its bindings elect and those our pass's bindings elect each share known
+    measure values, such as flow type and netting basis
+    (`coverage_series.elected_measure_values`); either side's values being unknown keeps
+    `result`. It also binds every property the question named in our pass's bindings and
+    its shape declares to the same codes, and carries no departure in
+    `REFUSING_DEPARTURES` (`_defaulted_facts`). A standing answer carries
+    `dataset_defaulted` (`departures.dataset_defaulted`) among its unwarned departures
+    (`RegionResult.inferred_facts`), naming both datasets by their index labels and the
+    last year of ours, and the `un_system_unavailable` warnings `result` carries, since the
+    UN pass that could have changed the answer did not complete either way. An answer on
+    other measure values also carries `measure_not_applied` naming both measures
+    (`departures.measure_shown_instead`): "ODA to Kenya in 2026" reads DAC2a's net ODA, and
+    IATI answers with its gross disbursements.
+
+    The pass records its reads apart. A standing answer hands them all on (`carry`); a
+    dropped one hands on its lost and cut reads as cut alone, so no cache stores the part
+    and the part is not degraded by an answer it does not show. A pass that fails upstream
+    (`_UPSTREAM_FAILURES`) leaves `result` standing and the part degraded, so no cache
+    stores it. The pass marks `started` once it starts, whatever its answer, so a later
+    reading of the part runs none. A part whose party reading was withdrawn runs none
+    (`_DefaultPassStarted.party_withdrawn`): the reading without party words would answer
+    for every party of the later dataset, dropping the one the question names, so our
+    pass's no data stands. A party reading the pass withdraws (`PartyReadingWithdrawn`) and a refusal
+    of the whole request (`_REQUEST_REFUSALS`) in the pass leave `result` standing, since
+    `result` answered the question before any such dataset existed, and any other failure,
+    in the plan, the pass or the check of its answer, is a defect, logged, that leaves it
+    standing too. Cancellation propagates. Whichever answer stands carries both passes'
+    step timings and model usage, and the dropped answer's trailing tasks are cancelled
+    (`deadline._cancel_trailing_tasks`)."""
+    try:
+        plan = _default_after_others_plan(result, first)
+    except Exception:
+        logger.exception("the default-after-others plan of part %d failed", first.variable_index)
+        return result
+    if isinstance(plan, str):
+        _log_default_after_others(first, result, outcome=f"skipped:{plan}")
+        return result
+    if started.party_withdrawn:
+        _log_default_after_others(first, result, outcome="skipped:party_withdrawn")
+        return result
+    bound = None if deadline is None else deadline - _UN_PASS_RESERVE_S
+    if bound is not None and time.monotonic() >= bound:
+        _log_default_after_others(first, result, outcome="skipped:deadline")
+        note_lost_read(
+            "default-after-others pass", TimeoutError("no time left for the pass"), cut=True
+        )
+        return result
+    started.started = True
+    state = scoped_state(plan.scope, bound)
+    reads = DegradedReads()
+    second: RegionResult | None = None
+    facts: tuple[DepartureFact, ...] = ()
+    t0 = now_ms()
+    try:
+        with recording_degraded_reads(into=reads):
+            async with asyncio.timeout(None if bound is None else bound - time.monotonic()):
+                with scoped_reads(plan.scope.provenances):
+                    await _phase_recall(state)
+                    second = await _run_phases(state)
+        facts, outcome = _defaulted_facts(second, first=first, state=state, plan=plan)
+    except Exception as exc:
+        withdrawn = isinstance(exc, PartyReadingWithdrawn)
+        outcome = "kept:party_reading_withdrawn" if withdrawn else f"error:{type(exc).__name__}"
+        _log_default_after_others(first, result, outcome=outcome, ms=now_ms() - t0)
+        if isinstance(exc, _UPSTREAM_FAILURES):
+            note_degraded_read("default-after-others pass")
+        elif not withdrawn and not isinstance(exc, _REQUEST_REFUSALS):
+            logger.exception(
+                "the default-after-others pass of part %d failed", first.variable_index
+            )
+        carry(DegradedReads(cut=[*reads.reads, *reads.cut]))
+        if second is not None:
+            await _cancel_trailing_tasks([second])
+        return result
+    finally:
+        if state.un_leg is not None:
+            state.un_leg.task.cancel()
+    _log_default_after_others(first, result, outcome=outcome, ms=now_ms() - t0)
+    if not facts:
+        carry(DegradedReads(cut=[*reads.reads, *reads.cut]))
+        await _cancel_trailing_tasks([second])
+        chosen, inferred, warnings = result, result.inferred_facts, result.warnings
+    else:
+        carry(reads)
+        await _cancel_trailing_tasks([result])
+        unavailable = tuple(
+            warning
+            for warning in result.warnings
+            if warning.code == UN_SYSTEM_UNAVAILABLE and warning not in second.warnings
+        )
+        chosen, inferred = second, (*second.inferred_facts, *facts)
+        warnings = (*second.warnings, *unavailable)
+    timing = dict(result.timing_by_step)
+    for step, ms in second.timing_by_step.items():
+        timing[step] = timing.get(step, 0) + ms
+    return dataclasses.replace(
+        chosen,
+        inferred_facts=inferred,
+        warnings=warnings,
+        timing_by_step=timing,
+        llm_usage=sum_usage(result.llm_usage, second.llm_usage),
+    )
+
+
+def _defaulted_facts(
+    second: RegionResult,
+    *,
+    first: ResolveState,
+    state: ResolveState,
+    plan: _DefaultAfterOthers,
+) -> tuple[tuple[DepartureFact, ...], str]:
+    """The departures `second`, the answer of the pass resolving `state`, carries when it
+    stands in place of our pass's (`first`), or none, and the outcome the pass's log line
+    names.
+
+    `second` stands when it is `definite`, undoubted, its members and our pass's share
+    known measure values, it applies every binding the question named in our pass's
+    reading on a property its own shape declares (`_applies_bindings`), and it carries no
+    departure that answers another question (`REFUSING_DEPARTURES`, read by
+    `_refusing_departures`). It carries `dataset_defaulted`, and where its measure values
+    differ from ours, `measure_shown_instead` naming both measures: "ODA to Kenya in 2026"
+    reads DAC2a's net ODA, and IATI answers with its gross disbursements."""
+    if second.status != "definite":
+        return (), f"kept:{second.status}/{second.no_data_reason}"
+    if state.bind_decision is not None and state.bind_decision.none_first:
+        return (), "kept:doubted"
+    ours = elected_measure_values(first.shape_draft, first.bindings)
+    theirs = elected_measure_values(state.shape_draft, state.bindings)
+    if ours is None or theirs is None:
+        return (), "kept:measure_unknown"
+    elected = state.shape_draft
+    if elected is None or not _applies_bindings(first, state.bindings, elected):
+        return (), "kept:binding_dropped"
+    if departed := _refusing_departures(second):
+        return (), f"kept:departed:{','.join(departed)}"
+    shown = join_labels([source_label(dataset) for dataset in elected.datasets or ()])
+    if not shown:
+        return (), "kept:no_dataset"
+    defaulted = dataset_defaulted(
+        shown=shown,
+        defaulted_from=[source_label(dataset) for dataset in plan.defaults],
+        last_year=plan.last_year,
+    )
+    if ours.values == theirs.values:
+        return (defaulted,), "answered"
+    asked = measure_label_for_partition(ours).text
+    answered = measure_label_for_partition(theirs).text
+    if asked is None or answered is None:
+        return (), "kept:measure_unlabelled"
+    return (measure_shown_instead(read=asked, shown=answered), defaulted), "answered:measure"
+
+
+def _applies_bindings(
+    first: ResolveState, theirs: Sequence[SlotBindingDraft], shape: ShapeDraft
+) -> bool:
+    """Whether `theirs` binds every property our pass's reading (`first`) binds to a value
+    or a set on the question's words (`ResolveState.question_named_properties`), and
+    `shape` declares, to the same codes. "Tobacco use control disbursements" binds the CRS
+    purpose 12320; an answer leaving that purpose open, or binding another, reads another
+    question. A value the engine bound, such as a CRS family's sole purpose, names nothing
+    the question asked, so an answer leaving it open still answers the question."""
+    named = first.question_named_properties()
+    declared = {key.property_dcid for key in shape.slot_keys if key.property_dcid is not None}
+    bound = {
+        binding.property_dcid: frozenset(binding.value_dcids)
+        for binding in theirs
+        if binding.kind in ("value", "set") and binding.property_dcid is not None
+    }
+    return all(
+        bound.get(binding.property_dcid) == frozenset(binding.value_dcids)
+        for binding in first.bindings
+        if binding.kind in ("value", "set")
+        and binding.property_dcid in named
+        and binding.property_dcid in declared
+    )
+
+
+def _refusing_departures(result: RegionResult) -> tuple[str, ...]:
+    """The codes in `REFUSING_DEPARTURES` among the departures `result` raised beside its
+    warnings, those no warning discloses, and those read off its Specs, in that order.
+
+    Every raised fact counts, whether or not its warning reaches the part, since the
+    envelope's warnings that may keep one are not known yet. The Specs are read without the
+    part's operations: our pass runs none of them either, so an operation not run says
+    nothing about which answer stands."""
+    facts = [
+        *result.departure_facts.values(),
+        *result.inferred_facts,
+        *(fact for spec in result.specs for fact in spec_departure_facts(spec, operations=())),
+    ]
+    return tuple(dict.fromkeys(fact.code for fact in facts if fact.code in REFUSING_DEPARTURES))
+
+
+# The reasons `_default_after_others_plan` gives before it knows the part's window starts
+# after the last year of the elected shape's datasets.
+_SKIPPED_BEFORE_LATE_WINDOW: Final = frozenset(
+    {
+        "skipped:no_observations_absent",
+        "skipped:no_elected_dataset",
+        "skipped:source_named",
+        "skipped:no_start_year",
+        "skipped:default_years_unknown",
+        "skipped:default_holds_window",
+    }
+)
+
+
+def _log_default_after_others(
+    first: ResolveState, result: RegionResult, *, outcome: str, ms: int = 0
+) -> None:
+    """One line per part: the status of the answer standing before the
+    default-after-others pass and what the pass did (why it was skipped, or the status it
+    reached, or that its answer stood) and its time. A skip logs at DEBUG while the part's
+    window may start within the years the elected shape's datasets hold
+    (`_SKIPPED_BEFORE_LATE_WINDOW`), and at INFO once it starts after their last year."""
+    logger.log(
+        logging.DEBUG if outcome in _SKIPPED_BEFORE_LATE_WINDOW else logging.INFO,
+        "default_after_others part=%d status=%s/%s outcome=%s ms=%d",
+        first.variable_index,
+        result.status,
+        result.no_data_reason,
+        outcome,
+        ms,
+    )
 
 
 async def _fill_gap(
@@ -980,6 +1513,20 @@ def _log_gap_fill(
     )
 
 
+def _stating_idle_exclusions(result: RegionResult, state: ResolveState) -> RegionResult:
+    """`result`, the outcome of the pass `state` resolved, warning `query_qualifier_dropped`
+    for each excluding mention of its scope that is idle once the answer is decided. A
+    mention is idle when it removed no recalled shape (`source_choice.with_idle_exclusions`)
+    and withheld no composite the outcome's scope choices offer (`with_withheld_composites`).
+    The decided marks stay on `state.scope`, which a refusal names its sources from."""
+    if state.scope is None:
+        return result
+    stated = (result.scope_choices, *(spec.resolved.scope_choices for spec in result.specs))
+    state.scope = with_withheld_composites(state.scope, stated)
+    warned = idle_exclusion_warnings(state.scope)
+    return dataclasses.replace(result, warnings=(*result.warnings, *warned)) if warned else result
+
+
 async def _run_phases(state: ResolveState) -> RegionResult:
     """Run `_PHASES` in order until one returns the terminal result. Once the pass's menu
     stands (`ResolveState.capped_shapes`), every later read goes through the catalogue scoped
@@ -1068,6 +1615,9 @@ async def _run_phases(state: ResolveState) -> RegionResult:
                                 else frozenset()
                             ),
                             every_member_axes=frozenset(every_member.values()),
+                            named_measure=named_measure_values(
+                                state.measure_query_matches, state.scope_selection
+                            ),
                             timing_by_step={**result.timing_by_step, **unbooked},
                             entity_words=group_request_names(state),
                             entity_refs=bound_entity_refs(state),
@@ -1078,13 +1628,15 @@ async def _run_phases(state: ResolveState) -> RegionResult:
                         ),
                         state,
                     )
-                    answered = _with_scope_choices(_stating_unpublished_wholes(result, state))
+                    answered = _stating_idle_exclusions(
+                        _with_scope_choices(_stating_unpublished_wholes(result, state)), state
+                    )
                     if (refused := unserved_scope_refusal(answered)) is not None:
                         await _cancel_trailing_tasks([answered])
                         return refused
                     return await _with_composite_preview(answered, state)
                 if state.capped_shapes and state.scope is not None and not scoped:
-                    reads.enter_context(scoped_reads(state.scope.allowed))
+                    reads.enter_context(scoped_reads(state.scope.provenances))
                     scoped = True
         raise AssertionError("_phase_outcome is terminal")
     finally:
@@ -1213,6 +1765,7 @@ _PHASES: tuple[Callable[[ResolveState], Awaitable[RegionResult | None]], ...] = 
     _phase_settle,
     _phase_place_bindings,
     _phase_facet_requests,
+    _phase_unit_hold_shape,
     _phase_materialise,
     _phase_outcome,
 )

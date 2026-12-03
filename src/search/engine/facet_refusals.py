@@ -16,6 +16,10 @@ Provenance uses `region.facets._facet_source_dcid`.
 For request-form units, `elected_units` admits only each StatVar's elected
 unit refs. Without that map, `unit_refs.satisfies` tests the request directly, within
 the caller's absolute monotonic `deadline`; an expired deadline raises.
+A national-currency unit admits a facet whose unit holds nominal amounts in a currency
+(`materialise.facets.nominal_currency`). The answer's per-place narrowing decides which
+currency is each place's own, and a place without a facet in its own currency is a
+coverage gap there.
 """
 
 from __future__ import annotations
@@ -25,6 +29,7 @@ from typing import NamedTuple, get_args
 
 from dfo_platform import Alternative
 from dfo_platform.named import named_capped
+from materialise.facets import nominal_currency, read_as_datasets
 from search.engine.clients.graph import EngineGraphClient, Facet
 from search.engine.clients.sdmx import RoleFacetIndex
 from search.engine.config import settings
@@ -40,6 +45,7 @@ from search.models import (
     IdentityBindingValue,
     IdentityFacetBinding,
     IdentityFacetValueAbsent,
+    IdentityFacetValueNationalCurrency,
     IdentityFacetValueRequest,
     IdentityUnitRequest,
 )
@@ -55,9 +61,29 @@ facet_satisfies_bindings below)."""
 
 
 def _axis_value(axis: str, facet: Facet) -> str | None:
+    """`facet`'s value on `axis`. On the provenance axis it is the id of the declared dataset
+    the facet's provenance is a member of (`_facet_source_dcid`), stamped or not, so a
+    refusal's alternatives offer the dataset's id."""
     if axis == "provenance":
         return _facet_source_dcid(facet)
     return facet.measurement_method if axis == "measurementMethod" else facet.unit
+
+
+def _admits(
+    axis: str,
+    binding: IdentityBindingValue | IdentityBindingSet | IdentityFacetValueAbsent,
+    facet: Facet,
+) -> bool:
+    """Whether `binding` admits `facet`'s value on `axis` (`binding_admits_value`). On the
+    provenance axis a ref admits a facet of its dataset (`_axis_value`) and a facet of the
+    member provenance it names, so a pin of one member admits that member's facets alone."""
+    if binding_admits_value(binding, _axis_value(axis, facet)):
+        return True
+    return (
+        axis == "provenance"
+        and facet.provenance_id is not None
+        and binding_admits_value(binding, facet.provenance_id)
+    )
 
 
 def _unit_request_admits(
@@ -82,6 +108,16 @@ def _unit_request_admits(
     return unit_refs.satisfies(graph, request, facet.unit, deadline=deadline)
 
 
+def _national_currency_admits(facet: Facet) -> bool:
+    """Whether `facet` can serve a national-currency unit binding: its unit holds nominal
+    amounts in a currency (`materialise.facets.nominal_currency`), the only units the
+    answer's per-place rule serves (`facets.currency_native_matches`), so a constant-price
+    unit is excluded. A caller that knows each facet's place narrows it to that place's own
+    currency first (`option_coverage._observed_facets`, `options.surface._in_national_currency`),
+    so a facet in another currency serves no menu value."""
+    return nominal_currency(facet.unit) is not None
+
+
 def _binding_admits(
     graph: EngineGraphClient,
     axis: str,
@@ -95,13 +131,13 @@ def _binding_admits(
     """Whether `facet` satisfies one axis's posted binding -- ref, set and
     null ref by `binding_admits_value`, a unit request form by
     `_unit_request_admits` (`sv`/`elected_units` matter only for that
-    form). Mirrors region/resubmit_request.py's
-    _facet_filter_from_bindings' per-axis predicates, at per-call rather
+    form), a national-currency unit by `_national_currency_admits`. Mirrors
+    region/resubmit_request.py's _facet_filter_from_bindings' per-axis predicates, at per-call rather
     than per-axis-closure granularity, since this module also needs to
     exclude one axis's own binding when checking its members (see
     _other_axes_satisfied)."""
     if isinstance(binding, IdentityBindingValue | IdentityBindingSet | IdentityFacetValueAbsent):
-        return binding_admits_value(binding, _axis_value(axis, facet))
+        return _admits(axis, binding, facet)
     if isinstance(binding, IdentityFacetValueRequest):
         # ResubmitIdentityPayload's own model validator already refuses the
         # request form anywhere but the unit axis, so axis == "unit" here
@@ -111,6 +147,8 @@ def _binding_admits(
         return _unit_request_admits(
             graph, binding.request, facet, sv, elected_units, deadline=deadline
         )
+    if isinstance(binding, IdentityFacetValueNationalCurrency):
+        return _national_currency_admits(facet)
     return True  # IdentityBindingUnbound never reaches this module (see facet_refusal)
 
 
@@ -198,7 +236,7 @@ def _member_present(
     return all(
         any(
             facet.obs_count > 0
-            and binding_admits_value(member, _axis_value(axis, facet))
+            and _admits(axis, member, facet)
             and _other_axes_satisfied(
                 graph, facet, relevant, axis, sv=sv, elected_units=elected_units, deadline=deadline
             )
@@ -252,6 +290,30 @@ def pins_admit_facet(
         sv=sv,
         elected_units=pins.elected_units,
         deadline=deadline,
+    )
+
+
+def _national_currency_present(
+    graph: EngineGraphClient,
+    axis: str,
+    facets_by_sv: Mapping[str, list[Facet]],
+    relevant: Mapping[str, IdentityFacetBinding],
+    *,
+    elected_units: Mapping[str, frozenset[str]] | None = None,
+    deadline: float | None,
+) -> bool:
+    """The national-currency counterpart of `_member_present`: every sv has its own facet in
+    a currency (`_national_currency_admits`) under the other axes' bindings."""
+    return all(
+        any(
+            facet.obs_count > 0
+            and _national_currency_admits(facet)
+            and _other_axes_satisfied(
+                graph, facet, relevant, axis, sv=sv, elected_units=elected_units, deadline=deadline
+            )
+            for facet in sv_facets
+        )
+        for sv, sv_facets in facets_by_sv.items()
     )
 
 
@@ -355,14 +417,22 @@ def facets_satisfy_bindings(
                 deadline=deadline,
             ):
                 return False
-        elif isinstance(binding, IdentityFacetValueRequest) and not _request_satisfied(
-            graph,
-            axis,
-            binding.request,
-            facets_by_sv,
-            relevant,
-            elected_units=elected_units,
-            deadline=deadline,
+        elif (
+            isinstance(binding, IdentityFacetValueRequest)
+            and not _request_satisfied(
+                graph,
+                axis,
+                binding.request,
+                facets_by_sv,
+                relevant,
+                elected_units=elected_units,
+                deadline=deadline,
+            )
+        ) or (
+            isinstance(binding, IdentityFacetValueNationalCurrency)
+            and not _national_currency_present(
+                graph, axis, facets_by_sv, relevant, elected_units=elected_units, deadline=deadline
+            )
         ):
             return False
     return True
@@ -474,6 +544,13 @@ def _failing_axes(
             ):
                 failing.axes.append(axis)
                 failing.requests[axis] = binding.request
+        elif isinstance(
+            binding, IdentityFacetValueNationalCurrency
+        ) and not _national_currency_present(
+            graph, axis, candidates, relevant, elected_units=elected_units, deadline=deadline
+        ):
+            failing.axes.append(axis)
+            failing.missing[axis] = ["a facet in a national currency"]
     return failing
 
 
@@ -594,7 +671,7 @@ def role_index_facets(role_index_by_sv: RoleFacetIndex) -> dict[str, list[Facet]
     has no single subject entity to ask the entity-keyed facet endpoint about.
     """
     return {
-        sv: [
+        sv: read_as_datasets(
             Facet(
                 earliest_date=None,
                 latest_date=candidate.latest_date,
@@ -606,7 +683,7 @@ def role_index_facets(role_index_by_sv: RoleFacetIndex) -> dict[str, list[Facet]
                 facet_id=candidate.facet_id,
             )
             for candidate in candidates
-        ]
+        )
         for sv, candidates in role_index_by_sv.items()
     }
 

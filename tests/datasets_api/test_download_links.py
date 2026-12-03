@@ -17,7 +17,9 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from artifact_store import LiveArtifactInventory, LiveArtifactStore, StoredArtifact, Tier
+from artifact_store.inventory import InventoryEntry
 from dataset_store.snapshot import (
+    EVERY_FACTS_ROW,
     ArtifactNotFound,
     LiveSnapshotReader,
     Revocation,
@@ -44,7 +46,7 @@ from tests.artifact_store.conftest import FakeGCSClient, RecordingArtifactInvent
 
 from ._app_factories import make_client
 from ._artifact_doubles import FakeArtifactStore
-from ._deps_doubles import fake_deps_cell
+from ._deps_doubles import fake_deps_cell, ledger_of
 from ._frame_doubles import (
     _BASE_URL,
     _body,
@@ -64,9 +66,9 @@ from ._snapshot_doubles import (
     make_client_for_door,
 )
 from .conftest import FakeDatasetStore
-from .test_materialise_semaphore import _CountedPermits, _FrameTrackingPermits, _PermitLog
+from .test_materialise_semaphore import _CountedLedger, _FrameTrackingLedger, _PermitLog
 from .test_pin_door import FakeArtifactReferenceWriter
-from .test_snapshot_lifecycle import _InventoryRecordingArtifactStore
+from .test_snapshot_lifecycle import _deferred_batch, _InventoryRecordingArtifactStore
 
 _FIVE_MINUTES = timedelta(minutes=5)
 
@@ -176,8 +178,10 @@ def test_a_link_naming_a_digest_the_version_does_not_link_refuses_artifact_not_f
 
 
 class _RenewingArtifactStore(_InventoryRecordingArtifactStore):
-    """Renews a working location past retention on `put` as the GCS store does: the bytes land
-    under `<digest>#r<n>` and the location moves there with a fresh `stored_at`."""
+    """Renews a working location past retention on `put` and `renew` as the GCS store does:
+    the bytes land under `<digest>#r<n>` and the location moves there with a fresh
+    `stored_at`, owed to a `deferred` view's batch as the GCS store owes it. `renewals` records
+    each renewal name either lands."""
 
     def __init__(self, *, inventory: LiveArtifactInventory) -> None:
         super().__init__(inventory=inventory)
@@ -193,14 +197,20 @@ class _RenewingArtifactStore(_InventoryRecordingArtifactStore):
         ):
             renewal = location.renewal + 1
             object_name = f"{stored.digest}#r{renewal}"
-            self._inventory.renew(
+            entry = InventoryEntry(
                 digest=stored.digest,
                 tier=tier,
                 bucket=stored.bucket,
                 object_name=object_name,
                 size_bytes=stored.size_bytes,
+                uploaded=True,
                 renewal=renewal,
             )
+            batch = _deferred_batch.get()
+            if batch is not None:
+                batch.add(entry)
+            else:
+                self._inventory.write(entry)
             self.renewals.append(object_name)
             return StoredArtifact(
                 digest=stored.digest,
@@ -212,6 +222,14 @@ class _RenewingArtifactStore(_InventoryRecordingArtifactStore):
             )
         return self._record(stored)
 
+    def renew(
+        self, digest: str, *, size_bytes: int, within: timedelta = timedelta(0)
+    ) -> StoredArtifact:
+        renewed = super().renew(digest, size_bytes=size_bytes, within=within)
+        if not renewed.deduplicated:
+            self.renewals.append(renewed.object_name)
+        return renewed
+
 
 def _surface_client(version_store, artifact_store, *, coverage=None):
     dataset_store = FakeDatasetStore()
@@ -222,7 +240,7 @@ def _surface_client(version_store, artifact_store, *, coverage=None):
         sdmx=SdmxClient(base_url=_BASE_URL, transport=_sdmx_transport()),
         artifact_store=artifact_store,
         version_writer=LiveVersionRecordWriter(store=version_store),
-        snapshot_reader=LiveSnapshotReader(store=version_store),
+        snapshot_reader=LiveSnapshotReader(store=version_store, facts_stamp=EVERY_FACTS_ROW),
         reference_writer=FakeArtifactReferenceWriter(),
         coverage=coverage if coverage is not None else _coverage_service(),
     )
@@ -300,6 +318,8 @@ def test_a_link_past_working_retention_renews_the_aged_frame_re_renders_and_redi
     csv_bytes = artifact_store.fetch(csv["url"])
     # The lifecycle rule deleted the rendering's object.
     del artifact_store._objects[(csv["artifact_digest"], Tier.working.value)]
+    # The mint read its stored frame back to render the CSV.
+    artifact_store.gets.clear()
 
     resp = client.get(csv["url"], follow_redirects=False)
 
@@ -325,9 +345,9 @@ def test_a_link_past_working_retention_whose_object_is_present_renews_it_and_red
     version_store, link: str, extension: str, monkeypatch: pytest.MonkeyPatch
 ):
     """A link whose object the lifecycle rule has not yet deleted renews that object under a
-    new name, whatever its rendering, and redirects with no render to a URL naming the file by
-    its media type, the stored frame's too. The renewal hands back whether it renewed and none
-    of the bytes it read under its permit."""
+    new name, whatever its rendering, by a server-side copy that reads none of its bytes, and
+    redirects with no render to a URL naming the file by its media type, the stored frame's
+    too. The renewal hands back whether it renewed."""
     renewed: list[object] = []
     real_renew = files_module._renew
 
@@ -350,12 +370,16 @@ def test_a_link_past_working_retention_whose_object_is_present_renews_it_and_red
             if (a["rendering"] == {"statistics": "series"}) is (link == "statistics")
         ]
         digest, url = artifact["artifact_digest"], artifact["url"]
+    # The mint read its stored frame back to render the CSV.
+    artifact_store.gets.clear()
 
     resp = client.get(url, follow_redirects=False)
 
     assert resp.status_code == 302, resp.text
     assert renewed == [True]
     assert artifact_store.renewals == [f"{digest}#r1"]
+    # The object is copied server-side: the store never reads it.
+    assert artifact_store.gets == []
     assert resp.headers["location"] == f"fake://artifact/working/{digest}#r1"
     assert resp.headers["x-dfo-artifact-tier"] == Tier.working.value
     _media_type, disposition = artifact_store.signed_headers[(Tier.working, digest)]
@@ -366,12 +390,14 @@ def test_a_re_render_from_an_aged_frame_holds_one_permit_from_the_frame_read_to_
     version_store, monkeypatch: pytest.MonkeyPatch
 ):
     """With one materialise permit, the re-render of a link whose frame aged out takes it
-    once: the frame's read and renewal, its decode, the coverage snapshot and the render all
-    happen while it is held, and the call does not wait on itself. The clicked object's own
-    renewal, which finds the object gone, takes and returns the permit before that."""
+    once: the frame's read, its decode and the render happen while it is held, and the call
+    does not wait on itself. The frame's renewal, a server-side copy that reads nothing, and
+    the coverage snapshot come before it, as the clicked object's own renewal, a copy that
+    finds the object gone, does, so the permit waits only on the read of the bytes it
+    prices."""
     log = _PermitLog()
     monkeypatch.setattr(
-        deps_module, "MaterialisePermits", lambda _permits: _CountedPermits(1, log=log)
+        deps_module, "build_ledger", lambda _settings: ledger_of(1, _CountedLedger, log=log)
     )
     frame: dict[str, str] = {}
 
@@ -379,6 +405,12 @@ def test_a_re_render_from_an_aged_frame_holds_one_permit_from_the_frame_read_to_
         def get(self, *, artifact_digest: str, tier: Tier) -> bytes:
             log.record("frame_read" if artifact_digest == frame.get("digest") else "read")
             return super().get(artifact_digest=artifact_digest, tier=tier)
+
+        def renew(
+            self, digest: str, *, size_bytes: int, within: timedelta = timedelta(0)
+        ) -> StoredArtifact:
+            log.record("frame_renew" if digest == frame.get("digest") else "renew")
+            return super().renew(digest, size_bytes=size_bytes, within=within)
 
         def put(self, data: bytes, *, tier: Tier) -> StoredArtifact:
             log.record("write")
@@ -411,21 +443,23 @@ def test_a_re_render_from_an_aged_frame_holds_one_permit_from_the_frame_read_to_
 
     assert resp.status_code == 302, resp.text
     kinds = log.kinds()
-    assert kinds[:3] == ["acquire", "read", "release"]
+    # The clicked object's own renewal, a copy that finds the object gone, and the frame's
+    # renewal, a copy that reads nothing, take no permit.
+    assert kinds[:3] == ["renew", "frame_renew", "snapshot"]
     re_render = kinds[3:]
     assert re_render[0] == "acquire" and re_render[-1] == "release"
     assert re_render.count("acquire") == re_render.count("release") == 1
     assert [kind for kind in re_render if kind != "write"][1:-1] == [
         "frame_read",
         "decode",
-        "snapshot",
         "render",
     ]
-    # No frame bytes are read, renewed, decoded or rendered outside the permit.
+    # No frame bytes are read, decoded or rendered outside the permit.
     assert log.held_at("frame_read") == log.held_at("decode") == log.held_at("render") == {1}
+    assert log.held_at("renew") == log.held_at("frame_renew") == {0}
     assert log.held_at("write") == {1}
-    # The render's coverage snapshot is taken under the permit, where no reload replaces it.
-    assert log.held_at("snapshot") == {1}
+    # The coverage snapshot is the request's bound release's, whenever it is taken.
+    assert log.held_at("snapshot") == {0}
 
 
 def test_a_re_render_frees_the_aged_frame_before_its_permit_is_released(
@@ -434,8 +468,8 @@ def test_a_re_render_frees_the_aged_frame_before_its_permit_is_released(
     """A link renders again from a renewed aged frame. When the re-render gives its permit
     back, nothing references the frame's bytes."""
     frame: dict[str, str] = {}
-    permits = _FrameTrackingPermits(1)
-    monkeypatch.setattr(deps_module, "MaterialisePermits", lambda _permits: permits)
+    permits = ledger_of(1, _FrameTrackingLedger)
+    monkeypatch.setattr(deps_module, "build_ledger", lambda _settings: permits)
 
     class _TrackingStore(_RenewingArtifactStore):
         def get(self, *, artifact_digest: str, tier: Tier) -> bytes:
@@ -610,15 +644,20 @@ def test_a_renewal_inside_the_reuse_window_signs_the_renewed_object_name(monkeyp
 
 
 class _SlowArtifactStore(FakeArtifactStore):
-    """Takes a second over every read, as a stalled GCS read would."""
+    """Takes a second over every renewal, as a stalled GCS copy would."""
 
-    def get(self, *, artifact_digest: str, tier: Tier) -> bytes:
+    def renewing(self, *, within: timedelta) -> _SlowArtifactStore:
+        return self
+
+    def renew(
+        self, digest: str, *, size_bytes: int, within: timedelta = timedelta(0)
+    ) -> StoredArtifact:
         time.sleep(1.0)
-        return super().get(artifact_digest=artifact_digest, tier=tier)
+        raise AssertionError("the request deadline outlasted a stalled renewal")
 
 
 def test_a_renewal_slower_than_the_request_deadline_refuses_timeout():
-    """A renewal runs under the request deadline as every door's work does, so a stalled read
+    """A renewal runs under the request deadline as every door's work does, so a stalled copy
     answers 504 at the deadline and signs nothing."""
     store = _SlowArtifactStore()
     location = replace(_store_and_locate(store, b"csv-bytes"), stored_at=_NOW - timedelta(days=31))

@@ -5,7 +5,7 @@ The frame-level assertion protects the groupby consumer from mixed provenances.
 
 from __future__ import annotations
 
-from materialise import EnrichmentLookup, materialise_group
+from materialise import materialise_group
 from materialise.ceiling import DEFAULT_SYNC_CEILING_ROWS
 from materialise.facets import FacetBinding
 from materialise.generation import _generate_group
@@ -80,7 +80,6 @@ def test_group_frame_rows_carry_one_provenance_across_members():
         [request_a, request_b],
         sdmx=sdmx,
         graph=graph,
-        enrichment=EnrichmentLookup(graph),
         parties={},
         materialiser_build="build-123",
         capability_version="cap-v1",

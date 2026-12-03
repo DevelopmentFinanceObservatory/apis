@@ -2,8 +2,8 @@
 # Prints the image the apis service serves: the image of every revision that
 # `status.traffic` gives more than 0 percent, which Cloud Run records by digest
 # (`<repository>/dfo-apis@sha256:<digest>`). deploy_decide.sh and
-# deploy_reconcile.sh compare it with the scheduled origin catalogue job's
-# image, which the deploy sets to the same digest.
+# deploy_reconcile.sh compare it with each scheduled job's image, which the
+# deploy sets to the same digest.
 #
 # Fails with `::error::` when the service or a serving revision can't be read,
 # when its JSON does not parse, and when no revision takes traffic. Exits 1 for

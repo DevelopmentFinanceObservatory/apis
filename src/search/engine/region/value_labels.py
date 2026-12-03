@@ -1,20 +1,22 @@
 """The labels of the values a bind drafted, and which of them only the bind model read.
 
 `draft_value_labels` names each drafted value, `value_names` lists every name the qualifier
-matcher reads for a value, and `model_only_values` keeps the values no recorded term of the
-request names by one of them."""
+matcher reads for a value, and `named_values` keeps the values the question names for one
+shape. Any other value is the bind model's alone."""
 
 from __future__ import annotations
 
 import asyncio
 from collections.abc import Mapping, Sequence
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 
 from code_index.shared import get_index, get_measure_index
-from code_index.tokens import tokenize
+from code_index.tokens import Token, tokenize
 from search.engine.config import settings
 from search.engine.degraded_reads import fail_open_reads
-from search.engine.qualifier_match import token_occurrences
+from search.engine.qualifier_match import QualifierMatch, token_occurrences
+from search.engine.region.place_spans import Spans, inside_places, place_spans, provider_texts
+from search.engine.retrieval.bound_values import applies_value
 from search.render.labels import _humanize_ref
 
 if TYPE_CHECKING:
@@ -47,33 +49,109 @@ async def draft_value_labels(state: ResolveState, values: Sequence[str]) -> dict
     return labels
 
 
-def model_only_values(
+def held_value_labels(state: ResolveState, values: Sequence[str]) -> dict[str, str]:
+    """The label each of `values` has with no read: a menu shape's
+    (`ShapeDraft.value_labels`), else the code index's, else the label a stray requirement
+    names it by (`ResolveState.stray_requirements`, read when the bind drafted it). A value
+    none names is left out."""
+    named = {
+        ref.ref: ref.label
+        for requirement in state.stray_requirements
+        for ref in requirement.term.named
+        if ref.label is not None
+    }
+    return {**named, **_menu_labels(state, values)}
+
+
+def _menu_labels(state: ResolveState, values: Sequence[str]) -> dict[str, str]:
+    """The label of each of `values` a menu shape (`ShapeDraft.value_labels`) or the code
+    index holds."""
+    index = get_index()
+    labels: dict[str, str] = {}
+    for shape in state.capped_shapes:
+        labels.update((shape.value_labels or {}).items())
+    for value in values:
+        if value not in labels and (row := index.code_by_dcid(value)) is not None:
+            labels[value] = row.label
+    return labels
+
+
+class SettledMatches(Protocol):
+    """What one shape's settling records of the question's codes: the query's qualifier
+    matches the shape admits, and the codes the bind model chose from a phrase's candidate
+    menu (`phase_rank_bind._menu_choices`). The elected shape's are on the part's state
+    (`ResolveState`), an alternate's on its settled reply."""
+
+    @property
+    def admitted_qualifiers(self) -> Sequence[QualifierMatch]: ...
+
+    @property
+    def menu_choices(self) -> Sequence[QualifierMatch]: ...
+
+
+def named_values(
+    state: ResolveState,
+    prop: str,
+    values: Sequence[str],
+    labels: Mapping[str, str],
+    *,
+    settled: SettledMatches,
+) -> tuple[str, ...]:
+    """The `values` on `prop` the question names for one shape, in order: a value a match on
+    `prop` covers (`bound_values.applies_value`), among the qualifier matches the shape's
+    own settling (`settled`) admits and its menu choices, or a value one of whose names
+    (`value_names`, under its label in `labels`) is a run of the question's texts
+    (`_worded_values`). A menu choice names its code although no label of the code is a run
+    of the words, since the phrase it reads chose it.
+
+    This is the one test of a named value, used for an alternate's drafted value its shape
+    does not hold (`phase_place_materialise._named_unheld`), a stray value
+    (`phase_rank_bind._stray_requirements`), a value an unbinding drops
+    (`unrealisable.unbind_unrealisable`) and a drafted value a candidate leaves unmet
+    (`candidate_collapse._record_unheld_values`). A named value refuses or drops. Any other
+    is the bind model's alone and departs or opens its slot."""
+    matches = (*settled.admitted_qualifiers, *settled.menu_choices)
+    covered = {
+        value
+        for value in values
+        if any(
+            match.code_system == prop and applies_value(match.code_dcid, value) for match in matches
+        )
+    }
+    worded = set(_worded_values(state, prop, [v for v in values if v not in covered], labels))
+    return tuple(value for value in values if value in covered or value in worded)
+
+
+def _worded_values(
     state: ResolveState, prop: str, values: Sequence[str], labels: Mapping[str, str]
 ) -> tuple[str, ...]:
-    """The `values` bound on `prop` that no recorded term of the request supports, so only
-    the bind model read them from the words. A term supports every value on `prop` when it
-    is an admitted qualifier match on `prop` or a query record a binding on it covers, and
-    supports one value when one of its names (`value_names`) is a run of the variable,
-    a dropped qualifier phrase or the single-variable query, so "women" names Female by
-    its synonym. Each source is read separately. A value with no name is the model's. An
-    answer that cannot apply a supported value refuses `qualifier_not_bound` on it, and one
-    that cannot apply a model-only value discloses it (`unrealisable.unbind_unrealisable`,
-    `phase_rank_bind._stray_requirements`)."""
-    if any(match.code_system == prop for match in state.admitted_qualifiers) or any(
-        record.slot == prop and record.disposition == "bound" for record in state.query_qualifiers
-    ):
-        return ()
-    texts = [state.variable, *state.dropped_qualifier_phrases]
-    if query_text := state.query_text:
-        texts.append(query_text)
-    sources = [tokenize(text) for text in dict.fromkeys(texts)]
+    """The `values` on `prop` one of whose names (`value_names`) is a run of the variable, a
+    dropped qualifier phrase or the single-variable query, each read separately. A name of
+    the query naming only some of the words of a place the part names, or all of the words
+    of a provider it names, is the place's word (`place_spans`), in a variable or dropped
+    phrase that is the query's own text as well."""
+    query_text = state.query_text
+    texts = [
+        state.variable,
+        *state.dropped_qualifier_phrases,
+        *([query_text] if query_text else []),
+    ]
+    query_spans = (
+        place_spans(query_text, places, providers=provider_texts(state))
+        if query_text and (places := state.entity_texts)
+        else ()
+    )
+    sources: list[tuple[tuple[Token, ...], Spans]] = [
+        (tokenize(text), query_spans if text == query_text else ()) for text in dict.fromkeys(texts)
+    ]
     return tuple(
         value
         for value in values
-        if not any(
-            token_occurrences(tokens, name)
-            for tokens in sources
+        if any(
+            not inside_places(start, end, places)
+            for tokens, places in sources
             for name in value_names(prop, value, labels.get(value))
+            for start, end in token_occurrences(tokens, name)
         )
     )
 

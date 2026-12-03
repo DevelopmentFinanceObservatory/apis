@@ -375,6 +375,32 @@ def test_a_source_scope_reads_and_memoises_apart_from_the_unscoped_request():
     assert availability.read_stat_vars() == ["D", "D"]
 
 
+def test_a_unit_hold_is_lifted_for_the_scope_read_and_shares_its_memo():
+    """A Datasets mint reads a default scope with no unit hold, so a Search read under one
+    (`origin_catalogue.unit_held_reads`) counts every unit too: the countries fallback reads
+    with the hold lifted, and the scope it memoises answers the unheld request."""
+    from origin_catalogue import UnitRefHold, unit_held_reads
+    from origin_catalogue.context import current_unit_hold
+
+    holds = []
+
+    class _Recording(_Graph):
+        def entities_with_data_by_variable(self, *args, **kwargs):
+            holds.append(current_unit_hold())
+            return super().entities_with_data_by_variable(*args, **kwargs)
+
+    availability = _Availability(errors={"D": SdmxHttpError("server error", upstream_status=500)})
+    graph = _Recording(admitted=_ADMITTED)
+    hold = UnitRefHold(units=frozenset({"CurrencyUSD"}), stat_vars=frozenset({"D"}))
+    with unit_held_reads(hold):
+        held = read_default_presence(graph=graph, availability=availability, stat_vars=["D"])
+    unheld = read_default_presence(graph=graph, availability=availability, stat_vars=["D"])
+
+    assert holds == [None]
+    assert held.scope("D") == unheld.scope("D") == _countries_of_d()
+    assert availability.read_stat_vars() == ["D"]
+
+
 def test_a_generation_change_clears_the_memo_and_reads_the_scope_again():
     availability, graph = _Availability(data=_EVERY), _Graph()
     graph.generation.register("default_place_scope", stats=memo_stats, clear=clear_memo)

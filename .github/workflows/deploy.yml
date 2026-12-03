@@ -71,15 +71,18 @@ name: Deploy
 # deploy and builds only when no compatible artifact is published for the
 # image's format. The scheduled origin catalogue job
 # (vars.JOB_ORIGIN_CATALOGUE) moves to the new image right after traffic
-# does (see their steps below). The graph release job is pointed at the new
-# image and left to its Scheduler; the deploy first checks that the new image
+# does, and the same step points the graph release and search catalogue jobs
+# at the image string the new revision records (see their steps below). The
+# graph release job is pointed at the new image and left to its Scheduler; the deploy first checks that the new image
 # opens the published release and builds one when it does not (see its step).
 # The search catalogue job is pointed at the new image and run once on it,
 # waiting for it, then verified to have a build published, before the worker
 # and the apis service move (see its steps). A failed step stops the job
 # before any step after it runs, so a failed migration or artifact build leaves
-# both services on their current image. The one exception is the last step,
-# which runs after a failure once traffic has moved (see that step).
+# both services on their current image. Two steps run after a failure: one
+# makes traffic follow the latest revision once traffic has moved, and one
+# returns the graph release and search catalogue jobs to the serving image
+# when traffic has not moved (see those steps).
 
 on:
   workflow_call:
@@ -219,26 +222,29 @@ jobs:
           REGION: ${{ vars.REGION }}
           PROJECT_ID: ${{ vars.PROJECT_ID }}
           TARGET: ${{ steps.target.outputs.sha }}
-          JOB: ${{ vars.JOB_ORIGIN_CATALOGUE }}
+          JOBS: ${{ vars.JOB_ORIGIN_CATALOGUE }} ${{ vars.JOB_GRAPH_RELEASE }} ${{ vars.JOB_SEARCH_CATALOGUE }}
           FORCE: ${{ github.event_name == 'workflow_dispatch' }}
         run: .github/scripts/deploy_decide.sh
 
       # A job writes only its own image's format root, so the scheduled origin
-      # catalogue job must run the image the apis service serves. A run that
-      # stopped between the traffic move and the job's update, or whose update
-      # failed, leaves the job on the previous image, and the decide step then
-      # deploys. This step reads the serving revisions from status.traffic,
-      # and points the job at their image when it runs another, before
-      # anything else moves, so the job writes the served root even if this
-      # run stops early. Traffic split across revisions running different
-      # images has no one serving image, and the step fails the run with
-      # nothing moved. See .github/scripts/deploy_reconcile.sh.
-      - name: Point the scheduled origin catalogue job at the serving image
+      # catalogue, graph release and search catalogue jobs must run the image
+      # the apis service serves. A run that stopped between the traffic move
+      # and the origin catalogue job's update, or whose update failed, leaves
+      # that job on the previous image. A run whose runner was lost before
+      # traffic moved leaves the graph release and search catalogue jobs on
+      # the new image, since the step that returns them did not run. The
+      # decide step then deploys. This step reads the serving revisions from
+      # status.traffic, and points each job at their image when it runs
+      # another, before anything else moves, so the jobs write the served roots
+      # even if this run stops early. Traffic split across revisions running
+      # different images has no one serving image, and the step warns and
+      # leaves every job as it is. See .github/scripts/deploy_reconcile.sh.
+      - name: Point the scheduled jobs at the serving image
         id: reconcile
         if: steps.decide.outputs.deploy == 'true'
         env:
           SERVICE: ${{ vars.SERVICE_APIS }}
-          JOB: ${{ vars.JOB_ORIGIN_CATALOGUE }}
+          JOBS: ${{ vars.JOB_ORIGIN_CATALOGUE }} ${{ vars.JOB_GRAPH_RELEASE }} ${{ vars.JOB_SEARCH_CATALOGUE }}
           REGION: ${{ vars.REGION }}
           PROJECT_ID: ${{ vars.PROJECT_ID }}
         run: .github/scripts/deploy_reconcile.sh
@@ -270,13 +276,20 @@ jobs:
 
       # A revision records its image by digest, and the build pushes an image
       # index, so the stage step below compares a revision's digest with the
-      # index's digest and its linux/amd64 manifest's. This step reads the
-      # index now, while the registry login from the auth step is fresh: the
-      # access token expires an hour after that step, and the jobs between
-      # here and the stage step can run longer.
+      # index's digest and its linux/amd64 manifest's. Cloud Run records the
+      # linux/amd64 manifest's digest, the last one listed, so the step also
+      # outputs the image by that digest (`image`), the string the decide and
+      # reconcile steps compare a scheduled job's image with. The graph release
+      # and search catalogue jobs take it before the stage step runs. This
+      # step reads the index now,
+      # while the registry login from the auth step is fresh: the access token
+      # expires an hour after that step, and the jobs between here and the
+      # stage step can run longer.
       - name: Read the pushed image's digests
         id: pushed
         if: steps.decide.outputs.deploy == 'true'
+        env:
+          IMAGE: ${{ steps.image.outputs.image }}
         run: |
           set -euo pipefail
           digests="$(docker buildx imagetools inspect --raw "${{ steps.image.outputs.image }}" |
@@ -291,6 +304,7 @@ jobs:
           ' "${{ steps.build.outputs.digest }}")"
           echo "Pushed digests: $digests"
           echo "digests=$digests" >> "$GITHUB_OUTPUT"
+          echo "image=${IMAGE%:*}@${digests##* }" >> "$GITHUB_OUTPUT"
 
       # Both migration Cloud Run Jobs carry lifecycle.ignore_changes on their
       # container image in Terraform, so the deploy pipeline is what moves
@@ -359,7 +373,7 @@ jobs:
       # Scheduler. Each deploy points it at the new image and runs the
       # catalogue check and any build as its executions, so the scheduled job
       # stays on the serving image until traffic moves (see "Point the
-      # scheduled origin catalogue job at the new image"). The apis service
+      # scheduled jobs at the staged revision's image"). The apis service
       # and the datasets worker load the catalogue through
       # ORIGIN_CATALOGUE_URI (`origin_catalogue.service.get_catalogue_service()`)
       # and fail readiness when none can be loaded, so the deploy needs a
@@ -425,13 +439,17 @@ jobs:
 
       # The graph release job moves onto the new image on every deploy so its
       # scheduled ticks (Cloud Scheduler, every 2 minutes) build with the new
-      # code. deploy/graph-release.md covers the job.
+      # code. It takes the image by its linux/amd64 manifest digest, and the
+      # step after the traffic move points it at the string the staged
+      # revision records. A deploy that stops before traffic moves returns it to the
+      # serving image (see "Return the graph release and search catalogue jobs
+      # to the serving image"). deploy/graph-release.md covers the job.
       - name: Point the graph release job at the new image
         if: steps.decide.outputs.deploy == 'true'
         run: |
           set -euo pipefail
           gcloud run jobs update "${{ vars.JOB_GRAPH_RELEASE }}" \
-            --image="${{ steps.image.outputs.image }}" \
+            --image="${{ steps.pushed.outputs.image }}" \
             --region="${{ vars.REGION }}" \
             --project="${{ vars.PROJECT_ID }}" \
             --quiet
@@ -482,20 +500,25 @@ jobs:
       # example sentences GET /api/search/catalogue serves. It moves onto the
       # new image here, after the origin catalogue and graph release steps,
       # because it reads the catalogue and the release in the new image's
-      # formats, which those steps have just ensured are published.
+      # formats, which those steps have just ensured are published. It takes
+      # the image by its linux/amd64 manifest digest, the step after the
+      # traffic move points it at the string the staged revision records, and
+      # a deploy that stops before traffic moves returns it to the serving
+      # image.
       - name: Point the search catalogue job at the new image
         if: steps.decide.outputs.deploy == 'true'
         run: |
           set -euo pipefail
           gcloud run jobs update "${{ vars.JOB_SEARCH_CATALOGUE }}" \
-            --image="${{ steps.image.outputs.image }}" \
+            --image="${{ steps.pushed.outputs.image }}" \
             --region="${{ vars.REGION }}" \
             --project="${{ vars.PROJECT_ID }}" \
             --quiet
 
-      # The build key includes the image's commit, and a catalogue format bump
-      # starts an empty format root, so the deploy runs the job once on the new
-      # image and waits, before traffic moves. The run builds in about 90
+      # The build key includes the image's commit, and the format root is keyed
+      # by the catalogue format and the graph release format, so a bump of either
+      # starts an empty root that the serving image never reads. The deploy runs
+      # the job once on the new image and waits, before traffic moves. The run builds in about 90
       # seconds, or exits at once when the new image's root already carries its
       # key. A run started by a graph release publish may hold the lease; this
       # run waits for it and then builds what the pointers name. A refused or
@@ -504,25 +527,75 @@ jobs:
       # the run's exit status decides nothing. A failed run logs a warning, and
       # `python -m search.catalogue.verify`, an execution of the same job with
       # its args overridden, decides. It exits non-zero unless a loadable build
-      # is published at the new image's format root, which stops the deploy
-      # with both services on their current image. A run that fails at an
-      # unchanged format therefore passes on the previous build
-      # (deploy/search-catalogue.md).
+      # of the graph release the new image serves is published at the new
+      # image's format root, which stops the deploy with both services on their
+      # current image. A run that fails at unchanged formats therefore passes on
+      # an earlier build of the same release (deploy/search-catalogue.md).
+      # A verify that exits 4 (`release_mismatch`: a graph release published
+      # after the run started) runs the job and verify again, up to two more
+      # rounds; any other exit, or a mismatch after the last round, fails the step.
       - name: Build the search catalogue on the new image
         if: steps.decide.outputs.deploy == 'true'
         run: |
           set -euo pipefail
-          if ! gcloud run jobs execute "${{ vars.JOB_SEARCH_CATALOGUE }}" \
-            --region="${{ vars.REGION }}" \
-            --project="${{ vars.PROJECT_ID }}" \
-            --wait; then
-            echo "::warning::The search catalogue build failed; verify decides whether a published build serves."
-          fi
-          gcloud run jobs execute "${{ vars.JOB_SEARCH_CATALOGUE }}" \
-            --region="${{ vars.REGION }}" \
-            --project="${{ vars.PROJECT_ID }}" \
-            --wait \
-            --args=-m,search.catalogue.verify
+          # `--wait` makes gcloud exit 1 for any failure, so the verify execution
+          # starts with `--async`, the step waits on it by name, and a failure's exit
+          # code comes from that execution's own task. The scheduled run of the job
+          # can start meanwhile, so the newest execution is not the one to read.
+          for round in 0 1 2; do
+            if [ "$round" -gt 0 ]; then
+              echo "::warning::Verify found the published search catalogue built against another release than the pointer names; running the search catalogue job again, retry ${round} of 2."
+            fi
+            if ! gcloud run jobs execute "${{ vars.JOB_SEARCH_CATALOGUE }}" \
+              --region="${{ vars.REGION }}" \
+              --project="${{ vars.PROJECT_ID }}" \
+              --wait; then
+              echo "::warning::The search catalogue build failed; verify decides whether a published build serves."
+            fi
+            execution="$(gcloud run jobs execute "${{ vars.JOB_SEARCH_CATALOGUE }}" \
+              --region="${{ vars.REGION }}" \
+              --project="${{ vars.PROJECT_ID }}" \
+              --async \
+              --args=-m,search.catalogue.verify \
+              --format='value(metadata.name)')"
+            if [ -z "${execution}" ]; then
+              echo "::error::The verify execution did not start."
+              exit 1
+            fi
+            deadline=$((SECONDS + 1800))
+            until [ -n "$(gcloud run jobs executions describe "${execution}" \
+              --region="${{ vars.REGION }}" \
+              --project="${{ vars.PROJECT_ID }}" \
+              --format='value(status.completionTime)')" ]; do
+              if [ "$SECONDS" -ge "$deadline" ]; then
+                echo "::error::Verify execution ${execution} did not finish in 30 minutes."
+                exit 1
+              fi
+              sleep 10
+            done
+            succeeded="$(gcloud run jobs executions describe "${execution}" \
+              --region="${{ vars.REGION }}" \
+              --project="${{ vars.PROJECT_ID }}" \
+              --format='value(status.succeededCount)')"
+            if [ "${succeeded}" = "1" ]; then
+              exit 0
+            fi
+            code="$(gcloud run jobs executions tasks list \
+              --execution="${execution}" \
+              --region="${{ vars.REGION }}" \
+              --project="${{ vars.PROJECT_ID }}" \
+              --format='value(status.lastAttemptResult.exitCode)')"
+            if [ -z "${code}" ]; then
+              echo "::error::Verify execution ${execution} failed and its task has no exit code."
+              exit 1
+            fi
+            if [ "${code}" != "4" ]; then
+              echo "::error::Verify execution ${execution} failed with exit code ${code}."
+              exit 1
+            fi
+          done
+          echo "::error::Search catalogue verify still reports release_mismatch after 2 retries."
+          exit 1
 
       # Image-only update against the service `infra` already defined. This
       # step uses `gcloud run services update`, not `gcloud run services
@@ -679,23 +752,37 @@ jobs:
       # origin catalogue job (Cloud Scheduler, every 15 minutes) keeps fresh
       # while it runs the previous image. Moving the job here, right after
       # the apis service starts reading the new root, keeps it refreshing the
-      # root the serving image reads. The job takes the staged revision's
-      # image by digest, the string the decide and reconcile steps compare
-      # with the serving revision's image. A deploy that stops before traffic
-      # moves leaves this job on the serving image. A deploy that stops
-      # between the worker update and the traffic move leaves the worker
+      # root the serving image reads. The step points all three scheduled
+      # jobs at the staged revision's image, the string the revision records
+      # and the decide and reconcile steps compare with the serving revision's
+      # image. The graph release and search catalogue jobs already run the
+      # new image by digest, and this update leaves them on the revision's own
+      # string, so a finished deploy ends every scheduled job on it whichever
+      # digest Cloud Run recorded. A deploy that stops before traffic moves
+      # leaves the origin catalogue job on the serving image. A deploy that
+      # stops between the worker update and the traffic move leaves the worker
       # reading the new format root, which nothing refreshes until the next
       # deploy, while the scheduled job keeps the apis service's root current.
       # A failed update lets the steps after it run, and the last step fails
-      # the run. The job then runs another image than the serving one, so the
+      # the run. A job then runs another image than the serving one, so the
       # next run of any commit deploys and its reconcile step moves the job.
-      - name: Point the scheduled origin catalogue job at the new image
+      - name: Point the scheduled jobs at the staged revision's image
         id: scheduled_job
         if: steps.decide.outputs.deploy == 'true'
         continue-on-error: true
         run: |
           set -euo pipefail
           gcloud run jobs update "${{ vars.JOB_ORIGIN_CATALOGUE }}" \
+            --image="${{ steps.stage.outputs.image }}" \
+            --region="${{ vars.REGION }}" \
+            --project="${{ vars.PROJECT_ID }}" \
+            --quiet
+          gcloud run jobs update "${{ vars.JOB_GRAPH_RELEASE }}" \
+            --image="${{ steps.stage.outputs.image }}" \
+            --region="${{ vars.REGION }}" \
+            --project="${{ vars.PROJECT_ID }}" \
+            --quiet
+          gcloud run jobs update "${{ vars.JOB_SEARCH_CATALOGUE }}" \
             --image="${{ steps.stage.outputs.image }}" \
             --region="${{ vars.REGION }}" \
             --project="${{ vars.PROJECT_ID }}" \
@@ -862,7 +949,7 @@ jobs:
           fi
           echo "Revision $serving serves all traffic as the latest revision and runs the released image."
 
-      # The scheduled job's update and the two warning steps continue on error,
+      # The scheduled jobs' update and the two warning steps continue on error,
       # so a failure in any of them still runs the description backfill, whose
       # records depend on series statistics that leave the working tier, makes
       # traffic follow the latest revision and checks the released image. This
@@ -871,7 +958,7 @@ jobs:
       # tag. After a failed warning step, a rerun of the same commit deploys
       # nothing, and the next deploy, or a `workflow_dispatch` run, runs the
       # warning steps again from the rows that remain. After a failed
-      # scheduled job update, the job runs another image than the serving one,
+      # scheduled jobs update, a job runs another image than the serving one,
       # so a rerun of the same commit deploys and points the job at the
       # serving image before anything else moves.
       - name: Fail on a failed warning step
@@ -884,7 +971,7 @@ jobs:
           set -euo pipefail
           failed=0
           if [ "$SCHEDULED_JOB" = failure ]; then
-            echo "::error::The 'Point the scheduled origin catalogue job at the new image' step failed. The scheduled job is on the previous image and writes the previous format root. A rerun of this commit points it at the serving image before anything else moves."
+            echo "::error::The 'Point the scheduled jobs at the staged revision's image' step failed. A scheduled job runs another image than the serving revision, and the origin catalogue job may write the previous format root. A rerun of this commit points every scheduled job at the serving image before anything else moves."
             failed=1
           fi
           if [ "$REWRITE_WARNINGS" = failure ]; then
@@ -907,7 +994,7 @@ jobs:
       # candidate while the scheduled origin catalogue job writes the previous
       # format root. A cancelled run leaves traffic pinned and the tag in
       # place, so the next run deploys, and its reconcile step first points
-      # the job at whatever serves. A failed scheduled job update or warning
+      # the scheduled jobs at whatever serves. A failed scheduled jobs update or warning
       # step fails the run only in the step above, after the follow step
       # succeeded, so it does not run this step.
       - name: Follow the latest revision after a failure
@@ -919,3 +1006,27 @@ jobs:
             --region="${{ vars.REGION }}" \
             --project="${{ vars.PROJECT_ID }}" \
             --quiet
+
+      # A job writes only its own image's format root. The graph release job
+      # (Cloud Scheduler, every 2 minutes) and the search catalogue job, which
+      # each graph release publish starts, move to the new image before traffic
+      # does, so a deploy that fails or is cancelled before the traffic move
+      # would leave them refreshing roots the serving image does not read, and
+      # on a format bump the roots it reads would stop moving. This step runs
+      # after a failure or a cancellation whenever the traffic move did not
+      # succeed, and points each job at the image the serving revisions run,
+      # read again from status.traffic, when it runs another
+      # (.github/scripts/deploy_reconcile.sh). A cancellation that landed after
+      # Cloud Run received the move finds the new image serving and leaves the
+      # jobs on it. Traffic split across revisions running different images
+      # leaves the jobs as they are with a warning. A runner lost before this
+      # step leaves the jobs on the new image, and the next run's decide step
+      # finds them behind and its reconcile step moves them.
+      - name: Return the graph release and search catalogue jobs to the serving image
+        if: (failure() || cancelled()) && steps.decide.outputs.deploy == 'true' && steps.move.outcome != 'success'
+        env:
+          SERVICE: ${{ vars.SERVICE_APIS }}
+          JOBS: ${{ vars.JOB_GRAPH_RELEASE }} ${{ vars.JOB_SEARCH_CATALOGUE }}
+          REGION: ${{ vars.REGION }}
+          PROJECT_ID: ${{ vars.PROJECT_ID }}
+        run: .github/scripts/deploy_reconcile.sh

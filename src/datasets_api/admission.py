@@ -1,31 +1,39 @@
 """Admission checks run before materialisation or network calls.
 
-`bounded_materialise_slot` limits the whole frames a mint, a rebuild, a head render, a file
-renewal and an observations read hold to the process's `MaterialisePermits`, and caps waiting
-at both the configured wait and client deadline. A publish builds its frame outside the
-permits. A request reads the code index and coverage of the graph release it bound at entry.
-`MaterialisePermits.every_permit` holds every permit, and a release swap runs under it, so a
-swap never overlaps a permit holder. A request confirms that the service still serves its
-bound release (`graph_release.service.Release.served`) before it waits for a permit, while it
-waits and once it holds one, and is refused with retryable `MintBackpressure` when a swap
-replaced it, so a request that holds a permit builds its frame beside the one release the
-service serves. A request waiting for a permit or for its turn at a shared rebuild
-(`RebuildFlights.turn`) refuses within `STALE_CHECK_SECONDS` of the swap. Before it waits, a
-request can hold a replaced release for as long as its head checks, its graph reads, member
-resolution, the estimate and the budget decision take, beside the frames of the requests that
-hold permits. It cannot start again on the served release, since its doors resolve members,
-read heads and capture the code index before they wait, and a restart would mix those with the
-new release's coverage. A retry binds the served release at entry.
+`bounded_materialise_slot` reserves the bytes a whole frame holds on the process's
+`ledger.ByteLedger` before a mint, a rebuild, a head render, an observations read or an analysis
+run touches frame bytes, and caps waiting at both the configured wait and client deadline. Every
+ask is a `pricing.Price`, computed from records before the holder reads a frame byte. A request
+reads the code index and coverage of the graph release it bound at entry. `ByteLedger.exclusive`
+holds the whole ledger, and a release swap runs under it, so a swap never overlaps a frame holder.
+A holder never grows: a slot entered while the context holds a reservation on the same ledger
+raises `RuntimeError`. A request confirms that the service still serves its bound release
+(`graph_release.service.Release.served`) before it waits for bytes, while it waits and once it
+holds them, and is refused with retryable `MintBackpressure` when a swap replaced it, so a request
+that holds bytes builds its frame beside the one release the service serves. A request waiting for
+bytes or for its turn at a shared rebuild or render (`RebuildFlights.turn`) refuses within
+`STALE_CHECK_SECONDS` of the swap. Before it waits, a request can hold a replaced release for as
+long as its head checks, its graph reads, member resolution, the estimate and the budget decision
+take, beside the frames of the requests that hold bytes. It cannot start again on the served
+release, since its doors resolve members, read heads and capture the code index before they wait,
+and a restart would mix those with the new release's coverage. A retry binds the served release at
+entry. A mint holds bytes only while it builds (`serve.build_version`), so a swap can also run once
+its build has ended, while it describes and records the version and advances the head under the
+release it bound. That head states the release, code index and dependencies its build ran under, as
+a head written just before the swap does, and the head check judges both by their fingerprints. The
+rendering the mint then makes reserves again, and its slot refuses a replaced release.
 
-A background mint (`datasets_api.background_admission`) takes a permit only without waiting and only
-while `admission_headroom` permits stay free after it, and never waits for a permit or for
-another caller's rebuild. Where a foreground caller would wait or be refused, it is refused
-with `MintBackgroundDeclined`.
+A background mint (`datasets_api.background_admission`) is the ledger's background class: it
+reserves only without waiting, within the background cap and while no ask is queued, and never
+waits for another caller's rebuild. Where a foreground caller would wait or be refused, it is
+refused with `MintBackgroundDeclined`.
 
-A permit covers a frame for as long as its work runs. An error's traceback can keep the frame
-until the door has answered the error, after the permit is released.
+A reservation covers a frame for as long as its work runs. An error's traceback can keep the
+frame until the door has answered the error, after the bytes are given back.
 
-`RebuildFlights` lets concurrent callers share one rebuild of a subject. `sync_estimate`
+`RebuildFlights` lets concurrent callers share one rebuild of a subject. While a Studio caller
+waits on a rebuild an outside caller leads, the leader's ask for bytes is charged to the Studio
+class, so the Studio reserve builds it. `sync_estimate`
 models dispatch from one coverage snapshot: it groups by request-batch key and window years,
 then applies the same lane and StatVar chunk rules as materialisation.
 
@@ -51,18 +59,31 @@ rows, columns and cell lengths after fetch.
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
-from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from collections.abc import Callable, Collection, Hashable, Iterator, Mapping, Sequence
+from contextlib import contextmanager, nullcontext
+from contextvars import ContextVar
+from dataclasses import dataclass, field
 
 from code_index.types import CompositeDeclaration, PartyRow
-from datasets_api.background_admission import HeadroomSemaphore, admission_headroom
+from datasets_api.background_admission import admission_headroom
 from datasets_api.doors.mint_errors import MintBackgroundDeclined, MintBackpressure
+from datasets_api.ledger import (
+    ByteLedger,
+    CallerClass,
+    Reservation,
+    caller_class,
+    held_reservation,
+    rss_bytes,
+)
 from datasets_api.mint_models import MintOptions
 from datasets_api.output_options import movable_totals_roles
-from datasets_api.timings import count, phase
+from datasets_api.pricing import Price
+from datasets_api.timings import count, label, phase
 from dc_sdmx import Among, ContainedIn
+from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
 from graph_release.context import current_release
 from materialise.errors import OverCeilingError
 from materialise.formats import EXCEL_MAX_ROWS, ExcelLimitError, check_excel_rows
@@ -75,13 +96,20 @@ from materialise.generation import (
 from materialise.pipeline import MaterialisationRequest
 from series_coverage.index import BoundRoles, CoverageIndex, Estimate, Role
 
+logger = logging.getLogger(__name__)
+
 _STAT_VAR_PREFIX = "dcid:"
+
+LEDGER_LIFT_KEPT = "datasets_ledger_lift_kept"
+"""The event of the line a shared rebuild's leader logs when its lift lapsed after its grant
+and its bytes did not fit its own class, so it keeps the Studio bytes it was granted
+(`_Flight.leading`)."""
 
 # Coverage cannot price uncovered members, so this separate cap bounds their count.
 UNCOVERED_MEMBER_CAP = 700
 
-# How long a request waits for a permit or a rebuild turn between looks at whether the service
-# still serves its bound release.
+# How long a request waits for ledger bytes or a rebuild turn between looks at whether the
+# service still serves its bound release.
 STALE_CHECK_SECONDS = 0.1
 
 
@@ -112,178 +140,286 @@ def bound_release_served() -> Callable[[], bool]:
     return lambda: release.served
 
 
-class MaterialisePermits:
-    """The process's materialise permits: `permits` concurrent frames among the paths that
-    take one (`bounded_materialise_slot`). The permits are counted, with no owner, so a thread
-    that takes a second one while it holds one waits on itself.
+_no_wait: ContextVar[bool] = ContextVar("datasets_materialise_no_wait", default=False)
 
-    `acquire` passes a gate before it waits for a permit. `every_permit` closes the gate, so
-    callers that arrive while it drains wait at the gate, each for no longer than its own
-    timeout, and the permits that frames release go to the drain alone.
-    """
+_keying: ContextVar[bool] = ContextVar("datasets_materialise_keying", default=False)
 
-    def __init__(self, permits: int) -> None:
-        self.permits = permits
-        self._semaphore = HeadroomSemaphore(permits)
-        self._gate = threading.Condition()
-        self._draining = 0
-        self._drain_lock = threading.Lock()
 
-    def acquire(self, *, timeout: float, keep_waiting: Callable[[], bool] | None = None) -> bool:
-        """Take one permit within `timeout` seconds, counting the wait at the gate. A zero
-        timeout makes one attempt. Returns whether a permit was taken.
+class SlotWhileKeying(Exception):
+    """A `bounded_materialise_slot` entered while keying (`keying_holds_no_bytes`), raised at
+    once in place of any reservation or wait. A key thread waits on no ledger, so a key that
+    reaches a slot is keyed again where the slot may wait, as a key that needs a render is."""
 
-        `keep_waiting` is asked before the wait starts, when the gate opens, and then every
-        `STALE_CHECK_SECONDS` of the wait for a permit (`_sliced_wait`). A false answer ends
-        the wait with no permit taken. The slices add up to `timeout` and no more, so one
-        call waits `timeout` at most.
-        """
-        ends = time.monotonic() + timeout
-        if keep_waiting is not None and not keep_waiting():
-            return False
-        with self._gate:
-            if not self._gate.wait_for(lambda: self._draining == 0, timeout=timeout):
-                return False
-        return _sliced_wait(
-            lambda seconds: self._semaphore.acquire(timeout=seconds),
-            ends=ends,
-            keep_waiting=keep_waiting,
-        )
 
-    def acquire_leaving(self, headroom: int) -> bool:
-        """Take one permit without waiting if no drain holds the gate and more than `headroom`
-        permits are free (`HeadroomSemaphore.acquire_leaving`). Returns whether one was taken.
-        """
-        with self._gate:
-            if self._draining:
-                return False
-        return self._semaphore.acquire_leaving(headroom)
+@contextmanager
+def keying_holds_no_bytes() -> Iterator[None]:
+    """Make every `bounded_materialise_slot` entered in the block raise `SlotWhileKeying` at
+    once, for keying on the analysis key executor (`doors.analysis._key_job`), whose few
+    threads also answer stored answers, so a full ledger never holds one."""
+    token = _keying.set(True)
+    try:
+        yield
+    finally:
+        _keying.reset(token)
 
-    def release(self) -> None:
-        self._semaphore.release()
 
-    @contextmanager
-    def every_permit(self) -> Iterator[None]:
-        """Hold every permit, waiting as long as the frames alive now take to finish, so no
-        materialisation overlaps the block. A graph release swap runs under it, since the old
-        and new release's views are both resident while the new one loads.
-
-        Concurrent callers run one at a time: a drain mutex is held from the first permit
-        taken to the last one released, so two drains never each hold part of the permits
-        and wait for the rest. A caller waiting for its turn keeps the gate closed, so
-        arrivals stay at the gate through back-to-back drains.
-        """
-        with self._gate:
-            self._draining += 1
-        try:
-            with self._drain_lock:
-                held = 0
-                try:
-                    for _ in range(self.permits):
-                        self._semaphore.acquire()
-                        held += 1
-                    yield
-                finally:
-                    for _ in range(held):
-                        self._semaphore.release()
-        finally:
-            with self._gate:
-                self._draining -= 1
-                self._gate.notify_all()
+@contextmanager
+def refusing_materialise_waits() -> Iterator[None]:
+    """Make every `bounded_materialise_slot` entered in the block reserve with no wait, so a
+    job that must never queue for ledger bytes refuses at once whichever slot it reaches."""
+    token = _no_wait.set(True)
+    try:
+        yield
+    finally:
+        _no_wait.reset(token)
 
 
 @contextmanager
 def bounded_materialise_slot(
-    materialise_semaphore: MaterialisePermits | None,
+    ledger: ByteLedger | None,
     *,
+    charge: Price,
     wait_seconds: float,
     deadline: float | None = None,
-) -> Iterator[None]:
-    """Acquire a slot, waiting up to the smaller of `wait_seconds` and the remaining deadline.
+) -> Iterator[Reservation | None]:
+    """Reserve `charge`, a holder's price (`pricing`), on `ledger` for the request's caller
+    class (`ledger.caller_class`), waiting up to the smaller of `wait_seconds` and the
+    remaining deadline, and yield the reservation, so a holder that frees bytes before its work
+    ends can shrink it (`ledger.Reservation.shrink_to`). It yields `None` with no ledger.
 
-    `deadline` is an absolute monotonic timestamp. A past deadline makes one
-    zero-wait acquire attempt. A missing semaphore skips the limit. Failure
-    to acquire raises retryable `MintBackpressure` (503). The wait records as
-    the `materialise_wait` phase and adds its whole milliseconds to the `permit_wait_ms` count.
+    `deadline` is an absolute monotonic timestamp. A past deadline makes one zero-wait attempt.
+    Inside `refusing_materialise_waits` the wait is zero. Inside `keying_holds_no_bytes` the
+    slot raises `SlotWhileKeying` before anything else, a missing ledger included. A missing
+    ledger skips the limit. Failure to reserve raises retryable `MintBackpressure`
+    (503). The wait records as the `materialise_wait` phase and adds its whole milliseconds to the
+    `permit_wait_ms` count. The grant labels the request's `datasets.timings` line with the
+    price's kind (`ledger_kind`) and bytes (`ledger_ask_bytes`), the bytes each class holds after
+    it (`ledger_held_studio_bytes`, `ledger_held_outside_bytes`,
+    `ledger_held_background_bytes`) and the resident bytes then (`rss_bytes`), and the release
+    labels the resident bytes when the work ends (`rss_release_bytes`). A resident read that
+    fails leaves its label out and fails nothing.
 
-    Whether the service still serves the request's bound release is asked before the wait,
-    when a swap ends, and every `STALE_CHECK_SECONDS` of the wait (`MaterialisePermits.acquire`),
-    and a false answer raises `MintBackpressure` with no permit taken, so a waiting caller
-    drops a replaced release within one such slice. It is asked again once the permit is held,
-    when no swap can run, and a false answer there releases the permit and raises the same.
-    Every check runs inside the `materialise_wait` phase.
+    Whether the service still serves the request's bound release is asked before the wait and
+    every `STALE_CHECK_SECONDS` of it, outside the ledger's lock, and a false answer raises
+    `MintBackpressure` with nothing reserved, so a waiting caller drops a replaced release within
+    one such slice. It is asked again once the bytes are held, when no swap can run, and a false
+    answer there gives them back and raises the same. Every check runs inside the
+    `materialise_wait` phase.
 
-    A background mint (`admission_headroom` above zero) makes one attempt with no wait, which
-    succeeds only while that many permits stay free after it (`MaterialisePermits.
-    acquire_leaving`). It raises `MintBackgroundDeclined` where a foreground caller would wait
-    or raise `MintBackpressure`, a replaced release included.
+    A background caller makes one attempt with no wait (`ByteLedger.try_reserve`), and raises
+    `MintBackgroundDeclined` where a foreground caller would wait or raise `MintBackpressure`, a
+    replaced release included. An ask above the background class's cap declines the same way
+    without an attempt, since a foreground caller may run what the background class cannot
+    hold.
 
-    The permit covers a frame for as long as the work inside the slot runs. The function that
-    enters the slot binds no frame in its own locals, so a slot that ends without an error
-    releases its permit with the frame freed. An error's traceback can keep the frame until
-    the door has answered the error, after the permit is released.
+    An outside caller leading a shared rebuild (`RebuildFlights.turn`) reserves as Studio
+    while a Studio caller waits on that rebuild (`ByteLedger.reserve`'s `lift`): it asks as
+    Studio when one waits as it asks, moves to the Studio class in its place in the queue
+    within one `STALE_CHECK_SECONDS` slice of one starting to wait, and moves back to its own
+    class within one slice of the last one leaving. Once granted as Studio, its bytes move
+    back to its own class when the last Studio caller leaves, or at once when none waits by
+    the grant, if they fit there then (`ledger.Reservation.unlift`). Bytes that do not fit
+    stay Studio's until the slot ends, with one `datasets_ledger_lift_kept` line, since a
+    running build keeps what it holds. So the Studio caller's wait on the rebuild is a wait
+    on the Studio reserve, and a rebuild no Studio caller waits on any longer holds no Studio
+    bytes that its own class has room for.
+
+    A slot entered while the context holds a reservation on `ledger` raises `RuntimeError`
+    before it asks for anything, since a holder never grows (`pricing`, rule 3).
+
+    The reservation covers a frame for as long as the work inside the slot runs. The function
+    that enters the slot binds no frame in its own locals, so a slot that ends without an error
+    gives its bytes back with the frame freed. An error's traceback can keep the frame until the
+    door has answered the error, after the bytes are given back.
     """
-    if materialise_semaphore is None:
-        yield
+    if _keying.get():
+        raise SlotWhileKeying()
+    if ledger is None:
+        yield None
         return
+    kind = charge.kind.value
+    held = held_reservation()
+    if held is not None and held.ledger is ledger:
+        raise RuntimeError(
+            f"a {kind} slot was entered while the context holds a {held.kind} reservation"
+        )
     served = bound_release_served()
-    headroom = admission_headroom()
-    _wait_seconds = float(wait_seconds)
+    caller = caller_class()
+    flight = _leading.get()
+    lift = flight.is_lifted if flight is not None and caller is CallerClass.outside else None
+    ask = charge.bytes
+    background = caller is CallerClass.background
+    _wait_seconds = 0.0 if _no_wait.get() else float(wait_seconds)
     if deadline is not None:
         _wait_seconds = max(0.0, min(_wait_seconds, deadline - time.monotonic()))
-    refusal = MintBackgroundDeclined if headroom else MintBackpressure
+    refusal = MintBackgroundDeclined if background else MintBackpressure
     started = time.perf_counter()
     with phase("materialise_wait"):
-        if headroom:
-            acquired = served() and materialise_semaphore.acquire_leaving(headroom)
+        if background:
+            fits = ask <= ledger.cap(caller)
+            reservation = ledger.try_reserve(ask, caller=caller) if fits and served() else None
         else:
-            acquired = materialise_semaphore.acquire(timeout=_wait_seconds, keep_waiting=served)
+            reservation = ledger.reserve(
+                ask,
+                caller=caller,
+                timeout=_wait_seconds,
+                keep_waiting=served,
+                lift=lift,
+                poll_seconds=STALE_CHECK_SECONDS,
+            )
     count("permit_wait_ms", round((time.perf_counter() - started) * 1000))
-    if not acquired:
+    if reservation is None:
         raise refusal()
-    try:
+    reservation.kind = kind
+    with reservation:
         with phase("materialise_wait"):
             still_served = served()
         if not still_served:
             raise refusal()
-        yield
-    finally:
-        materialise_semaphore.release()
+        _label_grant(ledger, reservation)
+        leading = (
+            flight.leading(reservation)
+            if flight is not None and reservation.lifted_from is not None
+            else nullcontext()
+        )
+        try:
+            with leading:
+                yield reservation
+        finally:
+            _label_rss("rss_release_bytes")
+
+
+def _label_grant(ledger: ByteLedger, reservation: Reservation) -> None:
+    """Label the request's timings line with the kind and bytes of `reservation`, what each
+    class holds and the resident bytes."""
+    label("ledger_kind", reservation.kind)
+    label("ledger_ask_bytes", str(reservation.ask))
+    for caller, held in ledger.held_by_class().items():
+        label(f"ledger_held_{caller.value}_bytes", str(held))
+    _label_rss("rss_bytes")
+
+
+def _label_rss(name: str) -> None:
+    """Label the request's timings line `name` with the resident bytes now. A read that fails
+    (no `/proc/self/statm`, an unsupported platform) leaves the label out, since the label is
+    a measurement for the log and the request it describes must not fail for want of it."""
+    try:
+        resident = rss_bytes()
+    except Exception:  # any platform read failure leaves the optional label out
+        return
+    label(name, str(resident))
+
+
+@dataclass(eq=False)
+class _Flight:
+    """One running rebuild of a subject: `finished` is set when it ends, and it is lifted while
+    a Studio caller waits on it, when its leader's ledger ask is charged to Studio."""
+
+    finished: threading.Event = field(default_factory=threading.Event)
+    _studio_waiters: int = 0
+    _lock: threading.Lock = field(default_factory=threading.Lock)
+    # The leader's reservation granted as Studio, until its lift lapses (`leading`).
+    _granted: Reservation | None = None
+
+    def is_lifted(self) -> bool:
+        """Whether a Studio caller waits on the rebuild now."""
+        return self._studio_waiters > 0
+
+    @contextmanager
+    def studio_waiting(self) -> Iterator[None]:
+        """Count a Studio caller waiting on the rebuild for the block. The last one to leave
+        lapses the lift of a reservation the leader was granted as Studio (`leading`)."""
+        with self._lock:
+            self._studio_waiters += 1
+        try:
+            yield
+        finally:
+            with self._lock:
+                self._studio_waiters -= 1
+                if self._studio_waiters == 0:
+                    self._lapse()
+
+    @contextmanager
+    def leading(self, reservation: Reservation) -> Iterator[None]:
+        """Bind `reservation`, the leader's grant as Studio for its lifted ask, for the block,
+        so the lift lapses when the last Studio caller leaves, or at once when none waits now
+        (`_lapse`)."""
+        with self._lock:
+            self._granted = reservation
+            if self._studio_waiters == 0:
+                self._lapse()
+        try:
+            yield
+        finally:
+            with self._lock:
+                self._granted = None
+
+    def _lapse(self) -> None:
+        """Move the leader's Studio grant back to its own class (`ledger.Reservation.unlift`),
+        or log one `datasets_ledger_lift_kept` line when it does not fit there and keeps it.
+        Called holding `_lock`. It runs once for a grant: a Studio caller who arrives later
+        does not lift the grant again."""
+        granted, self._granted = self._granted, None
+        if granted is None or granted.unlift():
+            return
+        logger.info(
+            "ledger lift kept kind=%s bytes=%d",
+            granted.kind,
+            granted.ask,
+            extra={
+                JSON_FIELDS_ATTR: {
+                    "event": LEDGER_LIFT_KEPT,
+                    "kind": granted.kind,
+                    "held_bytes": granted.ask,
+                    "asked_as": None if granted.lifted_from is None else granted.lifted_from.value,
+                }
+            },
+        )
+
+
+# The rebuild the request in context leads, bound for the body of its `RebuildFlights.turn`.
+_leading: ContextVar[_Flight | None] = ContextVar("datasets_leading_rebuild", default=None)
 
 
 class RebuildFlights:
-    """Lets the callers that need one rebuild of a subject share it, within this process.
+    """Lets the callers that need one rebuild of a subject, or one render of a stored
+    version's rendering, share it, within this process.
 
     A rebuild that advances a subject's head serves every caller that needs it, so the
-    definition and frame refresh doors take a turn here before re-materialising. Two
-    instances can still rebuild one subject together: version inserts are
-    `ON CONFLICT DO NOTHING` and `HeadWriter.advance_head` is a compare-and-swap on the
-    observed run, so the second records its run and moves no head.
+    definition and frame refresh doors take a turn here, keyed by the subject's id, before
+    re-materialising. A render that links a rendering under a stored version serves every
+    caller asking that version for it, so `current.head_rendering` takes a turn here, keyed by
+    the subject, the version and the rendering's keys, before it renders. The two kinds of key
+    never meet, so a rebuild's turn ends when its head advances and the render its caller asks
+    for then takes a turn of its own. Two instances can still rebuild one subject together:
+    version inserts are `ON CONFLICT DO NOTHING` and `HeadWriter.advance_head` is a
+    compare-and-swap on the observed run, so the second records its run and moves no head.
     """
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._running: dict[str, threading.Event] = {}
+        self._running: dict[Hashable, _Flight] = {}
 
-    def _claim(self, subject_id: str, finished: threading.Event) -> threading.Event | None:
-        """Register `finished` as the running rebuild of `subject_id` and return `None`, or
-        return the event of the rebuild already running."""
+    def _claim(self, key: Hashable, flight: _Flight) -> _Flight | None:
+        """Register `flight` as the running work of `key` and return `None`, or return the
+        work already running."""
         with self._lock:
-            running = self._running.get(subject_id)
+            running = self._running.get(key)
             if running is None:
-                self._running[subject_id] = finished
+                self._running[key] = flight
             return running
 
     @contextmanager
     def turn(
         self,
-        subject_id: str,
+        key: Hashable,
         *,
         deadline: float | None,
         wait_seconds: float,
     ) -> Iterator[bool]:
-        """Enter once no rebuild of `subject_id` the caller could share is running, yielding
-        whether the caller waited for one.
+        """Enter once no rebuild or render of `key` the caller could share is running,
+        yielding whether the caller waited for one. The text below says rebuild, and holds for
+        a render alike.
 
         A caller arriving while a rebuild runs waits for it to end, whether it advanced the
         head, raised, or was abandoned by its request. The caller then checks the head and
@@ -305,10 +441,17 @@ class RebuildFlights:
         A background mint (`admission_headroom` above zero) waits for no rebuild: one arriving
         while a rebuild of the subject runs raises `MintBackgroundDeclined` at once, since that
         rebuild already warms the subject.
+
+        A Studio caller (`ledger.caller_class`) lifts the rebuild it waits on for as long as it
+        waits, so an outside caller leading it asks its ledger bytes as Studio
+        (`bounded_materialise_slot`) and the Studio caller never waits on the outside class's
+        cap. A Studio caller whose deadline has passed refuses without lifting it, and the lift
+        lapses when the last Studio caller stops waiting. The leader binds its rebuild to its
+        context for the body of its turn.
         """
         served = bound_release_served()
-        finished = threading.Event()
-        running = self._claim(subject_id, finished)
+        flight = _Flight()
+        running = self._claim(key, flight)
         waited = running is not None
         if running is not None and admission_headroom():
             raise MintBackgroundDeclined()
@@ -316,18 +459,28 @@ class RebuildFlights:
             ends = time.monotonic() + (
                 float(wait_seconds) if deadline is None else max(0.0, deadline - time.monotonic())
             )
-            with phase("rebuild_wait"):
-                ended = _sliced_wait(running.wait, ends=ends, keep_waiting=served)
+            lifting = (
+                running.studio_waiting()
+                if caller_class() is CallerClass.studio and ends > time.monotonic()
+                else nullcontext()
+            )
+            with lifting, phase("rebuild_wait"):
+                ended = _sliced_wait(running.finished.wait, ends=ends, keep_waiting=served)
             if not ended:
                 raise MintBackpressure()
-            running = self._claim(subject_id, finished)
+            running = self._claim(key, flight)
+        token = _leading.set(flight) if running is None else None
         try:
             yield waited
         finally:
-            if running is None:
-                with self._lock:
-                    del self._running[subject_id]
-                finished.set()
+            try:
+                if running is None:
+                    with self._lock:
+                        del self._running[key]
+                    flight.finished.set()
+            finally:
+                if token is not None:
+                    _leading.reset(token)
 
 
 def _bare_dcid(stat_var: str) -> str:
@@ -401,7 +554,7 @@ def sync_estimate(
 
     Group by component, dispatch key and window years, then use the same lanes and
     StatVar chunks as materialisation. A composite's components materialise apart
-    (`serve.prewrite_definition`), so each component's requests are priced as reads of their
+    (`serve.build_version`), so each component's requests are priced as reads of their
     own, under their own windows and lanes, and the estimate is their sum. Only members with
     a coverage row under their bound roles in any year (`CoverageIndex.variables_with_rows`)
     are chunked and counted toward the lanes, in dcid order, since materialisation fetches no
@@ -668,13 +821,15 @@ def refuse_async_over_ceiling(
 __all__ = [
     "STALE_CHECK_SECONDS",
     "UNCOVERED_MEMBER_CAP",
-    "MaterialisePermits",
     "RebuildFlights",
+    "SlotWhileKeying",
     "bound_release_served",
     "bounded_materialise_slot",
+    "keying_holds_no_bytes",
     "refuse_async_over_ceiling",
     "refuse_excel_over_estimate",
     "refuse_inline_over_ceiling",
+    "refusing_materialise_waits",
     "sync_estimate",
     "within_sync_budget",
 ]

@@ -7,6 +7,23 @@ import time
 from collections.abc import Coroutine, Iterable
 from typing import Any, Protocol
 
+# The least time left before the caller's deadline a model call is sent in
+# (`call_ceiling`). The house move's questions to the decision model took 0.29 s at the
+# median, 0.52 s at the 90th percentile and 0.72 s at most over the 651-case corpus.
+MIN_CALL_S = 0.5
+
+
+def call_ceiling(ceiling: float, deadline: float | None) -> float | None:
+    """The seconds a model call may take: `ceiling`, or the time left before `deadline`
+    (`time.monotonic`) where that is less; None when less than `MIN_CALL_S` is left, so the
+    call is not sent."""
+    if deadline is None:
+        return ceiling
+    left = deadline - time.monotonic()
+    if left < MIN_CALL_S:
+        return None
+    return min(ceiling, left)
+
 
 async def _await_bounded[T](coro: Coroutine[Any, Any, T], *, deadline: float) -> T:
     """Await `coro` until the shared monotonic deadline.

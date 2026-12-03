@@ -117,11 +117,13 @@ from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
 __all__ = [
     "ANCHOR_KEY_PATTERN",
     "NON_SERIES_COLUMNS",
+    "UNBOUND_COLUMNS",
     "PairingKeysUnstatedError",
     "PopulationEmptyError",
     "PopulationLevelColumnMissingError",
     "anchor_key",
     "anchor_populations",
+    "anchor_roots_of",
     "canonical_bindings",
     "canonical_keys",
     "canonical_levels",
@@ -141,9 +143,13 @@ _ROLLING = "rolling"
 _PAIR = "pair"
 _PRIMARY_SLOT = "frame_ref"
 _SLOT_SUFFIX = "_frame_ref"
+# The columns no population binds: a filter keeps no value of them.
+UNBOUND_COLUMNS = frozenset({"time_period", "value", "status"})
 # The columns that are no part of a series: `apis`' assembler groups rows
-# into series by every other column.
-NON_SERIES_COLUMNS = frozenset({"time_period", "value", "status"})
+# into series by every other column. `reporting_organisation` names the member
+# that reported a declared dataset's row, an attribute of the row, so one
+# series can hold rows of several members; a population can still bind it.
+NON_SERIES_COLUMNS = UNBOUND_COLUMNS | {"reporting_organisation"}
 # The second frame slot of each two-sided verb. `compare`, `sum_of`, `share_of`
 # and `quotient_of` read `frame_ref` again when it is null or left out.
 _SECOND_SLOTS = {
@@ -532,6 +538,73 @@ def rolling_roots(tree: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     return [reached[index] for index in sorted(reached)]
 
 
+_ANCHOR_ROOTS = "anchor_roots"
+
+
+def anchor_roots_of(tree: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    """The root nodes the latest period of `tree` is taken over, the anchor roots its top node
+    names in a stored recipe. A top node naming `anchor_roots` keeps them. Otherwise each root
+    some path through a rolling op-spec ends at, once, in `root` index order, where a path
+    passing a node below the top that names `anchor_roots` ends at that nearest node's anchor
+    roots in place of its own root. With no node naming any this is `rolling_roots(tree)`.
+    Empty for a tree with no rolling op-spec.
+
+    A node below the top names anchor roots when the tree expands a derived root whose recipe
+    took its period over them, so the tree's period is taken over them where the derived root
+    is read, and over the rolling roots of every other path.
+
+    Raises:
+        AnalysisRefused: As `rolling_roots`, for a tree no node below the top of which names
+            anchor roots.
+    """
+    if "root" in tree:
+        return []
+    if stated := tree.get(_ANCHOR_ROOTS):
+        return list(stated)
+    below = list(_derived_below(tree))
+    if not _is_rolling(tree) and not any(_is_rolling(node) for node in below):
+        return []
+    if not any(_ANCHOR_ROOTS in node for node in below):
+        return rolling_roots(tree)
+    reached: dict[int, Mapping[str, Any]] = {}
+    for node in _anchoring(tree, top=True, rolled=False):
+        reached.setdefault(node["root"], node)
+    return [reached[index] for index in sorted(reached)]
+
+
+def _is_rolling(node: Mapping[str, Any]) -> bool:
+    return isinstance(node["op_spec"].get("parameters", {}).get(_ROLLING), Mapping)
+
+
+def _derived_below(node: Mapping[str, Any]) -> Iterator[Mapping[str, Any]]:
+    """Each derived node below the derived `node`."""
+    for child in node["inputs"].values():
+        if "root" not in child:
+            yield child
+            yield from _derived_below(child)
+
+
+def _anchoring(node: Mapping[str, Any], *, top: bool, rolled: bool) -> Iterator[Mapping[str, Any]]:
+    """The root nodes `anchor_roots_of` reaches from `node`, `rolled` saying a rolling
+    op-spec is above it. The walk follows `inputs` alone, each child once: a slot an op-spec
+    leaves null reads its first slot's frame again, which reaches no other root."""
+    if "root" in node:
+        if rolled:
+            yield node
+        return
+    if not top and (stated := node.get(_ANCHOR_ROOTS)) and (rolled or _holds_rolling(node)):
+        yield from stated
+        return
+    rolled = rolled or _is_rolling(node)
+    for child in node["inputs"].values():
+        yield from _anchoring(child, top=False, rolled=rolled)
+
+
+def _holds_rolling(node: Mapping[str, Any]) -> bool:
+    """Whether the derived `node` or a derived node below it holds a rolling op-spec."""
+    return _is_rolling(node) or any(_is_rolling(child) for child in _derived_below(node))
+
+
 def anchor_populations(
     tree: Mapping[str, Any],
     roots: Sequence[Mapping[str, Any]],
@@ -584,7 +657,7 @@ def anchor_populations(
         for dimension, values in (selection or {}).items():
             kept.bind(dimension, values)
         spec_id = roots[root]["dataset"]["spec_id"]
-        carried = set(root_columns[root]) - NON_SERIES_COLUMNS
+        carried = set(root_columns[root]) - UNBOUND_COLUMNS
         bindings = {column: values for column, values in kept.bindings.items() if column in carried}
         for column, values in bindings.items():
             if not values:

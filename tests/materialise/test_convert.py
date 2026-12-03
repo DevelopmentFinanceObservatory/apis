@@ -5,7 +5,11 @@ from __future__ import annotations
 import dataclasses
 import random
 import struct
+import subprocess
+import sys
+import textwrap
 from collections.abc import Mapping, Sequence
+from pathlib import Path
 from typing import cast
 
 import pyarrow as pa
@@ -30,6 +34,7 @@ from materialise.recipes import ConversionRecipe, RateCoverageGapError
 
 from ._table_support import table_from_cells
 
+_REPO_ROOT = Path(__file__).resolve().parents[2]
 _DAC = RECIPE_BODIES["ConversionRecipeDAC"]
 _IMF = RECIPE_BODIES["ConversionRecipeIMF"]
 _IDS = RECIPE_BODIES["ConversionRecipeIDS"]
@@ -881,18 +886,45 @@ def test_term_values_reads_each_distinct_key_once(kind, at_base_year, expected_g
     years = [2000, 2001, 2002, 2001, 2000, 2001, 2000, 2002, 2000]
     skip = [False] * 8 + [True]
     terms = convert_module._Terms(
-        skip=skip,
+        skip=pa.array(skip),
         converted=frozenset({"actual", "projected"}),
         gaps={cause: set() for cause in convert_module._GAP_PRIORITY},
         projected=[],
     )
 
     values = convert_module._term_values(
-        lookup, terms, keys=keys, years=years, at_base_year=at_base_year, kind=kind
+        lookup,
+        terms,
+        keys=pa.array(keys, pa.string()),
+        years=pa.array(years, pa.int64()),
+        at_base_year=at_base_year,
+        kind=kind,
     )
 
-    assert values == [1.5, 2.5, None, None, 1.5, 2.5, 1.5, None, None]
+    assert values.to_pylist() == [1.5, 2.5, None, None, 1.5, 2.5, 1.5, None, None]
     assert {cause: keys for cause, keys in terms.gaps.items() if keys} == expected_gaps
-    assert terms.deflator_gap_rows == gap_rows
+    assert set(convert_module._rows_where(terms.left_out())) == gap_rows
     assert terms.projected == [(1, "KEN@2001"), (5, "KEN@2001")]
     assert lookup.reads == 3
+
+
+def test_conversion_runs_without_numpy() -> None:
+    """`materialise` declares numpy only under the `coverage` extra, and PyArrow's `to_numpy`
+    raises `ImportError` where numpy is absent, so a conversion runs in a process that
+    cannot import it. A subprocess, since numpy may already be loaded here."""
+    code = textwrap.dedent(
+        """
+        import sys
+        sys.modules["numpy"] = None
+        from tests.materialise import test_convert as t
+        rows = t._member_rows([t._row(year="2020", value="10"), t._row(year="2021", value="")])
+        exchange = t._rates((t._USD, 2020, 1.0, "actual"), (t._KES, 2020, 100.0, "projected"))
+        converted, record = t._convert(rows, target=t.UniformTarget(t._KES), exchange=exchange)
+        assert converted["OBS_VALUE"].to_pylist() == ["1000.0", ""], converted
+        assert record.projected_count == 1, record
+        """
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, cwd=_REPO_ROOT
+    )
+    assert result.returncode == 0, result.stderr

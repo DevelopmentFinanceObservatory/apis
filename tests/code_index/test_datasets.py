@@ -38,6 +38,7 @@ _DAC1_PROVENANCE = "provenance/OECDDAC1"
 _DAC2A_PROVENANCE = "provenance/OECDDAC2A"
 _DAC2B_PROVENANCE = "provenance/OECDDAC2B"
 _IDS_PROVENANCE = "provenance/WorldBankInternationalDebtStatistics"
+_IATI = "dataset/InternationalAidTransparencyInitiative"
 _EVIDENCE_PATH = FIXTURE_PATH.parent / "absent_observation_evidence.json"
 _EMPTY_STAMP = IndexStamp(
     graph_endpoint="https://fake.example",
@@ -58,7 +59,7 @@ def _with_imputed_dataset() -> dict:
     payload = _fixture()
     payload["datasets"].append(
         {
-            "provenance": _IMPUTED_PROVENANCE,
+            "id": _IMPUTED_PROVENANCE,
             "label": "ONE Imputed Multilateral Sectors",
             "description": "A test table.",
             "opt_in": True,
@@ -66,10 +67,11 @@ def _with_imputed_dataset() -> dict:
             "account": "provider",
             "rank": 10,
             "invariants": {"crsTypeOfFlow": "CRSTypeOfFlow10"},
+            "members": [_IMPUTED_PROVENANCE],
         }
     )
     imputed = payload["statvars"][-1]
-    imputed["provenances"] = [_IMPUTED_PROVENANCE]
+    imputed["datasets"] = [_IMPUTED_PROVENANCE]
     imputed["measured_property"] = "attributedAmount"
     return payload
 
@@ -77,7 +79,7 @@ def _with_imputed_dataset() -> dict:
 def test_loader_parses_a_dataset_declaration(code_index: CodeIndex):
     assert code_index.datasets == {
         _CRS_PROVENANCE: DatasetDeclaration(
-            provenance=_CRS_PROVENANCE,
+            id=_CRS_PROVENANCE,
             label="OECD Creditor Reporting System (CRS)",
             description="A test table.",
             opt_in=False,
@@ -89,7 +91,7 @@ def test_loader_parses_a_dataset_declaration(code_index: CodeIndex):
 
 
 def test_loader_reads_each_rows_provenances_and_the_coverage_stamp(code_index: CodeIndex):
-    assert {row.provenances for row in code_index.statvars} == {(_CRS_PROVENANCE,)}
+    assert {row.datasets for row in code_index.statvars} == {(_CRS_PROVENANCE,)}
     assert code_index.stamp.coverage_build == "fixture-coverage-build"
     assert code_index.stamp.statvars_without_coverage == 0
 
@@ -109,6 +111,7 @@ def test_parse_index_reads_a_document_as_load_index_reads_its_file(code_index: C
         ("account", "lender"),
         ("account", None),
         ("ratio_base_axis", "recipient"),
+        ("members_report_overlapping_accounts", "yes"),
     ],
 )
 def test_loader_rejects_a_value_outside_a_fields_vocabulary(field: str, value: object):
@@ -140,7 +143,92 @@ def test_loader_rejects_a_duplicate_provenance():
     payload = _fixture()
     payload["datasets"].append(dict(payload["datasets"][0]))
 
-    with pytest.raises(IndexFormatError, match="declared more than once"):
+    with pytest.raises(IndexFormatError, match=r"dataset id '.*' is declared more than once"):
+        parse_index(payload)
+
+
+_LEDGER = "dataset/Ledger"
+_LEDGER_MEMBERS = ["provenance/LedgerNorth", "provenance/LedgerSouth"]
+
+
+def _with_ledger_dataset() -> dict:
+    """The fixture with its one dataset declared as the Dataset `_LEDGER`, whose observations
+    two provenances carry."""
+    payload = _fixture()
+    payload["datasets"][0].update(id=_LEDGER, members=list(_LEDGER_MEMBERS))
+    for row in payload["statvars"]:
+        row["datasets"] = [_LEDGER]
+    return payload
+
+
+def test_loader_reads_the_member_provenances_of_each_dataset():
+    index = parse_index(_with_ledger_dataset())
+
+    assert index.provenances_of(_LEDGER) == tuple(_LEDGER_MEMBERS)
+    assert [index.dataset_of(member) for member in _LEDGER_MEMBERS] == [_LEDGER, _LEDGER]
+    assert index.dataset_of(_CRS_PROVENANCE) == _CRS_PROVENANCE
+    assert index.provenances_of(_CRS_PROVENANCE) == (_CRS_PROVENANCE,)
+    assert {row.datasets for row in index.statvars} == {(_LEDGER,)}
+    assert {
+        dataset
+        for families in index.families_by_five_tuple.values()
+        for family in families
+        for dataset in family.datasets
+    } == {_LEDGER}
+
+
+def test_loader_reads_a_late_default_and_an_absent_key_declares_none():
+    payload = _with_imputed_dataset()
+    payload["datasets"][-1]["default_after_others"] = True
+
+    index = parse_index(payload)
+
+    assert index.datasets[_IMPUTED_PROVENANCE].default_after_others is True
+    assert index.datasets[_CRS_PROVENANCE].default_after_others is False
+
+
+@pytest.mark.parametrize(
+    ("position", "value", "match"),
+    [
+        (-1, "yes", "which is not a boolean"),
+        (0, True, "but is not opt-in"),
+    ],
+    ids=["not-a-boolean", "not-opt-in"],
+)
+def test_loader_rejects_a_late_default_that_is_malformed_or_on_a_default_table(
+    position: int, value: object, match: str
+):
+    payload = _with_imputed_dataset()
+    payload["datasets"][position]["default_after_others"] = value
+
+    with pytest.raises(IndexFormatError, match=match):
+        parse_index(payload)
+
+
+@pytest.mark.parametrize(
+    "members",
+    [
+        [],
+        "provenance/LedgerNorth",
+        ["provenance/LedgerSouth", "provenance/LedgerNorth"],
+        ["provenance/LedgerNorth", "provenance/LedgerNorth"],
+        ["provenance/LedgerNorth", ""],
+    ],
+    ids=["empty", "not-a-list", "unsorted", "repeated", "empty-member"],
+)
+def test_loader_rejects_a_members_list_that_is_malformed(members: object):
+    payload = _with_ledger_dataset()
+    payload["datasets"][0]["members"] = members
+
+    with pytest.raises(IndexFormatError, match="members="):
+        parse_index(payload)
+
+
+def test_loader_rejects_a_provenance_two_datasets_list_as_a_member():
+    payload = _with_imputed_dataset()
+    payload["datasets"][-1]["members"] = [_CRS_PROVENANCE]
+
+    with pytest.raises(IndexFormatError, match=rf"{_CRS_PROVENANCE}.*member of datasets"):
         parse_index(payload)
 
 
@@ -155,7 +243,7 @@ def test_loader_rejects_two_datasets_of_one_rank():
 @pytest.mark.parametrize(
     "field",
     [
-        "provenance",
+        "id",
         "label",
         "description",
         "opt_in",
@@ -163,6 +251,7 @@ def test_loader_rejects_two_datasets_of_one_rank():
         "account",
         "rank",
         "invariants",
+        "members",
     ],
 )
 def test_loader_rejects_a_dataset_missing_a_field(field: str):
@@ -398,11 +487,11 @@ def test_loader_rejects_a_document_missing_the_datasets_block():
         parse_index(payload)
 
 
-def test_loader_rejects_a_row_missing_its_provenances():
+def test_loader_rejects_a_row_missing_its_datasets():
     payload = _fixture()
-    del payload["statvars"][0]["provenances"]
+    del payload["statvars"][0]["datasets"]
 
-    with pytest.raises(IndexFormatError, match="provenances"):
+    with pytest.raises(IndexFormatError, match="datasets"):
         parse_index(payload)
 
 
@@ -435,7 +524,7 @@ def _sharing_one_five_tuple(*, crs_rank: int, imputed_rank: int) -> CodeIndex:
     payload["datasets"][0]["rank"] = crs_rank
     payload["datasets"][-1]["rank"] = imputed_rank
     payload["statvars"][-1]["measured_property"] = payload["statvars"][0]["measured_property"]
-    payload["statvars"][_SHARED_ROW]["provenances"] = [_CRS_PROVENANCE, _IMPUTED_PROVENANCE]
+    payload["statvars"][_SHARED_ROW]["datasets"] = [_CRS_PROVENANCE, _IMPUTED_PROVENANCE]
     return parse_index(payload)
 
 
@@ -453,7 +542,7 @@ def test_two_datasets_on_one_five_tuple_load_in_rank_order(
     index = _sharing_one_five_tuple(crs_rank=crs_rank, imputed_rank=imputed_rank)
 
     shared = index.statvars[_SHARED_ROW]
-    assert shared.provenances == (_CRS_PROVENANCE, _IMPUTED_PROVENANCE)
+    assert shared.datasets == (_CRS_PROVENANCE, _IMPUTED_PROVENANCE)
     assert index.datasets_by_five_tuple[row_five_tuple(shared)] == order
 
 
@@ -475,7 +564,7 @@ def test_each_dataset_pins_its_own_rows_of_a_shared_five_tuple():
 
 def test_loader_rejects_a_provenance_no_dataset_declares():
     payload = _fixture()
-    payload["statvars"][0]["provenances"] = [_CRS_PROVENANCE, "provenance/ThirdSource"]
+    payload["statvars"][0]["datasets"] = [_CRS_PROVENANCE, "provenance/ThirdSource"]
 
     with pytest.raises(IndexFormatError, match=r"provenance/ThirdSource.*no dataset declares"):
         parse_index(payload)
@@ -483,7 +572,7 @@ def test_loader_rejects_a_provenance_no_dataset_declares():
 
 def test_loader_rejects_a_declared_dataset_with_no_row():
     payload = _with_imputed_dataset()
-    payload["statvars"][-1]["provenances"] = []
+    payload["statvars"][-1]["datasets"] = []
 
     with pytest.raises(IndexFormatError, match=rf"{_IMPUTED_PROVENANCE}.*no StatVar row"):
         parse_index(payload)
@@ -493,7 +582,7 @@ def test_loader_rejects_a_declared_dataset_with_no_row():
 def test_loader_rejects_a_row_without_its_datasets_declared_invariant(held: str | None):
     """An absent property fails the invariant whatever the code system's absent reading."""
     payload = _with_imputed_dataset()
-    payload["statvars"][_SHARED_ROW]["provenances"] = [_CRS_PROVENANCE, _IMPUTED_PROVENANCE]
+    payload["statvars"][_SHARED_ROW]["datasets"] = [_CRS_PROVENANCE, _IMPUTED_PROVENANCE]
     constraints = payload["statvars"][_SHARED_ROW]["constraint_properties"]
     if held is None:
         del constraints["crsTypeOfFlow"]
@@ -508,11 +597,11 @@ def test_loader_rejects_a_row_without_its_datasets_declared_invariant(held: str 
 
 def test_loader_accepts_a_row_with_no_provenance():
     payload = _fixture()
-    payload["statvars"][0]["provenances"] = []
+    payload["statvars"][0]["datasets"] = []
 
     index = parse_index(payload)
 
-    assert index.statvars[0].provenances == ()
+    assert index.statvars[0].datasets == ()
 
 
 def test_absent_observation_returns_zero_for_crs(code_index: CodeIndex):
@@ -543,7 +632,7 @@ def test_every_constraint_property_of_the_fixture_index_has_a_plain_name():
     assert properties - index.declarations.keys() - index.slot_plain_names.keys() == set()
 
 
-def test_the_fixture_index_declares_crs_and_the_dac_tables_and_the_opt_in_imputed_dataset():
+def test_the_fixture_index_declares_crs_the_dac_tables_and_the_opt_in_imputed_and_iati_datasets():
     index = load_index(INDEX_FIXTURE)
 
     assert {
@@ -555,6 +644,7 @@ def test_the_fixture_index_declares_crs_and_the_dac_tables_and_the_opt_in_impute
         _DAC1_PROVENANCE: (False, "unknown", "provider", 20),
         _DAC2A_PROVENANCE: (False, "unknown", "provider", 30),
         _DAC2B_PROVENANCE: (False, "unknown", "provider", 40),
+        _IATI: (True, "zero", "provider", 80),
     }
     assert index.datasets[_DAC1_PROVENANCE].invariants == {}
     to_countries = {"destination": "country"}
@@ -569,6 +659,7 @@ def test_the_fixture_index_declares_crs_and_the_dac_tables_and_the_opt_in_impute
         _DAC1_PROVENANCE: (),
         _DAC2A_PROVENANCE: (("bilateral", "amount", to_countries),),
         _DAC2B_PROVENANCE: (("bilateral", "amount", to_countries),),
+        _IATI: (),
     }
     multilateral = ("multilateral", "amount", "origin", "DACMultilaterals", to_countries)
     assert {
@@ -583,6 +674,7 @@ def test_the_fixture_index_declares_crs_and_the_dac_tables_and_the_opt_in_impute
         _DAC1_PROVENANCE: (),
         _DAC2A_PROVENANCE: (multilateral,),
         _DAC2B_PROVENANCE: (multilateral,),
+        _IATI: (),
     }
     assert index.datasets[_DAC2A_PROVENANCE].invariants == {}
     assert index.datasets[_DAC2A_PROVENANCE].label == "OECD DAC2a"
@@ -596,6 +688,8 @@ def test_the_fixture_index_declares_crs_and_the_dac_tables_and_the_opt_in_impute
     }
     assert index.datasets[_CRS_PROVENANCE].label == "OECD Creditor Reporting System (CRS)"
     assert index.datasets[_IMPUTED_PROVENANCE].label == "ONE Imputed Multilateral Sectors"
+    assert index.datasets[_IATI].label == "IATI"
+    assert index.datasets[_IATI].invariants == {}
     assert index.house_defaults() == {
         "sector": _CRS_PROVENANCE,
         "recipient": _DAC2A_PROVENANCE,
@@ -620,21 +714,21 @@ def test_every_fixture_declared_word_names_an_entity_kind_the_resolver_assigns()
 def test_every_fixture_row_belongs_to_the_family_its_own_keys_select():
     """Each row's constraint properties select the family that holds it
     (`CodeIndex.family_of`), and that family's datasets are the row's own. CRS, DAC1, DAC2a
-    and DAC2b share five-tuples under different codes, and DAC2a's one `attributedAmount` row
-    declares fewer properties than the imputed rows, so each such five-tuple holds one family
-    per dataset."""
+    and DAC2b share five-tuples under different codes, IATI shares the CRS five-tuples and adds
+    `iatiTransactionType`, and DAC2a's one `attributedAmount` row declares fewer properties
+    than the imputed rows, so each such five-tuple holds one family per dataset."""
     index = load_index(INDEX_FIXTURE)
 
     assert index.stamp.coverage_build
-    uncovered = [row for row in index.statvars if not row.provenances]
+    uncovered = [row for row in index.statvars if not row.datasets]
     assert len(uncovered) == index.stamp.statvars_without_coverage
     for row in index.statvars:
-        assert row.provenances == tuple(sorted(row.provenances))
+        assert row.datasets == tuple(sorted(row.datasets))
         family = index.family_of(row_five_tuple(row), row.constraint_properties.keys())
         assert family is not None, row.dcid
         assert row in family.rows, row.dcid
-        if row.provenances:
-            assert row.provenances == tuple(sorted(family.datasets)), row.dcid
+        if row.datasets:
+            assert row.datasets == tuple(sorted(family.datasets)), row.dcid
     shared = {
         tuple(family.datasets for family in families)
         for families in index.families_by_five_tuple.values()
@@ -642,21 +736,65 @@ def test_every_fixture_row_belongs_to_the_family_its_own_keys_select():
     }
     assert shared == {
         ((_CRS_PROVENANCE,), (_DAC1_PROVENANCE,)),
+        ((_CRS_PROVENANCE,), (_DAC1_PROVENANCE,), (_IATI,)),
         (
             (_CRS_PROVENANCE,),
             (_DAC1_PROVENANCE,),
             (_DAC2A_PROVENANCE,),
             (_DAC2B_PROVENANCE,),
+            (_IATI,),
         ),
         ((_DAC1_PROVENANCE,), (_DAC2A_PROVENANCE,)),
         ((_IMPUTED_PROVENANCE,), (_DAC2A_PROVENANCE,)),
     }
 
 
+_FLOWS = "FinancialFlow", "amount"
+_ATTRIBUTED = "FinancialFlow", "attributedAmount"
+
+
+@pytest.mark.parametrize(
+    ("measure", "values", "expected"),
+    [
+        (
+            _FLOWS,
+            {"financialFlowType": "Disbursement", "nettingBasis": "Gross"},
+            [(_CRS_PROVENANCE,), (_DAC1_PROVENANCE,), (_DAC2A_PROVENANCE,), (_DAC2B_PROVENANCE,)],
+        ),
+        (
+            _ATTRIBUTED,
+            {"financialFlowType": "Disbursement", "nettingBasis": "Gross"},
+            [(_DAC2A_PROVENANCE,)],
+        ),
+        (_ATTRIBUTED, {"financialFlowType": "Disbursement", "nettingBasis": "Net"}, []),
+    ],
+    ids=["flows-gross", "attributed-gross", "attributed-net"],
+)
+def test_default_families_hold_the_measure_values_outside_opt_in_tables(
+    measure: tuple[str, str], values: dict[str, str], expected: list[tuple[str, ...]]
+):
+    """`CodeIndex.default_families_on` gives the families of a five-tuple that a table which
+    is not opt-in publishes and that hold every measure value, in serving order. IATI and the
+    imputed table are opt-in and never appear. DAC2a's one attributed row is a gross
+    disbursement, so a net one finds no default family there."""
+    index = load_index(INDEX_FIXTURE)
+    (five_tuple,) = {
+        row_five_tuple(row)
+        for row in index.statvars
+        if (row.population_type, row.measured_property) == measure
+        and row.measurement_qualifier == "Nominal"
+        and row.measurement_denominator is None
+    }
+
+    families = index.default_families_on(five_tuple, values)
+
+    assert [family.datasets for family in families] == expected
+
+
 def test_the_fixture_index_pins_the_constant_slots_of_single_aid_type_five_tuples_only():
     """The imputed table holds one aid type, DAC1 publishes grant equivalents as a share of
-    GNI for total ODA alone, and DAC2a publishes its ratios for total ODA alone and one
-    attributed amount."""
+    GNI for total ODA alone, DAC2a publishes its ratios for total ODA alone and one
+    attributed amount, and IATI's commitments are all outgoing commitments (type 2)."""
     index = load_index(INDEX_FIXTURE)
 
     assert {
@@ -671,6 +809,7 @@ def test_the_fixture_index_pins_the_constant_slots_of_single_aid_type_five_tuple
         (_DAC1_PROVENANCE, "grantEquivalent"): {"dac1AidType": "DAC1AidType1010"},
         (_DAC2A_PROVENANCE, "amount"): {"dac2aAidType": "DAC2aAidType206"},
         (_DAC2A_PROVENANCE, "attributedAmount"): {"dac2aAidType": "DAC2aAidType106"},
+        (_IATI, "amount"): {"iatiTransactionType": "IATITransactionType2"},
     }
 
 
@@ -690,7 +829,7 @@ def test_a_dataset_read_as_zero_reports_explicit_zeros_beside_absent_cells(evide
     (five_tuple,) = five_tuples
     members = {row.dcid for row in index.statvars if row_five_tuple(row) == five_tuple}
 
-    assert {row.provenances for row in observed} == {(evidence["provenance"],)}
+    assert {row.datasets for row in observed} == {(evidence["provenance"],)}
     assert 0.0 in {observation["value"] for observation in evidence["observations"]}
     assert members - {row.dcid for row in observed}
     assert index.absent_observation(evidence["provenance"]) == "zero"
@@ -719,7 +858,7 @@ def _ids_row(dcid: str, *, measured_property: str, resource: str | None) -> dict
         "measurement_denominator": None,
         "observation_properties": [],
         "constraint_properties": constraints,
-        "provenances": [_IDS_PROVENANCE],
+        "datasets": [_IDS_PROVENANCE],
     }
 
 

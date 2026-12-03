@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, NamedTuple
 
+from dc_graph import NODE_PATH
 from search.engine.clients.graph_client import LiveGraphClient
 from search.eval.cases import CandidatesExpect, load_cases
 from search.eval.live_clients import bind_run_catalogue
@@ -175,7 +176,7 @@ def _reverse_node_pages(
             payload["nextToken"] = next_token
 
         request_budget.consume(description)
-        body = graph._client.post("/v2/node", payload)
+        body = graph._client.post(NODE_PATH, payload)
         yield body
 
         raw_next_token = body.get("nextToken")

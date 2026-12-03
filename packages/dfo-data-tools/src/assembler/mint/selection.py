@@ -22,7 +22,21 @@ Each drawn series carries:
 - its estimated and provisional counts over those valued points, from each point's
   `measurementMethod` and `provenance` cells under the rule a version's record counts by
   (`materialise.statistics.count_statuses`), so a point whose status is unknown makes both
-  counts `null`.
+  counts `null`;
+- its latest reported value: the last valued point the card draws that is no projection
+  (`materialise.member_folds.is_projection`), with whether a partial period the version
+  recorded for the row reaches it (`assembler.mint.provenance.drawn_partial_entries`). The
+  points the card draws are the periods its builder drew for the series
+  (`assembler.mint.dispatch.MintedComponent.drawn_periods`), the same the card shows and its
+  export holds, such as an entity-mode bar chart's one shared period. For a stat card they
+  narrow to its headline period (`with_card_description`), so its lead states the headline
+  figure or none. A series the card draws no point of, such as a line chart's series holding
+  no value in its window, has none.
+
+The facts also name the frame's entity-role columns (`assembler.bind.role_columns`), whose
+values name a series as the card's legend does, and count the overlap policy's reporting
+organisations the drawn rows name (`ResolvedFrame.overlapping_reporters`), which a
+`reporters_combined` caveat on the card states.
 
 A variable is named by its bare dcid, as the description record and the code index name it,
 so the frame's `dcid:` prefix comes off a `stat_var` coordinate and a StatVar unit side.
@@ -31,23 +45,34 @@ so the frame's `dcid:` prefix comes off a `stat_var` coordinate and a StatVar un
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from typing import cast
 
+import pyarrow as pa
 from dfo_frame_grammar import STAT_VAR_COLUMN, TIME_PERIOD_COLUMN, UNIT_COLUMN, DeflationBasis
 from dfo_frame_grammar.grammar import STAT_VAR_REF_PREFIX
 from pydantic.experimental.missing_sentinel import MISSING
 
-from assembler.bind import BoundSeries
+from assembler.bind import BoundSeries, role_columns
 from assembler.frame_view import dimension_columns
 from assembler.limits import LABEL_MAX
 from assembler.mint.builders import complete_window
+from assembler.mint.provenance import drawn_partial_entries
 from assembler.ports import ResolvedFrame
 from assembler.resolve import ResolvedSeries
-from description.facts import Coordinate, DrawnSeries, SelectionFacts, Span, StatusCounts
+from description.facts import (
+    Coordinate,
+    DrawnSeries,
+    ReportedValue,
+    SelectionFacts,
+    Span,
+    StatusCounts,
+)
 from description.steps import ComposedUnit, SimpleUnit, Unit, VariableSide
-from dfo_platform.columns import PROVENANCE_COLUMN
-from materialise.method_status import method_status_classes, reported_provenances
+from dfo_analysis_engine.engine.columnar import named_reporters
+from dfo_platform.columns import PROVENANCE_COLUMN, REPORTING_ORGANISATION_COLUMN
+from materialise.member_folds import is_projection, reported_sources
+from materialise.method_status import method_status_classes
 from materialise.statistics import count_statuses
 from materialise.unit_cells import composed_unit_sides
 
@@ -62,6 +87,7 @@ def selection_facts(
     resolved_frame: ResolvedFrame,
     series: Sequence[ResolvedSeries],
     bound_series: Sequence[BoundSeries],
+    drawn_periods: Mapping[str, Collection[str]],
 ) -> SelectionFacts:
     """Returns the selection facts of a card that draws series.
 
@@ -71,6 +97,10 @@ def selection_facts(
         resolved_frame: the frame the card draws from.
         series: the resolved series, in the order the card draws them.
         bound_series: the same series bound over the card's window, in the same order.
+        drawn_periods: the periods the card draws of each bound series, keyed by its id
+            (`MintedComponent.drawn_periods`; a stat card's are narrowed to its headline
+            period). Each series' latest reported value is chosen from these, and the
+            reporting organisations counted from their rows.
 
     Returns:
         The card's window and one `DrawnSeries` per drawn series, in drawing order.
@@ -84,22 +114,94 @@ def selection_facts(
         window=cast("Mapping[str, object] | None", merged_intent.get("window")),
         resolved_frame=resolved_frame,
     )
+    frame_columns = cast("Sequence[str]", resolved_frame.frame["columns"])
     columns = [
         column
-        for column in dimension_columns(
-            columns=cast("Sequence[str]", resolved_frame.frame["columns"])
-        )
+        for column in dimension_columns(columns=frame_columns)
         if column not in (UNIT_COLUMN, PROVENANCE_COLUMN)
     ]
     return SelectionFacts(
         window=Span(start=str(window["start"]), end=str(window["end"])),
         series=[
             _drawn_series(
-                resolved=resolved, bound=bound, columns=columns, labels=resolved_frame.labels
+                resolved=resolved,
+                bound=bound,
+                columns=columns,
+                resolved_frame=resolved_frame,
+                drawn=drawn_periods.get(bound.id, ()),
             )
             for resolved, bound in zip(series, bound_series, strict=True)
         ],
+        entity_columns=list(role_columns(columns=frame_columns)),
+        reporting_organisations=(
+            _drawn_reporters(
+                series,
+                bound_series,
+                drawn_periods=drawn_periods,
+                overlapping=resolved_frame.overlapping_reporters,
+                null_reads_several=_null_reads_several(resolved_frame),
+            )
+            if REPORTING_ORGANISATION_COLUMN in frame_columns
+            else None
+        ),
     )
+
+
+_DERIVED_SPEC_PREFIX = "ops_"  # a computed frame's spec id
+_GROUPBY_KEY = "groupby"  # a collapse's key in `ResolvedFrame.rendering`
+
+
+def _null_reads_several(resolved_frame: ResolvedFrame) -> bool:
+    """Whether a null `reporting_organisation` cell of `resolved_frame` stands for several
+    reporters: on a computed frame, and on a dataset collapse. A raw dataset frame's null cell
+    is a row that reads no reporter."""
+    rendering = resolved_frame.rendering
+    return resolved_frame.frame_ref.spec_id.startswith(_DERIVED_SPEC_PREFIX) or (
+        rendering is not None and rendering.get(_GROUPBY_KEY) is not None
+    )
+
+
+def _drawn_reporters(
+    series: Sequence[ResolvedSeries],
+    bound_series: Sequence[BoundSeries],
+    *,
+    drawn_periods: Mapping[str, Collection[str]],
+    overlapping: frozenset[str],
+    null_reads_several: bool,
+) -> int | None:
+    """How many members of `overlapping`, the overlap policy's reporters, the `reporting_
+    organisation` cells of the rows the card draws name: each series' rows at the valued
+    points of `bound_series` among its `drawn_periods`, counted by the rule every serving
+    point counts by (`dfo_analysis_engine.engine.columnar.named_reporters`).
+
+    `None`, keeping the version's count, when `null_reads_several` and a drawn row shows no
+    reporter: the stored frame's column shows only the reporter every row behind a value
+    shares, so it cannot say which the row read. On a computed frame such a row's value reads
+    several reporters, as a compare's row sets one side's figure beside the other's. On a
+    dataset collapse it is a total whose rows differ in reporter, a row naming none counting
+    as one (`materialise.groupby_codes`), which can add a reporter's rows to rows naming none,
+    so the version can warn over it while its cell is null. On a raw dataset frame a null
+    cell is a row that reads no reporter, which counts none. A frame whose version states no
+    `reporters_combined` has no count for this to keep."""
+    cells: list[str] = []
+    for resolved, bound in zip(series, bound_series, strict=True):
+        drawn = drawn_periods.get(bound.id, ())
+        periods = {
+            point["period"]
+            for point in bound.points
+            if point.get("value") is not None and point["period"] in drawn
+        }
+        drawn_rows = [row for row in resolved.rows if row.get(TIME_PERIOD_COLUMN) in periods]
+        if null_reads_several and any(
+            row.get(REPORTING_ORGANISATION_COLUMN) is None for row in drawn_rows
+        ):
+            return None
+        cells.extend(
+            cast("str", row[REPORTING_ORGANISATION_COLUMN])
+            for row in drawn_rows
+            if row.get(REPORTING_ORGANISATION_COLUMN) is not None
+        )
+    return len(named_reporters(pa.array(cells, type=pa.string()), overlapping))
 
 
 def _drawn_series(
@@ -107,13 +209,15 @@ def _drawn_series(
     resolved: ResolvedSeries,
     bound: BoundSeries,
     columns: Sequence[str],
-    labels: Mapping[str, str],
+    resolved_frame: ResolvedFrame,
+    drawn: Collection[str],
 ) -> DrawnSeries:
     coordinates = dict(resolved.coordinates)
     valued = [
         cast("str", point["period"]) for point in bound.points if point.get("value") is not None
     ]
     unit_cell = resolved.rows[0].get(UNIT_COLUMN) if resolved.rows else None
+    labels = resolved_frame.labels
     return DrawnSeries(
         id=bound.id,
         coordinates=[
@@ -129,7 +233,39 @@ def _drawn_series(
         values=len(valued),
         missing=len(bound.points) - len(valued),
         status=_status(rows=resolved.rows, periods=valued),
+        latest=_latest_reported(
+            bound=bound, drawn=drawn, rows=resolved.rows, resolved_frame=resolved_frame
+        ),
     )
+
+
+def _latest_reported(
+    *,
+    bound: BoundSeries,
+    drawn: Collection[str],
+    rows: Sequence[Mapping[str, object]],
+    resolved_frame: ResolvedFrame,
+) -> ReportedValue | None:
+    """The last valued point of `bound` at a period of `drawn` whose row is no projection,
+    and whether a partial period the version recorded for the row reaches it. `None` when
+    there is none."""
+    rows_by_period = {row[TIME_PERIOD_COLUMN]: row for row in rows}
+    for point in sorted(bound.points, key=lambda point: cast("str", point["period"]), reverse=True):
+        value = point.get("value")
+        if value is None or point["period"] not in drawn:
+            continue
+        row = rows_by_period[point["period"]]
+        if is_projection(
+            cast("str | None", row.get(PROVENANCE_COLUMN)),
+            cast("str | None", row.get(_METHOD_COLUMN)),
+        ):
+            continue
+        return ReportedValue(
+            period=cast("str", point["period"]),
+            value=float(cast("float", value)),
+            partial=bool(drawn_partial_entries(resolved_frame=resolved_frame, rows=[row])),
+        )
+    return None
 
 
 def _status(*, rows: Sequence[Mapping[str, object]], periods: Sequence[str]) -> StatusCounts:
@@ -144,7 +280,7 @@ def _status(*, rows: Sequence[Mapping[str, object]], periods: Sequence[str]) -> 
         for period in periods
     )
     figures = count_statuses(
-        values_by_facet, classes=method_status_classes(), reported=reported_provenances()
+        values_by_facet, classes=method_status_classes(), reported=reported_sources()
     )
     return StatusCounts(estimated=figures.estimated, provisional=figures.provisional)
 

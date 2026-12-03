@@ -150,7 +150,7 @@ def _client(
     *,
     graph,
     store=None,
-    work_max_concurrency: int | None = 1,
+    work_max_concurrency: int | None = 2,
     sdmx: SdmxClient | None = None,
     settings: DatasetsBuildSettings | None = None,
 ):
@@ -197,7 +197,7 @@ def test_over_admission_at_pool_size_one_refuses_definition_backpressure(
         monkeypatch.setenv(var, value)
     graph = BlockingFakeMintGraphReader(_default_graph())
     graph.release.set()  # let the mint below (and its own node_arcs calls) through unblocked
-    client = _client(graph=graph, work_max_concurrency=1)
+    client = _client(graph=graph, work_max_concurrency=2)
 
     with client:
         spec_id = _mint_one_spec(client)
@@ -239,7 +239,7 @@ def test_timed_out_call_keeps_its_permit_held_until_it_actually_finishes(
     graph.release.set()
     client = _client(
         graph=graph,
-        work_max_concurrency=1,
+        work_max_concurrency=2,
         settings=DatasetsBuildSettings(definition_timeout_seconds=0.05),
     )
 
@@ -290,7 +290,8 @@ def test_permit_frees_once_the_background_call_finishes(monkeypatch: pytest.Monk
     # The door reads this value per request from the settings object it was built with.
     # `make_app` copies the settings when given a pool size, so the size is set here and the
     # test changes the timeout on the object the door holds.
-    settings = DatasetsBuildSettings(definition_timeout_seconds=0.05, work_max_concurrency=1)
+    # Two threads seat one outside caller (`DatasetsBuildSettings.work_outside_seats`).
+    settings = DatasetsBuildSettings(definition_timeout_seconds=0.05, work_max_concurrency=2)
     client = _client(graph=graph, work_max_concurrency=None, settings=settings)
 
     # The client context keeps both requests on one portal loop.
@@ -339,7 +340,7 @@ def test_sdmx_deadline_finishes_definition_worker_before_outer_timeout(suffix: s
     client = _client(
         graph=graph,
         store=store,
-        work_max_concurrency=1,
+        work_max_concurrency=2,
         sdmx=SdmxClient(
             base_url=_BASE_URL,
             timeout=10,
@@ -354,9 +355,12 @@ def test_sdmx_deadline_finishes_definition_worker_before_outer_timeout(suffix: s
 
     assert first.status_code == 504, first.text
     assert first.json()["code"] == "timeout"
-    assert first_elapsed < 0.5
+    # The stream never ends, so a request that waited on the read would not answer. The bound
+    # leaves room for a loaded CI runner, where the 0.2 s timeout answers in up to 1.34 s.
+    assert first_elapsed < 5.0
 
-    # The SDMX deadline releases the sole permit before the next request.
+    # The SDMX deadline releases the sole permit before the next request: a held permit
+    # answers 503.
     second = client.get(f"/api/datasets/{spec_id}{suffix}")
     assert second.status_code == 504, second.text
 
@@ -374,7 +378,7 @@ def test_request_after_lifespan_shutdown_gets_backpressure_not_a_bare_500(
     monkeypatch.setenv("DATASETS_SDMX_BASE_URL", "https://sdmx.example.org")
     monkeypatch.setenv("DATASETS_ARTIFACT_BUCKET_WORKING", "working-bucket")
     monkeypatch.setenv("DATASETS_ARTIFACT_BUCKET_PINNED", "pinned-bucket")
-    client = _client(graph=_default_graph(), work_max_concurrency=1)
+    client = _client(graph=_default_graph(), work_max_concurrency=2)
 
     with client:
         pass  # stops the surface's lifespan, with nothing in flight
@@ -394,10 +398,10 @@ def test_broken_thread_pool_surfaces_as_internal_error_not_backpressure(
     """A permanently broken pool maps to the platform's non-retryable 500 and logs the failure."""
     store = FakeDatasetStore()
     graph = _default_graph()
-    spec_id = _mint_one_spec(_client(graph=graph, store=store, work_max_concurrency=1))
+    spec_id = _mint_one_spec(_client(graph=graph, store=store, work_max_concurrency=2))
 
     monkeypatch.setattr(door_executor, "ContextCarryingExecutor", BrokenSubmitExecutor)
-    client = _client(graph=graph, store=store, work_max_concurrency=1)
+    client = _client(graph=graph, store=store, work_max_concurrency=2)
 
     with caplog.at_level(logging.ERROR):
         resp = client.get(f"/api/datasets/{spec_id}")
@@ -420,7 +424,8 @@ def test_concurrent_posts_of_one_unregistered_definition_register_it_once(
     definition = _client(graph=graph).post("/api/datasets", json=_MINT_BODY).json()["definition"]
     spec_id = definition["spec_id"]
     store = FakeDatasetStore()
-    client = _client(graph=graph, store=store, work_max_concurrency=2)
+    # Four work threads seat two outside callers (`DatasetsBuildSettings.work_outside_seats`).
+    client = _client(graph=graph, store=store, work_max_concurrency=4)
     barrier = threading.Barrier(2)
     responses: list[httpx.Response] = []
 

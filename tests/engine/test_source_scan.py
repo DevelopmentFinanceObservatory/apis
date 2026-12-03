@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import time
+from collections import Counter
 from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
 from types import SimpleNamespace
@@ -1481,7 +1482,7 @@ def test_only_the_organisations_own_tables_make_its_source_reading_possible(
     )
     party_allowed = party_scope.allowed if party_scope is not None else None
     scoped = [source_scope.allowed] if isinstance(source_scope, SourceScope) else []
-    assert sorted(detected, key=str) == sorted([party_allowed, *scoped], key=str)
+    assert Counter(detected) == Counter([party_allowed, *scoped])
 
 
 @pytest.mark.parametrize(

@@ -84,7 +84,7 @@ from assembler.fakes import FakeRevisionStore
 from assembler.ports import ReleaseRegistry
 from code_index import CodeIndex, CodeRow, CodeSystemDeclaration, DatasetDeclaration, IndexStamp
 from code_index.types import StatVarRow
-from dataset_store.snapshot import LiveSnapshotReader
+from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.allowance import LiveAllowanceLedger, allowance_limits
 from datasets_api.app import datasets_surface
 from datasets_api.config import DatasetsBuildSettings
@@ -198,6 +198,14 @@ def _hash32(value: object) -> str:
     return hashlib.sha256(rfc8785.dumps(value)).hexdigest()[:32]
 
 
+# Parameters the engine parses for each verb a derived publish names, so its recipe is one the
+# recipe store can bring to the canonical form (`recipe_store.form_faults`).
+_VERB_PARAMETERS: Mapping[str, Mapping[str, object]] = {
+    "growth": {"window_start": "2023", "window_end": "2024", "entity_by": ["recipient"]},
+    "rank": {"rank_by": ["recipient"]},
+}
+
+
 def derived_publish_body(
     *,
     root: Mapping[str, str],
@@ -215,7 +223,7 @@ def derived_publish_body(
     adds the root's pair, so each such frame has its own.
     """
     root_pair = {"spec_id": root["spec_id"], "content_version": root["content_version"]}
-    parameters = {"periods": 1}
+    parameters = _VERB_PARAMETERS[verb]
     op_spec = {
         "identity_version": "ops1",
         "verb": verb,
@@ -579,13 +587,13 @@ def _code_index() -> CodeIndex:
                 measurement_denominator=None,
                 observation_properties=("recipient",),
                 constraint_properties={_AXIS: _AXIS_VALUES[member]},
-                provenances=(_PROVENANCE,),
+                datasets=(_PROVENANCE,),
             )
             for member in MEMBERS
         ),
         datasets=(
             DatasetDeclaration(
-                provenance=_PROVENANCE,
+                id=_PROVENANCE,
                 label=_LABELS[_PROVENANCE],
                 description="Aid disbursements by recipient.",
                 opt_in=False,
@@ -910,7 +918,7 @@ def compose(
     spec_store = FakeDatasetStore()
     inventory = LiveArtifactInventory(store=version_store)
     artifact_store = _SelfServedArtifactStore(inventory=inventory, base_url=base_url)
-    snapshot_reader = LiveSnapshotReader(store=version_store)
+    snapshot_reader = LiveSnapshotReader(store=version_store, facts_stamp=EVERY_FACTS_ROW)
     version_writer = LiveVersionRecordWriter(store=version_store)
     head_store = LiveHeadStore(store=version_store)
     recipe_store = LiveRecipeStore(store=version_store)

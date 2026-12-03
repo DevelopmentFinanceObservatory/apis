@@ -496,6 +496,9 @@ class _SwappableReleases:
     def on_swap(self, callback: object) -> Callable[[], None]:
         return lambda: None
 
+    def before_serve(self, callback: object) -> Callable[[], None]:
+        return lambda: None
+
     def close(self) -> None:
         pass
 

@@ -32,6 +32,7 @@ from code_index.types import (
     MeasureIndex,
     MeasurePartitionLabel,
     MeasureValueRow,
+    NationalCurrency,
     SourceCodeRow,
     StatVarRow,
 )
@@ -50,6 +51,7 @@ from description.facts import (
     FixedValue,
     InputVersion,
     LabelEvidence,
+    ReportedValue,
     SelectionFacts,
     SeriesFacts,
     SourceEvidence,
@@ -798,6 +800,7 @@ def _drawn(
     coordinates: dict[str, str],
     *,
     status: StatusCounts = _NONE_MARKED,
+    latest: ReportedValue | None = None,
 ) -> DrawnSeries:
     return DrawnSeries(
         id=series_id,
@@ -811,11 +814,16 @@ def _drawn(
         values=11,
         missing=0,
         status=status,
+        latest=latest,
     )
 
 
-def _selection(*series: DrawnSeries) -> SelectionFacts:
-    return SelectionFacts(window=Span(start="2010", end="2020"), series=list(series))
+def _selection(*series: DrawnSeries, entity_columns: Sequence[str] = ()) -> SelectionFacts:
+    return SelectionFacts(
+        window=Span(start="2010", end="2020"),
+        series=list(series),
+        entity_columns=list(entity_columns),
+    )
 
 
 @pytest.mark.parametrize(
@@ -1421,6 +1429,58 @@ def test_a_computation_at_the_publish_ceiling_serves_a_card_within_the_kits_boun
     assert len({step["id"] for step in served["steps"]}) == len(served["steps"])
 
 
+@pytest.mark.parametrize(
+    ("drawn_reporters", "with_change", "stated"),
+    [
+        pytest.param(None, False, 3, id="rows-showing-no-reporter-keep-the-versions-count"),
+        pytest.param(2, False, 2, id="the-card-states-the-count-it-draws"),
+        pytest.param(2, True, 2, id="on-the-change-step-of-a-stat-card"),
+        pytest.param(1, False, None, id="one-drawn-reporter-states-none"),
+    ],
+)
+def test_a_card_on_a_combined_computed_version_states_its_own_count_on_its_last_step(
+    drawn_reporters: int | None, with_change: bool, stated: int | None
+) -> None:
+    """A computed version whose frame sets three reporters side by side states the count on its
+    own last step (`datasets_api.description_record.served_record`). A card drawn from it
+    serves its own steps after the version's, so the count moves to the card's last step,
+    narrowed to the reporters the card draws as its caveat is, and no version step keeps it:
+    the kit allows the member on the last step alone."""
+    from datasets_api.description_record import served_record
+    from description.compose import change_step
+
+    record = served_record(
+        _quotient_record(),
+        warnings=[
+            {
+                "code": "reporters_combined",
+                "severity": "warn",
+                "message": "m",
+                "reporting_organisation_count": 3,
+            }
+        ],
+    )
+    selection = _selection(_drawn("s", {STAT_VAR_COLUMN: "x"})).model_copy(
+        update={"reporting_organisations": drawn_reporters}
+    )
+
+    served = _describe_card(
+        record,
+        selection,
+        steps=[change_step(derivation="difference", basis=["2015", "2024"])]
+        if with_change
+        else None,
+    )
+
+    counted = [(step["op"], step.get("reporters_combined")) for step in served["steps"]]
+    assert counted[-1] == ("change" if with_change else "select", stated)
+    assert all(count is None for _, count in counted[:-1])
+    assert [
+        caveat["count"] for caveat in served["caveats"] if caveat["kind"] == "reporters_combined"
+    ] == ([] if stated is None else [stated])
+    assert _describe_version(record)["steps"][-1]["reporters_combined"] == 3
+
+
 # A card's measure, fixed values and drawn values
 
 
@@ -1559,7 +1619,7 @@ def _ids_words() -> Vocabulary:
             constraint_properties={
                 _CREDITOR: _CREDITOR_OF.get(dcid, f"IDSCreditorType{dcid[-2:]}")
             },
-            provenances=(_IDS,),
+            datasets=(_IDS,),
         )
         for dcid in _IDS_CODES
     ]
@@ -1616,8 +1676,61 @@ def _ids_selection(variables: Sequence[str]) -> SelectionFacts:
     )
 
 
-def _code(code: str, *, exact: bool = False) -> dict[str, Any]:
-    return {"provenance": _IDS, "code": code} | ({"exact": True} if exact else {})
+def _code(code: str, *, exact: bool = False, provenance: str = _IDS) -> dict[str, Any]:
+    return {"provenance": provenance, "code": code} | ({"exact": True} if exact else {})
+
+
+_WEO = "provenance/IMFWorldEconomicOutlook"
+_WEO_GDP = "Amount_EconomicActivity_GrossDomesticProduction_Nominal"
+
+
+def _weo_words() -> Vocabulary:
+    """`_ids_words` with WEO's GDP variable, which WEO files under NGDPD in US dollars and
+    NGDP in each place's national currency."""
+    words = _ids_words()
+    index = words.index
+    return replace(
+        words,
+        index=CodeIndex(
+            stamp=index.stamp,
+            declarations=index.declarations.values(),
+            codes=index.codes,
+            statvars=(),
+            listed_statvars=[
+                *index.listed_statvars,
+                StatVarRow(
+                    dcid=_WEO_GDP,
+                    population_type="EconomicActivity",
+                    measured_property="amount",
+                    stat_type="measuredValue",
+                    measurement_qualifier="Nominal",
+                    measurement_denominator=None,
+                    observation_properties=(),
+                    constraint_properties={},
+                    datasets=(_WEO,),
+                ),
+            ],
+            source_codes=[
+                *index.source_codes,
+                SourceCodeRow(
+                    provenance=_WEO,
+                    code="NGDP",
+                    dcids=(_WEO_GDP,),
+                    unit=NationalCurrency(role="observationAbout"),
+                ),
+                SourceCodeRow(provenance=_WEO, code="NGDPD", dcids=(_WEO_GDP,), unit="CurrencyUSD"),
+            ],
+        ),
+    )
+
+
+def _weo_version(unit: SimpleUnit) -> dict[str, Any]:
+    """The description of a dataset version of WEO GDP whose series are served in `unit`."""
+    record = _dataset_record(
+        variables=_variables([], fixed=[], variable=_WEO_GDP),
+        series=_series(by_source_unit=[SourceUnitCount(source=_WEO, unit=unit, series=2)]),
+    )
+    return _describe_version(record, _weo_words())
 
 
 def _per_person_record() -> DescriptionRecord:
@@ -1667,6 +1780,21 @@ _FIFTY = [f"dc/ids/sv{n:02d}" for n in range(50)]
             [_code("DT.DIS.BLAT.CB.CD", exact=True)],
             [],
             id="one-variable-dataset-version-is-its-code",
+        ),
+        pytest.param(
+            lambda: _weo_version(_USD),
+            [
+                _code("NGDP", provenance=_WEO),
+                _code("NGDPD", exact=True, provenance=_WEO),
+            ],
+            [],
+            id="a-version-in-us-dollars-is-the-code-pinning-them",
+        ),
+        pytest.param(
+            lambda: _weo_version(SimpleUnit(currency="EUR", prices="current")),
+            [_code("NGDP", provenance=_WEO), _code("NGDPD", provenance=_WEO)],
+            [],
+            id="a-version-converted-to-euros-is-neither-pinned-code",
         ),
         pytest.param(
             lambda: _describe_card(

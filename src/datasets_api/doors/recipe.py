@@ -5,8 +5,19 @@ Routes:
 - `PUT /api/datasets/frames/{spec_id}/{content_version}/recipe` stores the recipe of a
   published `ops_`/`ocv_` frame and indexes its `replay_key`. It is how a frame published
   without a recipe gains one. A repeat write with the same `normal_form_hash` and `replay_key`
-  answers 200 with `created` false.
-- `GET /api/datasets/frames/{spec_id}/{content_version}/recipe` returns the stored recipe.
+  answers 200 with `created` false. The store keeps the recipe in the canonical form,
+  `schema_version` 2: a body stating 1 is brought to it as `maintenance normalise-recipes`
+  brings a stored row (`RecipeStore.normalised`), and a body stating 2 must be in it and give
+  its own hashes (`recipe_store.form_faults`); a body stating 2 outside that form answers
+  `request_invalid` (400) naming each fault. A body stating 1 that the rewrite cannot bring to
+  2, as one holding a root that states a scope, is stored as sent at version 1 and logs one
+  `datasets_recipe_stored_unnormalised` warning with its skip reasons, among them
+  `periods_moved` for a body whose anchor hoist changes the roots its latest period is taken
+  over. With `DATASETS_RECIPE_WRITE_FENCE` on, such a body answers `request_invalid` (400)
+  naming its reasons and nothing is written. A later `normalise-recipes` run settles the
+  version 1 rows these writes leave, where it can.
+- `GET /api/datasets/frames/{spec_id}/{content_version}/recipe` returns the stored recipe as
+  stored, its `schema_version` with it: 2 for a canonical row, 1 for one in its writer's form.
 - `GET /api/datasets/recipes/replays/{replay_key}` returns the frame stored under a replay key.
 
 Every route requires the `publish` grant (`datasets_api.principals`), checked before FastAPI
@@ -37,9 +48,17 @@ from datasets_api.deps import DepsCell
 from datasets_api.doors.publish import classify_publish_exception, write_frame_recipe
 from datasets_api.headers import no_store_headers
 from datasets_api.principals import Grant, Principals, PublishNotPermitted, granted_route_class
-from datasets_api.publish_models import OcvContentVersion, OpsSpecId, Recipe, ReplayKey
+from datasets_api.publish_models import (
+    OcvContentVersion,
+    OpsSpecId,
+    PostedRecipe,
+    Recipe,
+    ReplayKey,
+)
 from datasets_api.recipe_store import (
+    FormFault,
     RecipeDiverges,
+    RecipeFormRefused,
     RecipeFrameNotStored,
     RecipeStore,
     ReplayKeyHeld,
@@ -91,9 +110,14 @@ class RecipeWriteResponse(BaseModel):
     created: bool = Field(
         description=(
             "true when this call stored the recipe; false when the frame already held a "
-            "recipe with the same normal_form_hash and replay_key"
+            "recipe with the same normal_form_hash and replay_key, or one naming the same "
+            "recipe in canonical form"
         )
     )
+    normal_form_hash: str = Field(
+        description="the normal_form_hash the frame's stored recipe holds, which names its cards"
+    )
+    replay_key: str = Field(description="the replay_key the frame's stored recipe holds")
 
 
 class ReplayedFrameResponse(BaseModel):
@@ -154,9 +178,9 @@ def build_recipe_door(
     async def put_recipe(
         spec_id: Annotated[OpsSpecId, Path()],
         content_version: Annotated[OcvContentVersion, Path()],
-        body: Recipe,
+        body: PostedRecipe,
     ) -> JSONResponse:
-        created, server_timing = await run(
+        written, server_timing = await run(
             write_frame_recipe,
             recipe_store=deps.get().recipe_store,
             spec_id=spec_id,
@@ -164,7 +188,11 @@ def build_recipe_door(
             recipe=body,
         )
         response = RecipeWriteResponse(
-            spec_id=spec_id, content_version=content_version, created=created
+            spec_id=spec_id,
+            content_version=content_version,
+            created=written.created,
+            normal_form_hash=written.normal_form_hash,
+            replay_key=written.replay_key,
         )
         return JSONResponse(
             response.model_dump(mode="json"), headers={"Server-Timing": server_timing}
@@ -207,6 +235,7 @@ def build_recipe_door(
             ReplayNotFound,
             RecipeBackpressure,
             RecipeFrameNotStored,
+            RecipeFormRefused,
             RecipeDiverges,
             ReplayKeyHeld,
             PublishNotPermitted,
@@ -217,6 +246,11 @@ def build_recipe_door(
                 ReplayNotFound(replay_key="rpk_exemplar"),
                 RecipeBackpressure(),
                 RecipeFrameNotStored(spec_id="ops_exemplar", content_version="ocv_exemplar"),
+                RecipeFormRefused(
+                    spec_id="ops_exemplar",
+                    content_version="ocv_exemplar",
+                    faults=[FormFault.TREE],
+                ),
                 RecipeDiverges(
                     spec_id="ops_exemplar", content_version="ocv_exemplar", field="normal_form_hash"
                 ),

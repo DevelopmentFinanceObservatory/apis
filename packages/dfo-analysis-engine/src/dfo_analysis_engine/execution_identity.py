@@ -19,7 +19,7 @@ from pydantic import ConfigDict
 from pydantic.dataclasses import dataclass
 
 # The engine's own version, hand-set as a literal.
-ENGINE_VERSION = "0.9.1"
+ENGINE_VERSION = "0.9.2"
 
 # The reduction policy's version -- separate from `ENGINE_VERSION` because a
 # reduction policy (e.g. "skip nulls, use fsum") can change independently of
@@ -27,8 +27,12 @@ ENGINE_VERSION = "0.9.1"
 # from every verb's own computation once it resolves to a real unit. The
 # exclusion runs on `aggregate`'s unpinned path (matching what its pinned path
 # already did), then extends to `rank`, `share_of`, `growth`, `join`, and
-# `compare`.
-REDUCTION_POLICY_VERSION = "0.2.0"
+# `compare`. At 0.3.0: a running sum that overflows gives the exact total
+# rounded once, and a total past the float range refuses as
+# `NonFiniteAggregateResultError` (`aggregate`, `rank`),
+# `ShareOfNonFiniteResultError` (`share_of`), `two_sided.NonFiniteCellError`
+# with `reason="overflow"` (`quotient_of`), or a `None` pooled private value.
+REDUCTION_POLICY_VERSION = "0.3.0"
 
 
 @dataclass(frozen=True, kw_only=True, config=ConfigDict(extra="forbid"))

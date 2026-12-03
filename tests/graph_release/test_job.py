@@ -178,9 +178,13 @@ class FakeMixer:
         self.missing: set[str] = set()
         self.extra: dict[str, dict[str, tuple[str, ...]]] = {}
 
-    def node_arcs_many(self, dcids: Sequence[str], *, properties: Sequence[str]):
+    def node_arcs_many(
+        self, dcids: Sequence[str], *, properties: Sequence[str], deadline: float | None = None
+    ):
         if self.error is not None:
             raise self.error
+        if not dcids:
+            return {}
         arcs = release_arcs(self._edges, self._nodes, list(dcids))
         answers: dict[str, dict[str, tuple[str, ...]] | None] = {}
         for dcid in dcids:
@@ -203,6 +207,7 @@ class FakeMixer:
         property: str,
         filters: Mapping[str, str] | None = None,
         max_results: int,
+        deadline: float | None = None,
     ) -> SubjectPage:
         if self.error is not None:
             raise self.error
@@ -338,7 +343,7 @@ def _named(events: list[dict], name: str) -> list[dict]:
 
 @pytest.fixture
 def builder(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch) -> Builder:
-    def read_recorded(snapshot):
+    def read_recorded(snapshot, *, declared):
         return dataclasses.replace(raw_inputs(), import_key=read_import_key(snapshot))
 
     monkeypatch.setattr(job, "read_inputs", read_recorded)
@@ -727,7 +732,7 @@ def _inconsistent_facets(builder: Builder, monkeypatch: pytest.MonkeyPatch) -> N
         2, "facet_max", pa.array(["{}"] * raw.facets.num_rows, pa.string())
     )
 
-    def read_inconsistent(snapshot):
+    def read_inconsistent(snapshot, *, declared):
         return dataclasses.replace(raw, import_key=read_import_key(snapshot), facets=facets)
 
     monkeypatch.setattr(job, "read_inputs", read_inconsistent)
@@ -787,6 +792,17 @@ def _unreadable_bucket(error: Exception):
         ),
         pytest.param(
             lambda b, m: b.mixer.missing.add(UNHELD_PARTY), "mixer", 1, id="mixer_without_a_party"
+        ),
+        pytest.param(
+            lambda b, m: m.setattr(
+                b.mixer,
+                "node_subjects",
+                # Entity populations read whole, so only the currency-unit listing truncates.
+                lambda dcid, **_kwargs: SubjectPage(dcids=(), truncated=dcid == "CurrencyUnit"),
+            ),
+            "mixer",
+            1,
+            id="mixer_truncating_the_currency_units",
         ),
         pytest.param(lambda b, m: setattr(b.admin, "status", 503), "admin_api", 1, id="admin_api"),
         pytest.param(
@@ -902,7 +918,7 @@ def test_a_stale_check_that_cannot_read_is_logged_when_the_tick_already_failed(
 
 
 def test_a_key_that_moved_before_the_build_snapshot_discards_the_build(builder, monkeypatch):
-    def moved(snapshot):
+    def moved(snapshot, *, declared):
         key = read_import_key(snapshot)
         assert key is not None
         return dataclasses.replace(

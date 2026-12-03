@@ -36,12 +36,13 @@ COPY . ./
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --extra engine --extra datasets --extra graph --no-default-groups --frozen --no-editable
 
-# Builds the dfo_graph pack from this repo's own committed graph export,
-# composes it with resolvekit's bundled geo packs into one store, and
-# converts every affected SQLite file to rollback-journal mode (see the
-# script's own docstring for why: Cloud Run's read-only filesystem cannot
-# open a WAL pack). Baking this in means entity_resolution.acquire_shared()
-# hits the cache on every cold start. The venv interpreter is called
+# Composes resolvekit's bundled geo packs into one store and converts every
+# affected SQLite file to rollback-journal mode (see the script's own
+# docstring for why: Cloud Run's read-only filesystem cannot open a WAL pack).
+# Baking this in means entity_resolution.acquire_shared() hits the cache on
+# every cold start. The dfo_graph pack holds the served graph release's entity
+# records, so the process builds it at startup in the system temp space, which
+# stays writable when the image runs read-only. The venv interpreter is called
 # directly, not `uv run`, so nothing can re-resolve the locked environment.
 ENV RESOLVEKIT_CACHE_DIR=/app/resolvekit-cache
 RUN /app/.venv/bin/python scripts/warm_resolvekit_cache.py
@@ -66,6 +67,15 @@ ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
     PORT=8080 \
     RESOLVEKIT_CACHE_DIR=/app/resolvekit-cache
+
+# glibc keeps freed heap pages, so after a run of frame builds the process holds memory no frame
+# uses, which the byte ledger (`datasets_api.ledger`) does not count. Mapping every allocation of
+# 128 KiB or more on its own, unmapped when freed, and trimming the heap top past 128 KiB bound
+# that. Over 20 builds of 100,000 to 250,000 rows on this base image, the process kept 514 to
+# 534 MiB over idle after a minute with glibc's defaults, and 299 MiB with these two settings;
+# its highest RSS fell from about 770 to 578 MiB. MALLOC_ARENA_MAX=2 kept 602 MiB.
+ENV MALLOC_MMAP_THRESHOLD_=131072 \
+    MALLOC_TRIM_THRESHOLD_=131072
 
 RUN useradd --create-home --uid 1000 app
 USER app

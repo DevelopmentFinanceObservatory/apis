@@ -8,6 +8,12 @@ Walks every spec (``specs.response_specs``) and reads, under ``resolved``:
 - ``entities[].ref`` and ``entities[].entity_type``;
 - ``scope.members[].ref`` and ``scope.members[].entity_type``.
 
+A slot bound to a parent code DFO declares in the slot's code system
+(``code_index.declarations.CodeSystemConfig.declared_parents``) names a code the code index
+writes while the graph holds no node of it, so the check takes that value as grounded by its
+declaration and leaves it out of the graph read. The same dcid bound under another property
+is read like any other.
+
 One ``ctx.graph.exists_batch`` call checks them all. A failed read (``base.READ_ERRORS``)
 is an infrastructure result (``base.infra_error``). Any other error propagates. A response
 naming no reference is n/a.
@@ -18,6 +24,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Mapping
 from typing import Any
 
+from code_index.declarations import CODE_SYSTEMS
 from search.eval.cases import Case
 from search.eval.checks.base import (
     NA,
@@ -40,6 +47,13 @@ _SHAPE_FIELDS = (
     "measurement_denominator",
 )
 
+# Each code system's declared parent codes, keyed by the system's property dcid.
+_DECLARED_PARENTS = {
+    config.code_system: frozenset(parent.dcid for parent in config.declared_parents)
+    for config in CODE_SYSTEMS
+    if config.declared_parents
+}
+
 
 def _entity_refs(
     entities: list[Mapping[str, Any]] | None, at: str, pointer: str, ctx: ScoreContext
@@ -58,14 +72,19 @@ def _spec_refs(spec: SpecView, ctx: ScoreContext) -> Iterator[tuple[str | None, 
     slot_at = f"{resolved_at}.slots[]"
     for i, slot in enumerate(spec.read("resolved.slots", ctx) or []):
         binding = f"{resolved}/slots/{i}/binding"
-        yield (
-            read_path(slot, "binding.value.ref.ref", ctx, at=slot_at),
-            f"{binding}/value/ref/ref",
-        )
+        declared = _DECLARED_PARENTS.get(read_path(slot, "key.property.ref", ctx, at=slot_at))
         values = read_path(slot, "binding.values", ctx, at=slot_at) or []
-        for j, value in enumerate(values):
-            dcid = read_path(value, "ref.ref", ctx, at=f"{slot_at}.binding.values[]")
-            yield dcid, f"{binding}/values/{j}/ref/ref"
+        bound = [
+            (read_path(slot, "binding.value.ref.ref", ctx, at=slot_at), f"{binding}/value/ref/ref"),
+            *(
+                (
+                    read_path(value, "ref.ref", ctx, at=f"{slot_at}.binding.values[]"),
+                    f"{binding}/values/{j}/ref/ref",
+                )
+                for j, value in enumerate(values)
+            ),
+        ]
+        yield from (ref for ref in bound if not declared or ref[0] not in declared)
 
     yield from _entity_refs(
         spec.read("resolved.entities", ctx),

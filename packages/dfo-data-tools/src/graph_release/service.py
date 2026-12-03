@@ -12,7 +12,7 @@ release. The download needs no guard, since the local directory is an
 in-memory filesystem on Cloud Run and the files are resident whether or not a
 guard is held. The views live on the heap, where they would otherwise sit
 beside the old release's views and every frame being built. On the Datasets
-surface and its worker the guard is `MaterialisePermits.every_permit`, so the
+surface and its worker the guard is `ByteLedger.exclusive`, so the
 build and the flip wait for those frames to finish, and no frame starts until
 the flip ends. A failed recheck keeps the served release, leaves the guards
 and logs `graph_release_recheck_failed`. A release refused for what its bytes hold
@@ -34,7 +34,7 @@ that fails unlinks every file no live release holds, so its downloads do not
 stay resident.
 
 Opening a release builds its serving views (`graph_release.views`): the code index, the
-measure index and the `CoverageIndex`, and its origin view (`graph_release.origin`). They are
+measure index, the `CoverageIndex` and the entity records, and its origin view (`graph_release.origin`). They are
 built in the thread that opens the release, so at construction or in the recheck inside the
 swap guards, and live on the `Release`, so they die with it. A release whose views do not build
 is refused as an unreadable one is, and its files are unlinked. Construction raises, and a
@@ -42,6 +42,11 @@ recheck keeps the served release. After the first load and after each swap, that
 the memory the load freed back to the OS (`_return_freed_memory`). The process's member
 enumerator drops the member groups of each release the service replaces
 (`statvar_members.MemberEnumerator.follow_swaps`).
+
+Callbacks registered with `before_serve` run with each new release after its views build and
+before the flip, so what they build for it (the resolver pack of its entity records,
+`entity_resolution.follow_swaps`) is ready for its first request; one that raises fails the
+recheck.
 
 A `Release` the service opened knows whether the service still serves it (`Release.served`),
 so a request bound to a replaced release can refuse rather than build a frame beside both
@@ -76,6 +81,7 @@ from code_index.types import MeasureIndex
 from dfo_platform.cloud_logging import log_event
 from dfo_platform.singleton import RefCountedSingleton
 from graph_release.context import URI_ENV_VAR, release_uri
+from graph_release.entities import ReleaseEntities
 from graph_release.format import (
     LoadedRelease,
     Manifest,
@@ -89,6 +95,7 @@ from graph_release.views import (
     imported_data_digest,
     release_code_indexes,
     release_coverage_index,
+    release_entities,
 )
 from series_coverage.index import CoverageIndex
 
@@ -96,7 +103,7 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_RECHECK_SECONDS = 60.0
 
-# A permit drain longer than this already turns waiting mints into `MintBackpressure`.
+# A ledger drain longer than this already turns waiting mints into `MintBackpressure`.
 _DRAIN_WARNING_SECONDS = 30.0
 
 # Failures the same release raises on every load, so a recheck does not load it again.
@@ -184,6 +191,7 @@ class ReleaseViews:
     code_index: CodeIndex
     measure_index: MeasureIndex
     coverage: CoverageIndex
+    entities: ReleaseEntities
 
 
 def build_release_views(loaded: LoadedRelease) -> ReleaseViews:
@@ -197,6 +205,7 @@ def build_release_views(loaded: LoadedRelease) -> ReleaseViews:
     population refuse until a release places every destination."""
     code_index, measure_index = release_code_indexes(loaded)
     coverage = release_coverage_index(loaded)
+    entities = release_entities(loaded)
     for unclassified in population_check(code_index, coverage).unclassified.values():
         log_event(
             logger,
@@ -208,7 +217,9 @@ def build_release_views(loaded: LoadedRelease) -> ReleaseViews:
             destinations=list(unclassified.destinations),
             unlisted=list(unclassified.unlisted),
         )
-    return ReleaseViews(code_index=code_index, measure_index=measure_index, coverage=coverage)
+    return ReleaseViews(
+        code_index=code_index, measure_index=measure_index, coverage=coverage, entities=entities
+    )
 
 
 @dataclass(frozen=True, eq=False)
@@ -351,6 +362,7 @@ class ReleaseService:
         self._hooks_lock = threading.Lock()
         self._swap_guards: tuple[Callable[[], AbstractContextManager[object]], ...] = ()
         self._swap_callbacks: tuple[Callable[[Release], None], ...] = ()
+        self._serve_callbacks: tuple[Callable[[Release], None], ...] = ()
         # Written and read under the load lock.
         self._refused: _Refusal | None = None
         # `snapshot()` reads this reference lock-free. The GIL makes its assignment atomic.
@@ -396,6 +408,21 @@ class ReleaseService:
         def unregister() -> None:
             with self._hooks_lock:
                 self._swap_callbacks = tuple(c for c in self._swap_callbacks if c is not callback)
+
+        return unregister
+
+    def before_serve(self, callback: Callable[[Release], None]) -> Callable[[], None]:
+        """Calls `callback` with each new release once its views build and before it is
+        served, inside the swap guards, so whatever the callback prepares for the release is
+        ready for the first request bound to it. A callback that raises fails the recheck,
+        which keeps the served release and loads the new one again at the next recheck. Returns
+        the function that unregisters it."""
+        with self._hooks_lock:
+            self._serve_callbacks = (*self._serve_callbacks, callback)
+
+        def unregister() -> None:
+            with self._hooks_lock:
+                self._serve_callbacks = tuple(c for c in self._serve_callbacks if c is not callback)
 
         return unregister
 
@@ -482,6 +509,7 @@ class ReleaseService:
                 with ExitStack() as guards:
                     with self._hooks_lock:
                         registered, callbacks = self._swap_guards, self._swap_callbacks
+                        preparers = self._serve_callbacks
                     drain_started = time.monotonic()
                     try:
                         with _warn_while_draining(served=replaced, pointer=pointer_id):
@@ -494,6 +522,8 @@ class ReleaseService:
                     # The views build inside the guards, so they are never resident beside a
                     # frame.
                     release = self._release(loaded)
+                    for prepare in preparers:
+                        prepare(release)
                     build_seconds = time.monotonic() - build_started
                     self._served = _Served(release=release, checked_at=self._clock())
                     self._refused = None

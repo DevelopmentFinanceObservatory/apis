@@ -167,6 +167,8 @@ def test_a_pivot_on_a_coded_column_names_its_headings_in_the_codes_table(
     [
         ("financingProvider", "Provider"),
         ("financingRecipient", "Recipient"),
+        # IATI's extender shares the provider's flow axis and reads as the extending agency.
+        ("financingExtender", "Agency"),
         # A creditor shares the provider's flow axis and keeps its own noun.
         ("creditor", "Creditor"),
         ("debtor", "Debtor"),
@@ -193,16 +195,17 @@ def test_a_role_column_and_its_name_column_read_the_role_noun(role, noun):
 
 
 @pytest.mark.parametrize(
-    ("role", "title", "party_words"),
+    ("role", "title", "party_words", "plural"),
     [
-        ("financingProvider", "Provider kind", "`official` or `private`"),
-        ("creditor", "Creditor kind", "`official` or `private`"),
-        ("financingRecipient", "Recipient kind", "`country or organisation`"),
-        ("debtor", "Debtor kind", "`country or organisation`"),
+        ("financingProvider", "Provider kind", "`official` or `private`", "providers"),
+        ("financingExtender", "Agency kind", "`official` or `private`", "agencies"),
+        ("creditor", "Creditor kind", "`official` or `private`", "creditors"),
+        ("financingRecipient", "Recipient kind", "`country or organisation`", "recipients"),
+        ("debtor", "Debtor kind", "`country or organisation`", "debtors"),
     ],
 )
 def test_a_party_roles_kind_column_reads_its_role_and_what_its_parties_read(
-    role, title, party_words
+    role, title, party_words, plural
 ):
     table = Table(
         columns=("stat_var", role, f"{role}_kind"),
@@ -215,4 +218,5 @@ def test_a_party_roles_kind_column_reads_its_role_and_what_its_parties_read(
 
     assert doc.title == title
     assert party_words in doc.description
+    assert f"other {plural}' figures" in doc.description
     assert "party" not in doc.description

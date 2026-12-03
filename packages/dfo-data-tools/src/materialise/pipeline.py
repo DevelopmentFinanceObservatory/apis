@@ -10,6 +10,8 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+import pyarrow as pa
+
 from code_index.types import ComponentRole, PartyRow
 from dc_sdmx import EntityFilter, SdmxClient
 from materialise.ceiling import DEFAULT_SYNC_CEILING_ROWS
@@ -17,7 +19,6 @@ from materialise.codes import MaterialisationWarning
 from materialise.content_version import mint_version
 from materialise.convert import ConversionRecord
 from materialise.dependencies import Dependencies, build_dependencies
-from materialise.enrichment import EnrichmentLookup
 from materialise.errors import FacetBindingUnsupportedError, MaterialisationUsageError
 from materialise.facets import (
     CollectionFacetProbe,
@@ -35,6 +36,7 @@ from materialise.finish import (
 )
 from materialise.frame_build import Frame
 from materialise.generation import (
+    AbsentRule,
     SpanRead,
     _finish_preview_member,
     _flatten_bound_entities,
@@ -44,15 +46,15 @@ from materialise.generation import (
     _PreparedPreview,
     _PreviewOutcome,
     _select_member_facets,
+    absent_zero_members,
     bare_stat_var_ref,
     dispatched_provenances,
-    reads_absent_as_zero,
 )
 from materialise.graph import Facet, GraphReader
 from materialise.group_facets import group_breadth, group_variable_breadth, select_group_facets
 from materialise.held_runs import HeldRun
 from materialise.member_conversion import decide_member_conversion, refuse_if_every_row_omitted
-from materialise.profile import OutputProfile
+from materialise.profile import MeasuredProfile
 from materialise.progress import RowProgress
 from materialise.rate_tables import RateTableCache
 from materialise.reported_share import YearTotals
@@ -123,6 +125,12 @@ class MaterialisationRequest:
     # requests of one component materialise together, and a composite's components compose
     # into one frame (`materialise.composite.compose_components`).
     component: ComponentRole | None = None
+    # The StatVar's `statType` and `measurementDenominator` as the graph read of a pinned
+    # `dcid:` shape states them (`datasets_api.shape.resolve_shape`), carried into the trace's
+    # `resolved_stat_vars` entry. None on a request whose arcs the code index or the
+    # definition's identity states.
+    stat_type: str | None = None
+    measurement_denominator: str | None = None
 
     def __post_init__(self) -> None:
         for axis, binding in self.facet_bindings.items():
@@ -172,6 +180,10 @@ class MaterialisationResult:
     `read_series` maps each request's `stat_var` to the series its read holds under any
     window (`window.ReadSeries`): the facets it dispatched and the rows a conversion left
     out. No dependency fingerprint holds it outside a `latest` window's `latest_years`.
+    `latest_served` maps the `stat_var` of each request of a `latest` read to the series its
+    served cross-section holds after every filter deciding what is served, one row each of
+    the request's declared role columns it serves; a request serving nothing maps to no
+    rows. It is empty for every other window.
     `countries_fallback` is true when a request binding no place was served the countries
     with data in place of every place (`place_scope.DefaultPlaceScope`) and rows were served.
     `unserved_members` are the `stat_var`s of a group's requests that hold no facet of the
@@ -184,6 +196,9 @@ class MaterialisationResult:
     `held_runs` holds the runs of partial and projected years the read's sources hold past
     its served actual years, whatever its window, one per kind and source
     (`materialise.held_runs`): the runs the cut holds back unless the window opts in.
+    `output_profile` is the frame's measured profile, whose role columns' graph fields its
+    caller reads (`MeasuredProfile.labelled`), so materialisation reads no graph to profile
+    the frame.
     """
 
     frame_chunks: Callable[[], Iterator[Frame]]
@@ -193,7 +208,7 @@ class MaterialisationResult:
     coverage: Coverage
     warnings: tuple[MaterialisationWarning, ...]
     series_statistics: SeriesStatisticsFile
-    output_profile: OutputProfile
+    output_profile: MeasuredProfile
     conversion_record: ConversionRecord | None
     member_conversion_records: Mapping[str, ConversionRecord | None]
     dependencies: Dependencies
@@ -204,6 +219,7 @@ class MaterialisationResult:
     probe_empty: bool = False
     latest_years: Mapping[str, LatestYear] = field(default_factory=dict)
     read_series: Mapping[str, ReadSeries] = field(default_factory=dict)
+    latest_served: Mapping[str, pa.Table] = field(default_factory=dict)
     countries_fallback: bool = False
     unserved_members: tuple[str, ...] = ()
     year_totals: Mapping[tuple[str | None, str], YearTotals] = field(default_factory=dict)
@@ -300,7 +316,6 @@ def materialise_group(
     ceiling: int = DEFAULT_SYNC_CEILING_ROWS,
     materialiser_build: str,
     capability_version: str,
-    enrichment: EnrichmentLookup,
     parties: Mapping[str, PartyRow],
     member_concurrency: int = DEFAULT_MEMBER_CONCURRENCY,
     rate_cache: RateTableCache | None = None,
@@ -308,7 +323,7 @@ def materialise_group(
     coverage: CoverageIndex | None = None,
     deadline: float | None = None,
     progress: RowProgress | None = None,
-    absent_reads_zero: Callable[[str], bool] | None = None,
+    absent_reads_zero: AbsentRule | None = None,
 ) -> MaterialisationResult:
     """Generate and finish a group. Returns one frame, trace and content version covering every
     member.
@@ -331,12 +346,13 @@ def materialise_group(
     the same entity scope and `latest` status, and fetch each chunk with one SDMX call. At most
     `member_concurrency` chunks run at once. The aggregate row ceiling applies to the group.
 
-    A `latest` window serves each role-bearing member at the year `coverage` elects for it
-    (`CoverageIndex.elected_years`) over the facets the member dispatches, under its bound
-    roles and the request's source scope, less the entities a conversion omits. The read
-    stays `LATEST`, and a member with a series ending after its year is read once more at
-    that year. A member whose elected year no row holds serves the newest period any of its
-    series holds, as a member that elects no year does, and `latest_years` records both.
+    A `latest` window serves one period for the whole group: the year `coverage` elects over
+    the pooled series of every member (`generation.family_latest_year`), each member counting
+    the facets it dispatches, under its bound roles and the request's source scope, less the
+    entities a conversion omits. Every chunk reads that year alone, and a member with no row
+    in it serves nothing. A group the index elects no year for, or whose year no member
+    holds a row of, serves the newest period across the read, and `latest_years` records
+    the year elected and the year served.
 
     `precomputed_probe` must match requests in order, and generation reuses it. What its UN reads
     could not serve joins the caller's `recording_un_blocked_places` record. Groups above the
@@ -356,11 +372,12 @@ def materialise_group(
     omitted, the call refuses `currency_unmapped` naming the unnamed entities, else
     `deflator_missing` naming each entity and year (`refuse_if_every_row_omitted`).
 
-    `absent_reads_zero` says whether a provenance reads an absent member as zero
-    (`code_index.members.absent_member_reads_zero`), the rule a sum over the frame reads. A
-    group served from one provenance it holds true for raises no warning for its members
-    holding no observation in the requested years (`finish._build_warnings`). Without it
-    every provenance reads unknown.
+    `absent_reads_zero` says whether a dataset reads an absent observation of a member
+    provenance in a year as zero (`generation.AbsentRule`,
+    `code_index.members.absent_reads_zero_in`), the rule a sum over the frame reads. A group
+    served from one dataset raises no warning for a member holding no observation in the
+    requested years that it reads as zero in each of them (`generation.absent_zero_members`,
+    `finish._build_warnings`). Without it every dataset reads unknown.
     """
     if not requests:
         raise MaterialisationUsageError("materialise_group requires at least one member")
@@ -395,7 +412,6 @@ def materialise_group(
             graph_revision=graph_revision,
             materialiser_build=materialiser_build,
             capability_version=capability_version,
-            enrichment=enrichment,
             parties=parties,
             dependencies=build_dependencies(
                 requests,
@@ -430,9 +446,16 @@ def materialise_group(
         graph_revision=graph_revision,
         materialiser_build=materialiser_build,
         capability_version=capability_version,
-        enrichment=enrichment,
         parties=parties,
-        absent_reads_zero=reads_absent_as_zero(outcome.selections, absent_reads_zero),
+        zero_absent_members=absent_zero_members(
+            outcome.selections,
+            absent_reads_zero,
+            member_provenances={
+                member: outcome.member_provenances.get(member, frozenset())
+                for member in outcome.out_of_window_members
+            },
+            window=outcome.applied_window,
+        ),
         dependencies=build_dependencies(
             requests,
             source_refs=served,
@@ -453,7 +476,6 @@ def materialise_spec(
     ceiling: int = DEFAULT_SYNC_CEILING_ROWS,
     materialiser_build: str,
     capability_version: str,
-    enrichment: EnrichmentLookup,
     parties: Mapping[str, PartyRow],
     rate_cache: RateTableCache | None = None,
     coverage: CoverageIndex | None = None,
@@ -474,7 +496,6 @@ def materialise_spec(
         ceiling=ceiling,
         materialiser_build=materialiser_build,
         capability_version=capability_version,
-        enrichment=enrichment,
         parties=parties,
         rate_cache=rate_cache,
         coverage=coverage,

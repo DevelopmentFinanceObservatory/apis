@@ -141,9 +141,8 @@ call, cache hit or not, so a later takedown refuses the next load.
 on every load from the version record and the files linked under it, the read the revocation
 check makes (`datasets_api.recorded_rendering.rendering_of`, as `StoredRendering.to_record`), since
 a later fetch can link a file of another rendering under the same version. A version whose
-records do not say has none. A derived frame's is its recipe's `normal_form_hash`, read with
-the recipe and cached with it, and a derived frame with no recipe yet, or of a store with no
-recipe reader, has none.
+records do not say has none. A derived frame has none: its recipe row in the recipe store holds
+its identity, which the render routes read there (`presentation_api.doors.render`).
 
 `pin()` records a presentation reference and promotes working artifacts to pinned. A derived
 frame pins with the root versions its recipe names, and theirs in turn, by the rule
@@ -224,9 +223,9 @@ from dataset_store.snapshot import (
 )
 from datasets_api.allowance import AllowanceExhausted, SharedAllowanceLedger
 from datasets_api.codes_snapshot import SpecNotFound
-from datasets_api.config import DEFAULT_GROUPBY_FOLD_MAX_ROWS
-from datasets_api.derived import recipe_citation
-from datasets_api.description_record import composed_variables, title_named
+from datasets_api.config import DEFAULT_FRAME1_DECODE_MAX_BYTES
+from datasets_api.derived import recipe_citation, served_run_warnings
+from datasets_api.description_record import composed_variables, served_record, title_named
 from datasets_api.doors.publish import PUBLISH_MAX_ROWS
 from datasets_api.manifest import (
     HEALED_FIELDS,
@@ -237,7 +236,8 @@ from datasets_api.manifest import (
 from datasets_api.manifest_models import CitationModel
 from datasets_api.recipe_store import RecipeReader, RecipeRecord
 from datasets_api.recorded_rendering import RenderingNotRecorded, rendering_of
-from datasets_api.render import frame1_decode_max_bytes, servable_frame_location
+from datasets_api.render import servable_frame_location
+from datasets_api.reporter_counts import overlapping_reporters
 from datasets_api.retention_admission import (
     CopyClaimUnsettled,
     OpenPinBudgetExhausted,
@@ -255,7 +255,7 @@ from description.steps_text import bound_entities, composed_names, step_output_n
 from description.vocabulary import SourceDocumentFacts, Vocabulary, build_vocabulary
 from description.world_bank import WORLD_BANK_NAMESPACE
 from dfo_platform.caller import Caller
-from dfo_platform.columns import PROVENANCE_COLUMN
+from dfo_platform.columns import PROVENANCE_COLUMN, REPORTING_ORGANISATION_COLUMN
 from dfo_platform.executor import submit_with_context
 from dfo_platform.timings import phase
 from graph_generation import GenerationStamp
@@ -287,10 +287,16 @@ __all__ = [
     "FRAME1_MEDIA_TYPE",
     "PRESENTATION_PIN_REFERENCE_KIND",
     "PRESENTATION_PRINCIPAL_PREFIX",
+    "BytesPastBound",
     "DescriptionReader",
+    "FrameRefusal",
     "LiveFrameStore",
+    "RowsPastBound",
+    "drawable_frame",
     "frame_reads_bounded_by",
+    "frame_refusal",
     "input_versions",
+    "recorded_frame_rows",
 ]
 
 logger = logging.getLogger(__name__)
@@ -430,6 +436,38 @@ def frame_reads_bounded_by(*, timeout_seconds: float) -> Iterator[None]:
         _door_deadline.reset(token)
 
 
+def drawable_frame(stored: ServableVersion, *, now: datetime.datetime) -> StoredArtifactLocation:
+    """The servable stored frame of the version `stored` at `now`
+    (`datasets_api.render.servable_frame_location`), the one `LiveFrameStore.load` reads, for
+    a dataset and an `ops_` version alike. The version is read already, so its revocation is
+    settled.
+
+    Raises:
+        FrameUnavailable: `expired` when no location of the version is servable, as for a
+            version whose working links aged out, and `missing_rendering` when no servable
+            location holds a canonical frame or a frame1 document.
+    """
+    version = stored.version
+    if not stored.servable:
+        raise FrameUnavailable(
+            reason="expired",
+            detail=(
+                f"no servable artifact location for spec_id {version.subject_id!r} "
+                f"content_version {version.content_version!r}"
+            ),
+        )
+    canonical = servable_frame_location(stored.servable, now=now)
+    if canonical is None:
+        raise FrameUnavailable(
+            reason="missing_rendering",
+            detail=(
+                f"no servable stored frame for spec_id {version.subject_id!r} "
+                f"content_version {version.content_version!r}"
+            ),
+        )
+    return canonical
+
+
 def _revoked(*, spec_id: str, content_version: str, reason: str | None) -> FrameUnavailable:
     """Build a revoked-frame refusal using the requested IDs, including when its base was
     revoked.
@@ -517,59 +555,101 @@ def _decode_frame(
     """The frame1 document `data` holds and the bytes the cache counts for it, `_document_bytes`
     of its rows and columns. Both stored forms read into a canonical frame table and build the
     document from it through `canonical_frame_document`, so their cells are shared alike: a
-    canonical frame read as one (`_canonical_table`), bounded by `max_rows` before any row is
-    decoded, and a frame1 document through `materialise.formats.read_frame1`, the one reader
-    Datasets reads it by, which checks every cell. A frame1 document is not row-bounded: it
-    predates canonical frames, and `datasets_api.maintenance.run_backfill_frame1` gives such a
-    version a canonical frame. `_decoding` refuses what does not decode."""
+    canonical frame refused past `max_rows` on its Parquet footer (`frame_refusal`) before any
+    row is decoded, then read by `read_canonical_frame_table`, the check Datasets reads one by,
+    and a frame1 document through `materialise.formats.read_frame1`, the one reader Datasets
+    reads it by, which checks every cell. A frame1 document is not row-bounded: it predates
+    canonical frames, and `datasets_api.maintenance.run_backfill_frame1` gives such a version a
+    canonical frame when this load reads that frame. `_decoding` refuses what does not
+    decode."""
     with _decoding(location):
         if location.media_type == FRAME1_MEDIA_TYPE:
             table = read_frame1(data).table
         else:
-            table = _canonical_table(data, location=location, max_rows=max_rows)
+            refusal = frame_refusal(location.media_type, data=data, max_rows=max_rows)
+            if refusal is not None:
+                raise _refused(location, refusal)
+            table = read_canonical_frame_table(data)
         doc = canonical_frame_document(table)
     rows = cast("Sequence[Sequence[object]]", doc["rows"])
     return doc, _document_bytes(rows=len(rows), columns=len(cast("Sequence[str]", doc["columns"])))
 
 
-def _canonical_table(data: bytes, *, location: StoredArtifactLocation, max_rows: int) -> pa.Table:
-    """The table of the canonical frame `data` holds, refused past `max_rows` from its footer
-    before any row is decoded, then read by `read_canonical_frame_table`, the check Datasets
-    reads one by.
+@dataclass(frozen=True)
+class RowsPastBound:
+    """A canonical frame of `rows` rows, more than the `max_rows` the card load reads."""
+
+    rows: int
+    max_rows: int
+
+
+@dataclass(frozen=True)
+class BytesPastBound:
+    """A frame1 document recorded at `size_bytes`, more than the `max_bytes` the card load
+    decodes."""
+
+    size_bytes: int
+    max_bytes: int
+
+
+type FrameRefusal = RowsPastBound | BytesPastBound
+"""Why the card load refuses a stored frame (`frame_refusal`)."""
+
+
+def frame_refusal(
+    media_type: str,
+    *,
+    size_bytes: int | None = None,
+    rows: int | None = None,
+    data: bytes | None = None,
+    max_rows: int = PUBLISH_MAX_ROWS,
+    frame1_max_bytes: int = DEFAULT_FRAME1_DECODE_MAX_BYTES,
+) -> FrameRefusal | None:
+    """Why `LiveFrameStore.load` refuses a stored frame of `media_type`, or `None` when it reads
+    it: the one admission check the load, `datasets_api.maintenance`'s `backfill-frame1` and its
+    reference gate share. The defaults are the bounds the load runs with in production.
+
+    A frame1 document is refused when `size_bytes`, its recorded size, passes
+    `frame1_max_bytes`, and holds no row bound. A canonical frame is refused when it holds more
+    than `max_rows` rows: by `rows`, a count its version records or the caller holds, or else by
+    the count the Parquet footer of `data`, its bytes, states, read before any row is decoded.
+    Its size does not bound it.
 
     Raises:
-        FrameError, pa.ArrowException, OSError: As `read_canonical_frame_table`.
-        FrameUnavailable: `missing_rendering` past `max_rows`.
+        ValueError: A frame1 document is given no `size_bytes`.
+        pa.ArrowException, OSError: `data`'s footer does not read as Parquet.
     """
-    rows = pq.ParquetFile(pa.BufferReader(data)).metadata.num_rows
-    if rows > max_rows:
-        raise _over_row_bound(location, rows=rows, max_rows=max_rows)
-    return read_canonical_frame_table(data)
+    if media_type == FRAME1_MEDIA_TYPE:
+        if size_bytes is None:
+            raise ValueError("a frame1 document's admission needs its recorded size")
+        if size_bytes > frame1_max_bytes:
+            return BytesPastBound(size_bytes=size_bytes, max_bytes=frame1_max_bytes)
+        return None
+    if rows is None and data is not None:
+        rows = pq.ParquetFile(pa.BufferReader(data)).metadata.num_rows
+    if rows is not None and rows > max_rows:
+        return RowsPastBound(rows=rows, max_rows=max_rows)
+    return None
 
 
-def _over_row_bound(
-    location: StoredArtifactLocation, *, rows: int, max_rows: int
-) -> FrameUnavailable:
-    return FrameUnavailable(
-        reason="missing_rendering",
-        detail=(
-            f"artifact_digest {location.artifact_digest!r} holds {rows} rows, over the "
-            f"{max_rows} rows Presentation loads"
-        ),
-    )
+def _refused(location: StoredArtifactLocation, refusal: FrameRefusal) -> FrameUnavailable:
+    """The `missing_rendering` the load answers for the stored frame at `location` that
+    `frame_refusal` refuses."""
+    match refusal:
+        case RowsPastBound(rows=rows, max_rows=max_rows):
+            detail = (
+                f"artifact_digest {location.artifact_digest!r} holds {rows} rows, over the "
+                f"{max_rows} rows Presentation loads"
+            )
+        case BytesPastBound(size_bytes=size_bytes, max_bytes=max_bytes):
+            detail = (
+                f"artifact_digest {location.artifact_digest!r} is a frame1 document of "
+                f"{size_bytes} bytes, over the {max_bytes} bytes Presentation decodes"
+            )
+    return FrameUnavailable(reason="missing_rendering", detail=detail)
 
 
-def _over_byte_bound(location: StoredArtifactLocation, *, max_bytes: int) -> FrameUnavailable:
-    return FrameUnavailable(
-        reason="missing_rendering",
-        detail=(
-            f"artifact_digest {location.artifact_digest!r} is a frame1 document of "
-            f"{location.size_bytes} bytes, over the {max_bytes} bytes Presentation decodes"
-        ),
-    )
-
-
-def _recorded_rows(stored: StoredVersion) -> int | None:
+def recorded_frame_rows(stored: StoredVersion) -> int | None:
     """The row count a dataset version's facts record as `coverage.rows`, or `None` for a
     published frame's lineage, which records none."""
     if not isinstance(stored.facts, ManifestFacts):
@@ -707,6 +787,17 @@ def _code_labels(
             ):
                 labels[cell] = code.label
     return labels
+
+
+def _overlapping_under(
+    doc: Mapping[str, object], *, index: Callable[[], CodeIndex]
+) -> frozenset[str]:
+    """The overlap policy a card counts the frame `doc`'s reporting organisations under
+    (`reporter_counts.overlapping_reporters`), none for a frame holding no reporter column.
+    `index` is called only for a frame holding one."""
+    if REPORTING_ORGANISATION_COLUMN not in cast("Sequence[str]", doc["columns"]):
+        return frozenset()
+    return overlapping_reporters(index())
 
 
 def _codes_by_label(
@@ -906,9 +997,9 @@ class LiveFrameStore:
     docstring describes, for a caller that sets no door deadline. `frame_max_rows` bounds the
     rows of a canonical frame `load()` decodes, since the whole frame is built in memory. A
     larger frame refuses `missing_rendering`, before its object is fetched when the version's
-    facts record its row count. `fold_max_rows` is Datasets' `groupby_fold_max_rows`, which
-    bounds a frame1 document by its recorded size as a Datasets read that decodes it alone
-    bounds it (`render.frame1_decode_max_bytes`). A larger document refuses
+    facts record its row count. `frame1_max_bytes` is Datasets' `frame1_decode_max_bytes`
+    (`datasets_api.config.Frame1DecodeSettings`), which bounds a frame1 document by its
+    recorded size as a Datasets read bounds it. A larger document refuses
     `missing_rendering` before its object is fetched, so one stored document is served or
     refused by both surfaces alike.
     """
@@ -930,7 +1021,7 @@ class LiveFrameStore:
         cache_max_bytes: int = _FRAME_CACHE_MAX_BYTES,
         read_budget_seconds: float = _READ_BUDGET_SECONDS,
         frame_max_rows: int = PUBLISH_MAX_ROWS,
-        fold_max_rows: int = DEFAULT_GROUPBY_FOLD_MAX_ROWS,
+        frame1_max_bytes: int = DEFAULT_FRAME1_DECODE_MAX_BYTES,
     ) -> None:
         self._snapshots = snapshots
         self._artifacts = artifacts
@@ -946,7 +1037,7 @@ class LiveFrameStore:
         self._cache_max_bytes = cache_max_bytes
         self._read_budget_seconds = read_budget_seconds
         self._frame_max_rows = frame_max_rows
-        self._frame1_max_bytes = frame1_decode_max_bytes(fold_max_rows, folds=False)
+        self._frame1_max_bytes = frame1_max_bytes
         self._cache_lock = threading.Lock()
         self._cache: dict[tuple[str, str], _CachedFrame] = {}
         self._cache_bytes = 0
@@ -1011,23 +1102,34 @@ class LiveFrameStore:
     def _with_stored_record(
         self, cache_key: tuple[str, str], frame: ResolvedFrame, stored: StoredVersion
     ) -> ResolvedFrame:
-        """`frame` with the `incomplete_after` its version stores, read with the version
-        every load reads. A later mint of a dataset version replaces it
-        (`datasets_api.version_store`), so a cached frame takes the new record on its next
-        load, as it takes a version's changed continuations, and the cache keeps the frame
-        that holds it. A frame already holding it is returned as cached."""
+        """`frame` with the `incomplete_after` its version stores, read with the version every
+        load reads, and on the way out the reporter verdict its manifest serves
+        (`_served_record`). A later mint of a dataset version replaces the first
+        (`datasets_api.version_store`), so a cached frame takes it on its next load, as it takes
+        a version's changed continuations, and the cache keeps the frame that holds it. The
+        cache keeps the stored description record, so a recheck compares stored with stored,
+        and every load states the verdict afresh: a backfill rewrites a dataset version's
+        warnings and a run a computed version's run warning row. Neither reads a frame; a
+        computed version's verdict reads its recipe and run warning rows in one store read."""
         held = stored.facts.incomplete_after
         record = None if held is None else [dict(entry) for entry in held]
-        if frame.manifest.get("incomplete_after") == record:
+        if frame.manifest.get("incomplete_after") != record:
+            manifest = {k: v for k, v in frame.manifest.items() if k != "incomplete_after"}
+            if record is not None:
+                manifest["incomplete_after"] = record
+            updated = replace(frame, manifest=manifest)
+            entry = self._cache_get(cache_key)
+            if entry is not None and entry.resolved is frame:
+                self._cache_put(cache_key, replace(entry, resolved=updated), expected=entry)
+            frame = updated
+        described = self._served_record(
+            frame.description_record,
+            stored=stored,
+            frame_ref=FrameRef(spec_id=cache_key[0], content_version=cache_key[1]),
+        )
+        if described is frame.description_record:
             return frame
-        manifest = {k: v for k, v in frame.manifest.items() if k != "incomplete_after"}
-        if record is not None:
-            manifest["incomplete_after"] = record
-        updated = replace(frame, manifest=manifest)
-        entry = self._cache_get(cache_key)
-        if entry is not None and entry.resolved is frame:
-            self._cache_put(cache_key, replace(entry, resolved=updated), expected=entry)
-        return updated
+        return replace(frame, description_record=described)
 
     def _cached_or_resolved_frame(
         self,
@@ -1102,6 +1204,31 @@ class LiveFrameStore:
                 self._refreshing.discard(cache_key)
                 self._refresh_ended.notify_all()
 
+    def _served_record(
+        self, record: DescriptionRecord | None, *, stored: StoredVersion, frame_ref: FrameRef
+    ) -> DescriptionRecord | None:
+        """`record` with the reporter verdict the version's manifest serves, as the description
+        door states it (`description_record.served_record`): a dataset version's stored
+        warnings, which reads nothing, or a computed version's derived manifest warnings from
+        its serving run row (`derived.served_run_warnings`), left as stored with no
+        `recipe_reader`."""
+        if record is None:
+            return None
+        facts = stored.facts
+        if isinstance(facts, ManifestFacts):
+            return served_record(record, warnings=facts.warnings)
+        if self._recipe_reader is None:
+            return record
+        return served_record(
+            record,
+            warnings=served_run_warnings(
+                self._recipe_reader,
+                spec_id=frame_ref.spec_id,
+                content_version=frame_ref.content_version,
+                serving_policy=overlapping_reporters(self._code_index),
+            ),
+        )
+
     def _resolve(
         self,
         frame_ref: FrameRef,
@@ -1114,23 +1241,20 @@ class LiveFrameStore:
     ) -> ResolvedFrame:
         """Load the frame afresh when `cached` is `None`, or refresh what `cached` holds that is
         due, and cache the result in place of `cached` if the cache still holds it. A frame
-        loaded afresh carries `rendering`, which a derived frame's recipe replaces."""
+        loaded afresh carries `rendering`."""
         cache_key = (frame_ref.spec_id, frame_ref.content_version)
         now = self._now()
         document = version_document(stored)
         if cached is None:
-            recorded_rows = _recorded_rows(stored)
-            if (
-                canonical.media_type != FRAME1_MEDIA_TYPE
-                and recorded_rows is not None
-                and recorded_rows > self._frame_max_rows
-            ):
-                raise _over_row_bound(canonical, rows=recorded_rows, max_rows=self._frame_max_rows)
-            if (
-                canonical.media_type == FRAME1_MEDIA_TYPE
-                and canonical.size_bytes > self._frame1_max_bytes
-            ):
-                raise _over_byte_bound(canonical, max_bytes=self._frame1_max_bytes)
+            refusal = frame_refusal(
+                canonical.media_type,
+                size_bytes=canonical.size_bytes,
+                rows=recorded_frame_rows(stored),
+                max_rows=self._frame_max_rows,
+                frame1_max_bytes=self._frame1_max_bytes,
+            )
+            if refusal is not None:
+                raise _refused(canonical, refusal)
             record, inputs, description_final = self._description_records(frame_ref)
             data = self._fetch_bytes(canonical)
             doc, size_bytes = _decode_frame(data, location=canonical, max_rows=self._frame_max_rows)
@@ -1165,6 +1289,7 @@ class LiveFrameStore:
                     rows=cast("Sequence[Sequence[object]]", doc["rows"]),
                     index=lambda: self._code_index,
                 ),
+                overlapping_reporters=_overlapping_under(doc, index=lambda: self._code_index),
             )
             citation_due, citation_retry_at, anchor_final = True, None, False
             recheck_at = (
@@ -1247,8 +1372,6 @@ class LiveFrameStore:
             frame = replace(
                 frame, replay_key=recipe.replay_key if recipe is not None else None, anchor=anchor
             )
-            if recipe is not None:
-                frame = replace(frame, rendering={"normal_form_hash": recipe.normal_form_hash})
             labels_resolved = labels_resolved and anchor_labelled
         if citation_due:
             manifest, documents, citation_complete = self._cited_manifest(
@@ -1756,8 +1879,7 @@ class LiveFrameStore:
         `spec_` row is `unknown`. A missing `ops_` row is `ops_unsupported` until published.
         Revocation of the requested or base version yields `revoked`, under the ref's id and,
         for a ref naming a posted id, its served id too (`_revoked_under`, read here unless the
-        caller passes `revoked_under`). An unservable artifact yields `expired`. A version with
-        neither a canonical frame nor a frame1 document yields `missing_rendering`.
+        caller passes `revoked_under`). The stored frame is the version's `drawable_frame`.
         """
         now = self._now()
         try:
@@ -1796,25 +1918,7 @@ class LiveFrameStore:
                 reason=exc.reason,
             ) from None
 
-        if not stored.servable:
-            raise FrameUnavailable(
-                reason="expired",
-                detail=(
-                    f"no servable artifact location for spec_id {frame_ref.spec_id!r} "
-                    f"content_version {frame_ref.content_version!r}"
-                ),
-            )
-
-        canonical = servable_frame_location(stored.servable, now=now)
-        if canonical is None:
-            raise FrameUnavailable(
-                reason="missing_rendering",
-                detail=(
-                    f"no servable stored frame for spec_id {frame_ref.spec_id!r} "
-                    f"content_version {frame_ref.content_version!r}"
-                ),
-            )
-        return stored, canonical
+        return stored, drawable_frame(stored, now=now)
 
     def _fetch_bytes(self, canonical: StoredArtifactLocation) -> bytes:
         try:

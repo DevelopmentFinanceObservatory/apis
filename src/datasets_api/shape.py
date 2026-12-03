@@ -1,5 +1,6 @@
 """Resolve a `dcid:` StatVar's roles, constraint bindings, measured property,
-and population type for materialisation and role validation.
+population type, `statType` and `measurementDenominator` for materialisation and role
+validation.
 
 `observationProperties` declares entity roles. Absent and empty arcs both
 read as `()` and default to `observationAbout`. `constraintProperties`
@@ -37,6 +38,8 @@ _OBSERVATION_PROPERTIES = "observationProperties"
 _MEASURED_PROPERTY = "measuredProperty"
 _POPULATION_TYPE = "populationType"
 _CONSTRAINT_PROPERTIES = "constraintProperties"
+_STAT_TYPE = "statType"
+_MEASUREMENT_DENOMINATOR = "measurementDenominator"
 
 
 @dataclass(frozen=True)
@@ -51,6 +54,9 @@ class StatVarShape:
     (`MemberGroup.stub_candidates`).
     `component` is the component of a composite identity the shape was resolved for
     (`code_index.composites.component_identities`), and `None` for a plain identity's shape.
+    `stat_type` and `measurement_denominator` are the StatVar's arcs as `resolve_shape` reads
+    them, which the trace states for the move facts (`code_index.additivity`); `None` on a
+    shape member resolution builds, whose arcs the identity or the code index states.
     """
 
     stat_var: str
@@ -62,6 +68,8 @@ class StatVarShape:
     family: MemberFamily | None = None
     stub_candidates: tuple[str, ...] = ()
     component: ComponentIdentity | None = field(default=None, compare=False)
+    stat_type: str | None = None
+    measurement_denominator: str | None = None
 
 
 def resolve_shape(stat_var: str, *, graph: GraphReader) -> StatVarShape:
@@ -80,6 +88,8 @@ def resolve_shape(stat_var: str, *, graph: GraphReader) -> StatVarShape:
             _MEASURED_PROPERTY,
             _POPULATION_TYPE,
             _CONSTRAINT_PROPERTIES,
+            _STAT_TYPE,
+            _MEASUREMENT_DENOMINATOR,
         ),
     )
     if _STATISTICAL_VARIABLE not in arcs.get(_TYPE_OF, ()):
@@ -112,6 +122,8 @@ def resolve_shape(stat_var: str, *, graph: GraphReader) -> StatVarShape:
 
     population_values = arcs.get(_POPULATION_TYPE, ())
     population_type = population_values[0] if population_values else None
+    stat_types = arcs.get(_STAT_TYPE, ())
+    denominators = arcs.get(_MEASUREMENT_DENOMINATOR, ())
 
     return StatVarShape(
         stat_var=stat_var,
@@ -119,4 +131,6 @@ def resolve_shape(stat_var: str, *, graph: GraphReader) -> StatVarShape:
         slots=tuple(slots),
         measured_property=measured_property,
         population_type=population_type,
+        stat_type=stat_types[0] if stat_types else None,
+        measurement_denominator=denominators[0] if denominators else None,
     )

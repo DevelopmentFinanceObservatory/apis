@@ -2120,7 +2120,7 @@
         role: destination
 - id: crs-gross-disbursements-kenya
   query: gross disbursements to Kenya
-  why: Gross disbursements to Kenya binds nettingBasis Gross and financialFlowType Disbursement and resolves to the nominal FinancialFlow family.
+  why: Gross disbursements to a recipient over every sector read DAC2a's gross ODA received, the house table for a recipient total, from the DAC official donors.
   tags:
     directional_flow: na
     conjunction: none
@@ -2134,10 +2134,12 @@
           measurement_qualifier: Nominal
           measurement_denominator: null
         bound:
+          dac2aAidType: DAC2aAidType206
           financialFlowType: Disbursement
           nettingBasis: Gross
-        open: [crsCooperationModality, crsPurpose, crsTypeOfFinance, crsTypeOfFlow]
       entities:
+      - dcid: DACOfficialDonors
+        role: origin
       - dcid: country/KEN
         role: destination
 - id: crs-gross-disbursements-tof110-kenya

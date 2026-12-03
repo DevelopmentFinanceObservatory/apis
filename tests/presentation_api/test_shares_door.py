@@ -26,7 +26,12 @@ from assembler.errors import FrameUnavailable
 from assembler.fakes import FakeFrameStore, FakeReleaseRegistry, FakeRevisionStore
 from assembler.ports import FrameRef
 from assembler.testing import malaria_ethiopia_resolved_frame
-from assembler.write_token import SHARE_WRITE_TOKEN_PREFIX, mint_write_token
+from assembler.write_token import (
+    SHARE_WRITE_TOKEN_PREFIX,
+    mint_write_token,
+    request_digest,
+    write_token_digest,
+)
 from datasets_api import maintenance
 from datasets_api.allowance import AllowanceExhausted, AllowanceKind, LiveAllowanceLedger
 from datasets_api.principals import Grant, Principals
@@ -48,6 +53,7 @@ from presentation_api.doors import shares as shares_door
 from presentation_api.doors.shares import MAX_SHARE_PAYLOAD_BYTES, build_shares_door
 from presentation_api.live import LiveFrames
 from presentation_store import LiveShareStore, ShareCard, ShareRecord
+from presentation_store.ids import mint_share_id
 from tests.datasets_api._artifact_doubles import FakeArtifactStore
 from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
 from tests.presentation_store.conftest import FakePresentationStore
@@ -125,13 +131,15 @@ class _Door:
         assert resp.status_code == 201, resp.json()
         return resp.json()["component_id"]
 
-    def share(self, names, *, latest: bool, title: str | None = None):
+    def share(self, names, *, latest: bool, title: str | None = None, kind: str | None = None):
         body: dict[str, object] = {
             "cards": [{"component_id": self.cards[name], "revision": 1} for name in names],
             "latest": latest,
         }
         if title is not None:
             body["title"] = title
+        if kind is not None:
+            body["kind"] = kind
         return self.client.post("/api/presentation/shares", json=body, headers=_HEADERS)
 
     def replace(self, share_id: str, names, *, token: str | None):
@@ -166,6 +174,7 @@ class _Door:
         body = resp.json()
         names = {component_id: name for name, component_id in self.cards.items()}
         return {
+            "kind": body["kind"],
             "latest": body["mode"] == "live",
             "slots": [
                 {
@@ -233,55 +242,83 @@ def _assert_refused(resp, *, status: int, code: str) -> dict:
 
 
 _PUBLICATION = rule("publication")
+# The status each refusal code a publication vector names answers; any other code is a
+# write-token refusal, 403.
+_VECTOR_ERROR_STATUS = {"request_invalid": 400, "not_found": 404, "share_not_replaceable": 409}
+
+
+def _shown_as(door: _Door, share_id: str, expected: dict) -> dict[str, object]:
+    """The share read back, with `kind` only when the vector's outcome states one."""
+    shown = door.shown(share_id)
+    if "kind" not in expected:
+        shown.pop("kind")
+    return shown
 
 
 @pytest.mark.parametrize(
     "vector", _PUBLICATION["vectors"], ids=[v["name"] for v in _PUBLICATION["vectors"]]
 )
 def test_publication_vector(door: _Door, vector: dict):
+    # A share made with several cards is a canvas share, whatever kind a tokenless import names,
+    # and one made with one card takes the step's kind, a card share when it names none. An
+    # outcome without `kind`, from a spec-kit before outcomes named it, is compared without it.
+    named = {card for step in vector["steps"] for card in step.get("cards", ())}
+    for card in sorted(named - door.cards.keys()):
+        door.cards[card] = door._create_card(card)
+    # A step on a share no step created, or whose create was refused, names an id never minted.
+    unknown = (mint_share_id(), None)
     shares: dict[str, tuple[str, str | None]] = {}
     for step, outcome in zip(vector["steps"], vector["outcomes"], strict=True):
         name = step["share"]
         if step["op"] == "share":
-            if step.get("tokenless"):
-                # A guest's share, as the website import stores it: no write token at all.
-                stored = door.share_store.create_share(
-                    kind="card",
+            kind = "canvas" if len(step["cards"]) > 1 else (step.get("kind") or "card")
+        if step["op"] == "share" and step.get("tokenless"):
+            # A guest's share, as the website import stores it: no write token at all.
+            share_id = mint_share_id()
+            imported = door.import_share(
+                share_id,
+                _import_body(
+                    door,
+                    token=None,
+                    kind=step.get("kind", "card"),
                     mode="live" if step["latest"] else "snapshot",
-                    title=None,
-                    write_token_sha256=None,
-                    cards=[
-                        ShareCard(component_id=door.cards[card], revision=1, frame=None)
+                    slots=[
+                        {"component_id": door.cards[card], "revision": 1, "frame": None}
                         for card in step["cards"]
                     ],
-                    renderings={},
-                )
-                shares[name] = (stored.id, None)
-            else:
-                resp = door.share(step["cards"], latest=step["latest"])
+                ),
+            )
+            assert imported.status_code == 201, imported.json()
+            shares[name] = (share_id, None)
+            assert _shown_as(door, share_id, outcome["share"]) == outcome["share"]
+            assert door.read(share_id).json()["kind"] == kind
+            continue
+        if step["op"] == "share":
+            resp = door.share(step["cards"], latest=step["latest"], kind=step.get("kind"))
+            if "error" not in outcome:
                 assert resp.status_code == 201, resp.json()
                 assert resp.json()["latest"] is step["latest"]
                 shares[name] = (resp.json()["id"], resp.json()["write_token"])
-            assert door.shown(shares[name][0]) == outcome["share"]
-            continue
-
-        share_id, held = shares[name]
-        presented = {
-            None: None,
-            "held": held or mint_write_token(prefix=SHARE_WRITE_TOKEN_PREFIX),
-            "other": mint_write_token(prefix=SHARE_WRITE_TOKEN_PREFIX),
-        }[step.get("write_token")]
-        if step["op"] == "replace":
-            resp = door.replace(share_id, step["cards"], token=presented)
-        elif step["op"] == "unshare":
-            resp = door.unshare(share_id, token=presented)
+                assert _shown_as(door, shares[name][0], outcome["share"]) == outcome["share"]
+                assert door.read(shares[name][0]).json()["kind"] == kind
+                continue
         else:
-            assert step["op"] == "read"
-            assert door.shown(share_id) == outcome["share"]
-            continue
+            share_id, held = shares.get(name, unknown)
+            presented = {
+                None: None,
+                "held": held or mint_write_token(prefix=SHARE_WRITE_TOKEN_PREFIX),
+                "other": mint_write_token(prefix=SHARE_WRITE_TOKEN_PREFIX),
+            }[step.get("write_token")]
+            if step["op"] == "replace":
+                resp = door.replace(share_id, step["cards"], token=presented)
+            elif step["op"] == "unshare":
+                resp = door.unshare(share_id, token=presented)
+            else:
+                assert step["op"] == "read"
+                resp = door.read(share_id)
 
         if "error" in outcome:
-            status = 409 if outcome["error"] == "share_not_replaceable" else 403
+            status = _VECTOR_ERROR_STATUS.get(outcome["error"], 403)
             body = _assert_refused(resp, status=status, code=outcome["error"])
             assert body["retryable"] is False
         elif "removed" in outcome:
@@ -289,11 +326,11 @@ def test_publication_vector(door: _Door, vector: dict):
             assert door.read(share_id).status_code == 404
         else:
             assert resp.status_code == 200, resp.json()
-            assert door.shown(share_id) == outcome["share"]
+            assert _shown_as(door, share_id, outcome["share"]) == outcome["share"]
 
 
 def test_a_create_returns_the_page_embed_and_slot_data_urls_and_a_write_token(door: _Door):
-    resp = door.share(["cmp_a", "cmp_b"], latest=True, title="German ODA")
+    resp = door.share(["cmp_a", "cmp_b"], latest=True, title="German ODA", kind="canvas")
 
     assert resp.status_code == 201
     body = resp.json()
@@ -340,6 +377,91 @@ def test_a_retried_create_with_the_clients_token_answers_the_first_share(door: _
     assert replaced.status_code == 200, replaced.json()
 
 
+def _sdk_python_create(cards: list[dict[str, object]], token: str) -> dict[str, object]:
+    # dfo/_datasets/shares.py `share`: json={"cards": shown, "latest": latest, "write_token": token}
+    return {"cards": cards, "latest": True, "write_token": token}
+
+
+def _sdk_typescript_create(cards: list[dict[str, object]], token: str) -> dict[str, object]:
+    # datasets/shares.ts `share`: json: { cards: shown, latest, write_token: token }
+    return {"cards": cards, "latest": True, "write_token": token}
+
+
+@pytest.mark.parametrize(
+    ("names", "kind"),
+    [(["cmp_a", "cmp_b", "cmp_c"], "canvas"), (["cmp_a"], "card")],
+    ids=["several", "one"],
+)
+@pytest.mark.parametrize(
+    "create_body", [_sdk_python_create, _sdk_typescript_create], ids=["python", "typescript"]
+)
+def test_an_sdk_share_of_several_cards_is_a_canvas_its_replace_resizes(
+    door: _Door, create_body, names: list[str], kind: str
+):
+    """The SDKs name no kind, so a share of several cards is a canvas and a share of one a card.
+    A replace with another count, sent with the token in its header as the SDKs send it,
+    succeeds. Several cards make a card share a canvas, and one card leaves a canvas one."""
+    token = mint_write_token(prefix=SHARE_WRITE_TOKEN_PREFIX)
+    cards = [{"component_id": door.cards[name], "revision": 1} for name in names]
+
+    created = door.client.post(
+        "/api/presentation/shares", json=create_body(cards, token), headers=_HEADERS
+    )
+
+    assert created.status_code == 201, created.json()
+    share_id = created.json()["id"]
+    assert door.read(share_id).json()["kind"] == kind
+    assert door.shown(share_id)["slots"] == [
+        {"slot": n, "card": name} for n, name in enumerate(names, start=1)
+    ]
+    for replacement in (["cmp_e", "cmp_a", "cmp_b", "cmp_c"], ["cmp_d"]):
+        replaced = door.client.put(
+            f"/api/presentation/shares/{share_id}",
+            json={
+                "cards": [{"component_id": door.cards[name], "revision": 1} for name in replacement]
+            },
+            headers=_HEADERS | {_TOKEN_HEADER: token},
+        )
+        assert replaced.status_code == 200, replaced.json()
+        assert door.read(share_id).json()["kind"] == "canvas"
+        assert [slot["card"] for slot in door.shown(share_id)["slots"]][: len(replacement)] == (
+            replacement
+        )
+
+
+@pytest.mark.parametrize("kind", [None, "card"], ids=["no-kind", "card-kind"])
+def test_a_retry_of_a_card_share_stored_with_several_cards_answers_it(
+    door: _Door, kind: str | None
+):
+    """A card share stored with two cards, whose create reply was lost: its exact retry answers
+    that share, ahead of the card count the kind takes."""
+    token = mint_write_token(prefix=SHARE_WRITE_TOKEN_PREFIX)
+    cards = [{"component_id": door.cards[name], "revision": 1} for name in ("cmp_a", "cmp_b")]
+    stored = door.share_store.create_share(
+        kind="card",
+        mode="live",
+        title=None,
+        write_token_sha256=write_token_digest(token),
+        cards=[
+            ShareCard(component_id=card["component_id"], revision=1, frame=None) for card in cards
+        ],
+        renderings={},
+        create_request_sha256=request_digest(
+            {"cards": cards, "latest": True, "title": None, "kind": "card", "payload": None},
+            pointer="/payload",
+        ),
+    )
+    body: dict[str, object] = {"cards": cards, "latest": True, "write_token": token}
+    if kind is not None:
+        body["kind"] = kind
+
+    resp = door.client.post("/api/presentation/shares", json=body, headers=_HEADERS)
+
+    assert resp.status_code == 201, resp.json()
+    assert resp.json()["id"] == stored.id
+    assert door.allowances.spent == []
+
+
 def test_a_create_whose_pin_fails_gives_its_unit_back_so_the_retry_spends_one(
     door: _Door, monkeypatch: pytest.MonkeyPatch
 ):
@@ -362,7 +484,7 @@ def test_a_create_whose_pin_fails_gives_its_unit_back_so_the_retry_spends_one(
     ("change", "status", "code"),
     [
         ({"title": "Another"}, 400, "request_invalid"),
-        ({"names": ("cmp_a", "cmp_b")}, 400, "request_invalid"),
+        ({"names": ("cmp_b",)}, 400, "request_invalid"),
         ({"unshared": True}, 404, "not_found"),
     ],
     ids=["other-title", "other-cards", "share-taken-down"],
@@ -402,7 +524,7 @@ def test_a_create_with_a_malformed_token_refuses_request_invalid_and_spends_noth
 
 
 def test_a_replace_keeps_every_slot_url(door: _Door):
-    created = door.share(["cmp_a", "cmp_b"], latest=True).json()
+    created = door.share(["cmp_a", "cmp_b"], latest=True, kind="canvas").json()
 
     replaced = door.replace(created["id"], ["cmp_c"], token=created["write_token"]).json()
 
@@ -464,12 +586,13 @@ def test_a_replace_within_the_kinds_bounds_is_accepted(
     assert resp.status_code == 200, resp.json()
 
 
-def test_a_replace_of_a_card_share_with_no_cards_is_refused(door: _Door):
+def test_a_replace_of_a_card_share_with_no_card_is_refused(door: _Door):
     created = door.share(["cmp_a"], latest=True).json()
 
     resp = door.replace(created["id"], [], token=created["write_token"])
 
     _assert_refused(resp, status=400, code="request_invalid")
+    assert door.shown(created["id"])["slots"] == [{"slot": 1, "card": "cmp_a"}]
 
 
 def test_a_read_carries_the_stored_record_and_never_the_token(door: _Door):
@@ -508,8 +631,14 @@ def test_a_read_carries_the_stored_record_and_never_the_token(door: _Door):
         ("canvas", [], False, {"widgets": [{"id": "w1", "value": 3}]}),
         ("search", [], True, {"query": "aid to Kenya", "parts": []}),
         ("conversation", [], False, [{"role": "user", "text": "aid"}]),
+        (
+            "conversation",
+            ["cmp_a", "cmp_b"],
+            False,
+            {"messages": [{"role": "user", "text": "aid"}], "widgets": [{"id": "w1", "slot": 0}]},
+        ),
     ],
-    ids=["canvas-live", "canvas-without-slots", "search", "conversation"],
+    ids=["canvas-live", "canvas-without-slots", "search", "conversation", "conversation-slotted"],
 )
 def test_a_create_stores_its_kind_and_payload_and_reads_them_back(
     door: _Door, kind: str, names: list[str], latest: bool, payload: object
@@ -530,9 +659,23 @@ def test_a_create_stores_its_kind_and_payload_and_reads_them_back(
     assert (body["kind"], body["payload"], len(body["slots"])) == (kind, payload, len(names))
 
 
+def test_a_conversation_snapshot_with_cards_pins_each_frame_and_serves_each_slot(
+    door: _Door, frame_ref: FrameRef
+):
+    created = _create_of_kind(door, "conversation", ["cmp_a", "cmp_b"], latest=False)
+
+    assert set(door.frame_store.pins) == {
+        (frame_ref, door.cards["cmp_a"]),
+        (frame_ref, door.cards["cmp_b"]),
+    }
+    for slot in (1, 2):
+        resp = door.client.get(f"/api/presentation/shares/{created['id']}/slots/{slot}/data")
+        assert resp.status_code == 200, resp.json()
+
+
 @pytest.mark.parametrize("latest", [True, False], ids=["live", "snapshot"])
 def test_a_create_pins_the_frame_each_card_draws(door: _Door, frame_ref: FrameRef, latest: bool):
-    resp = door.share(["cmp_a", "cmp_b", "cmp_a"], latest=latest)
+    resp = door.share(["cmp_a", "cmp_b", "cmp_a"], latest=latest, kind="canvas")
 
     assert resp.status_code == 201
     assert set(door.frame_store.pins) == {
@@ -542,7 +685,7 @@ def test_a_create_pins_the_frame_each_card_draws(door: _Door, frame_ref: FrameRe
 
 
 def test_a_replace_pins_the_cards_the_share_did_not_show(door: _Door, frame_ref: FrameRef):
-    created = door.share(["cmp_a"], latest=True).json()
+    created = door.share(["cmp_a"], latest=True, kind="canvas").json()
     door.frame_store._pins.clear()
 
     door.replace(created["id"], ["cmp_a", "cmp_b"], token=created["write_token"])
@@ -707,7 +850,7 @@ def test_replace_and_delete_spend_no_allowance(door: _Door):
 def test_a_live_create_takes_at_most_twenty_data_cards(
     door: _Door, count: int, latest: bool, status: int
 ):
-    resp = door.share(["cmp_a"] * count, latest=latest)
+    resp = door.share(["cmp_a"] * count, latest=latest, kind="canvas")
 
     assert resp.status_code == status, resp.json()
     if status == 400:
@@ -716,7 +859,7 @@ def test_a_live_create_takes_at_most_twenty_data_cards(
 
 
 def test_a_replace_of_a_live_share_takes_at_most_twenty_data_cards(door: _Door):
-    created = door.share(["cmp_a"], latest=True).json()
+    created = door.share(["cmp_a"], latest=True, kind="canvas").json()
 
     past = door.replace(created["id"], ["cmp_b"] * 21, token=created["write_token"])
     at = door.replace(created["id"], ["cmp_b"] * 20, token=created["write_token"])
@@ -841,6 +984,7 @@ def test_a_card_write_under_the_publish_principal_spends_nothing(
         {"cards": [{"component_id": "cmp_x", "revision": 1}]},
         {"cards": [{"component_id": "cmp_x", "revision": 1}], "latest": "true"},
         {"cards": [], "latest": True},
+        {"cards": [{"component_id": "cmp_x", "revision": 1}] * 2, "latest": True, "kind": "card"},
         {"cards": [{"component_id": "cmp_x", "revision": 0}], "latest": True},
         {"cards": [{"component_id": "cmp_x", "revision": 1}], "latest": True, "style": "x"},
         {"cards": [{"component_id": "cmp_x", "revision": 1}], "latest": True, "kind": "search"},
@@ -851,6 +995,7 @@ def test_a_card_write_under_the_publish_principal_spends_nothing(
         "latest-missing",
         "latest-not-a-boolean",
         "no-cards",
+        "card-kind-with-two-cards",
         "revision-zero",
         "unknown-field",
         "search-with-cards",
@@ -1117,7 +1262,7 @@ def test_a_share_sample_states_each_live_share_and_nothing_about_its_owner(door:
         "m7Rp2wQz",
         _import_body(door, token=None, created_at="2026-10-01T00:00:00Z", mode="snapshot"),
     )
-    made = door.share(["cmp_a", "cmp_b"], latest=True).json()
+    made = door.share(["cmp_a", "cmp_b"], latest=True, kind="canvas").json()
     door.replace(made["id"], ["cmp_c"], token=made["write_token"])
     gone = door.share(["cmp_d"], latest=True).json()
     door.unshare(gone["id"], token=gone["write_token"])

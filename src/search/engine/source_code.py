@@ -1,8 +1,9 @@
 """Resolve a part's publisher series code (`ParsedPart.source_code`) to the StatVars it names.
 
 The release's code index records each series code the StatVars it lists carry on their
-`sourceIndicatorCode` arcs, with the StatVars that carry it under each provenance holding it
-(`CodeIndex.source_code_members`). A code's members replace recall's embedding resolve
+`sourceIndicatorCode` arcs, with the StatVars that carry it under each dataset holding it
+(`CodeIndex.source_code_members`, which reads two members of one declared dataset as one
+holder under the dataset's id). A code's members replace recall's embedding resolve
 (`interpret.recall`), and shape derivation, the twin election and bind run on them as on a
 recalled pool. "debt service" under DT.TDS.DEGG.CD elects the by-creditor variable when the
 part opens the creditor role and the aggregate when it does not.
@@ -12,9 +13,14 @@ allow (`compile_part_code`). It refuses `source_code_not_held` when no allowed p
 holds it, `source_code_ambiguous` when two allowed provenances hold it and the part names no
 source, and `source_code_shares_variable` when its source gives one of its StatVars another
 code too, so the StatVar cannot stand for the code alone (IDS gives one net-flow StatVar both
-DT.NFL.IMFC.CD and DT.NFL.MIDA.CD). A compiled code whose StatVars cannot answer the part
-refuses `source_code_not_held` later, from the part's pipeline (`ResolveState.no_data`).
-Each `source_code_not_held` names its cause (`NotHeldCause`).
+DT.NFL.IMFC.CD and DT.NFL.MIDA.CD). A code that pins a unit (`CodeIndex.source_code_unit`)
+stands alone when every code sharing its StatVars pins another (`stands_alone`). WEO's NGDPD
+names GDP in US dollars and NGDP the same StatVar in each place's national currency. Such a
+part binds the unit facet to its code's pin (`SeriesCodeMembers.unit`, `pin_binding`), and a
+unit the part states that names another currency refuses `source_code_not_held` with cause
+`unit`. A compiled code whose StatVars cannot answer the part refuses `source_code_not_held`
+later, from the part's pipeline (`ResolveState.no_data`). Each `source_code_not_held` names
+its cause (`NotHeldCause`).
 
 On the raw-text door the extraction names no code, and `scan_source_codes` finds one in the
 query's own words: a code the index holds, or a token written as a dotted series code
@@ -30,8 +36,15 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
 from code_index.query import CodeIndex
+from code_index.types import NationalCurrency, UnitPin
 from search.engine.retrieval.bound_values import elects_within
 from search.engine.source_scope import SourceReference, SourceScope, source_label
+from search.models import (
+    IdentityBindingValue,
+    IdentityCurrencyRole,
+    IdentityFacetBinding,
+    IdentityFacetValueNationalCurrency,
+)
 
 if TYPE_CHECKING:
     from search.models import BaseIdentity
@@ -40,11 +53,12 @@ type SourceCodeRefusalReason = Literal[
     "source_code_not_held", "source_code_ambiguous", "source_code_shares_variable"
 ]
 
-type NotHeldCause = Literal["unknown", "excluded", "not_served", "unanswerable"]
+type NotHeldCause = Literal["unknown", "excluded", "not_served", "unanswerable", "unit"]
 """Why a part's series code refuses `source_code_not_held`: the index holds no such code
 (`unknown`); the part's sources leave out every provenance holding it (`excluded`); the
-request's catalogue admits, or the graph confirms, none of its StatVars (`not_served`); or
-its StatVars cannot answer the part as asked (`unanswerable`)."""
+request's catalogue admits, or the graph confirms, none of its StatVars (`not_served`); its
+StatVars cannot answer the part as asked (`unanswerable`); or the part states a unit other
+than the one the code names (`unit`)."""
 
 # A token runs between whitespace, brackets, quotes and the separators prose puts between
 # words. `.`, `_` and `-` stay inside it, as series codes write them.
@@ -53,20 +67,23 @@ _TOKEN = re.compile("[^\\s()\\[\\]{}<>\"'\u2018\u2019\u201c\u201d,;:!?]+")
 _CODE_MARKS = re.compile(r"[._\d]")
 # A dotted series code as the World Bank writes one, held (DT.TDS.DEGG.CD) or not
 # (NY.GDP.MKTP.KD): a two-letter topic, then two or more segments of two to five capitals or
-# digits. Every code the index holds has this shape, and no query of the eval corpus or the
-# sentence panel holds a token of it that is not a code; OECD agency ids (OECD.DCD.FSD), web
-# hosts (www.oecd.org) and numbered targets (3.3.1) fall outside it.
+# digits. It catches dotted codes the index does not hold. A held code, dotted or not (WEO's
+# NGDPD), is found by lookup. No query of the eval corpus or the sentence panel holds a token
+# of this shape that is not a code; OECD agency ids (OECD.DCD.FSD), web hosts (www.oecd.org)
+# and numbered targets (3.3.1) fall outside it.
 _SERIES_CODE = re.compile(r"[A-Z]{2}(?:\.[A-Z0-9]{2,5}){2,}")
 
 
 @dataclass(frozen=True, slots=True)
 class SeriesCodeMembers:
-    """The StatVars `dcids`, sorted, that the provenance `provenance` gives the series code
-    `code`, upper-cased."""
+    """The StatVars `dcids`, sorted, that the dataset `provenance` (`CodeIndex.dataset_of`
+    of each provenance holding it) gives the series code `code`, upper-cased, and the unit
+    the code names there (`CodeIndex.source_code_unit`), `None` for a code that pins none."""
 
     code: str
     provenance: str
     dcids: tuple[str, ...]
+    unit: UnitPin | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,17 +92,20 @@ class SourceCodeRefusal:
     answers no_data with `reason`.
 
     `cause` says why a `source_code_not_held` refusal holds, and is `None` for the others.
-    `sources` are the provenances the refusal names: for `source_code_not_held`, every one
-    whose codes the index holds when the cause is `unknown` and the ones holding the code
-    otherwise; for `source_code_ambiguous`, the part's allowed ones holding the code.
+    `sources` are the datasets the refusal names (`CodeIndex.dataset_of`, a plain table being
+    its own): for `source_code_not_held`, every one whose codes the index holds when the
+    cause is `unknown` and the ones holding the code otherwise; for `source_code_ambiguous`,
+    the part's allowed ones holding the code.
     `shared_codes` are the other codes the code's source gives its StatVars, for
-    `source_code_shares_variable`."""
+    `source_code_shares_variable`. `unit` is the unit the code names, for the cause
+    `unit`."""
 
     reason: SourceCodeRefusalReason
     code: str
     cause: NotHeldCause | None = None
     sources: tuple[SourceReference, ...] = ()
     shared_codes: tuple[str, ...] = ()
+    unit: UnitPin | None = None
 
 
 type PartCode = SeriesCodeMembers | SourceCodeRefusal
@@ -97,8 +117,8 @@ def _provenance_reference(provenance: str) -> SourceReference:
 
 
 def not_held(code: str, *, cause: NotHeldCause, index: CodeIndex) -> SourceCodeRefusal:
-    """The `source_code_not_held` refusal of `code` for `cause`, naming the provenances
-    `SourceCodeRefusal.sources` describes."""
+    """The `source_code_not_held` refusal of `code` for `cause`, naming the datasets
+    `SourceCodeRefusal.sources` describes (`CodeIndex.source_code_members`)."""
     provenances = (
         sorted(index.source_code_provenances)
         if cause == "unknown"
@@ -113,13 +133,14 @@ def not_held(code: str, *, cause: NotHeldCause, index: CodeIndex) -> SourceCodeR
 
 
 def compile_part_code(code: str, *, scope: SourceScope | None, index: CodeIndex) -> PartCode:
-    """The StatVars the series code `code` names under the one provenance holding it that
-    `scope` allows (every provenance when `scope` is `None`), or the refusal the module
-    docstring describes."""
+    """The StatVars the series code `code` names under the one dataset holding it that
+    `scope` allows (every dataset when `scope` is `None`), or the refusal the module
+    docstring describes. The holders are datasets (`CodeIndex.source_code_members`), so two
+    members of one declared dataset holding the code are one holder."""
     holding = {
-        provenance: dcids
-        for provenance, dcids in index.source_code_members(code).items()
-        if scope is None or provenance in scope.allowed
+        dataset: dcids
+        for dataset, dcids in index.source_code_members(code).items()
+        if scope is None or dataset in scope.allowed
     }
     if not holding:
         cause = "excluded" if index.source_code_members(code) else "unknown"
@@ -131,11 +152,61 @@ def compile_part_code(code: str, *, scope: SourceScope | None, index: CodeIndex)
             sources=tuple(_provenance_reference(p) for p in holding),
         )
     ((provenance, dcids),) = holding.items()
-    if shared := index.shared_codes(provenance, code):
+    pin = index.source_code_unit(provenance, code)
+    if not index.code_stands_alone(provenance, code, pin):
         return SourceCodeRefusal(
-            reason="source_code_shares_variable", code=code, shared_codes=shared
+            reason="source_code_shares_variable",
+            code=code,
+            shared_codes=index.shared_codes(provenance, code),
         )
-    return SeriesCodeMembers(code=code, provenance=provenance, dcids=dcids)
+    return SeriesCodeMembers(code=code, provenance=provenance, dcids=dcids, unit=pin)
+
+
+def unit_refusal(members: SeriesCodeMembers, *, index: CodeIndex) -> SourceCodeRefusal:
+    """The `source_code_not_held` refusal, cause `unit`, of a part naming the code of
+    `members` and stating a unit other than the one the code names."""
+    return SourceCodeRefusal(
+        reason="source_code_not_held",
+        code=members.code,
+        cause="unit",
+        sources=(_provenance_reference(members.provenance),),
+        unit=members.unit,
+    )
+
+
+def bound_pin(binding: IdentityFacetBinding | None) -> UnitPin | None:
+    """The unit an identity's unit binding serves unconverted, as a code's pin states one: a
+    literal unit ref as its dcid, a national-currency binding as its `NationalCurrency`, and
+    `None` for any other binding (a set, a null ref, a conversion request) or none."""
+    if isinstance(binding, IdentityFacetValueNationalCurrency):
+        return NationalCurrency(role=binding.national_currency.role)
+    if isinstance(binding, IdentityBindingValue):
+        return binding.ref
+    return None
+
+
+def pin_binding(pin: UnitPin) -> IdentityFacetBinding:
+    """The identity unit binding that serves the code pin `pin` unconverted: the
+    literal ref of a unit dcid, or identity v1's national-currency binding."""
+    if isinstance(pin, NationalCurrency):
+        return IdentityFacetValueNationalCurrency(
+            national_currency=IdentityCurrencyRole.model_validate({"role": pin.role})
+        )
+    return IdentityBindingValue(ref=pin)
+
+
+def stands_alone(
+    provenance: str,
+    code: str,
+    unit_binding: IdentityFacetBinding | None,
+    index: CodeIndex,
+) -> bool:
+    """Whether an answer whose identity binds its unit as `unit_binding` is the series
+    `provenance` files under `code` and no other (`CodeIndex.code_stands_alone`): for a code
+    pinning a unit, only when the binding serves that pin, unconverted, and every sibling
+    code pins another unit; for an unpinned code, only when no other code of its source
+    shares a StatVar with it."""
+    return index.code_stands_alone(provenance, code, bound_pin(unit_binding))
 
 
 def stands_for_code(
@@ -150,19 +221,23 @@ def stands_for_code(
     """Whether a part naming the series code `code` and `provenance` as its source accepts
     as its answer the Spec of `identity`, which serves the StatVars `served` from the
     provenance `read`, so the Spec is the series `provenance` files under `code` and no
-    other.
+    other. Both read as their datasets (`CodeIndex.dataset_of`), so a Spec reading a
+    declared dataset stands for a code its members hold.
 
-    The Spec reads `provenance` alone, where a part naming it reads only it. `provenance`
-    gives none of the code's StatVars another code, as `compile_part_code` requires. Each of
+    The Spec reads `provenance`'s dataset alone, where a part naming it reads only it. The
+    code stands alone in the unit the Spec's identity binds (`stands_alone`), as
+    `compile_part_code` requires of its pin. Each of
     `served` is one of the code's, as recall from the code's StatVars leaves them. The
     StatVars a Datasets mint of `identity` serves are known and all the code's
     (`bound_values.elects_within`), as the part's pipeline requires
     (`region.pipeline._within_source_code`). The election runs last, and for one code of a
     Spec at most, since two unshared codes hold no StatVar in common."""
-    members = index.source_code_members(code).get(provenance, ())
+    dataset = index.dataset_of(provenance)
+    members = index.source_code_members(code).get(dataset, ())
     return (
-        read == provenance
-        and not index.shared_codes(provenance, code)
+        read is not None
+        and index.dataset_of(read) == dataset
+        and stands_alone(dataset, code, (identity.facets or {}).get("unit"), index)
         and set(served) <= set(members)
         and elects_within(identity, members)
     )

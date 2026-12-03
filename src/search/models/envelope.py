@@ -103,7 +103,8 @@ class Timing(StrictModel):
     elapsed time and by_step names the steps that run once per request,
     shared across every part (coverage; extract; cache_lookup on a raw-text
     request with the response cache active; entity_check on a request that
-    runs the place check), and a part's own timing_ms, where total sums
+    runs the place check; sources on a resolution, the time its parts' sources took
+    to mint), and a part's own timing_ms, where total sums
     that part's own by_step values and by_step names the steps that part
     ran plus a phase_<name> entry for each phase it ran, holding the time
     no step booked, excluding the shared steps already reported on the
@@ -138,7 +139,9 @@ class Diagnostics(StrictModel):
         default=None,
         description=(
             "per-request LLM token counts {input_tokens, output_tokens, cached_tokens}, "
-            "plus {jev_input_tokens, jev_output_tokens} when Jev answered a call, and "
+            "plus {jev_input_tokens, jev_output_tokens} when Jev answered a call, "
+            "{decision_input_tokens, decision_output_tokens} when the decision model "
+            "answered the house move's questions, and "
             "uncounted_calls, the calls sent whose tokens no response reported"
         ),
     )

@@ -71,7 +71,7 @@ def _row(
         measurement_denominator=None,
         observation_properties=roles,
         constraint_properties=constraints,
-        provenances=(provenance,),
+        datasets=(provenance,),
     )
 
 
@@ -191,7 +191,7 @@ _LABELS = {
 
 def _dataset(provenance: str, rank: int) -> DatasetDeclaration:
     return DatasetDeclaration(
-        provenance=provenance,
+        id=provenance,
         label=_LABELS[provenance],
         description="A test table.",
         opt_in=False,
@@ -455,7 +455,7 @@ def _coverage(rows: tuple[StatVarRow, ...] = _ROWS) -> FakeCoverageService:
             [
                 (
                     row.dcid,
-                    row.provenances[0],
+                    row.datasets[0],
                     _DEU,
                     _KEN if "financingRecipient" in row.observation_properties else ABSENT_ENTITY,
                     [2021, 2022],
@@ -554,10 +554,10 @@ def test_a_part_scans_its_variable_in_every_system_once(monkeypatch):
     scans: list[str] = []
     scan = qualifier_match._recognise_raw
 
-    def counting(text, lexicon, vocabulary):
+    def counting(text, lexicon, vocabulary, datasets=()):
         if vocabulary is None and text == "adaptation finance disbursements":
             scans.append(text)
-        return scan(text, lexicon, vocabulary)
+        return scan(text, lexicon, vocabulary, datasets)
 
     monkeypatch.setattr(qualifier_match, "_recognise_raw", counting)
     query = "germany adaptation finance disbursements 2022"

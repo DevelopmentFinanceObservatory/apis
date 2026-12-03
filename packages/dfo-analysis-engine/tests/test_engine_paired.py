@@ -14,6 +14,7 @@ from dfo_frame_grammar import Frame
 from dfo_analysis_engine.engine.aggregate import ComposedUnitSumError
 from dfo_analysis_engine.engine.compare import (
     CompareAmbiguousSliceError,
+    CompareFacetMismatchError,
     CompareResult,
     CompareUnitMismatchError,
     ComparisonPeriodsDisjointError,
@@ -62,6 +63,25 @@ def _wdi(*cells: tuple[str, str, float], unit: object = _USD) -> Frame:
                 "unit": unit,
             }
             for place, year, value in cells
+        ],
+    )
+
+
+def _iati(*cells: tuple[str, str | None, str, float]) -> Frame:
+    """Disbursements by recipient as IATI states them: `(destination, reporting organisation,
+    year, value)` cells, a `None` organisation where a row names none."""
+    return Frame.build(
+        role_keys=["destination"],
+        rows=[
+            {
+                "stat_var": "dcid:Amount_FinancialFlow_Disbursement",
+                "destination": place,
+                "reporting_organisation": reporter,
+                "time_period": year,
+                "value": value,
+                "unit": _USD,
+            }
+            for place, reporter, year, value in cells
         ],
     )
 
@@ -200,6 +220,74 @@ def test_a_column_both_sides_name_alike_pairs_with_itself() -> None:
     assert _rows(result) == [("country/KEN", "2022", 320.0)]
 
 
+def _measured(stat_vars: dict[str, str], value: float, *, provenance: str | None = None) -> Frame:
+    """Each recipient of `stat_vars` reporting its own StatVar in 2022 and 2023,
+    under `provenance` when one is given."""
+    sourced = {"provenance": provenance} if provenance else {}
+    return Frame.build(
+        role_keys=["destination"],
+        rows=[
+            {
+                "stat_var": stat_var,
+                "destination": place,
+                "time_period": year,
+                "value": value,
+                "unit": _USD,
+                **sourced,
+            }
+            for place, stat_var in stat_vars.items()
+            for year in ("2022", "2023")
+        ],
+    )
+
+
+@pytest.mark.parametrize("run", [_sum, _compare], ids=["sum_of", "compare"])
+@pytest.mark.parametrize(
+    ("other", "same"),
+    [
+        pytest.param({"country/KEN": "dcid:A", "country/TZA": "dcid:B"}, 4, id="every-cell"),
+        pytest.param({"country/KEN": "dcid:B", "country/TZA": "dcid:A"}, 0, id="crossed"),
+        pytest.param({"country/KEN": "dcid:A", "country/TZA": "dcid:A"}, 2, id="some"),
+    ],
+)
+def test_the_same_stat_var_count_counts_the_cells_both_sides_measure_alike(
+    run: Callable[..., PairedResult], other: dict[str, str], same: int
+) -> None:
+    """Crossed members hold equal StatVar sets on both sides and pair no cell with
+    itself, so the count reads each cell's two rows."""
+    data = _measured({"country/KEN": "dcid:A", "country/TZA": "dcid:B"}, 10.0)
+
+    result = run(data, _measured(other, 1.0), on={"destination": "destination"})
+
+    assert len(result.cells) == 4
+    assert result.same_stat_var_cell_count == same
+
+
+def test_a_compare_refuses_a_facet_clash_only_in_a_cell_holding_one_stat_var() -> None:
+    """Crossed members, KEN:A and TZA:B under P1 against KEN:B and TZA:A under P2,
+    pair two StatVars in every cell, so the difference runs with provenance left
+    unbound; a member holding one StatVar on both sides refuses, naming it."""
+    data = _measured({"country/KEN": "dcid:A", "country/TZA": "dcid:B"}, 10.0, provenance="dcid:P1")
+    crossed = _measured(
+        {"country/KEN": "dcid:B", "country/TZA": "dcid:A"}, 1.0, provenance="dcid:P2"
+    )
+    clashing = _measured(
+        {"country/KEN": "dcid:A", "country/TZA": "dcid:A"}, 1.0, provenance="dcid:P2"
+    )
+    on = {"destination": "destination"}
+
+    result = _compare(data, crossed, on=on)
+
+    assert len(result.cells) == 4
+    assert result.same_stat_var_cell_count == 0
+    assert result.facet_selections == ()
+    assert len(result.warnings) == 1
+    with pytest.raises(CompareFacetMismatchError) as exc_info:
+        _compare(data, clashing, on=on)
+    assert (exc_info.value.axis, exc_info.value.stat_vars) == ("provenance", ("dcid:A",))
+    assert exc_info.value.stat_var_count == 1
+
+
 _PER_HEAD = {"numerator": _USD, "denominator": {"stat_var": "dcid:Count_Person"}}
 
 
@@ -228,6 +316,34 @@ _PER_HEAD = {"numerator": _USD, "denominator": {"stat_var": "dcid:Count_Person"}
             PairedUnknownColumnError,
             {"side": "right", "columns": ("recipient",)},
             id="on-names-a-column-data-lacks",
+        ),
+        # `reporting_organisation` sits outside the grain and is no role, so it cannot key the
+        # output, whether its cells are partly null or all named.
+        pytest.param(
+            _sum,
+            _iati(("country/KEN", "org/A", "2022", 1.0), ("country/NGA", None, "2022", 2.0)),
+            _iati(("country/KEN", "org/A", "2022", 3.0)),
+            {"reporting_organisation": "reporting_organisation"},
+            PairedUnknownColumnError,
+            {
+                "side": "left",
+                "columns": ("reporting_organisation",),
+                "available": ("destination",),
+            },
+            id="on-names-a-reporter-some-rows-lack",
+        ),
+        pytest.param(
+            _compare,
+            _iati(("country/KEN", "org/A", "2022", 1.0), ("country/NGA", "org/B", "2022", 2.0)),
+            _iati(("country/KEN", "org/A", "2022", 3.0), ("country/NGA", "org/B", "2022", 4.0)),
+            {"reporting_organisation": "reporting_organisation"},
+            PairedUnknownColumnError,
+            {
+                "side": "left",
+                "columns": ("reporting_organisation",),
+                "available": ("destination",),
+            },
+            id="on-names-a-reporter-every-row-names",
         ),
         pytest.param(
             _sum,

@@ -4,7 +4,8 @@ stored under an `ops_` id and an `ocv_` content version.
 `read_derived_manifest` gives the facts a client builds a Dataset from, in one read:
 
 - `retention`: the frame's own (`retention.version_retention`), `pinned` or `held_until`;
-- `recipe`: the stored recipe's hashes, execution identity, `tree` and `roots`;
+- `recipe`: the stored recipe's `schema_version` as stored, its hashes, execution identity,
+  `tree` and `roots`;
 - `roots`: each root dataset version once, with the rendering its frame was read with,
   `groupby` included, and `party_totals_left_out`, the entries of the root version's own
   `trace.party_totals_left_out` (`root_reads`), absent when that version's read left no group
@@ -15,9 +16,22 @@ stored under an `ops_` id and an `ocv_` content version.
   coordinates, its step (verb and node index), the step input it came from, the reason and its
   rows, as the run that stored the recipe recorded them (`analysis.left_out_of`), with
   `left_out_complete`. Both are null for a recipe stored without them, as one a client
-  published, and `recipe` is null, with no roots, for a frame published without a recipe;
+  published, and `recipe` is null, with no roots, for a frame published
+  without a recipe;
 - `citation`: the sources of every root, the root versions' own citations merged, each source
-  once.
+  once;
+- `move_facts`: the record of the frame's move facts stored for its frame file under the
+  serving stamp (`datasets.move_facts`, `VersionRecordWriter.read_derived_facts`),
+  written by the last analysis run under that stamp that computed the frame
+  (`manifest_models.derived_frame_facts`, `analysis.derived_facts_stamp`). The read takes the
+  frame file the version's servable listing already holds and reads that one record, so it
+  reads no answer, no recipe hash, no root and no frame. The record
+  describes the frame's bytes, so a recipe rewrite leaves it. Null for a file with no record
+  under the serving stamp, as for a frame a client published, one no run has computed since
+  the stamp moved, or one whose servable listing holds no frame file, for a run whose result
+  stated none, and for a record this build cannot read;
+- `warnings`: the warnings Analysis runs of the recipe raised under an overlap policy the
+  request serves, one per code (`frame_warnings`), empty for a frame stored without a recipe.
 
 A version with no record refuses `snapshot_not_found`, a revoked one `snapshot_revoked`, and a
 frame past retention `artifact_expired`.
@@ -35,9 +49,11 @@ Parquet is the frame file the publish stored beside the canonical frame
 dataset version's file selector serves the file its ref names: a flat file whose `unit` is
 text, a ref as its string and a converted or composed unit as its JCS text. A frame whose file
 is gone, past retention or published before frames stored one, renders it again from the
-canonical frame, which gives the same bytes, and links the stored file under the version, so the
-next request reads it in place of rendering it again. Every other file renders from the canonical frame
-and is not stored.
+canonical frame, which gives the same bytes, and stores it through the caller's deferred view of
+the artifact store, inside the caller's ledger reservation. Once the reservation ends the caller
+writes the file's inventory rows and links it under the version (`link_frame_file`), so the next
+request reads it in place of rendering it again. Every other file renders from the canonical
+frame and is not stored.
 """
 
 from __future__ import annotations
@@ -54,8 +70,9 @@ from dfo_frame_grammar import Frame
 
 from artifact_store import ArtifactStore, Tier
 from artifact_store.errors import ArtifactNotFoundError
+from artifact_store.inventory import InventoryBatch
 from code_index.composites import provenance_datasets
-from code_index.shared import get_index
+from code_index.query import CodeIndex
 from dataset_store.clock import Clock
 from dataset_store.snapshot import (
     ManifestFacts,
@@ -63,13 +80,20 @@ from dataset_store.snapshot import (
     StoredArtifactLocation,
     read_servable_version,
 )
-from datasets_api.analysis import resolved_periods
+from datasets_api.analysis import overlap_policy_key, resolved_periods
 from datasets_api.codes_snapshot import ArtifactExpired
-from datasets_api.manifest_models import CitationModel, CitationSource, RetentionModel
+from datasets_api.manifest_models import (
+    CitationModel,
+    CitationSource,
+    MoveFactsModel,
+    RecordRead,
+    RetentionModel,
+    derived_frame_facts,
+)
 from datasets_api.mint_models import MintOptions
 from datasets_api.party_totals import TRACE_KEY
 from datasets_api.publish_models import Recipe
-from datasets_api.recipe_store import RecipeReader, RecipeRecord
+from datasets_api.recipe_store import RecipeReader, RecipeRecord, RunWarnings
 from datasets_api.render import (
     frame_file_location,
     refuse_frame1_past_decode_bound,
@@ -78,10 +102,15 @@ from datasets_api.render import (
 )
 from datasets_api.retention import version_retention
 from datasets_api.store_errors import DatasetsStoreUnavailable, read_stored_frame
-from datasets_api.versions import VersionRecordWriter
+from datasets_api.versions import ArtifactRecord, VersionRecordWriter
+from datasets_api.warnings import (
+    REPORTER_CODES,
+    REPORTERS_COMBINED,
+    REPORTERS_SUMMED,
+    reporters_combined_message,
+)
 from dfo_platform.columns import PROVENANCE_COLUMN
 from dfo_platform.config import PublicSiteSettings
-from materialise import EnrichmentLookup
 from materialise.bundle import (
     ArtifactEntry,
     BundleContext,
@@ -121,11 +150,13 @@ class DerivedReads:
     version_writer: VersionRecordWriter
     artifact_store: ArtifactStore
     recipe_reader: RecipeReader
-    enrichment: EnrichmentLookup
+    facts_stamp: str
+    """The stamp a derived frame's move facts record is read under
+    (`analysis.derived_facts_stamp`)."""
     now: Clock
-    fold_max_rows: int
-    """`DatasetsBuildSettings.groupby_fold_max_rows`, which bounds the frame1 document a read
-    decodes (`render.frame1_decode_max_bytes`)."""
+    frame1_max_bytes: int
+    """`DatasetsBuildSettings.frame1_decode_max_bytes`, the largest frame1 document a read
+    decodes."""
 
 
 def root_rendering(options: Mapping[str, Any]) -> dict[str, Any]:
@@ -251,17 +282,133 @@ class DerivedManifestFacts:
     recipe: Recipe | None
     roots: list[dict[str, Any]]
     citation: CitationModel
+    move_facts: MoveFactsModel | None
+    warnings: list[dict[str, Any]]
 
 
-def _stored_recipe(reads: DerivedReads, *, spec_id: str, content_version: str) -> Recipe | None:
-    record = reads.recipe_reader.read_recipe(spec_id=spec_id, content_version=content_version)
-    return None if record is None else Recipe.model_validate(record.body)
+def frame_warnings(
+    rows: Iterable[RunWarnings], *, serving_policy: frozenset[str]
+) -> list[dict[str, Any]]:
+    """One warning per code from the stored run warning rows that warn under `serving_policy`
+    (`_warns_under`): the warning of the row stored under `serving_policy` itself
+    when it holds that code, else that of the newest qualifying row holding it. `rows` come
+    oldest first, as `RecipeReader.read_recipe_with_warnings` reads them, and the codes keep
+    the order they first appear in. Empty when no row qualifies.
+
+    A row holds the text of the latest run under its policy (`recipe_store`), so the row of the
+    serving policy holds what a run under it last answered, and a row of a smaller policy
+    written under an older warning catalogue adds no second entry of the code.
+
+    A row warns under every policy naming two members of one of its `summed_reporters`: each
+    set holds the reporters one value of the frame adds together, so a run under such a
+    policy counts two on that value. A row raised by a root version's own stored warning
+    holds no set and warns under every policy, since that warning reads no policy
+    (`analysis.summed_evidence`). A release dropping one reporter of a value adding three
+    leaves the row standing while two remain. A run under `serving_policy` that warned stored
+    a row the rule reads, so the manifest warns wherever such a run's answer does. A row past
+    its budget holds the union of its sets (`recipe_store.stored_summed_reporters`), which
+    also warns under a policy naming two reporters no single value added together, so there
+    the manifest can warn where a run under that policy would not.
+
+    A `reporters_combined` row's evidence is the reporters its frame sets side by side under
+    the policy it ran under, so its count is restated as the members of `serving_policy`
+    among them (`_combined_under`): a row counting 3 states 2 under a policy naming two of the
+    three, and none under a policy naming one.
+
+    The reporter warning, `reporters_summed` or `reporters_combined`, is the verdict of one run
+    on the frame's rows: the row of `serving_policy` decides it whenever one qualifies, so a row
+    of an older policy adds none beside it, and a frame never serves both codes, since
+    `reporters_summed` already says the frame holds several. A row of another policy serves its
+    reporter warning as stored: a fixed frame's count moves with the policy only when a dataset
+    is newly declared overlapping, and the next run under that policy restates it."""
+    serving_key = overlap_policy_key(serving_policy)
+    codes: dict[str, None] = {}
+    own: dict[str, dict[str, Any]] = {}
+    newest: dict[str, dict[str, Any]] = {}
+    owned = False
+    for row in rows:
+        if not _warns_under(row, serving_policy):
+            continue
+        mine = row.policy_key == serving_key
+        owned = owned or mine
+        held = own if mine else newest
+        for warning in row.warnings:
+            code = str(warning["code"])
+            served_warning = (
+                _combined_under(warning, row, serving_policy)
+                if code == REPORTERS_COMBINED
+                else dict(warning)
+            )
+            if served_warning is None:
+                continue
+            codes.setdefault(code)
+            held[code] = served_warning
+    if owned:
+        newest = {code: warning for code, warning in newest.items() if code not in REPORTER_CODES}
+    served = [
+        own[code] if code in own else newest[code]
+        for code in codes
+        if code in own or code in newest
+    ]
+    if any(warning["code"] == REPORTERS_SUMMED for warning in served):
+        served = [warning for warning in served if warning["code"] != REPORTERS_COMBINED]
+    return served
+
+
+def served_run_warnings(
+    reader: RecipeReader, *, spec_id: str, content_version: str, serving_policy: frozenset[str]
+) -> list[dict[str, Any]]:
+    """The warnings the pair's derived manifest serves under `serving_policy`, from its run
+    warning rows (`frame_warnings`), none for a pair holding no recipe. A computed version's
+    description states its reporter verdict from them (`description_record.served_record`).
+    It reads the rows alone (`RecipeReader.read_run_warnings`), not the recipe body, since a
+    pair holding no recipe holds no row either."""
+    rows = reader.read_run_warnings(spec_id=spec_id, content_version=content_version)
+    return frame_warnings(rows, serving_policy=serving_policy)
+
+
+def _combined_under(
+    warning: Mapping[str, Any], row: RunWarnings, serving_policy: frozenset[str]
+) -> dict[str, Any] | None:
+    """`row`'s `reporters_combined` `warning` counted under `serving_policy`: the members of it
+    among the reporters the row's frame sets side by side (`RunWarnings.summed_reporters`,
+    which a combined row holds as one set, or their union past its budget), with its message
+    and `reporting_organisation_count` restated, or `None` under two. A row holding no
+    evidence keeps the warning as stored."""
+    if not row.summed_reporters:
+        return dict(warning)
+    count = len(frozenset().union(*row.summed_reporters) & serving_policy)
+    if count < 2:
+        return None
+    return {
+        **warning,
+        "message": reporters_combined_message(count),
+        "reporting_organisation_count": count,
+    }
+
+
+def _warns_under(row: RunWarnings, serving_policy: frozenset[str]) -> bool:
+    """Whether `row` warns under `serving_policy` (`frame_warnings`)."""
+    return not row.summed_reporters or any(
+        len(summed & serving_policy) >= 2 for summed in row.summed_reporters
+    )
 
 
 def read_derived_manifest(
-    *, spec_id: str, content_version: str, reads: DerivedReads
+    *,
+    spec_id: str,
+    content_version: str,
+    reads: DerivedReads,
+    site: PublicSiteSettings,
+    serving_policy: frozenset[str],
+    read_facts: bool = True,
 ) -> DerivedManifestFacts:
-    """The facts of the derived frame `{spec_id, content_version}`. See the module docstring.
+    """The facts of the derived frame `{spec_id, content_version}`, its frame file named under
+    `site` and its warnings read under `serving_policy` (`frame_warnings`):
+    `analysis.overlapping_reporters` of the code index the request reads
+    (`deps.Deps.code_index`), the set an Analysis run of the same request evaluates with and
+    keys its answer on. See the module docstring. With `read_facts` false the move facts record is left
+    unread and `move_facts` is `None`, for a caller that states a record it read already.
 
     Raises:
         SnapshotNotFound, SnapshotRevoked: The version has no record, or is taken down.
@@ -276,7 +423,11 @@ def read_derived_manifest(
     retention = version_retention(
         reads.snapshot_reader, subject_id=spec_id, content_version=content_version, now=now
     )
-    recipe = _stored_recipe(reads, spec_id=spec_id, content_version=content_version)
+    stored_recipe = reads.recipe_reader.read_recipe_with_warnings(
+        spec_id=spec_id, content_version=content_version
+    )
+    record, rows = (None, []) if stored_recipe is None else stored_recipe
+    recipe = None if record is None else Recipe.model_validate(record.body)
     roots, citation = root_reads(
         reads.snapshot_reader,
         [] if recipe is None else recipe_roots(recipe.model_dump(mode="json")["roots"]),
@@ -288,7 +439,54 @@ def read_derived_manifest(
         recipe=recipe,
         roots=roots,
         citation=citation,
+        move_facts=_recorded_facts(
+            stored.servable,
+            spec_id=spec_id,
+            content_version=content_version,
+            reads=reads,
+            site=site,
+        )
+        if read_facts
+        else None,
+        warnings=frame_warnings(rows, serving_policy=serving_policy),
     )
+
+
+def _recorded_facts(
+    servable: Sequence[StoredArtifactLocation],
+    *,
+    spec_id: str,
+    content_version: str,
+    reads: DerivedReads,
+    site: PublicSiteSettings,
+) -> MoveFactsModel | None:
+    """The facts the record of the frame file among `servable`, the version's servable
+    listing, states under the serving stamp (`VersionRecordWriter.read_derived_facts`,
+    `manifest_models.derived_frame_facts`), `None` for no frame file, a record unread or a
+    record of none."""
+    location = frame_file_location(servable, site=site)
+    if location is None:
+        return None
+    return record_facts(
+        derived_frame_facts(
+            reads.version_writer.read_derived_facts(
+                subject_id=spec_id,
+                content_version=content_version,
+                artifact_digest=location.artifact_digest,
+                stamp=reads.facts_stamp,
+            ),
+            subject_id=spec_id,
+            artifact_digest=location.artifact_digest,
+        )
+    )
+
+
+def record_facts(record: RecordRead | None) -> MoveFactsModel | None:
+    """The facts `record`, a derived frame's record read under the serving stamp, states:
+    `None` for a record unread, unreadable or of none."""
+    if record is None or record.facts is None:
+        return None
+    return MoveFactsModel.model_validate(record.facts)
 
 
 def manifest_body(facts: DerivedManifestFacts) -> dict[str, Any]:
@@ -304,6 +502,10 @@ def manifest_body(facts: DerivedManifestFacts) -> dict[str, Any]:
         "anchor": None,
         "left_out": None,
         "left_out_complete": None,
+        "move_facts": None
+        if facts.move_facts is None
+        else facts.move_facts.model_dump(mode="json"),
+        "warnings": [],
     }
     recipe = facts.recipe
     if recipe is None:
@@ -312,11 +514,15 @@ def manifest_body(facts: DerivedManifestFacts) -> dict[str, Any]:
     return {
         **body,
         "recipe": {
+            "schema_version": recipe.schema_version,
             "normal_form_hash": recipe.normal_form_hash,
             "replay_key": recipe.replay_key,
             "execution_identity": recipe.execution_identity,
             "tree": recipe.tree,
             "roots": recipe.roots,
+            # The owner's mark, which tells an accepted version 1 row from one the sweep may
+            # still settle (`replay_verdict.FrozenReason.ACCEPTED`).
+            **({} if recipe.frozen is None else {"frozen": recipe.frozen}),
         },
         "resolved_periods": list(
             resolved_periods(recipe.tree, rule=None if anchor is None else anchor.rule)
@@ -326,6 +532,7 @@ def manifest_body(facts: DerivedManifestFacts) -> dict[str, Any]:
         if left_out is None
         else [series.model_dump(mode="json") for series in left_out.series],
         "left_out_complete": None if left_out is None else left_out.complete,
+        "warnings": facts.warnings,
     }
 
 
@@ -334,13 +541,16 @@ def manifest_body(facts: DerivedManifestFacts) -> dict[str, Any]:
 
 @dataclass(frozen=True, kw_only=True)
 class DerivedFile:
-    """One rendered file of a derived frame, with the rows and columns of its data table."""
+    """One rendered file of a derived frame, with the rows and columns of its data table.
+    `stored_again` is the frame file this render stored again because its stored copy was
+    gone, which its caller links once its reservation ends (`link_frame_file`), else `None`."""
 
     data: bytes
     media_type: str
     file_name: str
     rows: int
     columns: int
+    stored_again: ArtifactRecord | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -356,24 +566,28 @@ class _StoredFrame:
 @dataclass(frozen=True, kw_only=True)
 class DerivedFrameSource:
     """Where the derived version's stored frame is read from (`locate_derived_frame`): its
-    location and the version's servable locations."""
+    location, the version's servable locations, and the citation of its stored recipe's roots
+    (`recipe_citation`), each read from records before the frame is."""
 
     spec_id: str
     content_version: str
     location: StoredArtifactLocation
     servable: Sequence[StoredArtifactLocation]
+    citation: CitationModel
 
 
 def locate_derived_frame(
     *, spec_id: str, content_version: str, reads: DerivedReads
 ) -> DerivedFrameSource:
     """The stored frame of the derived version, located from its record before any byte is
-    read, so a caller makes these refusals before it takes a materialise permit.
+    read, with the citation of its stored recipe's roots (`recipe_citation`), so a caller makes
+    these refusals and these record reads before it takes a ledger reservation (`pricing`,
+    rules 2 and 3).
 
     Raises:
         SnapshotNotFound, SnapshotRevoked: The version has no record, or is taken down.
         ArtifactExpired: No servable stored frame is left.
-        OverCeilingError: `bytes`, for a frame1 document past `render.frame1_decode_max_bytes`.
+        OverCeilingError: `bytes`, for a frame1 document past `reads.frame1_max_bytes`.
     """
     stored = read_servable_version(
         reads.snapshot_reader, subject_id=spec_id, content_version=content_version, now=reads.now()
@@ -381,12 +595,14 @@ def locate_derived_frame(
     location = stored_frame_location(stored.servable)
     if location is None:
         raise ArtifactExpired(id=spec_id, content_version=content_version)
-    refuse_frame1_past_decode_bound(location, fold_max_rows=reads.fold_max_rows)
+    refuse_frame1_past_decode_bound(location, max_bytes=reads.frame1_max_bytes)
+    record = reads.recipe_reader.read_recipe(spec_id=spec_id, content_version=content_version)
     return DerivedFrameSource(
         spec_id=spec_id,
         content_version=content_version,
         location=location,
         servable=stored.servable,
+        citation=recipe_citation(reads.snapshot_reader, record),
     )
 
 
@@ -423,10 +639,11 @@ def _frame_file(
     content_version: str,
     reads: DerivedReads,
     site: PublicSiteSettings,
-) -> tuple[bytes, str]:
-    """The bytes and media type of the derived version's frame file: the stored one, else one
-    rendered again from `frame` (`render.render_and_store_frame_file`), the same bytes, and
-    linked under the version. A link that fails to write is logged, and the bytes are served."""
+) -> tuple[bytes, str, ArtifactRecord | None]:
+    """The bytes and media type of the derived version's frame file, and the file stored again
+    when it was: the stored one, else one rendered again from `frame` and stored through
+    `reads.artifact_store` (`render.render_and_store_frame_file`), the same bytes, which the
+    caller links once its reservation ends (`link_frame_file`)."""
     location = frame_file_location(frame.servable, site=site)
     if location is not None:
         try:
@@ -436,7 +653,7 @@ def _frame_file(
         except ArtifactNotFoundError:
             pass
         else:
-            return data, location.media_type
+            return data, location.media_type, None
     rendered = render_and_store_frame_file(
         frame_chunks=lambda: iter((frame.table,)),
         subject_id=spec_id,
@@ -444,37 +661,56 @@ def _frame_file(
         prepared_at=frame.stored_on,
         site=site,
         artifact_store=reads.artifact_store,
-        enrichment=reads.enrichment,
     )
-    try:
-        reads.version_writer.record_artifact(
-            subject_id=spec_id, content_version=content_version, artifact=rendered
-        )
-    except DatasetsStoreUnavailable as exc:
-        logger.warning("Linking the frame file of %s %s failed: %s", spec_id, content_version, exc)
     data = reads.artifact_store.get(artifact_digest=rendered.artifact_digest, tier=Tier.working)
-    return data, rendered.media_type
+    return data, rendered.media_type, rendered
 
 
 def restore_frame_file(
     source: DerivedFrameSource, *, reads: DerivedReads, site: PublicSiteSettings
-) -> None:
-    """Store and link the derived version's frame file again from the stored frame `source`
-    locates, as `_frame_file` does for a file that is gone, the same bytes under the same
-    digest. The digest link of a derived member renews through this
-    (`doors.derived.renew_derived_link`).
+) -> ArtifactRecord | None:
+    """Store the derived version's frame file again from the stored frame `source` locates, as
+    `_frame_file` does for a file that is gone, the same bytes under the same digest, and
+    return it for the caller to link once its reservation ends (`link_frame_file`), or `None`
+    when the stored file was there after all. The digest link of a derived member renews
+    through this (`doors.derived.renew_derived_link`).
 
     Raises:
         ArtifactExpired, StoredFrameUnreadable: As `_read_stored_frame`.
     """
     frame = _read_stored_frame(source, reads=reads)
-    _frame_file(
+    return _frame_file(
         frame,
         spec_id=source.spec_id,
         content_version=source.content_version,
         reads=reads,
         site=site,
-    )
+    )[2]
+
+
+def link_frame_file(
+    stored_again: ArtifactRecord | None,
+    batch: InventoryBatch,
+    *,
+    spec_id: str,
+    content_version: str,
+    reads: DerivedReads,
+) -> None:
+    """Write the inventory rows `batch` holds, those a derived render's deferred stores owe
+    (`ArtifactStore.deferred`), then link `stored_again`, the frame file it stored again, under
+    the version. Its caller's reservation has ended, so neither write waits under it. A write
+    that fails is logged, and the bytes the render made are served all the same."""
+    try:
+        if batch.entries:
+            reads.version_writer.write_inventory(
+                batch.entries, subject_id=spec_id, content_version=content_version
+            )
+        if stored_again is not None:
+            reads.version_writer.record_artifact(
+                subject_id=spec_id, content_version=content_version, artifact=stored_again
+            )
+    except DatasetsStoreUnavailable as exc:
+        logger.warning("Linking the frame file of %s %s failed: %s", spec_id, content_version, exc)
 
 
 def _provenance_refs(table: Table) -> list[str]:
@@ -491,9 +727,15 @@ def render_derived_file(
     options: MintOptions,
     reads: DerivedReads,
     site: PublicSiteSettings,
+    code_index: CodeIndex,
 ) -> DerivedFile:
     """The derived frame's file in `options`' format, alone or in a bundle, from the frame
-    `source` locates (`locate_derived_frame`). See the module docstring.
+    `source` locates (`locate_derived_frame`), citing the sources `source` carries, so the
+    render reads no record. A bundle's composite notes read the serving code index,
+    `code_index`. A bare Parquet file whose stored copy is gone is stored again
+    through `reads.artifact_store`, the caller's deferred view, and named in
+    `DerivedFile.stored_again` for the caller to link (`link_frame_file`). See the module
+    docstring.
 
     Raises:
         ArtifactExpired, StoredFrameUnreadable: As `_read_stored_frame`.
@@ -503,8 +745,7 @@ def render_derived_file(
     frame = _read_stored_frame(source, reads=reads)
     table, prepared_at = frame.table, frame.stored_on
     rows, columns = table.num_rows, len(table.columns)
-    record = reads.recipe_reader.read_recipe(spec_id=spec_id, content_version=content_version)
-    citation = recipe_citation(reads.snapshot_reader, record).sources_by_ref()
+    citation = source.citation.sources_by_ref()
     provenance_refs = _provenance_refs(table)
     sources = tuple(
         source_provenance(
@@ -517,8 +758,9 @@ def render_derived_file(
     slug = sources_slug([source.name for source in sources])
     tag = content_version.removeprefix("ocv_")[:_TAG_LENGTH]
     if not options.bundle:
+        stored_again = None
         if options.format == "parquet":
-            data, media_type = _frame_file(
+            data, media_type, stored_again = _frame_file(
                 frame, spec_id=spec_id, content_version=content_version, reads=reads, site=site
             )
         else:
@@ -533,6 +775,7 @@ def render_derived_file(
             ),
             rows=rows,
             columns=columns,
+            stored_again=stored_again,
         )
 
     scan = TableScan(role_columns=frame_entity_columns(table.columns))
@@ -553,7 +796,7 @@ def render_derived_file(
             ),
             sources=sources,
             columns=column_docs(scan, code_system_names={}),
-            composites=composite_notes(provenance_refs, index=get_index()),
+            composites=composite_notes(provenance_refs, index=code_index),
         )
         origin = site.public_site_url
         documents = assemble_bundle(

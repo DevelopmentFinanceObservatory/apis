@@ -17,6 +17,8 @@ from search.engine.extract import ExtractedDate
 from search.engine.frame import Frame
 from search.models import (
     Departure,
+    Headline,
+    PartSource,
     PipelineStepName,
     ResolveResponse,
     RoleAxis,
@@ -26,6 +28,7 @@ from search.models import (
     SlotOption,
     SlotOptions,
     SpecObservations,
+    StudioRoute,
     Warning,
     departures_in_precedence_order,
 )
@@ -42,8 +45,10 @@ __all__ = [
     "InterpretationEvent",
     "LateDepartures",
     "ObservationsEvent",
+    "PartSources",
     "PlaceOptionsEvent",
     "ResponseEvent",
+    "RouteEvent",
     "SentenceEvent",
     "ShapeEvent",
     "SlotOptionsEvent",
@@ -182,6 +187,35 @@ class StepEvent(BaseModel):
     ms: int | None = None
 
 
+class RouteEvent(BaseModel):
+    """The router's offer to send the question to Studio (`StudioRoute`, mode 'offer').
+
+    Fires at most once, on a raw_text request that set `studio_routing`, after the extract
+    step and before `interpretation`, and the run goes on to its answer, whose response
+    carries the same route. A layer-1 cache hit on such an answer sends it before
+    `response`. An 'auto' route sends no event, since the response it ends with carries it."""
+
+    model_config = ConfigDict(frozen=True)
+    kind: Literal["route"] = "route"
+    target: Literal["studio"] = "studio"
+    mode: Literal["offer"] = "offer"
+    probability: float = Field(ge=0.0, le=1.0)
+    trace_id: str = Field(
+        description="the request's trace id, the one its response states as diagnostics.trace_id"
+    )
+
+    @classmethod
+    def of(cls, route: StudioRoute, *, trace_id: str) -> RouteEvent:
+        """The event announcing the offer `route` of the request traced as `trace_id`.
+
+        Raises:
+            ValueError: `route` is not an offer, or carries no probability.
+        """
+        if route.mode != "offer" or route.probability is None:
+            raise ValueError(f"not an offer with a probability: {route!r}")
+        return cls(probability=route.probability, trace_id=trace_id)
+
+
 class ResponseEvent(BaseModel):
     """The full ResolveResponse — byte-identical to the buffered JSON body."""
 
@@ -266,6 +300,23 @@ class EntityOptionsEvent(BaseModel):
     )
 
 
+class PartSources(BaseModel):
+    """A definite part's complete `sources` once its Spec's provenance facet options are
+    read, one entry of FacetOptionsEvent.sources."""
+
+    model_config = ConfigDict(frozen=True)
+    part_index: int = Field(
+        ge=0, description="the index in `response.parts` of the part whose `sources` these replace"
+    )
+    sources: list[PartSource] = Field(
+        description=(
+            "the part's complete `sources`, built as the response builds them "
+            "(DefinitePart.sources) with this event's provenance options projected as "
+            "same_series rows; a client replaces the part's list with it verbatim"
+        )
+    )
+
+
 class FacetOptionsEvent(BaseModel):
     """Per-facet-axis candidate values (trailing facet coverage): emitted after
     `response` (and before `done`) on an SSE request that set
@@ -291,6 +342,16 @@ class FacetOptionsEvent(BaseModel):
         description="the same candidate values as response's own matching FacetOptions.options"
     )
     truncated: bool = Field(description="mirrors FacetOptions.truncated")
+    sources: list[PartSources] | None = Field(
+        default=None,
+        description=(
+            "on the provenance axis, the complete `sources` of every definite part of "
+            "`response` answering with this Spec, keyed by part_index (two parts share a "
+            "spec_id when one folds into the other). The response's own parts carry no "
+            "same_series rows when their facet options stream, so a client replaces each "
+            "named part's `sources` with its entry. Absent on every other axis"
+        ),
+    )
 
 
 class PlaceOptionsEvent(BaseModel):
@@ -395,6 +456,16 @@ class ObservationsEvent(BaseModel):
         description=(
             "the same payload shape Spec.resolved.observations carries on the buffered path"
         )
+    )
+    headline: Headline | None = Field(
+        default=None,
+        description=(
+            "the Spec's headline restated, when the preview of a `latest` read found no row "
+            "in the year the response's headline states and served the newest period across "
+            "the read: that year, its series and role counts, and the three years ending at "
+            "it. A client replaces the Spec's `resolved.headline` with it, as the buffered "
+            "path states it. Absent otherwise"
+        ),
     )
     # Whether the read behind this preview swallowed a read (`degraded_reads`), so the answer
     # it completes stands on less than a later request may read. The stream reports such an
@@ -513,6 +584,7 @@ Event = Annotated[
     | ShapeEvent
     | SentenceEvent
     | StepEvent
+    | RouteEvent
     | ResponseEvent
     | SlotOptionsEvent
     | EntityOptionsEvent

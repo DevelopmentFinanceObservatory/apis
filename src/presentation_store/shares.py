@@ -9,7 +9,9 @@ with fewer cards leaves the later slots empty and keeps their URLs. It locks the
 refuses a snapshot, or a share whose revision moved since the caller read it, so a replace
 racing a snapshot conversion cannot write new cards into the snapshot. Revision rows are
 append-only. A delete sets `deleted_at`, after which every read and write answers
-`ShareNotFound`.
+`ShareNotFound`. A `card` share fills at most one slot in each revision. A replace that gives a
+card share several cards makes it a `canvas` share, and migration 0020's trigger does the same for
+any other write of such a revision, in the transaction that writes it. A canvas share stays one.
 
 A snapshot conversion (`snapshot_share`) writes the next revision with the frame each slot
 serves and sets the share's mode to `snapshot`, so its slots keep those frames for good.
@@ -36,7 +38,10 @@ records the frame a slot read serves. It reads the slot's newest entry first and
 shows something else, locks the share row, checks that the revision the read served is still the
 latest, and checks the newest entry again under the lock, so concurrent reads of one slot record
 one entry, a read of an unchanged slot takes no lock, and a read that served a revision a replace
-or snapshot conversion has since moved past records nothing.
+or snapshot conversion has since moved past records nothing. `slot_served` answers whether a
+slot's timeline holds a card on a frame and whether that entry is the slot's newest. It runs one
+statement over one slot's entries through migration 0017's `served_frame_slot_newest_idx`. A slot
+records an entry only when what it shows changes, so that is a few rows.
 `sample_shares` draws shares that are not taken down at random, optionally within a
 `created_at` window, each with its kind, mode, `created_at` and the number of slots its latest
 revision shows a card in, and nothing about its owner, title, token or payload. It orders the
@@ -57,12 +62,16 @@ failure's SQLSTATE.
 
 `MAX_SHARE_PAYLOAD_BYTES` bounds the payload a share stores, which the shares door and the
 website import both apply through `payload_refusal`.
+
+`live_share_frames` lists the slots of each live share's latest revision that name a frame, for
+`datasets-maintenance normalise-recipes --accept`, which counts the live slots drawing each
+accepted frame, and for `datasets-maintenance list-frame-references`.
 """
 
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal, Protocol, cast
@@ -82,6 +91,7 @@ __all__ = [
     "MAX_SHARE_PAYLOAD_BYTES",
     "Freshness",
     "ImportedShare",
+    "LiveShareFrame",
     "LiveShareStore",
     "PriorShareCreate",
     "Renderings",
@@ -100,12 +110,16 @@ __all__ = [
     "ShareStore",
     "ShareWriteTokenInUse",
     "SlotCheck",
+    "SlotStanding",
+    "live_share_frames",
     "payload_refusal",
 ]
 
 type ShareKind = Literal["card", "canvas", "search", "conversation"]
 type ShareMode = Literal["live", "snapshot"]
 type Freshness = Literal["current", "stale", "pending"]
+type SlotStanding = Literal["newest", "earlier"]
+"""Where a slot's entry stands in its timeline (`ShareStore.slot_served`)."""
 type Renderings = Mapping[tuple[str, int], Mapping[str, object] | None]
 """The rendering each card revision recorded, by component id and revision. A write records
 what its slots show with these; a card revision absent from it records no rendering."""
@@ -347,7 +361,7 @@ class ShareStore(Protocol):
     ) -> ShareRecord:
         """Write the live share's next revision after `revision`: `cards` in slots 1 to
         `len(cards)`, and every further slot the latest revision has left empty. Record what
-        each slot shows.
+        each slot shows. A card share given more than one card becomes a canvas share.
 
         Raises:
             ShareNotFound: No share exists at `share_id`, or it was taken down.
@@ -465,6 +479,18 @@ class ShareStore(Protocol):
         """
         ...
 
+    def slot_served(
+        self, *, share_id: str, slot: int, card: ShareCard, frame: FrameRef
+    ) -> SlotStanding | None:
+        """Where the newest entry of `slot` showing `card` on `frame` stands in the share's
+        timeline: `newest` when it is the slot's newest entry, `earlier` when the slot has
+        recorded another since, and `None` when the timeline holds no such entry.
+
+        Raises:
+            PresentationStoreUnavailable: The store failed.
+        """
+        ...
+
     def sample_shares(
         self,
         *,
@@ -568,6 +594,10 @@ class LiveShareStore:
                 raise EditConflict(
                     f"share {share_id!r} moved to revision {current.revision} while it was "
                     f"replaced at revision {revision}; retry"
+                )
+            if current.kind == "card" and len(cards) > 1:
+                tx.execute(
+                    "UPDATE presentation.share SET kind = 'canvas' WHERE id = %s", (share_id,)
                 )
             count = max(len(current.slots), len(cards))
             slots = tuple(
@@ -808,6 +838,35 @@ class LiveShareStore:
 
         self._in_transaction(f"recording a frame share {share_id!r} served", write)
 
+    def slot_served(
+        self, *, share_id: str, slot: int, card: ShareCard, frame: FrameRef
+    ) -> SlotStanding | None:
+        def read(tx: Transaction) -> SlotStanding | None:
+            row = tx.fetch_one(
+                "SELECT f.id = (SELECT n.id FROM presentation.served_frame n "
+                "WHERE n.share_id = %s AND n.slot = %s "
+                "ORDER BY n.first_served_at DESC, n.id DESC LIMIT 1) AS newest "
+                "FROM presentation.served_frame f WHERE f.share_id = %s AND f.slot = %s "
+                "AND f.component_id = %s AND f.component_revision = %s AND f.frame_spec_id = %s "
+                "AND f.frame_content_version = %s ORDER BY f.first_served_at DESC, f.id DESC "
+                "LIMIT 1",
+                (
+                    share_id,
+                    slot,
+                    share_id,
+                    slot,
+                    card.component_id,
+                    card.revision,
+                    frame.spec_id,
+                    frame.content_version,
+                ),
+            )
+            if row is None:
+                return None
+            return "newest" if row["newest"] else "earlier"
+
+        return self._in_transaction(f"reading what share {share_id!r} slot {slot} served", read)
+
     def sample_shares(
         self,
         *,
@@ -943,6 +1002,77 @@ class LiveShareStore:
         if failure is not None:
             raise failure
         return cast("T", result)
+
+
+@dataclass(frozen=True)
+class LiveShareFrame:
+    """Slot `slot` of revision `revision`, the latest, of the live share `share_id`: the card
+    revision it holds, the frame `share_slot` records it drawing, and the frame its newest-data
+    check for that card revision serves (`SlotCheck.frame`), `None` before the slot's first
+    read claims a check."""
+
+    share_id: str
+    revision: int
+    slot: int
+    component_id: str
+    component_revision: int
+    spec_id: str
+    content_version: str
+    checked: FrameRef | None = None
+
+
+# One page of live shares that are not taken down, in id order, each with the slots of its
+# latest revision that name a frame and the check each slot holds for its card revision, of
+# which the key allows one. The left joins keep a share with no such slot as one row of NULLs,
+# so a page holds every share it read and the next page starts after the last.
+_LIVE_SHARE_FRAMES_SELECT = (
+    "SELECT s.id, r.revision, sl.slot, sl.component_id, sl.component_revision, "
+    "sl.frame_spec_id, sl.frame_content_version, c.frame_spec_id AS check_spec_id, "
+    "c.frame_content_version AS check_content_version FROM (SELECT id FROM presentation.share "
+    "WHERE mode = 'live' AND deleted_at IS NULL AND id > %s ORDER BY id LIMIT %s) AS s "
+    "LEFT JOIN LATERAL (SELECT max(revision) AS revision FROM presentation.share_revision "
+    "WHERE share_id = s.id) AS r ON true LEFT JOIN presentation.share_slot sl "
+    "ON sl.share_id = s.id AND sl.revision = r.revision AND sl.frame_spec_id IS NOT NULL "
+    "LEFT JOIN presentation.share_slot_check c ON c.share_id = sl.share_id "
+    "AND c.slot = sl.slot AND c.component_id = sl.component_id "
+    "AND c.component_revision = sl.component_revision ORDER BY s.id, sl.slot"
+)
+
+
+def live_share_frames(tx: Transaction, *, page_size: int = 500) -> Iterator[LiveShareFrame]:
+    """The slots of each live share's latest revision that name a frame, each with the frame its
+    check serves, in share id and then slot order, read `page_size` shares to a query, every
+    page in `tx`. A snapshot share, a
+    share taken down, an earlier revision, and a slot holding no card or a card that draws no
+    frame are left out. A caller that opens `tx` at REPEATABLE READ reads every page from one
+    snapshot."""
+    after = ""
+    while True:
+        rows = tx.fetch_all(_LIVE_SHARE_FRAMES_SELECT, (after, page_size))
+        for row in rows:
+            if row["frame_spec_id"] is None:
+                continue
+            yield LiveShareFrame(
+                share_id=cast(str, row["id"]),
+                revision=cast(int, row["revision"]),
+                slot=cast(int, row["slot"]),
+                component_id=cast(str, row["component_id"]),
+                component_revision=cast(int, row["component_revision"]),
+                spec_id=cast(str, row["frame_spec_id"]),
+                content_version=cast(str, row["frame_content_version"]),
+                checked=(
+                    None
+                    if row["check_spec_id"] is None
+                    else FrameRef(
+                        spec_id=cast(str, row["check_spec_id"]),
+                        content_version=cast(str, row["check_content_version"]),
+                    )
+                ),
+            )
+        shares = {cast(str, row["id"]) for row in rows}
+        if len(shares) < page_size:
+            return
+        after = cast(str, rows[-1]["id"])
 
 
 def _held_import(

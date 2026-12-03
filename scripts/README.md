@@ -69,18 +69,18 @@ By hand, when comparing a candidate flow-direction scanner against the frozen ba
 
 ## `export_graph_entities.py`
 
-Regenerates `entity_resolution`'s committed graph-derived pack data: every `Organization`, `DACRecipientUnallocatedByCountry` and `DACUnspecifiedParty` node (`graph_entities.json`) and the resolvekit region-to-dcid mapping (`region_ids.json`). A record's `dac_code` is the node's numerically lowest `dacCode`; its other codes join its aliases, since a resolvekit entity holds one code per system and every code must resolve.
+Regenerates `entity_resolution`'s committed graph-derived region data: the resolvekit region-to-dcid mapping (`region_ids.json`) and the place types (`place_types.json`). The organisations and DAC aggregates the resolver names come from the served graph release's `entities` part (`graph_release.entities`).
 
 ```bash
-uv run --env-file .env python scripts/export_graph_entities.py entities \
-    --out packages/dfo-data-tools/src/entity_resolution/data/graph_entities.json
 uv run --env-file .env python scripts/export_graph_entities.py regions \
     --out packages/dfo-data-tools/src/entity_resolution/data/region_ids.json
+uv run --env-file .env python scripts/export_graph_entities.py place-types \
+    --out packages/dfo-data-tools/src/entity_resolution/data/place_types.json
 ```
 
-Needs `SEARCH_GRAPH_BASE` and `GRAPH_RELEASE_URI` set to a published graph release, whose code index it reads (`code_index.shared.get_index`), with Google credentials that can read a `gs://` release.
+Needs `SEARCH_GRAPH_BASE`.
 
-By hand, when the graph's organisation, unallocated-recipient or unspecified-party population or the resolvekit region mapping changes.
+By hand, when the resolvekit region mapping or the graph's place classes change.
 
 ## `generate_sample_bundle.py`
 
@@ -167,6 +167,35 @@ Needs `GEMINI_API_KEY` and `GRAPH_RELEASE_URI` (the engine serves the code index
 
 By hand, when re-checking the corpus's timing claims against a live deployment.
 
+## `measure_house_move_nouls.py`
+
+Measures the `split|P` and `narrow|P` questions the house move asks, of each slot the elected shape keys by and the house rule's dataset's shape lacks, against the labels in `tests/fixtures/house_move_labels.yaml`. `run` posts each labelled case to the app in process and appends one JSON line per case: the answer, the settled slots and series, each bind's menu and election, each `house_dataset_seat` line, and the size of each candidate pool derivation reads. `--arm plain` runs the Jev route with no move slots, `--arm base --src` runs a base export, an arm starting with `g` runs the Gemini route asking Gemini Decision 1, and `--arm gplain` runs the Gemini route with no decision model, where a move that needs a question keeps the elected table. `report` prints the Jev answers' agreement with the labels at the 0.3 and 0.7 cuts with the margin, the drift against the noise between two `plain` runs, and the pool sizes against base; `gemini-report` prints the same for the decision model's answers, the seats whose verdict contradicts the case's `expect` label as false allows and false refusals, and the call's time, tokens and cost.
+
+```bash
+uv run --no-sync python scripts/measure_house_move_nouls.py run --arm nouls --run 1 --out runs/house-move
+uv run --no-sync python scripts/measure_house_move_nouls.py run --arm gemini --run 1 --out runs/house-move
+uv run --no-sync python scripts/measure_house_move_nouls.py report --out runs/house-move
+uv run --no-sync python scripts/measure_house_move_nouls.py gemini-report --out runs/house-move
+```
+
+Needs the Jev and Gemini keys and the dev graph settings, with `SEARCH_BINDER=jev` and `SEARCH_JEV_TRAFFIC_PCT=100`. A run appends to its file and skips the cases already in it, so `--limit` runs it in chunks.
+
+By hand, to measure the questions that decide the move (`phase_rank_bind._move_verdict`) against their labels on both routes.
+## `measure_fold_rss.py`
+
+Measures the resident memory of groupby folds from a stored canonical frame against the bytes the byte ledger grants them (`pricing.stored_render_charge`): each fold alone, then two at once under reservations the ledger admits together. The frame keeps one group a row on its first axis. With `--groups G` its StatVars also carry a `crsFlow` code the groupby sums away, so the render writes about `G` groups; `--alone` skips the pair. `--variant facet` folds a frame with one group summed to an estimated total, `--variant absent` one whose fold refuses a missing member, and `--variant order` one whose rows leave grain order, which the fold of codes (`materialise.groupby_codes.collapse_codes`) sums as the plain frame; a fold that ends otherwise stops the run. Prints one JSON line with each fold's rows, groups, grant and peak above idle, the pair's summed grant and joint peak, and the fold's share a row each peak implies, beside `ARROW_FOLD_BYTES_PER_ROW` and `ARROW_FOLD_BYTES_PER_GROUP`.
+
+```bash
+MALLOC_MMAP_THRESHOLD_=131072 MALLOC_TRIM_THRESHOLD_=131072 uv run python scripts/measure_fold_rss.py --rows 488979
+MALLOC_MMAP_THRESHOLD_=131072 MALLOC_TRIM_THRESHOLD_=131072 uv run python scripts/measure_fold_rss.py --rows 700000 --rows 352793
+MALLOC_MMAP_THRESHOLD_=131072 MALLOC_TRIM_THRESHOLD_=131072 uv run python scripts/measure_fold_rss.py --rows 2000000 --groups 100 --alone
+MALLOC_MMAP_THRESHOLD_=131072 MALLOC_TRIM_THRESHOLD_=131072 uv run python scripts/measure_fold_rss.py --variant facet --rows 300000 --alone
+```
+
+No live credentials needed. Figures that price the ledger come from Linux in the Dockerfile's base image with its allocator settings; macOS ignores them.
+
+By hand, when `ARROW_FOLD_BYTES_PER_ROW`, `ARROW_FOLD_BYTES_PER_GROUP` or the fold changes. `tests/scripts/test_measure_fold_rss.py` runs it at 20,000 rows to keep it working, and checks each variant's frame ends as its variant names.
+
 ## `measure_writer_rss.py`
 
 Measures `materialise.formats`' three streaming writers' peak RSS against synthetic CRS-shaped frames.
@@ -179,6 +208,18 @@ uv run python scripts/measure_writer_rss.py --out /tmp/writer-rss.json
 No live credentials needed.
 
 By hand. `docs/datasets-sync-ceiling.md` cites this script as the method behind its writer-memory numbers; re-run it when the streaming writers change.
+
+## `probe_ledger_admission.py`
+
+Posts six outside mints of definitions a deployed Datasets API holds no head for, then a Studio mint as a vouched `conversation:` caller, and reports each mint's status, refusal constraint, `served_from`, latency and `Server-Timing` counts. With the byte ledger at its defaults, four outside mints are seated, two are refused, and the Studio mint builds with `permit_wait_ms` near 0. Run it against dev before a deploy as the control and after it.
+
+```bash
+DFO_CALLER_PRINCIPAL=... uv run --extra datasets python scripts/probe_ledger_admission.py --out probe-ledger.json
+```
+
+Needs `DFO_CALLER_PRINCIPAL` and a Cloud Run ID token (`DFO_APIS_ID_TOKEN`) or a local `gcloud run services proxy`. Refuses any host other than a `dfo-dev-` service or localhost. Every run mints seven new versions on the target.
+
+Run by hand only.
 
 ## `record_origin_catalogue_fixture.py`
 
@@ -248,14 +289,14 @@ Run by `just sentence-panel`. Runnable by hand.
 
 ## `stage_eval_data.py`
 
-Stages the deployed graph release and origin catalogue for the eval apps. It copies the release the deployed pointer names, with its manifest and parts. For each checkout it asks `origin_catalogue.schema.FORMAT_ROOT` for the format root, reads each distinct root's current pointer from the deployed bucket, downloads that one version into a local root, and prints the `file://` URIs.
+Stages the deployed graph release and origin catalogue for the eval apps, and rebuilds the release's DFO layer in each tree. For the head and base trees it asks `graph_release.format.FORMAT` for the release format and copies the release that format's deployed pointer names, with its manifest and parts, so a base and a head on different formats each find their pointer. It also asks `origin_catalogue.schema.FORMAT_ROOT` for the format root, reads each distinct root's current pointer from the deployed bucket and downloads that one version into a local root. Each tree then runs head's `graph_release/rebuild.py`, copied outside both checkouts and run as a script in that tree's own environment. It writes a release beside the staged one with the deployed platform parts hard-linked and the declarations, code index and base parties that tree's DFO code builds, so a base that predates the rebuild module still rebuilds. Each tree reads its base parties from the graph at `DATASETS_GRAPH_BASE_URL`, with `DATASETS_GRAPH_TOKEN` if set, as the release builder does, so a tree that reads other arcs for its base parties builds its code index from its own read. It prints `GRAPH_RELEASE_URI` (head's rebuilt release), `BASE_GRAPH_RELEASE_URI` (base's) and `ORIGIN_CATALOGUE_URI` as `file://` URIs.
 
 ```bash
-uv run python scripts/stage_eval_data.py --checkout <head-checkout> --checkout <base-checkout> \
+uv run python scripts/stage_eval_data.py --head <head-checkout> --base <base-checkout> \
     --dest staged --release-uri gs://<release bucket>/ --catalogue-uri gs://<catalogue bucket>/
 ```
 
-Needs read access to the deployed release and catalogue buckets. Exits 3 when a root or the release is missing from the bucket.
+Needs read access to the deployed release and catalogue buckets and to the graph, and `DATASETS_GRAPH_BASE_URL` set (exit 2 otherwise). Exits 3 when a root or a release format is missing from the bucket, when the graph cannot answer either tree's base parties, or when the base tree cannot rebuild the DFO layer, and 4 when the head tree cannot for any other reason.
 
 Run by `.github/workflows/eval-gate.yml` before the apps start.
 

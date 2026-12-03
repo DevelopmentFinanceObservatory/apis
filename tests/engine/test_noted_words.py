@@ -1,6 +1,6 @@
 """A word a table notes (`DatasetDeclaration.noted_words`) is read on a part answering from
 that table, and the answer states the note as a ``slot_defaulted`` warning
-(`phase_rank_bind.dataset_noted_words`, `phase_election._repair_bindings`).
+(`phase_rank_bind.dataset_noted_words`, `phase_election.settle_shape`).
 
 The index and graph are those of `test_recall_reading_families`, with ONE's climate
 finance table noting "aid", "ODA" and "official development assistance", and the CRS the
@@ -23,7 +23,7 @@ from search.engine.binders import GeminiBinder
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region.codes import SLOT_DEFAULTED
 from search.engine.region.pipeline import resolve_variable
-from tests.engine._binders import elected_reply
+from tests.engine._binders import MenuRecordingBinder, elected_reply
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import door_roles_for_test_query
 from tests.engine._quantity import NO_QUANTITY
@@ -38,11 +38,13 @@ from tests.engine.test_recall_reading_families import (
     _DAC1_COMMITMENTS,
     _ROWS,
     _SYSTEMS,
+    _TOTAL,
     _coverage,
     _dataset,
     _flow,
     _graph,
     _index,
+    _obligation,
 )
 from tests.engine.test_rival_held_qualifiers import _Reply
 from tests.fixtures import make_resolver
@@ -226,3 +228,108 @@ def test_a_table_noting_no_word_answers_as_before(query, variable, recalled, ent
     assert _notes(result) == []
     if status == "no_data":
         assert [qualifier.text for qualifier in result.unbound_qualifiers] == ["aid"]
+
+
+_DAC2A = "provenance/OECDDAC2A"
+# ONE's climate finance table beside a rival family of its five-tuple: DAC2a's imputed
+# multilateral line on `attributedAmount`, as the packaged index holds them, and the CRS on
+# `amount` where both tables hold a purpose.
+_IMPUTED_AID_TYPE = CodeRow(
+    dcid="DAC2aAidType106",
+    code_system="dac2aAidType",
+    code="106",
+    label="imputed multilateral ODA",
+    synonyms=(),
+    parent=None,
+)
+_BASIC_HEALTH = CodeRow(
+    dcid="CRSPurposeCode122",
+    code_system="crsPurpose",
+    code="122",
+    label="basic health",
+    synonyms=(),
+    parent=None,
+)
+
+
+def _attributed(row):
+    return dataclasses.replace(row, measured_property="attributedAmount")
+
+
+_CLIMATE_OBJECTIVE = {"climatePolicyObjective": _TOTAL}
+_IMPUTED = {"dac2aAidType": _IMPUTED_AID_TYPE.dcid}
+_HEALTH = {"crsPurpose": _BASIC_HEALTH.dcid}
+
+
+@pytest.mark.parametrize(
+    ("query", "climate", "rival"),
+    [
+        pytest.param(
+            "aid attributed to donors",
+            _attributed(_flow("TESTFIXTURE/Noted/ClimateAttributed", _CLIMATE_OBJECTIVE, _CLIMATE)),
+            _attributed(_flow("TESTFIXTURE/Noted/Dac2aImputed", _IMPUTED, _DAC2A)),
+            id="shared-measure",
+        ),
+        pytest.param(
+            "aid commitments attributed to donors",
+            _attributed(
+                _obligation(
+                    "TESTFIXTURE/Noted/ClimateAttributedCommitments", _CLIMATE_OBJECTIVE, _CLIMATE
+                )
+            ),
+            _attributed(_obligation("TESTFIXTURE/Noted/Dac2aImputedCommitments", _IMPUTED, _DAC2A)),
+            id="shared-constraint-measure-word",
+        ),
+        pytest.param(
+            "aid for basic health",
+            _flow(
+                "TESTFIXTURE/Noted/ClimateBasicHealth", {**_CLIMATE_OBJECTIVE, **_HEALTH}, _CLIMATE
+            ),
+            _flow("TESTFIXTURE/Noted/CrsBasicHealth", _HEALTH, _CRS),
+            id="shared-purpose",
+        ),
+    ],
+)
+def test_a_noted_word_beside_phrases_a_rival_reads_keeps_every_family(query, climate, rival):
+    """The climate table reads every phrase of its own codes that its rival reads, and no
+    other: the measure "attributed to donors", the measure words "commitments" and
+    "attributed to donors", or the purpose "basic health". Its noted "aid" then reads
+    nothing beside that rival, so the family election keeps both on the bind menu
+    (`bound_values.elect_five_tuple_family`)."""
+    rows = (*_ROWS, climate, rival)
+    recalled = ((climate.dcid, 0.8), (rival.dcid, 0.8))
+    index = _index(
+        (*_CODES, _IMPUTED_AID_TYPE, _BASIC_HEALTH),
+        datasets=(
+            *_DATASETS,
+            dataclasses.replace(_dataset(_CRS, 3), id=_DAC2A, label="OECD DAC2a"),
+        ),
+        rows=rows,
+        systems={**_SYSTEMS, "dac2aAidType": (False, "aid type")},
+    )
+    binder = MenuRecordingBinder()
+    graph = _graph(query, recalled, rows=rows)
+    with serving_index(index):
+        coverage = _coverage(rows)
+        asyncio.run(
+            resolve_variable(
+                query,
+                entities=[],
+                date_request=None,
+                detect_query=query,
+                role_query=query,
+                entity_roles=door_roles_for_test_query(query, []),
+                pac=True,
+                graph=graph,
+                resolver=make_resolver(graph),
+                llm=_Reply(0),
+                binder=binder,
+                sdmx=FakeSdmxClient(observations={}),
+                base_timing={},
+                coverage=coverage.snapshot(),
+                source_scope=None,
+            )
+        )
+
+    on_menu = {dcid for shape in binder.menus[0] for dcid in shape}
+    assert {climate.dcid, rival.dcid} <= on_menu

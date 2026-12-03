@@ -119,6 +119,7 @@ def test_mint_response_carries_server_timing_with_every_expected_phase():
         "materialise",
         "profile",
         "citation",
+        "snapshot_state",
         "render",
         "store_statistics",
         "store_rendering",
@@ -127,6 +128,7 @@ def test_mint_response_carries_server_timing_with_every_expected_phase():
         "record",
         "head_advance",
         "retention",
+        "name_record",
         "handoff",
     }
     counts = _server_timing_counts(resp.headers["server-timing"])
@@ -136,9 +138,13 @@ def test_mint_response_carries_server_timing_with_every_expected_phase():
         "db_transactions",
         "sign_blob_calls",
         "permit_wait_ms",
+        "sdmx_rows",
+        "build_rows_kept",
     }
     assert counts["sdmx_requests"] >= 1
     assert counts["sign_blob_calls"] == 0
+    # Every row the fetch read and every row the frame kept, for the fetch's filter ratio.
+    assert counts["sdmx_rows"] >= counts["build_rows_kept"] >= 1
 
 
 def test_definition_retrieval_response_carries_server_timing_and_no_cache():
@@ -161,6 +167,7 @@ def test_definition_retrieval_response_carries_server_timing_and_no_cache():
         "materialise",
         "profile",
         "citation",
+        "snapshot_state",
         "render",
         "store_statistics",
         "store_rendering",
@@ -290,14 +297,14 @@ def test_spec_id_mint_server_timing_names_every_stage():
         "materialise",
         "profile",
         "citation",
-        "render",
+        "snapshot_state",
         "store_statistics",
-        "store_rendering",
         "store_frame",
         "render_ahead_queue",
         "record",
         "head_advance",
         "retention",
+        "name_record",
         "handoff",
     }
 
@@ -462,6 +469,7 @@ def test_head_hit_mint_server_timing_names_the_version_state_read():
         "snapshot_state",
         "retention",
         "handoff",
+        "name_record",
     }
     assert {"coverage", "head_read", "snapshot_state"} <= _server_timing_metric_names(
         retrieval.headers["server-timing"]
@@ -593,7 +601,23 @@ def test_mint_call_logs_one_datasets_timings_line_with_trace_id_and_outcome(
     assert " rebuild_reason=no_head " in message
     # The SDMX fetch runs on the client's chunk threads, which carry the door's timings. The
     # graph double sends no HTTP request.
-    assert re.search(r" sdmx_requests=[1-9]\d* graph_requests=0 ", message), message
+    assert re.search(r" sdmx_requests=[1-9]\d* ", message), message
+    assert " graph_requests=0 " in message
+    # The ledger grant line: the kind and bytes of the price granted last, the render's from
+    # the stored frame after the build's, bytes held by each class, the resident set at the
+    # grant and at the release, and the build's fetched and kept rows.
+    assert " ledger_kind=render " in message, message
+    for field in (
+        "ledger_ask_bytes",
+        "ledger_held_studio_bytes",
+        "ledger_held_outside_bytes",
+        "ledger_held_background_bytes",
+        "rss_bytes",
+        "rss_release_bytes",
+        "sdmx_rows",
+        "build_rows_kept",
+    ):
+        assert re.search(rf" {field}=\d+ ", message), (field, message)
 
 
 def test_snapshot_call_logs_one_datasets_timings_line_with_trace_id_and_outcome(caplog):

@@ -34,8 +34,11 @@ from datasets_api.manifest_models import (
     CitationModel,
     CoverageModel,
     DefinitionModel,
+    FactsKey,
     Manifest,
+    facts_row,
 )
+from datasets_api.move_facts import serving_facts_stamp, stored_judged
 from datasets_api.render import (
     DATA_LAYOUT_VERSION,
     FRAME_LAYOUT,
@@ -135,6 +138,7 @@ def test_unregistered_id_refuses_spec_not_found():
             now=lambda: _NOW,
             settings=DatasetsBuildSettings(),
             enrichment_digest=None,
+            code_index=get_index(),
         )
 
 
@@ -148,6 +152,7 @@ def test_registered_id_with_no_version_at_that_content_version_refuses_snapshot_
             now=lambda: _NOW,
             settings=DatasetsBuildSettings(),
             enrichment_digest=None,
+            code_index=get_index(),
         )
 
 
@@ -166,6 +171,7 @@ def test_a_revoked_version_refuses_snapshot_revoked_even_with_servable_artifacts
             now=lambda: _NOW,
             settings=DatasetsBuildSettings(),
             enrichment_digest=None,
+            code_index=get_index(),
         )
 
 
@@ -202,6 +208,7 @@ def test_a_collapsed_versions_row_names_its_base_content_version():
         now=lambda: _NOW,
         settings=DatasetsBuildSettings(),
         enrichment_digest=None,
+        code_index=get_index(),
     )
 
     assert manifest.content_version == "cv_collapsed"
@@ -242,6 +249,7 @@ def test_a_collapsed_version_refuses_snapshot_revoked_when_its_base_version_is_r
             now=lambda: _NOW,
             settings=DatasetsBuildSettings(),
             enrichment_digest=None,
+            code_index=get_index(),
         )
     # The error names the requested collapsed version and the base version's reason.
     assert exc_info.value.content_version == "cv_collapsed"
@@ -282,6 +290,7 @@ def test_a_collapsed_version_serves_fine_when_only_an_unrelated_version_is_revok
         now=lambda: _NOW,
         settings=DatasetsBuildSettings(),
         enrichment_digest=None,
+        code_index=get_index(),
     )
     assert manifest.content_version == "cv_collapsed"
 
@@ -316,6 +325,7 @@ def test_read_snapshot_currency_also_refuses_when_the_base_version_is_revoked():
             snapshot_reader=reader,
             now=lambda: _NOW,
             settings=DatasetsBuildSettings(),
+            code_index=get_index(),
         )
     assert exc_info.value.content_version == "cv_collapsed"
     assert exc_info.value.reason == "base-takedown"
@@ -338,6 +348,7 @@ def test_every_working_artifact_expired_and_none_pinned_refuses_artifact_expired
             now=lambda: _NOW,
             settings=DatasetsBuildSettings(),
             enrichment_digest=None,
+            code_index=get_index(),
         )
 
 
@@ -352,6 +363,7 @@ def test_a_version_with_zero_artifacts_ever_linked_also_refuses_artifact_expired
             now=lambda: _NOW,
             settings=DatasetsBuildSettings(),
             enrichment_digest=None,
+            code_index=get_index(),
         )
 
 
@@ -383,6 +395,7 @@ def test_an_expired_listable_rendering_refuses_artifact_expired_despite_an_unexp
             now=lambda: _NOW,
             settings=DatasetsBuildSettings(),
             enrichment_digest=None,
+            code_index=get_index(),
         )
 
 
@@ -405,6 +418,7 @@ def test_a_pinned_artifact_is_always_servable_regardless_of_age():
         now=lambda: _NOW,
         settings=DatasetsBuildSettings(),
         enrichment_digest=None,
+        code_index=get_index(),
     )
 
     assert len(manifest.artifacts) == 1
@@ -519,6 +533,7 @@ def test_servable_artifacts_carry_their_download_links_and_the_stored_body_round
         now=lambda: _NOW,
         settings=DatasetsBuildSettings(),
         enrichment_digest=None,
+        code_index=get_index(),
     )
 
     assert manifest.content_version == "cv1"
@@ -687,6 +702,7 @@ def test_a_stored_profile_derives_output_options_from_the_current_capability_doc
         now=lambda: _NOW,
         settings=DatasetsBuildSettings(),
         enrichment_digest=None,
+        code_index=get_index(),
     )
 
     assert read_manifest.output_options is not None
@@ -712,6 +728,7 @@ def test_a_legacy_stored_body_without_an_output_profile_serves_with_output_optio
         now=lambda: _NOW,
         settings=DatasetsBuildSettings(),
         enrichment_digest=None,
+        code_index=get_index(),
     )
 
     assert manifest.output_options is None
@@ -822,6 +839,7 @@ def test_rendering_key_left_none_lists_every_rendering():
         now=lambda: _NOW,
         settings=DatasetsBuildSettings(),
         enrichment_digest=None,
+        code_index=get_index(),
     )
 
     assert {a.artifact_digest for a in manifest.artifacts} == {
@@ -843,6 +861,7 @@ def test_rendering_key_narrows_to_the_one_matching_rendering():
         rendering_keys=lambda _: (target.rendering_key,),
         settings=DatasetsBuildSettings(),
         enrichment_digest=None,
+        code_index=get_index(),
     )
 
     assert len(manifest.artifacts) == 1
@@ -862,6 +881,7 @@ def test_rendering_key_matching_nothing_returns_empty_artifacts_with_no_error():
         rendering_keys=lambda _: ("rk-does-not-exist",),
         settings=DatasetsBuildSettings(),
         enrichment_digest=None,
+        code_index=get_index(),
     )
 
     assert manifest.artifacts == []
@@ -938,6 +958,7 @@ def test_a_bundle_from_before_renditions_is_listed_only_when_pinned_after_the_cu
         now=lambda: _NOW,
         settings=DatasetsBuildSettings(),
         enrichment_digest=_DIGEST,
+        code_index=get_index(),
     )
 
     assert [a.artifact_digest for a in manifest.artifacts] == [
@@ -997,6 +1018,7 @@ def test_a_bare_file_in_an_old_layout_stays_listed_after_the_current_one():
         now=lambda: _NOW,
         settings=DatasetsBuildSettings(),
         enrichment_digest=_DIGEST,
+        code_index=get_index(),
     )
 
     assert [a.artifact_digest for a in manifest.artifacts] == [
@@ -1019,6 +1041,7 @@ def _listing(locations: list[StoredArtifactLocation]) -> list[str]:
         now=lambda: _NOW,
         settings=DatasetsBuildSettings(),
         enrichment_digest=_DIGEST,
+        code_index=get_index(),
     )
     return [a.artifact_digest for a in manifest.artifacts]
 
@@ -1054,3 +1077,103 @@ def test_a_file_linked_before_the_digest_is_hidden_only_by_a_twin_linked_under_i
 
     assert _listing([before]) == [before.artifact_digest]
     assert _listing([before, twin]) == [twin.artifact_digest]
+
+
+def _file_facts(rows: int) -> dict[str, object]:
+    """Move facts of a frame of `rows` rows, nulls kept, as a row stores them."""
+    return {
+        "version": 2,
+        "rows": rows,
+        "periods": {"count": 1, "first": "2021", "last": "2021", "complete_through": "2021"},
+        "units": 1,
+        "stat_vars": 1,
+        "facets_uniform": True,
+        "additive_across_entities": None,
+        "dimensionless": None,
+        "ordinal": False,
+        "composed_unit": False,
+        "summed_read": None,
+        "sum_all": None,
+        "roles": [],
+        "calls": [],
+    }
+
+
+@pytest.mark.parametrize(
+    ("cut", "shared"),
+    [("different", False), ("none", False), ("truncated", False), ("same", True)],
+)
+def test_a_version_whose_files_state_different_facts_lists_each_files_own(
+    cut: str, shared: bool
+) -> None:
+    """The manifest's shared `move_facts` holds only when every listed bare frame-layout
+    Parquet file states the same facts. When a second one states different facts, or none
+    under the serving index, it is absent and each entry states its own file's, nulls kept.
+    Stored facts lacking a member (`sum_all` here) are unreadable, so that file states none
+    rather than a null that reads as a passing check. A CSV file, which never states facts,
+    leaves the shared facts as they are."""
+    store = FakeArtifactStore()
+    frame = {"format": "parquet", "bundle": False, LAYOUT_KEY: FRAME_LAYOUT}
+    stamp = serving_facts_stamp(get_index())
+    judged = stored_judged(_version())
+    assert judged is not None
+    renderings = {
+        "whole": frame,
+        "cut": {**frame, "columns": ["recipient"]},
+        "csv": {"format": "csv", "bundle": False, LAYOUT_KEY: DATA_LAYOUT_VERSION},
+    }
+    facts = {
+        "whole": _file_facts(6),
+        "cut": {
+            "different": _file_facts(2),
+            "none": None,
+            "truncated": {k: v for k, v in _file_facts(2).items() if k != "sum_all"},
+            "same": _file_facts(6),
+        }[cut],
+    }
+    locations: dict[str, StoredArtifactLocation] = {}
+    for name, rendering in renderings.items():
+        stored = store.put(name.encode(), tier=Tier.working)
+        locations[name] = _location(
+            digest=stored.digest,
+            rendering=rendering,
+            media_type="text/csv" if name == "csv" else "application/vnd.apache.parquet",
+            move_facts=()
+            if name not in facts
+            else (
+                facts_row(
+                    artifact_digest=stored.digest,
+                    key=FactsKey(stamp=stamp, judged=judged),
+                    facts=facts[name],
+                ),
+            ),
+        )
+    reader = FakeSnapshotReader(
+        versions={("spec_a", "cv1"): _version()},
+        locations={("spec_a", "cv1"): list(locations.values())},
+    )
+    client = make_client_for_door(
+        build_snapshot_door(
+            deps=fake_deps_cell(
+                spec_reader=FakeSpecReader(spec_ids=["spec_a"]),
+                snapshot_reader=reader,
+                artifact_store=store,
+                now=lambda: _NOW,
+            )
+        )
+    )
+
+    resp = client.get("/api/datasets/spec_a/cv1")
+
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body.get("move_facts") == (facts["whole"] if shared else None)
+    stated = {
+        artifact["artifact_digest"]: artifact.get("move_facts") for artifact in body["artifacts"]
+    }
+    assert stated == {
+        locations[name].artifact_digest: None
+        if (name, cut) == ("cut", "truncated")
+        else facts.get(name)
+        for name in ("whole", "cut", "csv")
+    }

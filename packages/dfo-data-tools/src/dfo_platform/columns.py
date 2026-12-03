@@ -4,7 +4,7 @@ card table's headers and a download's column docs.
 A role column takes the noun of its graph role name, so `financingRecipient` reads
 "recipient" and `creditor` reads "creditor". A role this module does not name reads "entity".
 A reserved frame column (`stat_var`, `time_period`, `value`, `unit`, `status`,
-`measurementMethod`, `provenance`) takes its own noun. Graph role names and column keys never
+`measurementMethod`, `provenance`, `reporting_organisation`) takes its own noun. Graph role names and column keys never
 reach a header. This standard-library module keeps `assembler` and `materialise` reading one
 table.
 """
@@ -19,6 +19,7 @@ ROLE_NOUNS: Mapping[str, str] = MappingProxyType(
         "observationAbout": "place",
         "provider": "provider",
         "financingProvider": "provider",
+        "financingExtender": "agency",
         "source": "provider",
         "recipient": "recipient",
         "financingRecipient": "recipient",
@@ -33,9 +34,19 @@ ROLE_NOUNS: Mapping[str, str] = MappingProxyType(
 UNKNOWN_ROLE_NOUN = "entity"
 """The noun of a role column whose role `ROLE_NOUNS` does not name."""
 
+_IRREGULAR_PLURALS: Mapping[str, str] = MappingProxyType(
+    {"agency": "agencies", UNKNOWN_ROLE_NOUN: "entities"}
+)
+"""The plural of each role noun that does not take a plain "s"."""
+
 PROVENANCE_COLUMN = "provenance"
 """The frame column naming each row's source dataset, one of the frame grammar's facet identity
 columns (`dfo_frame_grammar.FACET_IDENTITY_COLUMNS`)."""
+
+REPORTING_ORGANISATION_COLUMN = "reporting_organisation"
+"""The frame column naming the member provenance that reported a row of a declared dataset,
+null where a row names none (`dfo_frame_grammar.REPORTING_ORGANISATION_COLUMN`). It is an
+attribute of the observation, outside the frame's grain."""
 
 RESERVED_COLUMN_NOUNS: Mapping[str, str] = MappingProxyType(
     {
@@ -46,6 +57,7 @@ RESERVED_COLUMN_NOUNS: Mapping[str, str] = MappingProxyType(
         "status": "status",
         "measurementMethod": "measurement method",
         PROVENANCE_COLUMN: "source dataset",
+        REPORTING_ORGANISATION_COLUMN: "reporting organisation",
     }
 )
 """The noun per reserved frame column, the frame grammar's own columns and facet identity
@@ -55,6 +67,11 @@ columns."""
 def role_noun(role: str) -> str:
     """The noun for a role column, `UNKNOWN_ROLE_NOUN` when `ROLE_NOUNS` does not name `role`."""
     return ROLE_NOUNS.get(role, UNKNOWN_ROLE_NOUN)
+
+
+def plural_noun(noun: str) -> str:
+    """The plural of a column noun: "agencies" for "agency", else the noun with an "s"."""
+    return _IRREGULAR_PLURALS.get(noun, f"{noun}s")
 
 
 def column_noun(column: str) -> str:

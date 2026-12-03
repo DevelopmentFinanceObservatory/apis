@@ -6,6 +6,7 @@ from dataclasses import dataclass, replace
 
 import pytest
 
+from code_index.types import DeclaredDefault
 from search.engine.bind import SlotBindingDraft
 from search.engine.bind_repair import FiredDefault
 from search.engine.conjoin import assemble_region
@@ -484,7 +485,8 @@ def _resolve_unemployment(
 
         def _defaults(bindings, *_args, **_kwargs):
             kept = [b for b in bindings if b.property_dcid != default.property_dcid]
-            return [*kept, default], [FiredDefault(entry=default)]
+            declared = DeclaredDefault(code=default.value_dcids[0], when_bound_under=())
+            return [*kept, default], [FiredDefault(entry=default, default=declared)]
 
         monkeypatch.setattr(phase_election, "apply_declared_defaults", _defaults)
 
@@ -583,13 +585,14 @@ class TestUnrealisableValuesUnbound:
         assert _departures(result) == []
         assert [w.code for w in result.warnings] == [w.code for w in without.warnings]
 
-    def test_an_alternate_reads_without_values_no_member_holds(self):
-        """An alternate's values come from its representative, none from the request, so
-        values no member holds together are unbound silently and the alternate read."""
+    def test_an_alternate_whose_values_no_member_holds_is_dropped(self):
+        """An alternate binds what a question electing it binds, and no member of the
+        male-only family holds Female. An alternate states no departure, so it is dropped
+        where an election would unbind the value."""
         from search.engine.region.candidates import _Alternate, _materialise_alt_shapes
         from tests.engine._builders import bound_place_context, subject_place_roles
 
-        results, unsupported, _presence, _unevaluated, _consulted = _materialise_alt_shapes(
+        results, unsupported, _consulted = _materialise_alt_shapes(
             [_Alternate(_male_only_shape(), [_gender_binding("value", "Female")])],
             places=[bound_place_context(subject_place_roles(_RECIPIENT))],
             named_place_dcids=[_RECIPIENT],
@@ -599,15 +602,10 @@ class TestUnrealisableValuesUnbound:
             coverage=empty_coverage_snapshot(),
             selection=ScopeState(),
             operations=(),
+            excluded=frozenset(),
         )
 
-        assert unsupported is None
-        (candidate,) = results
-        assert candidate.mat.sv_dcids == [_MALE_SV]
-        assert [(b.property_dcid, b.kind) for b in candidate.bindings] == [
-            ("gender", "unbound"),
-            (None, "value"),
-        ]
+        assert (results, unsupported) == ([], None)
 
     def test_a_resubmit_binding_values_no_member_holds_together_answers_no_data(self):
         """An old share link posts gender=Male and residence=Rural, and no member holds both.
@@ -2797,6 +2795,10 @@ class TestPartitionSlotBinding:
 
 
 _ACTIVITY_ONLY = frozenset({"activitySource"})
+_GVA_GROSS_CONSTRUCTION = "Nominal_Amount_EconomicActivity_GrossValueAdded_ConstructionSector_Gross"
+_GVA_GROSS_CONSTRUCTION_ARCS = _activity_arcs(
+    activitySource="GrossValueAdded", economicSector="ConstructionSector", activityLevel="Gross"
+)
 _ACTIVITY_AND_SECTOR = frozenset({"activitySource", "economicSector"})
 _SECTOR_OPENED = SlotBindingDraft(
     axis="how", property_dcid="economicSector", kind="unbound", evidence="requested_all"
@@ -2865,13 +2867,14 @@ class TestBreakdownDecision:
             pytest.param(
                 _ACTIVITY_ARCS,
                 [_activity_source("unbound")],
-                Candidates(
-                    {
-                        _ACTIVITY_ONLY: (_GDP_NOMINAL, _GVA_NOMINAL, _NDP_NOMINAL),
-                        _ACTIVITY_AND_SECTOR: (_GVA_CONSTRUCTION,),
-                    }
-                ),
-                id="several_signatures_with_nothing_opened_are_candidates",
+                Narrow(_ACTIVITY_AND_SECTOR, lone_signature=True),
+                id="a_signature_another_holds_is_no_separate_breakdown",
+            ),
+            pytest.param(
+                {**_ACTIVITY_ARCS, _GVA_GROSS_CONSTRUCTION: _GVA_GROSS_CONSTRUCTION_ARCS},
+                [_activity_source("unbound"), _SECTOR_OPENED],
+                Candidates({_ACTIVITY_AND_SECTOR | {"activityLevel"}: (_GVA_GROSS_CONSTRUCTION,)}),
+                id="an_opened_signature_another_holds_is_no_separate_breakdown",
             ),
         ],
     )

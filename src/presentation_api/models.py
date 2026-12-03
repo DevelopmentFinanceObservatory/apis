@@ -241,6 +241,44 @@ _RESOLVED_PAYLOAD_DESCRIPTION = (
 )
 
 
+_PERIOD_MODE_DESCRIPTION = (
+    "whether the span of periods this revision draws stays put when the card "
+    "is drawn on newer data. A stat card with a change follows its change basis alone. "
+    "Any other card is rolling when its window states a relative period or omits a side, "
+    "when it has no window, when it picks one period from the data (a stat card without a "
+    "change, an entity-mode bar chart) short of its window's end, or when its last drawn "
+    "value falls before its window's end, and fixed otherwise. A note and a source card "
+    "are fixed. Values and the series shown can change inside a fixed span"
+)
+
+_PERIOD_START_DESCRIPTION = (
+    "the first period of the window the card draws, a period label in the frame's own grain: "
+    "a line or period-mode bar chart's resolved axis window, a table's first row period, an "
+    "entity-mode bar chart's one period, a stat card's period or the earlier of its change's "
+    "basis periods. Null for a note and a source card"
+)
+
+_PERIOD_END_DESCRIPTION = (
+    "the last period of the window the card draws, in the same grain as `period_start`. Null "
+    "exactly when `period_start` is null"
+)
+
+_LATEST_PERIODS_DESCRIPTION = (
+    "how many periods the card draws when its window is the latest N periods: both window "
+    "sides relative, the end at offset 0, on a line chart, a period-mode bar chart or a table "
+    "that draws a value, or a window from offset 0 to 0 on a stat card or an entity-mode bar "
+    "chart, which is 1. It counts periods of `period_grain`, so a window from offset -4 to 0 "
+    "is 5. A table states it only when its rows span exactly that many periods. Null for any "
+    "other card, including a window with a stated or omitted side, no "
+    "window, and a stat card or entity-mode bar chart over a wider window"
+)
+
+_PERIOD_GRAIN_DESCRIPTION = (
+    "the grain of `period_start` and `period_end`: year, month or day. Null when the card "
+    "draws no period or its two sides differ in grain"
+)
+
+
 class ChangedFieldModel(BaseModel):
     """One entry of `changed[]`. `prior` and `new` are present only for a
     scalar field the write set changed. An array or object field carries
@@ -282,6 +320,13 @@ class WriteReplyResponse(BaseModel):
         description="the closed, token-capped fact summary this revision reports"
     )
     resolved_payload: dict[str, object] = Field(description=_RESOLVED_PAYLOAD_DESCRIPTION)
+    period_mode: Literal["fixed", "rolling"] = Field(description=_PERIOD_MODE_DESCRIPTION)
+    period_start: str | None = Field(description=_PERIOD_START_DESCRIPTION)
+    period_end: str | None = Field(description=_PERIOD_END_DESCRIPTION)
+    latest_periods: int | None = Field(ge=1, description=_LATEST_PERIODS_DESCRIPTION)
+    period_grain: Literal["year", "month", "day"] | None = Field(
+        description=_PERIOD_GRAIN_DESCRIPTION
+    )
 
 
 class CreateReplyResponse(WriteReplyResponse):
@@ -341,6 +386,13 @@ class ComponentReadResponse(BaseModel):
         description="the closed, token-capped fact summary this revision reports"
     )
     resolved_payload: dict[str, object] = Field(description=_RESOLVED_PAYLOAD_DESCRIPTION)
+    period_mode: Literal["fixed", "rolling"] = Field(description=_PERIOD_MODE_DESCRIPTION)
+    period_start: str | None = Field(description=_PERIOD_START_DESCRIPTION)
+    period_end: str | None = Field(description=_PERIOD_END_DESCRIPTION)
+    latest_periods: int | None = Field(ge=1, description=_LATEST_PERIODS_DESCRIPTION)
+    period_grain: Literal["year", "month", "day"] | None = Field(
+        description=_PERIOD_GRAIN_DESCRIPTION
+    )
     retention: RetentionModel | None = Field(
         default=None,
         description="how long the frame this reply draws can still be fetched, counted from "
@@ -469,8 +521,7 @@ class ShareReadResponse(BaseModel):
     title: str | None = Field(description="the share's title, null when it has none")
     revision: int = Field(description="the share's latest revision")
     slots: list[ShareSlotModel] = Field(
-        description="every slot the share has had, in order. Search and conversation shares "
-        "have none"
+        description="every slot the share has had, in order. A search share has none"
     )
     payload: object = Field(
         description="website-owned JSON stored with the share as given, null when there is none"
@@ -488,9 +539,10 @@ class ShareSlotDataResponse(BaseModel):
     mode: Literal["live", "snapshot"] = Field(description="the share's mode")
     freshness: Literal["current", "stale", "pending"] = Field(
         description="current: the newest data DFO found at its last check, at most 15 minutes "
-        "ago, or a snapshot's own rows; pending: newer data is building and these rows are the "
-        "last check's; stale: DFO could not check, or the card cannot be drawn on the newer "
-        "data, and these rows are older"
+        "ago, a snapshot's own rows, or the rows of a named frame that is the slot's newest; "
+        "pending: newer data is building and these rows are the last check's; stale: DFO could "
+        "not check, the card cannot be drawn on the newer data, or the named frame is one the "
+        "slot has served something after, and these rows are older"
     )
     component_id: str = Field(description="the card the slot shows")
     revision: int = Field(description="the card revision the slot shows")
@@ -511,11 +563,19 @@ class ShareSlotCardResponse(ComponentReadResponse):
         "from when DFO stored it. Null for a card that draws no frame, or one whose frame DFO "
         "holds no version record of",
     )
+    frame: ShareFrameModel | None = Field(
+        description="the frame the card is drawn on, the frame the slot's data route serves and "
+        "the share's history lists. Send its spec_id and content_version, with this read's "
+        "component_id and revision, to either slot route to read this card on this frame while "
+        "the slot holds the card and DFO holds the frame. Null for a card that draws no frame"
+    )
     freshness: Literal["current", "stale", "pending"] = Field(
         description="as the slot's data route states it: current, the newest data DFO found "
-        "at its last check or a snapshot's own frame; pending, newer data is building and the "
-        "card is drawn on the last check's frame; stale, DFO could not check, or the card "
-        "cannot be drawn on the newer data, and the card is drawn on an older frame"
+        "at its last check, a snapshot's own frame, or a named frame that is the slot's "
+        "newest; pending, newer data is building and the card is drawn on the last check's "
+        "frame; stale, DFO could not check, the card cannot be drawn on the newer data, or "
+        "the named frame is one the slot has served something after, and the card is drawn "
+        "on an older frame"
     )
 
 

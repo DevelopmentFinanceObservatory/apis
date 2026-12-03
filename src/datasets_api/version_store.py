@@ -10,7 +10,9 @@ same version: a published frame's `continuations` (`_write_description`), and th
 and member nouns of a dataset version's `coverage` (`_fill_year_coverage`). A later write of a
 version, dataset or computed, also replaces its judged record, the `incomplete_after` and a
 dataset version's `coverage.held_back` runs judged with it, with the one that write judged,
-unless an older catalogue build judged it than the stored one's (`_refresh_judged_record`).
+unless an older catalogue build judged it than the stored one's (`_refresh_judged_record`), and
+replaces an output profile whose labels the graph read could not give with one whose labels were
+read (`_refresh_labelled_profile`).
 Every version insert goes through `_insert_version`, which also writes the version's description
 record (`datasets.description_record`) in the same transaction when the record carries a
 `VersionDescriber` (`_record_description`), so a failed record insert rolls the version row back.
@@ -19,13 +21,19 @@ Store errors become `DatasetsStoreUnavailable` after the transaction exits, exce
 
 `record_version` uses `RETURNING` to report whether its insert created the
 row. Concurrent first writes have one winner, without a racy existence read.
+Every artifact link names the frame read from its file in the transaction that links it
+(`_insert_link_name`, `datasets.rendering_name`), keeping a name already on record.
+`record_rendering_names` inserts the names a mint or a poll lists, for files linked before the
+table existed, under the link locks of their versions, and `LiveVersionLister.read_rendering_name`
+reads one back.
 `record_artifact` adds an idempotent rendering in its own transaction, and
 `record_replacement_artifact` does the same while copying the references of the digest it
 replaces.
-`write_version` stores a serve's whole write in one transaction: the inventory
-rows its artifacts owe (`artifact_store.inventory.write_entry`), the record
-and its links, the rendered links and collapsed version when the stored record
-holds the body they were rendered from, and the served version read back.
+`write_inventory` writes the inventory rows a serve's stored artifacts owe
+(`artifact_store.inventory.write_entry`) in one transaction, and `write_version`
+stores the rest of the serve's write in another: the record and its links, the
+rendered links and collapsed version when the stored record holds the body they
+were rendered from, and the served version read back.
 `LiveVersionLister.list_versions` reads a subject's versions by `recorded_at`, newest first,
 each with the renderings of the files linked under it. Its second statement selects and orders
 those files as `LiveSnapshotReader.read_artifact_locations` does, so a rendering read from the
@@ -34,7 +42,10 @@ versions one raw head made or is the recorded base of, each with every link and 
 records, servable or not. `list_servable_versions` reads one page of the versions recorded under
 a set of subject ids in the same order, reading each from the record the snapshot door's read
 chooses and leaving out the versions that record shows revoked under any of them, as that read
-does.
+does. `read_frame_stat_vars`, `record_frame_stat_vars`, `read_sum_refused` and
+`record_sum_refused` read and write what an analysis root's first read of a version found
+(`datasets.version_stat_vars`, `datasets.version_sum_refusal`), each insert leaving a row
+already there.
 
 An artifact link keeps its digest while that digest is servable, and a new rendering under
 the same key replaces it once it is not (`_insert_artifact`). A link under a derived version
@@ -76,17 +87,20 @@ import hashlib
 import json
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import cast
 
 from artifact_store.errors import ArtifactRecordConflictError
-from artifact_store.inventory import write_entry
+from artifact_store.inventory import InventoryEntry, write_entry
 from dataset_store import DatasetStore, Transaction
 from dataset_store.snapshot import (
+    NO_FACTS,
     VERSION_FACT_COLUMNS,
     WORKING_TIER_RETENTION,
     ManifestFacts,
     VersionState,
+    own_column_coverage,
+    stored_coverage,
     version_fact_values,
     version_state_in,
 )
@@ -95,15 +109,16 @@ from datasets_api.description_store import (
     insert_description,
     read_description,
 )
-from datasets_api.manifest import version_body, with_held_back
-from datasets_api.manifest_models import year_coverage_counted
+from datasets_api.frame_name import link_name
+from datasets_api.manifest import version_body, with_held_back, with_stat_vars_within_trace
+from datasets_api.manifest_models import DERIVED_JUDGED, year_coverage_counted
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.versions import (
-    COLLAPSED_FACT_FIELDS,
     NO_PARTY_ROLE,
     RENDER_FORMAT,
-    RENDERED_FACT_FIELDS,
+    SUM_RULE,
     ArtifactRecord,
+    DerivedRecordWrite,
     DescriptionDiverges,
     HeadFence,
     HeadFenceLost,
@@ -113,6 +128,7 @@ from datasets_api.versions import (
     ListedVersion,
     MaterialisationRecord,
     ReadRendering,
+    RenderingName,
     StoredHeadRead,
     SubjectHead,
     VersionDescriber,
@@ -123,8 +139,12 @@ from datasets_api.versions import (
     carries_party_kind,
     holds_frame_cells,
     holds_party_role,
+    link_stamp,
     log_description_build_failure,
+    party_role_names,
+    sums,
 )
+from datasets_api.warnings import REPORTER_CODES, with_verdict_in_place
 from description.facts import DescriptionRecord
 from dfo_platform.store_errors import extract_sqlstate, safe_diagnostics
 from materialise.trace import (
@@ -144,9 +164,16 @@ def utc_now() -> datetime:
 
 def rendering_key(rendering: Mapping[str, object]) -> str:
     """The key a file of `rendering` is linked under: the SHA-256 of its sorted JSON, with a
-    frame-layout file's keyed beside `RENDER_FORMAT` (`holds_frame_cells`), so a file whose
-    cells an earlier format wrote matches no request."""
-    return rendering_key_under(rendering, None, render_format=RENDER_FORMAT)
+    frame-layout file's keyed beside `RENDER_FORMAT` (`holds_frame_cells`) and a summing
+    rendering's beside `SUM_RULE` (`sums`), so a file whose cells an earlier format wrote, or
+    whose sums an earlier rule added, matches no request."""
+    return rendering_key_under(
+        rendering,
+        None,
+        render_format=RENDER_FORMAT,
+        sum_rule=SUM_RULE,
+        party_roles=party_role_names(),
+    )
 
 
 def _json_key(keyed: Mapping[str, object]) -> str:
@@ -164,28 +191,42 @@ def enriched_rendering_key(rendering: Mapping[str, object], enrichment_digest: s
     `rendering_key` does. The digest salts the key only. `rendering` itself, which a caller
     selects an artifact by, never holds it.
     """
-    return rendering_key_under(rendering, enrichment_digest, render_format=RENDER_FORMAT)
+    return rendering_key_under(
+        rendering,
+        enrichment_digest,
+        render_format=RENDER_FORMAT,
+        sum_rule=SUM_RULE,
+        party_roles=party_role_names(),
+    )
 
 
 def rendering_key_under(
-    rendering: Mapping[str, object], enrichment_digest: str | None, *, render_format: str | None
+    rendering: Mapping[str, object],
+    enrichment_digest: str | None,
+    *,
+    render_format: str | None,
+    sum_rule: str | None,
+    party_roles: Sequence[str] | None,
 ) -> str:
     """The key a file of `rendering` rendered under `enrichment_digest` is linked under when
-    frame-layout files are written in `render_format` (`versions.RENDER_FORMAT`), as
-    `enriched_rendering_key` keys it. `None` is the key a frame-layout file had before its key
-    carried a render format: the same SHA-256 with no `render_format` member. Only a
-    frame-layout file's key (`holds_frame_cells`) depends on `render_format`."""
-    salt = render_format is not None and holds_frame_cells(rendering)
-    if enrichment_digest is None or not carries_party_kind(rendering):
-        if not salt:
-            return _json_key(dict(rendering))
-        return _json_key({"rendering": dict(rendering), "render_format": render_format})
-    salted: dict[str, object] = {
-        "rendering": dict(rendering),
-        "enrichment_digest": enrichment_digest,
-    }
-    if salt:
+    frame-layout files are written in `render_format` (`versions.RENDER_FORMAT`), sums are
+    added by `sum_rule` (`versions.SUM_RULE`) and the flow's party roles are `party_roles`
+    (`versions.party_role_names`), as `enriched_rendering_key` keys it. `None` for any of them
+    is the key a file had before keys carried it: no `render_format`, `sum_rule` or
+    `party_roles` member. Only a frame-layout file's key (`holds_frame_cells`) depends on
+    `render_format`, only a summing rendering's (`sums`) on `sum_rule`, and only a key salted
+    with `NO_PARTY_ROLE` on `party_roles`."""
+    salted: dict[str, object] = {"rendering": dict(rendering)}
+    if enrichment_digest is not None and carries_party_kind(rendering):
+        salted["enrichment_digest"] = enrichment_digest
+        if enrichment_digest == NO_PARTY_ROLE and party_roles is not None:
+            salted["party_roles"] = list(party_roles)
+    if render_format is not None and holds_frame_cells(rendering):
         salted["render_format"] = render_format
+    if sum_rule is not None and sums(rendering):
+        salted["sum_rule"] = sum_rule
+    if len(salted) == 1:
+        return _json_key(dict(rendering))
     return _json_key(salted)
 
 
@@ -223,6 +264,46 @@ def lock_version_links(tx: Transaction, *, subject_id: str, content_version: str
     )
 
 
+def insert_move_facts(
+    tx: Transaction,
+    *,
+    subject_id: str,
+    content_version: str,
+    move_facts: Mapping[str, object],
+    now: datetime,
+) -> None:
+    """Insert `move_facts`, a row of the move facts of a file of `{subject_id,
+    content_version}` (`manifest_models.facts_row`), under the digest and key it names, unless
+    a row of them is stored, which it keeps (`datasets.move_facts`)."""
+    tx.execute(
+        "INSERT INTO datasets.move_facts "
+        "(subject_id, content_version, artifact_digest, stamp, judged, move_facts, written_at) "
+        "VALUES (%s, %s, %s, %s, %s, %s, %s) "
+        "ON CONFLICT (subject_id, content_version, artifact_digest, stamp, judged) DO NOTHING",
+        (
+            subject_id,
+            content_version,
+            str(move_facts["artifact_digest"]),
+            str(move_facts["stamp"]),
+            str(move_facts["judged"]),
+            dict(move_facts),
+            now,
+        ),
+    )
+
+
+class ArtifactLinkMissing(Exception):
+    """The link `_insert_artifact` just upserted is not there inside its own transaction. The
+    store broke its contract, so a retry cannot help: it propagates as raised, not as
+    `DatasetsStoreUnavailable`, and answers 500."""
+
+    def __init__(self, *, subject_id: str, content_version: str) -> None:
+        super().__init__(
+            f"the artifact link of subject_id {subject_id!r} content_version "
+            f"{content_version!r} is missing inside the transaction that wrote it"
+        )
+
+
 def _insert_artifact(
     tx: Transaction,
     *,
@@ -232,8 +313,8 @@ def _insert_artifact(
     now: datetime,
     head_content_version: str | None = None,
     code_index_stamp: str | None = None,
-) -> None:
-    """Link `artifact` under its rendering key. An existing link is kept while its digest has
+) -> str:
+    """Link `artifact` under its rendering key and return the digest the link holds. An existing link is kept while its digest has
     a servable location, so a version lists the same bytes under one key for as long as they
     can be served. A link whose digest has none is replaced: re-rendered bytes can differ once
     the graph metadata a bundle reads has changed, and a stale link would otherwise hide them
@@ -254,11 +335,24 @@ def _insert_artifact(
     (`datasets.version_artifact_head`), whether the upsert kept the old digest or not, since
     either way a rendering from that head made this version. A link written with none keeps the
     heads it holds. `code_index_stamp` is the stamp of the code index and render format the
-    file was rendered under (`versions.rendering_stamp`), which the head's row records in place
-    of the one an earlier write left; a write with none leaves the row's as it is.
+    file was rendered under (`versions.rendering_stamp`), which the head's row records, with the
+    sum rule for a summing rendering (`versions.link_stamp`), in place of the one an earlier
+    write left; a write with none leaves the row's as it is.
+
+    `artifact.move_facts`, the row of the facts its render read, is inserted beside the link
+    under the digest and key it names (`insert_move_facts`), keeping a row already stored: a
+    row is final for its key, so whichever render or refill wrote it first, the same bytes
+    under the same key hold the same facts. The link's own `move_facts` column is left as it
+    is.
+
+    The frame read from the linked file is named in the same transaction
+    (`_insert_link_name`), under the digest the upsert left linked, so a link never commits
+    without its name.
     """
     lock_version_links(tx, subject_id=subject_id, content_version=content_version)
     key = enriched_rendering_key(artifact.rendering, artifact.enrichment_digest)
+    if code_index_stamp is not None:
+        code_index_stamp = link_stamp(code_index_stamp, artifact.rendering)
     tx.execute(
         "INSERT INTO datasets.version_artifact "
         "(subject_id, content_version, artifact_digest, rendering_key, "
@@ -280,8 +374,33 @@ def _insert_artifact(
             now - WORKING_TIER_RETENTION,
         ),
     )
+    # The upsert keeps a link whose digest is servable, so the linked digest is read.
+    linked = tx.fetch_one(
+        "SELECT artifact_digest FROM datasets.version_artifact "
+        "WHERE subject_id = %s AND content_version = %s AND rendering_key = %s",
+        (subject_id, content_version, key),
+    )
+    if linked is None:
+        raise ArtifactLinkMissing(subject_id=subject_id, content_version=content_version)
+    linked_digest = cast(str, linked["artifact_digest"])
+    _insert_link_name(
+        tx,
+        subject_id=subject_id,
+        content_version=content_version,
+        artifact=artifact,
+        artifact_digest=linked_digest,
+        now=now,
+    )
+    if artifact.move_facts is not None:
+        insert_move_facts(
+            tx,
+            subject_id=subject_id,
+            content_version=content_version,
+            move_facts=artifact.move_facts,
+            now=now,
+        )
     if head_content_version is None:
-        return
+        return linked_digest
     tx.execute(
         "INSERT INTO datasets.version_artifact_head "
         "(subject_id, content_version, rendering_key, head_content_version, code_index_stamp) "
@@ -291,16 +410,51 @@ def _insert_artifact(
         "WHERE EXCLUDED.code_index_stamp IS NOT NULL",
         (subject_id, content_version, key, head_content_version, code_index_stamp),
     )
+    return linked_digest
+
+
+def _insert_link_name(
+    tx: Transaction,
+    *,
+    subject_id: str,
+    content_version: str,
+    artifact: ArtifactRecord,
+    artifact_digest: str,
+    now: datetime,
+) -> None:
+    """Insert the name of the frame read from the file `artifact_digest` linked under
+    `artifact`'s key (`frame_name.link_name`), keeping a row already there. The stamp is the
+    link's enrichment digest, the `enrichment_stamp` its manifest entry states, unless that is
+    `NO_PARTY_ROLE`. The first link or mint to write a name dates it.
+
+    `_insert_artifact` holds the version's link lock (`lock_version_links`) here, and the mint
+    and poll repair (`LiveVersionRecordWriter.record_rendering_names`) takes the lock of every
+    version it names before it inserts, so every writer of a name holds its version's lock
+    first and the name rows of one version are written by one transaction at a time."""
+    stamp = artifact.enrichment_digest
+    name = link_name(
+        spec_id=subject_id,
+        content_version=content_version,
+        rendering=artifact.rendering,
+        artifact_digest=artifact_digest,
+        enrichment_stamp=None if stamp == NO_PARTY_ROLE else stamp,
+    )
+    if name is None:
+        return
+    tx.execute(
+        _INSERT_RENDERING_NAMES_SQL.format(rows="(%s, %s, %s, %s, %s, %s, %s)"),
+        (*_rendering_name_values(name), now),
+    )
 
 
 _FACT_COLUMN_LIST = ", ".join(VERSION_FACT_COLUMNS)
-_RECORD_PLACEHOLDERS = ", ".join(["%s"] * (11 + len(VERSION_FACT_COLUMNS)))
+_RECORD_PLACEHOLDERS = ", ".join(["%s"] * (12 + len(VERSION_FACT_COLUMNS)))
 
 _INSERT_VERSION_SQL = (
     "INSERT INTO datasets.version_record "
     "(subject_id, subject_kind, content_version, schema_version, immutable_body, "
     "trace_id, recorded_at, base_content_version, frame_grammar_version, frame_sha256, "
-    f"frame_summed, {_FACT_COLUMN_LIST}) "
+    f"frame_summed, reporter_policy_key, {_FACT_COLUMN_LIST}) "
     f"VALUES ({_RECORD_PLACEHOLDERS}) "
     "ON CONFLICT (subject_id, content_version) DO NOTHING "
     "RETURNING subject_id"
@@ -308,10 +462,21 @@ _INSERT_VERSION_SQL = (
 
 
 def _insert_version(
-    tx: Transaction, record: VersionRecord, *, trace_id: str | None, now: datetime
+    tx: Transaction,
+    record: VersionRecord,
+    *,
+    trace_id: str | None,
+    now: datetime,
+    judged_built_at: datetime | None = None,
 ) -> bool:
     """Insert `record` and link its artifacts, each under the head a derived record was
-    rendered from (`base_content_version`). `True` when this call created the row."""
+    rendered from (`base_content_version`). `True` when this call created the row.
+    `judged_built_at` is the build that judged this write's own record (`VersionWrite`), which
+    orders the reads a rebuild stores on a version already on record
+    (`_refresh_rebuilt_reads`). A version already on record whose profile's labels were not
+    read takes `record`'s profile when its labels were (`_refresh_labelled_profile`), and one
+    whose reporter verdict was counted under another overlap policy, or none, takes
+    `record`'s verdict and policy stamp (`_refresh_reporter_verdict`)."""
     inserted_row = tx.fetch_one(
         _INSERT_VERSION_SQL,
         (
@@ -326,6 +491,7 @@ def _insert_version(
             record.frame_grammar_version,
             record.frame_sha256,
             record.frame_summed,
+            record.reporter_policy_key,
             *version_fact_values(record.facts),
         ),
     )
@@ -343,9 +509,57 @@ def _insert_version(
     if not created:
         _fill_year_coverage(tx, record)
         _refresh_judged_record(tx, record)
+        _refresh_rebuilt_reads(tx, record, judged_built_at=judged_built_at)
+        _refresh_labelled_profile(tx, record)
+        _refresh_reporter_verdict(tx, record)
     if record.describer is not None:
         _record_description(tx, record, created=created, now=now)
     return created
+
+
+def _refresh_reporter_verdict(tx: Transaction, record: VersionRecord) -> None:
+    """Store the reporter verdict `record` counted, its `reporters_summed` or
+    `reporters_combined` warning or none, with the key of the overlap policy it was counted
+    under (`VersionRecord.reporter_policy_key`), on its version, already on record, when the
+    stored row's verdict was counted under another policy or under none: a collapse stored
+    before versions counted their reporters, which the backfill leaves, takes its verdict when
+    a mint renders it again. The verdict replaces the stored reporter warning in the
+    `warnings` column and in the `warnings` of `immutable_body` (`with_verdict_in_place`), and
+    the stamp is written with it, so the two never disagree. A record carrying no key counted
+    no verdict and changes nothing. It runs under the version's link lock, as
+    `_fill_year_coverage` does, and reads the row `FOR UPDATE`, so a warnings rewrite another
+    writer commits meanwhile is read and kept rather than written over."""
+    facts = record.facts
+    if record.reporter_policy_key is None or not isinstance(facts, ManifestFacts):
+        return
+    key = (record.subject_id, record.content_version)
+    lock_version_links(tx, subject_id=record.subject_id, content_version=record.content_version)
+    # The row lock holds off every other writer of the warnings between this read and the
+    # write below: the format rewrite and the backfills take no link lock.
+    row = tx.fetch_one(
+        "SELECT reporter_policy_key, warnings, immutable_body -> 'warnings' AS body_warnings "
+        "FROM datasets.version_record WHERE subject_id = %s AND content_version = %s "
+        "FOR UPDATE",
+        key,
+    )
+    if row is None or row["reporter_policy_key"] == record.reporter_policy_key:
+        return
+    verdict = [dict(w) for w in facts.warnings if w.get("code") in REPORTER_CODES]
+    stored = cast("list[Mapping[str, object]]", row["warnings"] or [])
+    assignments = ["reporter_policy_key = %s", "warnings = %s::jsonb"]
+    values: list[object] = [
+        record.reporter_policy_key,
+        json.dumps(with_verdict_in_place(stored, verdict)),
+    ]
+    body = cast("list[Mapping[str, object]] | None", row["body_warnings"])
+    if body is not None:
+        assignments.append("immutable_body = jsonb_set(immutable_body, '{warnings}', %s::jsonb)")
+        values.append(json.dumps(with_verdict_in_place(body, verdict)))
+    tx.execute(
+        f"UPDATE datasets.version_record SET {', '.join(assignments)} "
+        "WHERE subject_id = %s AND content_version = %s",
+        (*values, *key),
+    )
 
 
 def _fill_year_coverage(tx: Transaction, record: VersionRecord) -> None:
@@ -375,13 +589,13 @@ def _fill_year_coverage(tx: Transaction, record: VersionRecord) -> None:
         cast("Mapping[str, object]", stored)
     ):
         return
-    coverage = json.dumps(dict(facts.coverage))
+    coverage = json.dumps(stored_coverage(facts.coverage))
     tx.execute(
-        "UPDATE datasets.version_record SET coverage = %s::jsonb, "
+        "UPDATE datasets.version_record SET coverage = %s::jsonb, missing_year = %s::jsonb, "
         "immutable_body = CASE WHEN jsonb_typeof(immutable_body) = 'object' "
         "THEN jsonb_set(immutable_body, '{coverage}', %s::jsonb) ELSE immutable_body END "
         "WHERE subject_id = %s AND content_version = %s",
-        (coverage, coverage, *key),
+        (coverage, own_column_coverage(facts.coverage), coverage, *key),
     )
 
 
@@ -420,9 +634,9 @@ def _refresh_judged_record(tx: Transaction, record: VersionRecord) -> None:
     )
     if row is None:
         return
-    stored_built_at = cast("datetime | None", row["incomplete_after_built_at"])
-    if stored_built_at is not None and (built_at is None or built_at < stored_built_at):
+    if _judged_by_older_build(built_at, stored=row["incomplete_after_built_at"]):
         return
+    stored_built_at = cast("datetime | None", row["incomplete_after_built_at"])
     judged = [dict(entry) for entry in facts.incomplete_after]
     if row["incomplete_after"] != judged or stored_built_at != built_at:
         tx.execute(
@@ -446,6 +660,121 @@ def _refresh_judged_record(tx: Transaction, record: VersionRecord) -> None:
         "THEN jsonb_set(immutable_body, '{coverage}', %s::jsonb) ELSE immutable_body END "
         "WHERE subject_id = %s AND content_version = %s",
         (coverage, coverage, *key),
+    )
+
+
+def _judged_by_older_build(built_at: datetime | None, *, stored: object) -> bool:
+    """Whether a write judged by the catalogue build of `built_at` is older than the stored
+    judgement's build (`stored`), or judged by no known build while the stored one is known,
+    so the write leaves what that judgement goes with standing. An instance still bound to the
+    previous build during a rollout writes such judgements."""
+    stored_built_at = cast("datetime | None", stored)
+    return stored_built_at is not None and (built_at is None or built_at < stored_built_at)
+
+
+def _refresh_rebuilt_reads(
+    tx: Transaction, record: VersionRecord, *, judged_built_at: datetime | None
+) -> None:
+    """Store on `record`'s version, already on record, the reads of the frame that a rebuild
+    makes again: the members its trace resolved (`resolved_stat_vars`) and the rows its
+    coverage counts (`rows`), each where `record` states it and the stored record differs. A
+    rebuild of the same frame reads both afresh, so a record written before traces carried the
+    members, or one whose row count misstates the frame, stops refusing the renders it reads
+    them for (`current.plan_stored_render`) once its version is rebuilt. The `trace` and
+    `coverage` columns and the same keys of `immutable_body` take the refreshed values, and
+    every other key is kept as it stands, under the version's link lock, as
+    `_fill_year_coverage` writes them. A version that takes `record`'s members takes, in its
+    stored output profile, `record`'s word on whether every StatVar of the frame is among them
+    (`manifest.with_stat_vars_within_trace`), since the stored word was said of the members
+    they replace.
+
+    Writers are ordered as `_refresh_judged_record` orders them, by the catalogue build that
+    judged each write, here the build that judged this call's own record (`judged_built_at`,
+    `VersionWrite.judged_built_at`, `None` when it judged none), never the stored judgement
+    `record` may carry: against a stored judgement of a known build, a write judged by no known
+    build or by an older one leaves the stored reads standing, so an instance still bound to
+    the previous build during a rollout, or one whose catalogue judged nothing, cannot write
+    its reads back over a newer image's. A version no known build judged has no order to keep,
+    so any rebuild of it stores its reads.
+    """
+    facts = record.facts
+    if not isinstance(facts, ManifestFacts):
+        return
+    key = (record.subject_id, record.content_version)
+    lock_version_links(tx, subject_id=record.subject_id, content_version=record.content_version)
+    row = tx.fetch_one(
+        "SELECT trace, coverage, output_profile, incomplete_after_built_at "
+        "FROM datasets.version_record WHERE subject_id = %s AND content_version = %s",
+        key,
+    )
+    if row is None:
+        return
+    if _judged_by_older_build(judged_built_at, stored=row["incomplete_after_built_at"]):
+        return
+    members_taken = False
+    for column, member, rebuilt in (
+        ("trace", "resolved_stat_vars", facts.trace),
+        ("coverage", "rows", facts.coverage),
+    ):
+        stored = row[column]
+        if member not in rebuilt or not isinstance(stored, Mapping):
+            continue
+        stored = cast("Mapping[str, object]", stored)
+        value = _as_stored(rebuilt[member])
+        if stored.get(member) == value:
+            continue
+        _refresh_body_member(tx, key, column=column, value={**stored, member: value})
+        members_taken = members_taken or column == "trace"
+    profile = row["output_profile"]
+    if not members_taken or not isinstance(profile, Mapping):
+        return
+    profile = cast("Mapping[str, object]", profile)
+    refreshed = with_stat_vars_within_trace(profile, of=facts.output_profile)
+    if refreshed is not None and refreshed != profile:
+        _refresh_body_member(tx, key, column="output_profile", value=refreshed)
+
+
+def _refresh_body_member(
+    tx: Transaction, key: tuple[str, str], *, column: str, value: Mapping[str, object]
+) -> None:
+    """Store `value` in the version's `column` and the same key of its `immutable_body`."""
+    refreshed = json.dumps(dict(value))
+    tx.execute(
+        f"UPDATE datasets.version_record SET {column} = %s::jsonb, "
+        "immutable_body = CASE WHEN jsonb_typeof(immutable_body) = 'object' "
+        f"THEN jsonb_set(immutable_body, '{{{column}}}', %s::jsonb) ELSE immutable_body END "
+        "WHERE subject_id = %s AND content_version = %s",
+        (refreshed, refreshed, *key),
+    )
+
+
+def _refresh_labelled_profile(tx: Transaction, record: VersionRecord) -> None:
+    """Store `record`'s output profile on its version, already on record, when the stored
+    profile's labels were not read (`ManifestFacts.labels_incomplete`) and `record`'s were, and
+    clear the stored marker. The `output_profile` column and the `output_profile` of
+    `immutable_body` take the profile, and every other key of the body is kept as it stands,
+    under the version's link lock, as `_fill_year_coverage` writes them. A stored profile with
+    no marker is never replaced, and a `record` whose labels were not read either changes
+    nothing, so only a read of the labels moves a profile. The frame is the same, so the
+    profiles differ only in what the graph read gives.
+    """
+    facts = record.facts
+    if (
+        not isinstance(facts, ManifestFacts)
+        or facts.output_profile is None
+        or facts.labels_incomplete is not None
+    ):
+        return
+    key = (record.subject_id, record.content_version)
+    lock_version_links(tx, subject_id=record.subject_id, content_version=record.content_version)
+    profile = json.dumps(dict(facts.output_profile))
+    tx.execute(
+        "UPDATE datasets.version_record SET output_profile = %s::jsonb, "
+        "labels_incomplete = NULL, "
+        "immutable_body = CASE WHEN jsonb_typeof(immutable_body) = 'object' "
+        "THEN jsonb_set(immutable_body, '{output_profile}', %s::jsonb) ELSE immutable_body END "
+        "WHERE subject_id = %s AND content_version = %s AND labels_incomplete IS NOT NULL",
+        (profile, profile, *key),
     )
 
 
@@ -556,21 +885,14 @@ def _settled(
 
 def _state(tx: Transaction, record: VersionRecord) -> VersionState:
     state = version_state_in(
-        tx, subject_id=record.subject_id, content_version=record.content_version
+        tx,
+        subject_id=record.subject_id,
+        content_version=record.content_version,
+        # The callers read the version alone.
+        facts_stamp=NO_FACTS,
     )
     assert state is not None, "version record missing inside the transaction that wrote it"
     return state
-
-
-def _holds_rendered_facts(state: VersionState, write: VersionWrite) -> bool:
-    """Whether the stored version carries the facts `write`'s artifacts render, and with a
-    collapse the facts the collapsed version takes from it. Each is compared as stored JSON."""
-    stored, written = state.version.facts, write.record.facts
-    fields = RENDERED_FACT_FIELDS if write.collapsed is None else COLLAPSED_FACT_FIELDS
-    return all(
-        _as_stored(getattr(stored, field, None)) == _as_stored(getattr(written, field, None))
-        for field in fields
-    )
 
 
 def _as_stored(value: object) -> object:
@@ -594,7 +916,7 @@ class LiveVersionRecordWriter:
         try:
             with self._store.transaction() as tx:
                 created = _insert_version(tx, record, trace_id=trace_id, now=recorded_at)
-        except DescriptionDiverges:
+        except (DescriptionDiverges, ArtifactLinkMissing):
             raise
         except Exception as exc:
             # Save only safe diagnostics, then raise after leaving this exception handler.
@@ -607,6 +929,29 @@ class LiveVersionRecordWriter:
             raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
         return created
 
+    def write_inventory(
+        self, entries: Sequence[InventoryEntry], *, subject_id: str, content_version: str
+    ) -> None:
+        now = self._now()
+        failure: str | None = None
+        sqlstate: str | None = None
+        try:
+            with self._store.transaction() as tx:
+                for entry in entries:
+                    write_entry(tx, entry, now=now)
+        except ArtifactRecordConflictError as exc:
+            exc.subject_id = subject_id
+            exc.content_version = content_version
+            raise
+        except Exception as exc:
+            failure = (
+                f"writing the inventory of subject_id {subject_id!r} content_version "
+                f"{content_version!r} failed: {safe_diagnostics(exc)}"
+            )
+            sqlstate = extract_sqlstate(exc)
+        if failure is not None:
+            raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
+
     def write_version(self, write: VersionWrite, *, trace_id: str | None = None) -> WrittenVersion:
         now = self._now()
         record = write.record
@@ -615,30 +960,15 @@ class LiveVersionRecordWriter:
         written: WrittenVersion | None = None
         try:
             with self._store.transaction() as tx:
-                for entry in write.inventory:
-                    write_entry(tx, entry, now=now)
-                created = _insert_version(tx, record, trace_id=trace_id, now=now)
-                rendered = created or _holds_rendered_facts(_state(tx, record), write)
-                served = record
-                if rendered:
-                    for artifact in write.rendered:
-                        _insert_artifact(
-                            tx,
-                            subject_id=record.subject_id,
-                            content_version=record.content_version,
-                            artifact=artifact,
-                            now=now,
-                        )
-                    if write.collapsed is not None:
-                        served = write.collapsed
-                        created = _insert_version(tx, served, trace_id=trace_id, now=now)
-                state = _state(tx, served)
-                written = WrittenVersion(created=created, rendered=rendered, state=state)
-        except ArtifactRecordConflictError as exc:
-            exc.subject_id = record.subject_id
-            exc.content_version = record.content_version
-            raise
-        except DescriptionDiverges:
+                created = _insert_version(
+                    tx,
+                    record,
+                    trace_id=trace_id,
+                    now=now,
+                    judged_built_at=write.judged_built_at,
+                )
+                written = WrittenVersion(created=created, state=_state(tx, record))
+        except (DescriptionDiverges, ArtifactLinkMissing):
             raise
         except Exception as exc:
             failure = (
@@ -662,26 +992,18 @@ class LiveVersionRecordWriter:
         now = self._now()
         failure: str | None = None
         sqlstate: str | None = None
-        linked: Mapping[str, object] | None = None
+        linked: str | None = None
         try:
             with self._store.transaction() as tx:
-                _insert_artifact(
+                linked = _insert_artifact(
                     tx,
                     subject_id=subject_id,
                     content_version=content_version,
                     artifact=artifact,
                     now=now,
                 )
-                # The upsert keeps a link whose digest is servable, so the linked digest is read.
-                linked = tx.fetch_one(
-                    "SELECT artifact_digest FROM datasets.version_artifact "
-                    "WHERE subject_id = %s AND content_version = %s AND rendering_key = %s",
-                    (
-                        subject_id,
-                        content_version,
-                        enriched_rendering_key(artifact.rendering, artifact.enrichment_digest),
-                    ),
-                )
+        except ArtifactLinkMissing:
+            raise
         except Exception as exc:
             failure = (
                 f"recording artifact subject_id {subject_id!r} content_version "
@@ -690,8 +1012,117 @@ class LiveVersionRecordWriter:
             sqlstate = extract_sqlstate(exc)
         if failure is not None:
             raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
-        assert linked is not None, "artifact link missing inside the transaction that wrote it"
-        return cast(str, linked["artifact_digest"])
+        assert linked is not None
+        return linked
+
+    def record_move_facts(
+        self, *, subject_id: str, content_version: str, move_facts: Mapping[str, object]
+    ) -> None:
+        """See `VersionRecordWriter.record_move_facts`."""
+        failure: str | None = None
+        sqlstate: str | None = None
+        try:
+            with self._store.transaction() as tx:
+                insert_move_facts(
+                    tx,
+                    subject_id=subject_id,
+                    content_version=content_version,
+                    move_facts=move_facts,
+                    now=self._now(),
+                )
+        except Exception as exc:
+            failure = (
+                f"recording move facts subject_id {subject_id!r} content_version "
+                f"{content_version!r} failed: {safe_diagnostics(exc)}"
+            )
+            sqlstate = extract_sqlstate(exc)
+        if failure is not None:
+            raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
+
+    def store_derived_facts(
+        self,
+        *,
+        subject_id: str,
+        content_version: str,
+        artifact_digest: str,
+        move_facts: Mapping[str, object],
+    ) -> DerivedRecordWrite:
+        """See `VersionRecordWriter.store_derived_facts`. The record is upserted as the row of
+        the stamp it names in `datasets.move_facts`, with `manifest_models.DERIVED_JUDGED`,
+        while the version links the file, read under `lock_version_links`, which every link
+        write takes (`_insert_artifact`), and returned as the row holds it after this write."""
+        stamp = str(move_facts["stamp"])
+        failure: str | None = None
+        sqlstate: str | None = None
+        links = 0
+        stored: object = None
+        try:
+            with self._store.transaction() as tx:
+                lock_version_links(tx, subject_id=subject_id, content_version=content_version)
+                linked = tx.fetch_one(
+                    "SELECT COUNT(*) AS links FROM datasets.version_artifact "
+                    "WHERE subject_id = %s AND content_version = %s AND artifact_digest = %s",
+                    (subject_id, content_version, artifact_digest),
+                )
+                links = cast(int, linked["links"]) if linked is not None else 0
+                if links:
+                    row = tx.fetch_one(
+                        "INSERT INTO datasets.move_facts "
+                        "(subject_id, content_version, artifact_digest, stamp, judged, "
+                        "move_facts, written_at) VALUES (%s, %s, %s, %s, %s, %s, %s) "
+                        "ON CONFLICT (subject_id, content_version, artifact_digest, stamp, "
+                        "judged) DO UPDATE SET move_facts = EXCLUDED.move_facts, "
+                        "written_at = EXCLUDED.written_at "
+                        "RETURNING move_facts",
+                        (
+                            subject_id,
+                            content_version,
+                            artifact_digest,
+                            stamp,
+                            DERIVED_JUDGED,
+                            dict(move_facts),
+                            self._now(),
+                        ),
+                    )
+                    stored = None if row is None else row["move_facts"]
+        except Exception as exc:
+            failure = (
+                f"storing derived move facts subject_id {subject_id!r} content_version "
+                f"{content_version!r} failed: {safe_diagnostics(exc)}"
+            )
+            sqlstate = extract_sqlstate(exc)
+        if failure is not None:
+            raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
+        return DerivedRecordWrite(
+            updated=links,
+            stored=cast("Mapping[str, object]", stored) if isinstance(stored, Mapping) else None,
+        )
+
+    def read_derived_facts(
+        self, *, subject_id: str, content_version: str, artifact_digest: str, stamp: str
+    ) -> Mapping[str, object] | None:
+        """See `VersionRecordWriter.read_derived_facts`."""
+        failure: str | None = None
+        sqlstate: str | None = None
+        row: Mapping[str, object] | None = None
+        try:
+            with self._store.transaction() as tx:
+                row = tx.fetch_one(
+                    "SELECT move_facts FROM datasets.move_facts "
+                    "WHERE subject_id = %s AND content_version = %s AND artifact_digest = %s "
+                    "AND stamp = %s AND judged = %s",
+                    (subject_id, content_version, artifact_digest, stamp, DERIVED_JUDGED),
+                )
+        except Exception as exc:
+            failure = (
+                f"reading derived move facts subject_id {subject_id!r} content_version "
+                f"{content_version!r} failed: {safe_diagnostics(exc)}"
+            )
+            sqlstate = extract_sqlstate(exc)
+        if failure is not None:
+            raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
+        stored = None if row is None else row["move_facts"]
+        return cast("Mapping[str, object]", stored) if isinstance(stored, Mapping) else None
 
     def record_replacement_artifact(
         self,
@@ -700,11 +1131,14 @@ class LiveVersionRecordWriter:
         content_version: str,
         artifact: ArtifactRecord,
         replaces: str,
+        frame_sha256: str | None = None,
     ) -> None:
         """Link `artifact` and copy every `artifact_reference` row the version holds on the
         `replaces` digest, live or removed, to it, in one transaction. A converted artifact then
         counts as referenced exactly as the one it replaces, by `reconciliation.sweep` and by
-        anything else that reads references per digest. A rerun changes nothing."""
+        anything else that reads references per digest. `frame_sha256`, when given, is set as
+        the version's frame hash in the same transaction if the version records none, so a
+        hash already recorded is kept. A rerun changes nothing."""
         now = self._now()
         failure: str | None = None
         sqlstate: str | None = None
@@ -728,6 +1162,10 @@ class LiveVersionRecordWriter:
                     "reference_kind) DO NOTHING",
                     (artifact.artifact_digest, replaces, subject_id, content_version),
                 )
+                if frame_sha256 is not None:
+                    tx.execute(_FILL_FRAME_SHA256_SQL, (frame_sha256, subject_id, content_version))
+        except ArtifactLinkMissing:
+            raise
         except Exception as exc:
             failure = (
                 f"recording replacement artifact subject_id {subject_id!r} content_version "
@@ -736,6 +1174,87 @@ class LiveVersionRecordWriter:
             sqlstate = extract_sqlstate(exc)
         if failure is not None:
             raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
+
+    def record_rendering_names(self, names: Sequence[RenderingName]) -> None:
+        """See `VersionRecordWriter.record_rendering_names`. A name already on record keeps its
+        row, so the first link or mint to write a name dates it.
+
+        The transaction first takes the link lock (`lock_version_links`) of every version the
+        names hold, in `(spec_id, content_version)` order, as a link write holds its version's
+        lock while it names the link (`_insert_link_name`). One statement then inserts every
+        name, in `(spec_id, frame_version)` order. Two repairs take their locks in one order, and
+        a repair and a link write meet on the version lock before either touches a name row."""
+        ordered = sorted({(name.spec_id, name.frame_version): name for name in names}.items())
+        if not ordered:
+            return
+        now = self._now()
+        rows = [(*_rendering_name_values(name), now) for _key, name in ordered]
+        versions = sorted({(name.spec_id, name.content_version) for _key, name in ordered})
+        failure: str | None = None
+        sqlstate: str | None = None
+        try:
+            with self._store.transaction() as tx:
+                for spec_id, content_version in versions:
+                    lock_version_links(tx, subject_id=spec_id, content_version=content_version)
+                tx.execute(
+                    _INSERT_RENDERING_NAMES_SQL.format(
+                        rows=", ".join(["(%s, %s, %s, %s, %s, %s, %s)"] * len(rows))
+                    ),
+                    tuple(value for row in rows for value in row),
+                )
+        except Exception as exc:
+            failure = (
+                f"recording the rendering names of subject_id {names[0].spec_id!r} "
+                f"content_version {names[0].content_version!r} failed: {safe_diagnostics(exc)}"
+            )
+            sqlstate = extract_sqlstate(exc)
+        if failure is not None:
+            raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
+
+    def record_frame_sha256(
+        self, *, subject_id: str, content_version: str, frame_sha256: str
+    ) -> None:
+        """Set `frame_sha256` as the version's frame hash if it records none, so a hash already
+        recorded is kept and a rerun changes nothing."""
+        failure: str | None = None
+        sqlstate: str | None = None
+        try:
+            with self._store.transaction() as tx:
+                tx.execute(_FILL_FRAME_SHA256_SQL, (frame_sha256, subject_id, content_version))
+        except Exception as exc:
+            failure = (
+                f"recording the frame hash of subject_id {subject_id!r} content_version "
+                f"{content_version!r} failed: {safe_diagnostics(exc)}"
+            )
+            sqlstate = extract_sqlstate(exc)
+        if failure is not None:
+            raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
+
+
+_INSERT_RENDERING_NAMES_SQL = (
+    "INSERT INTO datasets.rendering_name "
+    "(spec_id, frame_version, content_version, rendering, artifact_digest, enrichment_stamp, "
+    "created_at) VALUES {rows} "
+    "ON CONFLICT (spec_id, frame_version) DO NOTHING"
+)
+
+
+def _rendering_name_values(name: RenderingName) -> tuple[object, ...]:
+    return (
+        name.spec_id,
+        name.frame_version,
+        name.content_version,
+        dict(name.rendering),
+        name.artifact_digest,
+        name.enrichment_stamp,
+    )
+
+
+_FILL_FRAME_SHA256_SQL = (
+    "UPDATE datasets.version_record SET frame_sha256 = %s "
+    "WHERE subject_id = %s AND content_version = %s AND frame_sha256 IS NULL"
+)
+"""Set a version's frame hash where it records none."""
 
 
 _LINKED_RENDERINGS_SQL = (
@@ -924,8 +1443,9 @@ class LiveVersionLister:
         self, subject_id: str, *, head_content_version: str
     ) -> list[HeadVersion]:
         """The subject's versions that link a file made from `head_content_version` or are
-        recorded as derived from it, newest first, each with every file linked under it and the
-        heads that link records, read in one transaction. Links are read without their
+        recorded as derived from it, newest first, each with every file linked under it, the
+        heads that link records and whether its profile's labels were read, read in one
+        transaction. Links are read without their
         locations, since an expired file still says which heads made the version."""
         failure: str | None = None
         sqlstate: str | None = None
@@ -935,7 +1455,7 @@ class LiveVersionLister:
         try:
             with self._store.transaction() as tx:
                 rows = tx.fetch_all(
-                    "SELECT content_version, base_content_version "
+                    "SELECT content_version, base_content_version, labels_incomplete "
                     "FROM datasets.version_record WHERE subject_id = %s "
                     "AND (base_content_version = %s OR content_version IN ("
                     "SELECT content_version FROM datasets.version_artifact_head "
@@ -998,6 +1518,7 @@ class LiveVersionLister:
                 content_version=(content_version := cast(str, row["content_version"])),
                 base_content_version=cast("str | None", row["base_content_version"]),
                 links=tuple(linked.get(content_version, ())),
+                labels_incomplete=row["labels_incomplete"] is not None,
             )
             for row in rows
         ]
@@ -1106,6 +1627,175 @@ class LiveVersionLister:
         if failure is not None:
             raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
 
+    def read_frame_stat_vars(self, subject_id: str, content_version: str) -> list[str] | None:
+        """The version's `datasets.version_stat_vars` row's StatVars, else `None`."""
+        row = self._root_read_statement(
+            "reading the StatVars",
+            subject_id,
+            content_version,
+            lambda tx: tx.fetch_one(
+                "SELECT stat_vars FROM datasets.version_stat_vars "
+                "WHERE subject_id = %s AND content_version = %s",
+                (subject_id, content_version),
+            ),
+        )
+        return None if row is None else [str(ref) for ref in cast("list[object]", row["stat_vars"])]
+
+    def record_frame_stat_vars(
+        self,
+        subject_id: str,
+        content_version: str,
+        *,
+        stat_vars: Sequence[str],
+        recorded_at: datetime,
+    ) -> None:
+        """Insert the version's `datasets.version_stat_vars` row, leaving one already there."""
+        self._root_read_statement(
+            "recording the StatVars",
+            subject_id,
+            content_version,
+            lambda tx: tx.execute(
+                "INSERT INTO datasets.version_stat_vars "
+                "(subject_id, content_version, stat_vars, recorded_at) "
+                "VALUES (%s, %s, %s::jsonb, %s) "
+                "ON CONFLICT (subject_id, content_version) DO NOTHING",
+                (subject_id, content_version, json.dumps(list(stat_vars)), recorded_at),
+            ),
+        )
+
+    def read_sum_refused(
+        self,
+        subject_id: str,
+        content_version: str,
+        *,
+        options_sha256: str,
+        rendered_under: str,
+        fold_version: int,
+        method_status: str,
+    ) -> dict[str, str] | None:
+        """The version's `datasets.version_sum_refusal` row for `options_sha256` under
+        `rendered_under`, `fold_version` and `method_status`, as `{axis, precondition}`, else
+        `None`."""
+        row = self._root_read_statement(
+            "reading a refused sum",
+            subject_id,
+            content_version,
+            lambda tx: tx.fetch_one(
+                "SELECT axis, precondition FROM datasets.version_sum_refusal "
+                "WHERE subject_id = %s AND content_version = %s AND options_sha256 = %s "
+                "AND rendered_under = %s AND fold_version = %s AND method_status = %s",
+                (
+                    subject_id,
+                    content_version,
+                    options_sha256,
+                    rendered_under,
+                    fold_version,
+                    method_status,
+                ),
+            ),
+        )
+        if row is None:
+            return None
+        return {"axis": str(row["axis"]), "precondition": str(row["precondition"])}
+
+    def record_sum_refused(
+        self,
+        subject_id: str,
+        content_version: str,
+        *,
+        options_sha256: str,
+        rendered_under: str,
+        fold_version: int,
+        method_status: str,
+        refused: Mapping[str, str],
+        recorded_at: datetime,
+    ) -> None:
+        """Insert the version's `datasets.version_sum_refusal` row for `options_sha256` under
+        `rendered_under`, `fold_version` and `method_status`, leaving one already there."""
+        self._root_read_statement(
+            "recording a refused sum",
+            subject_id,
+            content_version,
+            lambda tx: tx.execute(
+                "INSERT INTO datasets.version_sum_refusal "
+                "(subject_id, content_version, options_sha256, rendered_under, fold_version, "
+                "method_status, axis, precondition, recorded_at) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) "
+                "ON CONFLICT (subject_id, content_version, options_sha256, rendered_under, "
+                "fold_version, method_status) DO NOTHING",
+                (
+                    subject_id,
+                    content_version,
+                    options_sha256,
+                    rendered_under,
+                    fold_version,
+                    method_status,
+                    refused["axis"],
+                    refused["precondition"],
+                    recorded_at,
+                ),
+            ),
+        )
+
+    def read_rendering_name(self, spec_id: str, frame_version: str) -> RenderingName | None:
+        """See `VersionLister.read_rendering_name`."""
+        failure: str | None = None
+        sqlstate: str | None = None
+        row: Mapping[str, object] | None = None
+        try:
+            with self._store.transaction() as tx:
+                row = tx.fetch_one(
+                    "SELECT spec_id, frame_version, content_version, rendering, "
+                    "artifact_digest, enrichment_stamp, created_at "
+                    "FROM datasets.rendering_name WHERE spec_id = %s AND frame_version = %s",
+                    (spec_id, frame_version),
+                )
+        except Exception as exc:
+            failure = (
+                f"reading the rendering name of spec_id {spec_id!r} frame_version "
+                f"{frame_version!r} failed: {safe_diagnostics(exc)}"
+            )
+            sqlstate = extract_sqlstate(exc)
+        if failure is not None:
+            raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
+        if row is None:
+            return None
+        return RenderingName(
+            spec_id=str(row["spec_id"]),
+            frame_version=str(row["frame_version"]),
+            content_version=str(row["content_version"]),
+            rendering=cast("Mapping[str, object]", row["rendering"]),
+            artifact_digest=cast("str | None", row["artifact_digest"]),
+            enrichment_stamp=cast("str | None", row["enrichment_stamp"]),
+            created_at=cast(datetime, row["created_at"]),
+        )
+
+    def _root_read_statement[T](
+        self,
+        action: str,
+        subject_id: str,
+        content_version: str,
+        statement: Callable[[Transaction], T],
+    ) -> T:
+        """Run `statement` in one transaction, a store error raised as
+        `DatasetsStoreUnavailable` naming `action` once the transaction exits.
+
+        Raises:
+            DatasetsStoreUnavailable: The statement failed.
+        """
+        failure: str | None = None
+        sqlstate: str | None = None
+        try:
+            with self._store.transaction() as tx:
+                return statement(tx)
+        except Exception as exc:
+            failure = (
+                f"{action} of subject_id {subject_id!r} content_version {content_version!r} "
+                f"failed: {safe_diagnostics(exc)}"
+            )
+            sqlstate = extract_sqlstate(exc)
+        raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
+
     def list_servable_versions(
         self, subject_ids: Sequence[str], *, after: VersionsPageKey | None, limit: int
     ) -> list[ListedVersion]:
@@ -1162,18 +1852,20 @@ def _stored_role_columns(rows: Sequence[Mapping[str, object]]) -> dict[str, Sequ
     }
 
 
-_HEAD_COLUMNS = (
-    "content_version, confirmed_at, materialised_at, materialisation_id, dependencies, family"
-)
-
-# A head's columns with its fingerprint kept only while its run produced its version.
+# A head's columns with its fingerprint kept only while its run produced its version,
+# whether its version's record holds a profile whose labels were not read, and the record's
+# coverage, whose applied window `_head` reads.
 _JUDGED_HEADS = (
     "SELECT h.subject_id, h.content_version, h.confirmed_at, h.materialised_at, "
     "h.materialisation_id, "
     "CASE WHEN m.content_version = h.content_version THEN h.dependencies END AS dependencies, "
-    "h.family "
+    "h.family, "
+    "v.labels_incomplete IS NOT NULL AS labels_incomplete, "
+    "v.coverage "
     "FROM datasets.subject_head h "
     "LEFT JOIN datasets.materialisation m ON m.id = h.materialisation_id "
+    "LEFT JOIN datasets.version_record v "
+    "ON v.subject_id = h.subject_id AND v.content_version = h.content_version "
 )
 _JUDGED_HEAD_SELECT = _JUDGED_HEADS + "WHERE h.subject_id = %s"
 
@@ -1220,8 +1912,15 @@ def _holds_fence(tx: Transaction, fence: HeadFence) -> bool:
     return row is not None
 
 
+def _judged_head(tx: Transaction, subject_id: str) -> Mapping[str, object] | None:
+    """The subject's head as a head read states it (`_JUDGED_HEADS`), read in `tx` after the
+    write that moved it, so a head a write returns equals the one a later read returns."""
+    return tx.fetch_one(_JUDGED_HEAD_SELECT, (subject_id,))
+
+
 def _head(subject_id: str, row: Mapping[str, object]) -> SubjectHead:
-    """The head a `_HEAD_COLUMNS` row holds."""
+    """The head a `_JUDGED_HEADS` row holds."""
+    labels_incomplete = row.get("labels_incomplete")
     return SubjectHead(
         subject_id=subject_id,
         content_version=cast(str, row["content_version"]),
@@ -1230,6 +1929,21 @@ def _head(subject_id: str, row: Mapping[str, object]) -> SubjectHead:
         materialisation_id=cast("int | None", row["materialisation_id"]),
         dependencies=cast("Mapping[str, object] | None", row["dependencies"]),
         family=parse_recorded_family(row["family"]),
+        labels_incomplete=None if labels_incomplete is None else bool(labels_incomplete),
+        mixed_latest_window=_mixed_latest_window(row.get("coverage")),
+    )
+
+
+def _mixed_latest_window(coverage: object) -> bool:
+    """Whether a version record's `coverage` stores a `latest` applied window whose start and
+    end years differ."""
+    if not isinstance(coverage, Mapping):
+        return False
+    window = cast("Mapping[str, object]", coverage).get("window")
+    return (
+        isinstance(window, Mapping)
+        and window.get("kind") == "latest"
+        and window.get("start_year") != window.get("end_year")
     )
 
 
@@ -1275,7 +1989,7 @@ class LiveHeadStore:
                         "family = EXCLUDED.family "
                         "WHERE datasets.subject_head.materialisation_id "
                         "IS NOT DISTINCT FROM %s "
-                        f"RETURNING {_HEAD_COLUMNS}",
+                        "RETURNING subject_id",
                         (
                             subject_id,
                             content_version,
@@ -1289,6 +2003,8 @@ class LiveHeadStore:
                             expected_materialisation_id,
                         ),
                     )
+                    if row is not None:
+                        row = _judged_head(tx, subject_id)
         except Exception as exc:
             failure = (
                 f"advancing head subject_id {subject_id!r} content_version "
@@ -1316,7 +2032,7 @@ class LiveHeadStore:
                 row = tx.fetch_one(
                     "UPDATE datasets.subject_head SET confirmed_at = %s, family = %s "
                     "WHERE subject_id = %s AND content_version = %s "
-                    f"RETURNING {_HEAD_COLUMNS}",
+                    "RETURNING subject_id",
                     (
                         confirmed_at,
                         recorded_family_json(
@@ -1326,6 +2042,8 @@ class LiveHeadStore:
                         content_version,
                     ),
                 )
+                if row is not None:
+                    row = _judged_head(tx, subject_id)
         except Exception as exc:
             failure = (
                 f"confirming head subject_id {subject_id!r} content_version "
@@ -1469,3 +2187,43 @@ def _stored_heads_in(
         }
         reads[spec_id] = StoredHeadRead(head=head, withdrawn=not revoked.isdisjoint(withdrawing))
     return reads
+
+
+def delete_aged_sum_refusals(
+    *,
+    store: DatasetStore,
+    older_than: timedelta,
+    now: Callable[[], datetime] = utc_now,
+    batch_size: int = 1_000,
+) -> int:
+    """Delete the `datasets.version_sum_refusal` rows recorded more than `older_than` ago, so
+    the table holds the refusals of that window alone. A read after its row is gone folds the
+    sum once more and records it again (`LiveVersionLister.record_sum_refused`). Each batch of
+    at most `batch_size` rows commits in its own transaction, and the run stops at the first
+    short batch. Returns the number of rows deleted.
+
+    Raises:
+        DatasetsStoreUnavailable: A batch failed; the batches before it stay deleted.
+    """
+    cutoff = now() - older_than
+    sql = (
+        "DELETE FROM datasets.version_sum_refusal WHERE (subject_id, content_version, "
+        "options_sha256, rendered_under, fold_version, method_status) IN (SELECT subject_id, "
+        "content_version, options_sha256, rendered_under, fold_version, method_status FROM "
+        "datasets.version_sum_refusal WHERE recorded_at < %s LIMIT %s) RETURNING subject_id"
+    )
+    deleted = 0
+    while True:
+        failure: str | None = None
+        sqlstate: str | None = None
+        try:
+            with store.transaction() as tx:
+                batch = len(tx.fetch_all(sql, (cutoff, batch_size)))
+        except Exception as exc:
+            failure = f"deleting aged sum refusals failed: {safe_diagnostics(exc)}"
+            sqlstate = extract_sqlstate(exc)
+        if failure is not None:
+            raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
+        deleted += batch
+        if batch < batch_size:
+            return deleted

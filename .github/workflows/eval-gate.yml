@@ -6,7 +6,12 @@ name: Eval gate
 # anything the eval reads. The run job is a matrix of EVAL_SHARDS shards on
 # parallel runners. Each shard builds an environment in each tree, stages the
 # deployed graph release and origin catalogue build
-# (scripts/stage_eval_data.py, read as the eval reader service account),
+# (scripts/stage_eval_data.py, read as the eval reader service account;
+# it stages the release and catalogue root each tree's own format reads, and
+# each tree rebuilds the release's DFO layer, the declarations, base parties
+# and code index, with its own DFO code under head's copied rebuild script,
+# reading the base parties from the graph at DATASETS_GRAPH_BASE_URL, so each
+# app serves the code index its tree builds),
 # migrates one Postgres database per tree with that tree's dataset_store
 # migrations, serves both trees with the
 # eval profile and the Datasets surface on two ports, and runs
@@ -35,18 +40,23 @@ name: Eval gate
 # push. A label event never starts this workflow, so no label can replace a
 # commit's `Eval gate` result.
 #
-# eval_paired.py exits 0 when nothing blocks, 1 on a blocking verdict and 3 on
-# infrastructure. Each shard writes that code to the `code` file in its
-# artifact and passes; any other code is a crash and fails the shard. The
-# verdict job reads every shard's code and combines them: 1 if any shard
-# exited 1, else 3 if any exited 3, else 0. It fails on a combined 1 or 3
-# unless the PR carries the `eval-override` label. The verdict job reads the
-# labels when it runs, so adding the label and re-running the failed verdict
-# job releases the PR without repeating the eval.
+# eval_paired.py exits 0 when it found nothing to report, 1 when it found a
+# regression and 3 on infrastructure. Each shard writes that code to the `code`
+# file in its artifact and passes; any other code is a crash and fails the
+# shard. A shard that could not judge also writes a `reason` file: head_crash
+# (the PR's app or migrations failed), infra, or crash.
 #
-# The `eval-override` label releases one commit. The reset job removes it at the
-# start of every run, before the verdict job reads it, so a label applied to
-# release a run stays for that run only. The reset job runs no PR code.
+# The eval is advisory. The report job merges the shards into one Markdown
+# comment (python -m search.eval.summary pr-comment) and uploads it as the
+# `eval-comment` artifact. The comment job, which runs no PR code, posts it as
+# one sticky comment on the PR and edits it on every later run. The verdict
+# job reads every shard's code: 3 if any shard exited 3, else 1 if any exited
+# 1, else 0. It passes when the eval judged the PR (0 or 1, whatever the
+# comment reports) and fails when it could not (3, a missing code, a failed
+# shard, or no eval when one was expected). The reviewer decides whether a
+# reported regression is acceptable. A cancelled run reports no verdict: a newer
+# run for the PR cancelled it. Re-running a superseded run cancels the newer
+# one, so re-run the latest.
 #
 # The path check runs in a job the verdict job needs, so a PR that touches
 # nothing the eval reads still reports a passing check.
@@ -92,35 +102,14 @@ env:
   EVAL_CONCURRENCY: "3"
 
 jobs:
-  # Removes the eval-override label so it releases only the commit it was applied
-  # to. Runs no PR code and checks nothing out.
-  reset:
-    name: Reset the eval override
-    # The eval reads dev's deployed builds and calls Gemini with the
-    # repository's secrets, which a fork PR does not receive, so every job
-    # skips on a fork PR. Every job also skips on a draft. A dispatched run has
-    # no pull_request payload and passes both clauses.
-    if: github.event.pull_request.draft != true && github.event.pull_request.head.repo.fork != true
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      pull-requests: write
-    steps:
-      - name: Remove the eval-override label
-        env:
-          GH_TOKEN: ${{ github.token }}
-          LABELS: repos/${{ github.repository }}/issues/${{ env.PR_NUMBER }}/labels
-        run: |
-          set -euo pipefail
-          if gh api "$LABELS" --jq '.[].name' | grep -qx 'eval-override'; then
-            gh api --method DELETE "$LABELS/eval-override" > /dev/null
-            echo "Removed the \`eval-override\` label; a new commit needs a new override." >> "$GITHUB_STEP_SUMMARY"
-          fi
-
   # Runs the path filter once for every shard and lists the shards.
   changes:
     name: Detect eval changes
-    # The run job needs this one, so it skips with it.
+    # The eval reads dev's deployed builds and calls Gemini with the
+    # repository's secrets, which a fork PR does not receive, so every job
+    # skips on a fork PR. Every job also skips on a draft. A dispatched run has
+    # no pull_request payload and passes both clauses. The run job needs this
+    # one, so it skips with it.
     if: github.event.pull_request.draft != true && github.event.pull_request.head.repo.fork != true
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -319,7 +308,8 @@ jobs:
           # The Datasets surface, for its members door. Each app reads its own
           # database (DATASET_STORE_DATABASE, set per app below) as the runtime
           # role over plain TCP. The graph and SDMX roots are the graph service's
-          # API, as in sdmx-live.yml. The eval reads only the members door, which
+          # API, as in sdmx-live.yml; stage_eval_data.py reads each tree's base
+          # parties from the same graph root. The eval reads only the members door, which
           # writes nothing, so the buckets, the worker and the task queue name
           # nothing that exists, and a write or enqueue fails.
           DFO_DATASETS_SURFACE: "1"
@@ -343,26 +333,35 @@ jobs:
 
           rc=0
           staged="$(uv run python scripts/stage_eval_data.py \
-            --checkout . --checkout "$BASE_DIR" --dest "$RUNNER_TEMP/eval-data" \
+            --head . --base "$BASE_DIR" --dest "$RUNNER_TEMP/eval-data" \
             --release-uri "$DEPLOYED_RELEASE_URI" \
             --catalogue-uri "$DEPLOYED_CATALOGUE_URI")" || rc=$?
           if [ "$rc" -eq 3 ]; then
-            echo "::error::A format root one of the trees reads has no deployed build; see the log above."
+            echo "::error::A format root or release format one of the trees reads has no deployed build, the graph could not answer a tree's base parties, or the base tree could not rebuild the release's DFO layer; see the log above."
             echo 3 > "$out/code"
+            echo infra > "$out/reason"
             exit 0
+          elif [ "$rc" -eq 4 ]; then
+            echo "::error::The head tree could not rebuild the release's DFO layer (graph_release/rebuild.py); see the log above."
+            echo head_crash > "$out/reason"
+            exit 1
           elif [ "$rc" -ne 0 ]; then
+            echo crash > "$out/reason"
             exit "$rc"
           fi
-          # GRAPH_RELEASE_URI and ORIGIN_CATALOGUE_URI, for both apps and the driver.
+          # GRAPH_RELEASE_URI (head's rebuilt release, for the head app and the
+          # driver), BASE_GRAPH_RELEASE_URI (base's) and ORIGIN_CATALOGUE_URI.
           while IFS="=" read -r name uri; do export "$name=$uri"; done <<< "$staged"
 
           # One database per tree, migrated by that tree's own migrations. The
-          # service container has neither database nor the runtime and worker
-          # roles, which migrations 0001 and 0012 grant to.
+          # service container has neither database nor the runtime, worker and
+          # `reference_gate_reader` roles, which migrations 0001, 0012 and 0054
+          # grant to.
           pg() { PGPASSWORD=ci-throwaway psql -h localhost -U dataset_store_migrator \
             -d postgres -v ON_ERROR_STOP=1 -q -c "$1"; }
           pg "CREATE ROLE \"$DATASET_STORE_RUNTIME_DB_USER\" LOGIN PASSWORD '$DATASET_STORE_RUNTIME_DB_PASSWORD';"
           pg "CREATE ROLE \"worker-placeholder@ci.dev\" LOGIN;"
+          pg "CREATE ROLE reference_gate_reader NOLOGIN;"
           pg "CREATE DATABASE datasets_head;"
           pg "CREATE DATABASE datasets_base;"
           migrate() {
@@ -376,11 +375,13 @@ jobs:
           # base that does not migrate is infrastructure.
           if ! migrate datasets_head; then
             echo "::error::The head tree's dataset_store migrations did not apply."
+            echo head_crash > "$out/reason"
             exit 1
           fi
           if ! (cd "$BASE_DIR" && migrate datasets_base); then
             echo "::error::The base tree's dataset_store migrations did not apply."
             echo 3 > "$out/code"
+            echo infra > "$out/reason"
             exit 0
           fi
 
@@ -390,6 +391,7 @@ jobs:
             > "$out/head-app.log" 2>&1 &
           head_pid=$!
           (cd "$BASE_DIR" && DATASET_STORE_DATABASE=datasets_base \
+            GRAPH_RELEASE_URI="$BASE_GRAPH_RELEASE_URI" \
             RESOLVEKIT_CACHE_DIR="$BASE_RESOLVEKIT_DIR" exec uv run uvicorn \
             --factory dfo_apis.app:create_app --host 127.0.0.1 --port "$BASE_PORT") \
             > "$out/base-app.log" 2>&1 &
@@ -416,11 +418,13 @@ jobs:
           # base that does not serve is infrastructure.
           if ! wait_for_app "$HEAD_PORT" "$head_pid" "$out/head-app.log"; then
             echo "::error::The head app did not serve /api/search/capabilities and /api/datasets/healthz."
+            echo head_crash > "$out/reason"
             exit 1
           fi
           if ! wait_for_app "$BASE_PORT" "$base_pid" "$out/base-app.log"; then
             echo "::error::The base app did not serve /api/search/capabilities and /api/datasets/healthz."
             echo 3 > "$out/code"
+            echo infra > "$out/reason"
             exit 0
           fi
 
@@ -438,12 +442,13 @@ jobs:
             cat "$out/summary.md" >> "$GITHUB_STEP_SUMMARY"
           fi
           # A head app that died during the run is the PR's crash, and every
-          # later case then read as infrastructure, which the override label
-          # would release. A base app that died keeps the driver's code.
+          # later case then read as infrastructure. A base app that died keeps
+          # the driver's code.
           if ! kill -0 "$head_pid" 2>/dev/null; then
             tail -n 50 "$out/head-app.log"
             echo "The head app exited during the run." >> "$GITHUB_STEP_SUMMARY"
             echo "::error::The head app exited during the run; the PR's code crashed it."
+            echo head_crash > "$out/reason"
             exit 1
           fi
           if ! kill -0 "$base_pid" 2>/dev/null; then
@@ -451,11 +456,17 @@ jobs:
             echo "::warning::The base app exited during the run; the exit code stands."
           fi
           case "$rc" in
-            0|1|3) echo "$rc" > "$out/code" ;;
-            # 2 is a setup error or crash that no label releases.
-            *) echo "::error::eval_paired.py exited $rc: a setup error or crash."; exit "$rc" ;;
+            0|1) echo "$rc" > "$out/code" ;;
+            3) echo 3 > "$out/code"; echo infra > "$out/reason" ;;
+            # 2 is a setup error or crash.
+            *)
+              echo "::error::eval_paired.py exited $rc: a setup error or crash."
+              echo crash > "$out/reason"
+              exit "$rc"
+              ;;
           esac
 
+      # Re-running a failed shard uploads the same name again in the same run.
       - name: Upload the report and responses
         if: always()
         uses: actions/upload-artifact@v7
@@ -463,33 +474,99 @@ jobs:
           name: eval-gate-${{ matrix.shard.index }}
           path: ${{ runner.temp }}/eval-gate/
           if-no-files-found: ignore
+          overwrite: true
+
+  # Merges the shards into the PR comment. It runs the PR's own summary code,
+  # so it holds no write permission; the comment job posts what it uploads.
+  report:
+    name: Eval report
+    needs: [changes, run]
+    # !cancelled() rather than always(): a newer run for the PR cancels this one
+    # (cancel-in-progress) and reports itself. It runs when a shard failed, so
+    # the comment can say which.
+    if: >-
+      !cancelled() &&
+      needs.changes.outputs.eval == 'true' &&
+      github.event.pull_request.draft != true &&
+      github.event.pull_request.head.repo.fork != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.changes.outputs.merge }}
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v9.0.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Install dependencies
+        run: uv sync ${{ env.UV_SYNC_ARGS }} --no-default-groups
+
+      # A shard that uploaded nothing is missing here, and the comment says so.
+      # No artifact at all must still render, so a failed download continues.
+      - name: Download every shard's artifact
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          pattern: eval-gate-[0-9]*
+          path: ${{ runner.temp }}/shards
+
+      - name: Write the comment
+        env:
+          # search.engine.config builds its settings on import and requires a graph
+          # root. The renderer reads no graph, so a placeholder that resolves
+          # nowhere is enough.
+          SEARCH_GRAPH_BASE: https://eval-report.invalid
+          SHARDS_DIR: ${{ runner.temp }}/shards
+          COMMENT: ${{ runner.temp }}/eval-comment/comment.md
+          BASE_NAME: ${{ github.event.pull_request.base.ref || 'dev' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          # The PR head, not the merge commit the shards checked out.
+          RUN_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$SHARDS_DIR" "$(dirname "$COMMENT")"
+          uv run python -m search.eval.summary pr-comment "$SHARDS_DIR" \
+            --shards "$EVAL_SHARDS" --out "$COMMENT" \
+            --run-url "$RUN_URL" --base-name "$BASE_NAME" --head-sha "$RUN_HEAD_SHA"
+          cat "$COMMENT" >> "$GITHUB_STEP_SUMMARY"
+
+      # A re-run attempt may find this run's earlier `eval-comment`.
+      - name: Upload the comment
+        uses: actions/upload-artifact@v7
+        with:
+          name: eval-comment
+          path: ${{ runner.temp }}/eval-comment/comment.md
+          if-no-files-found: error
+          overwrite: true
 
   verdict:
     name: Eval gate
-    needs: [reset, changes, run]
+    needs: [changes, run]
+    # !cancelled(), as in the report job: a cancelled, superseded run leaves no
+    # failed check behind.
     if: >-
-      always() &&
+      !cancelled() &&
       github.event.pull_request.draft != true &&
       github.event.pull_request.head.repo.fork != true
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    permissions:
-      pull-requests: read
+    permissions: {}
     steps:
       - name: Check the jobs
         id: jobs
         env:
-          RESET: ${{ needs.reset.result }}
           CHANGES: ${{ needs.changes.result }}
           EVAL: ${{ needs.changes.outputs.eval }}
           RUN: ${{ needs.run.result }}
         run: |
           set -euo pipefail
-          # A label the reset job could not clear may belong to an earlier commit.
-          if [ "$RESET" != "success" ]; then
-            echo "::error::The override reset job ended with $RESET."
-            exit 1
-          fi
           if [ "$CHANGES" != "success" ]; then
             echo "::error::The change detection job ended with $CHANGES."
             exit 1
@@ -509,19 +586,19 @@ jobs:
         if: steps.jobs.outputs.eval == 'true'
         uses: actions/download-artifact@v8
         with:
-          pattern: eval-gate-*
+          pattern: eval-gate-[0-9]*
           path: ${{ runner.temp }}/shards
 
-      - name: Apply the combined exit code and the eval-override label
+      - name: Check that every shard judged the PR
         if: steps.jobs.outputs.eval == 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
           SHARDS_DIR: ${{ runner.temp }}/shards
-          LABELS: repos/${{ github.repository }}/issues/${{ env.PR_NUMBER }}/labels
         run: |
           set -euo pipefail
-          # 1 if any shard exited 1, else 3 if any exited 3, else 0. A shard
+          # 3 if any shard exited 3, else 1 if any exited 1, else 0. A shard
           # that wrote no code, or a code other than 0, 1 or 3, fails the gate.
+          # A shard that could not judge outranks a regression, as in the
+          # comment's headline.
           CODE=0
           read_codes=0
           for k in $(seq 1 "$EVAL_SHARDS"); do
@@ -534,8 +611,8 @@ jobs:
             read_codes=$((read_codes + 1))
             echo "Shard $k exited $code."
             case "$code" in
-              1) CODE=1 ;;
-              3) if [ "$CODE" = "0" ]; then CODE=3; fi ;;
+              3) CODE=3 ;;
+              1) if [ "$CODE" = "0" ]; then CODE=1; fi ;;
               0) ;;
               *) echo "::error::Shard $k wrote the code '$code'."; exit 1 ;;
             esac
@@ -544,17 +621,115 @@ jobs:
             echo "::error::No shard code to combine; EVAL_SHARDS is '$EVAL_SHARDS'."
             exit 1
           fi
-          if [ "$CODE" = "0" ]; then
-            exit 0
+          case "$CODE" in
+            0) echo "The eval judged the PR and reported no regression." ;;
+            1) echo "::notice::The eval found something to review; see the PR comment. It does not block the merge." ;;
+            3)
+              echo "::error::Eval exited 3: an infrastructure failure left the PR unjudged; see the Eval run summaries."
+              exit 1
+              ;;
+          esac
+
+  # Posts the report as one sticky PR comment. It checks nothing out and runs no
+  # PR code: it reads the report as a file and sends it with `-F body=@`.
+  comment:
+    name: Eval comment
+    needs: [changes, report, verdict]
+    # !cancelled(), as in the report job: a cancelled run leaves the comment to
+    # the newer run that cancelled it.
+    if: >-
+      !cancelled() &&
+      github.event.pull_request.draft != true &&
+      github.event.pull_request.head.repo.fork != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      # Re-running an old run's jobs keeps that run's head SHA, so without this
+      # guard it would overwrite the comment of a newer commit.
+      - name: Check this run is for the PR's current head
+        id: guard
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          current="$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq .head.sha)"
+          if [ "$current" != "$RUN_HEAD_SHA" ]; then
+            echo "::notice::The PR's head is now $current, not $RUN_HEAD_SHA; leaving the comment to its run."
+            echo "current=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "current=true" >> "$GITHUB_OUTPUT"
           fi
-          what="a blocking verdict"
-          if [ "$CODE" = "3" ]; then
-            what="an infrastructure failure"
+
+      # Absent when the report job was skipped or failed.
+      - name: Download the comment
+        if: steps.guard.outputs.current == 'true'
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          name: eval-comment
+          path: ${{ runner.temp }}/eval-comment
+
+      - name: Post or update the comment
+        if: steps.guard.outputs.current == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          REPORT: ${{ runner.temp }}/eval-comment/comment.md
+          BODY: ${{ runner.temp }}/eval-comment-body.md
+          CHANGES: ${{ needs.changes.result }}
+          EVAL: ${{ needs.changes.outputs.eval }}
+          REPORT_RESULT: ${{ needs.report.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          marker='<!-- eval-gate-report'
+          ids="$(gh api --paginate "repos/$REPO/issues/$PR_NUMBER/comments" \
+            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- eval-gate-report"))) | .id')"
+          existing="${ids%%$'\n'*}"
+          # Earlier runs that raced may have left more than one; keep the first.
+          extra="$(printf '%s\n' "$ids" | tail -n +2)"
+
+          first=""
+          if [ -f "$REPORT" ]; then
+            first="$(head -n 1 "$REPORT")"
           fi
-          if gh api "$LABELS" --jq '.[].name' | grep -qx 'eval-override'; then
-            echo "Eval exited $CODE ($what); the \`eval-override\` label released it." >> "$GITHUB_STEP_SUMMARY"
-            echo "::warning::Eval exited $CODE ($what); the eval-override label released it."
-            exit 0
+          if [[ "$first" == "$marker"* ]]; then
+            body="$REPORT"
+          elif [ "$CHANGES" = "success" ] && [ "$EVAL" = "false" ]; then
+            # A PR that never needed the eval gets no new comment.
+            if [ -z "$existing" ]; then
+              echo "No eval-relevant changes and no earlier comment; nothing to post."
+              exit 0
+            fi
+            body="$BODY"
+            printf '%s\n%s\n\n%s\n' "$marker head=$RUN_HEAD_SHA -->" \
+              "## Search eval: Skipped: no eval-relevant changes" \
+              "This commit touches nothing the eval reads." > "$body"
+          else
+            if [ -f "$REPORT" ]; then
+              echo "::warning::The report does not start with the eval-gate marker; posting the fallback."
+            fi
+            if [ "$CHANGES" != "success" ]; then
+              cause="The eval could not start: change detection failed, often a stale merge ref; add the run-eval label again."
+            else
+              cause="The report job ended with ${REPORT_RESULT:-no result}."
+            fi
+            body="$BODY"
+            printf '%s\n%s\n\n%s\n' "$marker head=$RUN_HEAD_SHA -->" \
+              "## Search eval: ❔ The eval did not complete" \
+              "$cause See the run: $RUN_URL" > "$body"
           fi
-          echo "::error::Eval exited $CODE ($what); see the Eval run summaries. The eval-override label releases it."
-          exit 1
+
+          if [ -n "$existing" ]; then
+            gh api --method PATCH "repos/$REPO/issues/comments/$existing" -F "body=@$body" > /dev/null
+          else
+            gh api --method POST "repos/$REPO/issues/$PR_NUMBER/comments" -F "body=@$body" > /dev/null
+          fi
+          for id in $extra; do
+            gh api --method DELETE "repos/$REPO/issues/comments/$id" > /dev/null
+          done

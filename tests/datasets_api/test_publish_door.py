@@ -21,14 +21,18 @@ from dfo_frame_grammar import frame_sha256
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from artifact_store import LiveArtifactInventory, LiveArtifactStore, Tier
+from artifact_store.inventory import InventoryBatch
 from dataset_store.snapshot import (
+    EVERY_FACTS_ROW,
     FrameLineage,
     LiveSnapshotReader,
     SnapshotRevoked,
     select_servable_locations,
 )
+from datasets_api import publish_body
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.description_store import LiveDescriptionStore
+from datasets_api.doors import publish as publish_door_module
 from datasets_api.doors.publish import (
     PublishBytesDiverge,
     PublishFrameInvalid,
@@ -71,7 +75,7 @@ from tests.artifact_store.conftest import FakeGCSClient
 
 from ._deps_doubles import fake_deps_cell
 from ._frame_doubles import canonical_frame_digest, partial_frame1_document
-from ._render_inputs import ENRICHMENT, PREPARED_AT, SITE
+from ._render_inputs import PREPARED_AT, SITE
 from ._snapshot_doubles import make_client_for_door
 from ._version_facts import facts_from_body, golden_cases
 from ._version_record_store import FakeVersionRecordDatasetStore
@@ -148,7 +152,7 @@ class _Deps:
             inventory=LiveArtifactInventory(store=self.store),
             client=FakeGCSClient(),
         )
-        self.snapshot_reader = LiveSnapshotReader(store=self.store)
+        self.snapshot_reader = LiveSnapshotReader(store=self.store, facts_stamp=EVERY_FACTS_ROW)
         self.version_writer = LiveVersionRecordWriter(store=self.store)
 
     def publish(
@@ -175,7 +179,6 @@ class _Deps:
             snapshot_reader=self.snapshot_reader,
             version_writer=self.version_writer,
             **kwargs,
-            file_enrichment=ENRICHMENT,
             site=SITE,
             prepared_at=PREPARED_AT,
         )
@@ -509,6 +512,11 @@ class _ReEncodingArtifactStore:
         self.gets += 1
         return self._store.get(artifact_digest=artifact_digest, tier=tier)
 
+    def deferred(self, batch: InventoryBatch) -> _ReEncodingArtifactStore:
+        """This store's encoding over the wrapped store's view that defers its inventory rows
+        to `batch`."""
+        return _ReEncodingArtifactStore(self._store.deferred(batch))
+
 
 class _ReEncodingSink:
     def __init__(self, sink) -> None:
@@ -805,7 +813,6 @@ def test_verify_phase_catches_a_concurrent_publish_with_different_lineage(deps: 
             artifact_store=deps.artifact_store,
             snapshot_reader=blind_reader,
             version_writer=deps.version_writer,
-            file_enrichment=ENRICHMENT,
             site=SITE,
             prepared_at=PREPARED_AT,
         )
@@ -837,7 +844,6 @@ def test_verify_phase_derives_created_from_the_insert_not_from_reaching_it(deps:
         artifact_store=deps.artifact_store,
         snapshot_reader=blind_reader,
         version_writer=deps.version_writer,
-        file_enrichment=ENRICHMENT,
         site=SITE,
         prepared_at=PREPARED_AT,
     )
@@ -867,7 +873,6 @@ def test_verify_phase_answers_the_digest_a_concurrent_publish_linked(deps: _Deps
         artifact_store=deps.artifact_store,
         snapshot_reader=_CheckBlindSnapshotReader(deps.snapshot_reader),
         version_writer=deps.version_writer,
-        file_enrichment=ENRICHMENT,
         site=SITE,
         prepared_at=PREPARED_AT,
     )
@@ -895,7 +900,6 @@ def test_verify_phase_catches_a_revocation_landing_between_check_and_verify(deps
             artifact_store=deps.artifact_store,
             snapshot_reader=blind_reader,
             version_writer=deps.version_writer,
-            file_enrichment=ENRICHMENT,
             site=SITE,
             prepared_at=PREPARED_AT,
         )
@@ -920,7 +924,6 @@ def test_publish_composed_with_a_null_version_writer_raises_publish_record_missi
             artifact_store=deps.artifact_store,
             snapshot_reader=deps.snapshot_reader,
             version_writer=NullVersionRecordWriter(),
-            file_enrichment=ENRICHMENT,
             site=SITE,
             prepared_at=PREPARED_AT,
         )
@@ -1106,6 +1109,43 @@ def test_http_over_ceiling_maps_to_over_ceiling_422() -> None:
     body = response.json()
     assert body["code"] == "over_ceiling"
     assert body["retryable"] is False
+
+
+@pytest.mark.parametrize("limit", ["body", "members", "row"])
+def test_http_each_publish_size_limit_names_its_own_ceiling_kind(
+    monkeypatch: pytest.MonkeyPatch, limit: str
+) -> None:
+    """A body past the decoded-bytes cap, members other than `rows` past
+    `MEMBERS_MAX_CHARS` characters, and a row past `OFF_SHAPE_ROW_MAX_CHARS` each refuse
+    `over_ceiling` (422) with a `ceiling_kind` of their own, so a client names the remedy for
+    the limit it crossed."""
+    deps = _Deps()
+    client = _build_client(deps)
+    body = _publish_body()
+    if limit == "body":
+        monkeypatch.setattr(publish_door_module, "MAX_PUBLISH_BODY_BYTES", 1_000)
+        body = _publish_body(rows=_distinct_grain_rows(20))
+    elif limit == "members":
+        body["exemplar"] = "x" * publish_body.MEMBERS_MAX_CHARS
+    else:
+        # A list of empty lists is the row shape that decodes to the most bytes per character.
+        empties = [[] for _ in range(publish_body.OFF_SHAPE_ROW_MAX_CHARS // 3 + 1)]
+        body["rows"] = [*_rows(), {"value": empties}]
+    response = client.post("/api/datasets/frames/publish", json=body, headers=_AUTH_HEADERS)
+
+    assert response.status_code == 422, response.text
+    problem = response.json()
+    assert problem["code"] == "over_ceiling"
+    assert (
+        problem["ceiling_kind"]
+        == {
+            "body": "publish_body_decoded_bytes",
+            "members": "publish_members_chars",
+            "row": "publish_row_chars",
+        }[limit]
+    )
+    assert problem["count"] > problem["cap"]
+    assert deps.snapshot_reader.read_version(_SPEC_ID, _CONTENT_VERSION) is None
 
 
 def test_http_publish_without_a_principal_header_refuses_publish_not_permitted() -> None:

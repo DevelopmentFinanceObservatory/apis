@@ -34,11 +34,12 @@ holds its inputs' names and not their documents.
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any, cast
 
+import pyarrow as pa
 import rfc8785
-from dfo_frame_grammar import Frame, unit_cell_to_json, unit_cells, unit_codes
+from dfo_frame_grammar import Frame, array_kernel, unit_cell_to_json, unit_cells, unit_codes
 from dfo_frame_grammar.grammar import (
     STAT_VAR_COLUMN,
     TIME_PERIOD_COLUMN,
@@ -110,25 +111,54 @@ def _named(stat_var: str, names: Mapping[str, str]) -> str:
     return stat_var
 
 
+def _document(role_columns: Sequence[str], rows: bytes) -> bytes:
+    """The JCS bytes of the digest document whose `rows` are `rows`: the rows' own JCS forms,
+    in order, joined by `,`."""
+    # JCS orders an object's keys by their UTF-16 code units: `columns`, `digest_version`,
+    # `rows`.
+    columns = [STAT_VAR_COLUMN, *role_columns, TIME_PERIOD_COLUMN, VALUE_COLUMN, UNIT_COLUMN]
+    return b"".join(
+        (
+            b'{"columns":',
+            rfc8785.dumps(columns),
+            b',"digest_version":',
+            rfc8785.dumps(DIGEST_VERSION),
+            b',"rows":[',
+            rows,
+            b"]}",
+        )
+    )
+
+
 def digest_document(*, role_columns: Sequence[str], rows: Sequence[Sequence[object]]) -> bytes:
     """The JCS bytes of the digest document over `rows`, each holding a frame row's `stat_var`,
     its cells in `role_columns`, then `time_period`, `value` and the unit cell in its JSON
     form."""
-    cells = [[*row[:-1], _without_recipe(row[-1])] for row in rows]
-    ordered = sorted(cells, key=rfc8785.dumps)
-    return rfc8785.dumps(
-        {
-            "digest_version": DIGEST_VERSION,
-            "columns": [
-                STAT_VAR_COLUMN,
-                *role_columns,
-                TIME_PERIOD_COLUMN,
-                VALUE_COLUMN,
-                UNIT_COLUMN,
-            ],
-            "rows": ordered,
-        }
-    )
+    texts = sorted(rfc8785.dumps([*row[:-1], _without_recipe(row[-1])]) for row in rows)
+    return _document(role_columns, b",".join(texts))
+
+
+def _float_text(cell: float | None) -> bytes:
+    """The JCS form of a float cell. Where `repr` writes no exponent, JCS writes the same
+    digits with a trailing `.0` dropped; `rfc8785` writes the rest, zero, NaN and the
+    infinities."""
+    if cell is None or cell == 0:
+        return rfc8785.dumps(cell)
+    text = repr(cell)
+    # An exponent holds `e`; `nan` and `inf` hold `n`.
+    if "e" in text or "n" in text:
+        return rfc8785.dumps(cell)
+    return text.removesuffix(".0").encode()
+
+
+def _cell_texts(column: pa.ChunkedArray, spell: Callable[[Any], bytes] = rfc8785.dumps) -> pa.Array:
+    """Each cell of `column` as `spell` writes it, called once per distinct cell, a null cell
+    spelt `spell(None)`."""
+    encoded = column.combine_chunks().dictionary_encode()
+    distinct = [spell(cell) for cell in encoded.dictionary.to_pylist()]
+    distinct.append(spell(None))
+    indices = array_kernel("fill_null", encoded.indices, len(distinct) - 1)
+    return array_kernel("take", pa.array(distinct, pa.large_binary()), indices)
 
 
 def output_digest(frame: Frame, names: Mapping[str, str]) -> str:
@@ -137,24 +167,43 @@ def output_digest(frame: Frame, names: Mapping[str, str]) -> str:
     docstring."""
     role_columns = frame.columns[1 : frame.columns.index(TIME_PERIOD_COLUMN)]
     table = frame.table
+    # A row's JCS form is `[`, its cells' JCS forms joined by `,`, and `]`. Each distinct cell
+    # is spelt once, `[` rides on the `stat_var` cell and `],` on the unit cell. No row's JCS
+    # form is a proper prefix of another's, so the trailing `,` leaves the byte order of the
+    # rows as `digest_document` sorts them, and the sorted texts concatenate to the
+    # document's `rows` with one `,` left over.
     unit_column = table.column(UNIT_COLUMN)
     codes = unit_codes(unit_column)
     units = [
-        None if cell is None else unit_cell_to_json(cell) for cell in unit_cells(unit_column, codes)
+        rfc8785.dumps(
+            cast("Any", None if cell is None else _without_recipe(unit_cell_to_json(cell)))
+        )
+        + b"],"
+        for cell in unit_cells(unit_column, codes)
     ]
-    stat_var_cells = cast("list[str]", table.column(STAT_VAR_COLUMN).to_pylist())
-    columns = [
-        [_named(stat_var, names) for stat_var in stat_var_cells],
-        *(
-            table.column(name).to_pylist()
-            for name in (*role_columns, TIME_PERIOD_COLUMN, VALUE_COLUMN)
+    value_column = table.column(VALUE_COLUMN)
+    cells = [
+        _cell_texts(
+            table.column(STAT_VAR_COLUMN),
+            # The frame grammar holds no null `stat_var`.
+            lambda cell: b"[" + rfc8785.dumps(None if cell is None else _named(cell, names)),
         ),
+        *(_cell_texts(table.column(name)) for name in (*role_columns, TIME_PERIOD_COLUMN)),
+        _cell_texts(
+            value_column, _float_text if pa.types.is_floating(value_column.type) else rfc8785.dumps
+        ),
+        array_kernel("take", pa.array(units, pa.large_binary()), codes.codes),
     ]
-    rows = [
-        [*(column[index] for column in columns), units[code]]
-        for index, code in enumerate(cast("list[int]", codes.codes.to_pylist()))
-    ]
-    document = digest_document(role_columns=role_columns, rows=rows)
+    rows = array_kernel("binary_join_element_wise", *cells, pa.scalar(b",", pa.large_binary()))
+    ordered = array_kernel("take", rows, array_kernel("sort_indices", rows))
+    body = b""
+    if len(ordered):
+        _, offsets_buffer, data = ordered.buffers()
+        assert offsets_buffer is not None and data is not None
+        offsets = memoryview(offsets_buffer).cast("q")
+        start, end = offsets[ordered.offset], offsets[ordered.offset + len(ordered)]
+        body = memoryview(data)[start : end - 1].tobytes()
+    document = _document(role_columns, body)
     return f"{DIGEST_PREFIX}{hashlib.sha256(document).hexdigest()[:_DIGEST_HEX_LENGTH]}"
 
 

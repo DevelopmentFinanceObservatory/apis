@@ -19,7 +19,7 @@ from artifact_store.inventory import (
     write_entry,
 )
 from artifact_store.store import SPILL_THRESHOLD_BYTES
-from dataset_store.snapshot import WORKING_TIER_RETENTION, LiveSnapshotReader
+from dataset_store.snapshot import EVERY_FACTS_ROW, WORKING_TIER_RETENTION, LiveSnapshotReader
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.doors.pin import build_pin_door
 from datasets_api.doors.snapshot import build_snapshot_door
@@ -84,7 +84,7 @@ def _snapshot_client(version_store: FakeVersionRecordDatasetStore, *, artifact_s
     door = build_snapshot_door(
         deps=fake_deps_cell(
             spec_reader=FakeSpecReader(spec_ids=["spec_a"]),
-            snapshot_reader=LiveSnapshotReader(store=version_store),
+            snapshot_reader=LiveSnapshotReader(store=version_store, facts_stamp=EVERY_FACTS_ROW),
             artifact_store=artifact_store,
             now=now,
         )
@@ -96,7 +96,7 @@ def _pin_client(version_store: FakeVersionRecordDatasetStore, *, artifact_store,
     door = build_pin_door(
         deps=fake_deps_cell(
             spec_reader=FakeSpecReader(spec_ids=["spec_a"]),
-            snapshot_reader=LiveSnapshotReader(store=version_store),
+            snapshot_reader=LiveSnapshotReader(store=version_store, facts_stamp=EVERY_FACTS_ROW),
             artifact_store=artifact_store,
             reference_writer=LiveArtifactReferenceWriter(store=version_store),
             allowances=offline_allowances(),

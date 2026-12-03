@@ -30,6 +30,7 @@ from pathlib import Path
 from dc_graph import GraphClient
 from dc_graph.client import NODE_PATH
 from description.world_bank import WORLD_BANK_NAMESPACE
+from origin_catalogue.graph import DUPLICATE_LONE_NODE_READS_ENV, duplicate_lone_node_reads_from_env
 
 _FIXTURE = (
     Path(__file__).resolve().parents[1]
@@ -70,7 +71,11 @@ def main() -> None:
     if not base:
         print("SEARCH_GRAPH_BASE must be set; this script has no offline mode.", file=sys.stderr)
         raise SystemExit(1)
-    client = GraphClient(base_url=f"{base}/core/api", token=os.environ.get("SEARCH_GRAPH_TOKEN"))
+    client = GraphClient(
+        base_url=f"{base}/core/api",
+        token=os.environ.get("SEARCH_GRAPH_TOKEN"),
+        duplicate_lone_node_reads=duplicate_lone_node_reads_from_env(DUPLICATE_LONE_NODE_READS_ENV),
+    )
     wdi, ids = _stat_vars(client)
     if not wdi or not ids:
         raise SystemExit(f"read {len(wdi)} WDI and {len(ids)} IDS StatVars; expected both")
