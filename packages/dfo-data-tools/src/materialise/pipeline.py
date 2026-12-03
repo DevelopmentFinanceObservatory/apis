@@ -10,6 +10,8 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+import pyarrow as pa
+
 from code_index.types import ComponentRole, PartyRow
 from dc_sdmx import EntityFilter, SdmxClient
 from materialise.ceiling import DEFAULT_SYNC_CEILING_ROWS
@@ -65,8 +67,6 @@ from origin_catalogue import note_un_unserved
 from statvar_members import MemberFamily
 
 if TYPE_CHECKING:
-    import pyarrow as pa
-
     # Keep the optional coverage index lazy because it imports NumPy, absent from pure installs.
     from series_coverage.index import CoverageIndex
 

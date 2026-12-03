@@ -116,6 +116,7 @@ from datasets_api.manifest import (
     with_held_back,
     with_stat_vars_within_trace,
     year_coverage,
+    year_members,
 )
 from datasets_api.manifest_models import (
     ArtifactEntryModel,
@@ -222,8 +223,6 @@ from series_coverage.index import CoverageIndex, Estimate
 from spec_registry.reader import StoredDefinition
 
 if TYPE_CHECKING:
-    import pyarrow as pa
-
     # The deps name the ledger the build reserves on; nothing here calls into it.
     from datasets_api.ledger import ByteLedger
 
@@ -543,6 +542,9 @@ class BuiltVersion:
     measured profile, whose labels the describe stage reads (`LabelledVersion`).
     `reporter_policy_key` is the key of the overlap policy `warnings`' reporter verdict was
     counted under (`reporter_counts.FramedReporters.policy_key`), which the version row stores.
+    `year_members` is the frame's year coverage (`manifest.year_members`), counted from the
+    series the `latest` read served while the build held them, so no served table outlives
+    the build.
     """
 
     content_version: str
@@ -557,7 +559,7 @@ class BuiltVersion:
     default_scope: tuple[str, ...]
     probe_empty: bool
     latest_years: Mapping[str, LatestYear]
-    latest_served: Mapping[str, pa.Table]
+    year_members: Mapping[str, object]
     read_series: Mapping[str, ReadSeries]
     year_totals: Mapping[tuple[str | None, str], YearTotals]
     held_runs: tuple[HeldRun, ...]
@@ -1054,7 +1056,7 @@ def build_version(
         default_scope=result.default_scope,
         probe_empty=result.probe_empty,
         latest_years=result.latest_years,
-        latest_served=result.latest_served,
+        year_members=year_members(result, requests=requests, index=coverage_index),
         read_series=result.read_series,
         year_totals=result.year_totals,
         held_runs=result.held_runs,
@@ -1178,7 +1180,9 @@ def describe_version(
             ),
         )
         judged = judged_record(labelled, requests=requests)
-        years = year_coverage(labelled, requests=requests, index=coverage_index, judged=judged)
+        years = year_coverage(
+            labelled, requests=requests, members=labelled.year_members, judged=judged
+        )
         manifest = assemble_manifest(
             stored=stored,
             materialisation=labelled,

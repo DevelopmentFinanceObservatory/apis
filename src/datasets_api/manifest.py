@@ -153,6 +153,24 @@ class StatisticsFacts(Protocol):
     def figures(self) -> SeriesFigures: ...
 
 
+class LatestServedFacts(Protocol):
+    """What `year_members` reads of a materialisation: its coverage, its read and latest
+    years, and the series its `latest` read served (`MaterialisationResult.latest_served`),
+    an Arrow table per StatVar, which only the materialisation holds."""
+
+    @property
+    def coverage(self) -> Coverage: ...
+
+    @property
+    def read_series(self) -> Mapping[str, ReadSeries]: ...
+
+    @property
+    def latest_years(self) -> Mapping[str, LatestYear]: ...
+
+    @property
+    def latest_served(self) -> Mapping[str, pa.Table]: ...
+
+
 class MintFacts(Protocol):
     """What a manifest, a version record and a judged record read of a materialisation: the
     members of `materialise.MaterialisationResult` other than its frame and its statistics
@@ -188,9 +206,6 @@ class MintFacts(Protocol):
 
     @property
     def latest_years(self) -> Mapping[str, LatestYear]: ...
-
-    @property
-    def latest_served(self) -> Mapping[str, pa.Table]: ...
 
     @property
     def read_series(self) -> Mapping[str, ReadSeries]: ...
@@ -747,16 +762,17 @@ def year_coverage(
     result: MintFacts,
     *,
     requests: Sequence[MaterialisationRequest],
-    index: CoverageIndex | None,
+    members: Mapping[str, object],
     judged: JudgedIncompleteAfter | None,
 ) -> dict[str, object]:
     """The members of the `coverage` of the frame `result` holds that its mint counts once
-    and stores with the version: the year members (`year_members`) and the `held_back` runs
-    of `judged`, its judged record (`judged_record`), each absent when not stated. A mint
-    whose catalogue judged nothing (`judged` None) states the runs its read found
-    (`held_back_coverage`), projected runs included, which need no catalogue. A version
-    already on record keeps its stored runs over these (`serve._base_record`)."""
-    members = year_members(result, requests=requests, index=index)
+    and stores with the version: the year members `members`, counted by `year_members` while
+    the materialisation was in hand, and the `held_back` runs of `judged`, its judged record
+    (`judged_record`), each absent when not stated. A mint whose catalogue judged nothing
+    (`judged` None) states the runs its read found (`held_back_coverage`), projected runs
+    included, which need no catalogue. A version already on record keeps its stored runs over
+    these (`serve._base_record`)."""
+    members = dict(members)
     runs = held_back_coverage(result, requests=requests) if judged is None else judged.held_back
     if runs:
         members["held_back"] = [dict(run) for run in runs]
@@ -805,7 +821,7 @@ def _served_keys(
 
 
 def year_members(
-    result: MintFacts,
+    result: LatestServedFacts,
     *,
     requests: Sequence[MaterialisationRequest],
     index: CoverageIndex | None,
