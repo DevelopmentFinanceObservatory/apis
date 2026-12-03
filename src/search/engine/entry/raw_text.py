@@ -171,6 +171,9 @@ from search.engine.surface_resolution import corrected_surfaces, is_surface, nam
 from search.engine.unit.bind import names_price_basis, names_unit_request
 from search.heading.departure_fact import DepartureFact
 from search.models import (
+    MAX_EXCLUSION_ORGANISATIONS,
+    MAX_EXCLUSION_PHRASE_CHARS,
+    MAX_ORGANISATION_PARTIES,
     AskedExclusion,
     AskedOrganisation,
     CatalogueAnswer,
@@ -184,11 +187,6 @@ from search.models import (
     Spec,
     StudioRoute,
     Warning,
-)
-from search.models.asked import (
-    MAX_EXCLUSION_ORGANISATIONS,
-    MAX_EXCLUSION_PHRASE_CHARS,
-    MAX_ORGANISATION_PARTIES,
 )
 from search.render.assumptions import NameCorrection
 from search.render.no_data import alternate_preserves_bound_role

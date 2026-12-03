@@ -17,6 +17,8 @@ from code_index.scope_conventions import NETTING_BASIS_SLOT, BasisMeasure
 from code_index.shared import get_index, get_measure_index
 from search.engine.retrieval.bound_values import MEASURE_AXIS_SHAPE_FIELDS
 from search.models import (
+    MAX_ASKED_EXCLUSIONS,
+    MAX_EXCLUSION_PHRASE_CHARS,
     AskedExclusion,
     AskedMeasure,
     BaseIdentity,
@@ -29,7 +31,6 @@ from search.models import (
     Spec,
     WindowAskedKind,
 )
-from search.models.asked import MAX_ASKED_EXCLUSIONS, MAX_EXCLUSION_PHRASE_CHARS
 from search.scope.basis import entry_measure
 from search.scope.state import ScopeState
 
