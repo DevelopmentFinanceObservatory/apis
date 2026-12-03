@@ -137,41 +137,49 @@ class SentenceFacts(StrictModel):
 
 
 class ResolvedStatVars(StrictModel):
-    """`resolved.stat_vars` on the wire: how many StatVars the answer holds, how many a
-    Datasets mint of the Spec's definition serves, and the dates the answer serves over
-    them. The members themselves stay off the wire; `POST /api/datasets/{id}/members`
-    lists the ones a mint serves.
+    """`resolved.stat_vars`: how many StatVars the answer holds, how many a Datasets mint of the answer's definition serves, and the dates the answer serves over them.
 
-    member_count is the population confirmed to carry observations at this
-    resolve's own probe entities, among the members the shape's bindings admit.
-    resolved.shape.member_count states that admitted population only where no
-    member_digest is stated; otherwise it states the family the digest names. The
-    admitted and confirmed populations differ for two reasons. A member the
-    shape's bindings admit can carry no observation at the resolved place. And on
-    a role-bearing shape the answer reads one role class of the admitted members:
-    where a total stands for its breakdowns the breakdowns are folded into it, so a
-    donor-only answer can state 255 admitted members beside 1 confirmed while every
-    one of the 255 holds data. On a standard (non-role-bearing) shape this population can itself
-    be a floor: the packaged code index does not source members for every
-    shape family, so a shape outside it falls back to its recall sample, the
-    members recall found, and member_count cannot exceed what that sample
-    admitted. An answer naming one member of a family too large for one read stops
-    reading once that member is confirmed, so member_count counts the members read: "latest
-    life expectancy data" reads the family's total and not its other 350 members. A
-    where-axis merge (same_shape.py, "population
-    of Kenya and Uganda") publishes max() of its members' own member_count
-    rather than the sum, since the same StatVar is typically confirmed at
-    every member's own place and summing would double-count the
-    intersection -- max() is a true lower bound of the union. member_count_exact
-    records which of these applies.
+    The members stay off the wire; `POST /api/datasets/{id}/members` lists the ones a mint serves.
 
-    served_count is the mint's own count, a function of the definition alone: the
-    StatVars a Datasets mint of `definition` serves, the length of its
-    `trace.resolved_stat_vars`. It is stated whenever Search settled the membership the
-    mint resolves: a family the code index decides, or a family the mint's member walk
-    settled for this definition. Null when Search answers from members it could not
-    settle, which the part flags with a `membership_unverified` warning.
+    `member_count` is the population confirmed to carry observations at the resolve's probe entities, among the members the shape's bindings admit. It can fall below the admitted count: a member can carry no observation at the resolved place, and a role-bearing shape reads one role class of the members, folding breakdowns into totals. On a standard shape it can be a floor, because the code index does not source members for every shape family. An answer naming one member of a family too large for one read stops once that member is confirmed. A merge across places publishes the largest of its members' counts, a lower bound of the union. `member_count_exact` records which of these applies.
+
+    `served_count` is the number of StatVars a Datasets mint of the definition serves. It is set whenever Search settled the membership the mint resolves, and null when Search answers from members it could not settle, which the part flags with a `membership_unverified` warning.
     """
+
+    # `resolved.stat_vars` on the wire: how many StatVars the answer holds, how many a
+    # Datasets mint of the Spec's definition serves, and the dates the answer serves over
+    # them. The members themselves stay off the wire; `POST /api/datasets/{id}/members`
+    # lists the ones a mint serves.
+    #
+    # member_count is the population confirmed to carry observations at this
+    # resolve's own probe entities, among the members the shape's bindings admit.
+    # resolved.shape.member_count states that admitted population only where no
+    # member_digest is stated; otherwise it states the family the digest names. The
+    # admitted and confirmed populations differ for two reasons. A member the
+    # shape's bindings admit can carry no observation at the resolved place. And on
+    # a role-bearing shape the answer reads one role class of the admitted members:
+    # where a total stands for its breakdowns the breakdowns are folded into it, so a
+    # donor-only answer can state 255 admitted members beside 1 confirmed while every
+    # one of the 255 holds data. On a standard (non-role-bearing) shape this population can itself
+    # be a floor: the packaged code index does not source members for every
+    # shape family, so a shape outside it falls back to its recall sample, the
+    # members recall found, and member_count cannot exceed what that sample
+    # admitted. An answer naming one member of a family too large for one read stops
+    # reading once that member is confirmed, so member_count counts the members read: "latest
+    # life expectancy data" reads the family's total and not its other 350 members. A
+    # where-axis merge (same_shape.py, "population
+    # of Kenya and Uganda") publishes max() of its members' own member_count
+    # rather than the sum, since the same StatVar is typically confirmed at
+    # every member's own place and summing would double-count the
+    # intersection -- max() is a true lower bound of the union. member_count_exact
+    # records which of these applies.
+    #
+    # served_count is the mint's own count, a function of the definition alone: the
+    # StatVars a Datasets mint of `definition` serves, the length of its
+    # `trace.resolved_stat_vars`. It is stated whenever Search settled the membership the
+    # mint resolves: a family the code index decides, or a family the mint's member walk
+    # settled for this definition. Null when Search answers from members it could not
+    # settle, which the part flags with a `membership_unverified` warning.
 
     member_count: int = Field(
         description=(
@@ -196,9 +204,9 @@ class ResolvedStatVars(StrictModel):
         default=None,
         description=(
             "how many StatVars a Datasets mint of this Spec's definition serves, the "
-            "length of its trace.resolved_stat_vars; 1 for a single series. Null when "
+            "count of the members in its `trace`; 1 for a single series. Null when "
             "the membership is unsettled: Search answered from members the mint may not "
-            "serve, and the part carries membership_unverified"
+            "serve, and the part carries `membership_unverified`"
         ),
     )
     sums_components: bool = Field(
@@ -208,8 +216,8 @@ class ResolvedStatVars(StrictModel):
             "true when the definition binds a declared composite whose components sum: a "
             "datasets door `groupby` whose `by` keeps no `stat_var` adds the members of its "
             "different components into one series per cell, and a cell holding one "
-            "component's member serves that member. The mint sums by the same rule "
-            "(`code_index.composites.components_sum`). False, the default, is omitted: the "
+            "component's member serves that member. The mint sums by the same rule. "
+            "False, the default, is omitted: the "
             "answer binds no composite, or one whose components no sum adds. It "
             "says nothing about the slots: each slot's `summable` still governs a sum over "
             "that slot. Spec identity does not hash it"
@@ -224,7 +232,7 @@ class ResolvedStatVars(StrictModel):
             "equivalents from 2018): a datasets door `groupby` whose `by` keeps no `stat_var` "
             "splices its components into one series per cell, each cell taking the members "
             "of the one component holding it, and adds no two components' values. The mint "
-            "splices by the same rule (`code_index.composites.components_splice`) and refuses "
+            "splices by the same rule and refuses "
             "a frame in which a cell holds rows of two components. False, the default, is "
             "omitted: the answer binds no composite, or a stacked one, whose components "
             "`sums_components` states. It says nothing about the slots. Spec identity does "

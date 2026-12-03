@@ -48,12 +48,13 @@ class DimensionNoun(BaseModel):
 
 
 class CoverageDimension(BaseModel):
-    """One coverage dimension. `axis` is `axis_for_role(label)`: the flow axis of a dimension
-    labelled by a declared role, and `None` for `years` and unmapped roles. Validation derives
-    it, so a stored body written without it carries it once loaded. `noun` is set at the mint
-    from the version's flow family (`dfo_platform.roles.role_wording`), which the label and
-    axis do not fix, so a body stored without it carries none (`year_coverage_counted`): a
-    `None` noun is left out of every dump."""
+    """One coverage dimension: its name, the flow axis it sits on and the noun for its members."""
+
+    # `axis` is `axis_for_role(label)`: the flow axis of a dimension labelled by a declared role,
+    # and None for `years` and unmapped roles. Validation derives it, so a stored body written
+    # without it carries it once loaded. `noun` is set at the mint from the version's flow family
+    # (`dfo_platform.roles.role_wording`), which the label and axis do not fix, so a body stored
+    # without it carries none (`year_coverage_counted`): a None noun is left out of every dump.
 
     model_config = ConfigDict(extra="forbid")
     label: str = Field(
@@ -114,11 +115,12 @@ class YearCoverage(BaseModel):
 
 
 class MissingYearCoverage(BaseModel):
-    """The series a `latest` frame's requests read that its rows leave out of the year it
-    serves: how many, and the oldest and newest of their own latest years before that year,
-    as the coverage index dates them (`series_coverage.index.missing_year`). A series with a
-    gap at that year counts at its newest year before it, and one whose only values are
-    after it is left out."""
+    """The series a `latest` frame's requests read that its rows leave out of the year it serves."""
+
+    # Counts how many, and the oldest and newest of their own latest years before that year, as
+    # the coverage index dates them (`series_coverage.index.missing_year`). A series with a gap
+    # at that year counts at its newest year before it, and one whose only values are after it
+    # is left out.
 
     model_config = ConfigDict(extra="forbid", title="DatasetsMissingYear")
     series: int = Field(
@@ -209,9 +211,10 @@ class CoverageModel(BaseModel):
     """A frame's row and dimension counts and its applied window.
 
     `recent_years`, `elected_year` and `fullest_year` set the frame's one year beside the
-    years around it (`datasets_api.manifest.year_coverage`). They are counted once, when
-    the version is minted, and stored with it, all three or none, so every read of the
-    version states the same ones. A `None` member is left out of every dump."""
+    years around it. They are counted once, when the version is minted, and stored with it,
+    all three or none, so every read of the version states the same ones."""
+
+    # `datasets_api.manifest.year_coverage` counts them. A None member is left out of every dump.
 
     model_config = ConfigDict(extra="forbid")
     rows: int = Field(description="how many rows the frame holds")
@@ -277,8 +280,9 @@ class CoverageModel(BaseModel):
 
 
 class CitedSourceNode(BaseModel):
-    """The Data Commons `Source` node behind a cited provenance. On the UN
-    System Data Commons it is the agency provenance itself."""
+    """The Data Commons source node behind a cited provenance.
+
+    On the UN System Data Commons it is the agency provenance itself."""
 
     model_config = ConfigDict(extra="forbid")
     ref: str = Field(description="the source node's `dcid:` ref")
@@ -326,10 +330,10 @@ class ReleaseModel(BaseModel):
 
 
 class CitedDocumentation(BaseModel):
-    """A cited source's documentation at first mint, read by
-    `materialise.provenance_doc.read_provenance_doc`, the reader behind
-    `GET /api/graph/documentation/{ref}`. Each member is `None` or empty where the graph
-    documents nothing."""
+    """A cited source's documentation at first mint, as `GET /api/graph/documentation/{ref}`
+    serves it. Each member is null or empty where the graph documents nothing."""
+
+    # Read by `materialise.provenance_doc.read_provenance_doc`.
 
     model_config = ConfigDict(extra="forbid")
     publisher: str | None = Field(default=None, description="the publishing organisation")
@@ -374,23 +378,23 @@ older spelling that holds its value. A stored citation holds the older spelling 
 
 
 class CitationSource(BaseModel):
-    """One cited source, named through
-    `materialise.provenance_doc.read_source_citations`. `label`, `url`,
-    `source`, `data_commons`, the licence fields and `documentation` come
-    from the origin catalogue where it lists `ref`, and from the graph
-    otherwise: `licence` is the licence's label, `licence_type` its
-    `licenseType` dcid and `licence_url` its terms page. `licence`, `licence_type`,
-    `licence_url` and `url` are `None` where neither the catalogue nor the graph declares one.
-    The `licence*` members read the `license*` fields, the deprecated spelling a served body
-    carries beside them and a stored citation holds alone (`CitationModel.stored_json`). `source`
-    and `data_commons` are `None` for a ref the catalogue does not list.
-    `documentation` is the source's documentation at first mint, `None` when
-    nothing documents the source or its graph read failed. A mint
-    leaves a stored citation as it is. A bundle render fills every field but
-    `ref`, `label` and `processing_level` that is `None` from a live read for
-    that render only (`datasets_api.manifest.healed_citation`), and every set
-    field wins.
+    """One cited source.
+
+    `label`, `url`, `source`, `data_commons`, the licence fields and `documentation` come from
+    the origin catalogue where it lists `ref`, and from the graph otherwise. `licence` is the
+    licence's label, `licence_type` its type id and `licence_url` its terms page; each is null
+    where neither the catalogue nor the graph declares one, as is `url`. The `license*` fields
+    hold the same values under the deprecated spelling. `source` and `data_commons` are null
+    for a ref the catalogue does not list. `documentation` is the source's documentation at
+    first mint, null when nothing documents the source or its graph read failed.
     """
+
+    # Named through `materialise.provenance_doc.read_source_citations`. `licence_type` reads the
+    # `licenseType` dcid. The `licence*` members read the `license*` fields, the deprecated
+    # spelling a served body carries beside them and a stored citation holds alone
+    # (`CitationModel.stored_json`). A mint leaves a stored citation as it is. A bundle render
+    # fills every field but `ref`, `label` and `processing_level` that is None from a live read
+    # for that render only (`datasets_api.manifest.healed_citation`), and every set field wins.
 
     model_config = ConfigDict(
         extra="forbid", json_schema_extra=optional_in_schema(*LICENCE_SPELLINGS)
@@ -500,12 +504,13 @@ class CitationModel(BaseModel):
 
 class CountedRefsModel(BaseModel):
     """The things of one kind a warning counts: how many, and the `dcid:` refs of the first
-    five of them (the first ten for a conversion's left-out `omitted_entities`;
-    `materialise.codes.CountedRefs`). A message states the count and may name none, so a
-    reader labels the refs. A group's members come in request order and entities sorted;
-    for `withheld_by_registry`, `unserved_entities` come in the order the request names them
-    and `withheld_provenances` in the order they first occur across those places; for
-    `un_system_unavailable`, `unserved_entities` come in the order the UN reads recorded them."""
+    five of them, or ten for a conversion's left-out entities. A message states the count and
+    may name none, so a reader labels the refs."""
+
+    # `materialise.codes.CountedRefs`. A group's members come in request order and entities
+    # sorted; for `withheld_by_registry`, `unserved_entities` come in the order the request names
+    # them and `withheld_provenances` in the order they first occur across those places; for
+    # `un_system_unavailable`, `unserved_entities` come in the order the UN reads recorded them.
 
     model_config = ConfigDict(extra="forbid")
     count: int = Field(description="how many there are")
@@ -518,8 +523,9 @@ class CountedRefsModel(BaseModel):
 
 
 class EntityYearsModel(BaseModel):
-    """One entity a conversion left rows out of, and the years of those rows
-    (`materialise.codes.EntityYears`)."""
+    """One entity a conversion left rows out of, and the years of those rows."""
+
+    # `materialise.codes.EntityYears`.
 
     model_config = ConfigDict(extra="forbid")
     ref: str = Field(description="the entity's `dcid:` ref")
@@ -530,8 +536,9 @@ class EntityYearsModel(BaseModel):
 
 class CountedEntityYearsModel(BaseModel):
     """The entities a conversion left rows out of, each with its years: how many, and the
-    first ten, sorted (`materialise.codes.CountedEntityYears`). The message states the count
-    and names none, so a reader labels the refs."""
+    first ten, sorted. The message states the count and names none, so a reader labels the refs."""
+
+    # `materialise.codes.CountedEntityYears`.
 
     model_config = ConfigDict(extra="forbid")
     count: int = Field(description="how many entities there are")
@@ -539,7 +546,9 @@ class CountedEntityYearsModel(BaseModel):
 
 
 class YearRangeModel(BaseModel):
-    """A run of years, both bounds included (`materialise.codes.YearRange`)."""
+    """A run of years, both bounds included."""
+
+    # `materialise.codes.YearRange`.
 
     model_config = ConfigDict(extra="forbid")
     start: int | None = Field(
@@ -555,18 +564,20 @@ class YearRangeModel(BaseModel):
 
 
 class WarningModel(BaseModel):
-    """One manifest warning. Only `stat_vars_summed` sets its three structured fields, a
-    group's `coverage_below_scope` its four member fields, `coverage_below_scope`
-    `unserved_entities`, `requested_years` and `served_years`, `currency_unmapped_omitted`
-    `omitted_entities`, `deflator_missing_omitted` `omitted_entity_years`, and
-    `withheld_by_registry` `unserved_entities`, `withheld_members` and `withheld_provenances`, and
-    `un_system_unavailable` `unserved_entities`, and `reporters_summed` and
-    `reporters_combined` `reporting_organisation_count`. A stored warning can lack a field its
-    code carries: a `withheld_by_registry` warning can
-    withhold with none of its three. A `None` field is left out of every dump, so other codes'
-    warnings, on the wire and in stored version bodies, stay exactly `{code, severity,
-    message}`.
+    """One manifest warning: a code, a severity and a message, plus the structured fields its code sets.
+
+    Only `stat_vars_summed` sets its three structured fields, a group's `coverage_below_scope`
+    its four member fields, `coverage_below_scope` `unserved_entities`, `requested_years` and
+    `served_years`, `currency_unmapped_omitted` `omitted_entities`, `deflator_missing_omitted`
+    `omitted_entity_years`, and `withheld_by_registry` `unserved_entities`, `withheld_members`
+    and `withheld_provenances`, and `un_system_unavailable` `unserved_entities`, and
+    `reporters_summed` and `reporters_combined` `reporting_organisation_count`. A stored warning
+    can lack a field its code carries. Other codes' warnings carry only `code`, `severity` and
+    `message`.
     """
+
+    # A None field is left out of every dump, so other codes' warnings, on the wire and in stored
+    # version bodies, stay exactly `{code, severity, message}`.
 
     model_config = ConfigDict(extra="forbid")
     code: str = Field(
@@ -594,10 +605,9 @@ class WarningModel(BaseModel):
         default=None,
         exclude_if=_is_none,
         description=(
-            "stat_vars_summed only: the family's label, the string the presentation door "
-            "gives `stat_var_ref` on a chart (`code_index.labels.family_label` over the spec "
-            "identity: its measure partition label, then its bound slots' labels); absent "
-            "when neither has a label"
+            "stat_vars_summed only: the family's label, the string a chart shows for "
+            "`stat_var_ref`: the measure partition's label, then its bound slots' labels. "
+            "Absent when neither has a label"
         ),
     )
     member_count: int | None = Field(
@@ -1130,7 +1140,9 @@ def derived_frame_facts(
 
 
 class ColumnOptionModel(BaseModel):
-    """One frame column, verbatim from `materialise.profile.ColumnProfile`."""
+    """One frame column, as profiled when the frame was stored."""
+
+    # Verbatim from `materialise.profile.ColumnProfile`.
 
     model_config = ConfigDict(extra="forbid")
     name: str = Field(description="the column's name in the frame")
@@ -1285,10 +1297,10 @@ class GroupbyOptionsModel(BaseModel):
 
 
 class OutputOptionsModel(BaseModel):
-    """The reshape options this frame supports, joined from its stored
-    `materialise.profile.OutputProfile` and the current capability
-    document.
-    """
+    """The reshape options this frame supports."""
+
+    # Joined from its stored `materialise.profile.OutputProfile` and the current capability
+    # document.
 
     model_config = ConfigDict(extra="forbid")
     capability_version: str = Field(
@@ -1342,14 +1354,15 @@ class DefinitionModel(BaseModel):
     schema_version: int = Field(description="the definition schema version, `1`")
     spec_id: str = Field(description="the dataset id the identity hashes to")
     identity: Mapping[str, object] = Field(
-        description="the identity-core document, shaped as search.models.identity.BaseIdentity "
-        "and published at GET /api/search/json-schema"
+        description="the identity-core document, shaped as the JSON Schema published at "
+        "GET /api/search/json-schema"
     )
 
 
 class RetentionModel(BaseModel):
-    """How long a version can still be fetched, which `datasets_api.retention` computes when a
-    door serves the version. No stored body holds it."""
+    """How long a version can still be fetched, computed when a response serves the version."""
+
+    # `datasets_api.retention` computes it. No stored body holds it.
 
     model_config = ConfigDict(extra="forbid")
     pinned: bool = Field(
@@ -1395,11 +1408,14 @@ class PartyTotalsKeptSeriesModel(TypedDict):
 
 @with_config(ConfigDict(extra="forbid"))
 class PartyTotalsLeftOutModel(TypedDict):
-    """One role's group totals a `without_party_totals` cut left out of one provenance's rows
-    (`datasets_api.party_totals.PartyTotalsCut.trace_entries`). An entry without a
-    `provenance`, which a version recorded before the trace named the provenance holds, left its
-    parties out of the rows of every dataset. An entry with `kept_in` left its parties out of
-    the rows of every other cell; one without left them out of every cell."""
+    """One role's group totals a `without_party_totals` rendering left out of one provenance's rows.
+
+    An entry without a `provenance`, which a version recorded before the trace named the
+    provenance holds, left its parties out of the rows of every dataset. An entry with `kept_in`
+    left its parties out of the rows of every other cell; one without left them out of every
+    cell."""
+
+    # `datasets_api.party_totals.PartyTotalsCut.trace_entries` writes the entries.
 
     role: Annotated[str, Field(description="the party role whose rows lost the totals")]
     provenance: NotRequired[
@@ -1435,8 +1451,9 @@ class PartyTotalsLeftOutModel(TypedDict):
 # Set here so the enclosing model's `extra="forbid"` does not reach the open keys.
 @with_config(ConfigDict(extra="allow"))
 class TraceModel(TypedDict, extra_items=object):
-    """A manifest's `trace` (`materialise.trace.ManifestTrace.to_dict()`, plus the keys each
-    door attaches). It types `party_totals_left_out` and keeps every other key open."""
+    """A manifest's `trace`: a record of how the frame was built. It types `party_totals_left_out` and keeps every other key open."""
+
+    # `materialise.trace.ManifestTrace.to_dict()` plus the keys each door attaches.
 
     party_totals_left_out: NotRequired[
         Annotated[
@@ -1462,27 +1479,21 @@ Trace = Annotated[TraceModel, PlainSerializer(lambda trace: trace)]
 
 
 class Manifest(BaseModel):
-    """`trace` is a plain dict at run time, since `materialise.trace.ManifestTrace.to_dict()`
-    is already this field's wire shape. Its type (`TraceModel`) fixes the shape of
-    `party_totals_left_out` and leaves every other key open.
+    """The record of one dataset version: its coverage, citation, warnings and artifacts.
 
-    `series_count` is the number of distinct series this definition
-    resolves, as the version's description counts them (`statistics.SeriesFigures.series`): a
-    series and the estimates continuing it count once, though the statistics artifact holds a
-    row for each method. `None` means a version record minted before this field existed, whose old
-    inline `statistics` no fact carries. The per-series detail itself lives in the
-    `series-statistics/1` Parquet artifact every door that returns a
-    `Manifest` lists in `artifacts` whenever `series_count` is not `None`
-    (`datasets_api.render.render_and_store_series_statistics`), never
-    inline on this model.
-
-    `output_options` is `None` on a version record minted before the field
-    existed, the same convention `series_count` uses.
-
-    `prepared_at` is when this version was first prepared, written once at its
-    first mint and stored with it, so every re-mint and re-render reads the same
-    instant.
+    `series_count` is the number of distinct series the definition resolves: a series and the
+    estimates continuing it count once. Null means a version minted before the field existed.
+    The per-series detail lives in the `series-statistics/1` Parquet artifact, listed in
+    `artifacts` whenever `series_count` is set. `output_options` is null on a version minted
+    before the field existed. `prepared_at` is when the version was first prepared, written once
+    at its first mint, so every re-mint and re-render reads the same instant.
     """
+
+    # `trace` is a plain dict at run time, since `materialise.trace.ManifestTrace.to_dict()` is
+    # already this field's wire shape. Its type (`TraceModel`) fixes the shape of
+    # `party_totals_left_out` and leaves every other key open. `series_count` follows the
+    # version's description (`statistics.SeriesFigures.series`). The artifact is written by
+    # `datasets_api.render.render_and_store_series_statistics`.
 
     # `move_facts` is computed and left out when None, so the serialization schema keeps it
     # out of `required`.
@@ -1516,10 +1527,9 @@ class Manifest(BaseModel):
     )
     artifacts: list[ArtifactEntryModel] = Field(
         description="every servable artifact for this rendering, in a fixed order: every "
-        "data artifact first, the series-statistics/1 artifact (rendering.statistics == "
-        "'series') last, if present. A caller selecting the data artifact should check "
-        "rendering rather than take the first entry, but the order itself is a stable "
-        "contract, not an accident of storage"
+        "data artifact first, the series-statistics/1 artifact (`rendering` is `series`) last, "
+        "if present. A caller selecting the data artifact should check `rendering` rather than "
+        "take the first entry, but the order is stable"
     )
     series_count: int | None = Field(
         default=None,
@@ -1532,11 +1542,10 @@ class Manifest(BaseModel):
     series_coverage_stamp: str | None = Field(
         default=None,
         description=(
-            "the series_coverage artifact stamp this request's sync-admission estimate "
-            "was computed against, kept as lineage only. content_version is a "
-            "pure function of the frame and does not fold this in. "
-            "Not the same coverage as the 'coverage' "
-            "field above (materialise.window.Coverage's row/dimension/window report)"
+            "the stamp of the series-coverage data the request's size estimate was computed "
+            "against, kept as lineage only. `content_version` is a pure function of the frame "
+            "and does not fold this in. Distinct from the `coverage` field above, which "
+            "reports the frame's rows, dimensions and window"
         ),
     )
     retention: RetentionModel | None = Field(
@@ -1567,13 +1576,16 @@ class Manifest(BaseModel):
 
 
 class OptionsEnvelope(BaseModel):
-    """`GET /api/datasets/{id}/options`'s response. It is the projection
-    of a materialising door's manifest onto the fields this route's callers
-    need (content_version, coverage, output_options, warnings, trace). The
-    route serves with no rendering (`doors.definition._serve_spec_options`),
-    so no reshape runs and `warnings` here excludes reshape-level warnings
-    such as `enrichment_unavailable`.
+    """The response of `GET /api/datasets/{id}/options`.
+
+    It carries the manifest fields this route's callers need: `content_version`, `coverage`,
+    `output_options`, `warnings` and `trace`. The route serves with no rendering, so no
+    reshape runs and `warnings` excludes reshape-level warnings such as
+    `enrichment_unavailable`.
     """
+
+    # `doors.definition._serve_spec_options` builds it as a projection of a materialising door's
+    # manifest.
 
     model_config = ConfigDict(extra="forbid")
     schema_version: int = Field(default=1, description="the response schema version, `1`")

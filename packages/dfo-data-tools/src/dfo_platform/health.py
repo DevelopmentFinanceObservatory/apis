@@ -15,8 +15,8 @@ class HealthResponse(BaseModel):
     status: Literal["ok"] = Field(description='always "ok" for a 200 response')
     build: str = Field(
         description="the commit sha the image was built from, the same value the "
-        'x-dfo-commit response header carries, "unknown" on a checkout run with '
-        "no DFO_BUILD_COMMIT set"
+        'x-dfo-commit response header carries, "unknown" when the server was started '
+        "from a source checkout"
     )
     capability_version: str = Field(description="this surface's own capability_version token")
 

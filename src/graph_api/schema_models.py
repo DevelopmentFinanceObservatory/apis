@@ -569,8 +569,7 @@ class SchemaFinding(ResponseModel):
 
 
 class SchemaCheckRequest(BaseModel):
-    """`rows`: 1 to `CHECK_MAX_ROWS` candidate StatVar definitions, checked in order from the
-    first."""
+    """The body of `POST /api/graph/schema/check`: 1 to 2,000 candidate StatVar definitions, checked in order from the first."""
 
     model_config = ConfigDict(extra="forbid", title="GraphSchemaCheckRequest")
 

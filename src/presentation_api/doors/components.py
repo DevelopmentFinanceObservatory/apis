@@ -253,8 +253,8 @@ class CreateComponentBody(ComponentBody):
     write_token: str | None = Field(
         default=None,
         description='a cmw_ token this client minted for the new component: "cmw_" + '
-        "secrets.token_urlsafe(16) or an equivalent CSPRNG, 22 url-safe base64 characters "
-        "after the prefix. It becomes the component's write token and keys the create: a "
+        "22 URL-safe base64 characters from a cryptographically secure random source (16 "
+        "random bytes). It becomes the component's write token and keys the create: a "
         "retry with the same write_token, intent and composition_id returns the first "
         "create's reply, and a different request with it is refused as request_invalid. Mint "
         'a new one for each create. Not allowed with composition_id "new".',

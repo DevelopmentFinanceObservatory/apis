@@ -72,13 +72,18 @@ class IdentityBindingUnbound(StrictModel):
 
 
 class IdentityBindingExact(StrictModel):
-    """A single bound dcid, denoting that code alone -- never its subtree,
-    even where the code is a hierarchical (non-leaf) code (see
-    `docs/identity-v1.md` in `spec-kit` for the denotation rule: `value`
-    denotes a hierarchical code's whole subtree, `exact` denotes the code
-    alone). Slot-only: `_build_facet_binding` refuses `exact` on a facet.
-    No engine `Binding` arm maps onto this state and no minting site
-    produces it -- see `IdentityBinding`'s own docstring."""
+    """A single bound dcid that denotes that code alone, never its subtree, even where the code is hierarchical.
+
+    `value` denotes a hierarchical code's whole subtree; `exact` denotes the code alone. Facets refuse `exact`.
+    """
+
+    # A single bound dcid, denoting that code alone -- never its subtree,
+    # even where the code is a hierarchical (non-leaf) code (see
+    # `docs/identity-v1.md` in `spec-kit` for the denotation rule: `value`
+    # denotes a hierarchical code's whole subtree, `exact` denotes the code
+    # alone). Slot-only: `_build_facet_binding` refuses `exact` on a facet.
+    # No engine `Binding` arm maps onto this state and no minting site
+    # produces it -- see `IdentityBinding`'s own docstring.
 
     state: Literal["exact"] = Field(
         default="exact", description="`exact` for a code denoted alone, without its subtree"
@@ -103,10 +108,12 @@ _CURRENCY_ROLES = frozenset({"observationAbout", "origin", "destination"})
 
 
 class IdentityCurrencyRole(StrictModel):
-    """The role-shaped form of a unit request's `currency`: the currency of
-    the entity bound to this spec role, resolved per row. Field-for-field mirror
-    of the identity core's own `_CURRENCY_ROLE_KEYS`/`_CURRENCY_ROLES`
-    (`dfo_spec_kit.identity`'s `_build_currency`, the object arm)."""
+    """The role-shaped form of a unit request's `currency`: the currency of the entity bound to this role, resolved per row."""
+
+    # The role-shaped form of a unit request's `currency`: the currency of
+    # the entity bound to this spec role, resolved per row. Field-for-field mirror
+    # of the identity core's own `_CURRENCY_ROLE_KEYS`/`_CURRENCY_ROLES`
+    # (`dfo_spec_kit.identity`'s `_build_currency`, the object arm).
 
     role: Literal["observationAbout", "origin", "destination"] = Field(
         description="the entity role whose bound entity's currency this request means"
@@ -127,35 +134,39 @@ unambiguous without a discriminator."""
 
 
 class IdentityUnitRequest(StrictModel):
-    """A completed unit-conversion request, in the identity core's own wire
-    shape (`dfo_spec_kit.identity`'s `_build_unit_request`) -- legal only
-    inside a unit-axis facet binding's `request` member
-    (`IdentityFacetValueRequest`; see `BaseIdentity`'s model validator, which
-    refuses this form on any other axis).
+    """A completed unit-conversion request, legal only in a unit-axis facet binding's `request` member.
 
-    Field-for-field mirror of the identity core's own `_UNIT_REQUEST_KEYS`
-    schema: `currency` is upper-case ISO 4217 or a role object naming
-    the spec role whose bound entity's currency to use (see
-    `IdentityCurrency`; the identity core NFC-normalises a string spelling
-    but does not case-fold, so a lower-case currency refuses here rather
-    than silently normalising to a different meaning at hash time), `prices`
-    is current (nominal) or constant (real, anchored to
-    `base_year`), and `base_year` is present exactly when `prices=="constant"`
-    -- both directions enforced below, matching the identity core's own
-    `invalid_unit_request` pair of checks. `base_year` is `StrictInt`,
-    matching `_require_integral_number`'s own exclusion of `bool` (a Python
-    `int` subclass) and of numeric strings -- a lax `int` field would coerce
-    JSON `true` to `1` and `"2023"` to `2023`, hashing a malformed request
-    under an unintended base year instead of refusing it. Under simultaneous
-    violations
-    (e.g. a lower-case currency together with a missing base_year) the two
-    layers can report a different invariant first: this model's per-field
-    `currency` pattern validates ahead of `_base_year_matches_prices` (a
-    `mode="after"` validator, which never runs once a field has already
-    failed), while the identity core checks `prices`-vs-`base_year` before
-    the currency regex. Same HTTP status/code either way -- message content
-    only.
+    `currency` is an upper-case ISO 4217 code or a role object naming the role whose bound entity's currency to use. A lower-case currency is refused. `prices` is `current` (nominal) or `constant` (real, anchored to `base_year`), and `base_year` is present exactly when `prices` is `constant`. `base_year` must be a JSON integer; `true` and `"2023"` are refused.
     """
+
+    # A completed unit-conversion request, in the identity core's own wire
+    # shape (`dfo_spec_kit.identity`'s `_build_unit_request`) -- legal only
+    # inside a unit-axis facet binding's `request` member
+    # (`IdentityFacetValueRequest`; see `BaseIdentity`'s model validator, which
+    # refuses this form on any other axis).
+    #
+    # Field-for-field mirror of the identity core's own `_UNIT_REQUEST_KEYS`
+    # schema: `currency` is upper-case ISO 4217 or a role object naming
+    # the spec role whose bound entity's currency to use (see
+    # `IdentityCurrency`; the identity core NFC-normalises a string spelling
+    # but does not case-fold, so a lower-case currency refuses here rather
+    # than silently normalising to a different meaning at hash time), `prices`
+    # is current (nominal) or constant (real, anchored to
+    # `base_year`), and `base_year` is present exactly when `prices=="constant"`
+    # -- both directions enforced below, matching the identity core's own
+    # `invalid_unit_request` pair of checks. `base_year` is `StrictInt`,
+    # matching `_require_integral_number`'s own exclusion of `bool` (a Python
+    # `int` subclass) and of numeric strings -- a lax `int` field would coerce
+    # JSON `true` to `1` and `"2023"` to `2023`, hashing a malformed request
+    # under an unintended base year instead of refusing it. Under simultaneous
+    # violations
+    # (e.g. a lower-case currency together with a missing base_year) the two
+    # layers can report a different invariant first: this model's per-field
+    # `currency` pattern validates ahead of `_base_year_matches_prices` (a
+    # `mode="after"` validator, which never runs once a field has already
+    # failed), while the identity core checks `prices`-vs-`base_year` before
+    # the currency regex. Same HTTP status/code either way -- message content
+    # only.
 
     currency: IdentityCurrency = Field(
         description="the requested currency, upper-case ISO 4217 (e.g. 'USD'), or a role object"
@@ -180,12 +191,17 @@ class IdentityUnitRequest(StrictModel):
 
 
 class IdentityFacetValueRequest(StrictModel):
-    """A unit-axis facet bound via the request form: "serve whatever facet
-    honours this completed currency/prices/base_year request" rather than a
-    literal graph ref. `state` reuses the value-state spelling since this is
-    still a single-valued binding to the identity core -- `request` is what
-    distinguishes it from `IdentityBindingValue`'s `ref` form (see
-    `_facet_binding_tag`, this union's discriminator)."""
+    """A unit-axis facet bound by request: serve whatever facet honours the completed currency, prices and base-year request, rather than a literal graph ref.
+
+    `request` distinguishes it from the `ref` form.
+    """
+
+    # A unit-axis facet bound via the request form: "serve whatever facet
+    # honours this completed currency/prices/base_year request" rather than a
+    # literal graph ref. `state` reuses the value-state spelling since this is
+    # still a single-valued binding to the identity core -- `request` is what
+    # distinguishes it from `IdentityBindingValue`'s `ref` form (see
+    # `_facet_binding_tag`, this union's discriminator).
 
     state: Literal["value"] = Field(
         default="value", description="`value` for a facet bound by a unit request"
@@ -194,13 +210,18 @@ class IdentityFacetValueRequest(StrictModel):
 
 
 class IdentityFacetValueNationalCurrency(StrictModel):
-    """A unit-axis facet bound to each entity's own currency: at each entity bound to
-    `national_currency.role`, the facets whose unit is the one currency the graph's
-    `nationalCurrencyOf` names for that entity, served as published and never converted.
-    The conversion request naming the same role (`IdentityFacetValueRequest` with an
-    `IdentityCurrencyRole` currency) converts each row instead, and mints a different id.
-    Mirrors the identity core's national-currency binding (`docs/identity-v1.md` in
-    `spec-kit`)."""
+    """A unit-axis facet bound to each entity's own currency.
+
+    At each entity bound to `national_currency.role`, it serves the facets whose unit is the one currency the graph's `nationalCurrencyOf` names for that entity, as published and never converted. The conversion request naming the same role converts each row instead and mints a different id.
+    """
+
+    # A unit-axis facet bound to each entity's own currency: at each entity bound to
+    # `national_currency.role`, the facets whose unit is the one currency the graph's
+    # `nationalCurrencyOf` names for that entity, served as published and never converted.
+    # The conversion request naming the same role (`IdentityFacetValueRequest` with an
+    # `IdentityCurrencyRole` currency) converts each row instead, and mints a different id.
+    # Mirrors the identity core's national-currency binding (`docs/identity-v1.md` in
+    # `spec-kit`).
 
     state: Literal["value"] = Field(
         default="value", description="`value` for a facet bound to each entity's own currency"
@@ -216,13 +237,18 @@ null facet ref. Every facet carries a provenance, so a null provenance ref names
 
 
 class IdentityFacetValueAbsent(StrictModel):
-    """A measurementMethod or unit facet bound to no declared value:
-    `{"state": "value", "ref": null}` asks for the facets that declare no value
-    on the axis, the ones Data Commons serves without that member. An unbound
-    axis admits every facet; this binding admits only those without a value.
-    Mirrors the identity core's null facet ref (`docs/identity-v1.md` in
-    `spec-kit`). `ref` serialises as `null` even under `exclude_none`, since
-    the identity core refuses a value binding with neither `ref` nor `request`."""
+    """A `measurementMethod` or `unit` facet bound to no declared value.
+
+    `{"state": "value", "ref": null}` asks for the facets that declare no value on the axis, the ones Data Commons serves without that member. An unbound axis admits every facet; this binding admits only those without a value. `ref` serialises as `null`.
+    """
+
+    # A measurementMethod or unit facet bound to no declared value:
+    # `{"state": "value", "ref": null}` asks for the facets that declare no value
+    # on the axis, the ones Data Commons serves without that member. An unbound
+    # axis admits every facet; this binding admits only those without a value.
+    # Mirrors the identity core's null facet ref (`docs/identity-v1.md` in
+    # `spec-kit`). `ref` serialises as `null` even under `exclude_none`, since
+    # the identity core refuses a value binding with neither `ref` nor `request`.
 
     state: Literal["value"] = Field(
         default="value", description="`value` for a facet bound to no declared value"
@@ -434,16 +460,21 @@ IdentityShapeDenominator = Annotated[
 
 
 class IdentityShapeSchema(StrictModel):
-    """The described-ask arm of the identity core's `shape` union
-    (`kind: "statvar_schema"`): up to five sparse schema members mapping 1:1
-    onto Search's FiveTuple (see `engine.shape.identity_shape_for`, the
-    adapter that builds this from a ShapeDraft's or a grounded wire Shape's
-    five-tuple dcids). Minted by Search for every standard and family shape.
+    """The described-ask arm of the identity's `shape` union (`kind: "statvar_schema"`): up to five sparse schema members that map one to one onto Search's five-tuple.
 
-    Every member is optional and sparse -- an absent member contributes no
-    bytes, the same sparse rule the facets map follows -- but an arm
-    describing nothing is invalid: at least one member must be present (see
-    `_at_least_one_schema_member`)."""
+    Search mints it for every standard and family shape. Every member is optional and an absent member contributes nothing, but at least one member must be present.
+    """
+
+    # The described-ask arm of the identity core's `shape` union
+    # (`kind: "statvar_schema"`): up to five sparse schema members mapping 1:1
+    # onto Search's FiveTuple (see `engine.shape.identity_shape_for`, the
+    # adapter that builds this from a ShapeDraft's or a grounded wire Shape's
+    # five-tuple dcids). Minted by Search for every standard and family shape.
+    #
+    # Every member is optional and sparse -- an absent member contributes no
+    # bytes, the same sparse rule the facets map follows -- but an arm
+    # describing nothing is invalid: at least one member must be present (see
+    # `_at_least_one_schema_member`).
 
     kind: Literal["statvar_schema"] = Field(
         default="statvar_schema",

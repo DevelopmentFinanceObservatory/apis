@@ -263,8 +263,8 @@ class FacetOptions(StrictModel):
     )
     truncated: bool = Field(
         description=(
-            "true when options is bounded by SEARCH_MAX_OPTIONS rather than "
-            "the full distinct set observed"
+            "true when `options` is capped at the deployment's option limit rather than "
+            "listing the full distinct set observed"
         )
     )
     source: SlotOptionsSource = Field(

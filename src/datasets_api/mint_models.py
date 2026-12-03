@@ -110,11 +110,12 @@ WindowScope = Annotated[WindowAll | WindowLatest | WindowRange, Field(discrimina
 
 
 class FacetRefBinding(BaseModel):
-    """A facet axis bound to a specific ref. Every axis accepts this form;
-    the unit axis alone also accepts `FacetUnitRequestBinding`, the
-    conversion-request form (`currency`/`prices`/`base_year`), and
-    `FacetNationalCurrencyBinding`. A null `ref` binds the facets that declare
-    no value on the axis, and only `NULL_REF_FACET_AXES` accept it.
+    """A facet axis bound to a specific ref.
+
+    Every axis accepts this form. The unit axis also accepts `FacetUnitRequestBinding`, the
+    conversion-request form (`currency`, `prices`, `base_year`), and `FacetNationalCurrencyBinding`.
+    A null `ref` binds the facets that declare no value on the axis, and only the
+    `measurementMethod` and `unit` axes accept it.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -334,46 +335,65 @@ class Scope(BaseModel):
 
 
 class GroupbyOptions(BaseModel):
-    """`options.groupby`: a safe roll-up that keeps exactly the axes named
-    in `by`, one row per distinct combination of their values. Every other
-    graph-declared summable axis a frame decoded is summed away, `stat_var`
-    included. `by` names what a caller wants to see, the opposite of
-    `groupby_sum`'s own "collapse this axis" reading. `sum` is the only op
-    this closed reshape list allows.
+    """A roll-up that keeps exactly the axes named in `by`, one row per distinct combination of their values.
 
-    Every `by` entry names a code system some deployment declaration marks
-    summable, a role/entity column (`materialise.roles.KNOWN_ROLE_NAMES`),
-    `stat_var`, or a column every frame carries regardless of shape; any
-    other name refuses `rollup_not_summable`
-    (`datasets_api.groupby.refuse_unknown_by_axes`). A declared axis this
-    frame's StatVars do not decode is left out of the collapse set
-    (`datasets_api.groupby.collapse_axes`).
+    Every other summable axis the frame decodes is summed away, `stat_var` included. `by` names what
+    a caller wants to see. Each entry names a code system, a role column, `stat_var`, or a column
+    every frame carries; any other name refuses with `rollup_not_summable`. `sum` is the only
+    operation.
 
-    `levels` rolls a kept hierarchical axis up to one depth of its parent
-    chain before the sum: each code becomes its ancestor at that depth, and
-    depth 0 is the root codes. Each key must also appear in `by`, and must
-    be one of the capabilities document's `groupby_level_axes`
-    (`datasets_api.render.check_options_supported`).
+    `levels` rolls a kept hierarchical axis up to one depth of its parent chain before the sum: each
+    code becomes its ancestor at that depth, and depth 0 is the root codes. Each key must also appear
+    in `by` and be one of the capabilities document's `groupby_level_axes`.
 
-    `codes` sums, for each code system it names, only the rows whose code,
-    after any `levels` roll-up, is one of the listed code dcids. Each kept
-    axis is a key of the sum, so a listed group's rows and total are those of
-    the same group with no selection. The checks before the folds read every
-    row (decode gaps, StatVar collision, provenance), and the folds'
-    preconditions read the selected groups alone, so a fault in a group the
-    selection leaves out refuses nothing.
-    Each key must appear in `by`, which must leave out `stat_var`, and must be a
-    summable code system (`datasets_api.render.check_options_supported`). The
-    lists are held sorted and each code once, so two requests listing the same
-    codes are one rendering. Absent, every row is summed and `codes` is left out
-    of the dump, so the options, record and frame name equal those of a groupby
-    that never states it. Each code must be a dcid of its code system's codes,
-    and with `levels` a code at or above that depth
-    (`datasets_api.render.check_options_supported`). A list holds at most
-    `MAX_GROUPBY_CODES_PER_AXIS` codes, each at most `MAX_GROUPBY_CODE_LENGTH`
-    characters, refused as the request is parsed. A key the frame does not
-    decode refuses when it is rendered (`datasets_api.render._decoded_selection`).
+    `codes` sums, for each code system it names, only the rows whose code, after any `levels`
+    roll-up, is one of the listed codes. Each key must appear in `by`, which must leave out
+    `stat_var`, and must be a summable code system. A listed group's rows and total are those of the
+    same group with no selection. The lists are held sorted with each code once, so two requests
+    listing the same codes are one rendering. A list holds at most 1000 codes, each at most 128
+    characters. A key the frame does not decode refuses
+    when the frame is rendered.
     """
+
+    # `options.groupby`: a safe roll-up that keeps exactly the axes named
+    # in `by`, one row per distinct combination of their values. Every other
+    # graph-declared summable axis a frame decoded is summed away, `stat_var`
+    # included. `by` names what a caller wants to see, the opposite of
+    # `groupby_sum`'s own "collapse this axis" reading. `sum` is the only op
+    # this closed reshape list allows.
+    #
+    # Every `by` entry names a code system some deployment declaration marks
+    # summable, a role/entity column (`materialise.roles.KNOWN_ROLE_NAMES`),
+    # `stat_var`, or a column every frame carries regardless of shape; any
+    # other name refuses `rollup_not_summable`
+    # (`datasets_api.groupby.refuse_unknown_by_axes`). A declared axis this
+    # frame's StatVars do not decode is left out of the collapse set
+    # (`datasets_api.groupby.collapse_axes`).
+    #
+    # `levels` rolls a kept hierarchical axis up to one depth of its parent
+    # chain before the sum: each code becomes its ancestor at that depth, and
+    # depth 0 is the root codes. Each key must also appear in `by`, and must
+    # be one of the capabilities document's `groupby_level_axes`
+    # (`datasets_api.render.check_options_supported`).
+    #
+    # `codes` sums, for each code system it names, only the rows whose code,
+    # after any `levels` roll-up, is one of the listed code dcids. Each kept
+    # axis is a key of the sum, so a listed group's rows and total are those of
+    # the same group with no selection. The checks before the folds read every
+    # row (decode gaps, StatVar collision, provenance), and the folds'
+    # preconditions read the selected groups alone, so a fault in a group the
+    # selection leaves out refuses nothing.
+    # Each key must appear in `by`, which must leave out `stat_var`, and must be a
+    # summable code system (`datasets_api.render.check_options_supported`). The
+    # lists are held sorted and each code once, so two requests listing the same
+    # codes are one rendering. Absent, every row is summed and `codes` is left out
+    # of the dump, so the options, record and frame name equal those of a groupby
+    # that never states it. Each code must be a dcid of its code system's codes,
+    # and with `levels` a code at or above that depth
+    # (`datasets_api.render.check_options_supported`). A list holds at most
+    # `MAX_GROUPBY_CODES_PER_AXIS` codes, each at most `MAX_GROUPBY_CODE_LENGTH`
+    # characters, refused as the request is parsed. A key the frame does not
+    # decode refuses when it is rendered (`datasets_api.render._decoded_selection`).
 
     model_config = ConfigDict(extra="forbid")
     by: list[Annotated[str, Field(min_length=1)]] = Field(
@@ -564,54 +584,80 @@ def party_totals_field() -> Any:
 
 
 class MintOptions(BaseModel):
-    """Rendering-only, never hashed into identity. `format`/`bundle`/`pivot`/
-    `columns`/`groupby`/`without_party_totals` are this deployment's live rendering surface. A
-    `groupby.by` entry names a code system some deployment declaration
-    marks summable, a role/entity column, `stat_var`, or a column every
-    frame carries regardless of shape; any other name refuses
-    `rollup_not_summable` (`datasets_api.groupby.refuse_unknown_by_axes`).
-    A declared axis this frame did not decode is simply absent from the
-    collapse-set computation, not an error (see
-    `datasets_api.groupby.collapse_axes`); an unsafe collapse refuses
-    `rollup_not_summable` too, naming the axis and precondition
-    (`materialise.reshape.groupby_sum`,
-    `datasets_api.groupby.refuse_stat_var_collision`,
-    `datasets_api.groupby.refuse_decode_gaps`). A `columns` entry naming a
-    recognised-but-disabled enrichment field refuses `capability_unavailable`.
-    `columns` selects the table and decoded columns it names. A list that names
-    only enrichment fields selects nothing: every default column stays,
-    decoded columns included, and the enrichments are added. A list that mixes
-    a table column with an enrichment selects. Without a pivot, a list that
-    names no decoded column keeps all of them, `status` is accepted and left
-    out, `<role>_label` is written by default (a list naming it keeps
-    `<role>`), and the written order follows the long layout
-    (`materialise.projection`) whatever order the list names.
+    """Options that shape the rendered file. They change the rendering and never the dataset's identity.
 
-    `layout: "frame"` writes a bare parquet file in the frame layout instead
-    of the long layout: the frame's grammar columns as reshaped, with
-    decoded axes as `stat_var_<code_system>`, `status` kept, and a converted
-    unit as its JCS request text. `columns` then selects over those columns,
-    as it does for pivot output, and the file also holds the frame's
-    `reporting_organisation` column when the frame has one, whatever `columns`
-    names. It refuses with `bundle: true`, a `pivot`, or a format other than
-    parquet.
+    `format`, `bundle`, `pivot`, `columns`, `groupby` and `without_party_totals` are the live
+    options. A `groupby.by` entry that names no summable axis, or a roll-up that would double count,
+    refuses with `rollup_not_summable`, naming the axis and the precondition. A `columns` entry
+    naming an enrichment field the deployment has disabled refuses with `capability_unavailable`.
+    A list that names only enrichment fields keeps every default column and adds those; a list that
+    mixes a table column with an enrichment selects only what it names. Without a pivot, a list that
+    names no decoded column keeps all of them, and the written order follows the long layout
+    whatever order the list names.
 
-    `enrichment: "default"` asks for the version's default enrichment columns
-    (`datasets_api.default_enrichment`), resolved once the version is built: they join `columns`,
-    or are `columns` when it names none, and the option is dropped before the rendering is keyed,
-    rendered or recorded, so the answer is that of a request naming the resolved columns.
+    `layout: "frame"` writes a bare Parquet file in the frame layout instead of the long layout: the
+    frame's columns as reshaped, with decoded axes as `stat_var_<code_system>`, `status` kept, and a
+    converted unit as its request text. `columns` then selects over those columns, and the file also
+    holds the `reporting_organisation` column when the frame has one. It refuses with
+    `bundle: true`, a `pivot`, or a format other than Parquet.
 
-    `without_party_totals: true` leaves out the rows whose party, on a flow party role the
-    served identity binds no entity on, the code index declares a group total
-    (`datasets_api.party_totals`). It runs on the frame before any reshape, so a `groupby`
-    sums the rows it kept, the totals it keeps in a cell of totals alone included. A cut that
-    leaves rows out mints a version of its own, as a `groupby` collapse does; one that leaves
-    nothing out serves the frame's own version. A request may
-    spell the cut `party_totals: false`, the preferred name, which validation folds into
-    `without_party_totals` (`fold_party_totals`), so the dump, the rendering and every key
-    hashed from them are the same for either spelling. Both given and disagreeing refuses at
-    `party_totals`.
+    `enrichment: "default"` asks for the version's default enrichment columns. They join `columns`,
+    or are `columns` when it names none, so the answer equals that of a request naming those columns.
+
+    `without_party_totals: true` leaves out the rows whose party, on a flow party role the dataset
+    binds no entity on, is a group total. It runs before any reshape, so a `groupby` sums the rows
+    that remain. A cut that leaves rows out is a dataset version of its own; one that leaves nothing
+    out serves the frame's own version. `party_totals: false` is the preferred spelling of the same
+    cut. Giving both with different values refuses at `party_totals`.
     """
+
+    # Rendering-only, never hashed into identity. `format`/`bundle`/`pivot`/
+    # `columns`/`groupby`/`without_party_totals` are this deployment's live rendering surface. A
+    # `groupby.by` entry names a code system some deployment declaration
+    # marks summable, a role/entity column, `stat_var`, or a column every
+    # frame carries regardless of shape; any other name refuses
+    # `rollup_not_summable` (`datasets_api.groupby.refuse_unknown_by_axes`).
+    # A declared axis this frame did not decode is simply absent from the
+    # collapse-set computation, not an error (see
+    # `datasets_api.groupby.collapse_axes`); an unsafe collapse refuses
+    # `rollup_not_summable` too, naming the axis and precondition
+    # (`materialise.reshape.groupby_sum`,
+    # `datasets_api.groupby.refuse_stat_var_collision`,
+    # `datasets_api.groupby.refuse_decode_gaps`). A `columns` entry naming a
+    # recognised-but-disabled enrichment field refuses `capability_unavailable`.
+    # `columns` selects the table and decoded columns it names. A list that names
+    # only enrichment fields selects nothing: every default column stays,
+    # decoded columns included, and the enrichments are added. A list that mixes
+    # a table column with an enrichment selects. Without a pivot, a list that
+    # names no decoded column keeps all of them, `status` is accepted and left
+    # out, `<role>_label` is written by default (a list naming it keeps
+    # `<role>`), and the written order follows the long layout
+    # (`materialise.projection`) whatever order the list names.
+    #
+    # `layout: "frame"` writes a bare parquet file in the frame layout instead
+    # of the long layout: the frame's grammar columns as reshaped, with
+    # decoded axes as `stat_var_<code_system>`, `status` kept, and a converted
+    # unit as its JCS request text. `columns` then selects over those columns,
+    # as it does for pivot output, and the file also holds the frame's
+    # `reporting_organisation` column when the frame has one, whatever `columns`
+    # names. It refuses with `bundle: true`, a `pivot`, or a format other than
+    # parquet.
+    #
+    # `enrichment: "default"` asks for the version's default enrichment columns
+    # (`datasets_api.default_enrichment`), resolved once the version is built: they join `columns`,
+    # or are `columns` when it names none, and the option is dropped before the rendering is keyed,
+    # rendered or recorded, so the answer is that of a request naming the resolved columns.
+    #
+    # `without_party_totals: true` leaves out the rows whose party, on a flow party role the
+    # served identity binds no entity on, the code index declares a group total
+    # (`datasets_api.party_totals`). It runs on the frame before any reshape, so a `groupby`
+    # sums the rows it kept, the totals it keeps in a cell of totals alone included. A cut that
+    # leaves rows out mints a version of its own, as a `groupby` collapse does; one that leaves
+    # nothing out serves the frame's own version. A request may
+    # spell the cut `party_totals: false`, the preferred name, which validation folds into
+    # `without_party_totals` (`fold_party_totals`), so the dump, the rendering and every key
+    # hashed from them are the same for either spelling. Both given and disagreeing refuses at
+    # `party_totals`.
 
     # Disabled enrichment names refuse only when the frame lacks a real column with that name.
     model_config = ConfigDict(extra="forbid")
@@ -651,7 +697,7 @@ class MintOptions(BaseModel):
         exclude_if=lambda value: value is None,
         description='"default" adds the version\'s default enrichment columns, chosen once it is '
         "built from the roles its frame holds: each of observationAbout, financingProvider and "
-        "financingRecipient it holds takes its _type column, and a flow party role adds "
+        "financingRecipient it holds takes its `<role>_type` column, and a flow party role adds "
         "party_kind, party_class and party_whole. They join `columns`, or are the columns when "
         "it names none, so the result is the request that names them",
     )

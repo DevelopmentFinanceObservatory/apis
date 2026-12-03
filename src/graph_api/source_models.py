@@ -156,10 +156,11 @@ class Methodology(ResponseModel):
 
 
 class UsageEntry(ResponseModel):
-    """The shape a non-null `Usage.api_access`/`.python` entry takes. Both
-    of its own members are always `None`, and no dcid produces an entry at
-    all -- `graph_api.usage`'s own docstring is the record of why.
-    """
+    """The shape of a sample entry: a documentation page and a runnable sample, both always null."""
+
+    # The shape a non-null `Usage.api_access`/`.python` entry takes. Both
+    # of its own members are always `None`, and no dcid produces an entry at
+    # all -- `graph_api.usage`'s own docstring is the record of why.
 
     documentation_url: str | None = Field(
         default=None, description="the page that documents the sample; always null"
@@ -168,11 +169,12 @@ class UsageEntry(ResponseModel):
 
 
 class Usage(ResponseModel):
-    """`api_access`/`python` are `None` for every source -- an absent
-    member, not a stand-in object -- named in `gaps` alongside
-    every other absent member. Built by `graph_api.usage.usage_document`,
-    never constructed inline at a call site.
-    """
+    """How to read a source through the API and from Python. Both members are null for every source and are named in `gaps` with every other absent member."""
+
+    # `api_access`/`python` are `None` for every source -- an absent
+    # member, not a stand-in object -- named in `gaps` alongside
+    # every other absent member. Built by `graph_api.usage.usage_document`,
+    # never constructed inline at a call site.
 
     api_access: UsageEntry | None = Field(
         default=None,

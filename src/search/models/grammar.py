@@ -84,12 +84,17 @@ def _absent(value: object) -> bool:
 
 
 class TimeWindow(StrictModel):
-    """A date window. Absence of a bound means open-ended in that direction.
+    """A date window. A missing bound leaves that direction open.
 
-    `include` is the window's opt-in to years a read holds back otherwise
-    (`materialise.held_back`), sorted and without repeats, absent when empty, so a window
-    without it serialises with no `include` key. A window Search reads or derives
-    for coverage carries the opt-in of the request it serves."""
+    `include` lists the years a read holds back by default that this window opts into, sorted and without repeats. It is absent when empty.
+    """
+
+    # A date window. Absence of a bound means open-ended in that direction.
+    #
+    # `include` is the window's opt-in to years a read holds back otherwise
+    # (`materialise.held_back`), sorted and without repeats, absent when empty, so a window
+    # without it serialises with no `include` key. A window Search reads or derives
+    # for coverage carries the opt-in of the request it serves.
 
     start_year: int | None = Field(default=None, description="absent means open-ended start")
     end_year: int | None = Field(
@@ -597,8 +602,7 @@ class SentenceToken(StrictModel):
             "token, or a qualifier attached to it because it did not agree across every "
             "part, or a token of a part composed as its own sentence. Null carries "
             "four distinct readings a client must not conflate: on "
-            "a part's own plan (DefinitePart.spec.resolved.sentence_plan, or the "
-            "candidates/no_data/unsupported sentence_plan on _PartBase) the field has "
+            "a part's own plan (a part's `sentence_plan`) the field has "
             "no meaning at all and is never set; on a composer-minted token, it "
             "means the token belongs to the sentence as a whole rather than to any "
             "one part (the Oxford-joined ' and '/', ', the plan's own terminal '.', "
