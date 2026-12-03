@@ -1202,9 +1202,9 @@ def _stat_type_word_to_dict(declaration: StatTypeWordDeclaration) -> dict:
 
 
 CODE_SYSTEM_WITHOUT_CODES = "code_system_without_codes"
-"""`ExportRefused.code` for a code system whose enum the graph gives no code while a StatVar
-row of the index binds its property (`_reject_bound_systems_without_codes`). Each row is
-`(code_system, statvar)`."""
+"""`ExportRefused.code` for a code system whose enum the graph gives no code while a covered
+StatVar, one a series of the release measures, binds its property
+(`_leave_out_unread_bindings`). Each row is `(code_system, statvar)`."""
 
 DECLARED_PARENT_IN_GRAPH = "declared_parent_in_graph"
 """`ExportRefused.code` for a parent code DFO declares (`CodeSystemConfig.declared_parents`)
@@ -1299,8 +1299,7 @@ def export_code_system(
 ) -> tuple[dict, list[dict]] | None:
     """Return a declaration and rows for `config`'s code system, or `None` where the graph
     gives its enum no code. The index then leaves the system out, and `export_graph_blocks`
-    refuses it where a StatVar row binds its property
-    (`_reject_bound_systems_without_codes`).
+    refuses it where a covered StatVar binds its property (`_leave_out_unread_bindings`).
 
     Add the parent codes DFO declares (`_declared_parent_row`). Derive `hierarchical` from
     parent arcs and reject disagreement with the configured value or parents outside the
@@ -1366,26 +1365,37 @@ def export_code_system(
     return declaration, rows
 
 
-def _reject_bound_systems_without_codes(
-    statvars: Sequence[dict], without_codes: Collection[str]
-) -> None:
-    """Raise `ExportRefused` with code `CODE_SYSTEM_WITHOUT_CODES` where a row of `statvars`
-    binds a code system of `without_codes`, whose enums the graph gives no code, since the index
-    would hold the row's code with no code row for it. Its `rows` are `(code_system, statvar)`
-    pairs."""
-    bound = sorted(
-        (system, row["dcid"])
-        for row in statvars
-        for system in without_codes
-        if system in row["constraint_properties"]
-    )
+def _leave_out_unread_bindings(
+    statvars: Sequence[dict], without_codes: Collection[str], covered: Collection[str] | None
+) -> tuple[list[dict], set[str]]:
+    """`statvars` less the rows binding a code system of `without_codes`, whose enums the graph
+    gives no code, and the dcids of the rows left out. The index holds no code such a row binds,
+    so the row cannot stay. One no series measures (outside `covered`) answers nothing, so it is
+    left out; every other StatVar no series measures stays. `covered` `None` counts every row
+    as covered.
+
+    Raises `ExportRefused` with code `CODE_SYSTEM_WITHOUT_CODES` where a covered row binds one,
+    since its figures would then be lost. Its `rows` are `(code_system, statvar)` pairs."""
+    kept: list[dict] = []
+    left_out: set[str] = set()
+    bound: list[tuple[str, str]] = []
+    for row in statvars:
+        systems = sorted(set(without_codes).intersection(row["constraint_properties"]))
+        if not systems:
+            kept.append(row)
+        elif covered is None or row["dcid"] in covered:
+            bound += [(system, row["dcid"]) for system in systems]
+        else:
+            left_out.add(row["dcid"])
     if bound:
+        bound.sort()
         raise ExportRefused(
-            f"code systems whose enums the graph gives no code are bound by StatVars: "
-            f"{_capped(bound)} (code system, StatVar)",
+            f"code systems whose enums the graph gives no code are bound by StatVars the "
+            f"release covers: {_capped(bound)} (code system, StatVar)",
             code=CODE_SYSTEM_WITHOUT_CODES,
             rows=bound,
         )
+    return kept, left_out
 
 
 def _check_nested_within(config: CodeSystemConfig, rows_by_dcid: Mapping[str, dict]) -> None:
@@ -1820,10 +1830,16 @@ def _verify_five_tuple_completeness(
     code_rows_by_system: Mapping[str, list[dict]],
     spine_systems: frozenset[str],
     *,
+    without_codes: Collection[str] = (),
+    covered: Collection[str] | None = None,
     max_results: int = _DEFAULT_MAX_RESULTS,
     max_depth: int = _MAX_PARTITION_DEPTH,
 ) -> None:
     """Refuse an export that misses a StatVar the index would decide.
+
+    A StatVar binding a code system of `without_codes` is held to `_leave_out_unread_bindings`
+    instead: one outside `covered` is left out, and a covered one refuses with
+    `CODE_SYSTEM_WITHOUT_CODES`.
 
     Search takes a StatVar's family from the index when its constraint properties hold every
     constraint property of some exported row of its five-tuple (`index_covers_slot_keys` in
@@ -1889,6 +1905,11 @@ def _verify_five_tuple_completeness(
             )
         five_tuple = tuple(_first_or_none(arcs.get(prop, ())) for prop in _STATVAR_SHAPE_PROPERTIES)
         declared = frozenset(arcs.get("constraintProperties", ()))
+        if declared.intersection(without_codes):
+            _leave_out_unread_bindings(
+                [{"dcid": dcid, "constraint_properties": declared}], without_codes, covered
+            )
+            continue
         if key_sets_cover(key_sets, five_tuple, declared):
             missing.append(dcid)
     if missing:
@@ -2200,11 +2221,13 @@ def _verify_listed_five_tuples(
     statvars: Sequence[dict],
     listed: Sequence[dict],
     *,
+    left_out: Collection[str] = (),
     max_results: int = _UNSPLIT_MAX_RESULTS,
     max_depth: int = _MAX_PARTITION_DEPTH,
 ) -> None:
     """Refuse an export when a five-tuple a listed row has holds a StatVar that is neither an
-    exported nor a listed row, or when a listed StatVar is also an exported row.
+    exported nor a listed row nor one of `left_out` (`_leave_out_unread_bindings`), or when a
+    listed StatVar is also an exported row.
 
     Search and the mint elect a family that holds a listed row from the index's rows of its
     five-tuple, in place of a graph walk over it (`code_index.members.listed_group`), so those
@@ -2218,7 +2241,7 @@ def _verify_listed_five_tuples(
             f"{len(both)} listed StatVar(s) are also exported rows: "
             f"{both[:_MISSING_STATVAR_NAME_CAP]!r}"
         )
-    known = exported.union(row["dcid"] for row in listed)
+    known = exported.union((row["dcid"] for row in listed), left_out)
     unknown: set[str] = set()
     for five_tuple in sorted({_row_five_tuple(row) for row in listed}, key=repr):
         unknown |= (
@@ -2883,6 +2906,7 @@ def export_graph_blocks(
     quantities: Sequence[Quantity] = QUANTITIES,
     concepts: Sequence[Concept] = CONCEPTS,
     absent_datasets: Collection[str] = (),
+    covered: Collection[str] | None = None,
     source_code_units: Mapping[tuple[str, str], UnitPin] = MappingProxyType({}),
     units: Mapping[str, Mapping[str, Collection[str | None]]] = MappingProxyType({}),
     place_units: Mapping[str, Mapping[str, Collection[tuple[str, str | None]]]] = MappingProxyType(
@@ -2901,9 +2925,11 @@ def export_graph_blocks(
     blocks (`_verify_broad_readings`). Each of `absent_datasets`, opt-in datasets the release
     covers no series of (`DatasetMembers.absent`), is left out of every block and check; an
     absent dataset that is not a declared opt-in dataset raises `ExportRefused`. A code system
-    whose enum the graph gives no code is left out as well (`export_code_system`), and refused
-    where a StatVar row binds it (`_reject_bound_systems_without_codes`). The index loads
-    without them (`code_index.loader.parse_index`).
+    whose enum the graph gives no code is left out as well (`export_code_system`), with each
+    StatVar binding it that no series measures (outside `covered`, the StatVars the release's
+    series measure, every StatVar when `None`); a covered one refuses
+    (`_leave_out_unread_bindings`). Every block and check after the StatVar read sees the rows
+    left out as absent. The index loads without them (`code_index.loader.parse_index`).
 
     StatVar rows carry no `datasets`, dataset rows no `members`, and the result has no stamp,
     so it does not load as an index. `export_index` completes it.
@@ -2943,8 +2969,9 @@ def export_graph_blocks(
     statvar_dcids, observed_axis_usage = enumerate_statvar_dcids(
         reader, code_rows_by_system, code_systems, datasets
     )
-    statvars = export_statvars(reader, statvar_dcids)
-    _reject_bound_systems_without_codes(statvars, without_codes)
+    statvars, left_out = _leave_out_unread_bindings(
+        export_statvars(reader, statvar_dcids), without_codes, covered
+    )
     _verify_axis_coverage(statvars, observed_axis_usage)
     _verify_five_tuple_completeness(
         reader,
@@ -2954,10 +2981,15 @@ def export_graph_blocks(
             _choose_spine(dataset, code_systems, code_rows_by_system).code_system
             for dataset in datasets
         ),
+        without_codes=without_codes,
+        covered=covered,
     )
-    listed_statvars = export_statvars(reader, sorted(listed)) if listed else []
-    _reject_bound_systems_without_codes(listed_statvars, without_codes)
-    _verify_listed_five_tuples(reader, statvars, listed_statvars)
+    # Listed StatVars are covered (`listed_dcids`), so none is left out: one binding a system
+    # with no codes refuses.
+    listed_statvars, _ = _leave_out_unread_bindings(
+        export_statvars(reader, sorted(listed)) if listed else [], without_codes, None
+    )
+    _verify_listed_five_tuples(reader, statvars, listed_statvars, left_out=left_out)
     _verify_broad_readings([*statvars, *listed_statvars], broad_readings)
     source_codes = (
         export_source_codes(
@@ -3204,7 +3236,8 @@ def export_index(
     provenances from `coverage`, every party of `coverage` with its kind, class, group and
     whole markers (`export_parties`, read through `party_reader`), each dataset row's members
     from `coverage`, and the stamp. `absent_datasets` are the opt-in datasets the release
-    covers no series of, which the index leaves out (`export_graph_blocks`).
+    covers no series of, which the index leaves out (`export_graph_blocks`), and the StatVars
+    of `coverage.provenances` are the covered ones a code system with no codes refuses.
 
     The stamp holds only what the blocks determine and `graph_endpoint`: an empty
     `exported_at` and no `coverage_build`, which `graph_release.views` fills from the release
@@ -3233,6 +3266,7 @@ def export_index(
         stat_type_words=stat_type_words,
         whole_total_sets=whole_total_sets,
         absent_datasets=absent_datasets,
+        covered=coverage.provenances.keys(),
         source_code_units=source_code_units,
         units=coverage.units,
         place_units=coverage.place_units,

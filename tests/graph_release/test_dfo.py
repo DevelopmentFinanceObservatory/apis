@@ -776,6 +776,7 @@ _IATI_FACET = "iati-publisher"
 
 _TRANSACTION_TYPE = "IATITransactionType3"
 _MODALITY = "CRSCooperationModalityA01"
+_UNOBSERVED = "Amount_IATI_Unobserved"
 
 
 def _iati_release(
@@ -784,6 +785,7 @@ def _iati_release(
     covered: bool = False,
     facet_only: bool = False,
     empty_modality: bool = False,
+    unobserved: bool = False,
 ) -> tuple[PlatformParts, Declarations]:
     """The slice under its declarations plus IATI's own and its `iatiTransactionType` system,
     whose enum the slice gives no code.
@@ -792,7 +794,9 @@ def _iati_release(
     `_IATI_PUBLISHER`, a provenance part of IATI, and has that variable bind
     `_TRANSACTION_TYPE`. `facet_only` adds that provenance's facet and no series of it.
     `empty_modality` declares `crsCooperationModality` and types its one slice code,
-    `_MODALITY`, which CRS StatVars bind, out of its enum."""
+    `_MODALITY`, which CRS StatVars bind, out of its enum. `unobserved` adds `_UNOBSERVED`, a
+    copy of a CRS StatVar's arcs, so reached through the CRS flow code, that binds
+    `_TRANSACTION_TYPE` and that no series measures."""
     parts = slice_platform_parts()
     nodes: list[tuple[str, str, str]] = []
     added: list[tuple[str, str, str]] = []
@@ -807,20 +811,43 @@ def _iati_release(
         added.append((_IATI_PUBLISHER, "isPartOf", _IATI))
         (crs_facet,) = [row for row in facets if row["provenance"] == _CRS]
         facets.append({**crs_facet, "facet_id": _IATI_FACET, "provenance": _IATI_PUBLISHER})
-    if covered:
-        moved = min(
-            row["variable_measured"] for row in series if row["facet_id"] == crs_facet["facet_id"]
-        )
-        for row in series:
-            if row["variable_measured"] == moved:
-                row["facet_id"] = _IATI_FACET
-        nodes.append((_TRANSACTION_TYPE, "disbursement", "Thing"))
-        if not any(row["subject_id"] == "iatiTransactionType" for row in old_nodes):
+    crs_variable = min(
+        row["variable_measured"]
+        for row in series
+        if row["facet_id"] in {facet["facet_id"] for facet in facets if facet["provenance"] == _CRS}
+    )
+
+    def bind_transaction_type(variable: str) -> None:
+        if not any(dcid == _TRANSACTION_TYPE for dcid, _, _ in nodes):
+            nodes.append((_TRANSACTION_TYPE, "disbursement", "Thing"))
+        if not any(row["subject_id"] == "iatiTransactionType" for row in old_nodes) and not any(
+            dcid == "iatiTransactionType" for dcid, _, _ in nodes
+        ):
             nodes.append(("iatiTransactionType", "IATI transaction type", "Property"))
-        added += [
-            (moved, "iatiTransactionType", _TRANSACTION_TYPE),
-            (moved, "constraintProperties", "iatiTransactionType"),
+        added.extend(
+            [
+                (variable, "iatiTransactionType", _TRANSACTION_TYPE),
+                (variable, "constraintProperties", "iatiTransactionType"),
+            ]
+        )
+
+    if covered:
+        for row in series:
+            if row["variable_measured"] == crs_variable:
+                row["facet_id"] = _IATI_FACET
+        bind_transaction_type(crs_variable)
+    if unobserved:
+        old_nodes += [
+            {**row, "subject_id": _UNOBSERVED}
+            for row in old_nodes
+            if row["subject_id"] == crs_variable
         ]
+        old_edges += [
+            {**row, "subject_id": _UNOBSERVED}
+            for row in old_edges
+            if row["subject_id"] == crs_variable
+        ]
+        bind_transaction_type(_UNOBSERVED)
     if empty_modality:
         old_edges = [
             row
@@ -897,6 +924,25 @@ def test_dfo_parts_leave_out_an_opt_in_dataset_the_release_holds_no_series_of(
     assert "iatiTransactionType" not in {row["code_system"] for row in document["declarations"]}
     assert parse_index(document).code_by_dcid("IATITransactionTypeDisbursements") is None
     assert inputs.datasets.absent == {_IATI}
+
+
+def _built_document(parts: PlatformParts, declarations: Declarations) -> dict:
+    built = build_dfo_parts(dfo_inputs(parts, declarations), SLICE_BASE_PARTIES)
+    return json.loads(gzip.decompress(built.code_index_blocks))
+
+
+def test_dfo_parts_leave_out_an_unobserved_statvar_binding_a_code_system_with_no_codes() -> None:
+    """A StatVar no series measures answers nothing, so one binding a code the index lacks is
+    left out with no refusal, though a shared CRS code reaches it. Every other row, the CRS
+    StatVar it copies among them, stays as in the release without it."""
+    parts, declarations = _iati_release(unobserved=True)
+    assert _UNOBSERVED in {row["subject_id"] for row in parts.edges.to_pylist()}
+
+    document = _built_document(parts, declarations)
+
+    assert parse_index(document).code_by_dcid(_TRANSACTION_TYPE) is None
+    assert _UNOBSERVED not in {row["dcid"] for row in document["statvars"]}
+    assert document == _built_document(*_iati_release())
 
 
 @pytest.mark.parametrize(
