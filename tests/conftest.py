@@ -311,9 +311,11 @@ def _doubles_read_no_exclusion(request: pytest.FixtureRequest) -> Iterator[None]
 
     read_exclusions = raw_text.read_exclusions
 
-    async def read(query: str, *, llm: object) -> tuple[ExclusionRead, None, AnyAgreement]:
+    async def read(
+        query: str, *, llm: object, sources: object = None
+    ) -> tuple[ExclusionRead, None, AnyAgreement]:
         if isinstance(llm, FakeLLM) and llm.recorded:
-            return await read_exclusions(query, llm=llm)
+            return await read_exclusions(query, llm=llm, sources=sources)
         return ExclusionRead(exclusions=[]), None, FixedAgreement(True)
 
     raw_text.read_exclusions = read

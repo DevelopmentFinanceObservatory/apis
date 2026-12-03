@@ -18,7 +18,7 @@ from search.engine.core import ResolveRecord, resolve_async, resolve_events
 from search.engine.degraded_reads import fail_open_reads, note_degraded_read
 from search.engine.errors import GraphInfraError, LLMInfraError
 from search.engine.events import DoneEvent, ResponseEvent
-from search.engine.exclusion_read import Exclusion, ExclusionRead
+from search.engine.exclusion_read import ExcludedItem, Exclusion, ExclusionRead
 from search.engine.extract import ExtractedDate, ExtractedEntity, Extraction
 from search.engine.extraction_store import MemoryExtractionStore
 from search.engine.quantity_read import QuantityOutput
@@ -174,7 +174,12 @@ class _SeededLLM(LLM):
             self.read_seeds.append(self._seed)
             usage = None if self._seed == 1 else dict(_SECOND_USAGE)
             if self._read_disagreeing and self._seed != 1:
-                stretch = Exclusion(phrase="excluding grants", left_out=["grants"])
+                stretch = Exclusion(
+                    phrase="excluding grants",
+                    items=[
+                        ExcludedItem(span="grants", text="grants", kind="other", publisher=False)
+                    ],
+                )
                 return ExclusionRead(exclusions=[stretch]), usage
             return ExclusionRead(exclusions=[]), usage
         answer, usage = await self._bank.generate_structured(
