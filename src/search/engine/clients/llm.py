@@ -813,7 +813,9 @@ def uncached(llm: SupportsLLM) -> SupportsLLM:
     return clone
 
 
-def _note_spent(usage: dict | None) -> None:
+def note_spent_usage(usage: dict | None) -> None:
+    """Add `usage`, that of a call whose answer no result carries, to the enclosing
+    `recording_llm_usage` record, if any."""
     record = _SPENT.get()
     if record is not None and usage is not None:
         record.calls.append(usage)
@@ -841,9 +843,9 @@ async def generate_structured_async[SchemaT: BaseModel](
     try:
         sampled = await _generate_structured(llm, prompt=prompt, system=system, schema=schema)
     except LLMOutputRefused as refusal:
-        _note_spent(refusal.usage)
+        note_spent_usage(refusal.usage)
         raise
-    _note_spent(sampled.usage)
+    note_spent_usage(sampled.usage)
     return sampled
 
 

@@ -84,6 +84,31 @@ def test_sequential_acquires_build_the_wordings_once_until_an_input_changes(tmp_
     assert len(builds) == 2
 
 
+def test_the_wordings_queue_time_excludes_key_hashing_and_is_zero_for_a_cache_hit(
+    tmp_path, monkeypatch, caplog
+):
+    real_key = shared_module._wordings_key
+
+    def slow_key(entities):
+        time.sleep(0.25)
+        return real_key(entities)
+
+    monkeypatch.setattr(shared_module, "_wordings_key", slow_key)
+    monkeypatch.setattr(shared_module, "_cached_wordings", {})
+    queues: list[float] = []
+    with caplog.at_level(logging.INFO, logger=shared_module.__name__):
+        for _ in range(2):
+            release_shared(acquire_shared(cache_dir=tmp_path))
+    for record in caplog.records:
+        fields = getattr(record, "json_fields", {})
+        if fields.get("event") == "entity_pack_built":
+            queues.append(fields["build_ms_by_step"]["group_wordings_queue"])
+    # The first build misses the cache and queues briefly on an idle worker; the second hits it.
+    assert len(queues) == 2
+    assert queues[0] < 100
+    assert queues[1] == 0
+
+
 def _set_writable(root: Path, *, writable: bool) -> None:
     for path in (root, *root.rglob("*")):
         mode = path.stat().st_mode
@@ -218,8 +243,26 @@ def test_follow_swaps_prepares_each_release_before_the_service_serves_it(tmp_pat
             callbacks.append(callback)
             return lambda: callbacks.remove(callback)
 
-    shared = acquire_shared(cache_dir=tmp_path)
+    with caplog.at_level(logging.INFO, logger=shared_module.__name__):
+        shared = acquire_shared(cache_dir=tmp_path)
     try:
+        # The first pack is built by `acquire_shared`, with one entry per build step.
+        [first_build] = [
+            fields
+            for record in caplog.records
+            if (fields := getattr(record, "json_fields", {})).get("event") == "entity_pack_built"
+        ]
+        assert set(first_build["build_ms_by_step"]) == {
+            "curated_aliases",
+            "pack",
+            "alias_index",
+            "names",
+            "resolver",
+            "group_wordings",
+            "group_wordings_queue",
+        }
+        assert first_build["source"] == "start"
+        assert isinstance(first_build["build_cpu_seconds"], float)
         stop = follow_swaps(shared, _Service())
         (callback,) = callbacks
         other = _without_imf(release)

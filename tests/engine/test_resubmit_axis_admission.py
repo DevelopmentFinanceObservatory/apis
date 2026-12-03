@@ -327,6 +327,9 @@ class _CountingGraphReader:
     def generation_stamp(self):
         return self.inner.generation_stamp()
 
+    def source_key(self):
+        return self.inner.source_key()
+
     def node_label(self, *args, **kwargs):
         return self.inner.node_label(*args, **kwargs)
 

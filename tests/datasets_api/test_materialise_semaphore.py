@@ -45,6 +45,7 @@ from dc_sdmx import SdmxClient
 from dfo_platform.app import create_app
 from graph_release.context import bound_release, current_release
 from graph_release.service import Release, ReleaseService, ReleaseViews
+from graph_release.views import ViewBuild
 from materialise.graph import Facet
 from materialise.trace import RecordedFamily
 from series_coverage.index import CoverageIndex
@@ -1183,8 +1184,12 @@ def _swapping_release(
         entities=current_release().views.entities,
     )
     origin = current_release().origin
-    monkeypatch.setattr(release_service_module, "build_release_views", lambda _loaded: views)
-    monkeypatch.setattr(release_service_module, "release_origin", lambda _loaded: origin)
+    monkeypatch.setattr(release_service_module, "build_release_views", lambda _loaded, **_: views)
+    monkeypatch.setattr(
+        release_service_module,
+        "origin_view_build",
+        lambda _loaded: ViewBuild(build=lambda: origin, arguments={}, key=None),
+    )
     root = (tmp_path / "releases").as_uri()
     build_test_release(root, tables=sample_tables())
     clock = [0.0]

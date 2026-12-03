@@ -295,30 +295,39 @@ def test_every_declared_component_binding_destinations_has_a_declared_source():
     assert bound == {source.dataset for source in BILATERAL_SOURCES} == {DAC2A}
 
 
-def test_the_population_check_memo_holds_one_index_finalizer_however_many_coverages(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("outliving", ["code_index", "coverage"])
+def test_an_index_holds_no_finalizer_of_the_pairs_it_outlived(
+    monkeypatch: pytest.MonkeyPatch, outliving: str
 ):
-    """A code index outlives many coverage snapshots. Each check is dropped with its own
-    coverage, and a snapshot after the first adds no finalizer to the index."""
-    index = _parse()
-    finalized: list[object] = []
+    """A code index outlives many coverage snapshots, and a coverage index a swap takes over
+    outlives many code indexes. Each check is dropped with either of its indexes, and the
+    index left alive holds as many live finalizers as after its first check."""
+    finalizers: list[tuple[weakref.ref[object], weakref.finalize]] = []
     register = weakref.finalize
 
     def recording(obj, *args, **kwargs):
-        finalized.append(obj)
-        return register(obj, *args, **kwargs)
+        finalizer = register(obj, *args, **kwargs)
+        finalizers.append((weakref.ref(obj), finalizer))
+        return finalizer
 
     monkeypatch.setattr(weakref, "finalize", recording)
-    coverages = [_coverage([_KENYA]) for _ in range(3)]
-    first = population_check(index, coverages[0])
-    on_index = sum(obj is index for obj in finalized)
+    index, coverage = _parse(), _coverage([_KENYA])
+    first = population_check(index, coverage)
+    kept = index if outliving == "code_index" else coverage
 
-    for coverage in coverages[1:]:
-        population_check(index, coverage)
+    def alive_on_kept() -> int:
+        return sum(held() is kept and finalizer.alive for held, finalizer in finalizers)
 
-    assert population_check(index, coverages[0]) is first
-    assert sum(obj is index for obj in finalized) == on_index
-    assert [obj for obj in finalized if obj is not index] == coverages
+    after_first = alive_on_kept()
+    for _ in range(3):
+        if outliving == "code_index":
+            population_check(index, _coverage([_KENYA]))
+        else:
+            population_check(_parse(), coverage)
+    gc.collect()
+
+    assert population_check(index, coverage) is first
+    assert alive_on_kept() == after_first
 
 
 def test_dropping_a_code_index_frees_its_check_memo_while_a_coverage_index_lives():
