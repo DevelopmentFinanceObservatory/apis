@@ -57,7 +57,7 @@ rendering is made or sum folded, so the root is read unsummed with no fold. A ve
 before either was recorded has it recorded by its first read on an analysis thread.
 
 A Spec root, and a dataset root under `latest`, reads its dataset's newest version, one per
-dataset in a request whatever its rendering, and is then read as a pinned root naming that
+dataset in a request whatever its rendering, and is then read as a dataset root naming that
 version is (`_at_version`), so the two key alike. A head confirmed inside the recheck window
 whose stored frame is servable and whose year coverage is counted names that version from its
 records (`current.fresh_head_version`). Any other head is settled (`settle_heads`): judged as
@@ -79,7 +79,7 @@ inside a run's reservation, where a rebuild would reserve inside it, refuse
 
 Under `latest: "stored"` a Spec or dataset root reads the version its dataset's stored head
 names, judged by the rules of the head GET from records alone (`current.stored_head_version`), and
-is then read as a pinned root naming that version is (`LiveRootSource._stored_head`), so both
+is then read as a dataset root naming that version is (`LiveRootSource._stored_head`), so both
 key alike. Every root of one dataset reads that one version, and the head's check is submitted
 once.
 
@@ -101,11 +101,12 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import threading
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from datetime import datetime
-from functools import partial
+from functools import cached_property, partial
 from typing import Any, Literal, cast
 
 import rfc8785
@@ -123,6 +124,7 @@ from code_index.query import CodeIndex
 from code_index.types import CompositeDeclaration, summable_axes
 from dataset_store.snapshot import (
     ManifestFacts,
+    ServableVersion,
     SnapshotRevoked,
     StoredArtifactLocation,
     StoredVersion,
@@ -140,10 +142,13 @@ from datasets_api.analysis import (
     HeadsUnsettled,
     Latest,
     LocatedRoot,
+    PinnedFileReplaced,
+    PinnedRootRevoked,
     RenderNeeded,
     ResolvedRoot,
     RootExpired,
     RootNotStored,
+    RootPin,
     SpecRoot,
     StatVarsNeeded,
     StoredHead,
@@ -529,9 +534,12 @@ def recorded_contributors(trace: Mapping[str, Any]) -> list[str] | None:
 
 @dataclass(frozen=True)
 class _FrameLayoutFile:
-    """A root read from its frame-layout file `artifact`."""
+    """A root read from its frame-layout file `artifact`. `pin` is the digest the file must
+    have, for a root that reads the file its pin names (`_pinned_handle`), which `read`
+    asserts before it fetches a byte."""
 
     artifact: ArtifactEntryModel
+    pin: str | None = None
 
 
 @dataclass(frozen=True)
@@ -596,7 +604,15 @@ class _Resolution:
     - `new_version`: a sum or party-totals cut no servable record names, whose version is known
       once it is rendered.
     - `count`: the version's StatVars, and so its options, are known once its stored frame's
-      `stat_var` column is read."""
+      `stat_var` column is read.
+
+    `pinned` is the file the request root pins, and `checked` what this pass found when it
+    checked the pin against the link of the rendering the root names
+    (`LiveRootSource._check_pin`), which a read of that rendering reads
+    (`LiveRootSource._read_of`), set only for a root that reads the pinned file. A sum the
+    planner implies, a cut read from its base and a root that reads a stored frame carry the
+    pin with no `checked`: the pin vouches for the version at resolution, and the read is
+    carried out as the unpinned root's is."""
 
     named: DatasetRoot
     stored: Manifest
@@ -610,6 +626,76 @@ class _Resolution:
     stat_vars: tuple[str, ...] | None = None
     head: StoredHead | None = None
     rendering_keys: tuple[str, ...] = ()
+    pinned: RootPin | None = None
+    checked: _PinChecked | None = None
+
+
+@dataclass(frozen=True)
+class _Recorded:
+    """The newest version a minting rendering recorded as made from a dataset version
+    (`LiveRootSource._recorded_lookup`): `version`, its record; `keys`, the keys of the
+    rendering's links; `stored`, its servable state at `now`; `frame`, its servable stored
+    frame, else `None`; and `manifest`, its manifest narrowed to the rendering's servable
+    files, whether or not `frame` is served, built by `narrowed` on its first read, so a
+    version that serves nothing builds none."""
+
+    version: HeadVersion
+    keys: tuple[str, ...]
+    stored: ServableVersion
+    frame: StoredArtifactLocation | None
+    narrowed: Callable[[], Manifest]
+    now: datetime
+
+    @cached_property
+    def manifest(self) -> Manifest:
+        return self.narrowed()
+
+
+@dataclass(frozen=True)
+class _PinChecked:
+    """A pin checked by one pass (`LiveRootSource._check_pin`) for a root that reads the
+    pinned file: `linked`, the rendering the version the pin names serves now for the
+    rendering its root names, listing the pinned file, and `write`, the writes reading it
+    makes (`_recorded_read`), run once the read goes ahead (`LiveRootSource._read_of`)."""
+
+    linked: Manifest
+    write: Callable[[], None]
+
+
+type _MarkKey = tuple[str, str, str, str, tuple[str, ...]]
+"""A write a read makes once per request: its kind, a rendering read marked for render ahead
+(`LiveRootSource._mark_read`), a recorded version whose rendering is not served
+(`LiveRootSource._mark_unserved`), or a file renewed (`LiveRootSource._renew_expiring`); the
+Spec and dataset version read from; then the version and files of the rendering read, the
+recorded version and its rendering keys left unserved, or the renewed file's digest with its
+tier and `stored_at`."""
+
+
+class CarriedReads:
+    """The reads one request marked for render ahead (`LiveRootSource._mark_read`,
+    `LiveRootSource._mark_unserved`) and the files it renewed
+    (`LiveRootSource._renew_expiring`), shared by every source the request makes: each keying,
+    the keying again after a settle, the run or anchor, and the same again once a stored frame
+    is found unreadable. So the request makes each such write once, whichever source reads
+    it. Sources of one request run one after another, and a lock keeps a write single where
+    roots resolve on several threads.
+
+    `stat_vars` holds the StatVars each old-trace dataset version has rows for, by (spec id,
+    version), as any source of the request read them from records or its stored frame, so a
+    later source, the run prepared again after its keying among them, reads none again."""
+
+    def __init__(self) -> None:
+        self._marked: set[_MarkKey] = set()
+        self._lock = threading.Lock()
+        self.stat_vars: dict[tuple[str, str], list[str]] = {}
+
+    def first(self, key: _MarkKey) -> bool:
+        """Whether `key` is marked here for the first time, recording it."""
+        with self._lock:
+            if key in self._marked:
+                return False
+            self._marked.add(key)
+            return True
 
 
 @dataclass(frozen=True)
@@ -666,6 +752,48 @@ def _resolved_stat_vars(trace: Mapping[str, Any]) -> list[str]:
 
 def _data_artifact(manifest: Manifest) -> ArtifactEntryModel | None:
     return next((a for a in manifest.artifacts if not is_statistics_rendering(a.rendering)), None)
+
+
+def _reads_file(options: Mapping[str, Any]) -> bool:
+    """Whether a root read with `options` reads its rendering's frame-layout file, which one
+    naming columns does, where one naming none reads its version's stored frame
+    (`LiveRootSource._resolved`)."""
+    return bool(options.get("columns"))
+
+
+def _pinned_revocation(revoked: SnapshotRevoked, pin: str | None) -> PinnedRootRevoked | None:
+    """`revoked`, met by a root that pins the file `pin`, as the refusal that names its fix
+    (`PinnedRootRevoked`), `None` for a root that pins none or a refusal that names it
+    already."""
+    if pin is None or isinstance(revoked, PinnedRootRevoked):
+        return None
+    return PinnedRootRevoked(revoked, artifact_digest=pin)
+
+
+def _pinned_handle(root: ResolvedRoot, pin: RootPin | None) -> ResolvedRoot:
+    """`root` with its file stamped with `pin`, where it reads the frame-layout file its pin
+    names (`_Resolution.checked`), so `LiveRootSource.read` fetches no other file under the
+    pin."""
+    if pin is None or not isinstance(root.source, _FrameLayoutFile):
+        return root
+    return replace(root, source=replace(root.source, pin=pin.artifact_digest))
+
+
+def _no_write() -> None:
+    """A read that writes nothing (`LiveRootSource._recorded_read`)."""
+
+
+def _hold(pinned: RootPin, linked: Manifest | None) -> None:
+    """Refuse unless `linked`, the rendering a pinned root's version links, `None` for none
+    that is servable, lists the file `pinned` names.
+
+    Raises:
+        PinnedFileReplaced: It lists another file, or none.
+    """
+    artifact = None if linked is None else _data_artifact(linked)
+    digest = None if artifact is None else artifact.artifact_digest
+    if digest != pinned.artifact_digest:
+        raise PinnedFileReplaced(pin=pinned, linked=digest)
 
 
 def carried_facts(facts: MoveFactsModel | None) -> CarriedFacts | None:
@@ -875,6 +1003,9 @@ class LiveRootSource:
     stored frame gone (`_settle_unreadable_head`). Either way a request reads one version of a
     dataset, recorded in `versions`.
 
+    `carried` holds the reads the request marked for render ahead, shared by every source the
+    request makes, so it marks each read once.
+
     The read of a stored frame for its StatVars takes a reservation of its own
     (`_stored_stat_vars`). An in-memory rendering (`current.render_unstored`) takes none, so
     it is made only under the reservation of the verification that priced it
@@ -888,6 +1019,7 @@ class LiveRootSource:
         render: bool = True,
         defer_renders: bool = False,
         settled: Mapping[str, str] | None = None,
+        carried: CarriedReads | None = None,
     ) -> None:
         self._deps = deps
         self._recipes = recipes
@@ -904,19 +1036,27 @@ class LiveRootSource:
         # The newest datasets whose head this source settled once more, by served id, so a
         # head is settled again at most once a request.
         self._settled_again: set[str] = set()
-        # The StatVars with rows in each old-trace dataset version, by (spec id, version).
-        self._stat_vars: dict[tuple[str, str], list[str]] = {}
         # Each refused sum this source met or read, by (spec id, version, and what
         # `_refusal_key` keys its record by).
         self._sum_refused: dict[tuple[str, str, _RefusalKey], dict[str, str]] = {}
         # The `by` of the refused sum each root read unsummed was implied with, by its frame.
         self._refused_by: dict[tuple[str, str], list[str]] = {}
+        # The reads the request marked for render ahead, shared with its other sources.
+        self._carried = CarriedReads() if carried is None else carried
+        # The StatVars with rows in each old-trace dataset version, by (spec id, version),
+        # shared with the request's other sources.
+        self._stat_vars = self._carried.stat_vars
 
     @property
     def versions(self) -> Mapping[str, str]:
         """The dataset version each newest dataset this source resolved reads, by its served
         id, with every version it was given as `settled`."""
         return dict(self._versions)
+
+    @property
+    def carried(self) -> CarriedReads:
+        """The reads the request marked, this source's among them, shared as `carried`."""
+        return self._carried
 
     @property
     def code_index(self) -> CodeIndex:
@@ -971,7 +1111,8 @@ class LiveRootSource:
         """`resolve`, rendering nothing and reading no frame with `defer`, except a version's
         `stat_var` column with `count`. A pass that learns something the records did not hold
         (the StatVars a column read names, or a sum the fold refused) keeps it on the source
-        and resolves again, so each pass holds more than the last and the loop ends."""
+        and resolves again, so each pass holds more than the last and the loop ends. Every pass,
+        the deferred reads included, checks the pin against the link again (`_check_pin`)."""
         again = partial(
             self._resolve_root,
             root,
@@ -983,7 +1124,11 @@ class LiveRootSource:
         try:
             while True:
                 resolution = self._resolution(
-                    root, latest=latest, trace_id=trace_id, path_words=path_words, codes=codes
+                    root,
+                    latest=latest,
+                    trace_id=trace_id,
+                    path_words=path_words,
+                    codes=codes,
                 )
                 try:
                     resolved = self._carried_out(
@@ -1001,6 +1146,10 @@ class LiveRootSource:
             if needed.read is None:
                 needed.read = partial(again, defer=False)
             raise
+        except SnapshotRevoked as revoked:
+            if (pinned := _pinned_revocation(revoked, root.artifact_digest)) is None:
+                raise
+            raise pinned from revoked
 
     def _resolution(
         self,
@@ -1013,7 +1162,7 @@ class LiveRootSource:
     ) -> _Resolution:
         """What the records say of `root` read under `latest`, in every mode alike: the
         dataset version it reads (`_stored_head`, `_newest_version`, else the version it pins),
-        then that version read as a pinned root naming it is (`_at_version`). It renders
+        then that version read as a dataset root naming it is (`_at_version`). It renders
         nothing and branches on no mode; a verification (`render` false) writes nothing
         while it reads.
 
@@ -1037,6 +1186,13 @@ class LiveRootSource:
                 spec_id=root.spec_id,
                 content_version=root.content_version,
                 reason="no such version is stored",
+                pin=None
+                if root.artifact_digest is None
+                else RootPin(
+                    spec_id=root.spec_id,
+                    content_version=root.content_version,
+                    artifact_digest=root.artifact_digest,
+                ),
             )
         if latest == STORED:
             head = self._stored_head(root, trace_id=trace_id)
@@ -1045,11 +1201,13 @@ class LiveRootSource:
                     spec_id=head.spec_id,
                     content_version=head.content_version,
                     rendering=root.rendering,
+                    artifact_digest=root.artifact_digest,
                 ),
                 path_words=path_words,
                 codes=codes,
                 revoked_under=(root.spec_id,),
                 unserved=True,
+                posted=False,
             )
             return replace(resolution, head=head)
         if isinstance(root, SpecRoot) or latest:
@@ -1057,17 +1215,21 @@ class LiveRootSource:
             version = self._newest_version(served, posted=root.spec_id, trace_id=trace_id)
             return self._at_version(
                 DatasetRoot(
-                    spec_id=served.spec_id, content_version=version, rendering=root.rendering
+                    spec_id=served.spec_id,
+                    content_version=version,
+                    rendering=root.rendering,
+                    artifact_digest=root.artifact_digest,
                 ),
                 path_words=path_words,
                 codes=codes,
                 revoked_under=(root.spec_id,),
+                posted=False,
             )
         return self._at_version(root, path_words=path_words, codes=codes)
 
     def _stored_head(self, root: SpecRoot | DatasetRoot, *, trace_id: str | None) -> StoredHead:
         """The head of `root`'s dataset under `latest: "stored"`
-        (`current.stored_head_version`), which `root` is then read at as a pinned root naming
+        (`current.stored_head_version`), which `root` is then read at as a dataset root naming
         that version is (`_at_version`), so the two resolve to one record and one version. The
         first root of a dataset reads the head and submits its check, and every later root of
         it reads that version, judged for revocation under the id it posts. A head the rules
@@ -1122,6 +1284,9 @@ class LiveRootSource:
         codes: Mapping[str, Sequence[str]] | None,
         revoked_under: Sequence[str] = (),
         unserved: bool = False,
+        posted: bool = True,
+        pinned: RootPin | None = None,
+        cut_refused: PinnedFileReplaced | None = None,
     ) -> _Resolution:
         """The version `named` names, read in the rendering it names, from records: its
         manifest (`load_stored`, revocations judged under `revoked_under`), its StatVars where
@@ -1138,7 +1303,29 @@ class LiveRootSource:
         A sum, implied or stated, over a version a party-totals cut minted reads the cut's
         base version with the cut and the sum in one rendering (`_cut_base`), the rendering
         that version's own frame would give, so the sum does not need the cut version's
-        file."""
+        file.
+
+        A root that pins a file (`DatasetRoot.artifact_digest`) checks it against the link of
+        the rendering it names before anything else is read or written, on every pass
+        (`_check_pin`), so a refused root reads no StatVars, decodes no frame and writes
+        nothing. `posted` is whether `named` is the version the request root posts
+        (`RootPin.posted`). A root that names columns reads the file the check found, and a
+        sum the planner implies over it, checked the same way, reads a rendering of the same
+        version summed. A root that reads no file of the version it names is vouched for by
+        the pin at resolution only and read as the unpinned root's is: one that reads a stored
+        frame, a stated sum or cut naming no columns or the bare frame (`_check_pin`), and a
+        sum, stated or implied, with columns or without, over a party-totals cut, read from
+        the cut's base. A pin on a cut version is checked first like any other, and its
+        refusal held (`cut_refused`): raised once the root is known to read the cut's rows
+        unsummed, at the cut version or at its base, where no sum is implied or a recorded
+        refusal leaves the sum unsummed, and dropped when the root sums from the base. Where
+        only the stored frame names the StatVars that decide this, the held refusal is raised
+        before that frame is read. The read of the cut's base is given that pin (`pinned`), so
+        the root is keyed by it.
+
+        Raises:
+            PinnedFileReplaced: The pin is not the file the named rendering links.
+        """
         spec_id, content_version = named.spec_id, named.content_version
         stored = load_stored(
             subject_id=spec_id,
@@ -1149,13 +1336,43 @@ class LiveRootSource:
         )
         options = record_options(mint_options(named.rendering), coverage=stored.coverage)
         resolution = _Resolution(
-            named=named, stored=stored, revoked_under=tuple(revoked_under), options=options
+            named=named,
+            stored=stored,
+            revoked_under=tuple(revoked_under),
+            options=options,
+            pinned=pinned,
         )
-        if path_words is None and "groupby" not in options:
+        if pinned is None and named.artifact_digest is not None:
+            resolution = replace(
+                resolution,
+                pinned=RootPin(
+                    spec_id=spec_id,
+                    content_version=content_version,
+                    artifact_digest=named.artifact_digest,
+                    posted=posted,
+                ),
+            )
+            if self._cut_base(spec_id, content_version) is None:
+                resolution = self._check_pin(resolution, unserved=unserved)
+            else:
+                # Over a party-totals cut the verdict is held until the root is known to read
+                # the cut's rows unsummed, and dropped when it sums them from the base.
+                try:
+                    resolution = self._check_pin(resolution, unserved=unserved)
+                except PinnedFileReplaced as refused:
+                    cut_refused = refused
+        unsummed = path_words is None and "groupby" not in options
+        if unsummed and cut_refused is not None:
+            raise cut_refused
+        if unsummed:
             return self._read_of(resolution, unserved=unserved)
         if path_words is None:
             return self._stated(resolution, unserved=unserved)
         stat_vars = self._contributing(spec_id, content_version, stored.trace)
+        if stat_vars is None and cut_refused is not None:
+            # Only the stored frame names the StatVars that decide whether the root sums from
+            # the base, and the frame is read for no root that may yet refuse for its pin.
+            raise cut_refused
         if stat_vars is None:
             return replace(resolution, render="count")
         groupby = (
@@ -1175,13 +1392,18 @@ class LiveRootSource:
                 codes=codes,
                 revoked_under=revoked_under,
                 unserved=unserved,
+                pinned=resolution.pinned,
+                cut_refused=cut_refused,
             )
+        if groupby is None and "groupby" not in options and cut_refused is not None:
+            raise cut_refused
         resolution = replace(resolution, stat_vars=tuple(stat_vars))
         if groupby is None:
             return self._read_of(resolution, unserved=unserved)
         resolution = replace(resolution, implied=groupby)
         summed = self._read_of(
-            replace(resolution, options={**options, "groupby": groupby}), unserved=unserved
+            replace(resolution, options={**options, "groupby": groupby}, checked=None),
+            unserved=unserved,
         )
         if summed.render == "none":
             return summed
@@ -1190,7 +1412,71 @@ class LiveRootSource:
         refused = self._recorded_refusal(spec_id, content_version, summed.options)
         if refused is None:
             return summed
+        if cut_refused is not None:
+            raise cut_refused
         return self._read_of(replace(resolution, sum_refused=refused), unserved=unserved)
+
+    def _check_pin(self, resolution: _Resolution, *, unserved: bool) -> _Resolution:
+        """`resolution`, its pin checked against what the version `resolution.named` names
+        serves now for the rendering it names, with no write a read makes. Every pass checks
+        again and keeps nothing for the next, so a link that moves between passes or sources
+        refuses on the next pass.
+
+        A root that reads the file (`_reads_file`) needs it served: the recorded version's
+        file (`_recorded_read` holding the file), which with `unserved` refuses when the
+        version serves none, else the version's own link (`current.head_rendering` rendering
+        nothing). The root then reads that file (`_PinChecked`).
+
+        A root that reads its version's stored frame and no file, a sum or cut naming no
+        columns or the bare frame, is vouched for by the pin at resolution only: the version
+        it names is stored and not taken down (`load_stored`, read before the check), and the
+        stored frame's rows are fixed by its `content_version`, so the check looks up no file
+        and the root is read as the unpinned root is, its rendering made again if it must be,
+        whatever file that render lists.
+
+        Raises:
+            PinnedFileReplaced: The rendering links another file, or none.
+        """
+        pinned = resolution.pinned
+        assert pinned is not None, "a pin is checked for a root that pins a file"
+        named = resolution.named
+        spec_id, content_version = named.spec_id, named.content_version
+        if not _reads_file(resolution.options):
+            return resolution
+        mint = MintOptions.model_validate(resolution.options)
+        found = self._recorded_lookup(
+            spec_id,
+            content_version,
+            mint,
+            base=lambda: resolution.stored,
+            revoked_under=resolution.revoked_under,
+        )
+        recorded, write = self._recorded_read(
+            spec_id, content_version, found, unserved=unserved, file_held=True
+        )
+        if isinstance(recorded, _Unserved):
+            raise PinnedFileReplaced(pin=pinned, linked=None)
+        if recorded is not None:
+            _hold(pinned, recorded)
+            return replace(resolution, checked=_PinChecked(linked=recorded, write=write))
+        linked = head_rendering(
+            subject_id=spec_id,
+            content_version=content_version,
+            deps=self._deps,
+            options=mint,
+            trace_id=None,
+            coverage_snapshot=self._deps.coverage.snapshot(),
+            render=False,
+            revoked_under=resolution.revoked_under,
+        )
+        _hold(pinned, linked)
+        assert linked is not None, "a checked pin names the file its rendering links"
+        return replace(
+            resolution,
+            checked=_PinChecked(
+                linked=linked, write=partial(self._mark_read, spec_id, content_version, linked)
+            ),
+        )
 
     def _stated(self, resolution: _Resolution, *, unserved: bool) -> _Resolution:
         """`resolution`, a root stated with a groupby and no path words, read as `_at_version`
@@ -1207,6 +1493,7 @@ class LiveRootSource:
                 codes=None,
                 revoked_under=resolution.revoked_under,
                 unserved=unserved,
+                pinned=resolution.pinned,
             )
         stated = self._read_of(resolution, unserved=unserved)
         if (
@@ -1226,24 +1513,34 @@ class LiveRootSource:
         (`_recorded_rendering`), which with `unserved` resolves `same_version` when its frame
         or file is not served; else the rendering the version links
         (`current.head_rendering` rendering nothing). A minting none of them serves resolves
-        `new_version`, and any other rendering `same_version`, at the version named.
+        `new_version`, and any other rendering `same_version`, at the version named. Each
+        lookup answers only a rendering that lists its file.
 
-        Raises:
-            RootExpired: The rendering the version links lists no file of it.
+        A root that reads the file its pin names, checked by this pass (`_Resolution.checked`),
+        reads the rendering the check found, which lists the pinned file, looks up no link
+        again, and makes the writes the check's read holds. Any other root, pinned or not, is
+        read from its records here.
         """
         named, stored, options = resolution.named, resolution.stored, resolution.options
         spec_id, content_version = named.spec_id, named.content_version
         if not options.keys() - BASE_OPTIONS.keys():
             return replace(resolution, served=stored, version=content_version)
         mint = MintOptions.model_validate(options)
-        recorded = self._recorded_rendering(
-            spec_id,
-            content_version,
-            mint,
-            base=lambda: stored,
-            revoked_under=resolution.revoked_under,
-            unserved=unserved,
-        )
+        checked = resolution.checked
+        if checked is None:
+            found = self._recorded_lookup(
+                spec_id,
+                content_version,
+                mint,
+                base=lambda: stored,
+                revoked_under=resolution.revoked_under,
+            )
+        else:
+            checked.write()
+            linked = checked.linked
+            return replace(resolution, served=linked, version=linked.content_version)
+        recorded, write = self._recorded_read(spec_id, content_version, found, unserved=unserved)
+        write()
         if isinstance(recorded, _Unserved):
             return replace(
                 resolution,
@@ -1276,12 +1573,6 @@ class LiveRootSource:
                 render="same_version",
                 version=content_version,
                 rendering_keys=tuple(keys),
-            )
-        if _data_artifact(recorded) is None:
-            raise RootExpired(
-                spec_id=spec_id,
-                content_version=content_version,
-                reason="its stored frame has expired, so its rendering cannot be made",
             )
         return replace(resolution, served=recorded, version=recorded.content_version)
 
@@ -1337,7 +1628,11 @@ class LiveRootSource:
             )
         if not self._render:
             planned = self._planned_unstored(
-                spec_id, content_version, MintOptions.model_validate(resolution.options), stored
+                spec_id,
+                content_version,
+                MintOptions.model_validate(resolution.options),
+                stored,
+                pinned=resolution.pinned,
             )
             if defer:
                 raise RenderNeeded(
@@ -1378,6 +1673,7 @@ class LiveRootSource:
                 revoked_under=resolution.revoked_under,
                 stat_vars=resolution.stat_vars,
                 trace_id=trace_id,
+                pinned=resolution.pinned,
             )
         except RollupNotSummableError as refused:
             if not self._folds_implied(resolution):
@@ -1395,11 +1691,20 @@ class LiveRootSource:
         return resolution.implied is not None and resolution.sum_refused is None
 
     def _finished(self, resolution: _Resolution, root: ResolvedRoot) -> ResolvedRoot:
-        """`root`, read as `resolution` says, with its recorded sum refusal and stored head.
+        """`root`, read as `resolution` says, with its recorded sum refusal, stored head and the
+        file its request root pins, checked already (`_check_pin`).
         The `by` of a refused sum is kept by frame for the line `locate` logs."""
         if resolution.sum_refused is not None and resolution.implied is not None:
             self._refused_by[_frame_key(root)] = list(resolution.implied["by"])
-        return replace(root, sum_refused=resolution.sum_refused, head=resolution.head)
+        return _pinned_handle(
+            replace(
+                root,
+                sum_refused=resolution.sum_refused,
+                head=resolution.head,
+                pinned=resolution.pinned,
+            ),
+            resolution.pinned if resolution.checked is not None else None,
+        )
 
     def _in_memory(self, resolution: _Resolution, planned: UnstoredPlan) -> ResolvedRoot | None:
         """The root `resolution` reads with its rendering made in memory by the plan `planned`
@@ -1436,6 +1741,7 @@ class LiveRootSource:
                 spec_id=spec_id,
                 content_version=content_version,
                 reason="its stored frame has expired, so its rendering cannot be made",
+                pin=resolution.pinned,
             )
         return self._finished(
             resolution,
@@ -1460,10 +1766,12 @@ class LiveRootSource:
         stat_vars: Sequence[str] | None,
         trace_id: str | None,
         recheck: bool = False,
+        pinned: RootPin | None = None,
     ) -> ResolvedRoot:
         """The root `named` reads with `options`, its rendering made now from the version's
         stored frame and stored (`current.head_rendering`). With `recheck`, a version a
-        minting of them recorded since is read in its place (`_recorded_rendering`).
+        minting of them recorded since is read in its place (`_recorded_rendering`). A root
+        that pins a file (`pinned`) refuses with it.
 
         Raises:
             HeadFrameUnreadable: As `_settle_unreadable_head`, when the render finds the
@@ -1503,12 +1811,14 @@ class LiveRootSource:
                 unreadable[0],
                 reason="its stored frame is gone, so its rendering cannot be made",
                 trace_id=trace_id,
+                pinned=pinned,
             )
         if rendered is None or _data_artifact(rendered) is None:
             raise RootExpired(
                 spec_id=spec_id,
                 content_version=content_version,
                 reason="its stored frame has expired, so its rendering cannot be made",
+                pin=pinned,
             )
         # A groupby sum or a party-totals cut that changed the frame answers its own version,
         # made from the version the root names.
@@ -1767,7 +2077,13 @@ class LiveRootSource:
         return version
 
     def _planned_unstored(
-        self, spec_id: str, content_version: str, options: MintOptions, stored: Manifest
+        self,
+        spec_id: str,
+        content_version: str,
+        options: MintOptions,
+        stored: Manifest,
+        *,
+        pinned: RootPin | None,
     ) -> UnstoredPlan:
         """The plan of an in-memory rendering of `options` from the version
         `content_version`, whose manifest is `stored` (`current.plan_unstored`), read from
@@ -1792,6 +2108,7 @@ class LiveRootSource:
                 spec_id=spec_id,
                 content_version=content_version,
                 reason="its stored frame has expired, so its rendering cannot be made",
+                pin=pinned,
             )
         return planned
 
@@ -1958,6 +2275,97 @@ class LiveRootSource:
         Raises:
             SnapshotRevoked: `base` found the dataset version revoked.
         """
+        found = self._recorded_lookup(
+            spec_id, content_version, options, base=base, revoked_under=revoked_under
+        )
+        recorded, write = self._recorded_read(spec_id, content_version, found, unserved=unserved)
+        write()
+        return recorded
+
+    def _recorded_read(
+        self,
+        spec_id: str,
+        content_version: str,
+        found: _Recorded | None,
+        *,
+        unserved: bool,
+        file_held: bool = False,
+    ) -> tuple[Manifest | _Unserved | None, Callable[[], None]]:
+        """What `found`, the recorded version `_recorded_lookup` found for `content_version`,
+        serves (`_recorded_rendering`), beside the writes a read of it makes, not yet made, so
+        a root that pins a file is checked before any of them (`_check_pin`): the read marked
+        (`_mark_read`, `_mark_unserved`) and the files it reads renewed (`_renew_expiring`).
+        A version whose stored frame is not served serves nothing, unless a pin is checked
+        against the rendering's file (`file_held`) and the version still links and serves
+        it."""
+        if found is None:
+            return None, _no_write
+        deps, recorded, stored, frame = self._deps, found.version, found.stored, found.frame
+        # A version an earlier render format wrote renders another version now, so only a
+        # version of the serving format is read before its rendering is made again. Its files
+        # past retention say so as well as the ones still served.
+        unserved = unserved and not _holds_earlier_format(
+            [*stored.servable, *stored.aged_out],
+            enrichment_digest=deps.code_index.enrichment_digest,
+        )
+        marked = partial(self._mark_unserved, spec_id, content_version, recorded, found.keys)
+        left = _Unserved(recorded.content_version, found.keys) if unserved else None
+        # The manifest is built only for a version that serves its frame or a checked pin.
+        artifact = None if frame is None and not file_held else _data_artifact(found.manifest)
+        if frame is None and artifact is None:
+            return left, marked if unserved else _no_write
+        if artifact is None:
+            assert frame is not None, "a version with no file of the rendering serves its frame"
+            # The frame is served though the rendering's file is not, so the frame a later
+            # render reads is renewed as a served rendering's is.
+            renewed = partial(self._renew_expiring, spec_id, recorded.content_version, frame)
+
+            def renewed_and_marked() -> None:
+                renewed()
+                if unserved:
+                    marked()
+
+            return left, renewed_and_marked
+        rendering = dict(artifact.rendering)
+        last_read = next(
+            (
+                link.read_at.get(content_version)
+                for link in recorded.links
+                if dict(link.rendering) == rendering
+            ),
+            None,
+        )
+
+        def served() -> None:
+            if not read_recently(last_read, now=found.now):
+                self._mark_read(spec_id, content_version, found.manifest)
+            self._renew_expiring(
+                spec_id,
+                recorded.content_version,
+                *(() if frame is None else (frame,)),
+                *(loc for loc in stored.servable if dict(loc.rendering) == rendering),
+            )
+
+        return found.manifest, served
+
+    def _recorded_lookup(
+        self,
+        spec_id: str,
+        content_version: str,
+        options: MintOptions,
+        *,
+        base: Callable[[], Manifest],
+        revoked_under: Sequence[str],
+    ) -> _Recorded | None:
+        """The newest version a link of the minting of `options` records as rendered from
+        `content_version` under the serving code index and render format, read with no write
+        (`_recorded_rendering` makes the writes a read of it makes). `None` for a rendering
+        that mints nothing, when no version is recorded so, and when it is revoked under
+        `revoked_under`.
+
+        Raises:
+            SnapshotRevoked: `base` found the dataset version revoked.
+        """
         deps = self._deps
         lister = deps.version_lister
         minting = MintingOptions(
@@ -1984,6 +2392,20 @@ class LiveRootSource:
         keys = resolved_rendering_keys(
             options, site=deps.settings.site, enrichment_digest=deps.code_index.enrichment_digest
         )(base())
+        return self._recorded_state(spec_id, recorded, tuple(keys), revoked_under=revoked_under)
+
+    def _recorded_state(
+        self,
+        spec_id: str,
+        recorded: HeadVersion,
+        keys: tuple[str, ...],
+        *,
+        revoked_under: Sequence[str],
+    ) -> _Recorded | None:
+        """The recorded version `recorded`, whose rendering's links are keyed by `keys`, with
+        its servable state read now (`_recorded_lookup`): `None` when it is revoked under
+        `revoked_under`."""
+        deps = self._deps
         now = deps.now()
         with phase("snapshot_state"):
             try:
@@ -1996,17 +2418,9 @@ class LiveRootSource:
                 )
             except SnapshotRevoked:
                 return None
-        # A version an earlier render format wrote renders another version now, so only a
-        # version of the serving format is read before its rendering is made again. Its files
-        # past retention say so as well as the ones still served.
-        unserved = unserved and not _holds_earlier_format(
-            [*stored.servable, *stored.aged_out],
-            enrichment_digest=deps.code_index.enrichment_digest,
-        )
         frame = servable_frame_location(stored.servable, now=now)
-        if frame is None:
-            return self._unserved(spec_id, content_version, recorded, keys) if unserved else None
-        manifest = servable_snapshot_manifest(
+        narrowed = partial(
+            servable_snapshot_manifest,
             stored,
             id=spec_id,
             content_version=recorded.content_version,
@@ -2017,43 +2431,29 @@ class LiveRootSource:
             move_facts_stamp=deps.facts_stamp,
             code_index=deps.code_index,
         )
-        artifact = _data_artifact(manifest)
-        if artifact is None:
-            # The frame is served though the rendering's file is not, so the frame a later
-            # render reads is renewed as a served rendering's is.
-            self._renew_expiring(spec_id, recorded.content_version, frame)
-            return self._unserved(spec_id, content_version, recorded, keys) if unserved else None
-        last_read = next(
-            (
-                link.read_at.get(content_version)
-                for link in recorded.links
-                if dict(link.rendering) == dict(artifact.rendering)
-            ),
-            None,
+        return _Recorded(
+            version=recorded,
+            keys=keys,
+            stored=stored,
+            frame=frame,
+            narrowed=narrowed,
+            now=now,
         )
-        if not read_recently(last_read, now=now):
-            self._mark_read(spec_id, content_version, manifest)
-        self._renew_expiring(
-            spec_id,
-            recorded.content_version,
-            frame,
-            *(loc for loc in stored.servable if dict(loc.rendering) == dict(artifact.rendering)),
-        )
-        return manifest
 
-    def _unserved(
+    def _mark_unserved(
         self,
         spec_id: str,
         content_version: str,
         recorded: HeadVersion,
         keys: Sequence[str],
-    ) -> _Unserved:
-        """`recorded`, whose rendering keyed by `keys` is not served, as `_Unserved`, its read
-        from `content_version` recorded from the links in hand
+    ) -> None:
+        """Record the read from `content_version` of `recorded`, whose rendering keyed by
+        `keys` is not served (`_Unserved`), from the links in hand
         (`render_ahead.mark_recorded_read`), so render ahead keeps rendering what stored
-        answers still read."""
+        answers still read. A request marks each such read once (`CarriedReads`)."""
         lister = self._deps.version_lister
-        if lister is not None and self._render:
+        key = ("unserved", spec_id, content_version, recorded.content_version, tuple(keys))
+        if lister is not None and self._render and self._carried.first(key):
             mark_recorded_read(
                 lister,
                 subject_id=spec_id,
@@ -2063,18 +2463,27 @@ class LiveRootSource:
                 enrichment_digest=self._deps.code_index.enrichment_digest,
                 now=self._deps.now(),
             )
-        return _Unserved(recorded.content_version, tuple(keys))
 
     def _renew_expiring(
         self, spec_id: str, content_version: str, *locations: StoredArtifactLocation
     ) -> None:
         """Queue the renewal of each of `locations`, linked under `{spec_id, content_version}`,
         whose working-tier retention ends within the renewal margin
-        (`operations.renewal.renew_if_expiring`). A verification (`render` false) queues
-        nothing."""
+        (`operations.renewal.renew_if_expiring`), once per request (`CarriedReads`). A
+        verification (`render` false) queues nothing."""
         if not self._render:
             return
         for location in locations:
+            # A location renewed since, with a later `stored_at`, is judged again.
+            key = (
+                "renew",
+                spec_id,
+                content_version,
+                location.artifact_digest,
+                (location.tier, location.stored_at.isoformat()),
+            )
+            if not self._carried.first(key):
+                continue
             renew_if_expiring(
                 self._deps, location, subject_id=spec_id, content_version=content_version
             )
@@ -2083,9 +2492,19 @@ class LiveRootSource:
         """Record a read of the rendering `manifest` lists as made from the dataset version
         `content_version`, which a render ahead reads (`render_ahead.mark_root_read`). A
         rendering that minted no version of its own, and none at all, record nothing, and a
-        verification (`render` false) writes nothing."""
+        verification (`render` false) writes nothing. A request marks each read once, however
+        many passes and sources read it (`CarriedReads`)."""
         lister = self._deps.version_lister
         if lister is None or manifest is None or not self._render:
+            return
+        key = (
+            "read",
+            spec_id,
+            content_version,
+            manifest.content_version,
+            tuple(sorted(artifact.artifact_digest for artifact in manifest.artifacts)),
+        )
+        if not self._carried.first(key):
             return
         mark_root_read(
             lister,
@@ -2130,7 +2549,7 @@ class LiveRootSource:
         queues nothing. The queue runs off the request (`_offer_refills`)."""
         if self._render and any(refill_due(entry) for entry in manifest.artifacts):
             self._offer_refills(spec_id, content_version, manifest.artifacts)
-        artifact = _data_artifact(manifest) if options.get("columns") else None
+        artifact = _data_artifact(manifest) if _reads_file(options) else None
         root = _root(
             spec_id=spec_id,
             content_version=content_version,
@@ -2279,7 +2698,13 @@ class LiveRootSource:
             AnalysisPending: The render names another frame than the root was keyed on.
             OverCeilingError: `bytes`, for a frame1 document past the bound.
         """
-        located = self._located(root)
+        try:
+            located = self._located(root)
+        except SnapshotRevoked as revoked:
+            pin = None if root.pinned is None else root.pinned.artifact_digest
+            if (pinned := _pinned_revocation(revoked, pin)) is None:
+                raise
+            raise pinned from revoked
         by = self._refused_by.get(_frame_key(root))
         if self._render and root.sum_refused is not None and by is not None:
             _log_sum_refused(
@@ -2292,7 +2717,7 @@ class LiveRootSource:
 
     def _rendered(self, root: ResolvedRoot, deferred: _Deferred) -> ResolvedRoot:
         """`root`, resolved from records (`_deferred`), with its rendering made now and read
-        through it, as a pinned root naming the same version renders it. A render that names
+        through it, as a dataset root naming the same version renders it. A render that names
         another frame than `root` was keyed on has recorded the version it made, so the
         request is keyed again on a retry: it answers pending with no operation. A render that
         finds the head version's stored frame gone settles the head once more and renders again
@@ -2321,6 +2746,7 @@ class LiveRootSource:
             stat_vars=deferred.stat_vars,
             trace_id=None,
             recheck=True,
+            pinned=root.pinned,
         )
         try:
             rendered = made()
@@ -2351,6 +2777,7 @@ class LiveRootSource:
                 spec_id=spec_id,
                 content_version=content_version,
                 reason="its stored frame has expired",
+                pin=root.pinned,
             )
         refuse_frame1_past_decode_bound(
             location, max_bytes=self._deps.settings.frame1_decode_max_bytes
@@ -2368,6 +2795,7 @@ class LiveRootSource:
         *,
         reason: str,
         trace_id: str | None,
+        pinned: RootPin | None,
     ) -> None:
         """Settle `spec_id`'s head once more with `location`'s frame named unusable
         (`settle_head`), so the head rebuilds and stores its frame again, when
@@ -2392,7 +2820,9 @@ class LiveRootSource:
             or not self._settles
             or spec_id in self._settled_again
         ):
-            self._refuse_unreadable_head(spec_id, content_version, location, reason=reason)
+            self._refuse_unreadable_head(
+                spec_id, content_version, location, reason=reason, pinned=pinned
+            )
             return
         self._settled_again.add(spec_id)
         served = served_spec(spec_id=spec_id, deps=self._deps, trace_id=trace_id)
@@ -2410,8 +2840,10 @@ class LiveRootSource:
         location: StoredArtifactLocation,
         *,
         reason: str,
+        pinned: RootPin | None,
     ) -> None:
-        """Refuse `HeadFrameUnreadable` naming `location` when `content_version` is the version
+        """Refuse `HeadFrameUnreadable` naming `location`, and the file a pinned root pins
+        (`pinned`), when `content_version` is the version
         this source read for `spec_id`'s newest roots, whose head a settle can rebuild. Any
         other version returns, for the caller's own refusal.
 
@@ -2425,6 +2857,7 @@ class LiveRootSource:
             content_version=content_version,
             artifact_digest=location.artifact_digest,
             reason=reason,
+            pin=pinned,
         )
 
     def read(self, root: LocatedRoot) -> Frame:
@@ -2449,13 +2882,19 @@ class LiveRootSource:
         store = self._deps.artifact_store
         spec_id, content_version = root.dataset.spec_id, root.dataset.content_version
         if isinstance(handle, _FrameLayoutFile):
+            assert handle.pin is None or handle.artifact.artifact_digest == handle.pin, (
+                "a root reads only the file its pin names"
+            )
             try:
                 data = store.get(
                     artifact_digest=handle.artifact.artifact_digest, tier=Tier(handle.artifact.tier)
                 )
             except ArtifactNotFoundError:
                 raise RootExpired(
-                    spec_id=spec_id, content_version=content_version, reason="its file is gone"
+                    spec_id=spec_id,
+                    content_version=content_version,
+                    reason="its file is gone",
+                    pin=root.pinned,
                 ) from None
             return frame_from_frame_layout(data)
         location = handle.location
@@ -2463,10 +2902,17 @@ class LiveRootSource:
             data = store.get(artifact_digest=location.artifact_digest, tier=Tier(location.tier))
         except ArtifactNotFoundError:
             self._refuse_unreadable_head(
-                spec_id, content_version, location, reason="its stored frame is gone"
+                spec_id,
+                content_version,
+                location,
+                reason="its stored frame is gone",
+                pinned=root.pinned,
             )
             raise RootExpired(
-                spec_id=spec_id, content_version=content_version, reason="its stored frame is gone"
+                spec_id=spec_id,
+                content_version=content_version,
+                reason="its stored frame is gone",
+                pin=root.pinned,
             ) from None
         return read_stored_frame(
             data, media_type=location.media_type, digest=location.artifact_digest
@@ -2611,6 +3057,7 @@ def _pending(operation_id: str) -> AnalysisPending:
 
 __all__ = [
     "KIND_COLUMNS",
+    "CarriedReads",
     "LiveRootSource",
     "frame_from_frame_layout",
     "frame_ref_for",
