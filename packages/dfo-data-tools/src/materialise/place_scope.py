@@ -16,18 +16,29 @@ The rule, per StatVar:
    (`GenerationStamp.key`), the backends its reads take (each reader's `source_key`) and the
    request's source scope (`Catalogue.scope`) takes it from the process-wide memo with no read.
 2. Otherwise its unfiltered availability read runs on the module's settle pool
-   (`AVAILABILITY_WORKERS` threads), single-flight per stamp key, backends and StatVar. Each
-   `read_default_presence` call queues its reads in its own lane, the StatVars it consults first and
+   (`AVAILABILITY_WORKERS` threads, up to `SETTLE_THREADS` while callers have left reads),
+   single-flight per stamp key, backends and StatVar. Each `read_default_presence` call queues
+   its reads in its own lane, the StatVars it consults first and
    then those it probes, each in the order given, and each free settle thread takes the next read of
    the next lane in turn, a new lane first. A lone call uses every thread, and a call arriving
    beside one that queued hundreds of reads, as a held family's presence read does, has its first
    read taken at the next free thread. A call that wants a StatVar whose read waits in another
    call's lane puts that flight in its own lane too, and the first lane to reach it runs it, so the
    call never waits behind another call's backlog. A read is waited for while some call waits on it,
-   from when the call queues or joins it until that call's wait ends. A read no call waits for when
-   a thread frees, one queued past the per-request cap or one whose calls' windows have all ended,
-   takes that thread only while fewer than `AVAILABILITY_WORKERS - AWAITED_RESERVE` such reads hold
-   one, so `AWAITED_RESERVE` threads run only reads a call waits for. A read runs for at most
+   from when the call queues or joins it until that call's wait ends, so a running read whose last
+   caller leaves becomes one no call waits for. A queued read no call waits for, one queued past
+   the per-request cap or one whose calls' windows have all ended, starts only while fewer than
+   `AVAILABILITY_WORKERS - AWAITED_RESERVE` running reads have no waiter and fewer than
+   `AVAILABILITY_WORKERS` run. A queued read a call waits for starts while fewer than
+   `AVAILABILITY_WORKERS` reads run, or fewer than `AWAITED_RESERVE` beyond the running reads with
+   no waiter, up to `SETTLE_THREADS`. So `AWAITED_RESERVE` threads are free
+   or run reads a call waits for, however many earlier callers left their reads, until
+   `SETTLE_THREADS - AWAITED_RESERVE` running reads have no waiter. Each read's GETs run under a
+   claim (`dc_sdmx.GetClaim`) that answers whether a call waits on the read when the GET asks for
+   its slot, so Search's GET slots (`dc_sdmx.ClaimedSlots`) apply the same rule: a GET no call
+   waits on takes a slot only within `AWAITED_RESERVE` of the total, a GET a call waits on may
+   take up to `AWAITED_RESERVE` slots above those that GETs no call waits on hold, and a read no
+   call waits on starts no GET past its first, ending unsettled. A read runs for at most
    `SETTLE_SECONDS` from when it holds its GET slot, capped at `MAX_EVERY_PLACE` values and
    `MAX_EVERY_PLACE_BYTES`, and for at most `SETTLE_DEADLINE_SECONDS` from its submission, slot
    waits included. The request waits for it for `EVERY_PLACE_SECONDS`. The read settles whether or
@@ -113,7 +124,14 @@ from typing import Final, NamedTuple, Protocol
 from cachetools import TLRUCache
 
 from dc_graph import GraphDeadlineExceededError, GraphReadError
-from dc_sdmx import EntityFilter, SdmxCapExceededError, SdmxClientError
+from dc_sdmx import (
+    ClaimRefusedError,
+    EntityFilter,
+    GetClaim,
+    SdmxCapExceededError,
+    SdmxClientError,
+    claiming,
+)
 from dfo_platform.request_deadline import detached_context
 from graph_generation import GenerationStamp
 from graph_generation.stamp import ttu_from_stamp_key
@@ -186,11 +204,19 @@ and queues their reads to settle. The StatVars a call consults are waited for ou
 On dev 100 light reads take 1.7 s 16 at once."""
 
 AWAITED_RESERVE: Final = 4
-"""The settle threads a read no call waits for may not take. Whether a call waits on a read is
-judged when a thread frees for it, so a probe read past `MAX_COLD_READS_PER_REQUEST` and a read
-whose calls' windows have all ended run on at most `AVAILABILITY_WORKERS - AWAITED_RESERVE`
-threads. On dev `Count_Person` holds its thread about 9 s before it fails, so 16 such reads
-would otherwise hold every thread past a later call's `EVERY_PLACE_SECONDS`."""
+"""The settle threads kept free or running reads a call waits for. Running reads are counted by
+whether a call waits on them now, so a read whose last caller left counts against the reads no
+call waits for, which start only while fewer than `AVAILABILITY_WORKERS - AWAITED_RESERVE` of
+them run. A read a call waits for may start past `AVAILABILITY_WORKERS` while fewer than
+`AWAITED_RESERVE` threads beyond the running reads with no waiter are taken. On dev
+`Count_Person` holds its thread about 9 s before it fails, so 16 reads whose callers' windows
+ended would otherwise hold every thread past a later call's `EVERY_PLACE_SECONDS`."""
+
+SETTLE_THREADS: Final = 2 * AVAILABILITY_WORKERS
+"""The settle pool's threads, the most reads running at once however many callers left theirs.
+Reads past `AVAILABILITY_WORKERS` start only for a call waiting on them. Search's GET slots
+(`SDMX_TOTAL_SEMAPHORE`, a `dc_sdmx.ClaimedSlots`) hold `AWAITED_RESERVE` slots above their
+total for such reads in the same way."""
 
 MEMO_MAX_PLACES: Final = 2_000_000
 """The memo's bound in memoised places, a fallback marker counting one. Listed places are
@@ -476,18 +502,15 @@ list awaiting its node check, or `_Fallback.DEFINITE` awaiting its countries. Gu
 _flights: dict[_MemoKey, Future[_Outcome]] = {}
 """Availability reads registered and not finished, one per key. Guarded by `_lock`."""
 _on_pool: set[Future[_Outcome]] = set()
-"""The flights of `_flights` submitted to `_pool`, at most `AVAILABILITY_WORKERS`, so each
-holds a settle thread. The rest wait in a lane of `_lanes`. Guarded by `_lock`."""
+"""The flights of `_flights` submitted to `_pool`, at most `SETTLE_THREADS`, so each holds a
+settle thread. The rest wait in a lane of `_lanes`. Guarded by `_lock`."""
 _waiters: dict[Future[_Outcome], int] = {}
 """The calls waiting on each flight, from when a call queues or joins it until its wait
 ends. A flight no call waits on has no entry. Guarded by `_lock`."""
-_unawaited_on_pool: set[Future[_Outcome]] = set()
-"""The flights of `_on_pool` that no call waited on when they took their thread, at most
-`AVAILABILITY_WORKERS - AWAITED_RESERVE`. Guarded by `_lock`."""
 _lanes: deque[deque[_Read]] = deque()
 """The calls' lanes holding reads not yet submitted, in the order free threads take them.
 Guarded by `_lock`."""
-_pool = ThreadPoolExecutor(max_workers=AVAILABILITY_WORKERS, thread_name_prefix="place-scope")
+_pool = ThreadPoolExecutor(max_workers=SETTLE_THREADS, thread_name_prefix="place-scope")
 _check_pool = ThreadPoolExecutor(max_workers=AVAILABILITY_WORKERS, thread_name_prefix="place-check")
 """Runs a call's probe node check beside its consulted one (`_check_lists`), at most
 `AVAILABILITY_WORKERS` at once. A probe check that starts after its call's window has ended
@@ -804,18 +827,17 @@ def _dispatch() -> None:
     lane entry is taken only while its flight is still the key's registered flight, unfinished
     and off the pool. `_end_flight` removes it from `_flights` under `_lock` before it resolves,
     so a read cancelled while it waited, or one another lane holding the same flight already ran
-    or is running, is skipped. A read no call waits on (`_waiters`) is taken only while fewer
-    than `AVAILABILITY_WORKERS - AWAITED_RESERVE` such reads hold a thread. A lane whose next
-    read is one waits at the back of `_lanes`. A read that ends at its submission, failed or run
-    inline, frees its thread at once, so the loop goes on rather than nest."""
+    or is running, is skipped. `_next_read` decides which reads may take a thread. A lane whose
+    next read may not waits at the back of `_lanes`. Runs too when a call's wait ends, as a
+    running read that loses its last waiter frees capacity for reads a call waits for. A read
+    that ends at its submission, failed or run inline, frees its thread at once, so the loop
+    goes on rather than nest."""
     while True:
         with _lock:
             read = _next_read()
             if read is None:
                 return
             _on_pool.add(read.flight)
-            if read.flight not in _waiters:
-                _unawaited_on_pool.add(read.flight)
         _submit(read)
         if not read.flight.done():
             read.flight.add_done_callback(lambda _: _dispatch())
@@ -824,10 +846,23 @@ def _dispatch() -> None:
 def _next_read() -> _Read | None:
     """The next lane read `_dispatch` submits, taken off its lane, or `None` when no settle
     thread is free or no lane holds a read it may take. Visits each lane once. The caller
-    holds `_lock`."""
-    if len(_on_pool) >= AVAILABILITY_WORKERS:
+    holds `_lock`.
+
+    Running reads count by whether a call waits on them now. A read no call waits on starts
+    only while fewer than `AVAILABILITY_WORKERS - AWAITED_RESERVE` running reads have no
+    waiter and fewer than `AVAILABILITY_WORKERS` run. A read a call waits on starts while
+    fewer than `AVAILABILITY_WORKERS`, or fewer than `AWAITED_RESERVE` beyond the running reads
+    with no waiter, run, up to `SETTLE_THREADS`."""
+    running = len(_on_pool)
+    unawaited = sum(1 for flight in _on_pool if flight not in _waiters)
+    awaited_open = running < min(
+        SETTLE_THREADS, max(AVAILABILITY_WORKERS, unawaited + AWAITED_RESERVE)
+    )
+    if not awaited_open:
         return None
-    unawaited_full = len(_unawaited_on_pool) >= AVAILABILITY_WORKERS - AWAITED_RESERVE
+    unawaited_open = (
+        running < AVAILABILITY_WORKERS and unawaited < AVAILABILITY_WORKERS - AWAITED_RESERVE
+    )
     for _ in range(len(_lanes)):
         lane = _lanes.popleft()
         read = None
@@ -836,7 +871,7 @@ def _next_read() -> _Read | None:
             flight = candidate.flight
             if _flights.get(candidate.key) is not flight or flight.done() or flight in _on_pool:
                 lane.popleft()
-            elif flight in _waiters or not unawaited_full:
+            elif flight in _waiters or unawaited_open:
                 read = lane.popleft()
             else:
                 break
@@ -857,8 +892,9 @@ def _backlog() -> int:
 
 def _leave(waited: Mapping[_MemoKey, Future[_Outcome]]) -> None:
     """End a call's wait on the flights of `waited`, in the order it queued them. A flight it
-    was the last call waiting on is not waited for when a thread frees (`_next_read`). While
-    more queued reads than `MAX_QUEUED_SETTLES` have no waiter, the call's own such reads are
+    was the last call waiting on is not waited for when a thread frees, and counts, while it
+    runs, against the reads no call waits for (`_next_read`), so the call dispatches again.
+    While more queued reads than `MAX_QUEUED_SETTLES` have no waiter, the call's own such reads are
     dropped, last queued first. Each leaves `_flights` and resolves `TRANSIENT`, unmemoised,
     and its lane entries are skipped."""
     dropped: list[Future[_Outcome]] = []
@@ -881,6 +917,7 @@ def _leave(waited: Mapping[_MemoKey, Future[_Outcome]]) -> None:
     for flight in dropped:
         with contextlib.suppress(InvalidStateError):
             flight.set_result(_Fallback.TRANSIENT)
+    _dispatch()
 
 
 def _register(key: _MemoKey) -> Future[_Outcome]:
@@ -927,7 +964,8 @@ def _settle(
     run under it. A read that ends in an error logs it once, whether or not a request still
     waits for it."""
     try:
-        outcome = _every_place(key.stat_var, reader, deadline=deadline)
+        with claiming(GetClaim(lambda: _waited(flight))):
+            outcome = _every_place(key.stat_var, reader, deadline=deadline)
     except BaseException as exc:
         if isinstance(exc, Exception):
             logger.warning(
@@ -946,6 +984,13 @@ def _settle(
         flight.set_result(outcome)
 
 
+def _waited(flight: Future[_Outcome]) -> bool:
+    """Whether a call waits on `flight` now, the claim its read's GETs run under
+    (`dc_sdmx.GetClaim`)."""
+    with _lock:
+        return flight in _waiters
+
+
 def _end_flight(
     key: _MemoKey, flight: Future[_Outcome], *, outcome: _Outcome | None = None
 ) -> None:
@@ -953,7 +998,6 @@ def _end_flight(
     `_lock`."""
     with _lock:
         _on_pool.discard(flight)
-        _unawaited_on_pool.discard(flight)
         if _flights.get(key) is flight:
             del _flights[key]
         if outcome is not None and outcome is not _Fallback.TRANSIENT and key not in _memo:
@@ -963,7 +1007,8 @@ def _end_flight(
 def _every_place(stat_var: str, reader: AvailabilityReader, *, deadline: float) -> _Outcome:
     """The unfiltered read under the caps, `SETTLE_SECONDS` and `deadline`. A cap or a server
     error answers `DEFINITE`. A gateway status, either time bound, or a `deadline` already past
-    before the read answers `TRANSIENT`. Each fallback logs a warning. Any other read failure,
+    before the read answers `TRANSIENT`, as does a GET refused because no call waits on the read
+    (`ClaimRefusedError`). Each fallback logs a warning. Any other read failure,
     an error carrying `upstream_status` or one of `_READ_FAILURES`, raises
     `PlaceScopeReadError`. Any other error is a defect and propagates as itself."""
     if _past(deadline):
@@ -981,6 +1026,8 @@ def _every_place(stat_var: str, reader: AvailabilityReader, *, deadline: float) 
         )
     except SdmxCapExceededError as exc:
         return _fallback(stat_var, _Fallback.DEFINITE, f"the read passed a cap: {exc}")
+    except ClaimRefusedError as exc:
+        return _fallback(stat_var, _Fallback.TRANSIENT, f"its callers left mid-read: {exc}")
     except TimeoutError as exc:
         return _fallback(stat_var, _Fallback.TRANSIENT, f"the read ran past a time bound: {exc}")
     except Exception as exc:

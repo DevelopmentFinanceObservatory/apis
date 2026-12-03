@@ -52,6 +52,8 @@ from materialise.place_scope import (
     scope_places,
 )
 from origin_catalogue import bound_catalogue, current_catalogue
+from search.engine import config as search_config
+from search.engine.clients import sdmx as sdmx_clients
 from tests.materialise._scope_availability import ScopeAvailability
 
 _KEN, _TGO, _UGA = "country/KEN", "country/TGO", "country/UGA"
@@ -1222,9 +1224,10 @@ def test_reads_a_call_stopped_waiting_for_leave_threads_for_a_later_consulted_re
     monkeypatch,
 ):
     """Two settle threads, one of them for reads no call waits on. The first call stops
-    waiting at once and leaves `U3` and `U4` queued. As `U1` ends, `U3` takes its thread as a
-    read no call waits on. As `U2` ends, `U4` finds that share full and waits, so the later
-    call's consulted `B` takes the free thread inside its window."""
+    waiting at once, so `U1` and `U2` run with no waiter and `U3` and `U4` stay queued. As
+    `U1` ends, `U2` still fills that share and `U3` waits. As `U2` ends, `U3` takes a thread
+    and `U4` waits, so the later call's consulted `B` takes the free thread inside its
+    window."""
     pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="place-scope-test")
     monkeypatch.setattr(place_scope, "_pool", pool)
     monkeypatch.setattr(place_scope, "AVAILABILITY_WORKERS", 2)
@@ -1234,13 +1237,12 @@ def test_reads_a_call_stopped_waiting_for_leave_threads_for_a_later_consulted_re
     availability = _Availability(data=[("B", _AFRICA)], blocked=released)
     graph = _Graph(admitted=_ADMITTED)
     read_default_presence(graph=graph, availability=availability, stat_vars=list(released))
+    flights = {key.stat_var: f for key, f in list(place_scope._flights.items())}
     released["U1"].set()
-    deadline = time.monotonic() + 5
-    while "U3" not in availability.read_stat_vars() and time.monotonic() < deadline:
-        time.sleep(0.01)
+    flights["U1"].result(timeout=5)
+    assert "U3" not in availability.read_stat_vars()
     released["U2"].set()
-    (u2,) = (f for key, f in list(place_scope._flights.items()) if key.stat_var == "U2")
-    u2.result(timeout=5)
+    flights["U2"].result(timeout=5)
     monkeypatch.setattr(place_scope, "EVERY_PLACE_SECONDS", 2.0)
 
     later = read_default_presence(
@@ -1254,6 +1256,59 @@ def test_reads_a_call_stopped_waiting_for_leave_threads_for_a_later_consulted_re
         event.set()
     _drain()
     pool.shutdown()
+
+
+def test_reads_every_caller_left_leave_a_thread_and_a_get_slot_for_a_later_consulted_read():
+    """Every settle thread runs a read some call waited for when it started, each holding one
+    of Search's GET slots (`SDMX_TOTAL_SEMAPHORE`) through `SdmxClient`, and each call has
+    stopped waiting. A later call's consulted `B` still takes a thread and a slot and settles
+    inside its window."""
+    total = sdmx_clients.SDMX_TOTAL_SEMAPHORE
+    held = [f"H{i}" for i in range(search_config.settings().sdmx_total_concurrency)]
+    release = threading.Event()
+    data = ScopeAvailability(data=[("B", _AFRICA)])
+
+    sent: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(request.url.params["c[variableMeasured]"])
+        if sent[-1] in held:
+            assert release.wait(timeout=30)
+        response = data.respond(request)
+        assert response is not None
+        return response
+
+    client = SdmxClient(
+        base_url="https://sdmx.example.org/core/api",
+        transport=httpx.MockTransport(handler),
+        total_concurrency=total,
+    )
+    graph = _Graph(admitted=_ADMITTED)
+    try:
+        with pytest.MonkeyPatch.context() as patch:
+            # Each call waits while its GET takes a slot, then its window ends.
+            patch.setattr(place_scope, "EVERY_PLACE_SECONDS", 2.0)
+            with ThreadPoolExecutor(max_workers=len(held)) as calls:
+                presences = list(
+                    calls.map(
+                        lambda sv: read_default_presence(
+                            graph=graph, availability=client, stat_vars=[sv]
+                        ),
+                        held,
+                    )
+                )
+            assert all(presence.unsettled for presence in presences)
+            assert sorted(sent) == sorted(held)
+            assert not place_scope._waiters
+
+            later = read_default_presence(
+                graph=graph, availability=client, stat_vars=[], consulted=["B"]
+            )
+    finally:
+        release.set()
+
+    assert later.scope("B") == DefaultPlaceScope(places=(_AFRICA,), every_place=True)
+    assert later.unsettled == frozenset()
 
 
 def test_reads_no_call_waits_for_past_the_queue_bound_are_dropped(monkeypatch):
@@ -1325,6 +1380,9 @@ def test_a_request_arriving_beside_a_queue_takes_the_next_free_thread(monkeypatc
     is queued too, as every thread runs a read, and the first thread to free reads it ahead
     of the first request's queue, so it settles while that queue still waits."""
     monkeypatch.setattr(place_scope, "EVERY_PLACE_SECONDS", 0.0)
+    # The first request leaves its reads, so without this a later read a call waits on
+    # starts at once on a reserved thread rather than queueing.
+    monkeypatch.setattr(place_scope, "AWAITED_RESERVE", 0)
     wide = [f"W{i:02}" for i in range(60)]
     released = {sv: threading.Event() for sv in wide}
     availability = _Availability(data=[("Z", _KEN)], blocked=released)
@@ -1356,6 +1414,9 @@ def test_a_request_joining_a_read_deep_in_another_queue_runs_it_in_its_own_turn(
     them, deep in that queue: it joins the flight and puts it in its own lane, so the first
     thread to free reads it ahead of the queue, and the first request's lane drops it."""
     monkeypatch.setattr(place_scope, "EVERY_PLACE_SECONDS", 0.0)
+    # The first request leaves its reads, so without this a later read a call waits on
+    # starts at once on a reserved thread rather than queueing.
+    monkeypatch.setattr(place_scope, "AWAITED_RESERVE", 0)
     wide = [f"W{i:02}" for i in range(60)]
     released = {sv: threading.Event() for sv in wide}
     availability = _Availability(data=[("W40", _KEN)], blocked=released)

@@ -265,6 +265,8 @@ class SearchSettings(BaseSettings):
     # Three runs of 520 GETs showed little benefit past 16. P95 rises 65% at 24.
     # No errors occurred through 32.
     # Must be at least sdmx_chunk_concurrency (8) so one call can use its full worker width.
+    # Default place scope GETs a caller waits on may take place_scope.AWAITED_RESERVE (4) slots
+    # past it (dc_sdmx.ClaimedSlots), so up to 20 GETs run at once.
     sdmx_total_concurrency: int = 16
 
     # Maximum role_series cache entries. 0 disables caching. A 26-facet, 8-role,
