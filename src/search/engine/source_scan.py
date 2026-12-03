@@ -304,20 +304,6 @@ def _key_runs(
     return runs
 
 
-def source_name_spans(text: str, dictionary: SourceDictionary) -> list[tuple[int, int, str]]:
-    """Each source name `text` writes, as the scan matches one (`_key_runs`: the longest key
-    over whole words, a short key in capitals alone), as its character range and words."""
-    words = _words(text)
-    return [
-        (
-            words[first].start,
-            words[first + len(key) - 1].end,
-            text[words[first].start : words[first + len(key) - 1].end],
-        )
-        for first, key in _key_runs(words, dictionary)
-    ]
-
-
 def refs_named(dictionary: SourceDictionary, words: str) -> frozenset[str]:
     """The references `words` resolve to in `dictionary`, a collection's members for one."""
     named = match_source_words(dictionary, words)
@@ -607,8 +593,9 @@ def scan_sources(
     under a source. A stretch that leaves out sources alone is applied by them
     (`SourceScan.source_stretches`), and a source a full measure dropped from it is
     disclosed on its own (`SourceScan.dropped_sources`); a stretch leaving out more is
-    disclosed whole. A source a stretch leaves out of a measure is never included for that
-    measure, wherever else the query writes it. `parties` are
+    disclosed whole. A source whose every reference a stretch leaves out of a measure is
+    never included for that measure, wherever else the query writes it: "World Bank data on
+    debt to Kenya excluding IDS" keeps the World Bank and leaves IDS out. `parties` are
     organisation words read as parties (`find_source_hits`)."""
     hits = find_source_hits(
         query,
@@ -644,22 +631,25 @@ def scan_sources(
     attached: list[dict[tuple[str, str], SourceMention]] = [{} for _ in measures]
     read: list[SourceHit] = []
     hit_mentions: list[dict[int, int]] = []
-    # Each source of a stretch that a measure's mentions could not hold, by the words the
-    # query writes for it, with the stretch it came from and the measures that dropped it.
-    dropped: dict[str, tuple[int, set[int]]] = {}
+    # Each source of a stretch that a measure's mentions could not hold, by the stretch it
+    # came from and the words the query writes for it, with the measures that dropped it.
+    dropped: dict[tuple[int, str], set[int]] = {}
     for i in order:
         hit = hits[i]
         if hit.polarity == "include" and any(left_out_refs):
-            # A source a stretch leaves out of a measure is never included for it.
+            # A source whose every reference a stretch leaves out of a measure is never
+            # included for it; a collection with one member left out stays, narrowed by it.
             refs = refs_named(dictionary, hit.text)
-            kept = tuple(target for target in hit.targets if not refs & left_out_refs[target])
+            kept = tuple(
+                target for target in hit.targets if not (refs and refs <= left_out_refs[target])
+            )
             if not kept:
                 continue
             hit = replace(hit, targets=kept)
         disclosed = i in owners and left_out[owners[i]].sources_alone
         if len(hit.text) > _PARSED_MAX_SOURCE_MENTION_CHARS:
             if disclosed:
-                dropped.setdefault(written[i], (owners[i], set()))[1].update(hit.targets)
+                dropped.setdefault((owners[i], written[i]), set()).update(hit.targets)
             continue
         read.append(hit)
         key = (normalise_source_text(hit.text), hit.polarity)
@@ -671,7 +661,7 @@ def scan_sources(
             if key in bucket:
                 mentions[position] = list(bucket).index(key)
             elif disclosed:
-                dropped.setdefault(written[i], (owners[i], set()))[1].add(position)
+                dropped.setdefault((owners[i], written[i]), set()).add(position)
         hit_mentions.append(mentions)
     occurrences = _entity_occurrences(entity_spans, _words(query))
     source_entities = frozenset(
@@ -697,7 +687,7 @@ def scan_sources(
                 ),
                 tuple(sorted(measures_dropping)),
             )
-            for words, (owner, measures_dropping) in dropped.items()
+            for (owner, words), measures_dropping in dropped.items()
         ),
         stretch_targets=tuple(stretch_targets),
         hits=tuple(read),

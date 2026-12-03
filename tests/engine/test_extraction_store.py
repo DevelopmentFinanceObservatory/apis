@@ -467,6 +467,26 @@ def test_exclusion_read_samples_agree_when_they_compile_alike(
     assert _agreed(read_agreed) is agreed
 
 
+def test_an_exclusion_read_placing_an_item_outside_its_phrase_is_served_unstored(
+    monkeypatch, tmp_path
+):
+    """A read whose items lie outside their phrase is served but never stored, however its
+    samples agree, so the next request reads the query again."""
+    catalogue = load_catalogue(stage_fixture(_EVAL_CATALOGUE, tmp_path))
+    short = _list_read(("excluding data", ("CRS", "DAC2a")))
+    llm, _ = _llm(
+        monkeypatch, MemoryExtractionStore(max_bytes=1024 * 1024), answers={1: short, 2: short}
+    )
+
+    read, _, read_agreed = asyncio.run(
+        read_exclusions(_LIST_QUERY, llm=llm, sources=source_dictionary(catalogue))
+    )
+
+    assert read == short
+    assert _agreed(read_agreed) is False
+    assert stored_exclusion_read(_LIST_QUERY, llm=llm) is None
+
+
 def _single_sample_key(query: str, *, version: str, year: int, identity: dict) -> str:
     """The key a store recorded before agreement held, whose document has no `samples`."""
     document = {"query": query, "version": version, "year": year, "identity": identity}

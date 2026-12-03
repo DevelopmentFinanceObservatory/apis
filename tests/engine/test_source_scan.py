@@ -2190,92 +2190,82 @@ def test_a_stretch_leaves_out_the_sources_its_items_name(
 
 
 # Each row: a query, the stretch the read returns for it, the items it leaves out, the text
-# the door's readers take, the stretches it admits, and the measure's source mentions.
+# the door's readers take, the stretches it admits, and the measure's source mentions. Only
+# the phrase is blanked; a source item written outside it still leaves its source out.
 _SHORT_STRETCHES = [
     pytest.param(
         "ODA to Nigeria in 2022 excluding data from the CRS",
         "excluding data",
         [_src("CRS", publisher=True)],
-        "ODA to Nigeria in 2022 ; from the ;",
-        ["excluding data … CRS"],
+        "ODA to Nigeria in 2022 ; from the CRS",
+        ["excluding data"],
         [_out("CRS")],
-        id="the-item-past-the-phrase",
+        id="a-source-past-the-phrase",
     ),
     pytest.param(
         "ODA to Nigeria excluding data from the CRS and DAC2a in 2022",
         "excluding data",
         [_src("CRS", publisher=True), _src("DAC2a", publisher=True)],
-        "ODA to Nigeria ; from the ; and ; in 2022",
-        ["excluding data … CRS … DAC2a"],
+        "ODA to Nigeria ; from the CRS and DAC2a in 2022",
+        ["excluding data"],
         [_out("CRS"), _out("DAC2a")],
-        id="each-item-of-a-list",
+        id="each-source-of-a-list",
     ),
-    # The words between the phrase and an item it leaves out stay for extraction.
+    # The words past the phrase reach extraction; an organisation there is still left out.
     pytest.param(
         "aid excluding loans to Kenya from the World Bank",
         "excluding loans",
         [_other("loans"), _org("World Bank")],
-        "aid ; to Kenya from the ;",
-        ["excluding loans … World Bank"],
+        "aid ; to Kenya from the World Bank",
+        ["excluding loans"],
         [_out("World Bank")],
         id="a-place-between",
     ),
-    # A span is found as written, so "UN" is not the French "un".
+    # A source item names its source from any occurrence written as a source name.
     pytest.param(
         "APD au Kenya sauf un financement de l'UN",
         "sauf un financement",
         [_other("financement"), _org("UN", "United Nations")],
-        "APD au Kenya ; de l';",
-        ["sauf un financement … UN"],
+        "APD au Kenya ; de l'UN",
+        ["sauf un financement"],
         [_out("UN")],
-        id="a-span-in-its-own-case",
+        id="a-source-named-wherever-written",
     ),
-    # A span inside a longer label run is that label's, so it is not blanked.
     pytest.param(
-        "ODA to Kenya excluding data from UN peacekeeping",
-        "excluding data",
-        [_org("UN", "United Nations", publisher=True)],
-        "ODA to Kenya ; from UN peacekeeping",
-        ["excluding data"],
-        [],
-        id="a-span-inside-a-label",
+        "ODA excluding the Creditor Reporting System, compared with CRS figures for Kenya",
+        "excluding the Creditor Reporting System",
+        [_src("CRS", "Creditor Reporting System")],
+        "ODA ;, compared with CRS figures for Kenya",
+        ["excluding the Creditor Reporting System"],
+        [_out("CRS")],
+        id="a-later-abbreviation-stays-in-the-text",
     ),
-    # Each occurrence of the phrase holds the items written before the next one.
     pytest.param(
         "ODA to Nigeria excluding data from the CRS and excluding data from DAC2a",
         "excluding data",
         [_src("CRS", publisher=True), _src("DAC2a", publisher=True)],
-        "ODA to Nigeria ; from the ; and ; from ;",
-        ["excluding data … CRS", "excluding data … DAC2a"],
+        "ODA to Nigeria ; from the CRS and ; from DAC2a",
+        ["excluding data"],
         [_out("CRS"), _out("DAC2a")],
         id="two-occurrences",
     ),
     pytest.param(
-        "ODA to Nigeria excluding data in 2020 and excluding data from the CRS",
-        "excluding data",
-        [_src("CRS", publisher=True)],
-        "ODA to Nigeria ; in 2020 and ; from the ;",
-        ["excluding data", "excluding data … CRS"],
-        [_out("CRS")],
-        id="an-item-past-the-next-occurrence",
-    ),
-    # The read's items define the stretch, whatever punctuation lies between.
-    pytest.param(
         "ODA to Kenya excluding the OECD; DAC2a data for Kenya",
         "excluding the OECD",
         [_org("OECD"), _src("DAC2a")],
-        "ODA to Kenya ;; ; data for Kenya",
-        ["excluding the OECD … DAC2a"],
+        "ODA to Kenya ;; DAC2a data for Kenya",
+        ["excluding the OECD"],
         [_out("OECD"), _out("DAC2a")],
         id="past-a-semicolon",
     ),
-    # A span that starts inside the phrase blanks through its end, less a trailing label run.
+    # A span that starts inside the phrase counts as inside; nothing past the phrase is
+    # blanked, and a source it names is never included.
     pytest.param(
         "ODA to Nigeria excluding debt data from the CRS",
         "excluding debt data",
         [_src("debt data from the CRS", "Creditor Reporting System")],
-        "ODA to Nigeria ; from the ;",
-        ["excluding debt data … CRS"],
+        "ODA to Nigeria ; from the CRS",
+        ["excluding debt data"],
         [_out("Creditor Reporting System")],
         id="a-span-running-past-the-phrase",
     ),
@@ -2288,17 +2278,6 @@ _SHORT_STRETCHES = [
         [],
         id="a-measure-word-past-the-phrase",
     ),
-    # An item is found at its first occurrence, so a later clause keeps its own words.
-    pytest.param(
-        "oda to kenya excluding the world bank, and World Bank loans to ghana",
-        "excluding the world bank",
-        [_org("World Bank")],
-        "oda to kenya ;, and World Bank loans to ghana",
-        ["excluding the world bank"],
-        [_out("world bank")],
-        id="a-later-clause-in-another-case",
-    ),
-    # Past the phrase, an item that is no source blanks nothing.
     pytest.param(
         "ODA excluding grants to Kenya",
         "excluding grants",
@@ -2307,6 +2286,15 @@ _SHORT_STRETCHES = [
         ["excluding grants"],
         [],
         id="a-place-after-the-item",
+    ),
+    pytest.param(
+        "oda to kenya excluding the world bank, and World Bank loans to ghana",
+        "excluding the world bank",
+        [_org("World Bank")],
+        "oda to kenya ;, and World Bank loans to ghana",
+        ["excluding the world bank"],
+        [_out("world bank")],
+        id="a-later-clause-in-another-case",
     ),
     # A source left out is never included for the measure, wherever else it is written.
     pytest.param(
@@ -2318,7 +2306,6 @@ _SHORT_STRETCHES = [
         [_out("the CRS")],
         id="a-source-written-twice",
     ),
-    # A span is found in any case; the query's words decide whether it names a source.
     pytest.param(
         "ODA to Kenya excluding world bank data",
         "excluding world bank data",
@@ -2328,28 +2315,65 @@ _SHORT_STRETCHES = [
         [_out("world bank")],
         id="a-name-in-lower-case",
     ),
+    # A residual include stays unless the stretch leaves out every source it names.
+    pytest.param(
+        "aid to Kenya from the DAC excluding the CRS",
+        "excluding the CRS",
+        [_src("the CRS")],
+        "aid to Kenya from the DAC ;",
+        ["excluding the CRS"],
+        [_in("DAC"), _out("the CRS")],
+        id="a-collection-less-one-member",
+    ),
+    # An item the read calls other, written only past the phrase, is disclosed on its own.
+    pytest.param(
+        "ODA to Kenya excluding, in 2020, loans",
+        "excluding",
+        [_other("loans")],
+        "ODA to Kenya ;, in 2020, loans",
+        ["loans", "excluding"],
+        [],
+        id="another-item-past-the-phrase",
+    ),
 ]
+
+
+def test_a_later_clause_keeps_the_source_a_stretch_leaves_out_of_another_measure(
+    dictionary: SourceDictionary,
+):
+    """The stretch leaves the IMF out of the measure of its own clause, and the later
+    clause's measure keeps its IMF include."""
+    query = "aid to Kenya excluding the imf, and IMF loans to Uganda"
+    reading = _left_out(query, "excluding the imf", items=[_org("IMF")], sources=dictionary)
+    scan = scan_sources(
+        reading.text,
+        dictionary=dictionary,
+        measures=["aid", "loans"],
+        entity_spans=["Kenya", "Uganda"],
+        index=get_index(),
+        left_out=reading.left_out,
+    )
+
+    assert reading.text == "aid to Kenya ;, and IMF loans to Uganda"
+    assert [list(mentions) for mentions in scan.per_measure] == [[_out("IMF")], [_in("IMF")]]
 
 
 @pytest.mark.parametrize(
     ("query", "stretch", "items", "text", "admitted", "mentions"), _SHORT_STRETCHES
 )
-def test_a_read_blanks_its_phrase_and_each_item_span_alone(
+def test_the_phrase_decides_the_blank_and_the_items_decide_the_scope(
     dictionary: SourceDictionary, query, stretch, items, text, admitted, mentions
 ):
     reading = _left_out(query, stretch, items=items, sources=dictionary)
     scan = scan_sources(
         reading.text,
         dictionary=dictionary,
-        measures=["ODA" if "ODA" in query else ("APD" if "APD" in query else "aid")],
+        measures=["ODA" if "ODA" in query.upper() else ("APD" if "APD" in query else "aid")],
         entity_spans=["Nigeria", "Kenya"],
         index=get_index(),
         left_out=reading.left_out,
     )
 
-    print(
-        "ROW", repr(reading.text), [s.phrase for s in reading.left_out], list(scan.per_measure[0])
-    )
     assert reading.text == text
     assert [s.phrase for s in reading.left_out] == admitted
     assert list(scan.per_measure[0]) == mentions
@@ -2829,6 +2853,7 @@ _DOOR_ROWS = [
         [],
         id="counted-only-past-the-cap",
     ),
+    # A stretch the part reports as not applied raises no organisation warning beside it.
     pytest.param(
         "ODA excluding debt relief and the World Bank to Nigeria",
         _read(("excluding debt relief and the World Bank", [_other("debt relief"), _WB])),
@@ -2836,7 +2861,7 @@ _DOOR_ROWS = [
         [_out("World Bank")],
         [(_DAC2A_TABLE, _OFFICIAL_DONORS)],
         6,
-        [(0, ["World Bank"])],
+        [],
         ["excluding debt relief and the World Bank"],
         id="more-than-sources",
     ),
@@ -3097,11 +3122,11 @@ def test_an_organisation_warning_quotes_the_phrase_up_to_the_qualifier_cap(
 ):
     """The warning quotes the stretch up to `max_dropped_qualifier_length` characters, as
     every dropped qualifier is quoted."""
-    filler = " and ".join(["debt relief"] * 30)
-    query = f"ODA to Nigeria excluding {filler} and the World Bank"
+    filler = ", ".join(["the World Bank"] * 20)
+    query = f"ODA to Nigeria excluding {filler}"
     phrase = query.removeprefix("ODA to Nigeria ")
     _, _, response, _ = _answer_through_raw_door(
-        monkeypatch, catalogue, query, _read((phrase, [_other("debt relief"), _WB]))
+        monkeypatch, catalogue, query, _read((phrase, [_WB]))
     )
     cap = config.settings().max_dropped_qualifier_length
 

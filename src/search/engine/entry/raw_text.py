@@ -762,6 +762,10 @@ async def _read_and_extract(
         )
         timing_read = now_ms() - t0
         reading = admit_exclusions(query, read, sources=sources)
+        if reading.outside:
+            logger.info(
+                "Exclusion read places %d item(s) outside their phrase; served", reading.outside
+            )
         if reading.text == query:
             result, usage, timing_extract = await speculative
             stands = True
@@ -1132,10 +1136,12 @@ class _ExtractionPrep:
             if (fact := _dropped_phrase_fact(phrase)) is not None:
                 facts[warning_key(warning)] = fact
         shown = _shown_specs(region, max_candidates=max_candidates)
+        # A stretch the part already reports as not applied raises no organisation warning.
+        reported = {exclusion.phrase for _, exclusion in unmet}
         warnings += [
             warning
             for exclusion in self.organisation_exclusions
-            if i in exclusion.targets
+            if i in exclusion.targets and exclusion.stretch.phrase not in reported
             for warning in exclusion.warnings(shown, scope=region.source_scope)
         ]
         if warnings:

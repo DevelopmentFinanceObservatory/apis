@@ -53,8 +53,6 @@ from search.engine.qualifier_match import label_runs
 from search.engine.response_cache_keys import normalise_query
 from search.engine.source_scan import (
     english_source_name,
-    refs_named,
-    source_name_spans,
     written_as_source,
 )
 from search.engine.source_scope import (
@@ -164,19 +162,21 @@ class LeftOut:
 @dataclass(frozen=True, slots=True)
 class QueryReading:
     """The words every reader after the door's read takes: `text`, the query with each
-    admitted stretch blanked, the query itself when no stretch is blanked."""
+    admitted stretch blanked, the query itself when no stretch is blanked. `outside` counts
+    the items the read placed outside their phrase, which make the read unfit to store."""
 
     text: str
     left_out: tuple[LeftOut, ...] = ()
+    outside: int = 0
 
     def compiled(self) -> tuple[object, ...]:
         """What the answer reads from this reading: the blanked text and, for each stretch,
         its quoted and judged words, its blanks, the words it leaves out casefolded less
         function words, which judge nothing (`state.exclusion_requirements`), and the
         references, mention words less the English words around a source's name
-        (`source_scan.english_source_name`, casefolded as the scope compares them), flags
-        and parties of the sources it leaves out, which the
-        source scope and the door's warnings read. Two readings that compile alike answer
+        (`source_scan.english_source_name`, casefolded as the scope compares them), kind,
+        parties and, for an organisation, publisher flag of the sources it leaves out, which
+        the source scope and the door's warnings read. Two readings that compile alike answer
         alike, whatever English names their reads gave one source."""
         return (
             self.text,
@@ -196,7 +196,7 @@ class QueryReading:
                             source.refs,
                             normalise_source_text(english_source_name(source.text)),
                             source.organisation,
-                            source.publisher,
+                            source.organisation and source.publisher,
                             source.parties,
                         )
                         for source in stretch.sources
@@ -252,10 +252,17 @@ async def read_exclusions(
     staged = for_stage(llm, "exclusion_read")
 
     def judge(read: ExclusionRead, _served: ExclusionRead, second: ExclusionRead) -> bool:
-        compiled = (
-            admit_exclusions(query, sample, sources=sources).compiled() for sample in (read, second)
+        first, other = (
+            admit_exclusions(query, sample, sources=sources) for sample in (read, second)
         )
-        if next(compiled) != next(compiled):
+        if first.outside:
+            logger.info(
+                "Exclusion read places %d item(s) outside their phrase; the read is served "
+                "unstored",
+                first.outside,
+            )
+            return False
+        if first.compiled() != other.compiled():
             logger.info("Exclusion read samples disagree; the read is served unstored")
             return False
         if isinstance(staged, LLM) and staged.extraction_store is not None:
@@ -467,104 +474,79 @@ def _left_out_words(left_out: list[str], shown: str, *, whole: bool) -> list[str
 
 @dataclass(frozen=True, slots=True)
 class _Located:
-    """One item of a read phrase at one of its occurrences: where the query writes its span
-    for that occurrence (`span`, offsets in the text) and the words it writes there
-    (`words`), whether the query writes the span at all (`written`), and whether a label run
-    holds the span past the phrase (`held_by_label`). An item written only outside the
-    occurrence's reach, or inside a label run, has no `span` and is left to the words that
-    write it."""
+    """One item of a read phrase at one of its occurrences. An item whose span the query
+    first writes, from the phrase's start, inside the phrase is inside it: `span` holds its
+    offsets in the text, clipped to the phrase, and `words` the words there, which the
+    stretch judges. Any other item has no `span`: `outside` says the query writes its span
+    only outside the phrase, `written` whether it writes it at all. `named_as` holds each
+    form in which the query writes a source or organisation item's span where it can name a
+    source (`source_scan.written_as_source`), wherever it lies, which its source is resolved
+    from."""
 
     item: ExcludedItem
     span: tuple[int, int] | None
     words: str
     written: bool
-    held_by_label: bool = False
+    outside: bool = False
+    named_as: tuple[str, ...] = ()
 
     @property
     def counts(self) -> bool:
-        """Whether the item counts toward what its stretch leaves out: it is blanked, or the
-        query writes it nowhere or only inside a label run, so it names no source and the
-        stretch is disclosed. An item written only at another occurrence of the phrase
-        belongs to that one."""
-        return self.span is not None or not self.written or self.held_by_label
+        """Whether the item counts toward what its phrase's stretch leaves out: all but an
+        item the read calls other that the query writes only outside the phrase, which is
+        disclosed on its own."""
+        return not (self.outside and self.item.kind == "other")
 
 
 def _locate(
-    item: ExcludedItem,
-    text: str,
-    phrase: tuple[int, int],
-    fold: Callable[[str], str],
-    *,
-    limit: int,
-    labels: Sequence[tuple[int, int]],
+    item: ExcludedItem, text: str, phrase: tuple[int, int], fold: Callable[[str], str]
 ) -> _Located:
-    """`item`, read at the occurrence `phrase` of its phrase in `text`, located by its span
-    (`_find`) at its first occurrence from the phrase's start to `limit`, the start of the
-    phrase's next occurrence, for a source or organisation its first written as a source
-    name can be. A span wholly past the phrase is a blank of its own, so it is
-    admitted as the phrase is, outside every longer label run (`qualifier_match.label_runs`):
-    "UN" in "UN peacekeeping" names the CRS channel, and a span that is a whole party label
-    ("World Bank") names that party. The words between the phrase and the span stay in the
-    text."""
+    """`item`, read at the occurrence `phrase` of its phrase in `text`, found by its span
+    (`_find`). Position decides only what the stretch judges: the item is inside the phrase
+    when its first occurrence from the phrase's start starts inside it, and its words are
+    those within the phrase ("grants to Kenya" read from "excluding grants" judges
+    "grants"). A source or organisation item names its source from every occurrence of its
+    span the query writes as a source name can be written (`source_scan.written_as_source`),
+    wherever it lies: "UN" read from "sauf un financement de l'UN" names the UN by "l'UN",
+    past the French article. Nothing outside the phrase is blanked."""
     start, end = phrase
     words = fold(item.span)
-    if not words:
-        return _Located(item, None, "", written=False)
-    found = _find(words, text, start, limit)
-    if not found:
-        return _Located(item, None, words, written=bool(_find(words, text)))
-    span = found[0]
-    if item.kind != "other":
-        # A source or organisation is where the query writes words that can name one: "UN"
-        # in "de l'UN", past the French article "un" (`source_scan.written_as_source`).
-        span = next((s for s in found if written_as_source(text[s[0] : s[1]])), span)
-    if span[0] >= end and any(
-        lo <= span[0] and span[1] <= hi and hi - lo > span[1] - span[0] for lo, hi in labels
-    ):
-        return _Located(item, None, words, written=True, held_by_label=True)
-    return _Located(item, span, text[span[0] : span[1]], written=True)
-
-
-def _past_blanks(
-    item: _Located, end: int, text: str, dictionary: SourceDictionary | None
-) -> list[tuple[int, int]]:
-    """What `item` blanks past its phrase, which ends at `end` in `text`: its whole span
-    where the span lies wholly past the phrase; where the span starts inside the phrase and
-    runs past it, the names past the phrase that the source dictionary matches for the
-    source the item names (`source_scan.source_name_spans`), and nothing for any other item,
-    so "grants to Kenya" read from "excluding grants" keeps "to Kenya" and "debt data from
-    the CRS" read as the CRS blanks "CRS"."""
-    if item.span is None or item.span[1] <= end:
-        return []
-    if item.span[0] >= end:
-        return [item.span]
-    if dictionary is None or item.item.kind == "other":
-        return []
-    source = _resolved(item.item, item.words, dictionary)
-    if source is None:
-        return []
-    return [
-        (item.span[0] + first, item.span[0] + last)
-        for first, last, words in source_name_spans(item.words, dictionary)
-        if item.span[0] + first >= end and refs_named(dictionary, words) & set(source.refs)
-    ]
+    found = _find(words, text) if words else []
+    named_as = (
+        tuple(dict.fromkeys(text[s:e] for s, e in found if written_as_source(text[s:e])))
+        if item.kind != "other"
+        else ()
+    )
+    first = next(((s, e) for s, e in found if s >= start), None)
+    if first is not None and first[0] < end:
+        clipped = (first[0], min(first[1], end))
+        return _Located(
+            item, clipped, text[clipped[0] : clipped[1]], written=True, named_as=named_as
+        )
+    return _Located(item, None, words, written=bool(found), outside=bool(found), named_as=named_as)
 
 
 def _excluded_sources(
     items: Sequence[_Located], dictionary: SourceDictionary | None
 ) -> tuple[tuple[ExcludedSource, ...], bool]:
     """The sources `items` name, once each, and whether every item names one: each source or
-    organisation the stretch blanks that the source dictionary resolves (`_resolved`). An
-    item whose span the query writes nowhere the stretch blanks names none, so its stretch
-    is disclosed."""
+    organisation item whose words, as the query writes them somewhere where they can name a
+    source (`_Located.named_as`), or whose English name, the source dictionary resolves
+    (`_resolved`), whichever occurrence resolves. An item the query writes nowhere, or only
+    as words no source is written as, names none, so its stretch is disclosed."""
     if dictionary is None:
         return (), False
     found: dict[tuple[str, ...], ExcludedSource] = {}
     every = bool(items)
     for located in items:
-        source = None
-        if located.item.kind != "other" and located.span is not None:
-            source = _resolved(located.item, located.words, dictionary)
+        source = next(
+            (
+                resolved
+                for written in located.named_as
+                if (resolved := _resolved(located.item, written, dictionary)) is not None
+            ),
+            None,
+        )
         if source is None:
             every = False
             continue
@@ -627,23 +609,26 @@ def admit_exclusions(
        what outlives them is blanked, so "not including multilateral or humanitarian aid"
        leaves "not including multilateral ;", which still states the bilateral scope.
 
-    Every string the read returns is found by one locator (`_find`), each item at its first
-    occurrence from the phrase's start (`_locate`). The blanks are each occurrence of a
-    phrase and what its items blank past it (`_past_blanks`): an item wholly after the
-    phrase, which passes the label-run check as a phrase does, and, for a source item
-    running past the phrase, the source's names there. No word between them is blanked: a
-    read of "excluding data" that leaves out "CRS" in "ODA excluding data from the CRS for
-    Kenya" blanks "ODA ; from the ; for Kenya", and Kenya still reaches extraction.
+    The phrase decides the blank and the items decide the scope. Only each occurrence of a
+    phrase is blanked, found by the one locator every string the read returns is found by
+    (`_find`); an item's span is never blanked. An item is inside the phrase when the query
+    first writes its span, from the phrase's start, inside the phrase (`_locate`).
 
     A phrase splits into one stretch per negation cue (`_pieces`), each leaving out the items
-    its own words hold, and the last also those written after the phrase, which it quotes
-    and judges after an ellipsis ("excluding data … CRS"). Stretches are keyed by their
-    casefolded words, so one the query writes in two cases is one, quoted as first written. Under `sources`,
-    the dictionary the door scans the query with, the sources a stretch leaves out are its
-    blanked items that the dictionary resolves (`_excluded_sources`), which the source scope
-    and the door's warnings read. A stretch the query does not write as read, even so
-    normalised, splits the same way and is kept unblanked with no `at` and no source, so the
-    answer discloses it. A query with no stretch blanked comes back as it was written.
+    inside its own words, and the last also the source and organisation items written
+    outside the phrase. Stretches are keyed by their casefolded words, so one the query
+    writes in two cases is one, quoted as first written. Under `sources`, the dictionary the
+    door scans the query with, the sources a stretch leaves out are its source and
+    organisation items the dictionary resolves (`_excluded_sources`), inside the phrase or
+    written as a source name anywhere in the query, which the source scope reads at the
+    phrase's blank and the door's warnings read: "excluding data" read as leaving out "CRS"
+    in "ODA excluding data from the CRS for Kenya" blanks "ODA ; from the CRS for Kenya" and
+    leaves the CRS out. An item the read calls other that the query writes only outside the
+    phrase cannot be left out, since extraction reads its words, so it is a stretch of its
+    own words, unblanked and disclosed. `QueryReading.outside` counts the items written only
+    outside their phrase. A stretch the query does not write as read, even so normalised,
+    splits the same way and is kept unblanked with no `at` and no source, so the answer
+    discloses it. A query with no stretch blanked comes back as it was written.
     """
     if not read.exclusions:
         return QueryReading(text=query)
@@ -658,7 +643,7 @@ def admit_exclusions(
     shown: dict[str, str] = {}
     ranges: dict[str, list[tuple[int, int]]] = {}
     held: dict[str, list[_Located]] = {}
-    item_blanks: list[tuple[int, int]] = []
+    outside = 0
     for exclusion in read.exclusions:
         phrase = base.fold(exclusion.phrase)
         if not phrase or len(phrase) >= len(normal):
@@ -669,16 +654,12 @@ def admit_exclusions(
                 labels = label_runs(normal, get_index(), get_measure_index())
             if any(lo <= s and e <= hi for s, e in found for lo, hi in labels):
                 continue
-            limits = [*(s for s, _ in found[1:]), len(normal)]
             readings = [
                 (
                     (start, end),
-                    [
-                        _locate(item, normal, (start, end), base.fold, limit=limit, labels=labels)
-                        for item in exclusion.items
-                    ],
+                    [_locate(item, normal, (start, end), base.fold) for item in exclusion.items],
                 )
-                for (start, end), limit in zip(found, limits, strict=True)
+                for start, end in found
             ]
         else:
             readings = [
@@ -690,16 +671,15 @@ def admit_exclusions(
         for occurrence, located in readings:
             text = phrase if occurrence is None else normal[slice(*occurrence)]
             origin = 0 if occurrence is None else occurrence[0]
-            end = origin + len(text)
-            # What the items blank past the phrase, each its own blank (`_past_blanks`).
-            past = sorted(
-                {
-                    span
-                    for item in located
-                    if occurrence is not None
-                    for span in _past_blanks(item, end, normal, sources)
-                }
-            )
+            outside += sum(item.outside for item in located)
+            for item in located:
+                if not item.counts:
+                    # Extraction reads its words, so it cannot be left out: disclosed alone.
+                    key = item.words.casefold()
+                    quoted.setdefault(key, item.words)
+                    shown.setdefault(key, item.words)
+                    things.setdefault(key, []).append(item.words)
+                    held.setdefault(key, [])
             # An item the query writes only outside the stretch is none of its words.
             spans = list(
                 dict.fromkeys(item.words for item in located if item.counts and item.words)
@@ -709,27 +689,22 @@ def admit_exclusions(
             )
             pieces = _pieces(text, intake, left_words)
             for index, piece in enumerate(pieces):
-                # The last stretch also states the items written past the phrase, which its
-                # blanks remove and the answer judges.
-                last = index == len(pieces) - 1
-                beyond = "".join(f" … {normal[s:e]}" for s, e in past) if last else ""
-                stretch = text[slice(*piece.phrase)] + beyond
+                stretch = text[slice(*piece.phrase)]
                 key = stretch.casefold()
                 quoted.setdefault(key, stretch)
-                words = shown.setdefault(key, text[slice(*piece.shown)] + beyond)
+                words = shown.setdefault(key, text[slice(*piece.shown)])
                 things.setdefault(key, []).extend(
                     _left_out_words(spans, words, whole=piece.blank == (0, len(text)))
                 )
                 held.setdefault(key, []).extend(
                     item
                     for item in located
-                    if item.counts and _piece_of(item, origin, pieces, len(text)) == index
+                    if item.counts and _piece_of(item, origin, pieces) == index
                 )
                 if occurrence is not None:
                     ranges.setdefault(key, []).append(
                         (origin + piece.blank[0], origin + piece.blank[1])
                     )
-            item_blanks += past
     if not things:
         return QueryReading(text=query)
     named = {key: _excluded_sources(held[key], sources) for key in things}
@@ -740,13 +715,13 @@ def admit_exclusions(
                 LeftOut(quoted[key], _distinct(words), (), shown[key], *named[key])
                 for key, words in things.items()
             ),
+            outside=outside,
         )
 
     starts, ends, source = base.starts, base.ends, base.source
     blanks: list[tuple[int, int]] = []
     for start, end in sorted(
-        (starts[s], ends[e - 1])
-        for s, e in [*(span for spans in ranges.values() for span in spans), *item_blanks]
+        (starts[s], ends[e - 1]) for s, e in (span for spans in ranges.values() for span in spans)
     ):
         if blanks and start < blanks[-1][1]:
             blanks[-1] = (blanks[-1][0], max(end, blanks[-1][1]))
@@ -776,17 +751,17 @@ def admit_exclusions(
             LeftOut(quoted[key], _distinct(words), blanks_of(key), shown[key], *named[key])
             for key, words in things.items()
         ),
+        outside=outside,
     )
 
 
-def _piece_of(item: _Located, origin: int, pieces: Sequence[_Piece], length: int) -> int:
-    """The index of the piece of a phrase at `origin`, `length` long, that holds `item`: the
-    piece whose words hold its span, the last for a span past the phrase, else the first."""
+def _piece_of(item: _Located, origin: int, pieces: Sequence[_Piece]) -> int:
+    """The index of the piece of a phrase at `origin` that holds `item`: the piece whose words
+    hold its span, the last for an item written outside the phrase, which follows it, else
+    the first."""
     if item.span is None:
-        return 0
+        return len(pieces) - 1 if item.outside else 0
     offset = item.span[0] - origin
-    if offset >= length:
-        return len(pieces) - 1
     return next(
         (index for index, piece in enumerate(pieces) if piece.shown[0] <= offset < piece.shown[1]),
         0,
