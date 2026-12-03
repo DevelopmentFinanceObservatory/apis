@@ -40,7 +40,6 @@ _DEBT_SERVICE = "Principal and interest actually paid on external debt."
 _INDEX = CodeIndex(
     stamp=IndexStamp(
         graph_endpoint="https://graph.test",
-        exported_at="2026-10-11T00:00:00Z",
         code_counts={"crsPurpose": 1},
         statvar_shape_counts={},
         content_hash="index-hash",

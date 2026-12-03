@@ -321,7 +321,6 @@ def _code_index(shapes: Iterable[FrameShape]) -> CodeIndex:
     return CodeIndex(
         stamp=IndexStamp(
             graph_endpoint="https://example.test/core/api",
-            exported_at="2026-12-01T00:00:00Z",
             code_counts={},
             statvar_shape_counts={},
             content_hash="0" * 8,

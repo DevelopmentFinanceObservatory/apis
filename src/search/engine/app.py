@@ -50,7 +50,7 @@ from pydantic import ValidationError
 import graph_generation.config as generation_config
 import search.engine.clients.llm as _llm_mod
 from code_index.query import CodeIndex
-from code_index.shared import get_index, per_index
+from code_index.shared import get_index, per_index_read
 from dc_sdmx import SdmxClient as MaterialiseSdmxClient
 from dfo_platform import Envelope, HealthResponse, ProblemSpec, health_response, refusal
 from dfo_platform.app import Surface
@@ -403,7 +403,7 @@ def search_documents() -> SearchDocuments:
     """Freeze the public schema, and the capability document of the index `get_index()` returns. Build
     errors propagate."""
 
-    @per_index
+    @per_index_read
     def capabilities(index: CodeIndex) -> FrozenJSON:
         return freeze_public_json(build_capabilities(index).model_dump(mode="json"), max_age=300)
 

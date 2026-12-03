@@ -96,6 +96,7 @@ from datasets_api.warnings import DATASETS_WARNING_CATALOGUE, REPORTERS_SUMMED
 from dc_graph import GraphReadError
 from description.citation import citation_line, figures_processed
 from dfo_platform.roles import FlowFamily, axis_for_role, role_wording
+from graph_release.context import current_release
 from materialise import MaterialisationRequest
 from materialise.bundle import BUNDLE_CODE_CATALOGUE
 from materialise.cadence import cadence_label
@@ -1108,10 +1109,11 @@ def citation_healed_from(
 
 
 def _code_index_stamp_entry(code_index: CodeIndex) -> dict[str, object]:
-    """Returns the three code-index stamp fields carried in the trace."""
+    """Returns the three code-index stamp fields carried in the trace. `exported_at` is the
+    bound release's read time, the index's lineage."""
     return {
         "content_hash": code_index.stamp.content_hash,
-        "exported_at": code_index.stamp.exported_at,
+        "exported_at": current_release().exported_at,
         "graph_endpoint": code_index.stamp.graph_endpoint,
     }
 
@@ -1212,6 +1214,7 @@ def manifest_output_options(
         capability_version=capability_version,
         build=materialiser_build,
         code_index_stamp=code_index.stamp,
+        exported_at=current_release().exported_at,
         declarations=code_index.declarations,
         settings=settings,
     )
@@ -1249,6 +1252,7 @@ def recorded_output_options(
         capability_version=capability_version,
         build=materialiser_build,
         code_index_stamp=code_index.stamp,
+        exported_at=current_release().exported_at,
         declarations=code_index.declarations,
         settings=settings,
     )

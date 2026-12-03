@@ -1,5 +1,6 @@
 """The code and measure indexes a request reads, `dataset_of`, the dataset a provenance's rows
-carry, and `per_index`, the memo for values derived from one code index.
+carry, `per_index`, the memo for values derived from one code index, and `per_index_read`, the
+memo for values that also report the index's lineage.
 
 Both indexes are the serving views of the graph release bound to the current context
 (`graph_release.service.ReleaseViews`), so a request reads its release's indexes and none
@@ -14,7 +15,7 @@ from collections.abc import Callable
 
 from code_index.query import CodeIndex
 from code_index.types import MeasureIndex
-from graph_release.context import current_views
+from graph_release.context import current_release, current_views
 
 
 def get_index() -> CodeIndex:
@@ -59,4 +60,29 @@ def per_index[T](build: Callable[[CodeIndex], T]) -> Callable[[CodeIndex], T]:
     return cached
 
 
-__all__ = ["dataset_of", "get_index", "get_measure_index", "per_index"]
+def per_index_read[T](build: Callable[[CodeIndex], T]) -> Callable[[CodeIndex], T]:
+    """Memoise `build` as `per_index` does, and also on the bound release's read time
+    (`graph_release.service.Release.exported_at`), for a value that reports the index's lineage.
+
+    One index serves every release whose `code_index_blocks` part is equal, and its lineage is
+    the serving release's, so a value naming it is held per index and read time. Each index
+    holds the value of the last read time it was called under. Raises
+    `graph_release.context.ReleaseNotBound` when no release is bound.
+    """
+    held_by_index = per_index(lambda _index: dict[str, T]())
+
+    def cached(index: CodeIndex) -> T:
+        read_at = current_release().exported_at
+        held = held_by_index(index)
+        try:
+            return held[read_at]
+        except KeyError:
+            value = build(index)
+            held.clear()
+            held[read_at] = value
+            return value
+
+    return cached
+
+
+__all__ = ["dataset_of", "get_index", "get_measure_index", "per_index", "per_index_read"]

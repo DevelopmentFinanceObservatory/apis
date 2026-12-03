@@ -446,7 +446,6 @@ def _ledger_parties() -> dict[str, PartyRow]:
     index = CodeIndex(
         stamp=IndexStamp(
             graph_endpoint="https://fixture.example.org",
-            exported_at="2026-10-01T00:00:00Z",
             code_counts={},
             statvar_shape_counts={},
             content_hash="sha256:fixture",

@@ -3134,9 +3134,10 @@ def export_index(
     whole markers (`export_parties`, read through `party_reader`), each dataset row's members
     from `coverage`, and the stamp.
 
-    The stamp holds only what the blocks determine and `graph_endpoint`: an empty
-    `exported_at` and no `coverage_build`, which `graph_release.views` fills from the release
-    manifest, so an unchanged index keeps its bytes. `statvars_without_coverage` counts the
+    The stamp holds only what the blocks determine and `graph_endpoint`, so an unchanged index
+    keeps its bytes. Its empty `exported_at` and null `coverage_build` keep the document's
+    format; `code_index.loader` reads neither, and the serving release carries both
+    (`graph_release.service.Release`). `statvars_without_coverage` counts the
     StatVar rows `coverage` gives no provenance, those no series measures.
 
     Raises `ExportRefused` where a step refuses the graph or the declarations. Whether the

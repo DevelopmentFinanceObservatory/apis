@@ -58,7 +58,7 @@ from dfo_platform.build import build_commit
 from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
 from dfo_platform.config import CallerSettings, PublicSiteSettings
 from dfo_platform.problem import Cause
-from graph_release.context import bound_release
+from graph_release.context import bound_release, current_release
 from materialise.trace import UNKNOWN_FAMILY, StatedFamily, parse_recorded_family
 from origin_catalogue import current_catalogue
 from series_coverage.index import Estimate
@@ -1558,6 +1558,7 @@ def test_capabilities_route_serves_gzip_when_accepted() -> None:
             capability_version=DATASETS_CAPABILITY_VERSION,
             build=build_commit(),
             code_index_stamp=get_index().stamp,
+            exported_at=current_release().exported_at,
             declarations=get_index().declarations,
             settings=DatasetsBuildSettings(),
         ).model_dump(mode="json")
@@ -1592,6 +1593,7 @@ def test_capabilities_route_identity_bytes_match_the_builder() -> None:
             capability_version=DATASETS_CAPABILITY_VERSION,
             build=build_commit(),
             code_index_stamp=get_index().stamp,
+            exported_at=current_release().exported_at,
             declarations=get_index().declarations,
             settings=DatasetsBuildSettings(),
         ).model_dump(mode="json")

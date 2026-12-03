@@ -107,6 +107,7 @@ from graph_release.views import (
     coverage_view_build,
     entities_view_build,
     imported_data_digest,
+    release_exported_at,
 )
 from series_coverage.index import CoverageIndex
 
@@ -253,7 +254,9 @@ class ViewReuse:
     takes over holds Python objects and Arrow and numpy buffers of its own, none mapped from a
     part file, so it keeps nothing of the served release alive. The views keep their own memos
     (the coverage index's admitted facet sets, the origin view's base summaries of the last few
-    catalogue builds), so a view taken over keeps what they hold."""
+    catalogue builds), and the memos held per code index object (`code_index.shared.per_index`)
+    keep theirs, so a view taken over keeps what they hold. The code index holds no lineage of
+    the release that built it (`Release.exported_at`)."""
 
     def __init__(self, served: Release | None = None) -> None:
         self._served = served
@@ -352,6 +355,14 @@ class Release:
     @property
     def release_id(self) -> str:
         return self.loaded.manifest.release_id
+
+    @property
+    def exported_at(self) -> str:
+        """The read time of this release, as its code index's lineage reports it
+        (`graph_release.views.release_exported_at`). The code index holds no lineage, since one
+        index serves every release whose blocks are equal; `release_id` names the coverage its
+        export joined."""
+        return release_exported_at(self.loaded.manifest)
 
     @cached_property
     def imported_data(self) -> str:

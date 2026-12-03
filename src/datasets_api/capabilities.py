@@ -4,8 +4,11 @@ Published caps come from enforced constants. Mint input kinds and formats report
 liveness. Revision provenance is disabled. An unbound facet axis takes the default its StatVar
 declares in the graph, and otherwise this deployment's fallback policy when candidates exist.
 
-Callers supply `capability_version`, `build`, `code_index_stamp`, and `declarations` to avoid a
-self-referential version hash and keep this module independent of the code-index loader.
+Callers supply `capability_version`, `build`, `code_index_stamp`, `exported_at`, and
+`declarations` to avoid a self-referential version hash and keep this module independent of the
+code-index loader. `exported_at` is the serving release's read time
+(`graph_release.service.Release.exported_at`), the code index's lineage, which the index stamp
+does not hold.
 `decode_code_systems` comes from `code_index_stamp.code_counts`. Decoding is always enabled for
 those systems, while `enrichment_fields` reflects the separately configurable field gate.
 """
@@ -278,6 +281,7 @@ def build_capabilities(
     capability_version: str,
     build: str,
     code_index_stamp: IndexStamp,
+    exported_at: str,
     declarations: Mapping[str, CodeSystemDeclaration],
     settings: DatasetsBuildSettings,
 ) -> Capabilities:
@@ -327,7 +331,7 @@ def build_capabilities(
         ),
         code_index=CodeIndexStamp(
             content_hash=code_index_stamp.content_hash,
-            exported_at=code_index_stamp.exported_at,
+            exported_at=exported_at,
             code_counts=dict(code_index_stamp.code_counts),
         ),
     )

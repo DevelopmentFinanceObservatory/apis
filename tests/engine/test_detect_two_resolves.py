@@ -163,7 +163,6 @@ def _grant_equivalent_index() -> CodeIndex:
     return CodeIndex(
         stamp=IndexStamp(
             graph_endpoint="https://fixture.example.org",
-            exported_at="2026-10-09T00:00:00Z",
             code_counts={},
             statvar_shape_counts={},
             content_hash="sha256:fixture",
