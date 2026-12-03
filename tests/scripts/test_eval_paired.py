@@ -32,8 +32,9 @@ from origin_catalogue import current_catalogue
 from search.engine.errors import GraphReadFailure
 from search.eval.cases import Case, asserted_checks, load_cases
 from search.eval.checks import ANSWER, Result, Verdict, answer_result
-from search.eval.gate import BLOCKING, Outcome
-from search.eval.runner import run_cases
+from search.eval.gate import BLOCKING, Judgement, Outcome
+from search.eval.runner import Sample, run_cases
+from search.eval.summary import pr_comment_markdown
 from search.models import RESOLVE_RESPONSE_ADAPTER
 from tests.conftest import _build_worked_example_response
 from tests.graph_release.support import build_view_release
@@ -269,21 +270,30 @@ def test_a_scripted_regression_exits_1_naming_the_case_and_check(corpus, tmp_pat
     assert report["cases"]["eth-steady"]["checks"]["groundedness"]["verdict"] == "pass"
     assert report["case_set"]["deleted"] == ["gone"]
     assert regressed["checks"]["answer"]["verdict"] == "regression"
-    # The passing case takes one head sample. The regressing case takes all three and one
-    # confirm sample, and only it runs at base.
+    # The passing case takes one head sample and one probe sample. The regressing case takes
+    # all three on each side, its probe sample among them, and one confirm sample.
     assert head_posts == {REGRESSING: 4, STEADY: 1}
-    assert base_posts == {REGRESSING: 4}
+    assert base_posts == {REGRESSING: 4, STEADY: 1}
+    assert len(regressed["samples"]["base"]) == 3
+    assert (regressed["movement"], report["cases"]["eth-steady"]["movement"]) == (
+        "regressed",
+        "unchanged",
+    )
     summary = (tmp_path / "summary.md").read_text()
     assert "| `eth-health` | entities | regression |" in summary
     assert summary.index("Blocking verdicts") < summary.index("Deleted cases")
 
 
-def test_matching_apps_exit_0_on_one_head_sample_each_without_a_base_run(corpus, tmp_path):
+def test_matching_apps_exit_0_on_one_sample_a_side(corpus, tmp_path):
     code, head_posts, base_posts = run_driver(paired_args(corpus, tmp_path), head=steady)
 
     assert code == 0
-    assert head_posts == {REGRESSING: 1, STEADY: 1}
-    assert not base_posts
+    assert head_posts == base_posts == {REGRESSING: 1, STEADY: 1}
+    report = json.loads((tmp_path / "report.json").read_text())
+    for entry in report["cases"].values():
+        assert entry["movement"] == "unchanged"
+        assert entry["rate_pair"] == {"head": True, "base": True}
+        assert "base" not in entry["samples"]
 
 
 def test_every_check_read_sees_the_served_graph_release(corpus, tmp_path):
@@ -527,8 +537,12 @@ def test_paired_mode_refuses_the_run_record_options(corpus, tmp_path):
     assert raised.value.code == 2
 
 
+def _report(tmp_path: Path) -> dict:
+    return json.loads((tmp_path / "report.json").read_text())
+
+
 def _verdicts(tmp_path: Path, case_id: str) -> dict[str, str]:
-    report = json.loads((tmp_path / "report.json").read_text())
+    report = _report(tmp_path)
     return {name: e["verdict"] for name, e in report["cases"][case_id]["checks"].items()}
 
 
@@ -614,7 +628,10 @@ def test_a_rejected_head_request_passes_a_case_expecting_that_problem(tmp_path):
 
     assert code == 0
     assert set(_verdicts(tmp_path, "rejected").values()) == {"pass"}
-    assert (head_posts, base_posts) == ({STEADY: 1}, {})
+    # Base answers where the case expects the refusal, so the case improved: three samples
+    # a side and a confirm pair.
+    assert (head_posts, base_posts) == ({STEADY: 4}, {STEADY: 4})
+    assert _report(tmp_path)["cases"]["rejected"]["movement"] == "improved"
 
 
 @pytest.mark.parametrize(
@@ -800,6 +817,11 @@ def test_a_head_timeout_is_judged_against_base(tmp_path, base, code, verdict):
 
     assert result == code
     report = json.loads((tmp_path / "report.json").read_text())
+    # Head's first 504 and then the confirm head's, or the probe's, which the base round
+    # reuses without counting it again.
+    assert report["timeouts"] == 2
+    # Only the probe that timed out at base counts; eth-steady's probe answered.
+    assert report["probe_failures"] == (1 if verdict == "infra" else 0)
     checks = report["cases"]["eth-health"]["checks"]
     assert (checks["task_outcome"]["verdict"], checks["answer"]["verdict"]) == (verdict, verdict)
     assert (checks["entities"]["verdict"], checks["entities"]["fixed"]) == ("known_failure", False)
@@ -830,7 +852,11 @@ def test_a_head_run_with_one_failed_sample_passes_on_the_samples_that_answered(c
         "entities": ("pass", False),
     }
     assert head_posts[REGRESSING] == 3
-    assert not base_posts
+    # Only the probe ran at base. Head's first sample failed on infrastructure, so the case
+    # has no rate pair, and its 504 is counted.
+    assert base_posts == {REGRESSING: 1, STEADY: 1}
+    assert report["cases"]["eth-health"]["rate_pair"] is None
+    assert report["timeouts"] == 1
 
 
 def _known_disposition_sample(case: Case, asserted: Verdict) -> m.SampleScore:
@@ -906,3 +932,372 @@ def test_a_repeated_case_gates_on_every_run_giving_one_answer(tmp_path, head, co
     assert report["cases"]["eth-steady"]["checks"]["agreement"]["verdict"] == verdict
     assert report["cases"]["eth-steady"]["checks"]["entities"]["verdict"] == "pass"
     assert head_posts[STEADY] == posts
+
+
+def test_the_header_names_the_head_commit_and_each_case_its_known_failure_issue(tmp_path):
+    known = f"- id: eth-health\n  query: {REGRESSING}\n  known_failure: {{issue: 1201, checks: [measure]}}\n"
+    cases = CASES.replace(f"- id: eth-health\n  query: {REGRESSING}\n", known)
+    corpus = make_corpus(tmp_path, base=cases, head=cases)
+
+    run_driver(paired_args(corpus, tmp_path), head=steady)
+
+    report = _report(tmp_path)
+    head = subprocess.run(
+        ["git", "-C", str(corpus), "rev-parse", "HEAD"], capture_output=True, text=True, check=True
+    ).stdout.strip()
+    assert (report["head_sha"], report["timeouts"]) == (head, 0)
+    issues = {c: e["known_failure_issue"] for c, e in report["cases"].items()}
+    assert issues == {"eth-health": 1201, "eth-steady": None}
+
+
+def test_a_case_head_fixes_is_improved_after_the_extension_and_the_confirm_pair(corpus, tmp_path):
+    """Head answers right and base names the wrong recipient. The first probe sample fails
+    plainly, so both sides take their three samples and one confirm pair agrees."""
+    code, head_posts, base_posts = run_driver(
+        paired_args(corpus, tmp_path), head=steady, base=regressing
+    )
+
+    assert code == 0
+    assert head_posts == base_posts == {REGRESSING: 4, STEADY: 1}
+    entry = _report(tmp_path)["cases"]["eth-health"]
+    assert entry["movement"] == "improved"
+    assert entry["rate_pair"] == {"head": True, "base": False}
+    assert [len(entry["samples"][r]) for r in ("head", "base_probe", "base")] == [3, 1, 3]
+    assert entry["checks"]["answer"]["confirm_base"][0]["verdict"] == "fail"
+    assert _report(tmp_path)["cases"]["eth-steady"]["movement"] == "unchanged"
+
+
+@pytest.mark.parametrize(
+    ("head", "base", "headline", "section"),
+    [
+        pytest.param(None, None, "⚠️ 1 regression", "### Regressions (1)", id="regressed"),
+        pytest.param(steady, regressing, "✅ 1 improved", "### Improved (1)", id="improved"),
+    ],
+)
+def test_the_driver_report_renders_as_the_pr_comment(
+    corpus, tmp_path, head, base, headline, section
+):
+    """The report the driver writes, not a hand-built fixture, renders the comment."""
+    sides = {k: v for k, v in (("head", head), ("base", base)) if v is not None}
+    run_driver(paired_args(corpus, tmp_path), **sides)
+    report = _report(tmp_path)
+
+    comment = pr_comment_markdown(report, run_url="https://run", shards=1, reasons={})
+
+    assert comment.splitlines()[0] == f"<!-- eval-gate-report head={report['head_sha']} -->"
+    assert headline in comment.splitlines()[1]
+    assert section in comment
+    assert "`eth-health`" in comment
+
+
+@pytest.mark.parametrize(
+    ("base", "posts", "confirmed"),
+    [
+        pytest.param(
+            for_regressing(lambda q, n: (200, kenya() if n <= 3 else answer())),
+            4,
+            True,
+            id="confirm-base-passes",
+        ),
+        pytest.param(
+            for_regressing(lambda q, n: (200, kenya() if n == 1 else answer())),
+            3,
+            False,
+            id="extension-base-passes",
+        ),
+    ],
+)
+def test_an_improvement_the_samples_do_not_bear_out_is_unstable(
+    corpus, tmp_path, base, posts, confirmed
+):
+    """A base right on a later sample, of the extension or of the confirm pair, leaves no
+    improvement. Only a candidate the extension bears out takes the confirm pair."""
+    code, head_posts, base_posts = run_driver(paired_args(corpus, tmp_path), head=steady, base=base)
+
+    assert code == 0
+    assert (head_posts[REGRESSING], base_posts[REGRESSING]) == (posts, posts)
+    entry = _report(tmp_path)["cases"]["eth-health"]
+    assert entry["movement"] == "unstable"
+    assert ("confirm_base" in entry["samples"]) is confirmed
+    assert entry["rate_pair"] == {"head": True, "base": False}
+
+
+@pytest.mark.parametrize(
+    ("first_failing_post", "confirmed"),
+    [pytest.param(2, False, id="base-extension"), pytest.param(4, True, id="confirm-base")],
+)
+def test_an_improvement_check_lost_to_infrastructure_is_not_judged(
+    corpus, tmp_path, first_failing_post, confirmed
+):
+    """Base fails plainly on the probe, then its extension or its confirm sample fails on
+    infrastructure: the candidate is neither improved nor unstable but not judged."""
+    base = for_regressing(
+        lambda q, n: (200, kenya()) if n < first_failing_post else (503, problem(503, "busy"))
+    )
+
+    code, _, _ = run_driver(paired_args(corpus, tmp_path), head=steady, base=base)
+
+    assert code == 0
+    entry = _report(tmp_path)["cases"]["eth-health"]
+    assert (entry["movement"], entry["improvement_lost"]) == ("not_judged", True)
+    assert ("confirm_base" in entry["samples"]) is confirmed
+    assert entry["rate_pair"] == {"head": True, "base": False}
+    assert _report(tmp_path)["cases"]["eth-steady"]["improvement_lost"] is False
+
+
+def test_a_degraded_base_extension_loses_the_improvement_check(corpus, tmp_path):
+    """The probe fails plainly, then a base extension sample stays degraded after its
+    retries: the gate reads such a base as inconclusive, so the candidate is not judged."""
+
+    def degraded_after_probe(query: str, n: int) -> tuple[int, dict]:
+        body = kenya()
+        if n > 1:
+            body["diagnostics"]["timed_out"] = True
+        return 200, body
+
+    code, _, _ = run_driver(
+        paired_args(corpus, tmp_path), head=steady, base=for_regressing(degraded_after_probe)
+    )
+
+    assert code == 0
+    entry = _report(tmp_path)["cases"]["eth-health"]
+    assert (entry["movement"], entry["improvement_lost"]) == ("not_judged", True)
+
+
+def test_a_degraded_probe_failure_is_no_improvement_candidate(corpus, tmp_path):
+    def degraded_kenya(query: str, n: int) -> tuple[int, dict]:
+        body = kenya()
+        body["diagnostics"]["timed_out"] = True
+        return 200, body
+
+    code, head_posts, base_posts = run_driver(
+        paired_args(corpus, tmp_path), head=steady, base=for_regressing(degraded_kenya)
+    )
+
+    assert code == 0
+    # One probe sample, retried twice as degraded; no extension and no confirm pair.
+    assert (head_posts[REGRESSING], base_posts[REGRESSING]) == (1, 3)
+    assert _report(tmp_path)["cases"]["eth-health"]["movement"] == "unchanged"
+
+
+def test_a_base_round_reuses_the_probe_sample(corpus, tmp_path):
+    """With two samples a side the regressing case posts once more at base for its base
+    round, then once for the confirm pair: the probe is the base round's first sample."""
+    code, _, base_posts = run_driver([*paired_args(corpus, tmp_path), "--samples=2"])
+
+    assert code == 1
+    assert base_posts == {REGRESSING: 3, STEADY: 1}
+    samples = _report(tmp_path)["cases"]["eth-health"]["samples"]
+    assert len(samples["base"]) == 2
+    assert samples["base"][0]["trace_id"] == samples["base_probe"][0]["trace_id"]
+
+
+def test_a_base_round_extends_a_repeated_probe_to_exactly_the_samples(tmp_path):
+    """A case with `repeat: 2` probes twice at base; at three samples its base round adds one
+    sample, not another `repeat`."""
+    repeated = CASES.replace(f"  query: {REGRESSING}\n", f"  query: {REGRESSING}\n  repeat: 2\n")
+    corpus = make_corpus(tmp_path, base=repeated, head=repeated)
+
+    code, _, base_posts = run_driver([*paired_args(corpus, tmp_path), "--case=eth-health"])
+
+    assert code == 1
+    samples = _report(tmp_path)["cases"]["eth-health"]["samples"]
+    assert (len(samples["base_probe"]), len(samples["base"])) == (2, 3)
+    # Two probe posts, one to extend them to three, then the confirm pair's `repeat` of two.
+    assert base_posts[REGRESSING] == 5
+
+
+@pytest.mark.parametrize("concurrency", [1, 2])
+def test_the_head_round_and_the_probe_share_one_bound_on_posts(corpus, tmp_path, concurrency):
+    """Two cases a side, run side by side, never hold more than ``--concurrency`` posts in
+    flight across both apps."""
+    in_flight = Counter()
+
+    def counting_app(reply: Reply) -> Starlette:
+        async def resolve(request: Request) -> JSONResponse:
+            in_flight["now"] += 1
+            in_flight["max"] = max(in_flight["max"], in_flight["now"])
+            await asyncio.sleep(0.02)
+            in_flight["now"] -= 1
+            status, body = reply((await request.json())["input"]["query"], 1)
+            return JSONResponse(body, status_code=status)
+
+        async def schema(request: Request) -> JSONResponse:
+            response = RESOLVE_RESPONSE_ADAPTER.json_schema(mode="serialization")
+            return JSONResponse({"schema_version": 1, "request": {}, "response": response})
+
+        return Starlette(
+            routes=[
+                Route("/api/search/json-schema", schema),
+                Route("/api/search/resolve", resolve, methods=["POST"]),
+            ]
+        )
+
+    args = m._parser().parse_args([*paired_args(corpus, tmp_path), f"--concurrency={concurrency}"])
+    reads = m.Reads(catalogue=CATALOGUE, release=get_release_service(), graph=AllExist())
+
+    async def go() -> int:
+        mounts = {
+            "http://head": httpx.ASGITransport(app=counting_app(steady)),
+            "http://base": httpx.ASGITransport(app=counting_app(steady)),
+        }
+        async with httpx.AsyncClient(mounts=mounts) as client:
+            return await m.run(args, reads=reads, client=client)
+
+    assert asyncio.run(go()) == 0
+    assert in_flight["max"] == concurrency
+
+
+# -- case_movement, rate_pair and the probe as base, on hand-built states --------------
+
+_ANSWERED = Sample(
+    body={}, status=200, degraded=False, request_rejected=False, attempts=1, elapsed_s=0.0
+)
+
+
+def _score(*, answered: bool = True, **verdicts: Verdict) -> m.SampleScore:
+    """A sample with the given verdicts, or one whose run failed when not ``answered``."""
+    results = {name: Result(v) for name, v in verdicts.items()}
+    return m.SampleScore(sample=_ANSWERED if answered else None, results=results, modal=True)
+
+
+def _state(*, new_case: bool = False, **outcomes: Outcome | Judgement) -> m.CaseState:
+    case = next(c for c in load_cases() if c.id == "dq-crs-015")
+    state = m.CaseState(case=case, file="crs", new_case=new_case)
+    for check, outcome in outcomes.items():
+        state.judgements[check] = outcome if isinstance(outcome, Judgement) else Judgement(outcome)
+    return state
+
+
+@pytest.mark.parametrize(
+    ("outcomes", "new_case", "improvement", "movement"),
+    [
+        (
+            {"measure": Outcome.REGRESSION, ANSWER: Outcome.NEW_CASE_FAILURE},
+            False,
+            None,
+            "regressed",
+        ),
+        ({"measure": Outcome.UNVERIFIABLE_AT_BASE}, False, None, "regressed"),
+        ({"measure": Outcome.NEW_CASE_FAILURE, ANSWER: Outcome.INFRA}, True, None, "new_failing"),
+        ({"measure": Outcome.INFRA, ANSWER: Outcome.PASS}, False, True, "not_judged"),
+        ({"measure": Outcome.BASE_INCONCLUSIVE}, False, None, "not_judged"),
+        ({ANSWER: Outcome.PASS}, False, True, "improved"),
+        ({"measure": Judgement(Outcome.KNOWN_FAILURE, fixed=True)}, False, False, "fixed"),
+        ({ANSWER: Judgement(Outcome.PASS, unstable=True)}, False, None, "unstable"),
+        ({ANSWER: Outcome.UNSTABLE}, False, None, "unstable"),
+        ({ANSWER: Outcome.PASS}, False, False, "unstable"),
+        ({ANSWER: Outcome.PASS}, False, "lost", "not_judged"),
+        ({ANSWER: Outcome.PASS}, True, None, "new"),
+        (
+            {ANSWER: Outcome.PRE_EXISTING, "measure": Outcome.WRONG_ANSWER_AT_BASE},
+            False,
+            None,
+            "unchanged",
+        ),
+    ],
+)
+def test_case_movement_takes_the_first_class_that_holds(outcomes, new_case, improvement, movement):
+    state = _state(new_case=new_case, **outcomes)
+    if improvement == "lost":
+        state.improvement_lost = True
+    else:
+        state.improvement = improvement
+
+    assert m.case_movement(state) == movement
+
+
+@pytest.mark.parametrize(
+    "probe",
+    [
+        [_score(structural=Verdict.PASS)],
+        [_score(structural=Verdict.NA)],
+        [_score(structural=Verdict.FAIL)],
+        [_score(answered=False, structural=Verdict.NA)],
+        [],
+    ],
+    ids=["passes", "n/a", "fails", "failed-run", "no-probe"],
+)
+def test_a_structural_failure_is_a_movement_whatever_the_probe(probe):
+    """`structural` validates head's response against the PR's own models and is n/a at
+    base, so no probe outcome changes the movement."""
+    state = _state(structural=Outcome.STRUCTURAL_FAILURE, **{ANSWER: Outcome.PRE_EXISTING})
+    if probe:
+        state.rounds["base_probe"] = probe
+    if probe and probe[0].infra:
+        state.infra_errors["base_probe"] = "HTTP 503"
+
+    assert m.case_movement(state) == "structural"
+
+
+@pytest.mark.parametrize(
+    ("round_", "lost"),
+    [("base", True), ("confirm_base", True), ("head", True), ("base_probe", False)],
+)
+def test_a_failed_graph_read_in_a_checked_round_loses_the_improvement(round_, lost):
+    """An ``answer`` a failed graph or coverage read left infra counts as lost, though the
+    sample itself answered."""
+    read_failed = _score(**{ANSWER: Verdict.FAIL})
+    read_failed.results[ANSWER] = Result(Verdict.UNVERIFIABLE, "graph 503", infra=True)
+    state = _state(**{ANSWER: Outcome.PASS})
+    state.rounds[round_] = [_score(**{ANSWER: Verdict.FAIL}), read_failed]
+
+    assert m._round_infra(state, ("head", "base", "confirm_base")) is lost
+
+
+def test_probe_failures_count_cases_whose_probe_run_failed_on_infrastructure():
+    failed, timed_out, answered = _state(), _state(), _state()
+    failed.infra_errors["base_probe"] = "HTTP 503"
+    timed_out.infra_errors["base_probe"] = "HTTP 504"
+    answered.infra_errors["head"] = "HTTP 503"
+
+    assert m.count_probe_failures([failed, timed_out, answered]) == 2
+
+
+def test_the_probe_is_read_as_the_base_side_and_never_judged():
+    """A failed probe run is base infrastructure, not a failed head run, and a head that
+    fails every sample still waits for its base round with the probe in hand."""
+    state = _state()
+    state.rounds["head"] = [_score(task_outcome=Verdict.FAIL)] * 3
+    state.rounds["base_probe"] = [_score(answered=False, task_outcome=Verdict.FAIL)]
+
+    (probe,) = state.observations("base_probe", "task_outcome")
+    assert (probe.infra, probe.run_failed) == ("run", False)
+    state.judge()
+    assert state.judgements["task_outcome"].outcome == Outcome.NEEDS_BASE
+
+
+@pytest.mark.parametrize(
+    ("head", "probe", "new_case", "probe_error", "pair"),
+    [
+        (Verdict.PASS, Verdict.FAIL, False, False, {"head": True, "base": False}),
+        (Verdict.FAIL, Verdict.PASS, False, False, {"head": False, "base": True}),
+        (Verdict.PASS, Verdict.PASS, True, False, None),
+        (Verdict.PASS, Verdict.UNVERIFIABLE, False, False, None),
+        (Verdict.UNREACHED, Verdict.PASS, False, False, None),
+        (None, Verdict.PASS, False, False, None),
+        (Verdict.PASS, None, False, False, None),
+        (Verdict.PASS, Verdict.PASS, False, True, None),
+    ],
+    ids=[
+        "head-only",
+        "base-only",
+        "new-case",
+        "unverifiable",
+        "unreached",
+        "head-run-failed",
+        "no-probe",
+        "probe-run-failed",
+    ],
+)
+def test_the_rate_pair_is_head_s_first_sample_against_the_first_probe_sample(
+    head, probe, new_case, probe_error, pair
+):
+    state = _state(new_case=new_case)
+    state.first_head = None if head is None else _score(**{ANSWER: head})
+    if probe is not None:
+        state.rounds["base_probe"] = [_score(answered=not probe_error, **{ANSWER: probe})]
+    if probe_error:
+        state.infra_errors["base_probe"] = "HTTP 504"
+
+    assert m.rate_pair(state) == pair

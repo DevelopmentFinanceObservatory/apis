@@ -154,7 +154,9 @@ class _Rig:
             io.BytesIO(self.artifacts.get(artifact_digest=digest, tier=Tier.working))
         )
         sink = io.BytesIO()
-        pq.write_table(table, sink, compression="gzip")
+        # Uncompressed, so the new file's digest is the same on every platform: pyarrow's gzip
+        # writes other bytes on Linux than on macOS.
+        pq.write_table(table, sink, compression="none")
         stored = self.artifacts.put(sink.getvalue(), tier=Tier.working)
         assert stored.digest != digest
         with self.store.transaction() as tx:
@@ -1379,7 +1381,7 @@ def test_a_request_marks_an_unserved_recorded_read_once(monkeypatch: pytest.Monk
     """Two Spec roots read from the stored head, posted under two ids of one dataset, find
     the stated sum's recorded version serving neither its frame nor its file, so each renders
     it again at the head's version and marks the recorded read for render ahead
-    (`LiveRootSource._mark_unserved`). The request marks it once."""
+    (`LiveRootSource._unserved_marked`). The request marks it once."""
     rig = _Rig()
     assert rig.run(_SUMMED, group_by=("time_period",)).status_code == 200
     _, file, frame = _recorded_sum(rig, _SUMMED)
@@ -1690,10 +1692,10 @@ def _disturbed(rig: Any, disturbance: str, pin: str, version: str) -> list[str]:
     return []
 
 
-# The points where a disturbance lands: the start of each resolution pass, of each look-up of
-# the pin and of the version's records within a pass, of each source's location of a root,
+# The points where a disturbance lands: the start of each plan of a root, of each look-up of
+# the pin and of the version's records within a plan, of each source's location of a root,
 # and of each read of a located root.
-_DISTURBED_AT = ("_resolution", "_check_pin", "_recorded_lookup", "_located", "read")
+_DISTURBED_AT = ("_planned", "_pinned_link", "_recorded_lookup", "_located", "read")
 # The shapes whose answer reads the pinned file. The others read a rendering derived from the
 # pin's version, which the pin vouches for at resolution.
 _READS_THE_PIN = {"file-read", "keyed-then-run", "anchor", "verification"}
@@ -1707,6 +1709,18 @@ _SHAPES = [
     "verification",
 ]
 _DISTURBANCES = ["replace-link", "revoke-version", "age-file", "age-frame"]
+# The points each shape's undisturbed request reaches, as resolution reaches them now. A
+# refactor that renames or folds a method `_DISTURBED_AT` names reaches fewer, and the test
+# would disturb fewer pass boundaries while it still passed.
+_POINTS_AT_LEAST = {
+    "file-read": 8,
+    "implied-sum": 10,
+    "cut-from-base": 8,
+    "stored-frame-sum": 8,
+    "keyed-then-run": 11,
+    "anchor": 8,
+    "verification": 15,
+}
 
 
 def _at_points(monkeypatch: pytest.MonkeyPatch, on_point: Callable[[int], None]) -> None:
@@ -1787,7 +1801,7 @@ def test_a_pinned_root_disturbed_between_any_two_passes_reads_its_file_or_refuse
     with monkeypatch.context() as undisturbed:
         response, _, _, _, points = _disturbed_at(shape, disturbance, None, undisturbed)
     assert response.status_code == 200, response.text
-    assert points > 0
+    assert points >= _POINTS_AT_LEAST[shape]
     for at in range(points):
         with monkeypatch.context() as patched:
             response, pin, others, fetched, _ = _disturbed_at(shape, disturbance, at, patched)
