@@ -380,6 +380,28 @@ class TestService:
         _recheck(service, clock)
         assert handed_back[1:] == ["graph-release-recheck"]
 
+    def test_the_replaced_release_is_unreachable_when_memory_is_handed_back(
+        self, root: str, local_dir: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        """With the collector off, nothing the swap keeps (`ViewReuse` included) holds the
+        replaced release once the reuse decisions finish."""
+        build_test_release(root, tables=sample_tables())
+        clock = _Clock()
+        service = _service(root, local_dir, clock=clock)
+        replaced = weakref.ref(service.snapshot())
+        alive_at_trim: list[bool] = []
+        monkeypatch.setattr(
+            service_module,
+            "_return_freed_memory",
+            lambda: alive_at_trim.append(replaced() is not None),
+        )
+        build_test_release(root, tables=_other_tables())
+
+        with _collector_off():
+            _recheck(service, clock)
+
+        assert alive_at_trim == [False]
+
     def test_a_release_never_unlinks_the_file_of_a_part_its_loader_skipped(
         self, root: str, local_dir: Path
     ):
