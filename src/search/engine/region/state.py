@@ -402,13 +402,12 @@ def presence_stat_vars(
     (`ShapeDraft.held_family`) and one narrowed from a family's members
     (`ShapeDraft.walk_seeds`), whose own members are not read. Those are the members
     `standard_resolve` reads at their own scope under `bindings`, whose scopes the answer
-    takes, so they come first; a caller that consults them also passes them as `consulted`
+    takes, so they come first, and a caller that consults them also passes them as `consulted`
     (`place.read_default_presence`). A reader that changes the bindings, as unbinding does,
     tops the presence up over the shape's StatVars for the new ones (`presence_covering`).
-    Then come the members
-    the shape holds when those are its recall (`default_scope_stat_vars`, which refuses an
-    index-sourced shape), which the availability check probes. A role-bearing shape takes
-    no default scope and covers none."""
+    Then come the members the shape holds when those are its recall (`default_scope_stat_vars`,
+    which refuses an index-sourced shape), which the availability check probes. A role-bearing
+    shape takes no default scope and covers none."""
     if is_role_bearing(shape):
         return []
     past_recall = shape.held_family is not None or shape.walk_seeds is not None

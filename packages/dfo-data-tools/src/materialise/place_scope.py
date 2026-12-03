@@ -51,8 +51,8 @@ The rule, per StatVar:
    either time bound, whose node check ran past its window or failed on the server, or that is
    probed past `MAX_COLD_READS_PER_REQUEST`, takes its countries for that request only and is listed
    in `DefaultPresence.unsettled`. A call waits `EVERY_PLACE_SECONDS` however busy the settle pool
-   is: for every StatVar it consults, and for the StatVars it probes up to the request's cap, in the
-   order given. A probe read past the cap is queued in the call's lane to settle while fewer than
+   is, for every StatVar it consults and for the StatVars it probes up to the request's cap, in
+   the order given. A probe read past the cap is queued in the call's lane to settle while fewer than
    `MAX_QUEUED_SETTLES` reads no call waits for are queued, and is dropped past that. When a call's
    wait ends, its queued reads that no other call waits for are dropped past that bound too, last
    queued first, ending unsettled and unmemoised. A later reader of the presence asks whether the
@@ -357,7 +357,7 @@ class DefaultPresence:
         return replace(scope, settled=False) if stat_var in self.unsettled else scope
 
     def current_scope(self, stat_var: str) -> DefaultPlaceScope:
-        """`scope(stat_var)`, settled when the memo now holds the settled scope of `stat_var`
+        """`scope(stat_var)`, settled when the memo holds the settled scope of `stat_var`
         under the key this presence read it with and that scope equals the one here. An
         unsettled scope is a countries fallback. A read that has since settled to a definite
         fallback (`_Fallback.DEFINITE`) settles it with no comparison: under the same memo
@@ -462,7 +462,7 @@ _on_pool: set[Future[_Outcome]] = set()
 """The flights of `_flights` submitted to `_pool`, at most `AVAILABILITY_WORKERS`, so each
 holds a settle thread. The rest wait in a lane of `_lanes`. Guarded by `_lock`."""
 _waiters: dict[Future[_Outcome], int] = {}
-"""The calls waiting on each flight now, from when a call queues or joins it until its wait
+"""The calls waiting on each flight, from when a call queues or joins it until its wait
 ends. A flight no call waits on has no entry. Guarded by `_lock`."""
 _unawaited_on_pool: set[Future[_Outcome]] = set()
 """The flights of `_on_pool` that no call waited on when they took their thread, at most
@@ -526,7 +526,7 @@ def read_default_presence(
     `known`.
 
     `consulted` names the StatVars whose scopes decide the caller's answer, and `stat_vars`
-    the StatVars it probes; the presence covers both, and a StatVar in both is consulted. The
+    the StatVars it probes. The presence covers both, and a StatVar in both is consulted. The
     call waits `EVERY_PLACE_SECONDS` for every consulted StatVar's read, outside
     `MAX_COLD_READS_PER_REQUEST`, and for probe reads up to the cap, in the order given.
     Consulted reads lead the call's lane.
@@ -764,9 +764,9 @@ def _dispatch() -> None:
     ends. A lane entry is taken only while its flight is still the key's registered flight,
     unfinished and off the pool. `_end_flight` removes it from `_flights` under `_lock` before
     it resolves, so a read cancelled while it waited, or one another lane holding the same flight
-    already ran or is running, is skipped. A read no call waits on now (`_waiters`) is taken only
-    while fewer than `AVAILABILITY_WORKERS - AWAITED_RESERVE` such reads hold a thread; a lane whose
-    next read is one waits at the back of `_lanes`. A read that ends at its submission, failed or
+    already ran or is running, is skipped. A read no call waits on (`_waiters`) is taken only
+    while fewer than `AVAILABILITY_WORKERS - AWAITED_RESERVE` such reads hold a thread. A lane
+    whose next read is one waits at the back of `_lanes`. A read that ends at its submission, failed or
     run inline, frees its thread at once, so the loop goes on rather than nest."""
     while True:
         with _lock:
@@ -817,10 +817,10 @@ def _backlog() -> int:
 
 def _leave(waited: Mapping[_MemoKey, Future[_Outcome]]) -> None:
     """End a call's wait on the flights of `waited`, in the order it queued them. A flight it
-    was the last call waiting on is no longer waited for when a thread frees
-    (`_next_read`). While more queued reads than `MAX_QUEUED_SETTLES` have no waiter, the
-    call's own such reads are dropped, last queued first: each leaves `_flights` and resolves
-    `TRANSIENT`, unmemoised, and its lane entries are skipped."""
+    was the last call waiting on is not waited for when a thread frees (`_next_read`). While
+    more queued reads than `MAX_QUEUED_SETTLES` have no waiter, the call's own such reads are
+    dropped, last queued first. Each leaves `_flights` and resolves `TRANSIENT`, unmemoised,
+    and its lane entries are skipped."""
     dropped: list[Future[_Outcome]] = []
     with _lock:
         for flight in waited.values():

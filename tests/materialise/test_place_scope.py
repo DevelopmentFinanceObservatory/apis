@@ -1012,7 +1012,7 @@ def test_reads_a_call_stopped_waiting_for_leave_threads_for_a_later_consulted_re
 ):
     """Two settle threads, one of them for reads no call waits on. The first call stops
     waiting at once and leaves `U3` and `U4` queued. As `U1` ends, `U3` takes its thread as a
-    read no call waits on; as `U2` ends, `U4` finds that share full and waits, so the later
+    read no call waits on. As `U2` ends, `U4` finds that share full and waits, so the later
     call's consulted `B` takes the free thread inside its window."""
     pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="place-scope-test")
     monkeypatch.setattr(place_scope, "_pool", pool)
