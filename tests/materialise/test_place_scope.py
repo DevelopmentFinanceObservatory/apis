@@ -661,9 +661,10 @@ def test_a_failing_probe_node_check_leaves_the_consulted_stat_vars_settled():
 
     class _FailingAfrica(_Graph):
         def node_arcs_many(self, dcids, *, properties, deadline=None):
+            result = super().node_arcs_many(dcids, properties=properties, deadline=deadline)
             if _AFRICA in dcids:
-                self.node_error = GraphReadError("down", upstream_status=503)
-            return super().node_arcs_many(dcids, properties=properties, deadline=deadline)
+                raise GraphReadError("down", upstream_status=503)
+            return result
 
     availability = _Availability(data=[("C", _KEN), ("P", _AFRICA)])
     graph = _FailingAfrica(admitted=[("P", _KEN)])
@@ -674,7 +675,37 @@ def test_a_failing_probe_node_check_leaves_the_consulted_stat_vars_settled():
 
     assert presence.scope("C") == DefaultPlaceScope(places=(_KEN,), every_place=True)
     assert presence.unsettled == {"P"}
-    assert [places for kind, places in graph.reads if kind == "nodes"] == [(_KEN,), (_AFRICA,)]
+    assert sorted(places for kind, places in graph.reads if kind == "nodes") == [
+        (_AFRICA,),
+        (_KEN,),
+    ]
+
+
+def test_the_consulted_and_probe_node_checks_run_at_once_and_read_a_shared_place_once():
+    """Each node read waits at a barrier for the other, so the call finishes only when the
+    two batches run at once. Kenya, which both `C` and `P` list, is read by the consulted
+    batch alone, and `P` takes its answer from there."""
+    both = threading.Barrier(2, timeout=5)
+
+    class _MeetingGraph(_Graph):
+        def node_arcs_many(self, dcids, *, properties, deadline=None):
+            both.wait()
+            return super().node_arcs_many(dcids, properties=properties, deadline=deadline)
+
+    availability = _Availability(data=[("C", _KEN), ("P", _KEN), ("P", _AFRICA)])
+    graph = _MeetingGraph()
+
+    presence = read_default_presence(
+        graph=graph, availability=availability, stat_vars=["P"], consulted=["C"]
+    )
+
+    assert presence.scope("C") == DefaultPlaceScope(places=(_KEN,), every_place=True)
+    assert presence.scope("P") == DefaultPlaceScope(places=(_AFRICA, _KEN), every_place=True)
+    assert presence.unsettled == frozenset()
+    assert sorted(places for kind, places in graph.reads if kind == "nodes") == [
+        (_AFRICA,),
+        (_KEN,),
+    ]
 
 
 def test_a_node_check_failing_on_the_client_side_propagates():

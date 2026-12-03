@@ -37,14 +37,14 @@ The rule, per StatVar:
    HTTP 5xx other than 502, 503 and 504. A gateway status or a read past either time bound is not
    memoised.
 3. A list is checked against the graph: one batched `typeOf` read (`node_arcs_many`) over the places
-   of every list a call's consulted StatVars hold that no earlier check answered, then one over its
-   probes' lists, each for at most `PLACE_CHECK_SECONDS`, so a probe batch that fails or runs past
-   its window leaves the consulted StatVars settled. A place with no node leaves the scope, and the
-   checked scope is memoised. Each place's answer is memoised too, under the generation stamp key
-   and the graph client's backends, and a place another check is reading waits for that read, so
-   concurrent requests and a batch of variables read each place once. Availability lists data keys
-   the graph holds no node for: on dev `LifeExpectancy_Person_Female` lists `country/SouthAfrica`
-   beside `country/ZAF`.
+   of every list a call's consulted StatVars hold that no earlier check answered, and beside it one
+   over the places only its probes list, both within one `PLACE_CHECK_SECONDS` window, so a probe
+   batch that fails or runs past its window leaves the consulted StatVars settled. A place with no
+   node leaves the scope, and the checked scope is memoised. Each place's answer is memoised too,
+   under the generation stamp key and the graph client's backends, and a place another check is
+   reading waits for that read, so concurrent requests and a batch of variables read each place
+   once. Availability lists data keys the graph holds no node for: on dev
+   `LifeExpectancy_Person_Female` lists `country/SouthAfrica` beside `country/ZAF`.
 4. Every other StatVar takes its countries with data, from one `entities_with_data_by_variable`
    read over Earth's countries and Earth for all of them, else Earth when only Earth holds data,
    else nothing. That scope is memoised when availability's answer was definite. A StatVar whose
@@ -101,7 +101,7 @@ import sys
 import threading
 import time
 from collections import deque
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from concurrent.futures import Future, InvalidStateError, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field, replace
 from enum import Enum
@@ -476,6 +476,9 @@ _lanes: deque[deque[_Read]] = deque()
 """The calls' lanes holding reads not yet submitted, in the order free threads take them.
 Guarded by `_lock`."""
 _pool = ThreadPoolExecutor(max_workers=AVAILABILITY_WORKERS, thread_name_prefix="place-scope")
+_check_pool = ThreadPoolExecutor(max_workers=AVAILABILITY_WORKERS, thread_name_prefix="place-check")
+"""Runs a call's probe node check beside its consulted one (`_check_lists`). A probe check
+queued past its window finds it spent and fails alone."""
 
 
 class _ChecksKey(NamedTuple):
@@ -651,27 +654,22 @@ def _read_default_presence(
     finally:
         _leave({keys[sv]: flight for sv, flight in waiting.items()})
     listed = {sv: out.places for sv, out in outcomes.items() if isinstance(out, _Listed)}
-    # The consulted StatVars' places are checked first, in their own batch, so a probe batch
-    # that fails or runs past its window cannot unsettle them. A place the first batch
-    # checked is memoised, so the second reads it from there.
-    for batch in (
-        {sv: places for sv, places in listed.items() if sv in deciding},
-        {sv: places for sv, places in listed.items() if sv not in deciding},
-    ):
-        if not batch:
+    checked = _check_lists(
+        listed,
+        consulted=deciding,
+        graph=graph,
+        key=_ChecksKey(stamp_key, graph_source),
+        deadline=deadline,
+    )
+    for sv, places in listed.items():
+        if (known_places := checked[sv]) is None:
+            outcomes[sv] = _Fallback.TRANSIENT
             continue
-        known_places = _graph_places(
-            batch, graph=graph, key=_ChecksKey(stamp_key, graph_source), deadline=deadline
+        settled[sv] = DefaultPlaceScope(
+            places=tuple(place for place in places if place in known_places),
+            every_place=True,
         )
-        for sv, places in batch.items():
-            if known_places is None:
-                outcomes[sv] = _Fallback.TRANSIENT
-                continue
-            settled[sv] = DefaultPlaceScope(
-                places=tuple(place for place in places if place in known_places),
-                every_place=True,
-            )
-            _memoise(keys[sv], settled[sv])
+        _memoise(keys[sv], settled[sv])
 
     fallback = [sv for sv in missing if isinstance(outcomes.get(sv), _Fallback)]
     countries = known.countries if known is not None else ()
@@ -1005,27 +1003,75 @@ def _await(
     }
 
 
+def _check_lists(
+    listed: Mapping[str, Sequence[str]],
+    *,
+    consulted: Collection[str],
+    graph: PresenceReader,
+    key: _ChecksKey,
+    deadline: float | None,
+) -> dict[str, frozenset[str] | None]:
+    """The places each list of `listed` holds that the graph holds a node for, `None` for a
+    list whose node check failed or ran past its window (`_graph_places`). The lists of the
+    StatVars in `consulted` are checked in one batch, and the places only the rest list in
+    another, on `_check_pool`, at once and under one `PLACE_CHECK_SECONDS` window. A probe
+    takes a place both batches list from the consulted batch, so the consulted batch never
+    waits on the probe batch, and a probe batch that fails or runs past its window leaves the
+    consulted lists checked. A probe list holding a place of a failed consulted batch fails
+    too. A request deadline either batch meets raises `PlaceScopeDeadlineError`."""
+    deciding = {sv: places for sv, places in listed.items() if sv in consulted}
+    probes = {sv: places for sv, places in listed.items() if sv not in consulted}
+    window = time.monotonic() + PLACE_CHECK_SECONDS
+    if not deciding or not probes:
+        known = _graph_places(listed, graph=graph, key=key, deadline=deadline, window=window)
+        return dict.fromkeys(listed, known)
+    consulted_places = frozenset(place for places in deciding.values() for place in places)
+    probe_only = {
+        sv: [place for place in places if place not in consulted_places]
+        for sv, places in probes.items()
+    }
+
+    def check_probes() -> frozenset[str] | None:
+        return _graph_places(probe_only, graph=graph, key=key, deadline=deadline, window=window)
+
+    context = contextvars.copy_context()
+    probe_check = _check_pool.submit(lambda: context.run(check_probes))
+    consulted_known = _graph_places(
+        deciding, graph=graph, key=key, deadline=deadline, window=window
+    )
+    probe_known = probe_check.result()
+    checked: dict[str, frozenset[str] | None] = dict.fromkeys(deciding, consulted_known)
+    for sv, places in probes.items():
+        if probe_known is None or (
+            consulted_known is None and consulted_places.intersection(places)
+        ):
+            checked[sv] = None
+        else:
+            checked[sv] = probe_known | (consulted_known or frozenset())
+    return checked
+
+
 def _graph_places(
     listed: Mapping[str, Sequence[str]],
     *,
     graph: PresenceReader,
     key: _ChecksKey,
     deadline: float | None,
+    window: float,
 ) -> frozenset[str] | None:
     """The places of `listed` the graph holds a node for: the answers memoised under `key`, the
-    reads of the places another check is reading, and one batched `typeOf` read of the rest,
-    waited on for at most `PLACE_CHECK_SECONDS` under the request's `deadline`. A read this
+    reads of the places another check is reading, and one batched `typeOf` read of the rest, waited
+    on until `window`, a `PLACE_CHECK_SECONDS` window, under the request's `deadline`. A read this
     check waited on that its own check's deadline ended leaves its places to this check, which
-    claims and reads them once under its own bound (`_check_places`). `None` when a read this
-    check reads or waits on runs past that window or fails with an HTTP status of 500 or more,
-    which logs a warning naming the StatVars of `listed`. A wait or read the request's deadline
-    ends raises `PlaceScopeDeadlineError`. Any other error propagates."""
+    claims and reads them once under its own bound (`_check_places`). `None` when a read this check
+    reads or waits on runs past that window or fails with an HTTP status of 500 or more, which logs
+    a warning naming the StatVars of `listed`. A wait or read the request's deadline ends raises
+    `PlaceScopeDeadlineError`. Any other error propagates."""
     distinct = list(dict.fromkeys(place for places in listed.values() for place in places))
     if not distinct:
         return frozenset()
     if _past(deadline):
         raise PlaceScopeDeadlineError(list(listed))
-    window = time.monotonic() + PLACE_CHECK_SECONDS
     bound = window if deadline is None else min(window, deadline)
     try:
         held, expired = _check_places(key, distinct, graph=graph, bound=bound)
