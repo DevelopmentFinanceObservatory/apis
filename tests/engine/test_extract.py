@@ -521,9 +521,14 @@ def test_ground_roles_logs_how_each_entity_role_settled(caplog, query, entity, e
         for r in caplog.records
         if getattr(r, "json_fields", {}).get("event") == "extract_entity_role"
     ]
+    assert all(
+        entity.text not in r.getMessage() and entity.text not in str(getattr(r, "json_fields", ""))
+        for r in caplog.records
+    )
     assert fields == {
         "event": "extract_entity_role",
-        "text": entity.text,
+        "entity_index": 0,
+        "entity_count": 1,
         "variables": [0],
         "final_role": grounded.role,
         **expected,

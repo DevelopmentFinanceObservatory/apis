@@ -768,7 +768,7 @@ def _ground_roles(
     normalized_query = _normalize(query)
     folded_query = _grounding_form(query)
     grounded: list[ExtractedEntity] = []
-    for entity in entities:
+    for index, entity in enumerate(entities):
         if _lends_the_measure(normalized_query, entity, variables):
             cue = (entity.span or entity.text).strip()
             kept = entity.model_copy(update={"role": "source", "cue": cue})
@@ -787,18 +787,24 @@ def _ground_roles(
                 entity.cue,
             )
             kept = entity.model_copy(update={"role": None, "cue": None})
-        _log_entity_role(entity, kept, folded_query=folded_query)
+        _log_entity_role(entity, kept, index=index, count=len(entities), folded_query=folded_query)
         grounded.append(kept)
     return grounded
 
 
 def _log_entity_role(
-    returned: ExtractedEntity, kept: ExtractedEntity, *, folded_query: str
+    returned: ExtractedEntity,
+    kept: ExtractedEntity,
+    *,
+    index: int,
+    count: int,
+    folded_query: str,
 ) -> None:
     """Log one INFO line for an entity `_ground_roles` settled, as `json_fields` an
     operator reads in Cloud Logging (`event` is `extract_entity_role`).
 
-    The line holds the entity's own words (`text`), the role the model returned
+    The line holds the entity's position among the request's entities (`entity_index` of
+    `entity_count`) and no query text, the role the model returned
     (`model_role`, null when none), whether it cited a cue (`cue_present`) and the query
     holds it (`cue_held`, `cue_grounded_in_form`), the positions of the measures it
     scopes (`variables`) and the role it keeps (`final_role`, null when none). The three
@@ -807,16 +813,25 @@ def _log_entity_role(
     `cue_present` role with no `cue_held` keeps its role, read off the measure.
     """
     cue_present = bool((returned.cue or "").strip())
-    logger.info(
-        "extract: entity role text=%r model_role=%s cue_present=%s final_role=%s",
+    logger.debug(
+        "extract: entity role detail entity_index=%d text=%r cue=%r",
+        index,
         returned.text,
+        returned.cue,
+    )
+    logger.info(
+        "extract: entity role entity_index=%d entity_count=%d model_role=%s "
+        "cue_present=%s final_role=%s",
+        index,
+        count,
         returned.role,
         cue_present,
         kept.role,
         extra={
             "json_fields": {
                 "event": "extract_entity_role",
-                "text": returned.text,
+                "entity_index": index,
+                "entity_count": count,
                 "model_role": returned.role,
                 "cue_present": cue_present,
                 "cue_held": cue_present and cue_grounded_in_form(returned, folded_query),
