@@ -67,7 +67,7 @@ from code_index.shared import get_index
 from dc_sdmx import SdmxClient
 from dfo_platform import ProblemSpec
 from dfo_platform.app import Surface
-from dfo_platform.doors import DoorContribution, classify_by_door, flatten
+from dfo_platform.doors import DoorContribution, classify_by_door, endpoint_exemplars, flatten
 from dfo_platform.problem import BACKPRESSURE_HEADERS
 from entity_resolution import (
     EntityResolver,
@@ -657,6 +657,7 @@ def graph_surface(
             DcpExecutorSaturated(),
             DcpExecutorShutDown(),
             *(exemplar for door in doors for exemplar in door.exception_exemplars),
+            *endpoint_exemplars(doors),
         ),
         lifespan=lifespan,
         registry_endpoints={

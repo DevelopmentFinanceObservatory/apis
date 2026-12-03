@@ -62,7 +62,7 @@ A field description is a lowercase phrase with no closing full stop, as most fie
 
 A surface's `description` becomes its tag text: one or two sentences on what the surface is for, starting with a verb. Write `response_description=` as a sentence-case sentence naming the body: "The code's registry entry."
 
-The platform writes each error response from the code registry (`_install_problem_details_openapi` in `dfo_platform/app.py`): one response per status the registry binds codes to on the route's endpoint, listing each code with its meaning, and a `default` response naming the codes any route can answer with. A code's meaning is its registry definition. Where that definition misleads on the routes the code is bound to, give the code its own meaning in `_CODE_MEANINGS` beside it. A response the route declares keeps its description above the list unless a listed meaning repeats it.
+The platform writes each error response from the code registry (`_install_problem_details_openapi` in `dfo_platform/app.py`): one response per status the registry binds codes to on the route (its method and path, among the operations its endpoint's mappings list), listing each code with its meaning, and a `default` response naming the codes any route can answer with. A code's meaning is its registry definition. Where that definition misleads on the routes the code is bound to, give the code its own meaning in `_CODE_MEANINGS` beside it. A response the route declares keeps its description above the list unless a listed meaning repeats it.
 
 ## Examples
 

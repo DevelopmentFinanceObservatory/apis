@@ -1,4 +1,5 @@
-"""Checks how `endpoint_refusals` scopes a refusal code to the doors it applies on."""
+"""Checks how `endpoint_refusals` scopes a refusal code to the operations and doors it applies
+on."""
 
 from __future__ import annotations
 
@@ -14,8 +15,22 @@ def _entry(code: str, *mappings: SimpleNamespace) -> SimpleNamespace:
     return SimpleNamespace(code=code, lifecycle="active", mappings=mappings)
 
 
-def _mapping(channel: str, doors: tuple[str, ...] | None, status: int | None) -> SimpleNamespace:
-    return SimpleNamespace(endpoint="probe.read", channel=channel, doors=doors, http_status=status)
+_READ = "GET /probe"
+
+
+def _mapping(
+    channel: str,
+    doors: tuple[str, ...] | None,
+    status: int | None,
+    operations: tuple[str, ...] = (_READ,),
+) -> SimpleNamespace:
+    return SimpleNamespace(
+        endpoint="probe.read",
+        channel=channel,
+        doors=doors,
+        http_status=status,
+        operations=operations,
+    )
 
 
 @pytest.fixture
@@ -41,4 +56,21 @@ def test_a_refusal_is_scoped_against_every_door_the_endpoint_names(
 ):
     registry.append(_entry("zz_refused", _mapping("problem_details", refused_on, 422)))
     registry.append(_entry("zz_warned", _mapping("warning", ("first", "second"), None)))
-    assert codes.endpoint_refusals("probe.read")[422]["zz_refused"] == expected
+    assert codes.endpoint_refusals("probe.read", operation=_READ)[422]["zz_refused"] == expected
+
+
+@pytest.mark.parametrize(
+    ("operation", "expected"),
+    [
+        pytest.param(_READ, {"zz_read"}, id="one operation"),
+        pytest.param(None, {"zz_read", "zz_written"}, id="every operation"),
+    ],
+)
+def test_a_refusal_is_kept_to_the_operations_its_mapping_lists(
+    registry: list[SimpleNamespace], operation: str | None, expected: set[str]
+):
+    registry.append(_entry("zz_read", _mapping("problem_details", None, 422)))
+    registry.append(
+        _entry("zz_written", _mapping("problem_details", None, 422, operations=("PUT /probe",)))
+    )
+    assert set(codes.endpoint_refusals("probe.read", operation=operation)[422]) == expected

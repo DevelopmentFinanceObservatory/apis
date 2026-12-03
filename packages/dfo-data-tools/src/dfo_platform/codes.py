@@ -143,6 +143,12 @@ class CodeMappingEntry(BaseModel):
         description="the HTTP status of a response carrying the code. Null unless `channel` "
         "is `problem_details`"
     )
+    operations: tuple[str, ...] | None = Field(
+        description="the routes of `endpoint` the code may appear on, each as its method and "
+        "its path as the OpenAPI document spells it, such as "
+        "`GET /api/graph/node/{dcid}`. Null on `platform.any` and `mcp.tools`, which name "
+        "no route"
+    )
 
 
 # What a caller does with a refusal, stated on a problem body as `retry_mode`.
@@ -226,6 +232,7 @@ def registry_entry_body(
             channel=mapping.channel,
             doors=mapping.doors,
             http_status=mapping.http_status,
+            operations=mapping.operations,
         )
         for mapping in registry_entry.mappings
     ]
@@ -317,10 +324,16 @@ def endpoint_statuses(prefix: str) -> Mapping[str, Mapping[str, tuple[int, ...]]
 
 
 @cache
-def endpoint_refusals(endpoint: str) -> Mapping[int, Mapping[str, tuple[str, ...] | None]]:
+def endpoint_refusals(
+    endpoint: str, *, operation: str | None
+) -> Mapping[int, Mapping[str, tuple[str, ...] | None]]:
     """The active codes the code registry binds to `endpoint`'s problem details, by status, then
     by code, each with the doors it applies on: `None` when it applies on every door an active
-    code's mapping on `endpoint` names, on any channel. Statuses and codes are sorted."""
+    code's mapping on `endpoint` names, on any channel. Statuses and codes are sorted.
+
+    `operation`, a method and path as the OpenAPI document spells it
+    (`"GET /api/graph/node/{dcid}"`), keeps only the mappings whose `operations` list it.
+    `None` keeps every mapping, for `platform.any`, whose mappings name no route."""
     found: dict[int, dict[str, set[str] | None]] = {}
     endpoint_doors: set[str] = set()
     for entry in REGISTRY.entries:
@@ -328,6 +341,8 @@ def endpoint_refusals(endpoint: str) -> Mapping[int, Mapping[str, tuple[str, ...
             continue
         for mapping in entry.mappings:
             if mapping.endpoint != endpoint:
+                continue
+            if operation is not None and operation not in (mapping.operations or ()):
                 continue
             endpoint_doors.update(mapping.doors or ())
             if mapping.channel != "problem_details" or mapping.http_status is None:

@@ -49,6 +49,7 @@ from datasets_api.mint_models import MintOptions
 from datasets_api.root_options import RootRendering
 from dfo_platform.app import Surface
 from dfo_platform.roles import ROLE_AXES
+from tests.code_registry import problem_statuses
 
 # The deployed composition's surface flags, as the capture tool sets them.
 _DEPLOYED_FLAGS = {
@@ -279,9 +280,9 @@ def test_recorded_exchanges_match_the_served_document(served: _Served, scenario:
 def test_recorded_problem_codes_are_registered_on_their_route(
     served: _Served, scenario: Mapping[str, Any]
 ):
-    """Each problem code a response carries is active and answers with the one status the
-    registry gives it on the route's endpoint, or across every endpoint when the route maps to
-    no endpoint."""
+    """Each problem code a response carries is active, answers with the one status the registry
+    gives it on the route's endpoint, or across every endpoint when the route maps to no
+    endpoint, and is mapped on the route's own operation where the route has an endpoint."""
     problems: list[str] = []
     for index, _request, response, route in _api_exchanges(served, scenario):
         if _media_type(response) != _PROBLEM_MEDIA_TYPE or "json" not in response:
@@ -306,6 +307,12 @@ def test_recorded_problem_codes_are_registered_on_their_route(
                 f"{where}: the registry gives {code!r} status {statuses[0]} {scope}, "
                 f"not {response['status']}"
             )
+        elif route is not None and endpoint is not None:
+            operation = f"{route.method.upper()} {route.path}"
+            if not problem_statuses(code, endpoint, operation=operation):
+                problems.append(
+                    f"{where}: the registry maps {code!r} on {endpoint!r} but not on {operation}"
+                )
     assert not problems, "\n".join(problems)
 
 
