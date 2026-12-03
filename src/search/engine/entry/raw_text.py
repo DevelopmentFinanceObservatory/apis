@@ -15,7 +15,7 @@ import dataclasses
 import functools
 import logging
 import re
-from collections.abc import AsyncGenerator, Collection, Sequence
+from collections.abc import AsyncGenerator, Collection, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from contextlib import aclosing
 
@@ -48,7 +48,8 @@ from search.engine.clients.llm import (
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.config import settings
 from search.engine.conjoin import VARIABLES_CLAMPED, assemble_region
-from search.engine.deadline import _await_bounded
+from search.engine.deadline import _await_bounded, _cancel_trailing_tasks
+from search.engine.degraded_reads import note_lost_read, note_words_read
 from search.engine.departures import (
     WarningKey,
     exclusion_not_applied,
@@ -149,11 +150,16 @@ from search.engine.role_text import (
 from search.engine.source_code import PartCode, compile_part_code, scan_source_codes
 from search.engine.source_scan import (
     SourceHit,
+    SourcesAlone,
     SourceScan,
     code_spans,
+    covered_entities,
     find_organisations,
+    hit_references,
+    named_references,
     scan_sources,
     source_phrases,
+    sources_alone,
 )
 from search.engine.source_scope import (
     SourceDictionary,
@@ -183,6 +189,7 @@ from search.models import (
     RawTextInput,
     RoleAxis,
     Scope,
+    ScopeSource,
     SourceMention,
     Spec,
     StudioRoute,
@@ -885,6 +892,8 @@ async def _disposition_response(
     query: str,
     extraction: Extraction,
     *,
+    text: str,
+    measures: Sequence[str],
     resolver: EntityResolver,
     start_ms: int,
     params: EntryParams,
@@ -892,20 +901,66 @@ async def _disposition_response(
     timing: dict[str, int],
     scope: CacheScope | None,
     warnings: Sequence[Warning] = (),
+    timed_out: bool = False,
+    degraded_leg: bool = False,
 ) -> AsyncGenerator[Event]:
     """Answer a catalogue, out-of-scope or requires-analysis question straight
-    after extract, with no recall, bind or second cache lookup, carrying `warnings`.
+    after extract, with no recall, bind or second cache lookup, carrying `warnings`. A
+    resolution whose text names sources alone and whose parts elect no shape answers here
+    too, once its recall ends (`_answers_as_catalogue`), its legs' `timed_out` and `degraded_leg`
+    joining the answer's own.
+
+    `scope.sources` are the sources `text` names, read against `measures`
+    (`source_scan.named_references`). These are the extraction's variables, which a
+    resolution moved to Studio keeps, so "South Africa budget deficit" names no South Africa
+    Budget there. With no measure there is no flow, so an organisation the entity pack also
+    names reads as a source: "what data do you have from the World Bank" is scoped to the
+    World Bank. Beside a measure such an organisation may be a party and no data word marks
+    it a source, so it names none: "Ghana debt service to the World Bank".
 
     `scope.place` is best effort: a resolver failure or timeout leaves it unset,
-    still answers, and keeps the answer out of the response cache.
+    still answers, and keeps the answer out of the response cache. It reads only the
+    entities no source in `scope.sources` takes (`source_scan.covered_entities` of
+    `text`, the query with each stretch it leaves out blanked, over the hits that name a
+    reference): "Kenya" in "the Kenya Census data" is a word of the dataset's name. A scan
+    that fails names no source, leaves every entity a place candidate and keeps the answer
+    out of the response cache too, without marking the answer's `degraded_leg`. The scan
+    books the `source_scan` step and the place check the `entity_check` step.
     """
-    timed_out = False
-    degraded = False
+    entity_spans = [entity.span or entity.text for entity in extraction.entities]
+    degraded = degraded_leg
+    scan_t0 = now_ms()
+    try:
+        dictionary = source_dictionary(current_catalogue())
+        scan = scan_sources(
+            text,
+            dictionary=dictionary,
+            measures=measures,
+            entity_spans=entity_spans,
+            index=get_index(),
+        )
+    except Exception as exc:
+        logger.warning(
+            "scope.sources: source scan failed; answering without sources", exc_info=True
+        )
+        # Cut, not degraded: no cache stores the answer, and the done event stays whole.
+        note_lost_read("source_scan", exc, cut=True)
+        named, places = (), list(extraction.entities)
+    else:
+        naming = [
+            hit
+            for hit in scan.hits
+            if not (measures and hit.contested) and hit_references(hit, dictionary=dictionary)
+        ]
+        named = named_references(naming, dictionary=dictionary)
+        taken = covered_entities(text, entity_spans=entity_spans, hits=naming)
+        places = [
+            entity for entity in extraction.entities if (entity.span or entity.text) not in taken
+        ]
+    timing_source_scan = now_ms() - scan_t0
     check_t0 = now_ms()
     try:
-        place = await _confirmed_country(
-            extraction.entities, resolver=resolver, deadline=params.deadline
-        )
+        place = await _confirmed_country(places, resolver=resolver, deadline=params.deadline)
     except TimeoutError:
         place, timed_out = None, True
     except Exception:
@@ -920,11 +975,17 @@ async def _disposition_response(
     diag = make_diagnostics(
         build_commit(),
         list(warnings),
-        {**timing, "entity_check": timing_entity_check},
+        {**timing, "source_scan": timing_source_scan, "entity_check": timing_entity_check},
         now_ms() - start_ms,
         llm_usage=extract_usage,
     )
-    answer_scope = Scope(place=place)
+    answer_scope = Scope(
+        place=place,
+        sources=[
+            ScopeSource(ref=reference.ref, label=reference.label, kind=reference.kind)
+            for reference in named
+        ],
+    )
     match extraction.kind:
         case "catalogue":
             response = CatalogueAnswer(query_echo=echo, diagnostics=diag, scope=answer_scope)
@@ -1021,6 +1082,10 @@ class _ExtractionPrep:
     `extraction` is the extraction with the organisations the query names joined to its
     entities (`_with_organisations`), the one every reader after `_prepare_extraction` takes:
     the name corrections, the layer-2 key and `unclaimed`.
+    `sources_alone` holds the sources `text` names when it names them and nothing else
+    (`source_scan.sources_alone`, read over `extraction`'s entities and the stretches the
+    query leaves out), which a resolution whose parts elect no shape answers as a catalogue
+    question (`_answers_as_catalogue`), and `None` for any other text.
     """
 
     date_request: DateRequest | None
@@ -1062,6 +1127,7 @@ class _ExtractionPrep:
     per_variable_exclusions: list[PartExclusions] | None = None
     name_corrections: tuple[NameCorrection, ...] = ()
     per_variable_party_readings: list[PartyReading | None] | None = None
+    sources_alone: SourcesAlone | None = None
 
     def _unmet_exclusions(
         self, regions: Sequence[RegionResult], *, parts: Sequence[int]
@@ -1748,6 +1814,15 @@ def _prepare_extraction(
             catalogue=catalogue,
             dictionary=dictionary,
         ),
+        sources_alone=sources_alone(
+            query,
+            dictionary=dictionary,
+            entity_spans=[entity.span or entity.text for entity in extraction.entities],
+            index=get_index(),
+            left_out=left_out,
+            codes=codes,
+            measures=unique,
+        ),
     )
 
 
@@ -2070,6 +2145,108 @@ def _log_unclaimed_words(prep: _ExtractionPrep) -> None:
         logger.info("raw_query_coverage unclaimed=%s", ",".join(words))
 
 
+def _answers_as_catalogue(prep: _ExtractionPrep, regions: Sequence[RegionResult]) -> bool:
+    """Whether the answered `regions` of `prep`'s parts, parallel to `unique`, read as a
+    catalogue question. That holds when the text names sources and nothing else
+    (`prep.sources_alone`), so it names no place outside them, and every part either
+    refused `no_data` finding no measure in its words (`RegionResult.no_measure_matched`)
+    or rests only on measures the request's words for its tables do not name, a candidates
+    part on every reading it offers (`RegionResult.elected_measure_unnamed`), on a leg that
+    read all it meant to
+    (`RegionResult.degraded` unset). A source's name is read as a measure first, since a
+    table may be named for its measure. "adolescent birth rate" is the measure where recall
+    finds a shape for it, and "Kenya census" the Kenya Census where derivation finds no
+    shape, the binder declines every shape, or it elects the population count, which "Kenya
+    census" does not name. Otherwise every part's own answer stands: a part refused on its entities, on a place no shape admits, on a binder
+    fault, or on a named shape elected and then refused keeps the refusal, a part
+    answering with the closest measure keeps that answer, and a candidates part offering
+    a reading the words name keeps its candidates."""
+    if prep.sources_alone is None or len(regions) != len(prep.unique):
+        return False
+    return all(
+        (
+            (region.status == "no_data" and region.no_measure_matched)
+            or region.elected_measure_unnamed
+        )
+        and not region.degraded
+        for region in regions
+    )
+
+
+def _as_catalogue(extraction: Extraction) -> Extraction:
+    """`extraction` read as a catalogue question."""
+    return extraction.model_copy(update={"kind": "catalogue"})
+
+
+def _recall_timing(timing: Mapping[str, int], regions: Sequence[RegionResult]) -> dict[str, int]:
+    """`timing`, the request's shared steps, with each step its `regions` timed on their
+    own, at the longest any of them took, since the legs run side by side."""
+    merged = dict(timing)
+    for region in regions:
+        for step, ms in region.timing_by_step.items():
+            if step not in timing:
+                merged[step] = max(ms, merged.get(step, 0))
+    return merged
+
+
+async def _catalogue_answer_events(
+    prep: _ExtractionPrep,
+    out: _FanOutResult,
+    *,
+    query: str,
+    resolver: EntityResolver,
+    start_ms: int,
+    params: EntryParams,
+    extract_usage: dict | None,
+    timing: dict[str, int],
+    scope: CacheScope | None,
+) -> AsyncGenerator[Event]:
+    """The catalogue answer of a resolution whose text names sources alone
+    (`_answers_as_catalogue`), once its recall in `out` ends: the sources its text names,
+    read with no measure since its parts elected none, its legs' health, usage and step
+    timings, and the extraction's warnings.
+
+    The answer reads `prep.text` beyond the parts, which the layer-2 key of a
+    request of several parts does not hold, so it notes that text as read
+    (`degraded_reads.note_words_read`) and stores nothing on layer 2 under that key.
+
+    The `step` events the legs held behind a `frame` or `shape` event go out first, in
+    order. Every other held event describes a measure the answer does not hold and goes
+    nowhere (`_FanOutResult.withheld`)."""
+    await _cancel_trailing_tasks(out.regions)
+    for ev in out.withheld:
+        if isinstance(ev, StepEvent):
+            yield ev
+    note_words_read(prep.text)
+    usage = extract_usage
+    for region in out.regions:
+        usage = sum_usage(usage, region.llm_usage)
+    logger.info(
+        "raw_text: text names sources only; answering catalogue (parts=%d, sources=%s)",
+        len(prep.unique),
+        ",".join(r.ref for r in prep.sources_alone.references) if prep.sources_alone else "",
+    )
+    async with aclosing(
+        _disposition_response(
+            query,
+            _as_catalogue(prep.extraction),
+            text=prep.text,
+            measures=(),
+            resolver=resolver,
+            start_ms=start_ms,
+            params=params,
+            extract_usage=usage,
+            timing=_recall_timing(timing, out.regions),
+            scope=scope,
+            warnings=prep.clamp_warnings,
+            timed_out=out.timed_out,
+            degraded_leg=any_degraded(out.regions),
+        )
+    ) as events:
+        async for ev in events:
+            yield ev
+
+
 async def _handle_single_variable(
     prep: _ExtractionPrep,
     *,
@@ -2090,7 +2267,10 @@ async def _handle_single_variable(
     start_ms: int,
     scope: CacheScope | None,
 ) -> AsyncGenerator[Event]:
-    """Resolve one variable directly, bypassing the same-shape combiner."""
+    """Resolve one variable directly, bypassing the same-shape combiner. On a text naming
+    sources alone the events the leg held behind its `frame` and `shape` events follow the
+    fan-out, and a catalogue answer sends their `step` events alone
+    (`_FanOutResult.withheld`)."""
     out = _FanOutResult()
     async with aclosing(
         _run_variables_streaming(
@@ -2136,6 +2316,9 @@ async def _handle_single_variable(
             per_variable_source_codes=prep.per_variable_compiled_codes,
             per_variable_scope_intakes=prep.per_variable_scope_intakes,
             per_variable_party_readings=prep.per_variable_party_readings,
+            per_variable_table_words=(
+                prep.sources_alone.table_words if prep.sources_alone is not None else None
+            ),
             unit_text_best_effort=True,
             door="raw_text",
             include_option_coverage=params.include_option_coverage,
@@ -2152,6 +2335,25 @@ async def _handle_single_variable(
     if scope is not None:
         scope.note_health(timed_out=out.timed_out, degraded_leg=any_degraded(out.regions))
     total_usage = sum_usage(extract_usage, region.llm_usage)
+    if _answers_as_catalogue(prep, out.regions):
+        async with aclosing(
+            _catalogue_answer_events(
+                prep,
+                out,
+                query=query,
+                resolver=resolver,
+                start_ms=start_ms,
+                params=params,
+                extract_usage=extract_usage,
+                timing=timing,
+                scope=scope,
+            )
+        ) as events:
+            async for ev in events:
+                yield ev
+        return
+    for ev in out.withheld:
+        yield ev
     # The part and its late departures read the same facts and entity words.
     answered = prep.onto(region, 0, max_candidates=params.max_candidates)
     response = assemble_region(
@@ -2229,7 +2431,10 @@ async def _handle_multi_variable(
 
     Non-infrastructure leg errors become no-data parts. Infrastructure failures
     fail the request. The shared resolver call runs only when some leg runs its pipeline
-    (`leg_runs`), so a request whose every leg a source settles calls no resolver.
+    (`leg_runs`), so a request whose every leg a source settles calls no resolver. On a
+    text naming sources alone the events the legs held behind their `frame` and `shape`
+    events follow the fan-out, and a catalogue answer sends their `step` events alone
+    (`_FanOutResult.withheld`).
     """
     runs = any(
         leg_runs(source_scope, source_code)
@@ -2289,6 +2494,9 @@ async def _handle_multi_variable(
             per_variable_source_codes=prep.per_variable_compiled_codes,
             per_variable_scope_intakes=prep.per_variable_scope_intakes,
             per_variable_party_readings=prep.per_variable_party_readings,
+            per_variable_table_words=(
+                prep.sources_alone.table_words if prep.sources_alone is not None else None
+            ),
             unit_text_best_effort=True,
             per_variable_separate=prep.separate,
             door="raw_text",
@@ -2301,6 +2509,28 @@ async def _handle_multi_variable(
     ) as events:
         async for ev in events:
             yield ev
+
+    if _answers_as_catalogue(prep, out.regions):
+        if scope is not None:
+            scope.note_health(timed_out=out.timed_out, degraded_leg=any_degraded(out.regions))
+        async with aclosing(
+            _catalogue_answer_events(
+                prep,
+                out,
+                query=query,
+                resolver=resolver,
+                start_ms=start_ms,
+                params=params,
+                extract_usage=extract_usage,
+                timing=timing,
+                scope=scope,
+            )
+        ) as events:
+            async for ev in events:
+                yield ev
+        return
+    for ev in out.withheld:
+        yield ev
 
     async with aclosing(
         _stream_combined_regions(
@@ -2442,6 +2672,8 @@ async def handle(
             _disposition_response(
                 query,
                 extraction,
+                text=text,
+                measures=extraction.variables,
                 resolver=resolver,
                 start_ms=start_ms,
                 params=params,
@@ -2524,6 +2756,11 @@ async def handle(
             sources=prep.per_variable_sources,
             source_codes=prep.per_variable_source_codes,
             query_text=text if len(prep.unique) == 1 else None,
+            sources_alone=(
+                prep.sources_alone.table_words
+                if prep.sources_alone is not None and len(prep.unique) > 1
+                else None
+            ),
             separate=prep.separate,
             extraction_warnings=prep.clamp_warnings,
             measure_qualifiers=prep.per_variable_measure_qualifiers,

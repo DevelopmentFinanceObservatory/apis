@@ -15,12 +15,12 @@ gate. A serving process skips that check: `graph_release.format` already checks 
 downloads against the manifest's SHA-256, and the manifest names the part the gate passed.
 
 For a published release, `release_coverage_index` takes the role axes from the `declarations`
-part and the build year from the manifest's `read_timestamp`. `release_code_indexes` stamps the
-document with the release id as its `coverage_build`, since the coverage it joined is the
-release's own, and the read time as its `exported_at`. The part cannot carry either: its bytes
-feed the release id, and a stamp that moved with every build would give an unchanged index a
-new part in every release. Its `content_hash` covers the blocks alone, so it moves only when
-the index does.
+part and the build year from the manifest's `read_timestamp`. `release_code_indexes` reads the
+`code_index_blocks` part alone, so its view holds only what the blocks determine and one index
+serves every release whose blocks are equal. The index's lineage belongs to the release that
+serves it. The release id names the coverage the export joined, and `exported_at` gives the
+manifest's read time in the stamp's format. Its `content_hash` covers the blocks alone, so it
+moves only when the index does.
 
 Each `release_*` view of a published release builds from the `ViewBuild` its `*_view_build`
 gives. That holds the function that builds the view, the arguments it takes, and `ViewBuild.key`,
@@ -29,8 +29,9 @@ the same arguments, so the release service hands a release the served release's 
 their keys match (`graph_release.service.ViewReuse`). What a view reads of the bound release at
 request time stays outside its key, and the view reads it from the release each request binds.
 The coverage index's held-back cut, for one, maps each provenance to its dataset in the bound
-code index (`series_coverage.index.CoverageIndex._held_facets`). The code index's arguments carry the
-release id, so its key differs between any two releases.
+code index (`series_coverage.index.CoverageIndex._held_facets`). The code index's key names
+the `code_index_blocks` part alone, so a swap that leaves the blocks equal keeps the served
+index object and every memo held per index (`code_index.shared.per_index`).
 """
 
 from __future__ import annotations
@@ -237,28 +238,22 @@ def release_coverage_index(loaded: LoadedRelease) -> CoverageIndex:
 
 
 def code_indexes_view_build(loaded: LoadedRelease) -> ViewBuild[tuple[CodeIndex, MeasureIndex]]:
-    """`code_indexes` of a published release's `code_index_blocks` part, its stamp naming the
-    release id as `coverage_build` and the manifest's `read_timestamp` as `exported_at`. Raises
-    `ViewRefused` for a release that lacks the part."""
+    """`code_indexes` of a published release's `code_index_blocks` part, keyed on that part
+    alone. Raises `ViewRefused` for a release that lacks the part."""
     data = loaded.blobs.get(CODE_INDEX_PART)
     if data is None:
         raise ViewRefused(f"the release holds no {CODE_INDEX_PART} part")
-    return view_build(
-        loaded,
-        _stamped_code_indexes,
-        data=data,
-        release_id=loaded.manifest.release_id,
-        exported_at=_read_at(loaded.manifest).strftime(_EXPORTED_AT_FORMAT),
-    )
+    return view_build(loaded, _part_code_indexes, data=data)
 
 
-def _stamped_code_indexes(
-    *, data: bytes, release_id: str, exported_at: str
-) -> tuple[CodeIndex, MeasureIndex]:
-    document = read_document(data)
-    if isinstance(stamp := document.get("stamp"), dict):
-        document["stamp"] = {**stamp, "coverage_build": release_id, "exported_at": exported_at}
-    return code_indexes(document)
+def _part_code_indexes(*, data: bytes) -> tuple[CodeIndex, MeasureIndex]:
+    return code_indexes(read_document(data))
+
+
+def release_exported_at(manifest: Manifest) -> str:
+    """The manifest's `read_timestamp` in UTC as `%Y-%m-%dT%H:%M:%SZ`, the time a release's
+    code index lineage reports it was read."""
+    return _read_at(manifest).strftime(_EXPORTED_AT_FORMAT)
 
 
 def release_code_indexes(loaded: LoadedRelease) -> tuple[CodeIndex, MeasureIndex]:
@@ -337,6 +332,7 @@ __all__ = [
     "release_code_indexes",
     "release_coverage_index",
     "release_entities",
+    "release_exported_at",
     "staged_code_indexes",
     "view_build",
 ]

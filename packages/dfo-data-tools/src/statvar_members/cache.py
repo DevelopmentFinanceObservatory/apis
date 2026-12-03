@@ -3,22 +3,28 @@
 One `MemberEnumerator` serves every surface in a process (`shared_enumerator`), so the
 Datasets doors and Search's member walk read one group for one query, and a mint warms
 the resubmit that follows it. The instance holds no graph: each call passes its reader
-and the key of the generation stamp its reads belong to (`GenerationStamp.key`, which
-folds in the catalogue build). Entries key on that stamp key and the query, and expire
-by `graph_generation.ttu_from_stamp_key`, so a new graph generation or catalogue build
-walks afresh, and an unknown generation keeps its entries for the shorter unknown
-lifetime. The origin catalogue's walk table can answer a walk's reads in place of the graph
-(`origin_catalogue.graph`); it belongs to the catalogue build and answers by the bound
-release's ingestion, so the stamp key and the release id every entry holds key it too.
+and the key of the generation stamp its reads belong to (`GenerationStamp.key`). Entries key
+on the read identity of the call (`origin_catalogue.read_identity.ReadIdentity`: the reader's
+`source_key`, that stamp key, the bound catalogue's build id, and whether the build's walk
+table answers for the bound release) and on the query, and expire by
+`graph_generation.ttu_from_stamp_key` applied to the stamp key, so a new graph generation, a
+new catalogue build, another backend or a release that turns the walk table on or off walks
+afresh, and an unknown generation keeps its entries for the shorter unknown lifetime. The
+origin catalogue's walk table can answer a walk's reads in place of the graph
+(`origin_catalogue.graph`) only while the bound release comes from the ingestion the build
+read (`Catalogue.walk_current`), which a release serving the same views from another import
+changes, so the identity holds it beside the content key. The identity is built once per call.
 
 A call reads the request's graph release (`graph_release.context.current_release`), and
 raises when none is bound. A family the release holds
 (`graph_release.origin.ReleaseOrigin.holds_family`) walks the release's graph reader in place
-of the caller's, and every entry's key also holds the release id, so a swap walks afresh.
-An enumerator following the process's release service (`MemberEnumerator.follow_swaps`, which
-`graph_release.service` sets up for `shared_enumerator` and ends when the service's last
-lease is given back) drops the entries of every other release once a swap serves a new one,
-and stores none for a replaced release after it.
+of the caller's, and every entry's key also holds the release's content key
+(`graph_release.service.Release.content_key`), so a swap that changes a view walks afresh and a
+swap whose every view the new release takes over keeps every group. An enumerator following the
+process's release service (`MemberEnumerator.follow_swaps`, which `graph_release.service` sets
+up for `shared_enumerator` and ends when the service's last lease is given back) drops the
+entries of every other content key once a swap serves a new one, and stores none for a replaced
+content key after it.
 
 Each entry weighs one plus its family size, the dcids of every confirmed candidate
 before antichain reduction, since a deep root's family runs to about 14,000 dcids.
@@ -33,10 +39,10 @@ undismissed candidates stays uncached.
 Below the group cache sits a cache of walk pages (`_Page`): a walk's reverse read and its
 batch read of that page's arcs, nearly all of a deep family's walk (one 4,000-subject read
 and 80 arc chunks for `Count_Person`). Neither read depends on the query's recall seeds,
-readings or role keys, so a page keys on the stamp key, release id, five-tuple, the `value`
-slot filters, the properties read, the candidate cap and the reader's `source_key`
-(`_page_key`), and serves every query of the family whatever it recalled. Readers of one
-stamp that read different backends share no page. A miss on the group cache runs `_enumerate_resolved` over a reader that serves a stored page in place of
+readings or role keys, so a page keys on the read identity, the release's content key, the
+five-tuple, the `value` slot filters, the properties read and the candidate cap (`_page_key`),
+and serves every query of the family whatever it recalled. Readers of one stamp that read
+different backends share no page. A miss on the group cache runs `_enumerate_resolved` over a reader that serves a stored page in place of
 those two reads (`_PageReads`), so seeds, probe budgets, elections and refusals act as they
 do on a live read of the same page. A page is stored only after the walk that read it ended
 in an outcome the group cache stores (`_settles`), and dropped when a later walk over it
@@ -104,6 +110,7 @@ from statvar_members.types import (
 
 if TYPE_CHECKING:
     from graph_release.service import Release, ReleaseService
+    from origin_catalogue.read_identity import ReadIdentity
 
 logger = logging.getLogger(__name__)
 
@@ -120,7 +127,7 @@ subject, since each subject's arc dict holds every property read. A property rea
 cache holds about 25 MB, two such pages or hundreds of the median family's."""
 
 type _CacheKey = tuple[
-    str,
+    ReadIdentity,
     str,
     FiveTuple,
     frozenset[tuple[str, SlotBinding]],
@@ -129,10 +136,11 @@ type _CacheKey = tuple[
     tuple[str, ...],
     frozenset[str],
     frozenset[str],
-    str,
 ]
 
-type _PageKey = tuple[str, str, FiveTuple, frozenset[tuple[str, str]], tuple[str, ...], int, str]
+type _PageKey = tuple[
+    ReadIdentity, str, FiveTuple, frozenset[tuple[str, str]], tuple[str, ...], int
+]
 
 type _Arcs = dict[str, dict[str, tuple[str, ...]] | None]
 
@@ -344,21 +352,19 @@ class _PageReads:
 
 
 def _page_key(
-    stamp_key: str,
-    release: str,
+    read: ReadIdentity,
+    content_key: str,
     five_tuple: FiveTuple,
     slots: Mapping[str, SlotBinding],
-    source_key: str,
 ) -> _PageKey:
     """The page key of a walk, built from what its reverse read and page batch read depend on."""
     return (
-        stamp_key,
-        release,
+        read,
+        content_key,
         five_tuple,
         frozenset(_safe_slot_filters(slots).items()),
         _candidate_properties(slots),
         CANDIDATE_CAP,
-        source_key,
     )
 
 
@@ -372,13 +378,14 @@ def _page_weight(page: _Page) -> int:
     return 1 + len(page.subjects.dcids) * len(page.properties)
 
 
-def _ttu[K](key: K, value: object, now: float) -> float:
+def _ttu[K: (_CacheKey, _PageKey)](key: K, value: object, now: float) -> float:
+    """The expiry of the generation stamp the key's read identity holds."""
     # Importing `graph_generation` loads httpx, which only the `sdmx` and `generation` extras
     # install. A walk reads a live graph client, which needs httpx too, so the import waits
     # for the first stored group and `statvar_members` imports without extras.
     from graph_generation.stamp import ttu_from_stamp_key
 
-    return ttu_from_stamp_key(key, value, now)
+    return ttu_from_stamp_key((key[0].generation,), value, now)
 
 
 @dataclass
@@ -432,19 +439,20 @@ class MemberEnumerator:
         )
         self._flights: dict[_CacheKey, _Flight] = {}
         self._page_flights: dict[_PageKey, _PageFlight] = {}
-        # The release the followed service serves, `None` while following none.
-        self._served_release: str | None = None
+        # The content key of the release the followed service serves, `None` while following
+        # none.
+        self._served_content: str | None = None
         # The followed service and the function that unregisters its swap callback.
         self._following: tuple[ReleaseService, Callable[[], None]] | None = None
 
     def follow_swaps(self, service: ReleaseService) -> None:
-        """Drop every group and page keyed on a release `service` no longer serves once it
-        swaps, and store none for such a release after, in place of any service followed
-        before. `unfollow` and `close` stop following, and drop the enumerator's reference to
-        it."""
+        """Drop every group and page keyed on a content key other than the one of the release
+        `service` serves once it swaps, and store none under such a key after, in place of any
+        service followed before. `unfollow` and `close` stop following, and drop the
+        enumerator's reference to it."""
         self.close()
         with self._lock:
-            self._served_release = service.snapshot().release_id
+            self._served_content = service.snapshot().content_key
         self._following = (service, service.on_swap(self._swapped))
 
     def unfollow(self, service: ReleaseService) -> None:
@@ -459,20 +467,20 @@ class MemberEnumerator:
             self._following = None
             unregister()
         with self._lock:
-            self._served_release = None
+            self._served_content = None
 
     def _swapped(self, release: Release) -> None:
         with self._lock:
-            self._served_release = release.release_id
+            self._served_content = release.content_key
             for key in [key for key in self._groups if not self._storable(key)]:
                 del self._groups[key]
             for page_key in [key for key in self._pages if not self._storable(key)]:
                 del self._pages[page_key]
 
     def _storable(self, key: _CacheKey | _PageKey) -> bool:
-        """Whether `key` names the release the followed service serves, or no service is
-        followed. Called under `_lock`."""
-        return self._served_release in (None, key[1])
+        """Whether `key` names the content key of the release the followed service serves, or
+        no service is followed. Called under `_lock`."""
+        return self._served_content in (None, key[1])
 
     def enumerate(
         self,
@@ -493,10 +501,11 @@ class MemberEnumerator:
         """Return the group `statvar_members.enumerate_members` resolves for the query,
         reading `graph` on a miss.
 
-        `stamp_key` is the `GenerationStamp.key` of `graph`'s reads. The cache key holds it, the
-        bound release's id (`_served_walk`), the five-tuple, slots, readings,
-        `subject_ceiling`, extra candidates, bound and open role keys, and `graph`'s
-        `source_key`, so readers of one stamp that read different backends share no group. `deadline`
+        `stamp_key` is the `GenerationStamp.key` of `graph`'s reads. The cache key holds the read
+        identity built from it and `graph`'s `source_key` (`_served_walk`), so readers of one
+        stamp that read different backends share no group, the bound release's content key, the
+        five-tuple, slots, readings, `subject_ceiling`, extra candidates, and bound and open
+        role keys. `deadline`
         bounds the walk's first page and `full_read_deadline`, which defaults to `deadline` and
         stays out of the key, its full read. The later of the two, narrowed by the bound
         request deadline (`bounded_deadline`), bounds any wait for another call's walk of the
@@ -510,11 +519,12 @@ class MemberEnumerator:
         inconsistent candidates a confirmed root dismisses is settled and stored: its members
         cannot change, and a fresh walk leaves the same candidates past the same re-probe
         budget. A miss walks over the family's stored page when there is one (`_Page`)."""
-        source_key = graph.source_key()
-        walked, release, held = _served_walk(graph, five_tuple=five_tuple)
+        walked, read, content_key, held = _served_walk(
+            graph, five_tuple=five_tuple, stamp_key=stamp_key
+        )
         key: _CacheKey = (
-            stamp_key,
-            release,
+            read,
+            content_key,
             five_tuple,
             frozenset(slots.items()),
             frozenset(readings.items()),
@@ -522,7 +532,6 @@ class MemberEnumerator:
             tuple(extra_candidates),
             frozenset(role_keys),
             frozenset(open_role_keys),
-            source_key,
         )
         label = _five_tuple_label(five_tuple)
         cached = self._cached(key)
@@ -558,7 +567,7 @@ class MemberEnumerator:
                     group = walk.over(walked, cache="miss")
                 else:
                     group = self._walk_page(
-                        _page_key(stamp_key, release, five_tuple, slots, source_key),
+                        _page_key(read, content_key, five_tuple, slots),
                         walked,
                         walk,
                         window=window,
@@ -847,21 +856,25 @@ def _log_page(walk: _Walk, *, action: str, reason: str, page: _Page) -> None:
 
 
 def _served_walk(
-    graph: MemberArcReader, *, five_tuple: FiveTuple
-) -> tuple[MemberArcReader, str, bool]:
-    """The reader `five_tuple`'s walk reads, the release its group keys on, and whether the
-    release holds the family: the bound release's id, and the release's graph reader for a
-    family the release holds, else `graph`. Raises `graph_release.context.ReleaseNotBound`
-    when no release is bound."""
+    graph: KeyedArcReader, *, five_tuple: FiveTuple, stamp_key: str
+) -> tuple[MemberArcReader, ReadIdentity, str, bool]:
+    """The reader `five_tuple`'s walk reads, the read identity and content key its group and
+    page key on, and whether the release holds the family: the release's graph reader for a
+    family the release holds, else `graph`, the identity of `graph`'s reads under `stamp_key`
+    (`origin_catalogue.read_identity`), and the bound release's content key
+    (`graph_release.service.Release.content_key`). Raises
+    `graph_release.context.ReleaseNotBound` when no release is bound."""
     # Imported here, as `_ttu` imports `graph_generation`, so `statvar_members` imports
     # without the release and catalogue packages.
     from graph_release.context import current_release
     from origin_catalogue.context import current_catalogue
+    from origin_catalogue.read_identity import read_identity
 
     release = current_release()
+    read = read_identity(source_key=graph.source_key(), stamp_key=stamp_key)
     if release.origin.holds_family(five_tuple, catalogue=current_catalogue()):
-        return release.origin.reader, release.release_id, True
-    return graph, release.release_id, False
+        return release.origin.reader, read, release.content_key, True
+    return graph, read, release.content_key, False
 
 
 def _later(deadline: float | None, full_read_deadline: float | None) -> float | None:

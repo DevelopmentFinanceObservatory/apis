@@ -19,6 +19,7 @@ import json
 import logging
 import threading
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
@@ -26,9 +27,9 @@ import httpx
 import pytest
 
 from artifact_publication.jobs import Ingestion
-from dc_graph import GraphClient
+from dc_graph import GraphClient, GraphReadError
 from graph_generation import FakeGeneration
-from graph_release.context import current_release
+from graph_release.context import bound_release, current_release
 from origin_catalogue import CatalogueSnapshot, bound_catalogue
 from origin_catalogue.arc_tables import WalkPage, WalkPages
 from origin_catalogue.graph import OriginGraphClient, UnGeneration
@@ -47,6 +48,7 @@ from statvar_members.enumerate import (
     _enumerate_resolved,
 )
 from statvar_members.types import EMPTY_READINGS, FiveTuple, MemberArcReader, SubjectPage
+from tests.graph_release.support import release_keyed_alike, release_of_import
 from tests.origin_catalogue.fake_catalogue import restrictive_catalogue
 from tests.origin_catalogue.support import build_arc_tables
 
@@ -297,10 +299,12 @@ def test_a_walk_over_a_stored_page_returns_the_walk_over_that_read(case: str):
         assert replay_reads.asked == {k: n for k, n in expected_reads.items() if n}
 
 
-def _walk_table_of(tape: Mapping[tuple, Any]) -> CatalogueSnapshot:
-    """A catalogue whose walk table stores the tape's first page, under the bound release's
-    ingestion, and holds every node the tape's forward reads answered, with the arcs they
-    answered, as the catalogue job stores the walk's reads."""
+def _walk_table_of(
+    tape: Mapping[tuple, Any], *, build_id: str = "walk-replay"
+) -> CatalogueSnapshot:
+    """A catalogue build `build_id` whose walk table stores the tape's first page, under the
+    bound release's ingestion, and holds every node the tape's forward reads answered, with the
+    arcs they answered, as the catalogue job stores the walk's reads."""
     pages: dict[WalkRequest, WalkPage] = {}
     read: dict[str, dict[str, tuple[str, ...]] | None] = {}
     for key, answer in tape.items():
@@ -330,7 +334,7 @@ def _walk_table_of(tape: Mapping[tuple, Any]) -> CatalogueSnapshot:
         for denominator in (arcs or {}).get("measurementDenominator", ()):
             walk.setdefault(denominator, None)
     catalogue = restrictive_catalogue(
-        arcs=build_arc_tables(dfo={}, base={}, schema={}, walk=walk), build_id="walk-replay"
+        arcs=build_arc_tables(dfo={}, base={}, schema={}, walk=walk), build_id=build_id
     )
     ingestion = Ingestion(
         workflow_execution_id=current_release().manifest.import_execution_id,
@@ -339,9 +343,11 @@ def _walk_table_of(tape: Mapping[tuple, Any]) -> CatalogueSnapshot:
     return dataclasses.replace(catalogue, walk_pages=WalkPages(pages=pages, ingestion=ingestion))
 
 
-def _mixer_client(requests: list[httpx.Request]) -> OriginGraphClient:
-    """An origin client whose mixer and UN deployment record every request in `requests`
-    and answer nothing."""
+def _mixer_client(
+    requests: list[httpx.Request], *, mixer: str = "https://graph.example.org/core/api"
+) -> OriginGraphClient:
+    """An origin client whose mixer, at `mixer`, and UN deployment record every request in
+    `requests` and answer nothing."""
 
     def record(request: httpx.Request) -> httpx.Response:
         requests.append(request)
@@ -350,7 +356,7 @@ def _mixer_client(requests: list[httpx.Request]) -> OriginGraphClient:
     transport = httpx.MockTransport(record)
     return OriginGraphClient(
         ours=GraphClient(
-            base_url="https://graph.example.org/core/api",
+            base_url=mixer,
             transport=transport,
             generation=FakeGeneration(token="rev-1"),
         ),
@@ -393,6 +399,66 @@ def test_a_walk_served_from_the_walk_table_returns_the_walk_over_the_graphs_read
 
     assert served == walked
     assert requests == []
+
+
+@pytest.mark.parametrize(
+    ("entry", "warm"), [("group", "hit"), ("page", "page-hit")], ids=["group", "page"]
+)
+@pytest.mark.parametrize("change", ["none", "import", "generation", "catalogue", "source"])
+def test_a_warm_entry_serves_only_under_the_read_identity_it_was_built_under(
+    caplog: pytest.LogCaptureFixture, entry: str, warm: str, change: str
+):
+    """A group or page a walk built from the catalogue's walk table serves a later walk under
+    the same release views only while every input of the read identity stays equal: a release
+    of another import turns the walk table off, and a new generation, catalogue build or
+    backend reads afresh. A page serves a query with other seeds; a group serves the same
+    query."""
+    _, tape, query, seed_tuples = _case("recorded")
+    catalogue = _walk_table_of(tape)
+    first = release_keyed_alike("rev-1")
+    enumerator = MemberEnumerator()
+    requests: list[httpx.Request] = []
+    with bound_release(first), bound_catalogue(catalogue), _mixer_client(requests) as client:
+        enumerator.enumerate(
+            graph=client, stamp_key="rev1", extra_candidates=seed_tuples[0], **query
+        )
+    assert requests == []
+
+    release, stamp_key, mixer = first, "rev1", "https://graph.example.org/core/api"
+    match change:
+        case "import":
+            release = release_of_import("import-next")
+            assert release.content_key == first.content_key
+        case "generation":
+            stamp_key = "rev2"
+        case "catalogue":
+            catalogue = _walk_table_of(tape, build_id="walk-replay-next")
+        case "source":
+            mixer = "https://other-graph.example.org/core/api"
+    seeds = seed_tuples[0] if entry == "group" else seed_tuples[1]
+    caplog.set_level(logging.INFO, logger="statvar_members.cache")
+    with (
+        bound_release(release),
+        bound_catalogue(catalogue),
+        _mixer_client(requests, mixer=mixer) as client,
+        # The mixer answers nothing, so a walk that reads it fails.
+        suppress(GraphReadError),
+    ):
+        _outcome(
+            lambda: enumerator.enumerate(
+                graph=client, stamp_key=stamp_key, extra_candidates=seeds, **query
+            )
+        )
+
+    [served] = [
+        word.removeprefix("cache=")
+        for record in caplog.records
+        if (words := record.getMessage().split())[0] == "statvar_members.walk"
+        for word in words
+        if word.startswith("cache=")
+    ]
+    assert served == (warm if change == "none" else "miss")
+    assert bool(requests) is (change == "import")
 
 
 _TWO_GENDERS = {

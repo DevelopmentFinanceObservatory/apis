@@ -113,6 +113,7 @@ from datasets_api.mint_models import GroupbyOptions, MintOptions
 from datasets_api.move_facts import facts_stamp
 from datasets_api.store_errors import read_stored_frame
 from dfo_platform.config import PublicSiteSettings
+from graph_generation import GenerationStamp
 from graph_release.context import bind_release
 from graph_release.service import Release
 from materialise.enrichment import EnrichmentLookup, GraphReader
@@ -321,7 +322,6 @@ def _code_index(shapes: Iterable[FrameShape]) -> CodeIndex:
     return CodeIndex(
         stamp=IndexStamp(
             graph_endpoint="https://example.test/core/api",
-            exported_at="2026-12-01T00:00:00Z",
             code_counts={},
             statvar_shape_counts={},
             content_hash="0" * 8,
@@ -430,6 +430,9 @@ class _NamingGraph:
     ) -> dict[str, dict[str, tuple[str, ...]] | None]:
         return {dcid: {"name": (dcid,)} for dcid in dcids}
 
+    def generation_stamp(self) -> GenerationStamp:
+        return GenerationStamp(token="measure-fold-rss")
+
 
 def _fold(path: Path, *, shape: FrameShape, code_index: CodeIndex) -> None:
     """Reads the stored frame of `shape` at `path` and renders its `crsPurpose` groupby to CSV,
@@ -520,8 +523,8 @@ def _measure_child(frames: Sequence[_Frame], warm_up: _Frame) -> dict[str, objec
     """Folds each of `frames` at once, each under its own reservation, after a warm-up fold of
     `warm_up`, and returns the grants and the peak above idle, checking each fold ended as its
     variant does (`_fold`)."""
-    # A render's names are cached per release, and only the release's id is read.
-    bind_release(cast(Release, SimpleNamespace(release_id=_RELEASE_ID)))
+    # A render's names are cached per release content key, and only that key and the id are read.
+    bind_release(cast(Release, SimpleNamespace(release_id=_RELEASE_ID, content_key=_RELEASE_ID)))
     code_index = _code_index([warm_up[0], *(shape for shape, _path in frames)])
     _fold(warm_up[1], shape=warm_up[0], code_index=code_index)
     gc.collect()

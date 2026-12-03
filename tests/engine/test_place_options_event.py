@@ -21,6 +21,7 @@ from graph_generation import FakeGeneration
 from materialise.graph import Facet as MaterialiseFacet
 from materialise.graph import SubjectPage
 from origin_catalogue import current_catalogue
+from origin_catalogue.read_identity import reader_identity
 from search.engine.envelope import now_ms
 from search.engine.errors import EngineInfraError
 from search.engine.events import Event, PlaceOptionsEvent, serialize_sse
@@ -378,7 +379,7 @@ class TestPlaceOptionsPoolMechanics:
                     identity,
                     graph=_graph(),
                     sdmx=FakeSdmxClient(observations={}),
-                    materialise_graph=_materialise_graph(),
+                    materialise_graph=owner_reader,
                     pool=pool,
                     coverage=empty_coverage_snapshot(),
                     population_memo=memo,
@@ -435,7 +436,7 @@ def _kenya_place_options(
         _identity({"observationAbout": [_KENYA]}),
         graph=_graph(),
         sdmx=FakeSdmxClient(observations={}),
-        materialise_graph=_materialise_graph(),
+        materialise_graph=_KENYA_READER,
         pool=pool,
         coverage=_COVERAGE,
         start_ms=now_ms() if start_ms is None else start_ms,
@@ -455,17 +456,22 @@ def _kenya_peers_key() -> str:
             "include_coverage": True,
         }
     )
-    target = resolve_options_target(request, graph=_graph(), materialise_graph=_materialise_graph())
+    target = resolve_options_target(request, graph=_graph(), materialise_graph=_KENYA_READER)
     return options_response_cache_key(
         request,
         target,
         build_commit=build_commit(),
         coverage=_COVERAGE,
         catalogue=current_catalogue(),
+        read=reader_identity(_KENYA_READER),
     )
 
 
 _COVERAGE = empty_coverage_snapshot()
+
+_KENYA_READER = _materialise_graph()
+"""The one reader of the Kenya runs and keys, as a surface holds one: each `FakeGraphReader`
+reports a generation of its own, which the options keys hold (`reader_identity`)."""
 
 
 class _CountingBuild:

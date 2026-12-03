@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from code_index.query import CodeIndex
 from code_index.shared import get_index
 from dfo_platform.build import build_commit
+from graph_release.context import current_release
 from search.engine.config import (
     SEARCH_MAX_CODE_PARTS,
     SEARCH_MAX_ENTITY_TEXT_CHARS,
@@ -255,7 +256,8 @@ class Capabilities(BaseModel):
 
 def build_capabilities(index: CodeIndex | None = None) -> Capabilities:
     """Build capabilities from enforced config values and the stamp of `index`, by default the
-    one `get_index()` returns.
+    one `get_index()` returns. `code_index.exported_at` is the bound release's read time
+    (`graph_release.service.Release.exported_at`), the index's lineage.
 
     App construction loads the index, so a missing or malformed export fails startup.
     """
@@ -312,7 +314,7 @@ def build_capabilities(index: CodeIndex | None = None) -> Capabilities:
         ),
         code_index=CodeIndexStamp(
             content_hash=index_stamp.content_hash,
-            exported_at=index_stamp.exported_at,
+            exported_at=current_release().exported_at,
             code_counts=dict(index_stamp.code_counts),
         ),
     )

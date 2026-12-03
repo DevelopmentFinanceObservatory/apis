@@ -114,8 +114,9 @@ def _publish(root: str, *, revision: str, coverage_taken_over: bool) -> str:
 def test_a_swapped_out_release_dies_after_a_request_through_every_surface(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, coverage_taken_over: bool
 ):
-    """The replaced release, its mapped parts and its code index die. A coverage index the new
-    release takes over lives on with it, and one the new release rebuilds dies."""
+    """The replaced release and its mapped parts die. The code index, whose blocks the two
+    releases share, and a coverage index the new release takes over live on with it, and a
+    coverage index the new release rebuilds dies."""
     root = (tmp_path / "releases").as_uri()
     first = _publish(root, revision="first", coverage_taken_over=coverage_taken_over)
     clock = _Clock()
@@ -123,7 +124,8 @@ def test_a_swapped_out_release_dies_after_a_request_through_every_surface(
         uri=root, local_dir=tmp_path / "local", recheck_seconds=_RECHECK, clock=clock
     )
     served = service.snapshot()
-    old = [weakref.ref(served), weakref.ref(served.loaded), weakref.ref(served.views.code_index)]
+    old = [weakref.ref(served), weakref.ref(served.loaded)]
+    old_code_index = weakref.ref(served.views.code_index)
     old_coverage = weakref.ref(served.views.coverage)
     del served
     monkeypatch.setenv("GRAPH_RELEASE_URI", root)
@@ -144,7 +146,8 @@ def test_a_swapped_out_release_dies_after_a_request_through_every_surface(
         assert _coverage_build(graph) == second
 
         gc.collect()
-        assert [ref() for ref in old] == [None, None, None]
+        assert [ref() for ref in old] == [None, None]
+        assert old_code_index() is service.snapshot().views.code_index
         if coverage_taken_over:
             assert old_coverage() is service.snapshot().views.coverage
         else:

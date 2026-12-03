@@ -127,8 +127,8 @@ class GraphDeps:
     schema: SingleFlightCache[SchemaKey, SchemaEntry]
     # The usage body, keyed by code index and coverage build.
     dataset_usage: SingleFlightCache[UsageKey, FrozenJSON]
-    # The base and UN usage bodies, keyed by origin and release id under the catalogue build's
-    # stamp.
+    # The base and UN usage bodies, keyed by origin and the release's content key under the
+    # catalogue build's stamp.
     origin_usage: SingleFlightCache[OriginUsageKey, FrozenJSON]
     # The executor every `POST /api/graph/schema/check` job runs on, apart from
     # `dcp_executor`, with `GRAPH_SCHEMA_CHECK_CONCURRENCY` workers.

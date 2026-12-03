@@ -330,22 +330,29 @@ def test_a_result_says_which_listed_text_it_matched_and_how(shared_resolver, tex
 
 
 @pytest.mark.parametrize(
-    ("graph_name", "alternate_name", "matched_as"),
-    [("Qqqlandia", "Qqq", "name"), ("Qqq", "Qqqlandia", "alias")],
+    ("text", "graph_name", "alternate_name", "matched_as"),
+    [
+        ("Qqqlandia", "Qqqlandia", "Qqq", "name"),
+        ("Qqqlandia", "Qqq", "Qqqlandia", "alias"),
+        ("Qqq-landia", "Qqq\u2013landia", "Qqq", "name"),
+        ("Qqq-landia", "Qqq", "Qqq\u2013landia", "alias"),
+        # Admitted exactly through the alternate name while the name only folds to the text.
+        ("Qqq landia", "Qqq-landia", "Qqq landia", "alias"),
+    ],
 )
 def test_a_fallback_hit_matches_as_its_name_or_as_an_alternate_name(
-    shared_resolver, graph_name, alternate_name, matched_as
+    shared_resolver, text, graph_name, alternate_name, matched_as
 ):
     graph = FakeGraphLookup(
         nodes={"dcid/one": {**_node("Country", graph_name), "alternateName": (alternate_name,)}},
-        arcs={("<-description{typeOf:Country}->dcid", "Qqqlandia"): ["dcid/one"]},
+        arcs={("<-description{typeOf:Country}->dcid", text): ["dcid/one"]},
     )
     resolver = EntityResolver(graph=graph, shared=shared_resolver)
 
-    (result,) = _run(resolver.resolve(["Qqqlandia"]))
+    (result,) = _run(resolver.resolve([text]))
 
     assert isinstance(result, Resolved), result
-    assert result.matched == Matched(text="Qqqlandia", matched_as=matched_as)
+    assert result.matched == Matched(text=text, matched_as=matched_as)
 
 
 @pytest.mark.parametrize(

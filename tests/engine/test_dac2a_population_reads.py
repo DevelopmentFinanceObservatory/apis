@@ -24,6 +24,7 @@ from code_index.composites import (
 from code_index.declarations import DAC2A_INCLUSIVE
 from code_index.shared import get_index
 from dc_sdmx import Among
+from origin_catalogue.read_identity import ReadIdentity
 from search.engine import identity_edit
 from search.engine.clients.materialise_sdmx_cache import _entities_key
 from search.engine.entry import dataset_entries
@@ -262,6 +263,9 @@ def test_a_composite_s_options_key_apart_from_its_table_identity_s(role: str, _c
             build_commit="b",
             coverage=FakeCoverageService(_coverage).snapshot(),
             catalogue=FakeCatalogue(),
+            read=ReadIdentity(
+                source="fake", generation="gen-a", catalogue="build-a", walk_current=False
+            ),
         )
 
     assert key(_BILATERAL) != key(None)

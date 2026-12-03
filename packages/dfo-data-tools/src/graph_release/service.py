@@ -46,13 +46,16 @@ unlinked. Construction raises, and a recheck keeps the served release. A swap gi
 release each view of the served release whose inputs it holds unchanged (`ViewReuse`): the
 coverage view when its `series`, `edges` and `facets` parts, role axes and build year match,
 the origin view when its `series`, `edges` and `nodes` parts match, and the entity records
-when its `entities` part matches. The code index carries the release id in its stamp, so every
-release builds its own. After each swap and its `on_swap` callbacks, that thread collects the
-replaced release's cycles and refreezes the heap (`dfo_platform.heap.refreeze_heap`), and each
-recheck runs a refreeze that is due (`dfo_platform.heap.refreeze_if_due`). After the first load
-and after each swap, that thread hands the memory the load freed back to the OS
-(`_return_freed_memory`). The process's member enumerator drops the member groups of each
-release the service replaces (`statvar_members.MemberEnumerator.follow_swaps`).
+when its `entities` part matches, and the code and measure indexes when the code index's
+blocks match. After each swap and its `on_swap` callbacks, that thread collects the replaced
+release's cycles and refreezes the heap (`dfo_platform.heap.refreeze_heap`), and each recheck
+runs a refreeze that is due (`dfo_platform.heap.refreeze_if_due`). After the first load and
+after each swap, that thread hands the memory the load freed back to the OS
+(`_return_freed_memory`). A cache whose values a request computes from the
+release's views keys on the release's content key (`Release.content_key`), which a swap whose
+every view the new release takes over leaves equal. The process's member enumerator drops the
+member groups of every other content key once the service swaps
+(`statvar_members.MemberEnumerator.follow_swaps`).
 
 Callbacks registered with `before_serve` run with each new release after its views build and
 before the flip, so what they build for it (the resolver pack of its entity records,
@@ -69,6 +72,8 @@ from __future__ import annotations
 import concurrent.futures
 import contextvars
 import ctypes
+import hashlib
+import json
 import logging
 import os
 import resource
@@ -110,6 +115,7 @@ from graph_release.views import (
     coverage_view_build,
     entities_view_build,
     imported_data_digest,
+    release_exported_at,
 )
 from series_coverage.index import CoverageIndex
 
@@ -256,7 +262,9 @@ class ViewReuse:
     takes over holds Python objects and Arrow and numpy buffers of its own, none mapped from a
     part file, so it keeps nothing of the served release alive. The views keep their own memos
     (the coverage index's admitted facet sets, the origin view's base summaries of the last few
-    catalogue builds), so a view taken over keeps what they hold."""
+    catalogue builds), and the memos held per code index object (`code_index.shared.per_index`)
+    keep theirs, so a view taken over keeps what they hold. The lineage a code index reports
+    is its serving release's (`Release.exported_at`)."""
 
     def __init__(self, served: Release | None = None) -> None:
         self._served: Release | None = served
@@ -346,6 +354,8 @@ class Release:
     inputs: Mapping[str, str] = field(default_factory=dict, repr=False)
     """The key of each view, by view name (`ViewReuse`), so the next release whose view has the
     same key takes this release's view."""
+    unkeyed: tuple[str, ...] = field(default=(), repr=False)
+    """The views built with no key (`ViewReuse.unkeyed`), which `inputs` leaves out."""
 
     @property
     def served(self) -> bool:
@@ -360,6 +370,33 @@ class Release:
     @property
     def release_id(self) -> str:
         return self.loaded.manifest.release_id
+
+    @property
+    def exported_at(self) -> str:
+        """The read time of this release, as its code index's lineage reports it
+        (`graph_release.views.release_exported_at`). One code index serves every release whose
+        blocks are equal, so the index holds no lineage of its own. `release_id` names the
+        coverage its export joined."""
+        return release_exported_at(self.loaded.manifest)
+
+    @cached_property
+    def content_key(self) -> str:
+        """A digest of the key of every view (`Release.inputs`), or the release id when a view
+        has no key (`Release.unkeyed`) or the release carries no keys, as one built outside a
+        service does. A view's key digests every argument its build takes, so the content key
+        covers what the views decide. Two releases with the same content key serve the same
+        code index, measure index, coverage, entities and origin views. A changed part a view
+        reads, or a coverage build year, changes it.
+
+        Manifest values outside the views differ between such releases, so a cache keyed on
+        the content key holds none of them: the read time (`Manifest.read_timestamp` and
+        `Release.exported_at`), the import's ingestion ids and completion time
+        (`import_execution_id`, `ingested_imports`, `import_completed_at`), the DC serving
+        revision, and the release id with what keys on it, such as the word build
+        (`origin_catalogue.context.current_words_build`)."""
+        if self.unkeyed or not self.inputs:
+            return self.release_id
+        return hashlib.sha256(json.dumps(dict(self.inputs), sort_keys=True).encode()).hexdigest()
 
     @cached_property
     def imported_data(self) -> str:
@@ -495,6 +532,7 @@ class ReleaseService:
             logging.INFO,
             "graph_release_opened",
             release_id=release.release_id,
+            content_key=release.content_key,
             build_seconds=round(build_seconds, 3),
             build_cpu_seconds=round(build_cpu_seconds, 3),
             build_thread_cpu_seconds=round(build_thread_cpu_seconds, 3),
@@ -596,7 +634,12 @@ class ReleaseService:
             _build_ms.reset(token)
             reuse.finish()
         release = Release(
-            loaded=loaded, views=views, origin=origin, service=self, inputs=reuse.inputs
+            loaded=loaded,
+            views=views,
+            origin=origin,
+            service=self,
+            inputs=reuse.inputs,
+            unkeyed=tuple(reuse.unkeyed),
         )
         weakref.finalize(release, self._files.drop, names)
         return release, reuse
@@ -698,6 +741,7 @@ class ReleaseService:
                     "graph_release_swapped",
                     from_release_id=replaced,
                     to_release_id=release.release_id,
+                    content_key=release.content_key,
                     drain_seconds=round(build_started - drain_started, 3),
                     build_seconds=round(build_seconds, 3),
                     build_cpu_seconds=round(build_cpu_seconds, 3),

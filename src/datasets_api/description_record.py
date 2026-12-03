@@ -106,6 +106,7 @@ from description.vocabulary import Vocabulary
 from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
 from dfo_platform.columns import PROVENANCE_COLUMN
 from dfo_platform.roles import FlowFamily, axis_for_role, declared_role_for
+from graph_release.context import current_release
 from materialise.continued_series import continued_series_of_entries
 from materialise.statistics import (
     RoleFigure,
@@ -2078,10 +2079,11 @@ def method_status_build() -> str:
 
 
 def _index_stamp(code_index: CodeIndex) -> CodeIndexStamp:
+    """`code_index`'s stamp, with the bound release's read time as its `exported_at`."""
     stamp = code_index.stamp
     return CodeIndexStamp(
         content_hash=stamp.content_hash,
-        exported_at=stamp.exported_at,
+        exported_at=current_release().exported_at,
         graph_endpoint=stamp.graph_endpoint,
     )
 

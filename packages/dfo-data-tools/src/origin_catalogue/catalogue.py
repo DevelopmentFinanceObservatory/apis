@@ -345,6 +345,9 @@ class CatalogueTables:
     mixer_domains: tuple[str, ...] = field(init=False)
     """The URL hostnames of the admitted DFO and base provenances, sorted."""
     scan_place_set: frozenset[str] = field(init=False)
+    variables_by_provenance: Mapping[str, tuple[str, ...]] = field(init=False)
+    """Each base provenance a base variable names, mapped to every variable naming it, sorted.
+    The inverse of `base_variables`."""
 
     def __post_init__(self) -> None:
         for provenance_id, row in self.provenances.items():
@@ -372,6 +375,7 @@ class CatalogueTables:
         base_ids = {pid for pid, row in self.provenances.items() if row.data_commons == BASE}
         limit = 1 << len(self.scan_places)
         held_by: dict[str, int] = {}
+        listed: dict[str, set[str]] = {}
         for variable, entry in self.base_variables.items():
             unknown = [pid for pid in entry.provenances if pid not in base_ids]
             if unknown or not entry.provenances:
@@ -388,6 +392,7 @@ class CatalogueTables:
             for pid in entry.provenances:
                 covered |= self.provenance_places.get(pid, 0)
                 held_by[pid] = held_by.get(pid, 0) | entry.places
+                listed.setdefault(pid, set()).add(variable)
             if entry.places & ~covered:
                 raise CatalogueTableError(
                     f"base variable {variable!r} has places none of its provenances "
@@ -439,6 +444,11 @@ class CatalogueTables:
             self, "mixer_domains", tuple(sorted({host for host in hostnames if host}))
         )
         object.__setattr__(self, "scan_place_set", frozenset(self.scan_places))
+        object.__setattr__(
+            self,
+            "variables_by_provenance",
+            {pid: tuple(sorted(variables)) for pid, variables in listed.items()},
+        )
 
     def _count_topic_leaves(self) -> dict[str, TopicLeaves]:
         counts: dict[str, TopicLeaves] = {}
@@ -639,6 +649,12 @@ class Catalogue(Protocol):
         catalogue does not list."""
         ...
 
+    def provenance_variables(self, provenance: str) -> tuple[str, ...]:
+        """The base variables the variable table lists under `provenance`, sorted. It inverts
+        `variable_provenances` for base rows and is empty for a DFO or UN provenance and for
+        one the table does not name."""
+        ...
+
     def un_variable(self, dcid: str) -> UnVariable | None:
         """The series and arcs of a UN variable the UN tables hold, or `None`
         for any other dcid, an excluded variable included, and for every
@@ -674,6 +690,12 @@ class Catalogue(Protocol):
         """`dcid`'s `->*` answer from `rows`, the arcs `held_arcs` or `un_variable` gives it
         (`frozen_arcs.served_arcs`), built on the first read of those rows and served again
         from this catalogue's build for every later one (`frozen_arcs.ArcAnswers`)."""
+        ...
+
+    def walk_current(self) -> bool:
+        """Whether the build's walk table answers for the bound graph release: the release
+        comes from the ingestion the build read (`release_walk_current`). `walk_arcs` and
+        `walk_page` answer only while it does."""
         ...
 
     def walk_arcs(self, dcid: str) -> tuple[UnArc, ...] | None:
@@ -747,7 +769,7 @@ class Catalogue(Protocol):
         ...
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, weakref_slot=True)
 class CatalogueSnapshot:
     """One loaded catalogue version. `un` holds the build's UN tables, `arcs`
     its arc tables, `families` the family summaries of both and `walk_pages` the first
@@ -882,6 +904,9 @@ class CatalogueSnapshot:
         segment = _un_segment(variable)
         return tuple(row for row in self.tables.provenances.values() if row.segment == segment)
 
+    def provenance_variables(self, provenance: str) -> tuple[str, ...]:
+        return self.tables.variables_by_provenance.get(provenance, ())
+
     def un_variable(self, dcid: str) -> UnVariable | None:
         return self.un.mirror.variables.get(dcid) if self.un_system_enabled else None
 
@@ -900,9 +925,12 @@ class CatalogueSnapshot:
     def arc_answer(self, dcid: str, rows: tuple[UnArc, ...]) -> FrozenArcs:
         return self.arc_answers.answer(dcid, rows)
 
+    def walk_current(self) -> bool:
+        return release_walk_current(self.walk_pages, build_id=self.build_id)
+
     def walk_arcs(self, dcid: str) -> tuple[UnArc, ...] | None:
         rows = self.arcs.walk_arcs(dcid)
-        if rows is None or not release_walk_current(self.walk_pages, build_id=self.build_id):
+        if rows is None or not self.walk_current():
             return None
         return rows
 
@@ -910,7 +938,7 @@ class CatalogueSnapshot:
         self, dcid: str, *, property: str, filters: Mapping[str, str] | None = None
     ) -> WalkPage | None:
         page = self.walk_pages.page(dcid, property=property, filters=filters)
-        if page is None or not release_walk_current(self.walk_pages, build_id=self.build_id):
+        if page is None or not self.walk_current():
             return None
         return page
 
