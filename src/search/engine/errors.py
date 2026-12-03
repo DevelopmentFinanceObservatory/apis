@@ -31,7 +31,9 @@ class EngineInputError(Exception):
     `request_invalid` with the generic detail, which keeps the message off the wire.
     Unknown-shape routing refusals omit it to prevent shape probing. `status` sets the
     HTTP status. Optional `pointer`, `alternatives`, and `cause` map to problem-detail
-    extensions.
+    extensions. `retryable` marks a refusal a later read can withdraw, such as a member walk's
+    conflict that rests on a value the graph could not resolve
+    (`statvar_members.MultiValuedConstraint.withdrawable`).
     """
 
     def __init__(
@@ -43,8 +45,10 @@ class EngineInputError(Exception):
         pointer: str | None = None,
         alternatives: list[Alternative] | None = None,
         cause: Cause | None = None,
+        retryable: bool = False,
     ) -> None:
         super().__init__(message)
+        self.retryable = retryable
         self.code = code
         self.status = status
         self.pointer = pointer
@@ -100,7 +104,7 @@ def classify_refusal(exc: BaseException) -> ProblemSpec | None:
             pointer=exc.pointer,
             alternatives=exc.alternatives,
             cause=exc.cause,
-            retryable=False,
+            retryable=exc.retryable,
         )
     if isinstance(exc, RATE_TABLE_REFUSALS):
         # The materialise library refuses an inadmissible rate table with 501

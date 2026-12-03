@@ -25,8 +25,9 @@ own deadline narrowed by the bound request deadline (`bounded_deadline`), then t
 group that walk returned, stored or not, or the refusal it stored, or, when it raised
 anything else, walk themselves. Settled `MemberGroup` values are stored for later calls,
 and so are the refusals that rest on arcs a read showed present (`_Refusal`), which later
-calls raise afresh. Any other refusal, a read failure, a deadline crossing or a group with
-undismissed candidates stays uncached.
+calls raise afresh. Any other refusal, a read failure, a deadline crossing, a group with
+undismissed candidates, or a group with a set-aside candidate resting on a value the graph
+could not resolve (`MemberGroup.unresolved_multi_valued_candidates`) stays uncached.
 
 Below the group cache sits a cache of walk pages (`_Page`): a walk's reverse read and its
 batch read of that page's arcs, nearly all of a deep family's walk (one 4,000-subject read
@@ -89,7 +90,6 @@ from statvar_members.enumerate import (
 )
 from statvar_members.types import (
     EMPTY_READINGS,
-    UNRESOLVED_NODE,
     AbsentReading,
     CompleteArcReads,
     FiveTuple,
@@ -156,16 +156,17 @@ class _Refusal:
 def _settled_refusal(exc: Exception) -> _Refusal | None:
     """The `_Refusal` `exc` is, or `None` when a later read could settle the walk otherwise.
 
-    A `MultiValuedConstraint` is settled unless one of its values is `UNRESOLVED_NODE`.
     `_confirm_member` marks a candidate conflicted when a constraint arc holds two or more
     values and the binding admits any of them, whatever their order, and the walk decides
     the raise once, after its final election, from those conflicts and the elected group. The
-    same reads under the same stamp so raise the same refusal. A value the graph could not
-    resolve is no settled fact: a later read can resolve it to a value the arc already holds,
-    leaving one value and no conflict."""
+    same reads under the same stamp so raise the same refusal. A `MultiValuedConstraint` is
+    settled unless a later read can withdraw it (`MultiValuedConstraint.withdrawable`): one
+    that rests on a value the graph could not resolve, which a later read can resolve to the
+    value the arc already holds, or one raised for want of a root a read left unsettled,
+    which a later read can confirm."""
     match exc:
         case MultiValuedConstraint(stat_var=stat_var, property=prop, values=values):
-            if UNRESOLVED_NODE in values:
+            if exc.withdrawable:
                 return None
             return _Refusal(
                 stat_var,
@@ -185,13 +186,20 @@ def _settled_refusal(exc: Exception) -> _Refusal | None:
     return None
 
 
+def _group_settled(group: MemberGroup) -> bool:
+    """Whether a later read of the same generation returns `group` again, so the group cache
+    stores it: no candidate is left undismissed, and no set-aside candidate rests on a value
+    the graph could not resolve (`MemberGroup.unresolved_multi_valued_candidates`)."""
+    return not group.undismissed_candidates and not group.unresolved_multi_valued_candidates
+
+
 def _settles(outcome: MemberGroup | BaseException) -> bool | None:
     """Whether a walk's outcome lets the reading walk store its page: `True` for one the group
-    cache stores (a group with no undismissed candidate, or a settled refusal), `False` for
-    any other group or refusal, and `None` for a read failure or deadline crossing."""
+    cache stores (a settled group, `_group_settled`, or a settled refusal), `False` for any
+    other group or refusal, and `None` for a read failure or deadline crossing."""
     match outcome:
-        case MemberGroup(undismissed_candidates=undismissed):
-            return not undismissed
+        case MemberGroup():
+            return _group_settled(outcome)
         case MultiValuedConstraint() | DegenerateObservationProperties():
             return _settled_refusal(outcome) is not None
         case MemberEnumerationTooLarge() | MemberRoleDisagreement() | NotAStatisticalVariable():
@@ -213,6 +221,10 @@ def _impugns(
     - A group with undismissed candidates impugns the page when one of them is a page subject
       `reads` does not hold complete: its state rests on the page's batch read, which may have
       dropped an arc. An undismissed seed is read live under its own probe budget.
+    - A group with a set-aside candidate resting on an unresolved value
+      (`MemberGroup.unresolved_multi_valued_candidates`) impugns it likewise when that
+      candidate is a page subject `reads` does not hold complete, since a fresh read can
+      resolve the value.
     - An unsettled refusal (`_settled_refusal` is `None`) impugns it, since an unresolved
       value is the read's own and a fresh read can resolve it.
     - `MemberEnumerationTooLarge`, `MemberRoleDisagreement` and `NotAStatisticalVariable` do
@@ -226,9 +238,15 @@ def _impugns(
     if not reads.served:
         return False
     match outcome:
-        case MemberGroup(undismissed_candidates=undismissed):
+        case MemberGroup(
+            undismissed_candidates=undismissed,
+            unresolved_multi_valued_candidates=unresolved,
+        ):
             page = frozenset(reads.page_subjects)
-            return any(dcid in page and not reads.arcs_complete(dcid) for dcid in undismissed)
+            return any(
+                dcid in page and not reads.arcs_complete(dcid)
+                for dcid in (*undismissed, *unresolved)
+            )
         case MultiValuedConstraint() | DegenerateObservationProperties():
             return _settled_refusal(outcome) is None
     return False
@@ -566,7 +584,7 @@ class MemberEnumerator:
             # A group with stubs is stored like any settled group: each stub rests on a read
             # the graph client trusts (`MemberGroup.stub_candidates`), so a later walk under
             # the same generation reads the same.
-            if not group.undismissed_candidates:
+            if _group_settled(group):
                 self._store(key, group)
             return group
 
@@ -668,7 +686,8 @@ class MemberEnumerator:
                 self._drop_page(page_key, page, walk, reason=type(exc).__name__)
             raise
         if _impugns(group, reads=reads):
-            self._drop_page(page_key, page, walk, reason="undismissed")
+            reason = "undismissed" if group.undismissed_candidates else "unresolved"
+            self._drop_page(page_key, page, walk, reason=reason)
         return group
 
     def _store_page(

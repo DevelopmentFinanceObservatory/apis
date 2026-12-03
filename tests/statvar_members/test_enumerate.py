@@ -360,6 +360,96 @@ def test_a_multi_valued_member_outside_the_elected_role_class_is_not_listed(walk
     assert group.multi_valued_candidates == (_CONFLICTED,)
 
 
+class _RecordingReader(FlakyMemberArcReader):
+    """Records the dcids of each forward read."""
+
+    def __init__(self, **kwargs) -> None:
+        super().__init__(**kwargs)
+        self.reads: list[tuple[str, ...]] = []
+
+    def node_arcs_many(self, dcids, **kwargs):
+        self.reads.append(tuple(dcids))
+        return super().node_arcs_many(dcids, **kwargs)
+
+
+_DESTINATION_ROOT = "Count_Person_Female_ToDestination"
+_ORIGIN_CONFLICT = "Count_Person_GenderConflict_FromOrigin"
+
+
+@pytest.mark.parametrize(
+    ("walk", "read_alone"),
+    [("graph", False), ("graph-dropping-the-roles", True), ("arcs", False)],
+)
+def test_a_root_keyed_conflict_outside_the_elected_role_class_leaves_the_root(walk, read_alone):
+    """The origin-only candidate holds the root's constraint keys and both genders, but its
+    roles place no destination, so whichever gender it held the election would not read it.
+    A batch read that drops its roles shows nothing about them, so the walk reads it alone
+    before setting it aside."""
+    arcs = {
+        _DESTINATION_ROOT: {
+            **_count_arcs(gender=("Female",)),
+            "observationProperties": ("destination",),
+        },
+        _ORIGIN_CONFLICT: {
+            **_count_arcs(gender=("Female", "Male")),
+            "observationProperties": ("origin",),
+        },
+    }
+    slots: dict[str, SlotBinding] = {"gender": ("value", "Female")}
+    reader = _RecordingReader(
+        arcs=arcs,
+        drop_first_batch=(
+            {_ORIGIN_CONFLICT: "observationProperties"}
+            if walk == "graph-dropping-the-roles"
+            else None
+        ),
+    )
+
+    if walk == "arcs":
+        group = group_of_arcs(_COUNT_FIVE_TUPLE, arcs, slots=slots, role_keys=("destination",))
+    else:
+        group = enumerate_members(
+            five_tuple=_COUNT_FIVE_TUPLE, slots=slots, graph=reader, role_keys=("destination",)
+        )
+
+    assert [member.stat_var for member in group.members] == [_DESTINATION_ROOT]
+    assert group.family == (_DESTINATION_ROOT,)
+    assert group.multi_valued_candidates == ()
+    assert ((_ORIGIN_CONFLICT,) in reader.reads) is read_alone
+
+
+@pytest.mark.parametrize(("roles", "drop_roles"), [(("destination",), False), (("origin",), True)])
+def test_a_root_keyed_conflict_the_election_may_read_still_raises(
+    monkeypatch: pytest.MonkeyPatch, roles: tuple[str, ...], drop_roles: bool
+):
+    """A conflict whose roles place the destination may be a twin of the root, and so may
+    one whose roles no read showed once the role budget is spent, so the walk refuses both."""
+    monkeypatch.setattr("statvar_members.enumerate._ROLE_PROBE_BUDGET", 0)
+    arcs = {
+        _DESTINATION_ROOT: {
+            **_count_arcs(gender=("Female",)),
+            "observationProperties": ("destination",),
+        },
+        _ORIGIN_CONFLICT: {
+            **_count_arcs(gender=("Female", "Male")),
+            "observationProperties": roles,
+        },
+    }
+    reader = FlakyMemberArcReader(
+        arcs=arcs, drop_always={_ORIGIN_CONFLICT: "observationProperties"} if drop_roles else None
+    )
+
+    with pytest.raises(MultiValuedConstraint) as excinfo:
+        enumerate_members(
+            five_tuple=_COUNT_FIVE_TUPLE,
+            slots={"gender": ("value", "Female")},
+            graph=reader,
+            role_keys=("destination",),
+        )
+
+    assert excinfo.value.stat_var == _ORIGIN_CONFLICT
+
+
 def test_a_conflict_keeps_the_keys_of_its_fullest_read():
     """A read naming fewer constraint keys than another read of the same node would make the
     candidate look root-keyed, so the keys of every conflicted read are joined."""

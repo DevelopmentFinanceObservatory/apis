@@ -814,17 +814,23 @@ def test_confirmed_roots_that_disagree_outrank_an_unreadable_twin():
     }
 
 
-def test_multi_valued_constraint_refuses_member_not_resolvable():
+@pytest.mark.parametrize(
+    ("schemes", "retryable"),
+    [(("ODAGrants", "ODALoans"), False), (("ODAGrants", UNRESOLVED_NODE), True)],
+    ids=["settled", "unresolved-value"],
+)
+def test_multi_valued_constraint_refuses_member_not_resolvable(
+    schemes: tuple[str, ...], retryable: bool
+):
     # `ODAGrantsAmount` asserts two bound values for its own `slots`-covered
     # constraint property -- `Member.constraints` can only ever carry one,
     # so `statvar_members.MultiValuedConstraint` fires inside enumeration
-    # itself, before this candidate could ever become a `Member`.
+    # itself, before this candidate could ever become a `Member`. A value the graph could
+    # not resolve may resolve to the other one on a later read, so that refusal is
+    # retryable.
     graph = FakeMintGraphReader(
         arcs={
-            _ODA_GRANTS: {
-                **_member_arcs(scheme="ODAGrants"),
-                _SCHEME_PROPERTY: ("ODAGrants", "ODALoans"),
-            },
+            _ODA_GRANTS: {**_member_arcs(scheme="ODAGrants"), _SCHEME_PROPERTY: schemes},
             _ODA_LOANS: _member_arcs(scheme="ODALoans"),
         }
     )
@@ -832,7 +838,9 @@ def test_multi_valued_constraint_refuses_member_not_resolvable():
     with pytest.raises(MemberNotResolvable) as exc_info:
         _resolve(_two_member_identity(), graph=graph)
 
+    assert exc_info.value.code == "member_not_resolvable"
     assert exc_info.value.members == (_SPEC_ID,)
+    assert exc_info.value.retryable is retryable
 
 
 def _conflicted_gender_family_graph(

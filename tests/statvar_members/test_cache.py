@@ -36,6 +36,7 @@ from origin_catalogue.families import FamilyKey
 from origin_catalogue.frozen_arcs import served_arcs
 from search.engine.degraded_reads import fail_open_reads, recording_degraded_reads
 from statvar_members.cache import MemberEnumerator, _weight
+from statvar_members.digest import member_digest, member_family_of
 from statvar_members.enumerate import (
     _REPROBE_BUDGET,
     DEFAULT_MEMBER_CAP,
@@ -47,6 +48,7 @@ from statvar_members.enumerate import (
     MultiValuedConstraint,
     NotAStatisticalVariable,
     SlotBinding,
+    enumerate_members,
 )
 from statvar_members.types import UNRESOLVED_NODE, FiveTuple
 from tests.graph_release.recorded import recorded_dfo_arcs
@@ -373,6 +375,80 @@ def test_a_group_whose_reads_left_a_candidate_undismissed_is_not_cached():
 
     assert [member.stat_var for member in settled.members] == ["LifeExpectancy_Person_Male"]
     assert healthy.calls["node_subjects"] == 1
+
+
+def test_a_refusal_resting_on_a_root_a_read_missed_is_not_cached():
+    """Every forward read of the root `LifeExpectancy_Person` comes back empty, so no root
+    dominates the two-gender breakdown and the walk refuses it. A fresh read returns the
+    root, which sets the breakdown aside, so neither the refusal nor its page is stored."""
+    arcs = _with("LifeExpectancy_Person_Male", gender=("Male", "Female"))
+    missing_root = FlakyMemberArcReader(arcs=arcs, empty_always=["LifeExpectancy_Person"])
+    enumerator = MemberEnumerator()
+
+    with pytest.raises(MultiValuedConstraint):
+        _kenya(enumerator, missing_root)
+    fresh = enumerate_members(
+        five_tuple=_KENYA_FIVE_TUPLE, slots=_UNBOUND, graph=FakeMemberArcReader(arcs=arcs)
+    )
+    healthy = FakeMemberArcReader(arcs=arcs)
+    warm = _kenya(enumerator, healthy)
+
+    assert [member.stat_var for member in fresh.members] == ["LifeExpectancy_Person"]
+    assert warm.members == fresh.members
+    assert warm.multi_valued_candidates == ("LifeExpectancy_Person_Male",)
+    assert healthy.calls["node_subjects"] == 1
+
+
+_RACE_SPLIT = "Count_Person_Female_RaceA"
+
+
+def _count_family(race: tuple[str, ...]) -> dict[str, dict[str, tuple[str, ...]]]:
+    shared = {
+        "typeOf": ("StatisticalVariable",),
+        "populationType": ("Person",),
+        "measuredProperty": ("count",),
+        "statType": ("measuredValue",),
+        "measurementQualifier": (),
+        "measurementDenominator": (),
+        "observationProperties": (),
+    }
+    return {
+        "Count_Person_Female": {
+            **shared,
+            "constraintProperties": ("gender",),
+            "gender": ("Female",),
+        },
+        _RACE_SPLIT: {
+            **shared,
+            "constraintProperties": ("gender", "race"),
+            "gender": ("Female",),
+            "race": race,
+        },
+    }
+
+
+def test_a_family_resting_on_an_unresolved_value_is_unstated_and_uncached():
+    """The root dominates the race split, whose `race` arc holds `RaceA` and a target the
+    graph could not resolve. The root answers, but the family is unknown until the target
+    resolves: a later read that resolves it to `RaceA` counts the split in the family."""
+    slots: dict[str, SlotBinding] = {"gender": ("value", "Female"), "race": ("unbound",)}
+    enumerator = MemberEnumerator()
+
+    def walk(reader: FakeMemberArcReader) -> MemberGroup:
+        return enumerator.enumerate(
+            graph=reader, stamp_key="rev1", five_tuple=_COUNT_FIVE_TUPLE, slots=slots
+        )
+
+    unresolved = walk(FakeMemberArcReader(arcs=_count_family(("RaceA", UNRESOLVED_NODE))))
+    resolved_reader = FakeMemberArcReader(arcs=_count_family(("RaceA",)))
+    resolved = walk(resolved_reader)
+
+    assert [member.stat_var for member in unresolved.members] == ["Count_Person_Female"]
+    assert unresolved.stated_family is None
+    assert resolved_reader.calls["node_subjects"] == 1
+    assert resolved.stated_family == {"Count_Person_Female", _RACE_SPLIT}
+    family = member_family_of(resolved.stated_family)
+    assert (family.count, family.digest) == (2, member_digest(["Count_Person_Female", _RACE_SPLIT]))
 
 
 def _sector_reader() -> FakeMemberArcReader:

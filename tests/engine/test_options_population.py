@@ -11,7 +11,7 @@ import pytest
 from code_index.query import CodeIndex
 from code_index.shared import get_index
 from code_index.types import IndexStamp, StatVarRow
-from search.engine.errors import EngineInputError
+from search.engine.errors import EngineInputError, classify_refusal
 from search.engine.options import population as population_module
 from search.engine.options.population import options_population
 from search.engine.retrieval import bound_values as bound_values_module
@@ -679,17 +679,46 @@ def test_role_signature_refusal_names_five_members_and_counts_the_rest(monkeypat
 
 
 @pytest.mark.parametrize(
-    "error",
+    ("error", "retryable"),
     [
-        MultiValuedConstraint(stat_var=_IDS_TOTAL, property="lendingEntity", values=("a", "b")),
-        NotAStatisticalVariable(stat_var=_IDS_TOTAL, type_of=("Thing",)),
-        NotAStatisticalVariable(stat_var=_IDS_TOTAL, type_of=()),
-        DegenerateObservationProperties(
-            stat_var=_IDS_TOTAL, observation_properties=("observationAbout",)
+        (
+            MultiValuedConstraint(stat_var=_IDS_TOTAL, property="lendingEntity", values=("a", "b")),
+            False,
+        ),
+        (
+            MultiValuedConstraint(
+                stat_var=_IDS_TOTAL, property="lendingEntity", values=("a", UNRESOLVED_NODE)
+            ),
+            True,
+        ),
+        (
+            MultiValuedConstraint(
+                stat_var=_IDS_TOTAL,
+                property="lendingEntity",
+                values=("a", "b"),
+                root_rereadable=True,
+            ),
+            True,
+        ),
+        (NotAStatisticalVariable(stat_var=_IDS_TOTAL, type_of=("Thing",)), False),
+        (NotAStatisticalVariable(stat_var=_IDS_TOTAL, type_of=()), False),
+        (
+            DegenerateObservationProperties(
+                stat_var=_IDS_TOTAL, observation_properties=("observationAbout",)
+            ),
+            False,
         ),
     ],
+    ids=[
+        "multi-valued",
+        "multi-valued-unresolved",
+        "multi-valued-root-rereadable",
+        "not-a-stat-var",
+        "untyped",
+        "degenerate-roles",
+    ],
 )
-def test_an_unreadable_candidate_refuses_request_invalid_naming_it(monkeypatch, error):
+def test_an_unreadable_candidate_refuses_request_invalid_naming_it(monkeypatch, error, retryable):
     """A candidate the graph walk cannot read as a member refuses `request_invalid` at the
     identity, naming the candidate in a sentence that carries no Python repr."""
 
@@ -707,6 +736,7 @@ def test_an_unreadable_candidate_refuses_request_invalid_naming_it(monkeypatch, 
     assert exc_info.value.code == "request_invalid"
     assert exc_info.value.status == 400
     assert exc_info.value.pointer == "/identity"
+    assert classify_refusal(exc_info.value).retryable is retryable
     message = str(exc_info.value)
     assert _IDS_TOTAL in message
     assert not set("'[]") & set(message.replace("identity's", ""))

@@ -19,7 +19,8 @@ An empty result raises `population_empty`. A set past the subject ceiling raises
 `scope_too_broad`, as the mint refuses it. A first page a confirmed root proves complete
 answers without the full read.
 Role disagreement raises `role_signature_incompatible`; enumeration data
-integrity failures raise `request_invalid`. The search-owned
+integrity failures raise `request_invalid`, retryable when a later read can withdraw a
+conflict (`MultiValuedConstraint.withdrawable`). The search-owned
 `population_empty` code is registered on `search.options` as a 422 response.
 """
 
@@ -317,6 +318,7 @@ def options_population(
                 code="request_invalid",
                 status=400,
                 pointer="/identity",
+                retryable=isinstance(exc, MultiValuedConstraint) and exc.withdrawable,
             ) from exc
         if group.truncated and not group.proven_complete:
             # The walk read the whole filtered set and it runs past the subject ceiling,
