@@ -891,7 +891,7 @@ def build_node_door() -> DoorContribution:
         response_model=NodeResponse,
         summary="Get a graph node",
         description=_NODE_DESCRIPTION,
-        response_description="The node's envelope and the detail block for its kind.",
+        response_description="The node's dcid, label, types and links, with the detail block for its kind.",
     )
     router.add_api_route(
         "/api/graph/nodes",

@@ -1505,7 +1505,7 @@ def search_surface(
         response_model=Capabilities,
         summary="Get what this deployment of Search serves",
         description=_CAPABILITIES_DESCRIPTION,
-        response_description="The deployment's doors, limits and capability version.",
+        response_description="The input kinds this deployment serves (`doors`), its limits and its capability version.",
     )(get_capabilities)
     router.get(
         "/api/search/catalogue",
