@@ -101,7 +101,8 @@ class Warning(StrictModel):
             "organisations order, ' or '-joined (provider, recipient, creditor, debtor), and "
             "each one's evidence in the same order: counted where a total the reading binds "
             "is shown to hold it, eligible where the reading takes every party on a role its "
-            "dataset publishes it on. Omitted for every other "
+            "dataset publishes it on; an organisation counted on one role and eligible on "
+            "another is listed twice, once with each. Omitted for every other "
             "code and every other query_qualifier_dropped warning"
         ),
     )

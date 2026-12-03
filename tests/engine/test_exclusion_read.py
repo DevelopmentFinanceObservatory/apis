@@ -495,17 +495,28 @@ def test_a_stretch_in_a_query_nfkc_cannot_map_back_is_blanked_in_its_nfc_text():
     ]
 
 
-def test_a_stretch_read_twice_keeps_everything_it_leaves_out():
+@pytest.mark.parametrize(
+    ("second", "left_out"),
+    [
+        pytest.param("Kenya", [(("Kenya",), True)], id="the-same-items-absorbed"),
+        pytest.param(
+            "Uganda", [(("Kenya",), True), (("Uganda",), False)], id="other-items-disclosed"
+        ),
+    ],
+)
+def test_a_phrase_read_more_often_than_written_takes_its_occurrence_once(second, left_out):
+    """The first exclusion of "except Kenya" takes its one occurrence. A second one whose
+    items the first holds adds nothing, and one leaving out more is disclosed unblanked."""
     reading = admit_exclusions(
         "ODA except Kenya",
         ExclusionRead(
             exclusions=[
                 Exclusion(phrase="except Kenya", items=_items("Kenya")),
-                Exclusion(phrase="except Kenya", items=_items("Uganda")),
+                Exclusion(phrase="except Kenya", items=_items(second)),
             ]
         ),
     )
-    assert [stretch.things for stretch in reading.left_out] == [("Kenya", "Uganda")]
+    assert [(stretch.things, bool(stretch.at)) for stretch in reading.left_out] == left_out
 
 
 @dataclass

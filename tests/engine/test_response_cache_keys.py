@@ -712,6 +712,9 @@ def test_what_a_query_leaves_out_changes_layer2_key() -> None:
     }
     assert len(keys) == 7
     assert _layer2_key(exclusions=[]) == _layer2_key()
+    assert _layer2_key(exclusions=[stretch("excluding loans and grants", "loans", "grants")]) == (
+        _layer2_key(exclusions=[stretch("excluding loans and grants", "grants", "loans")])
+    )
 
 
 def test_the_scope_a_query_states_changes_layer2_key() -> None:

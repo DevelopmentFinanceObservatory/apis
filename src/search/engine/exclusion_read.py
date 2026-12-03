@@ -27,6 +27,7 @@ from __future__ import annotations
 import logging
 import re
 import unicodedata
+from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date
@@ -477,13 +478,10 @@ class _Located:
     stretch judges. Any other item has no `span`: `outside` says the query writes its span
     only outside the phrase, `written` whether it writes it at all. `named_as` holds each
     form in which the query writes a source or organisation item's span where it can name a
-    source (`source_scan.written_as_source`), from the occurrence's start to the next
-    occurrence of the phrase, which its source is resolved from. `held` says the occurrence
-    holds the item: every item inside it, or written nowhere, and an item outside it that the
-    query writes after it and before the next occurrence, the nearest occurrence at or before
-    where it is written (`_locate`). `at` is where the query first writes it from the
-    occurrence's start, which orders the sources a stretch leaves out (`_excluded_sources`),
-    `None` where it does not."""
+    source (`source_scan.written_as_source`), wherever it lies, which its source is resolved
+    from. `at` is where the query first writes it, inside the phrase for an item inside it,
+    which orders the sources a stretch leaves out (`_excluded_sources`), `None` where it does
+    not write it."""
 
     item: ExcludedItem
     span: tuple[int, int] | None
@@ -491,50 +489,41 @@ class _Located:
     written: bool
     outside: bool = False
     named_as: tuple[str, ...] = ()
-    held: bool = True
     at: int | None = None
 
     @property
     def counts(self) -> bool:
-        """Whether the item counts toward what this occurrence's stretch leaves out: an item
-        the occurrence holds, but for one written only outside the phrase that the read calls
-        other. An item no occurrence counts is disclosed on its own."""
-        return self.held and not (self.outside and self.item.kind == "other")
+        """Whether the item counts toward what its phrase's stretch leaves out: all but an
+        item written only outside the phrase that the read calls other, which extraction
+        reads, so it is disclosed on its own."""
+        return not (self.outside and self.item.kind == "other")
 
 
 def _locate(
-    item: ExcludedItem,
-    text: str,
-    phrase: tuple[int, int],
-    following: int,
-    fold: Callable[[str], str],
+    item: ExcludedItem, text: str, phrase: tuple[int, int], fold: Callable[[str], str]
 ) -> _Located:
     """`item`, read at the occurrence `phrase` of its phrase in `text`, found by its span
-    (`_find`), where the next occurrence of the phrase starts at `following`, the text's
-    length for the last. Position decides only what the stretch judges: the item is inside
-    the phrase when its first occurrence from the phrase's start starts inside it, and its
-    words are those within the phrase ("grants to Kenya" read from "excluding grants" judges
-    "grants"). An item outside the phrase belongs to the nearest occurrence at or before
-    where the query writes it, so this occurrence holds it only when the query writes it
-    before `following`: in "gross ODA to Kenya excluding data from the CRS, and net ODA to
-    Ghana excluding data from DAC2a" the first "excluding data" holds the CRS and the second
-    DAC2a. An item the query writes only before the phrase ("CRS" in "CRS data on ODA to
-    Kenya excluding loans") belongs to none. A source or organisation item names its source
-    from each occurrence of its span between the phrase's start and `following` that the
-    query writes as a source name can be written (`source_scan.written_as_source`): "UN"
-    read from "sauf un financement de l'UN" names the UN by "l'UN", past the French article.
-    Nothing outside the phrase is blanked."""
+    (`_find`). The item belongs to the exclusion the read put it in, wherever the query
+    writes it, so word order decides nothing of what an exclusion leaves out: "CRS" read
+    from "with CRS data excluded" leaves the CRS out as "CRS" read from "excluding data from
+    the CRS" does. Position decides only what the stretch judges: the item is inside the
+    phrase when its first occurrence from the phrase's start starts inside it, and its words
+    are those within the phrase ("grants to Kenya" read from "excluding grants" judges
+    "grants"). A source or organisation item names its source from every occurrence of its
+    span the query writes as a source name can be written (`source_scan.written_as_source`):
+    "UN" read from "sauf un financement de l'UN" names the UN by "l'UN", past the French
+    article. Nothing outside the phrase is blanked."""
     start, end = phrase
     words = fold(item.span)
     found = _find(words, text) if words else []
-    ours = [(s, e) for s, e in found if start <= s < following]
     named_as = (
-        tuple(dict.fromkeys(text[s:e] for s, e in ours if written_as_source(text[s:e])))
+        tuple(dict.fromkeys(text[s:e] for s, e in found if written_as_source(text[s:e])))
         if item.kind != "other"
         else ()
     )
-    if ours and ours[0][0] < end:
-        clipped = (ours[0][0], min(ours[0][1], end))
+    first = next(((s, e) for s, e in found if s >= start), None)
+    if first is not None and first[0] < end:
+        clipped = (first[0], min(first[1], end))
         return _Located(
             item,
             clipped,
@@ -550,8 +539,7 @@ def _locate(
         written=bool(found),
         outside=bool(found),
         named_as=named_as,
-        held=bool(ours) or not found,
-        at=ours[0][0] if ours else None,
+        at=found[0][0] if found else None,
     )
 
 
@@ -563,15 +551,15 @@ def _excluded_sources(
     source (`_Located.named_as`), or whose English name, the source dictionary resolves
     (`_resolved`), whichever occurrence resolves. An item the query writes nowhere, or only
     as words no source is written as, names none, so its stretch is disclosed. The sources
-    come in the order the query writes their items, then by the items' words and kind
-    (`_written_order`), whatever order the read returned them in, so a part's cap on its
-    source mentions (`source_scan.scan_sources`) drops the same source from any read that
-    leaves out the same items."""
+    come in the order the query writes their items, then by their references and the words
+    the query writes for them, whatever order or English names the read gave them, so a
+    part's cap on its source mentions (`source_scan.scan_sources`) drops the same source from
+    any read that leaves out the same items."""
     if dictionary is None:
         return (), False
-    found: dict[tuple[str, ...], ExcludedSource] = {}
+    named: list[tuple[tuple[bool, int, tuple[str, ...], str], ExcludedSource]] = []
     every = bool(items)
-    for located in sorted(items, key=_written_order):
+    for located in items:
         source = next(
             (
                 resolved
@@ -583,21 +571,12 @@ def _excluded_sources(
         if source is None:
             every = False
             continue
+        order = (located.at is None, located.at or 0, source.refs, source.span.casefold())
+        named.append((order, source))
+    found: dict[tuple[str, ...], ExcludedSource] = {}
+    for _, source in sorted(named, key=lambda pair: pair[0]):
         found.setdefault(source.refs, source)
     return tuple(found.values()), every and bool(found)
-
-
-def _written_order(located: _Located) -> tuple[bool, int, str, str, str]:
-    """Where the query writes `located`'s item, the items it does not write last, then the
-    item's English name, its span and its kind, so no two items tie."""
-    item = located.item
-    return (
-        located.at is None,
-        located.at or 0,
-        item.text.casefold(),
-        item.span.casefold(),
-        item.kind,
-    )
 
 
 def _resolved(
@@ -662,13 +641,14 @@ def admit_exclusions(
 
     A phrase splits into one stretch per negation cue (`_pieces`), each leaving out the items
     inside its own words, and the last also the source and organisation items written
-    outside the phrase after it and before its next occurrence (`_locate`). Each occurrence
-    of a stretch leaves out its own items, whichever exclusions of the read share its words,
-    and occurrences that leave out alike are one stretch, blanked at each and quoted as first
-    written: "gross ODA to Kenya excluding data from the CRS, and net ODA to Ghana excluding
-    data from DAC2a", read as "excluding data" twice, leaves out the CRS at the first blank
-    and DAC2a at the second, which the source scope reads for the part each blank's clause
-    qualifies (`source_scan.scan_sources`). Under `sources`, the dictionary the
+    outside the phrase, wherever the query writes them (`_locate`). Each exclusion takes the
+    occurrences of its phrase `_occurrences` gives it, by the read's order and never by word
+    order, and leaves out its own items there; occurrences that leave out alike are one
+    stretch, blanked at each and quoted as first written: "gross ODA to Kenya excluding data
+    from the CRS, and net ODA to Ghana excluding data from DAC2a", read as "excluding data"
+    leaving out the CRS and then "excluding data" leaving out DAC2a, leaves out the CRS at
+    the first blank and DAC2a at the second, which the source scope reads for the part each
+    blank's clause qualifies (`source_scan.scan_sources`). Under `sources`, the dictionary the
     door scans the query with, the sources a stretch leaves out are its source and
     organisation items the dictionary resolves (`_excluded_sources`), inside the phrase or
     written as a source name anywhere in the query, which the source scope reads at the
@@ -685,7 +665,6 @@ def admit_exclusions(
         return QueryReading(text=query)
     base = _base(query)
     normal = base.text
-    labels: tuple[tuple[int, int], ...] | None = None
     (intake,) = part_scope_intakes(message=normal, part_texts=[normal])
     # Each stretch is quoted as first written, by its words casefolded, so one stretch the
     # query writes in two cases is quoted once.
@@ -696,26 +675,19 @@ def admit_exclusions(
     things: dict[tuple[str, tuple[int, int] | None], list[str]] = {}
     held: dict[tuple[str, tuple[int, int] | None], list[_Located]] = {}
     outside = 0
-    for exclusion in read.exclusions:
-        phrase = base.fold(exclusion.phrase)
-        if not phrase or len(phrase) >= len(normal):
-            continue
-        found = _find(phrase, normal)
-        if found:
-            if labels is None:
-                labels = label_runs(normal, get_index(), get_measure_index())
-            if any(lo <= s and e <= hi for s, e in found for lo, hi in labels):
-                continue
-            followings = [s for s, _ in found[1:]] + [len(normal)]
+    for exclusion, occurrences in _occurrences(read, normal, base.fold):
+        phrase = base.fold(exclusion.phrase) if exclusion is not None else ""
+        if exclusion is None:
+            # An occurrence no exclusion of its words takes: blanked, leaving out nothing.
+            readings = [(occurrence, []) for occurrence in occurrences]
+            phrase = normal[slice(*occurrences[0])]
+        elif occurrences:
             readings = [
                 (
-                    (start, end),
-                    [
-                        _locate(item, normal, (start, end), following, base.fold)
-                        for item in exclusion.items
-                    ],
+                    occurrence,
+                    [_locate(item, normal, occurrence, base.fold) for item in exclusion.items],
                 )
-                for (start, end), following in zip(found, followings, strict=True)
+                for occurrence in occurrences
             ]
         else:
             readings = [
@@ -724,12 +696,12 @@ def admit_exclusions(
                     [_Located(item, None, base.fold(item.span), False) for item in exclusion.items],
                 )
             ]
+        items = exclusion.items if exclusion is not None else []
         # An item outside its phrase at every occurrence counts once.
         outside += sum(
-            all(located[index].outside for _, located in readings)
-            for index in range(len(exclusion.items))
+            all(located[index].outside for _, located in readings) for index in range(len(items))
         )
-        for index in range(len(exclusion.items)):
+        for index in range(len(items)):
             if not any(located[index].counts for _, located in readings):
                 # Counted at no occurrence, and extraction reads its words, so it cannot be
                 # left out: disclosed alone.
@@ -830,6 +802,98 @@ def admit_exclusions(
             for (key, words, named, alone), spans in stretches.items()
         ),
         outside=outside,
+    )
+
+
+def _occurrences(
+    read: ExclusionRead, normal: str, fold: Callable[[str], str]
+) -> list[tuple[Exclusion | None, list[tuple[int, int]]]]:
+    """Each exclusion of `read` that passes admission with the occurrences of its phrase in
+    `normal` it takes, in the read's order, and each free occurrence no exclusion takes, with
+    `None`. An exclusion is admitted when its phrase is shorter than the query and no
+    occurrence of it lies inside a run of words the query uses as one code, measure or party
+    label (`qualifier_match.label_runs`). Word order decides nothing:
+
+    - An occurrence lying inside an occurrence of a longer admitted phrase is not free; it
+      belongs to the longer phrase. "excluding data" inside "excluding data from the CRS" is
+      that stretch's.
+    - The exclusions whose phrases are written alike take the free occurrences of their
+      words in order, the k-th exclusion in the read the k-th occurrence, and one exclusion
+      alone takes every one. An exclusion past the last occurrence is absorbed when the
+      exclusions that took them hold each of its items (`_held_by`), and otherwise takes
+      none, as one whose phrase the query does not write takes none, so it is disclosed
+      unblanked; an occurrence past the last such exclusion is blanked and leaves out
+      nothing.
+    - An exclusion whose every occurrence lies inside a longer phrase's is absorbed when the
+      exclusions of the enclosing phrases hold each of its items, and otherwise takes none
+      and is disclosed."""
+    admitted: list[tuple[Exclusion, str, list[tuple[int, int]]]] = []
+    labels: tuple[tuple[int, int], ...] | None = None
+    for exclusion in read.exclusions:
+        phrase = fold(exclusion.phrase)
+        if not phrase or len(phrase) >= len(normal):
+            continue
+        found = _find(phrase, normal)
+        if found:
+            if labels is None:
+                labels = label_runs(normal, get_index(), get_measure_index())
+            if any(lo <= s and e <= hi for s, e in found for lo, hi in labels):
+                continue
+        admitted.append((exclusion, phrase.casefold(), found))
+    every = {occurrence for _, _, found in admitted for occurrence in found}
+
+    def enclosing(occurrence: tuple[int, int]) -> list[tuple[int, int]]:
+        start, end = occurrence
+        return [(s, e) for s, e in every if s <= start and end <= e and e - s > end - start]
+
+    free = {
+        words: [occurrence for occurrence in found if not enclosing(occurrence)]
+        for _, words, found in admitted
+    }
+    alike = Counter(words for _, words, found in admitted if found)
+    taken: dict[str, int] = {}
+    out: list[tuple[Exclusion | None, list[tuple[int, int]]]] = []
+    for exclusion, words, found in admitted:
+        if not found:
+            out.append((exclusion, []))
+            continue
+        if not free[words]:
+            outer = {occurrence for each in found for occurrence in enclosing(each)}
+            holders = [other for other, _, taken_by in admitted if outer & set(taken_by)]
+            if not _held_by(exclusion, holders):
+                out.append((exclusion, []))
+            continue
+        if alike[words] == 1:
+            out.append((exclusion, free[words]))
+            continue
+        k = taken.get(words, 0)
+        taken[words] = k + 1
+        if k < len(free[words]):
+            out.append((exclusion, free[words][k : k + 1]))
+            continue
+        holders = [
+            other
+            for other, _ in out
+            if other is not None and fold(other.phrase).casefold() == words
+        ]
+        if not _held_by(exclusion, holders):
+            out.append((exclusion, []))
+    for words, count in taken.items():
+        out.extend((None, [occurrence]) for occurrence in free[words][count:])
+    return out
+
+
+def _held_by(exclusion: Exclusion, holders: Sequence[Exclusion]) -> bool:
+    """Whether `holders` hold each item of `exclusion`, by its words or its English name,
+    casefolded."""
+    held = {
+        name.casefold()
+        for other in holders
+        for item in other.items
+        for name in (item.span, item.text)
+    }
+    return all(
+        item.span.casefold() in held or item.text.casefold() in held for item in exclusion.items
     )
 
 

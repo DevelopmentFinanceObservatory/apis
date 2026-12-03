@@ -1225,8 +1225,9 @@ class _OrganisationExclusion:
         (`source_choice.parties_eligible`), a dataset-wide declaration that makes the party
         eligible and shows nothing of this answer. Its `params` carry the quoted stretch
         (`exclusion`), the organisations (`organisations`) and, in their order, each one's
-        roles, " or "-joined (`roles`), and whether the reading counts it or its roles may
-        include it, "counted" or "eligible" (`evidence`). An exclusion that removed nothing already warns
+        roles, " or "-joined (`roles`), and whether the reading counts it there or those
+        roles may include it, "counted" or "eligible" (`evidence`): an organisation counted
+        on one role and eligible on another is named twice, once with each. An exclusion that removed nothing already warns
         that it was not applied (`source_choice.idle_exclusion_warnings`, or the disclosure
         of a source the part's cap dropped), so it raises no second warning here."""
         found: list[Warning] = []
@@ -1237,7 +1238,7 @@ class _OrganisationExclusion:
                     continue
                 if counted := parties_counted(spec, source.parties):
                     read.append((source, _role_nouns(spec, counted), True))
-                elif eligible := parties_eligible(spec, source.parties):
+                if eligible := parties_eligible(spec, source.parties):
                     read.append((source, _role_nouns(spec, eligible), False))
             if read:
                 found.append(self._warning(read, spec))
@@ -1247,7 +1248,7 @@ class _OrganisationExclusion:
         self, read: Sequence[tuple[ExcludedSource, tuple[RoleNoun, ...], bool]], spec: Spec
     ) -> Warning:
         phrase = self.stretch.phrase[: settings().max_dropped_qualifier_length]
-        names = " and ".join(source.text for source, _, _ in read)
+        names = " and ".join(dict.fromkeys(source.text for source, _, _ in read))
         roles = " or ".join(dict.fromkeys(noun.plural for _, nouns, _ in read for noun in nouns))
         each = " and ".join(
             f"this answer counts {source.text} among its {' or '.join(n.plural for n in nouns)}"

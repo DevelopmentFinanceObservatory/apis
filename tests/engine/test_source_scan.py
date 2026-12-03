@@ -2246,7 +2246,7 @@ _SHORT_STRETCHES = [
         "excluding data",
         [_src("CRS", publisher=True), _src("DAC2a", publisher=True)],
         "ODA to Nigeria ; from the CRS and ; from DAC2a",
-        ["excluding data", "excluding data"],
+        ["excluding data"],
         [_out("CRS"), _out("DAC2a")],
         id="two-occurrences",
     ),
@@ -2326,14 +2326,14 @@ _SHORT_STRETCHES = [
         [_in("DAC"), _out("the CRS")],
         id="a-collection-less-one-member",
     ),
-    # A source item the query writes only before the phrase is disclosed on its own.
+    # A source item belongs to its exclusion wherever the query writes it.
     pytest.param(
         "CRS data on ODA to Kenya excluding loans",
         "excluding loans",
         [_other("loans"), _src("CRS")],
         "CRS data on ODA to Kenya ;",
-        ["CRS", "excluding loans"],
-        [_in("CRS")],
+        ["excluding loans"],
+        [_out("CRS")],
         id="a-source-written-before-the-phrase",
     ),
     # An item the read calls other, written only past the phrase, is disclosed on its own.
@@ -3388,19 +3388,50 @@ def _answer_two_parts(
             [[], []],
             id="one-phrase-per-exclusion",
         ),
-        pytest.param(
-            _TWO_PARTS,
-            _read(("excluding data", [_DAC2A_DATA]), ("excluding data", [_CRS_DATA])),
-            [[_out("CRS")], [_out("DAC2a")]],
-            [[], []],
-            id="the-exclusions-in-the-other-order",
-        ),
+        # One exclusion alone takes every occurrence of its words, with all its items.
         pytest.param(
             _TWO_PARTS,
             _read(("excluding data", [_CRS_DATA, _DAC2A_DATA])),
-            [[_out("CRS")], [_out("DAC2a")]],
+            [[_out("CRS"), _out("DAC2a")], [_out("CRS"), _out("DAC2a")]],
             [[], []],
             id="one-exclusion-for-both",
+        ),
+        # A short phrase inside a longer one's occurrence belongs to it, so the short
+        # exclusion takes the free occurrence and nothing warns.
+        pytest.param(
+            _TWO_PARTS,
+            _read(("excluding data from the CRS", [_CRS_DATA]), ("excluding data", [_DAC2A_DATA])),
+            [[_out("CRS")], [_out("DAC2a")]],
+            [[], []],
+            id="a-short-phrase-beside-a-long-one",
+        ),
+        # Items written before their cue belong to their exclusion all the same.
+        pytest.param(
+            "gross ODA to Kenya with CRS data excluded, and net ODA to Ghana with DAC2a data "
+            "excluded",
+            _read(("data excluded", [_CRS_DATA]), ("data excluded", [_DAC2A_DATA])),
+            [[_out("CRS")], [_out("DAC2a")]],
+            [[], []],
+            id="post-positive-english",
+        ),
+        pytest.param(
+            "APD brute au Kenya avec les données du CRS exclues, et APD nette au Ghana avec les "
+            "données de DAC2a exclues",
+            _read(("exclues", [_CRS_DATA]), ("exclues", [_DAC2A_DATA])),
+            [[_out("CRS")], [_out("DAC2a")]],
+            [[], []],
+            id="post-positive-french",
+        ),
+        pytest.param(
+            "AOD bruta a Kenia con los datos del CRS excluidos, y AOD neta a Ghana con los "
+            "datos de DAC2a excluidos",
+            _read(
+                ("datos del CRS excluidos", [_CRS_DATA]),
+                ("datos de DAC2a excluidos", [_DAC2A_DATA]),
+            ),
+            [[_out("CRS")], [_out("DAC2a")]],
+            [[], []],
+            id="post-positive-spanish",
         ),
         pytest.param(
             _TWO_PARTS,
@@ -3444,10 +3475,10 @@ def _answer_two_parts(
 def test_each_part_leaves_out_the_sources_its_own_clause_names(
     monkeypatch, catalogue: CatalogueSnapshot, query, read, mentions, warned
 ):
-    """Two exclusions the read words alike stay apart: each occurrence of "excluding data"
-    leaves out the source written after it, so each part's source scope leaves out its own
-    clause's source alone, and an organisation left out by its bare name warns on the part
-    whose clause names it alone."""
+    """Two exclusions the read words alike stay apart: the k-th takes the k-th occurrence of
+    its words, whatever order the question writes its items and cues in, so each part's
+    source scope leaves out its own clause's source alone, and an organisation left out by
+    its bare name warns on the part whose clause names it alone."""
     variables = _TWO_PART_VARIABLES[query.split()[0]]
     scopes, regions, surviving = _answer_two_parts(monkeypatch, catalogue, query, read, variables)
 

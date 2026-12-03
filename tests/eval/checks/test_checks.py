@@ -8,6 +8,7 @@ requests, declined and catalogue answers, unsupported parts, full no-data bodies
 from __future__ import annotations
 
 import copy
+from collections.abc import Sequence
 from typing import Any
 
 import pytest
@@ -65,6 +66,38 @@ _EVERY_PROVIDER = {"kind": "open_role", "binding_ref": "origin:", "text": "every
 def with_assumptions(row_id: str, assumptions: list[dict[str, Any]]) -> dict[str, Any]:
     response = panel(row_id)
     response["parts"][0]["assumptions"] = assumptions
+    return response
+
+
+_CRS = "provenance/OECDCreditorReportingSystem"
+_WORLD_BANK_WARNING = {
+    "code": "query_qualifier_dropped",
+    "severity": "degraded",
+    "message": "m",
+    "spec_id": "s",
+    "params": {
+        "exclusion": "excluding the World Bank",
+        "organisations": ["World Bank"],
+        "roles": ["provider"],
+        "evidence": ["counted"],
+    },
+}
+
+
+def with_exclusions(
+    row_id: str,
+    *,
+    datasets: Sequence[str] = (),
+    mentions: Sequence[dict[str, Any]] = (),
+    warnings: Sequence[dict[str, Any]] = (),
+) -> dict[str, Any]:
+    """A recorded response whose first part leaves out `datasets` and the excluding
+    `mentions` of its restatement, and carries `warnings`."""
+    response = panel(row_id)
+    part = response["parts"][0]
+    part["asked"] = {**(part.get("asked") or {}), "excluded_datasets": list(datasets)}
+    part["restatement"] = {**(part.get("restatement") or {}), "sources": list(mentions)}
+    part["warnings"] = [*part.get("warnings", []), *warnings]
     return response
 
 
@@ -783,6 +816,78 @@ ROWS = [
         FAIL,
     ),
     ("assumptions", {"definite": {}}, panel("crs-032"), NA),
+    # exclusions: the exact references left out and the organisation warnings' params.
+    (
+        "exclusions",
+        {"definite": {"exclusions": {"sources": [_CRS], "organisation_warnings": []}}},
+        with_exclusions(
+            "crs-032",
+            datasets=[_CRS],
+            mentions=[{"text": "CRS", "ref": _CRS, "polarity": "exclude"}],
+        ),
+        PASS,
+    ),
+    (
+        "exclusions",
+        {"definite": {"exclusions": {"sources": ["dc/s/WorldBank"]}}},
+        with_exclusions(
+            "crs-032",
+            mentions=[
+                {"text": "the World Bank", "ref": "dc/s/WorldBank", "polarity": "exclude"},
+                {"text": "CRS", "ref": _CRS, "polarity": "include"},
+            ],
+        ),
+        PASS,
+    ),
+    (
+        "exclusions",
+        {"definite": {"exclusions": {"sources": [_CRS]}}},
+        with_exclusions("crs-032", datasets=[_CRS, "provenance/OECDDAC2A"]),
+        FAIL,
+    ),
+    (
+        "exclusions",
+        {
+            "definite": {
+                "exclusions": {
+                    "organisation_warnings": [
+                        {
+                            "organisations": ["World Bank"],
+                            "roles": ["provider"],
+                            "evidence": ["counted"],
+                        }
+                    ]
+                }
+            }
+        },
+        with_exclusions("crs-032", warnings=[_WORLD_BANK_WARNING]),
+        PASS,
+    ),
+    (
+        "exclusions",
+        {
+            "definite": {
+                "exclusions": {
+                    "organisation_warnings": [
+                        {
+                            "organisations": ["World Bank"],
+                            "roles": ["provider"],
+                            "evidence": ["eligible"],
+                        }
+                    ]
+                }
+            }
+        },
+        with_exclusions("crs-032", warnings=[_WORLD_BANK_WARNING]),
+        FAIL,
+    ),
+    (
+        "exclusions",
+        {"definite": {"exclusions": {"organisation_warnings": []}}},
+        with_exclusions("crs-032", warnings=[_WORLD_BANK_WARNING]),
+        FAIL,
+    ),
+    ("exclusions", {"definite": {}}, panel("crs-032"), NA),
     # warnings: required codes on the part or the request; extras pass.
     ("warnings", {"definite": {"warnings": ["role_scope_defaulted"]}}, panel("crs-002"), PASS),
     ("warnings", {"definite": {"warnings": ["binding_folded"]}}, panel("crs-002"), FAIL),
@@ -1181,6 +1286,7 @@ ASSERTING = {
     "operations": {"definite": {"operations": []}},
     "warnings": {"definite": {"warnings": ["role_scope_defaulted"]}},
     "assumptions": {"definite": {"assumptions": []}},
+    "exclusions": {"definite": {"exclusions": {"organisation_warnings": []}}},
     "skills": {"definite": {"skills": {"present": True}}},
     "candidates": {"candidates": {"include_families": ["crs.flow"]}},
     "refusal": {"no_data": {"reason": "no_observations"}},

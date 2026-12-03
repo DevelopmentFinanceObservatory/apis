@@ -1120,6 +1120,7 @@ def test_an_organisation_warning_names_each_organisation_in_its_own_role(monkeyp
     and none in a role it is not counted in."""
     axes = {"World Bank": ("origin",), "IMF": ("destination",)}
     monkeypatch.setattr(raw_text, "parties_counted", lambda _spec, parties: axes[min(parties)])
+    monkeypatch.setattr(raw_text, "parties_eligible", lambda _spec, parties: ())
     monkeypatch.setattr(
         raw_text,
         "_role_nouns",
@@ -1156,6 +1157,44 @@ def test_an_organisation_warning_names_each_organisation_in_its_own_role(monkeyp
         "organisations": ["World Bank", "IMF"],
         "roles": ["provider", "recipient"],
         "evidence": ["counted", "counted"],
+    }
+
+
+def test_an_organisation_counted_on_one_role_and_eligible_on_another_is_named_for_each(
+    monkeypatch,
+):
+    """A reading that counts the IMF among its providers and whose recipients may include it
+    names the IMF twice, once with each role and its evidence."""
+    monkeypatch.setattr(raw_text, "parties_counted", lambda _spec, _parties: ("origin",))
+    monkeypatch.setattr(raw_text, "parties_eligible", lambda _spec, _parties: ("destination",))
+    monkeypatch.setattr(
+        raw_text,
+        "_role_nouns",
+        lambda _spec, counted: tuple(role_wording("aid").noun(axis) for axis in counted),
+    )
+    imf = ExcludedSource(
+        "IMF",
+        "IMF",
+        "IMF",
+        ("dc/s/IMF",),
+        organisation=True,
+        publisher=False,
+        parties=frozenset({"IMF"}),
+    )
+    phrase = "excluding the IMF"
+    excluded = raw_text._OrganisationExclusion(
+        LeftOut(phrase, ("IMF",), (15,), phrase), (imf,), (0,)
+    )
+
+    (warning,) = excluded.warnings(
+        [cast(Spec, SimpleNamespace(spec_id="spec_a"))], scope=_excluding_scope("IMF")
+    )
+
+    assert warning.params == {
+        "exclusion": phrase,
+        "organisations": ["IMF", "IMF"],
+        "roles": ["provider", "recipient"],
+        "evidence": ["counted", "eligible"],
     }
 
 

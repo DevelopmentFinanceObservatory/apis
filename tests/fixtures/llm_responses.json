@@ -26899,5 +26899,421 @@
   },
   "ExclusionRead@78ef254e145d:2cdf6450b05f86e2cce8c2900654c2bcd35247a1": {
     "exclusions": []
+  },
+  "ExclusionRead@78ef254e145d:d63f03818ce759d08b1b5e284306d0800c384411": {
+    "exclusions": [
+      {
+        "phrase": "excluding the World Bank",
+        "items": [
+          {
+            "span": "the World Bank",
+            "text": "World Bank",
+            "kind": "organisation",
+            "publisher": false
+          }
+        ]
+      }
+    ]
+  },
+  "Extraction@840d8db0c01a:82d894c1b5c4638d87d6e82ee034eaf6acf3f710": {
+    "kind": "resolution",
+    "variables": [
+      "ODA"
+    ],
+    "entities": [
+      {
+        "text": "Nigeria",
+        "span": "Nigeria",
+        "variables": [
+          0
+        ],
+        "cue": "to",
+        "role": "recipient",
+        "members": false
+      },
+      {
+        "text": "World Bank",
+        "span": "the World Bank",
+        "variables": [],
+        "cue": "excluding",
+        "role": null,
+        "members": false
+      }
+    ],
+    "operations": [],
+    "dropped_qualifiers": [
+      "excluding the World Bank"
+    ],
+    "dates": [
+      {
+        "kind": "point",
+        "start": "2022",
+        "end": "2022"
+      }
+    ]
+  },
+  "ExclusionRead@78ef254e145d:31491ca3aa22210f19f70a6fc9cf35d0fe02e3fd": {
+    "exclusions": [
+      {
+        "phrase": "sauf le SNPC",
+        "items": [
+          {
+            "span": "SNPC",
+            "text": "Creditor Reporting System",
+            "kind": "source",
+            "publisher": false
+          }
+        ]
+      }
+    ]
+  },
+  "Extraction@840d8db0c01a:13a8c08d3f03e6ee25b7e6ca3dc556a87ab8ea53": {
+    "kind": "resolution",
+    "variables": [
+      "official development assistance"
+    ],
+    "entities": [
+      {
+        "text": "Kenya",
+        "span": "Kenya",
+        "variables": [
+          0
+        ],
+        "cue": "au",
+        "role": null,
+        "members": false
+      }
+    ],
+    "operations": [],
+    "dropped_qualifiers": [
+      "sauf le SNPC"
+    ],
+    "dates": [
+      {
+        "kind": "point",
+        "start": "2022",
+        "end": "2022"
+      }
+    ]
+  },
+  "ExclusionRead@78ef254e145d:68ea91a0d4a5165763a5933c5022d6d0714706c3": {
+    "exclusions": [
+      {
+        "phrase": "sin los datos del CRS",
+        "items": [
+          {
+            "span": "CRS",
+            "text": "Creditor Reporting System",
+            "kind": "source",
+            "publisher": true
+          }
+        ]
+      }
+    ]
+  },
+  "Extraction@840d8db0c01a:9b7850de863204c928d750e96ae99004ae47206f": {
+    "kind": "resolution",
+    "variables": [
+      "official development assistance"
+    ],
+    "entities": [
+      {
+        "text": "Kenya",
+        "span": "Kenia",
+        "variables": [
+          0
+        ],
+        "cue": "a",
+        "role": "recipient",
+        "members": false
+      }
+    ],
+    "operations": [],
+    "dropped_qualifiers": [
+      "sin los datos del CRS"
+    ],
+    "dates": [
+      {
+        "kind": "point",
+        "start": "2022",
+        "end": "2022"
+      }
+    ]
+  },
+  "ExclusionRead@78ef254e145d:ebce4fbf7f9af23b0eae602402a7625cc63bea6a": {
+    "exclusions": [
+      {
+        "phrase": "excluding data from the CRS",
+        "items": [
+          {
+            "span": "the CRS",
+            "text": "Creditor Reporting System",
+            "kind": "source",
+            "publisher": true
+          }
+        ]
+      },
+      {
+        "phrase": "excluding data from DAC2a",
+        "items": [
+          {
+            "span": "DAC2a",
+            "text": "DAC2a",
+            "kind": "source",
+            "publisher": true
+          }
+        ]
+      }
+    ]
+  },
+  "Extraction@840d8db0c01a:3a45ab606b56070e8ae2fe89cd7976ba2347f8cd": {
+    "kind": "resolution",
+    "variables": [
+      "gross official development assistance",
+      "net official development assistance"
+    ],
+    "entities": [
+      {
+        "text": "Kenya",
+        "span": "Kenya",
+        "variables": [
+          0
+        ],
+        "cue": "to",
+        "role": "recipient",
+        "members": false
+      },
+      {
+        "text": "Ghana",
+        "span": "Ghana",
+        "variables": [
+          1
+        ],
+        "cue": "to",
+        "role": "recipient",
+        "members": false
+      }
+    ],
+    "operations": [],
+    "dropped_qualifiers": [
+      "excluding data from the CRS",
+      "excluding data from DAC2a"
+    ],
+    "dates": []
+  },
+  "Extraction@840d8db0c01a:4a155e23ff5b347d68e78b2c9bfc906e0d0d5db4": {
+    "kind": "resolution",
+    "variables": [
+      "ODA"
+    ],
+    "entities": [
+      {
+        "text": "Nigeria",
+        "span": "Nigeria",
+        "variables": [
+          0
+        ],
+        "cue": "to",
+        "role": "recipient",
+        "members": false
+      }
+    ],
+    "operations": [],
+    "dropped_qualifiers": [],
+    "dates": [
+      {
+        "kind": "point",
+        "start": "2022",
+        "end": "2022"
+      }
+    ]
+  },
+  "Extraction@840d8db0c01a:13f844ca10d88f06410602c0e56275ec971c9ae3": {
+    "kind": "resolution",
+    "variables": [
+      "official development assistance"
+    ],
+    "entities": [
+      {
+        "text": "Kenya",
+        "span": "Kenia",
+        "variables": [
+          0
+        ],
+        "cue": "a",
+        "role": "recipient",
+        "members": false
+      }
+    ],
+    "operations": [],
+    "dropped_qualifiers": [],
+    "dates": [
+      {
+        "kind": "point",
+        "start": "2022",
+        "end": "2022"
+      }
+    ]
+  },
+  "Extraction@840d8db0c01a:878aa46d133d282bb82e37b5366d8714543a4354": {
+    "kind": "resolution",
+    "variables": [
+      "official development assistance"
+    ],
+    "entities": [
+      {
+        "text": "Kenya",
+        "span": "Kenya",
+        "variables": [
+          0
+        ],
+        "cue": "au",
+        "role": null,
+        "members": false
+      }
+    ],
+    "operations": [],
+    "dropped_qualifiers": [],
+    "dates": [
+      {
+        "kind": "point",
+        "start": "2022",
+        "end": "2022"
+      }
+    ]
+  },
+  "Extraction@840d8db0c01a:45f563a9a27432261417f96224f104bd2895cc32": {
+    "kind": "resolution",
+    "variables": [
+      "gross ODA",
+      "net ODA"
+    ],
+    "entities": [
+      {
+        "text": "Kenya",
+        "span": "Kenya",
+        "variables": [
+          0
+        ],
+        "cue": "to",
+        "role": "recipient",
+        "members": false
+      },
+      {
+        "text": "Ghana",
+        "span": "Ghana",
+        "variables": [
+          1
+        ],
+        "cue": "to",
+        "role": "recipient",
+        "members": false
+      }
+    ],
+    "operations": [],
+    "dropped_qualifiers": [],
+    "dates": []
+  },
+  "_UniversalBindOutput@7105c7d81a38:1112d4f754ea026620bea4e833c491db0b8a37aa": {
+    "chosen_shape_index": 0,
+    "bindings": [
+      {
+        "axis": "how",
+        "property_dcid": "dac2aAidType",
+        "kind": "value",
+        "value_dcids": [
+          "DAC2aAidType206"
+        ],
+        "evidence": "sole_option",
+        "requested_all_phrase": null
+      },
+      {
+        "axis": "how",
+        "property_dcid": "dacTypeOfFinance",
+        "kind": "unbound",
+        "value_dcids": [],
+        "evidence": "mentioned",
+        "requested_all_phrase": null
+      }
+    ],
+    "also_plausible": null,
+    "ask": null,
+    "nearest_refused_index": null,
+    "unplaced": [],
+    "measuring": [
+      {
+        "index": 0,
+        "rating": 1.0
+      }
+    ]
+  },
+  "_UniversalBindOutput@7105c7d81a38:402fee524878cea3359861f160d07b2f46fa5b82": {
+    "chosen_shape_index": 0,
+    "bindings": [
+      {
+        "axis": "how",
+        "property_dcid": "dac2aAidType",
+        "kind": "value",
+        "value_dcids": [
+          "DAC2aAidType206"
+        ],
+        "evidence": "sole_option",
+        "requested_all_phrase": null
+      },
+      {
+        "axis": "how",
+        "property_dcid": "dacTypeOfFinance",
+        "kind": "unbound",
+        "value_dcids": [],
+        "evidence": "mentioned",
+        "requested_all_phrase": null
+      }
+    ],
+    "also_plausible": [
+      1
+    ],
+    "ask": null,
+    "nearest_refused_index": null,
+    "unplaced": [],
+    "measuring": [
+      {
+        "index": 0,
+        "rating": 1.0
+      },
+      {
+        "index": 1,
+        "rating": 0.8
+      }
+    ]
+  },
+  "_UniversalBindOutput@7105c7d81a38:d1582c78a0bcdb3ebdc8535325dd563ae8407cee": {
+    "chosen_shape_index": 1,
+    "bindings": [],
+    "also_plausible": [
+      0,
+      2,
+      3
+    ],
+    "ask": null,
+    "nearest_refused_index": null,
+    "unplaced": [],
+    "measuring": [
+      {
+        "index": 0,
+        "rating": 0.8
+      },
+      {
+        "index": 1,
+        "rating": 1.0
+      },
+      {
+        "index": 2,
+        "rating": 0.8
+      },
+      {
+        "index": 3,
+        "rating": 0.8
+      }
+    ]
   }
 }

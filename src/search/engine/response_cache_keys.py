@@ -237,7 +237,7 @@ def _exclusions_document(
                         {
                             "phrase": exclusion.stretch.phrase,
                             "shown": exclusion.stretch.shown,
-                            "left_out": list(exclusion.stretch.things),
+                            "left_out": sorted(exclusion.stretch.things),
                             "sources": ordered(
                                 [
                                     _excluded_source_document(source)
