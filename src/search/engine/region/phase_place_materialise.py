@@ -1042,6 +1042,12 @@ def _group_stat_vars(
     )
 
 
+def _served_stat_vars(state: ResolveState, takers: Sequence[_Taker]) -> list[str]:
+    """The members a mint serves for each of `takers` (`TakerStatVars.served`), in taker
+    order, deduplicated: the StatVars whose scopes the takers' place contexts take."""
+    return list(dict.fromkeys(sv for taker in takers for sv in _stat_vars_of(state, taker).served))
+
+
 def _taker_key(taker: _Taker) -> tuple[int, tuple[str, ...], RoleKeys]:
     """The key `state.taker_stat_vars` holds `taker` under: its shape, bindings and role
     keys."""
@@ -1150,8 +1156,10 @@ async def _place_contexts(
     read covers each of them that takes a default scope whatever the capped menu holds at
     its index. When one does and `state.default_presence` still lacks one of their
     StatVars or of the group's, one presence read off-thread adds those it lacks
-    (`read_default_presence`), and the result becomes `state.default_presence`. Graph
-    errors propagate as retryable failures.
+    (`read_default_presence`), and the result becomes `state.default_presence`. The read
+    consults every taker's served members (`_served_stat_vars`), whose scopes their place
+    contexts take, and probes the rest (`_group_stat_vars`). Graph errors propagate as
+    retryable failures.
     """
     takers = [taker for taker in shapes if takes_default_scope(taker[0], taker[2])]
     await _read_taker_stat_vars(state, takers)
@@ -1164,6 +1172,7 @@ async def _place_contexts(
             graph=state.graph,
             sdmx=state.sdmx,
             stat_vars=_group_stat_vars(state, group, takers),
+            consulted=_served_stat_vars(state, takers),
             known=state.default_presence,
             deadline=state.deadline,
         )

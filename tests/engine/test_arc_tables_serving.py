@@ -60,6 +60,7 @@ from search.engine.region.phase_place_materialise import (
     _cover_unbound,
     _group_stat_vars,
     _lacks_presence,
+    _place_contexts,
     _read_taker_stat_vars,
     _stand_in_members,
 )
@@ -1498,6 +1499,43 @@ def test_an_alternate_whose_bindings_no_member_holds_together_is_dropped_unread(
     )
 
     assert (read.candidates, read.blocking) == ([], None)
+
+
+def test_the_election_read_consults_every_taker_s_served_members(
+    client: LiveGraphClient, bind_catalogue, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two takers of the held debt family, one bound to the IMF and one binding nothing. The
+    presence read consults the members each serves, and probes the recalled bondholder member
+    beside them, so the per-request cap never cuts a served member."""
+    shape = _held_debt_shape(client, bind_catalogue)
+    roles = cast("PlaceAssignment", SimpleNamespace(sets={}, role_keys=RoleKeys()))
+    takers = [(shape, [_imf()], roles), (shape, [], roles)]
+    reads: list[dict[str, object]] = []
+
+    def read_default_presence(**kwargs: object) -> ConsultedPresence:
+        reads.append({name: list(kwargs[name]) for name in ("consulted", "stat_vars")})
+        return _presence_of([])
+
+    async def no_places(*_args: object) -> list[object]:
+        return []
+
+    monkeypatch.setattr(phase_place_materialise, "read_default_presence", read_default_presence)
+    monkeypatch.setattr(phase_place_materialise, "_unsettled_places", no_places)
+    state = SimpleNamespace(
+        capped_shapes=[],
+        taker_stat_vars={},
+        default_presence=None,
+        countries_listing=None,
+        graph=None,
+        sdmx=None,
+        deadline=None,
+    )
+
+    asyncio.run(_place_contexts(cast("ResolveState", state), takers, group=[]))
+
+    assert reads == [
+        {"consulted": [_IMF_GG, _TOTAL], "stat_vars": [_IMF_GG, _BONDS, _TOTAL]},
+    ]
 
 
 def test_each_default_scope_taker_is_elected_once_off_the_event_loop(

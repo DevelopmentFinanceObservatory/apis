@@ -1007,6 +1007,67 @@ def test_a_read_two_lanes_hold_runs_once(monkeypatch):
     assert availability.read_stat_vars() == ["W0", "W1"]
 
 
+def test_reads_a_call_stopped_waiting_for_leave_threads_for_a_later_consulted_read(
+    monkeypatch,
+):
+    """Two settle threads, one of them for reads no call waits on. The first call stops
+    waiting at once and leaves `U3` and `U4` queued. As `U1` ends, `U3` takes its thread as a
+    read no call waits on; as `U2` ends, `U4` finds that share full and waits, so the later
+    call's consulted `B` takes the free thread inside its window."""
+    pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="place-scope-test")
+    monkeypatch.setattr(place_scope, "_pool", pool)
+    monkeypatch.setattr(place_scope, "AVAILABILITY_WORKERS", 2)
+    monkeypatch.setattr(place_scope, "AWAITED_RESERVE", 1)
+    monkeypatch.setattr(place_scope, "EVERY_PLACE_SECONDS", 0.0)
+    released = {sv: threading.Event() for sv in ("U1", "U2", "U3", "U4")}
+    availability = _Availability(data=[("B", _AFRICA)], blocked=released)
+    graph = _Graph(admitted=_ADMITTED)
+    read_default_presence(graph=graph, availability=availability, stat_vars=list(released))
+    released["U1"].set()
+    deadline = time.monotonic() + 5
+    while "U3" not in availability.read_stat_vars() and time.monotonic() < deadline:
+        time.sleep(0.01)
+    released["U2"].set()
+    (u2,) = (f for key, f in list(place_scope._flights.items()) if key.stat_var == "U2")
+    u2.result(timeout=5)
+    monkeypatch.setattr(place_scope, "EVERY_PLACE_SECONDS", 2.0)
+
+    later = read_default_presence(
+        graph=graph, availability=availability, stat_vars=[], consulted=["B"]
+    )
+
+    assert later.scope("B") == DefaultPlaceScope(places=(_AFRICA,), every_place=True)
+    assert later.unsettled == frozenset()
+    assert "U4" not in availability.read_stat_vars()
+    for event in released.values():
+        event.set()
+    _drain()
+    pool.shutdown()
+
+
+def test_reads_no_call_waits_for_past_the_queue_bound_are_dropped(monkeypatch):
+    """One settle thread and a bound of one queued read no call waits on. The call stops
+    waiting at once with `B` and `C` queued, so `C`, queued last, is dropped unread and
+    unmemoised, and `B` runs once `A` ends."""
+    pool = _one_settle_thread(monkeypatch)
+    monkeypatch.setattr(place_scope, "MAX_QUEUED_SETTLES", 1)
+    release = threading.Event()
+    availability = _Availability(data=[("B", _KEN), ("C", _KEN)], blocked={"A": release})
+    graph = _Graph(admitted=_ADMITTED)
+
+    presence = read_default_presence(
+        graph=graph, availability=availability, stat_vars=["A", "B", "C"]
+    )
+
+    assert presence.unsettled == {"A", "B", "C"}
+    assert memo_stats()["in_flight"] == 2
+    release.set()
+    _drain()
+    assert availability.read_stat_vars() == ["A", "B"]
+    assert memo_stats()["entries"] == 2
+    pool.shutdown()
+
+
 def test_a_read_no_call_waits_for_arriving_at_a_full_queue_is_dropped(monkeypatch):
     pool = _one_settle_thread(monkeypatch)
     monkeypatch.setattr(place_scope, "MAX_QUEUED_SETTLES", 0)
@@ -1096,7 +1157,8 @@ def test_a_request_joining_a_read_deep_in_another_queue_runs_it_in_its_own_turn(
     released[wide[0]].set()
     flight.result(timeout=5)
 
-    assert (second.unsettled, second.cold_reads) == ({"W40"}, 0)
+    # The joined read waits off the pool, so it counts against the probe cap.
+    assert (second.unsettled, second.cold_reads) == ({"W40"}, 1)
     assert availability.read_stat_vars()[: AVAILABILITY_WORKERS + 1] == [
         *wide[:AVAILABILITY_WORKERS],
         "W40",
@@ -1128,17 +1190,28 @@ def test_stat_vars_past_the_cold_read_cap_take_countries_and_settle(monkeypatch)
     assert sorted(availability.read_stat_vars()) == ["A", "D"]
 
 
-def test_the_cold_read_cap_counts_across_a_requests_known_presence(monkeypatch):
+@pytest.mark.parametrize(
+    ("consulted", "unsettled"),
+    [
+        pytest.param((), {"D"}, id="probed-past-the-cap"),
+        pytest.param(("D",), frozenset(), id="consulted-outside-the-cap"),
+    ],
+)
+def test_the_cold_read_cap_counts_probes_across_a_requests_known_presence(
+    monkeypatch, consulted, unsettled
+):
+    """`A`'s probe spends the request's cap. A top-up probing `D` takes its countries, and
+    one consulting `D` waits for its read."""
     monkeypatch.setattr(place_scope, "MAX_COLD_READS_PER_REQUEST", 1)
     availability = _Availability(data=[("A", _KEN), ("D", _AFRICA)])
     graph = _Graph(admitted=_ADMITTED)
     known = read_default_presence(graph=graph, availability=availability, stat_vars=["A"])
 
     presence = read_default_presence(
-        graph=graph, availability=availability, stat_vars=["D"], known=known
+        graph=graph, availability=availability, stat_vars=["D"], consulted=consulted, known=known
     )
 
-    assert presence.unsettled == {"D"}
+    assert presence.unsettled == unsettled
     assert presence.cold_reads == 1
 
 

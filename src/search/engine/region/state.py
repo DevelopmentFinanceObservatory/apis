@@ -402,9 +402,10 @@ def presence_stat_vars(
     (`ShapeDraft.held_family`) and one narrowed from a family's members
     (`ShapeDraft.walk_seeds`), whose own members are not read. Those are the members
     `standard_resolve` reads at their own scope under `bindings`, whose scopes the answer
-    takes, so they come first and the presence read waits for them before the rest
-    (`place_scope.read_default_presence`). A reader that changes the bindings, as unbinding
-    does, tops the presence up over this function for the new ones. Then come the members
+    takes, so they come first; a caller that consults them also passes them as `consulted`
+    (`place.read_default_presence`). A reader that changes the bindings, as unbinding does,
+    tops the presence up over the shape's StatVars for the new ones (`presence_covering`).
+    Then come the members
     the shape holds when those are its recall (`default_scope_stat_vars`, which refuses an
     index-sourced shape), which the availability check probes. A role-bearing shape takes
     no default scope and covers none."""
@@ -424,17 +425,6 @@ def _covered(shape: ShapeDraft, served: Sequence[str]) -> list[str]:
     return list(dict.fromkeys([*(served if past_recall else ()), *recalled]))
 
 
-def presence_lacking(
-    presence: ConsultedPresence,
-    shape: ShapeDraft,
-    bindings: Sequence[SlotBindingDraft],
-    role_keys: RoleKeys,
-) -> list[str]:
-    """The StatVars a resolve of `shape` under `bindings` reads at their own default scope
-    (`presence_stat_vars`) that `presence` does not cover."""
-    return [sv for sv in presence_stat_vars(shape, bindings, role_keys) if not presence.covers(sv)]
-
-
 def presence_covering(
     presence: ConsultedPresence,
     shape: ShapeDraft,
@@ -449,12 +439,20 @@ def presence_covering(
     StatVars a resolve of `shape` under `bindings` reads at their own default scope that it
     lacks (`presence_stat_vars`), for a reader that resolves `shape` under bindings the read
     was not made for, as unbinding values that match no member together does. `presence`
-    itself when it covers them. Raises what the presence read raises."""
-    missing = presence_lacking(presence, shape, bindings, role_keys)
+    itself when it covers them. The read consults the members a mint serves under `bindings`,
+    whose scopes the resolve takes, and probes the rest. Raises what the presence read
+    raises."""
+    stat_vars = taker_stat_vars(shape, bindings, role_keys)
+    missing = [sv for sv in stat_vars.covered if not presence.covers(sv)]
     if not missing:
         return presence
     return read_default_presence(
-        graph=graph, sdmx=sdmx, stat_vars=missing, known=presence, deadline=deadline
+        graph=graph,
+        sdmx=sdmx,
+        stat_vars=missing,
+        consulted=[sv for sv in stat_vars.served if not presence.covers(sv)],
+        known=presence,
+        deadline=deadline,
     )
 
 

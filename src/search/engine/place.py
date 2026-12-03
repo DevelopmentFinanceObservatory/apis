@@ -94,13 +94,13 @@ class ConsultedPresence:
     reads it.
 
     A decision reads a StatVar's scope only through `consulted_scope`, `consulted_union` and
-    `consulted_any_places`, which note a scope that is a countries fallback this request
-    alone took (`degraded_reads.note_unsettled_scope`), so the answer the decision shapes
-    stays out of the response cache. They note nothing for a StatVar whose read has since
-    settled at the scope the request took (`DefaultPresence.current_scope`), as a read that
-    settles to its countries after the request's window does. A cache warm reads through
-    `warming_places`, which notes nothing, and `covers` reads no scope. A presence no
-    decision consults notes nothing. The read itself stays private, so Search cannot read a scope around them."""
+    `consulted_any_places`, which note a scope that is a countries fallback this request alone took
+    (`degraded_reads.note_unsettled_scope`), so the answer the decision shapes stays out of the
+    response cache. They note nothing for a StatVar whose read has since settled at the scope the
+    request took (`DefaultPresence.current_scope`), as a read that settles to its countries after
+    the request's window does. A cache warm reads through `warming_places`, which notes nothing, and
+    `covers` reads no scope. A presence no decision consults notes nothing. The read itself stays
+    private, so Search cannot read a scope around them."""
 
     __slots__ = ("_presence",)
 
@@ -122,12 +122,18 @@ class ConsultedPresence:
         graph: EngineGraphClient,
         sdmx: EngineSdmxClient,
         stat_vars: Iterable[str],
+        consulted: Iterable[str] = (),
         deadline: float | None,
     ) -> ConsultedPresence:
-        """This presence topped up with the scopes of `stat_vars` it lacks
+        """This presence topped up with the scopes of `consulted` and `stat_vars` it lacks
         (`read_default_presence`), this one itself when the read adds nothing."""
         presence = _read_presence(
-            graph=graph, sdmx=sdmx, stat_vars=stat_vars, known=self._presence, deadline=deadline
+            graph=graph,
+            sdmx=sdmx,
+            stat_vars=stat_vars,
+            consulted=consulted,
+            known=self._presence,
+            deadline=deadline,
         )
         return self if presence is self._presence else ConsultedPresence(presence)
 
@@ -178,12 +184,18 @@ def read_default_presence(
     graph: EngineGraphClient,
     sdmx: EngineSdmxClient,
     stat_vars: Iterable[str],
+    consulted: Iterable[str] = (),
     known: ConsultedPresence | None = None,
     deadline: float | None = None,
 ) -> ConsultedPresence:
     """The default place scopes (`materialise.place_scope.read_default_presence`) of
-    `stat_vars` over Search's graph client, under the request's `deadline`. `sdmx` reads our
-    variables' availability; `graph` reads the UN deployment's.
+    `consulted` and `stat_vars` over Search's graph client, under the request's `deadline`.
+    `sdmx` reads our variables' availability; `graph` reads the UN deployment's.
+
+    `consulted` names the StatVars whose scopes the caller's answer takes, such as the members
+    an elected shape serves, and `stat_vars` those it probes. The read waits for every
+    consulted StatVar's read and for probe reads up to the request's cap, so a top-up that
+    brings a served member waits for it however many probes earlier reads spent.
 
     An availability error the countries fallback does not cover
     (`place_scope.PlaceScopeReadError`), and a listing of Earth that names no country, raise
@@ -193,9 +205,18 @@ def read_default_presence(
     ends raises `place_scope.PlaceScopeDeadlineError`, a `TimeoutError`, which Search refuses
     as a timeout. A `known` read is topped up with what it lacks (`ConsultedPresence.read_more`)."""
     if known is not None:
-        return known.read_more(graph=graph, sdmx=sdmx, stat_vars=stat_vars, deadline=deadline)
+        return known.read_more(
+            graph=graph, sdmx=sdmx, stat_vars=stat_vars, consulted=consulted, deadline=deadline
+        )
     return ConsultedPresence(
-        _read_presence(graph=graph, sdmx=sdmx, stat_vars=stat_vars, known=None, deadline=deadline)
+        _read_presence(
+            graph=graph,
+            sdmx=sdmx,
+            stat_vars=stat_vars,
+            consulted=consulted,
+            known=None,
+            deadline=deadline,
+        )
     )
 
 
@@ -204,6 +225,7 @@ def _read_presence(
     graph: EngineGraphClient,
     sdmx: EngineSdmxClient,
     stat_vars: Iterable[str],
+    consulted: Iterable[str],
     known: DefaultPresence | None,
     deadline: float | None,
 ) -> DefaultPresence:
@@ -211,7 +233,12 @@ def _read_presence(
     `GraphReadFailure` (`read_default_presence`)."""
     try:
         return place_scope.read_default_presence(
-            graph=graph, availability=sdmx, stat_vars=stat_vars, known=known, deadline=deadline
+            graph=graph,
+            availability=sdmx,
+            stat_vars=stat_vars,
+            consulted=consulted,
+            known=known,
+            deadline=deadline,
         )
     except (DefaultScopeUnknownError, PlaceScopeReadError) as exc:
         raise GraphReadFailure(str(exc), upstream_status=exc.upstream_status) from exc
