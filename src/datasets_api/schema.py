@@ -376,7 +376,10 @@ class PinnedArtifact(ResponseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    id: str = Field(description="the identifier of the dataset the file belongs to")
+    id: str = Field(
+        description="the dataset id from the path, possibly an alias. Cite `url`, which names "
+        "the id the version is stored under"
+    )
     content_version: str = Field(
         pattern=r"^cv_", description="the identifier of the version the file belongs to"
     )
@@ -384,6 +387,10 @@ class PinnedArtifact(ResponseModel):
         pattern=r"^sha256:", description="the file's digest, prefixed `sha256:`"
     )
     pinned_at: str = Field(description="the RFC 3339 instant the file was pinned")
+    url: str = Field(
+        description="the permanent link to this version on the public site, to cite; it names "
+        "the dataset id the version is stored under, which an alias in the path resolves to"
+    )
 
 
 class PinResponse(ResponseModel):

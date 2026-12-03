@@ -30,12 +30,19 @@ class PinnedCoordinates(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    id: str = Field(description="the identifier of the dataset in the path")
+    id: str = Field(
+        description="the dataset id from the path, possibly an alias. Cite `url`, which names "
+        "the id the version is stored under"
+    )
     content_version: str = Field(
         description="the identifier of the version in the path, `cv_` plus a digest of its content"
     )
     artifact_digest: str = Field(description="the file's digest, prefixed `sha256:`")
     pinned_at: str = Field(description="the RFC 3339 instant the file was pinned")
+    url: str = Field(
+        description="the permanent link to this version on the public site, to cite; it names "
+        "the dataset id the version is stored under, which an alias in the path resolves to"
+    )
 
 
 class PinResponse(BaseModel):

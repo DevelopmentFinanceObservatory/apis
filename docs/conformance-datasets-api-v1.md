@@ -184,9 +184,9 @@ Five routes, and the `verify` mode of `POST /api/datasets/analysis`, are outside
 
 ## The pin response
 
-| Clause | Requirement                                                                                                                                                          | Status      | Gap |
-| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- | --- |
-| C95    | The pin route returns 200 with `{schema_version, pinned: {id, content_version, artifact_digest, pinned_at}}`; repeat pins by the same principal return the same body | implemented |     |
+| Clause | Requirement                                                                                                                                                               | Status      | Gap |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- | --- |
+| C95    | The pin route returns 200 with `{schema_version, pinned: {id, content_version, artifact_digest, pinned_at, url}}`; repeat pins by the same principal return the same body | implemented |     |
 
 ## Definition retrieval
 

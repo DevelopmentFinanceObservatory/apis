@@ -56,7 +56,7 @@ from datasets_api.derived import DerivedReads, manifest_body, read_derived_manif
 from datasets_api.doors.definition import DefinitionDeps
 from datasets_api.doors.derived import DerivedManifest
 from datasets_api.doors.heads import head_content_version
-from datasets_api.doors.pin import pin_artifact
+from datasets_api.doors.pin import pin_version_artifact
 from datasets_api.kinds.spec_id import served_spec_id
 from datasets_api.manifest_models import DERIVED_JUDGED, FactsKey, facts_row
 from datasets_api.operation_store import (
@@ -619,7 +619,7 @@ def test_a_pin_refuses_when_a_rerender_replaces_its_link_during_the_copy(live_st
             )
 
     with pytest.raises(ArtifactNotFound):
-        pin_artifact(
+        pin_version_artifact(
             id=subject_id,
             content_version="cv1",
             artifact_digest=old,

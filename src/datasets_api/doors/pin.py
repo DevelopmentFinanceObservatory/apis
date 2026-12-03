@@ -78,7 +78,8 @@ import functools
 import logging
 from collections.abc import Sequence
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import Annotated, NamedTuple
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Path, Request
 from fastapi.responses import JSONResponse
@@ -152,7 +153,21 @@ def classify_pin_exception(exc: BaseException) -> ProblemSpec | None:
     return classify_datasets_refusal(exc)
 
 
-def pin_artifact(
+class PinRecord(NamedTuple):
+    """What a pin settled: the named artifact's reference `created_at`, and the subject id the
+    version is stored under, which names the version in its permanent link."""
+
+    pinned_at: datetime
+    subject_id: str
+
+
+def pinned_version_url(site_url: str, *, subject_id: str, content_version: str) -> str:
+    """The public site's page for a version, `{site_url}/data?spec=<subject_id>&v=<content_version>`,
+    which `site_url` (`PublicSiteSettings.public_site_url`) has no trailing slash on."""
+    return f"{site_url}/data?{urlencode({'spec': subject_id, 'v': content_version})}"
+
+
+def pin_version_artifact(
     *,
     id: str,
     content_version: str,
@@ -165,9 +180,10 @@ def pin_artifact(
     allowances: SharedAllowanceLedger,
     now: Clock,
     caller: Caller | None = None,
-) -> datetime:
+) -> PinRecord:
     """Pin an artifact and the first serving frame of the version that ends up pinned, and return
-    the named artifact's reference `created_at` as `pinned_at`.
+    the named artifact's reference `created_at` as `pinned_at` with the subject id the version is
+    stored under.
 
     A new pinned copy first spends one unit of the day's pin budget in `allowances`, and for an
     open caller (`caller` set) one unit of the open callers' budget and one of `caller`'s `pin`
@@ -276,7 +292,7 @@ def pin_artifact(
             now=read_at,
         )
         break
-    return pinned_at
+    return PinRecord(pinned_at=pinned_at, subject_id=subject_id)
 
 
 def record_pin_reference(
@@ -335,6 +351,9 @@ format stays fetchable and the version reports `retention.pinned`. Pinning canno
 Pin the `artifact_digest` of a file listed by `GET /api/datasets/{id}/{content_version}`. A file that is already \
 pinned is accepted again and spends nothing.
 
+The reply's `url` is the permanent link to the version on the public site, to cite. It names the dataset id the \
+version is stored under, and a repeat pin returns the same link.
+
 A new copy spends one unit of a daily budget shared by every caller, 2,500 a day by default. A caller without the pin \
 grant also spends one unit of its own daily allowance, 100 a day by default, and one unit of a budget shared by all such \
 callers, 2,000 a day by default. A deployment may set each limit. The frame copy spends nothing.
@@ -373,7 +392,8 @@ def build_pin_door(
         response_model=PinResponse,
         summary="Pin a version's artifact",
         description=_PIN_DESCRIPTION,
-        response_description="The coordinates of the pinned artifact and when it was pinned.",
+        response_description="The coordinates of the pinned artifact, when it was pinned, and the "
+        "permanent link to the version.",
     )
     async def post_pin(
         id: Annotated[str, Path(description="the dataset id, a `spec_` id")],
@@ -394,10 +414,10 @@ def build_pin_door(
             caller = resolve_caller(request, current.settings.caller)
             principal = caller.key
         with door_call("pin", logger=logger) as call:
-            pinned_at = await current.read_executor.run(
+            record = await current.read_executor.run(
                 functools.partial(
                     run_with_timings,
-                    pin_artifact,
+                    pin_version_artifact,
                     call.timings,
                     id=id,
                     content_version=content_version,
@@ -418,7 +438,12 @@ def build_pin_door(
                 id=id,
                 content_version=content_version,
                 artifact_digest=body.artifact_digest,
-                pinned_at=pinned_at.isoformat(),
+                pinned_at=record.pinned_at.isoformat(),
+                url=pinned_version_url(
+                    current.settings.site.public_site_url,
+                    subject_id=record.subject_id,
+                    content_version=content_version,
+                ),
             )
         )
         return JSONResponse(

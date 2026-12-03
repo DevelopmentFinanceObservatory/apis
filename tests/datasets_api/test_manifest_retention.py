@@ -19,7 +19,7 @@ from dataset_store.snapshot import (
 )
 from datasets_api import manifest as manifest_module
 from datasets_api.allowance import AllowanceKind, LiveAllowanceLedger
-from datasets_api.doors.pin import pin_artifact
+from datasets_api.doors.pin import pin_version_artifact
 from datasets_api.manifest import version_document
 from datasets_api.manifest_models import RetentionModel
 from datasets_api.reference_store import PIN_REFERENCE_KIND
@@ -370,7 +370,7 @@ def _derived_world(
 
 
 def _pin(store, reader, writer, digest: str, *, allowances=None) -> datetime:
-    return pin_artifact(
+    return pin_version_artifact(
         id="spec_a",
         content_version="cv2",
         artifact_digest=digest,
@@ -381,7 +381,7 @@ def _pin(store, reader, writer, digest: str, *, allowances=None) -> datetime:
         reference_writer=writer,
         allowances=allowances if allowances is not None else offline_allowances(),
         now=lambda: _NOW,
-    )
+    ).pinned_at
 
 
 def _pin_key(frame, content_version: str) -> tuple[str, str, str, str, str]:

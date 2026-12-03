@@ -39,12 +39,14 @@ from datasets_api.operations.submit import (
     retry_after_headers,
 )
 from datasets_api.operations.task_client import ENQUEUE_TIMEOUT_SECONDS, FakeTaskClient
+from datasets_api.pin_models import PinnedCoordinates
 from datasets_api.render import artifact_rendering
 from datasets_api.schema import (
     Manifest,
     MintRequest,
     OperationEnvelope,
     OperationResource,
+    PinnedArtifact,
     PinRequest,
     PinResponse,
     build_schema_document,
@@ -265,6 +267,11 @@ def test_schema_document_matches_the_live_pydantic_models() -> None:
     assert body["pin_request"] == PinRequest.model_json_schema()
     assert body["pin_response"] == PinResponse.model_json_schema(mode="serialization")
     assert body["operation_resource"] == OperationResource.model_json_schema(mode="serialization")
+
+
+def test_the_published_pin_reply_has_the_fields_of_the_doors_reply() -> None:
+    """`schema.PinnedArtifact` is the published shape of the door's `PinnedCoordinates`."""
+    assert set(PinnedArtifact.model_fields) == set(PinnedCoordinates.model_fields)
 
 
 @_SCOPE_RELEASE
