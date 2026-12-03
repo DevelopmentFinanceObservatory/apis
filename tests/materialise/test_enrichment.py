@@ -24,7 +24,12 @@ from code_index.shared import get_index
 from code_index.types import PartyRow, WholeMarker
 from datasets_api.render import _RenderReads
 from dc_graph import GraphClient
+from graph_generation.config import (
+    GRAPH_CACHE_MAX_AGE_SECONDS,
+    GRAPH_CACHE_UNKNOWN_GENERATION_MAX_AGE_SECONDS,
+)
 from graph_generation.fake import FakeGeneration
+from graph_generation.stamp import GenerationStamp
 from graph_release.context import bound_release, current_release
 from materialise.enrichment import (
     PARTY_FIELDS,
@@ -649,6 +654,34 @@ def test_cache_evicts_the_least_recently_used_ref_at_the_ceiling(monkeypatch):
 
     assert graph.calls["node_arcs_many"] == 4
     assert result == {"country/TGO": {"label": "Togo"}}
+
+
+class _UnknownGenerationReader(FakeGraphReader):
+    """A reader whose generation provider has no token, as one stale past `stale_after`."""
+
+    def generation_stamp(self) -> GenerationStamp:
+        return GenerationStamp(token=None)
+
+
+@pytest.mark.parametrize("known", [True, False], ids=["known", "unknown"])
+def test_an_entry_lives_for_its_generation_stamp_s_lifetime(known: bool):
+    """A ref stored under a known generation serves until `GRAPH_CACHE_MAX_AGE_SECONDS`
+    passes, and one stored under the unknown generation only until the shorter
+    `GRAPH_CACHE_UNKNOWN_GENERATION_MAX_AGE_SECONDS`, as every generation-keyed cache keeps it
+    (`graph_generation.ttu_from_stamp_key`)."""
+    reader = FakeGraphReader if known else _UnknownGenerationReader
+    graph = reader(arcs={"country/KEN": {"name": ("Kenya",)}})
+    clock = [0.0]
+    lookup = EnrichmentLookup(graph, timer=lambda: clock[0])
+    lookup.lookup(["country/KEN"])
+
+    clock[0] = GRAPH_CACHE_UNKNOWN_GENERATION_MAX_AGE_SECONDS + 1.0
+    lookup.lookup(["country/KEN"])
+    assert graph.calls["node_arcs_many"] == (1 if known else 2)
+
+    clock[0] += GRAPH_CACHE_MAX_AGE_SECONDS
+    lookup.lookup(["country/KEN"])
+    assert graph.calls["node_arcs_many"] == (2 if known else 3)
 
 
 def test_lookup_larger_than_the_ceiling_returns_every_requested_ref(monkeypatch):

@@ -11,13 +11,16 @@ from __future__ import annotations
 import functools
 import re
 import threading
-from collections import OrderedDict
-from collections.abc import Collection, Iterable, Mapping
+import time
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass
+
+import cachetools
 
 from code_index.types import ANY_AXIS, AnyAxis, PartyKind, PartyRow, WholeMarker
 from dc_graph import label_or_self_name
 from dfo_platform.roles import RoleAxis, role_key_axis
+from graph_generation.stamp import ttu_from_stamp_key
 from graph_release.context import served_content_key
 from materialise.graph import GraphReader
 
@@ -77,16 +80,21 @@ class EnrichmentLookup:
     (`served_content_key`), as the release answers a DFO variable's `name` and `typeOf`, and on
     the graph's generation stamp (`GraphReader.generation_stamp`), as the mixer answers a
     place's codes, name and types, and a release serving the same views can follow a DC
-    serving revision that changed them.
+    serving revision that changed them. An entry expires with its stamp's lifetime
+    (`graph_generation.ttu_from_stamp_key`), the shorter unknown lifetime for one stored while
+    the provider's token was unknown, as every generation-keyed cache keeps it.
 
     The lock guards cache access only. Graph calls run unlocked, so concurrent misses may
     duplicate requests. Results use each call's own hits and fetches, even if another call
     evicts them. A lookup returns every requested ref, even when the request exceeds the cap."""
 
-    def __init__(self, graph: GraphReader) -> None:
+    def __init__(self, graph: GraphReader, *, timer: Callable[[], float] = time.monotonic) -> None:
         self._graph = graph
         self._lock = threading.Lock()
-        self._cache: OrderedDict[tuple[str, str, str], Mapping[str, str]] = OrderedDict()
+        # Keyed `(stamp key, content key, ref)`: `ttu_from_stamp_key` reads the stamp first.
+        self._cache: cachetools.TLRUCache[tuple[str, str, str], Mapping[str, str]] = (
+            cachetools.TLRUCache(maxsize=_CACHE_CEILING, ttu=ttu_from_stamp_key, timer=timer)
+        )
 
     def lookup(
         self, refs: Iterable[str], *, deadline: float | None = None
@@ -117,9 +125,9 @@ class EnrichmentLookup:
         return {ref: hits[ref] for ref in requested}
 
     def _scope(self) -> tuple[str, str]:
-        """The bound release's content key and the graph's generation stamp key, read once per
+        """The graph's generation stamp key and the bound release's content key, read once per
         lookup so its hits and its stores key alike."""
-        return served_content_key(), self._graph.generation_stamp().key
+        return self._graph.generation_stamp().key, served_content_key()
 
     def _hits_and_missing(
         self, requested: list[str], scope: tuple[str, str]
@@ -128,20 +136,17 @@ class EnrichmentLookup:
             hits: dict[str, Mapping[str, str]] = {}
             missing: list[str] = []
             for ref in requested:
-                if (key := (ref, *scope)) in self._cache:
-                    self._cache.move_to_end(key)
-                    hits[ref] = self._cache[key]
-                else:
+                fields = self._cache.get((*scope, ref))
+                if fields is None:
                     missing.append(ref)
+                else:
+                    hits[ref] = fields
             return hits, missing
 
     def _store(self, resolved: Mapping[str, Mapping[str, str]], scope: tuple[str, str]) -> None:
         with self._lock:
             for ref, fields in resolved.items():
-                self._cache[ref, *scope] = fields
-                self._cache.move_to_end((ref, *scope))
-            while len(self._cache) > _CACHE_CEILING:
-                self._cache.popitem(last=False)
+                self._cache[*scope, ref] = fields
 
 
 def _node_fields(dcid: str, node: Mapping[str, tuple[str, ...]]) -> dict[str, str]:
