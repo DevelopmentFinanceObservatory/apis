@@ -30,7 +30,10 @@ class PinnedCoordinates(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    id: str = Field(description="the identifier of the dataset in the path")
+    id: str = Field(
+        description="the dataset id from the path, possibly an alias. Cite `url`, which names "
+        "the id the version is stored under"
+    )
     content_version: str = Field(
         description="the identifier of the version in the path, `cv_` plus a digest of its content"
     )

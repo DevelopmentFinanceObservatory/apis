@@ -240,7 +240,7 @@ def test_a_pin_under_the_posted_id_references_the_id_the_version_is_recorded_und
 def test_a_pin_under_the_posted_id_answers_the_link_of_the_served_id_and_a_repeat_spends_nothing(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    monkeypatch.setenv("DFO_PUBLIC_SITE_URL", "https://sentinel-site.example")
+    monkeypatch.setenv("DFO_PUBLIC_SITE_URL", "https://sentinel-site.example/")
     monkeypatch.setenv("DFO_CALLER_HMAC_KEY", "test-caller-key")
     store = FakeArtifactStore()
     reader, subject_id, location = _recorded("served", store)

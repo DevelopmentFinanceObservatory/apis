@@ -76,14 +76,16 @@ def executor_max_workers() -> int:
 
 
 class PublicSiteSettings(BaseSettings):
-    """The public website both surfaces link to from download bundles.
+    """The public website both surfaces link to from download bundles and pin replies.
 
     `public_site_url` (`DFO_PUBLIC_SITE_URL`, required) is the website origin, which also
     proxies `/api/*`. Bundles print every link under it. `site_dataset_links`
     (`DFO_SITE_DATASET_LINKS`, default false) adds the website's `/data?spec=&v=` page to
     bundles of a standalone definition with a described identity, once the website serves
-    that route. A pinned definition (`kind: "stat_var"`) gets none, because the website
-    replays the identity through Search, which refuses the pinned arm.
+    that route. A pinned definition (`kind: "stat_var"`) gets none. The flag gates only
+    that bundle link. The pin reply's `url` points to the same `/data?spec=&v=` page and is
+    always present, for a pinned definition too, because the website's `/data` opens every
+    version link. The Datasets pin door builds `url` on `public_site_url`.
     """
 
     model_config = SettingsConfigDict(env_prefix="DFO_")

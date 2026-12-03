@@ -55,10 +55,13 @@ SDMX endpoints (same WAF rationale as Search's own `SEARCH_GRAPH_TOKEN`).
 
 `DFO_PUBLIC_SITE_URL` is required by the Datasets surface, the Datasets worker,
 and the Presentation components door: a bare `http` or `https` origin such as
-`https://developmentfinance.org`, which download bundles link to. Each of the
+`https://developmentfinance.org`, which download bundles and the Datasets pin
+reply's `url` link to. Each of the
 three refuses to start without it. The Presentation frames door does not read
 it. `DFO_SITE_DATASET_LINKS` (default `false`) is optional and adds the
-website's dataset page to standalone dataset bundles
+website's dataset page to standalone dataset bundles; it gates only that bundle
+link, and the pin reply's `url` is always present, since the website's `/data`
+opens every version link, `stat_var` included
 (see `dfo_platform.config.PublicSiteSettings`).
 
 A deployment that hasn't provisioned every one of these must leave

@@ -376,7 +376,10 @@ class PinnedArtifact(ResponseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    id: str = Field(description="the identifier of the dataset the file belongs to")
+    id: str = Field(
+        description="the dataset id from the path, possibly an alias. Cite `url`, which names "
+        "the id the version is stored under"
+    )
     content_version: str = Field(
         pattern=r"^cv_", description="the identifier of the version the file belongs to"
     )
