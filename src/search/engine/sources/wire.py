@@ -10,7 +10,7 @@ reproduces it as it stands, built at assembly from the part and its own region b
 same-shape merge and carried on the part (`Part.entry`, `with_entry`). A part's offered
 equivalent rows are also listed in the deprecated `dataset_options` shape
 (`models.response.dataset_options`). Each row's request carries the origin with
-the spec_ids its rows answer (`PartOrigin.offers`), from which the dataset_resubmit door
+the spec_ids its rows answer (`PartOrigin.offers`, `mint.with_offers`), from which the dataset_resubmit door
 reads whether an edited entry's answer is still one of its origin's offers with no mint
 (`keeps_origin`).
 """
@@ -32,7 +32,6 @@ from search.engine.envelope import now_ms, with_step_timing
 from search.engine.spec_id import identity_spec_id
 from search.models import (
     _PARSED_MAX_RAW_QUERY_CHARS,
-    MAX_ORIGIN_OFFERS,
     BaseIdentity,
     CandidatesPart,
     DatasetResubmitInput,
@@ -62,7 +61,7 @@ from search.models import (
 from search.scope.composite import composite_exclusions
 from series_coverage.shared import CoverageSnapshot
 
-from .mint import GreyedSource, MintedSource, mint_sources
+from .mint import GreyedSource, MintedSource, mint_sources, with_offers
 
 if TYPE_CHECKING:
     from search.engine.region import RegionResult
@@ -515,7 +514,9 @@ def _sources(
         )
         return []
 
-    offering = _with_offers(origin, minted)
+    # The minted rows' entries carry the origin with their offers (`mint.with_offers`);
+    # the same_series and default rows post it alike.
+    offering = with_offers(origin, minted)
 
     def request(entry: ResubmitIdentityEntry) -> DatasetResubmitInput:
         update: dict[str, object] = {"separate": part.separate}
@@ -629,17 +630,6 @@ def keeps_origin(origin: PartOrigin, identity: BaseIdentity) -> bool:
     answered = {identity_spec_id(identity), identity_spec_id(_unpinned(identity))}
     own = {identity_spec_id(origin.identity), identity_spec_id(_unpinned(origin.identity))}
     return not answered.isdisjoint(own | set(origin.offers))
-
-
-def _with_offers(origin: PartOrigin, rows: Sequence[MintedSource]) -> PartOrigin:
-    """`origin` carrying the spec_id each of `rows` answers (`PartOrigin.offers`), its own
-    row and rows with none left out, then the offers it already carried, at most
-    `MAX_ORIGIN_OFFERS`. A row greyed `mint_failed` on this listing answers none, so an
-    offer an earlier listing recorded for it stands."""
-    own = identity_spec_id(origin.identity)
-    minted = [row.spec_id for row in rows if row.spec_id is not None and row.spec_id != own]
-    offers = list(dict.fromkeys([*minted, *origin.offers]))[:MAX_ORIGIN_OFFERS]
-    return origin if offers == origin.offers else origin.model_copy(update={"offers": offers})
 
 
 def _unpinned(identity: BaseIdentity) -> BaseIdentity:
