@@ -36,13 +36,14 @@ The rule, per StatVar:
    Its outcome is memoised when it is definite: a list within the caps, a value or byte cap, or an
    HTTP 5xx other than 502, 503 and 504. A gateway status or a read past either time bound is not
    memoised.
-3. A list is checked against the graph: one batched `typeOf` read (`node_arcs_many`) over the
-   places of every list the request holds that no earlier check answered, for at most
-   `PLACE_CHECK_SECONDS`. A place with no node leaves the scope, and the checked scope is
-   memoised. Each place's answer is memoised too, under the generation stamp key and the graph
-   client's backends, and a place another check is reading waits for that read, so concurrent
-   requests and a batch of variables read each place once. Availability lists data keys the
-   graph holds no node for: on dev `LifeExpectancy_Person_Female` lists `country/SouthAfrica`
+3. A list is checked against the graph: one batched `typeOf` read (`node_arcs_many`) over the places
+   of every list a call's consulted StatVars hold that no earlier check answered, then one over its
+   probes' lists, each for at most `PLACE_CHECK_SECONDS`, so a probe batch that fails or runs past
+   its window leaves the consulted StatVars settled. A place with no node leaves the scope, and the
+   checked scope is memoised. Each place's answer is memoised too, under the generation stamp key
+   and the graph client's backends, and a place another check is reading waits for that read, so
+   concurrent requests and a batch of variables read each place once. Availability lists data keys
+   the graph holds no node for: on dev `LifeExpectancy_Person_Female` lists `country/SouthAfrica`
    beside `country/ZAF`.
 4. Every other StatVar takes its countries with data, from one `entities_with_data_by_variable`
    read over Earth's countries and Earth for all of them, else Earth when only Earth holds data,
@@ -650,11 +651,19 @@ def _read_default_presence(
     finally:
         _leave({keys[sv]: flight for sv, flight in waiting.items()})
     listed = {sv: out.places for sv, out in outcomes.items() if isinstance(out, _Listed)}
-    if listed:
+    # The consulted StatVars' places are checked first, in their own batch, so a probe batch
+    # that fails or runs past its window cannot unsettle them. A place the first batch
+    # checked is memoised, so the second reads it from there.
+    for batch in (
+        {sv: places for sv, places in listed.items() if sv in deciding},
+        {sv: places for sv, places in listed.items() if sv not in deciding},
+    ):
+        if not batch:
+            continue
         known_places = _graph_places(
-            listed, graph=graph, key=_ChecksKey(stamp_key, graph_source), deadline=deadline
+            batch, graph=graph, key=_ChecksKey(stamp_key, graph_source), deadline=deadline
         )
-        for sv, places in listed.items():
+        for sv, places in batch.items():
             if known_places is None:
                 outcomes[sv] = _Fallback.TRANSIENT
                 continue

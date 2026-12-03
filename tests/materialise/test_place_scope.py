@@ -655,6 +655,28 @@ def test_a_node_check_past_its_window_or_failing_falls_back_for_the_request_only
     assert graph.kinds() == ["nodes", "countries", "presence", "nodes"]
 
 
+def test_a_failing_probe_node_check_leaves_the_consulted_stat_vars_settled():
+    """`C` is consulted and lists Kenya; `P` is probed and lists Africa, whose node read fails
+    on the server. Kenya is checked in its own batch first, so only `P` falls back."""
+
+    class _FailingAfrica(_Graph):
+        def node_arcs_many(self, dcids, *, properties, deadline=None):
+            if _AFRICA in dcids:
+                self.node_error = GraphReadError("down", upstream_status=503)
+            return super().node_arcs_many(dcids, properties=properties, deadline=deadline)
+
+    availability = _Availability(data=[("C", _KEN), ("P", _AFRICA)])
+    graph = _FailingAfrica(admitted=[("P", _KEN)])
+
+    presence = read_default_presence(
+        graph=graph, availability=availability, stat_vars=["P"], consulted=["C"]
+    )
+
+    assert presence.scope("C") == DefaultPlaceScope(places=(_KEN,), every_place=True)
+    assert presence.unsettled == {"P"}
+    assert [places for kind, places in graph.reads if kind == "nodes"] == [(_KEN,), (_AFRICA,)]
+
+
 def test_a_node_check_failing_on_the_client_side_propagates():
     graph = _Graph(node_error=GraphReadError("bad request", upstream_status=400))
 
