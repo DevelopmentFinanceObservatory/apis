@@ -9,12 +9,17 @@ import pytest
 from dfo_frame_grammar import FRAME_GRAMMAR_VERSION
 
 from materialise.trace import (
+    MULTI_VALUED_SHOWN,
+    UNKNOWN_FAMILY,
     ManifestTrace,
     RecordedFamily,
     ResolvedStatVar,
     StatedFamily,
+    family_fields,
     parse_recorded_family,
     recorded_family_json,
+    trace_family,
+    with_family,
 )
 from statvar_members import MemberFamily
 
@@ -180,6 +185,7 @@ def test_to_dict_states_the_family_beside_the_members_served():
         _build_trace(applied_window=None),
         family=MemberFamily(digest="ab" * 32, count=3),
         stub_candidates=("dcid:Count_Person_Stub",),
+        multi_valued_candidates=("dcid:Count_Person_Conflict",),
     )
 
     result = trace.to_dict()
@@ -187,7 +193,35 @@ def test_to_dict_states_the_family_beside_the_members_served():
     assert result["family_member_digest"] == "ab" * 32
     assert result["family_member_count"] == 3
     assert result["stub_candidates"] == ["dcid:Count_Person_Stub"]
+    assert result["multi_valued_candidates"] == ["dcid:Count_Person_Conflict"]
+    assert result["multi_valued_count"] == 1
     assert len(result["resolved_stat_vars"]) == 1
+
+
+def test_a_trace_names_the_first_multi_valued_candidates_beside_their_count():
+    refs = tuple(f"dcid:Conflict_{index:02d}" for index in reversed(range(25)))
+    family = MemberFamily(digest="ab" * 32, count=3)
+    fields = family_fields(StatedFamily(members=family, multi_valued_candidates=refs))
+
+    assert fields["multi_valued_candidates"] == sorted(refs)[:MULTI_VALUED_SHOWN]
+    assert fields["multi_valued_count"] == 25
+    assert family_fields(trace_family(fields)) == fields
+
+
+def test_a_family_stated_unknown_names_no_multi_valued_candidates():
+    fields = family_fields(
+        StatedFamily(
+            members=None,
+            stub_candidates=("dcid:Stub_A",),
+            multi_valued_candidates=("dcid:Conflict_A",),
+        )
+    )
+
+    assert fields == {
+        "family_member_digest": None,
+        "family_member_count": None,
+        "stub_candidates": ["dcid:Stub_A"],
+    }
 
 
 def test_to_dict_states_a_null_family_when_the_whole_of_it_is_not_known():
@@ -199,7 +233,10 @@ def test_to_dict_states_a_null_family_when_the_whole_of_it_is_not_known():
 
 _RECORDED = RecordedFamily(
     stated=StatedFamily(
-        members=MemberFamily(digest="ab" * 32, count=3), stub_candidates=("dcid:Stub_A",)
+        members=MemberFamily(digest="ab" * 32, count=3),
+        stub_candidates=("dcid:Stub_A",),
+        multi_valued_candidates=("dcid:Conflict_A",),
+        multi_valued_count=1,
     ),
     confirmed_at=datetime(2026, 1, 1, 0, 0, 0, 250, tzinfo=UTC),
     basis="basis",
@@ -219,6 +256,8 @@ def test_a_recorded_family_reads_back_as_written():
         pytest.param({"family_member_count": "3"}, id="count-as-text"),
         pytest.param({"family_member_digest": 7}, id="digest-as-number"),
         pytest.param({"stub_candidates": "dcid:Stub_A"}, id="stubs-as-text"),
+        pytest.param({"multi_valued_candidates": [7]}, id="multi-valued-as-numbers"),
+        pytest.param({"multi_valued_count": "1"}, id="multi-valued-count-as-text"),
         pytest.param({"basis": ["basis"]}, id="basis-as-list"),
         pytest.param({"basis": None}, id="no-basis"),
     ],
@@ -227,6 +266,16 @@ def test_a_stored_family_this_code_cannot_read_states_none(edit):
     stored = {**recorded_family_json(_RECORDED), **edit}
 
     assert parse_recorded_family(stored) is None
+
+
+def test_a_trace_stating_another_family_drops_every_candidate_its_own_left_out():
+    trace = _build_trace(applied_window=None).to_dict() | recorded_family_json(_RECORDED)
+
+    stated = with_family(trace, UNKNOWN_FAMILY)
+
+    assert "stub_candidates" not in stated
+    assert "multi_valued_candidates" not in stated
+    assert "multi_valued_count" not in stated
 
 
 def test_a_null_or_non_object_stored_family_states_none():
