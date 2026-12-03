@@ -1,13 +1,13 @@
-"""The opaque cursor of `GET /api/graph/node/{dcid}/members`.
+"""The opaque cursor of `GET /api/graph/node/{dcid}/members` and `GET /api/graph/variables`.
 
 A cursor holds the last item's sort key and dcid, and a digest of the walk it belongs to: the
-node, the relation, the projection, the `as_of` date and the order, and for a relation that
-filters its items, the filter values. The next page starts after
+node, the relation, the projection, the `as_of` date and the order, and for a list that
+filters its items, the filter values. The variables route binds its path as the node. The next page starts after
 that key, so a page read after a rebuild repeats no item and skips none present in both
 builds; nothing in the cursor names a build. The digest also covers `_ORDER_REVISION`, the
 revision of the relations' sort keys, so a cursor issued under another revision refuses where
 it would resume at a shifted position. A cursor sent with another binding, or one that
-does not decode, raises `CursorInvalid`, which the members door refuses 400 `request_invalid`
+does not decode, raises `CursorInvalid`, which the members and variables doors refuse 400 `request_invalid`
 at `/cursor`.
 
 The wire form is unpadded base64url over compact JSON, `{"b": digest, "k": key, "d": dcid}`.

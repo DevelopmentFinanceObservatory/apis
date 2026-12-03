@@ -120,6 +120,7 @@ from graph_api.doors.schema_search import (
     new_search_executor,
 )
 from graph_api.doors.sources import build_sources_door, new_provenance_doc_cache
+from graph_api.doors.variables import build_variables_door
 from graph_api.node_cache import NodeEntryCache
 from graph_api.node_view import READS_AT_ONCE, NodeViewReader
 from graph_api.origin_usage import CatalogueGeneration
@@ -264,6 +265,7 @@ def graph_surface(
             build_schema_door(),
             build_schema_search_door(),
             build_members_door(),
+            build_variables_door(),
             build_node_door(),
         )
 

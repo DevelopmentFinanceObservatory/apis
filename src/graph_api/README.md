@@ -7,6 +7,7 @@ The surface mounts at `/api/graph` and operates as an independent composition ro
 ```
  POST /resolve        GET /node/{dcid}      GET /node/{dcid}/members     GET /documentation/{dcid}
                       POST /nodes           GET /roots                   GET /sources
+                      GET /variables
                       GET /schema  GET /schema/terms  GET /schema/usage  POST /schema/check
                       GET /schema/terms/un_system
                       GET /schema/usage/base  GET /schema/usage/un_system
@@ -653,6 +654,65 @@ The example keeps the first entry of each list. The response comes from the app 
     "code_index": "1be06f70b06f447fbc48644d99f3d023f30bf8987b2ccdf0b82c6ca73228e7e7",
     "origin_catalogue": "restrictive-catalogue-6fde3fb68115",
     "membership": "resolvekit 0.1.13, data 2026.10"
+  }
+}
+```
+
+---
+
+### GET /api/graph/variables
+
+Lists every StatVar DFO Search serves, one item per StatVar in dcid order: the set `GET /api/search/catalogue` counts as `indicators` (`series_coverage.served_variables.served_variables`). It holds the variables the origin catalogue lists under the DFO, base Data Commons and UN System origins, and the coverage variables with an observation on a facet of an admitted provenance, less the withheld ones. The unfiltered `total` equals that count for the catalogue build and graph release the request binds. The route reads no graph: it builds every row once per catalogue build, graph release, coverage build, code index and UN switch (`series_coverage.served_variables.variable_rows`), on a worker thread, and keeps them until one of them changes.
+
+#### Parameters
+
+- `origin`: one of `dfo`, `data_commons` or `un`; keeps that origin group's StatVars. Any other value is refused at `/origin`.
+- `source`: a source dcid `GET /api/graph/sources` lists; keeps the StatVars any of its Datasets holds.
+- `dataset`: a source-index entry, a Dataset or a Provenance with no Dataset, as `GET /api/graph/sources` and the members route's `datasets` list name it; keeps the StatVars naming it. A base Data Commons Dataset holds the StatVars with data at the catalogue's scan places, which can be fewer than the graph holds for it. A DFO Dataset holds what `GET /api/graph/node/{dcid}/members?relation=variables` lists for it, and the coverage variables on its facets.
+- `limit`: items per page, 1 to 5000 (`VARIABLES_PAGE_MAX`); default 1000 (`VARIABLES_PAGE_DEFAULT`).
+- `cursor`: the `next_cursor` of the previous page, bound to the filters and continuing after the last item's dcid. A page read after a rebuild repeats no item and skips none present in both builds; compare `built_from` across pages to tell a list read across two builds.
+
+The filters combine.
+
+#### Page
+
+`items` holds the page, each `{ref, label, origins, datasets}`: the StatVar's dcid, its name, the origin groups serving it, and the sorted source-index entries holding it, each a value `dataset` takes. `label` comes from memory: the UN tables' names for a UN variable, else the bound release's or the arc tables' arcs (`Catalogue.held_arcs`). It is `null` where its owner holds no name, and where no in-memory table holds the variable. `next_cursor`, `complete`, `total`, `gaps` and `built_from` (`origin_catalogue`, `coverage_index`, `code_index`) read as on the members route.
+
+Gaps:
+
+- `labels_not_held`: the list holds a StatVar no in-memory table names, such as a coverage variable no arc table holds, so its label is `null`. The list stays complete.
+- `origin_not_served`: `origin=un` on a deployment with the UN origin off. The page has no items, `complete: false` and `total: null`.
+
+Each gap is permanent, so every page answers `public, max-age=300` with an `ETag`.
+
+#### Refusals
+
+- `400 request_invalid` at `/origin`, `/limit`, `/cursor` (a cursor that does not decode or was issued under other filters), or `/dataset` for a member provenance of a Dataset, naming the Dataset.
+- `404 node_not_held` at `/source` or `/dataset` for a source or entry the origin catalogue does not list.
+- `404 not_found` with `cause.code` `origin_not_served` where the deployment's catalogue is not a loaded `CatalogueSnapshot`, as the origin usage routes refuse.
+
+#### Response example (`origin=un&limit=1`)
+
+The response comes from the app `tests/graph_api/test_variables_door.py` builds over the origin catalogue sample build.
+
+```json
+{
+  "items": [
+    {
+      "ref": "undata/who/MORT_U5_RATE",
+      "label": "Under-five mortality rate",
+      "origins": ["un"],
+      "datasets": ["undata/p/WHO"]
+    }
+  ],
+  "next_cursor": "eyJiIjoiZTI0NTlhNjdiMzIyNGVkOSIsImsiOiJ1bmRhdGEvd2hvL01PUlRfVTVfUkFURSIsImQiOiJ1bmRhdGEvd2hvL01PUlRfVTVfUkFURSJ9",
+  "complete": false,
+  "total": 2,
+  "gaps": [],
+  "built_from": {
+    "origin_catalogue": "build-a",
+    "coverage_index": "coverage-0",
+    "code_index": "4cca1fe7ac6b4a9c7b91f7d445f7917f77ae0dac6d6bf8200d68fbc364b2ceb5"
   }
 }
 ```

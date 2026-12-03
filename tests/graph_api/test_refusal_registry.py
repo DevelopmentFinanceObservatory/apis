@@ -16,6 +16,7 @@ from graph_api.doors.members import build_members_door
 from graph_api.doors.node import build_node_door
 from graph_api.doors.resolve import build_resolve_door
 from graph_api.doors.sources import build_sources_door
+from graph_api.doors.variables import build_variables_door
 from tests.code_registry import problem_statuses, registered_endpoints, unbound_routes
 
 from .conftest import FakeGraphNodeReader
@@ -42,7 +43,13 @@ _UNBOUND_PATHS = frozenset(
 
 @pytest.fixture(scope="module")
 def doors() -> tuple[DoorContribution, ...]:
-    return build_resolve_door(), build_sources_door(), build_members_door(), build_node_door()
+    return (
+        build_resolve_door(),
+        build_sources_door(),
+        build_members_door(),
+        build_variables_door(),
+        build_node_door(),
+    )
 
 
 def _statuses(code: str, endpoint: str) -> set[int]:
