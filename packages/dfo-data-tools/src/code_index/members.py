@@ -1269,6 +1269,25 @@ def reports_overlapping_accounts(index: CodeIndex, dataset: str | None) -> bool:
     return declared is not None and declared.members_report_overlapping_accounts
 
 
+def overlapping_reporters(codes: CodeIndex | None) -> frozenset[str]:
+    """The member provenances of every dataset `codes` declares
+    `members_report_overlapping_accounts` for (`reports_overlapping_accounts`, the predicate a
+    Datasets groupby sum reads), the `reporting_organisation` cells whose rows the engine counts
+    when one value adds them (`dfo_analysis_engine.evaluate.Policy.overlapping_reporters`).
+    Empty with no code index. One set spans every such dataset, so a value adding a member of
+    one dataset to a member of another counts both, where a Datasets groupby judges one
+    dataset at a time. The export refuses a code index that declares two such datasets
+    (`code_index.export.verify_one_overlapping_dataset`), so the two readings agree."""
+    if codes is None:
+        return frozenset()
+    return frozenset(
+        provenance
+        for dataset in codes.datasets
+        if reports_overlapping_accounts(codes, dataset)
+        for provenance in codes.provenances_of(dataset)
+    )
+
+
 def absent_reads_zero_in(
     index: CodeIndex,
     dataset: str | None,

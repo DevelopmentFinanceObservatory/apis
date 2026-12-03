@@ -281,6 +281,7 @@ def _finish_member(
         held_runs=outcome.held_runs,
         probe_empty=outcome.probe_empty,
         latest_years=outcome.latest_years,
+        latest_served=outcome.latest_served,
         read_series=outcome.read_series,
         countries_fallback=_countries_fallback(outcome.coverage.rows, outcome),
     )
@@ -402,6 +403,7 @@ def _finish_group(
         held_runs=outcome.held_runs,
         probe_empty=outcome.probe_empty,
         latest_years=outcome.latest_years,
+        latest_served=outcome.latest_served,
         read_series=outcome.read_series,
         countries_fallback=_countries_fallback(outcome.row_count, outcome),
         unserved_members=outcome.unserved_members,

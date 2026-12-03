@@ -9,6 +9,7 @@ listing SQL runs against the rows the writer stored.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
@@ -24,8 +25,11 @@ from dataset_store.snapshot import (
     ManifestFacts,
     VersionFacts,
 )
+from datasets_api import timings
+from datasets_api.delivery import delivering
 from datasets_api.description_store import LiveDescriptionStore
 from datasets_api.doors.versions import VERSIONS_PAGE_MAX
+from datasets_api.frame_name import link_name
 from datasets_api.recipe_store import LiveRecipeStore
 from datasets_api.version_store import LiveVersionLister, LiveVersionRecordWriter
 from datasets_api.versions import (
@@ -111,10 +115,10 @@ class _Rig:
         renderings: tuple[dict[str, object], ...] = (),
         facts: VersionFacts | None = None,
         enrichment_digest: str | None = None,
-    ) -> None:
+    ) -> tuple[str, ...]:
         """Record a version with one stored file linked under it per entry of `renderings`,
-        each salted with `enrichment_digest`, an hour after the version recorded before it.
-        `facts` default to a published frame's."""
+        each salted with `enrichment_digest`, an hour after the version recorded before it,
+        and return the files' digests. `facts` default to a published frame's."""
         self.now += timedelta(hours=1)
         artifacts = tuple(
             ArtifactRecord(
@@ -139,6 +143,7 @@ class _Rig:
                 frame_summed=None if base_content_version is None else True,
             )
         )
+        return tuple(artifact.artifact_digest for artifact in artifacts)
 
     def revoke(self, *, content_version: str, subject_id: str = "spec_a") -> None:
         with self.store.transaction() as tx:
@@ -595,36 +600,287 @@ def test_versions_list_refuses_a_bad_page_query(
 
 
 _STAMP = "e" * 64
+_KINDS_RENDERING = {
+    "format": "parquet",
+    "bundle": False,
+    "layout": "long",
+    "columns": ["donor", "party_kind", "value"],
+    "groupby": {"by": ["donor"], "op": "sum"},
+}
+_INCOMPLETE_RENDERING = {**_KINDS_RENDERING, "metadata": "incomplete"}
 
 
-def test_a_rendering_name_reads_the_row_a_mint_recorded_for_any_caller(rig: _Rig) -> None:
-    """The route answers the row under the posted pair, beside the snapshot door's
-    `/{id}/{content_version}/...` routes, and the first row written under a name stands."""
-    first = RenderingName(
+def _named(*, content_version: str, rendering: Mapping[str, object], digest: str) -> str:
+    """The frame version the link of `digest` under `content_version` is named by, under
+    `_STAMP`."""
+    name = link_name(
         spec_id="spec_a",
-        frame_version=_cv(9),
-        content_version=_cv(1),
-        rendering={"columns": ["party_kind"], "groupby": {"by": ["donor"], "op": "sum"}},
-        artifact_digest="sha256:first",
+        content_version=content_version,
+        rendering=rendering,
+        artifact_digest=digest,
         enrichment_stamp=_STAMP,
     )
-    rig.version_writer.record_rendering_names([first])
+    assert name is not None
+    return name.frame_version
+
+
+def _age_out(rig: _Rig, digest: str) -> None:
+    """Move the digest's working-tier copy past `WORKING_TIER_RETENTION` at every clock."""
+    with rig.store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.artifact_location SET stored_at = %s WHERE artifact_digest = %s",
+            (datetime(2020, 1, 1, tzinfo=UTC), digest),
+        )
+
+
+@pytest.mark.parametrize(
+    "rendering",
+    [
+        pytest.param(_KINDS_RENDERING, id="complete"),
+        pytest.param(_INCOMPLETE_RENDERING, id="incomplete-unpinned-twin"),
+    ],
+)
+def test_a_rendering_name_answers_the_linked_file_s_whole_rendering_for_any_caller(
+    rig: _Rig, rendering: dict[str, object]
+) -> None:
+    """The route answers the row under the posted pair, beside the snapshot door's
+    `/{id}/{content_version}/...` routes, with the rendering the version store records for the
+    file the row names, as linked: an incomplete twin no snapshot lists unpinned included. The
+    first row written under a name stands."""
+    (digest,) = rig.record_version(
+        content_version=_cv(1), renderings=(rendering,), enrichment_digest=_STAMP
+    )
+    created = rig.now
+    frame_version = _named(content_version=_cv(1), rendering=rendering, digest=digest)
+    rig.now += timedelta(hours=1)
     rig.version_writer.record_rendering_names(
-        [replace(first, artifact_digest="sha256:later", enrichment_stamp=None)]
+        [
+            RenderingName(
+                spec_id="spec_a",
+                frame_version=frame_version,
+                content_version=_cv(1),
+                rendering={},
+                artifact_digest="sha256:later",
+                enrichment_stamp=None,
+            )
+        ]
     )
 
-    response = rig.client().get(f"/api/datasets/spec_a/renderings/{_cv(9)}")
+    response = rig.client().get(f"/api/datasets/spec_a/renderings/{frame_version}")
 
     assert response.status_code == 200, response.text
     assert response.json() == {
         "spec_id": "spec_a",
-        "frame_version": _cv(9),
+        "frame_version": frame_version,
         "content_version": _cv(1),
-        "rendering": {"columns": ["party_kind"], "groupby": {"by": ["donor"], "op": "sum"}},
-        "artifact_digest": "sha256:first",
+        "rendering": {
+            "columns": ["donor", "party_kind", "value"],
+            "groupby": {"by": ["donor"], "op": "sum"},
+        },
+        "artifact_digest": digest,
         "enrichment_stamp": _STAMP,
-        "created_at": rig.now.isoformat().replace("+00:00", "Z"),
+        "artifact_rendering": rendering,
+        "current": True,
+        "created_at": created.isoformat().replace("+00:00", "Z"),
     }
+
+
+def test_a_rendering_name_answers_the_complete_link_of_bytes_an_incomplete_twin_shares(
+    rig: _Rig,
+) -> None:
+    """An incomplete render and the complete render after it can give the same bytes, linked
+    under both renderings. The name answers the complete one."""
+    (digest,) = rig.record_version(
+        content_version=_cv(1), renderings=(_INCOMPLETE_RENDERING,), enrichment_digest=_STAMP
+    )
+    rig.version_writer.record_artifact(
+        subject_id="spec_a",
+        content_version=_cv(1),
+        artifact=ArtifactRecord(
+            artifact_digest=digest,
+            rendering=_KINDS_RENDERING,
+            media_type="application/vnd.apache.parquet",
+            enrichment_digest=_STAMP,
+        ),
+    )
+    frame_version = _named(content_version=_cv(1), rendering=_KINDS_RENDERING, digest=digest)
+
+    response = rig.client().get(f"/api/datasets/spec_a/renderings/{frame_version}")
+
+    assert response.status_code == 200, response.text
+    assert response.json()["artifact_rendering"] == _KINDS_RENDERING
+
+
+@pytest.mark.parametrize(
+    "replaced", [pytest.param(False, id="expired"), pytest.param(True, id="replaced-in-place")]
+)
+def test_a_rendering_name_whose_file_is_gone_refuses_artifact_expired(
+    rig: _Rig, replaced: bool
+) -> None:
+    """A file that aged out refuses. Once the next render replaced its link under a new digest,
+    the row naming the old file still refuses, and the row naming the new one answers it."""
+    (old,) = rig.record_version(
+        content_version=_cv(1), renderings=(_KINDS_RENDERING,), enrichment_digest=_STAMP
+    )
+    _age_out(rig, old)
+    new: str | None = None
+    if replaced:
+        new = rig.version_writer.record_artifact(
+            subject_id="spec_a",
+            content_version=_cv(1),
+            artifact=ArtifactRecord(
+                artifact_digest=rig.artifact_store.put(b"re-rendered", tier=Tier.working).digest,
+                rendering=_KINDS_RENDERING,
+                media_type="application/vnd.apache.parquet",
+                enrichment_digest=_STAMP,
+            ),
+        )
+        assert new != old
+    client = rig.client()
+
+    gone = client.get(
+        f"/api/datasets/spec_a/renderings/"
+        f"{_named(content_version=_cv(1), rendering=_KINDS_RENDERING, digest=old)}"
+    )
+
+    assert gone.status_code == 410, gone.text
+    assert gone.json()["code"] == "artifact_expired"
+    if new is not None:
+        current = client.get(
+            f"/api/datasets/spec_a/renderings/"
+            f"{_named(content_version=_cv(1), rendering=_KINDS_RENDERING, digest=new)}"
+        )
+        assert current.status_code == 200, current.text
+        assert current.json()["artifact_digest"] == new
+
+
+def test_a_rendering_name_whose_file_is_linked_only_under_another_name_refuses(
+    rig: _Rig,
+) -> None:
+    """A row's digest linked under a rendering that gives a different name is not the file the
+    row names, so the route refuses rather than answer that rendering."""
+    (digest,) = rig.record_version(
+        content_version=_cv(1), renderings=(_KINDS_RENDERING,), enrichment_digest=_STAMP
+    )
+    other = {"columns": ["recipient"]}
+    frame_version = _named(content_version=_cv(1), rendering=other, digest=digest)
+    rig.version_writer.record_rendering_names(
+        [
+            RenderingName(
+                spec_id="spec_a",
+                frame_version=frame_version,
+                content_version=_cv(1),
+                rendering=other,
+                artifact_digest=digest,
+                enrichment_stamp=None,
+            )
+        ]
+    )
+
+    response = rig.client().get(f"/api/datasets/spec_a/renderings/{frame_version}")
+
+    assert response.status_code == 410, response.text
+    assert response.json()["code"] == "artifact_expired"
+
+
+def test_a_rendering_name_whose_file_is_pinned_stays_current_past_working_retention(
+    rig: _Rig,
+) -> None:
+    (digest,) = rig.record_version(
+        content_version=_cv(1), renderings=(_KINDS_RENDERING,), enrichment_digest=_STAMP
+    )
+    with rig.store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.artifact_location "
+            "(artifact_digest, tier, bucket, object_name, stored_at) VALUES (%s, %s, %s, %s, %s)",
+            (digest, "pinned", "pinned-bucket", digest, datetime(2020, 1, 1, tzinfo=UTC)),
+        )
+    _age_out(rig, digest)
+    frame_version = _named(content_version=_cv(1), rendering=_KINDS_RENDERING, digest=digest)
+
+    response = rig.client().get(f"/api/datasets/spec_a/renderings/{frame_version}")
+
+    assert response.status_code == 200, response.text
+    assert response.json()["artifact_rendering"] == _KINDS_RENDERING
+
+
+def test_a_rendering_name_whose_version_is_not_stored_refuses_snapshot_not_found(
+    rig: _Rig,
+) -> None:
+    rig.version_writer.record_rendering_names(
+        [
+            RenderingName(
+                spec_id="spec_a",
+                frame_version=_cv(9),
+                content_version=_cv(1),
+                rendering={"without_party_totals": True},
+                artifact_digest="sha256:a",
+                enrichment_stamp=None,
+            )
+        ]
+    )
+
+    response = rig.client().get(f"/api/datasets/spec_a/renderings/{_cv(9)}")
+
+    assert response.status_code == 404, response.text
+    assert response.json()["code"] == "snapshot_not_found"
+    assert _cv(9) in response.json()["detail"]
+    assert _cv(1) in response.json()["detail"]
+
+
+@pytest.mark.parametrize(
+    "renderings",
+    [
+        pytest.param((_PLAIN_RENDERING,), id="named-by-its-plain-file"),
+        pytest.param(({**_PLAIN_RENDERING, "columns": ["donor"]},), id="named-by-no-row"),
+    ],
+)
+def test_a_version_s_own_pair_answers_the_version_with_no_file(
+    rig: _Rig, renderings: tuple[dict[str, object], ...]
+) -> None:
+    """A version's own pair names the version, whose frame no one file holds, so it answers
+    while the version is served, whether or not a row names it and whether or not its files
+    expired."""
+    for digest in rig.record_version(content_version=_cv(1), renderings=renderings):
+        _age_out(rig, digest)
+
+    response = rig.client().get(f"/api/datasets/spec_a/renderings/{_cv(1)}")
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert {key: value for key, value in body.items() if key != "created_at"} == {
+        "spec_id": "spec_a",
+        "frame_version": _cv(1),
+        "content_version": _cv(1),
+        "rendering": {},
+        "artifact_digest": None,
+        "enrichment_stamp": None,
+        "artifact_rendering": None,
+        "current": True,
+    }
+
+
+def test_a_rendering_name_read_binds_no_delivery(
+    rig: _Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The route is a lookup, so it logs no `datasets.delivery` line."""
+    entered: list[bool] = []
+
+    @contextmanager
+    def spy():
+        entered.append(True)
+        with delivering() as delivery:
+            yield delivery
+
+    monkeypatch.setattr(timings, "delivering", spy)
+    (digest,) = rig.record_version(
+        content_version=_cv(1), renderings=(_KINDS_RENDERING,), enrichment_digest=_STAMP
+    )
+    client = rig.client()
+    frame_version = _named(content_version=_cv(1), rendering=_KINDS_RENDERING, digest=digest)
+
+    assert client.get(f"/api/datasets/spec_a/renderings/{frame_version}").status_code == 200
+    assert entered == []
 
 
 @pytest.mark.parametrize(
@@ -656,32 +912,40 @@ def test_a_rendering_name_no_mint_recorded_refuses_snapshot_not_found(rig: _Rig,
 
 
 @pytest.mark.parametrize(
-    "revoked", [pytest.param(_cv(2), id="named-version"), pytest.param(_cv(1), id="its-base")]
+    ("revoked", "revoked_under", "own_pair"),
+    [
+        pytest.param(_cv(2), "spec_a", False, id="named-version"),
+        pytest.param(_cv(1), "spec_a", False, id="its-base"),
+        pytest.param(_cv(2), "spec_served", False, id="under-a-served-id"),
+        pytest.param(_cv(2), "spec_a", True, id="own-pair-no-row-names"),
+    ],
 )
 def test_a_rendering_name_of_a_revoked_version_refuses_snapshot_revoked(
-    rig: _Rig, revoked: str
+    rig: _Rig, revoked: str, revoked_under: str, own_pair: bool
 ) -> None:
     """The route refuses as the snapshot door does when the dataset version the row names, or
-    the version it was derived from, is taken down."""
+    the version it was derived from, is taken down under the posted id or a served id bound to
+    it, and so does a version's own pair no row names."""
     rig.record_version(content_version=_cv(1))
-    rig.record_version(content_version=_cv(2), base_content_version=_cv(1))
-    rig.version_writer.record_rendering_names(
-        [
-            RenderingName(
-                spec_id="spec_a",
-                frame_version=_cv(9),
-                content_version=_cv(2),
-                rendering={"groupby": {"by": ["donor"], "op": "sum"}},
-                artifact_digest="sha256:a",
-                enrichment_stamp=None,
-            )
-        ]
+    (digest,) = rig.record_version(
+        content_version=_cv(2),
+        base_content_version=_cv(1),
+        renderings=(_KINDS_RENDERING,),
+        enrichment_digest=_STAMP,
     )
-    client = rig.client()
-    assert client.get(f"/api/datasets/spec_a/renderings/{_cv(9)}").status_code == 200
-    rig.revoke(content_version=revoked)
+    frame_version = (
+        _cv(2)
+        if own_pair
+        else _named(content_version=_cv(2), rendering=_KINDS_RENDERING, digest=digest)
+    )
+    path = f"/api/datasets/spec_a/renderings/{frame_version}"
+    client = rig.client(
+        _ServingSpecReader(spec_ids=["spec_a", "spec_served"], served={"spec_a": ("spec_served",)})
+    )
+    assert client.get(path).status_code == 200
+    rig.revoke(content_version=revoked, subject_id=revoked_under)
 
-    response = client.get(f"/api/datasets/spec_a/renderings/{_cv(9)}")
+    response = client.get(path)
 
     assert response.status_code == 410, response.text
     assert response.json()["code"] == "snapshot_revoked"

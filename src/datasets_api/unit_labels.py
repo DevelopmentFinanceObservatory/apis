@@ -5,7 +5,7 @@ A currency reads as its price basis and plural noun, the byline's unit token in 
 whose prices deflated it, "Constant 2024 Nigerian naira, donor prices". The nouns are Search's
 (`unit_words.currency_nouns`), so a download names a currency as the answer above it does.
 Any other unit reads as its graph name, else as `UNNAMED_UNIT_LABELS` for the units the graph
-leaves unnamed, else stays empty.
+leaves unnamed or never holds, else stays empty.
 """
 
 from __future__ import annotations
@@ -14,15 +14,18 @@ from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Final
 
+from dfo_analysis_engine.unit_refs import RELATIVE_CHANGE_UNIT
 from materialise.projection import NativeCurrency, UnitParts
 from unit_words.currency_nouns import currency_noun
 from unit_words.price_basis import PriceBasis, price_basis_phrase
 from unit_words.unit_class import classify_unit
 
 UNNAMED_UNIT_LABELS: Final[Mapping[str, str]] = MappingProxyType(
-    {"Percent": "Percent", "SDG_PERCENT": "Percent"}
+    {"Percent": "Percent", "SDG_PERCENT": "Percent", RELATIVE_CHANGE_UNIT: "Relative change"}
 )
-"""Labels of unit nodes that carry no graph `name`."""
+"""Labels of the units the graph names nowhere: unit nodes with no graph `name`, and the unit
+the analysis engine writes on a growth rate (`dfo_analysis_engine.unit_refs`), whose values a
+download keeps as fractions of the start value."""
 
 
 def unit_currency(unit: str) -> NativeCurrency | None:

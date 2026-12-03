@@ -64,7 +64,7 @@ from graph_release.context import bound_release_or_none
 from materialise.content_version import recipe_dependency_fingerprint
 from materialise.convert import ConversionRecord
 from materialise.facets import ProvenanceRefresh, _probe_provenance_refresh
-from materialise.generation import bare_stat_var_ref, elected_latest_year
+from materialise.generation import MemberElection, bare_stat_var_ref, family_latest_year
 from materialise.graph import GraphReader
 from materialise.member_folds import members_of, partial_marks, projection_methods
 from materialise.window import LatestYear, RequestedWindow
@@ -81,7 +81,14 @@ DEPENDENCIES_SCHEMA = 3
 """The version of `Dependencies.as_json`'s shape. A stored fingerprint of another schema
 compares as changed (`dependency_changes`). A deploy that changes what the materialiser writes
 for unchanged inputs bumps it, since no member moves for a code change and a head keyed on an
-import otherwise serves the old frame until the next import or its maximum age."""
+import otherwise serves the old frame until the next import or its maximum age. A `latest` read
+of several StatVars that serves one year for the read, where each member once served its own,
+leaves it unbumped: a head whose members served several periods rebuilds on its recorded
+periods (`serves_several_latest_periods`, `datasets_api.current._serves_mixed_latest_years`),
+and any other head holds the frame the materialiser writes now. A head of several members
+recorded before members recorded their period, whose members elected no year, as a
+sub-annual group's do, rebuilds once on the same check, since its record cannot tell two
+periods of one year apart."""
 
 # The JSON list fields of `Dependencies.as_json`, each with its entry's key and value names.
 _PAIR_FIELDS: tuple[tuple[str, str, str], ...] = (
@@ -120,7 +127,8 @@ class Dependencies:
         "recipes", "held_back", "window"}`, with a JSON object per pair and `window` as
         `{"start_year", "end_year"}` or null. A `latest` run adds `latest_years`, one
         `{"stat_var", "elected", "served", "facet_ids", "omitted"}` per member, `omitted` a
-        list of `{"role", "entity"}`. A run keyed on an import adds `imported_data`, a composite run `composites`, one
+        list of `{"role", "entity"}`, with `served_period` beside `served` for a member
+        that served a period. A run keyed on an import adds `imported_data`, a composite run `composites`, one
         `{"provenance", "digest"}` per composite, and a run of a declared dataset
         `revisions`, one `{"ref", "revision"}` per dataset, and `member_sets`, one
         `{"ref", "digest"}` per dataset."""
@@ -143,6 +151,11 @@ class Dependencies:
                         {"role": role, "entity": entity} for role, entity in latest.omitted
                     ],
                 }
+                | (
+                    {"served_period": latest.served_period}
+                    if latest.served_period is not None
+                    else {}
+                )
                 for stat_var, latest in self.latest_years
             ]
         if self.imported_data is not None:
@@ -334,6 +347,37 @@ def _is_text_list(values: object) -> bool:
     return isinstance(values, list) and all(isinstance(value, str) for value in values)
 
 
+def serves_several_latest_periods(encoded: Mapping[str, object]) -> bool:
+    """Whether the `latest_years` of a stored fingerprint `encoded`, of any schema, record its
+    members serving several periods: members served different years or, where recorded,
+    different periods (`LatestYear.served_period`). A record of several members made before
+    members recorded a period, whose served members elected no year, counts as several,
+    since its years cannot tell two periods of one year apart, as a sub-annual group's
+    members serve them; its rebuild records the periods. A fingerprint recording no
+    `latest_years`, or malformed ones, records none."""
+    entries = encoded.get("latest_years")
+    if not isinstance(entries, list):
+        return False
+    served: list[tuple[object, object, object]] = [
+        (member.get("served"), member.get("served_period"), member.get("elected"))
+        for entry in entries
+        if isinstance(entry, Mapping)
+        and isinstance((member := cast("Mapping[str, object]", entry)).get("served"), int)
+        and not isinstance(member.get("served"), bool)
+    ]
+    if len({year for year, _period, _elected in served}) > 1:
+        return True
+    periods = {period for _year, period, _elected in served if period is not None}
+    if len(periods) > 1:
+        return True
+    return (
+        len(entries) > 1
+        and len(served) > 1
+        and not periods
+        and all(elected is None for _year, _period, elected in served)
+    )
+
+
 def _decode_latest_years(entries: object) -> tuple[tuple[str, LatestYear], ...] | None:
     """A stored `latest_years` list as sorted `(stat_var, LatestYear)` pairs, or `None` when
     malformed."""
@@ -350,7 +394,10 @@ def _decode_latest_years(entries: object) -> tuple[tuple[str, LatestYear], ...] 
             member.get("served"),
         )
         facet_ids, omitted = member.get("facet_ids"), member.get("omitted")
+        served_period = member.get("served_period")
         if not (isinstance(stat_var, str) and _is_year(elected) and _is_year(served)):
+            return None
+        if served_period is not None and not isinstance(served_period, str):
             return None
         if not (_is_text_list(facet_ids) and isinstance(omitted, list)):
             return None
@@ -367,6 +414,7 @@ def _decode_latest_years(entries: object) -> tuple[tuple[str, LatestYear], ...] 
             served=cast("int | None", served),
             facet_ids=tuple(cast("list[str]", facet_ids)),
             omitted=tuple(rows),
+            served_period=served_period,
         )
     return tuple(sorted(years.items()))
 
@@ -451,14 +499,21 @@ def refreshed_dependencies(
     `build_dependencies` takes them, so an open window ends at the year the requests were
     resolved in.
 
-    Each `latest` request keeps the entry `stored` holds for it with the year `coverage`
-    elects now over the entry's facets and omitted entities (`elected_latest_year`), read
-    under the source scope in context, as the run's was. The year the run served is kept, so
-    a run that served another year than it elected differs only once the index elects
-    another. A `latest` request `stored` holds no entry for elects over every facet the
-    index holds of its StatVar under that scope. If it elects a year, it gains an entry
-    `stored` lacks and so differs in `latest_years`. If it elects none, as a StatVar outside
-    the index or a subject-only request does, it gains none and matches.
+    The `latest` requests elect one year now (`family_latest_year`), the year the run's
+    family election would give: each counts the series of the facets and omitted entities
+    its stored entry names, read under the source scope in context, as the run's were, and a
+    request `stored` holds no entry for counts every facet the index holds of its StatVar
+    under that scope. Each entry keeps `stored`'s with that year as `elected`. A request with
+    no stored entry gains one when the family elects a year, and so differs in
+    `latest_years`, and gains none when it elects none, as a family outside the index or a
+    subject-only one does, and matches.
+
+    A read of one StatVar keeps the year it served, so a run that served another year than it
+    elected differs only once the index elects another. A member of a family serves the
+    family's year or nothing, or every member serves the newest period of the read when no
+    member holds a row of the family's year. A member stored as serving another year than
+    the family's beside members stored at another, which a mint made before the family
+    elected one year did, is recorded as serving nothing and differs, and the head rebuilds.
 
     Each stored composite takes the digest of the declaration deployed now under
     `code_index` (`declared_composite_digest`), `None` for one no longer declared or one
@@ -478,23 +533,35 @@ def refreshed_dependencies(
         return refresh[ref].last_data_refresh_date
 
     recorded = dict(stored.latest_years)
+    latest_requests = [request for request in requests if request.window.kind == "latest"]
 
-    def _elected_now(request: MaterialisationRequest) -> LatestYear | None:
+    def _counted(request: MaterialisationRequest) -> MemberElection:
         latest = recorded.get(request.stat_var)
         if latest is not None:
-            year = elected_latest_year(
-                request, latest.omitted, coverage=coverage, facet_ids=latest.facet_ids
-            )
-            return replace(latest, elected=year)
+            return request, latest.facet_ids, latest.omitted
         held = (
             coverage.facet_spans(variables=[bare_stat_var_ref(request.stat_var)])
             if coverage is not None
             else {}
         )
-        year = elected_latest_year(
-            request, (), coverage=coverage, facet_ids=sorted(facet for _, facet in held)
-        )
-        return replace(_NO_ELECTION, elected=year) if year is not None else None
+        return request, sorted(facet for _, facet in held), ()
+
+    family = len(latest_requests) > 1
+    elected_now = family_latest_year(map(_counted, latest_requests), coverage=coverage)
+    # A family's members serve one year between them: the family's, or, when none holds a
+    # row of it, the newest period of the read. Members stored at several years were minted
+    # before the family elected one year.
+    mixed = len({latest.served for latest in recorded.values() if latest.served is not None}) > 1
+
+    def _elected_now(request: MaterialisationRequest) -> LatestYear | None:
+        latest = recorded.get(request.stat_var)
+        if latest is None:
+            return replace(_NO_ELECTION, elected=elected_now) if elected_now is not None else None
+        if family and mixed and latest.served not in (None, elected_now):
+            # A member stored at a year other than the family's beside members stored at
+            # another is recorded as serving nothing, so the head rebuilds.
+            return replace(latest, elected=elected_now, served=None, served_period=None)
+        return replace(latest, elected=elected_now)
 
     return Dependencies(
         members=members_digest(request.stat_var for request in requests),
@@ -587,8 +654,8 @@ def dependency_changes(
     declared dataset's current member set is always known, so a member added or removed differs
     in `member_sets` whatever its date. A `stored` with no `member_sets` key records no member
     set, so its member set is unknown and no `member_sets:<dataset id>` differs; its other
-    members compare as stored. A missing, malformed, or other-schema `stored` returns
-    `("schema",)`.
+    members compare as stored. A missing, malformed, or other-schema `stored`
+    returns `("schema",)`.
     """
     if stored is None or (decoded := decode_dependencies(stored)) is None:
         return ("schema",)

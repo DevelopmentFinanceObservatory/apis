@@ -78,11 +78,13 @@ from dfo_frame_grammar import Frame
 from dfo_frame_grammar.content_version import frame_sha256, mint_content_version
 from dfo_frame_grammar.grammar import (
     FACET_IDENTITY_COLUMNS,
+    REPORTING_ORGANISATION_COLUMN,
     STAT_VAR_COLUMN,
     TIME_PERIOD_COLUMN,
     UNIT_COLUMN,
     ComposedUnit,
     StatVarPart,
+    UnitCell,
     parse_time_period,
 )
 from pydantic import ValidationError
@@ -101,7 +103,9 @@ from dfo_analysis_engine.engine.aggregate import (
 from dfo_analysis_engine.engine.columnar import (
     count_distinct,
     distinct,
+    named_reporters,
     no_sets,
+    row_cells,
     with_reporter_cells,
 )
 from dfo_analysis_engine.engine.common import (
@@ -181,6 +185,7 @@ from dfo_analysis_engine.result import VerbResult, observed_shape
 from dfo_analysis_engine.steps import Step
 from dfo_analysis_engine.summary import bounded_summary
 from dfo_analysis_engine.time_grain import TimeGrain, distinct_time_grains, is_interval, time_grain
+from dfo_analysis_engine.unit_refs import is_relative_change
 
 __all__ = [
     "DEFAULT_COVERAGE_FLOOR",
@@ -678,7 +683,10 @@ class VerbCall:
     which names the overlapping reporters its value reads, in any step before it, beside the
     member `frame` shows (`engine.columnar.reported`); None when no cell names any beside it.
     A next call reads them in place of the column (`as_input`), so a sum over an earlier sum
-    counts the reporters that earlier sum read."""
+    counts the reporters that earlier sum read. `framed_reporters` are the overlapping
+    reporters the result counts (`framed_reporters`): its rows', with, for a two-sided verb, the
+    matched row of the other side behind each, and, for a result with no reporter column, every
+    input row's."""
 
     ref: FrameRef
     frame: Frame
@@ -700,6 +708,7 @@ class VerbCall:
     reporters_summed: int = 0
     summed_reporters: pa.Array = field(default_factory=no_sets, repr=False)
     reporter_cells: pa.Array | None = field(default=None, repr=False)
+    framed_reporters: frozenset[str] = frozenset()
 
     def summary(self) -> dict[str, Any]:
         """The call's summary in its normal envelope (see the module docstring), built when
@@ -799,7 +808,36 @@ def call_verb(
         ordered,
         components=first.components,
         facts_floor=coverage_floor if with_move_facts else None,
+        overlapping=overlapping_reporters,
     )
+
+
+def framed_reporters(
+    frame: Frame,
+    *,
+    cells: pa.Array | None,
+    inputs: Sequence[Input],
+    overlapping: frozenset[str],
+) -> frozenset[str]:
+    """The members of `overlapping` a call's result `frame` counts, from the rows its values
+    read (`engine.columnar.named_reporters`): those its rows' reporter cells name, `cells` or
+    else its `reporting_organisation` column. A row of a verb setting two sides against each
+    other names the reporters of the matched row of the other side behind it
+    (`engine.columnar.FRAMED_SEPARATOR`), and a later step keeping the row keeps them, so a
+    row of either side that no result row matched, as a period of one side the other lacks,
+    counts nothing. A join's rows are both sides' own. A result holding no
+    `reporting_organisation` column counts those every row of every input names."""
+    if REPORTING_ORGANISATION_COLUMN not in frame.columns:
+        return frozenset().union(*(_input_reporters(each, overlapping) for each in inputs))
+    return named_reporters(
+        cells if cells is not None else frame.table.column(REPORTING_ORGANISATION_COLUMN),
+        overlapping,
+    )
+
+
+def _input_reporters(read: Input, overlapping: frozenset[str]) -> frozenset[str]:
+    """The members of `overlapping` the rows of `read` name (`engine.columnar.named_reporters`)."""
+    return named_reporters(row_cells(read.frame.table), overlapping)
 
 
 def _check_slots(op_spec: OpSpecVariant, inputs: Mapping[str, Input]) -> None:
@@ -828,9 +866,11 @@ def _finished(
     *,
     components: tuple[CompositeComponent, ...],
     facts_floor: float | None,
+    overlapping: frozenset[str] = frozenset(),
 ) -> VerbCall:
     """The `VerbCall` of `outcome`, with the shape's `move_facts` read under the coverage
-    floor `facts_floor`, or left out when it is None."""
+    floor `facts_floor`, or left out when it is None, and the members of `overlapping` its
+    rows set side by side (`framed_reporters`)."""
     op_spec_hash, execution_identity, content_version = mint_identity(
         op_spec, input_content_versions=outcome.input_content_versions
     )
@@ -889,6 +929,12 @@ def _finished(
         reporters_summed=outcome.reporters_summed,
         summed_reporters=outcome.summed_reporters,
         reporter_cells=outcome.result.reporter_cells,
+        framed_reporters=framed_reporters(
+            frame,
+            cells=outcome.result.reporter_cells,
+            inputs=inputs,
+            overlapping=overlapping,
+        ),
         step=_step(
             op_spec,
             outcome,
@@ -1814,12 +1860,33 @@ def _slice_pair(
     )
 
 
+def _refuse_ratio_sides(
+    numerator: Input,
+    denominator: Input,
+    *,
+    units: tuple[UnitCell | None, UnitCell | None] | None = None,
+) -> None:
+    """Refuse `quotient_of_side_unit_unsupported` for the first side whose values are a ratio
+    already, no amount to divide: one marked `dimensionless` (a share or a relative growth, or a
+    result derived from one), or, given `units`, the units the step's own operands resolved to
+    after their entity and unit selection, one in `RelativeChange`, as a stored growth read
+    back as a root states. A row the selection leaves out takes no part. A share of growth
+    rates would otherwise read as a share in `Percent`."""
+    for index, (side, frame) in enumerate((("numerator", numerator), ("denominator", denominator))):
+        relative = units is not None and is_relative_change(units[index])
+        if relative or (frame.marker is not None and frame.marker.dimensionless):
+            raise AnalysisRefused(
+                Refusal.quotient_of_side_unit_unsupported(side=side, reason="dimensionless")
+            )
+
+
 def _share_of(
     op_spec: ShareOfOpSpec, numerator: Input, denominator: Input, *, overlapping: frozenset[str]
 ) -> _Outcome:
     _require_measured(
         [("the numerator frame_ref", numerator), ("the denominator frame_ref", denominator)]
     )
+    _refuse_ratio_sides(numerator, denominator)
     numerator_by = canonical_columns(op_spec.numerator_by, description="numerator_by")
     stat_var = f"dcid:{op_spec_hash_checked(op_spec)}"
     result = _run(
@@ -1838,6 +1905,11 @@ def _share_of(
         ),
         [numerator, denominator],
     )
+    _refuse_ratio_sides(
+        numerator,
+        denominator,
+        units=(result.numerator_resolved_unit, result.denominator_resolved_unit),
+    )
     return _Outcome(
         result=result,
         input_content_versions=_input_content_versions(
@@ -1855,10 +1927,7 @@ def _quotient_of(
 ) -> _Outcome:
     for side, frame in (("numerator", numerator), ("denominator", denominator)):
         _require_measured([(f"the {side} frame_ref", frame)])
-        if frame.marker is not None and frame.marker.dimensionless:
-            raise AnalysisRefused(
-                Refusal.quotient_of_side_unit_unsupported(side=side, reason="dimensionless")
-            )
+    _refuse_ratio_sides(numerator, denominator)
     numerator_by = canonical_columns(op_spec.numerator_by, description="numerator_by")
     stat_var = f"dcid:{op_spec_hash_checked(op_spec)}"
     result = _run(
@@ -1890,6 +1959,11 @@ def _quotient_of(
                     side=side, reason="operation_stat_var", stat_var=part.stat_var
                 )
             )
+    _refuse_ratio_sides(
+        numerator,
+        denominator,
+        units=(result.numerator_resolved_unit, result.denominator_resolved_unit),
+    )
     return _Outcome(
         result=result,
         input_content_versions=_input_content_versions(

@@ -520,3 +520,16 @@ def test_a_node_with_no_name_names_the_label_gap():
 
     assert node["label"] is None
     assert node["gaps"] == ["label"]
+
+
+def test_the_unit_class_description_names_every_kind_its_enum_admits():
+    """`unit_class` takes `unit_words.unit_class.UnitKind` whole, so its published description
+    names each kind the published enum admits."""
+    from typing import get_args
+
+    from graph_api.node_models import UnitBlock
+    from unit_words.unit_class import UnitKind
+
+    description = UnitBlock.model_fields["unit_class"].description or ""
+
+    assert [kind for kind in get_args(UnitKind.__value__) if f"`{kind}`" not in description] == []
