@@ -30,167 +30,179 @@ PROBLEM_JSON = "application/problem+json"
 
 
 class Alternative(BaseModel):
-    """One value that would satisfy the request in place of what was posted."""
+    """A value the request could have used in place of the one it sent."""
 
-    ref: str = Field(description="the alternative's own reference (e.g. a code or id)")
-    label: str = Field(description="the alternative's human-readable label")
+    ref: str = Field(
+        description="the value to send instead, such as a code, a graph id or a role name"
+    )
+    label: str = Field(description="a readable name for `ref`, for showing to a person")
 
 
 class Cause(BaseModel):
-    """The `cause` extension: why a refusal fired, beneath its own top-level
-    `code` -- present only on a refusal that carries one (`recipe_not_declared`,
-    `rate_coverage_gap`, `operation_failed`, or a Presentation refusal of a frame). On
-    `operation_failed`, `code` is the failed operation's refusal code, and on a
-    frame's refusal the reason the frame does not load. Mirrors `alternatives`/`truncated`'s
-    own extension style: `entities` names what the cause concerns (entity or
-    `entity@year` keys), capped, with `truncated` set when the cap cut items
-    short.
-    """
+    """Why a refusal fired, one level beneath its `code`. Only some codes carry a cause:
+    `recipe_not_declared`, `rate_coverage_gap`, `operation_failed`, and the Presentation
+    refusals of a frame that does not load."""
 
     code: str = Field(
         description=(
-            "the cause code: a sub-cause such as nominal_undeclared, recipe_undeclared, or "
-            "rate_missing, on operation_failed the failed operation's own refusal code, or on "
-            "a Presentation refusal of a frame the reason the frame does not load"
+            "the reason beneath the refusal's own code. For a unit conversion it is a sub-cause "
+            "such as `nominal_undeclared`, `recipe_undeclared` or `rate_missing`; for "
+            "`operation_failed` it is the failed operation's own refusal code; for a "
+            "Presentation refusal it is the reason the frame does not load. Look any of them "
+            "up at `GET /codes/{code}`"
         )
     )
     entities: list[str] = Field(
         default_factory=list,
         max_length=10,
         description=(
-            "the entity or entity@year keys this cause concerns, in the order given, "
-            "capped at 10; empty for a cause that names no entity"
+            "the entities the cause concerns, as entity ids or `entity@year` keys, in request "
+            "order and at most 10. Empty when the cause names no entity"
         ),
     )
     truncated: bool = Field(
         default=False,
-        description="true when the entities cap cut items short",
+        description="true when more than 10 entities matched and `entities` lists the first 10",
     )
 
 
 class ProblemIssue(BaseModel):
-    """One failure among several a single refusal can report at once.
+    """One of several failures a single refusal reports, such as each invalid member of a
+    request body. Its members mean what the same-named members of the problem body mean,
+    scoped to this one failure, and each is left out when it does not apply."""
 
-    Each issue carries its own pointer, the member or axis it concerns, its
-    own alternatives and truncation flag, and the machine code and message of
-    the failure it stands for -- mirroring the same-named top-level
-    ProblemDetails fields, but scoped to one entry among many.
-    Fields default to None and are omitted from the wire body when absent
-    (the envelope's omit-when-absent rule).
-    """
-
+    # Every field defaults to None, and the envelope drops None members from the wire body.
     pointer: str | None = Field(
-        default=None, description="a JSON Pointer into the request body naming the field at fault"
+        default=None,
+        description="a JSON Pointer (RFC 6901) to the request body member at fault, such as "
+        "`/select`",
     )
     member: str | None = Field(
         default=None,
-        description="the member this issue concerns, when the refusal is member-scoped",
+        description="the member this failure concerns, for a refusal scoped to one member",
     )
     axis: str | None = Field(
-        default=None, description="the axis this issue concerns, when the refusal is axis-scoped"
+        default=None,
+        description="the axis this failure concerns, such as `origin` or `destination`, for "
+        "a refusal scoped to one axis",
     )
     alternatives: list[Alternative] | None = Field(
-        default=None, description="values that would satisfy this issue, when known"
+        default=None, description="values that would clear this failure, when the API knows any"
     )
     truncated: bool | None = Field(
         default=None,
-        description="present iff alternatives is present; whether the cap cut items",
+        description="present with `alternatives`: true when the list was cut at its cap",
     )
     code: str | None = Field(
         default=None,
-        description="the stable machine-readable code of the failure this issue stands for",
+        description="the machine-readable code of this failure, which `GET /codes/{code}` explains",
     )
     detail: str | None = Field(
         default=None,
-        description="human-readable explanation of the failure this issue stands for",
+        description="a readable explanation of this failure",
     )
 
 
 class ProblemDetails(BaseModel):
-    """RFC 9457 problem-details body for every non-2xx response.
+    """The body of every error response, served as `application/problem+json`. It carries
+    the RFC 9457 members `type`, `title`, `status` and `detail`, and the DFO members `code`,
+    `retryable`, `trace_id` and `capability_version` on every response. The other members
+    appear only on the refusals that define them and are left out otherwise. Branch on
+    `code`, which stays stable, and show `detail` to a person, since its wording can
+    change."""
 
-    Standard base fields (type, title, status, detail) plus the platform
-    registry's stable extensions (code, pointer, alternatives, truncated,
-    issues, constraint_id, limit_name, retry_mode, trace_id, capability_version, retryable).
-    Optional members (pointer, alternatives, truncated, issues, constraint_id, limit_name,
-    retry_mode) are
-    omitted from the wire body when absent -- callers should serialize with
-    ``model_dump(mode="json", exclude_none=True)``, which ``to_json`` does.
-    """
-
-    type: str = Field(description="a relative URI reference to the code's registry entry")
-    title: str = Field(description="short, human-readable summary of the problem type")
-    status: int = Field(description="the HTTP status code")
-    detail: str = Field(description="human-readable explanation of this occurrence")
-    code: str = Field(description="the stable machine-readable code from the platform registry")
+    # Optional members default to None and leave the wire body through `to_json`, which dumps
+    # with `exclude_none=True`.
+    type: str = Field(
+        description="a relative URL to the code's entry, `/codes/{code}`, which explains it"
+    )
+    title: str = Field(
+        description="a short readable name for the code, the same on every response with this code"
+    )
+    status: int = Field(description="the HTTP status code of the response")
+    detail: str = Field(description="a readable explanation of this occurrence")
+    code: str = Field(
+        description="the machine-readable code, stable across releases. "
+        "`GET /codes/{code}` returns its definition"
+    )
     pointer: str | None = Field(
-        default=None, description="a JSON Pointer into the request body naming the field at fault"
+        default=None,
+        description="a JSON Pointer (RFC 6901) to the request body member at fault, such as "
+        "`/select`, when one member caused the refusal",
     )
     alternatives: list[Alternative] | None = Field(
-        default=None, description="values that would satisfy this request, when known"
+        default=None,
+        description="values that would satisfy the request in place of the one sent, when "
+        "the API knows any",
     )
     truncated: bool | None = Field(
         default=None,
-        description="present iff alternatives is present; whether the cap cut items",
+        description="present with `alternatives`: true when the list was cut at its cap",
     )
     issues: list[ProblemIssue] | None = Field(
         default=None,
-        description="one entry per failure, for a refusal code that reports several at once",
+        description="one entry per failure, for a refusal that reports several at once",
     )
     cause: Cause | None = Field(
         default=None,
-        description="why the refusal fired, for the codes that carry one -- omitted otherwise",
+        description="why the refusal fired, for the codes that carry a cause",
     )
     constraint_id: str | None = Field(
         default=None,
-        description="the machine-keyable id of the constraint this refusal violates, when known",
+        description="a stable id for the rule the request broke, when the refusal names one",
     )
     ceiling_kind: str | None = Field(
         default=None,
         description=(
-            "for over_ceiling: which ceiling was crossed -- member_cardinality, "
-            "candidate_window, rows, or bytes"
+            "for `over_ceiling`: which ceiling the request crossed, one of "
+            "`member_cardinality`, `candidate_window`, `rows` or `bytes`"
         ),
     )
     count: int | None = Field(
         default=None,
         description=(
-            "for over_ceiling: the observed count, in ceiling_kind's own unit, that crossed "
-            "cap -- omitted only when the count itself is unmeasured, never when it is "
-            "merely large. Under candidate_window it is the candidates the read actually "
-            "returned, at most cap: a read that fills its window returns exactly cap, and "
-            "one that stops early on a surviving continuation token returns fewer"
+            "for `over_ceiling`: how many the request needed, in the unit `ceiling_kind` "
+            "names. Under `candidate_window` it counts the candidates the read returned, at "
+            "most `cap`. Left out only when the count was not measured"
         ),
     )
     cap: int | None = Field(
         default=None,
         description=(
-            "for over_ceiling: the ceiling, in ceiling_kind's own unit, that count crossed. "
-            "Under candidate_window it is the candidate window the read was allowed"
+            "for `over_ceiling`: the ceiling `count` crossed, in the same unit. Under "
+            "`candidate_window` it is the number of candidates the read was allowed"
         ),
     )
     limit_name: RegisteredLimitName | None = Field(
         default=None,
         description=(
-            "for resource_exhausted: the name of the limit the request crossed, such as "
-            "MAX_LINE_CHART_SERIES"
+            "for `resource_exhausted`: the limit the request crossed, such as "
+            "`MAX_LINE_CHART_SERIES`"
         ),
     )
     retry_mode: RetryMode | None = Field(
         default=None,
         description=(
-            "what a caller does with this occurrence: correct_and_retry (change the request "
-            "and send it again), refresh_then_retry, retry_after_delay, or do_not_retry. "
-            "Omitted by a surface that states only the code's headline mode"
+            "what to do next: `correct_and_retry` (change the request and send it again), "
+            "`refresh_then_retry` (read the resource again, then retry), `retry_after_delay` "
+            "(send the same request later, after any `Retry-After`) or `do_not_retry`. The "
+            "Presentation API states it on every refusal; other APIs leave it out"
         ),
     )
     trace_id: str = Field(
-        description="this request's trace_id, shared with diagnostics and the SSE done event"
+        description="the request's trace id, the same value as the `x-dfo-trace-id` response "
+        "header. Quote it when reporting a problem"
     )
     capability_version: str = Field(
-        description="the deployment capability version that produced this response"
+        description="a token for the contract of the API that answered, such as `dset_…` "
+        "from Datasets or `plat_…` for a refusal the platform answers itself, outside any "
+        "surface. It changes only when that contract's wire shape changes"
     )
-    retryable: bool = Field(description="whether retrying the same request might succeed")
+    retryable: bool = Field(
+        description="true when the same request may succeed if sent again, as after a "
+        "timeout or an unavailable upstream; false when it fails again as sent, unless a "
+        "`Retry-After` header names a time after which it can succeed"
+    )
 
     def to_json(self) -> dict[str, object]:
         """This body's wire form: optional members omitted when absent (envelope rule)."""

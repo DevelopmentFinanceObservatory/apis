@@ -189,8 +189,9 @@ def presentation_surface(
     return Surface(
         name="presentation",
         description=(
-            "Create, revise and render presentation components, publish them as shares, and "
-            "read frames and the release."
+            "Build charts, tables and stat cards (components) from dataset frames, and "
+            "publish them as shares at stable URLs: snapshots that keep their data, or live "
+            "links that follow new data."
         ),
         prefix="/api/presentation",
         router=router,

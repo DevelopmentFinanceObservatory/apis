@@ -1427,7 +1427,11 @@ def search_surface(
 
     return Surface(
         name="search",
-        description="Resolve a plain-language data question to dataset definitions and their options.",
+        description=(
+            "Turn a plain-language data question into dataset definitions, each with a "
+            "confirmation sentence and a preview of its observations. Also lists what DFO "
+            "holds and the entity options a definition leaves open."
+        ),
         prefix="/api/search",
         router=router,
         capability_version=settings().capability_version,
