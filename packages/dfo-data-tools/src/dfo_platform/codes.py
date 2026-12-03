@@ -313,6 +313,40 @@ def endpoint_statuses(prefix: str) -> Mapping[str, Mapping[str, tuple[int, ...]]
     return {endpoint: statuses[endpoint] for endpoint in sorted(statuses)}
 
 
+@cache
+def endpoint_refusals(endpoint: str) -> Mapping[int, Mapping[str, tuple[str, ...] | None]]:
+    """The active codes the code registry binds to `endpoint`'s problem details, by status, then
+    by code, each with the doors it applies on: `None` when it applies on every door the
+    registry names for `endpoint`. Statuses and codes are sorted."""
+    found: dict[int, dict[str, set[str] | None]] = {}
+    endpoint_doors: set[str] = set()
+    for entry in REGISTRY.entries:
+        if entry.lifecycle != "active":
+            continue
+        for mapping in entry.mappings:
+            if (
+                mapping.endpoint != endpoint
+                or mapping.channel != "problem_details"
+                or mapping.http_status is None
+            ):
+                continue
+            by_code = found.setdefault(mapping.http_status, {})
+            if mapping.doors is None:
+                by_code[entry.code] = None
+                continue
+            endpoint_doors.update(mapping.doors)
+            doors = by_code.setdefault(entry.code, set())
+            if doors is not None:
+                doors.update(mapping.doors)
+    return {
+        status: {
+            code: None if doors is None or doors >= endpoint_doors else tuple(sorted(doors))
+            for code, doors in sorted(found[status].items())
+        }
+        for status in sorted(found)
+    }
+
+
 def registered_status(code: str) -> int:
     """The HTTP status the code registry gives `code` on the bound endpoint
     (`bound_registry_endpoint`), or, with no endpoint bound, the one status it gives `code` on
