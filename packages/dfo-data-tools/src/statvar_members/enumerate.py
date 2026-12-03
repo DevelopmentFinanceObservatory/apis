@@ -15,6 +15,7 @@ import threading
 import time
 import unicodedata
 from collections.abc import Callable, Collection, Mapping, Sequence
+from concurrent.futures import Future
 from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from itertools import combinations
@@ -138,9 +139,10 @@ later walk (`_rereadable`)."""
 _EXTRA_CANDIDATE_PROBE_BUDGET = 32
 """`_confirm_group` applies this 32-probe budget only to caller-supplied
 `extra_candidates`, which may be nonexistent and cost one `/v2/node` POST each.
-Unprobed extras map to `None` and fail ordinary membership checks. Graph-proven
-walked candidates remain unbudgeted. Unresolved reads mark the group inconsistent
-and suppress `proven_complete`."""
+Graph-proven walked candidates remain unbudgeted. With 32 extras or fewer every empty read
+is probed, so each `None` is a trusted absence. Past 32 the read does not say which empty
+reads went unprobed, so every extra that reads `None` joins `undismissed_candidates` and
+`_SingleReads.budget_left`, for a later walk to read (`_rereadable`)."""
 
 _TWIN_PROBE_BUDGET = 64
 """Under a confirmed root, `_read_root_twins` reads alone at most 64 possible root twins that
@@ -163,15 +165,17 @@ internet users in India, CO2 emissions in China, households in Kenya, and the
 `MemberGroup.stub_candidates` describes."""
 
 _ROLE_PROBE_BUDGET = 128
-"""`_settle_role_absence` reads alone at most 128 members, 8 at a time
+"""`_settle_role_absence` charges this budget for each member it reads alone, 8 at a time
 (`_SINGLE_READ_CONCURRENCY`): those whose place in the role-class election rests on an
-`observationProperties` arc that two batch reads left empty. A single-dcid read of the dev
-graph takes a median 0.19 s and a p90 0.22 s, so a spent budget adds about 3 s. A member that
-read alone earlier in the walk costs nothing. Members past the budget stay in
-`undismissed_candidates` on their batch reads, for a later walk to read (`_rereadable`).
+`observationProperties` arc that two batch reads left empty. A read a re-election clears
+before any suspect uses it goes uncharged, so the pass sends at most 136 reads, 8 past the
+budget. A single-dcid read of the dev graph takes a median 0.19 s and a p90 0.22 s, so a
+spent budget adds about 3 s. A member that read alone earlier in the walk costs nothing.
+Members past the budget stay in `undismissed_candidates` on their batch reads, for a later
+walk to read (`_rereadable`).
 `_read_conflict_roles` reads alone, under a budget of its own of the same size, each
 root-keyed conflicted candidate whose roles a batch read left empty, and a conflict past it
-joins `undismissed_candidates` the same way. The two role budgets together send at most 256
+joins `undismissed_candidates` the same way. The two role passes together send at most 264
 reads alone, about 6 s, beside the 25 to 30 s a 4,000-candidate walk takes
 (`CANDIDATE_CAP`), inside Search's 45 s. The walk's log line counts the conflicts that
 needed such a read (`MemberGroup.conflict_role_reads`)."""
@@ -183,7 +187,7 @@ at a time (`_SINGLE_READ_CONCURRENCY`), about 3 s when spent. A conflict read al
 in the walk, or one the reader holds complete, costs nothing. One past the budget stays in
 `undismissed_candidates` on its batch reads, for a later walk to read (`_rereadable`), so a
 refusal rests on a trusted read. With the two role budgets (`_ROLE_PROBE_BUDGET`), a walk's
-passes over roles and conflicts send at most 384 reads alone, about 9 s."""
+passes over roles and conflicts send at most 392 reads alone, about 9 s."""
 
 _FIVE_TUPLE_PROPERTIES = (
     "populationType",
@@ -711,7 +715,7 @@ class _Confirmer:
                     and not confirmation.conflict.rests_on_unresolved_value
                 ):
                     recorded.error = confirmation.conflict
-            recorded.note_roles(arcs, trusted=self.complete_reads)
+            recorded.note_roles(arcs, trusted=self.complete_reads or self.arcs_complete(dcid))
         return confirmation
 
     def root_keyed(self) -> list[str]:
@@ -732,9 +736,10 @@ class _Confirmer:
         earlier in the walk is settled from that read, and up to `budget` others are read
         alone now, 8 at a time (`_read_alone`). The read confirms the candidate again with
         its `typeOf` trusted, as `_read_root_twins` does: one whose read shows a `typeOf`
-        without `StatisticalVariable`, or no conflict and no member, is no conflict and drops
-        out. One whose read finds no node, or a member, contradicts the read that showed the
-        conflict and is marked `contradicted`. One past the budget rests on its batch reads:
+        without `StatisticalVariable`, an empty one included, is no StatVar, and one that
+        shows no conflict and no member is none either, so each drops out. One whose read
+        finds no node, or a member, contradicts the read that showed the conflict and is
+        marked `contradicted`. One past the budget rests on its batch reads:
         it is marked `unread` and noted in `_SingleReads.budget_left`."""
         reads = self.reads
         pending: list[str] = []
@@ -759,7 +764,7 @@ class _Confirmer:
                 continue
             confirmation = (
                 None
-                if _type_of_names_a_non_stat_var(arcs)
+                if _STATISTICAL_VARIABLE not in arcs.get("typeOf", ())
                 else self.confirm(dcid, arcs, trust_type_of=True)
             )
             if confirmation is None or (
@@ -797,9 +802,11 @@ class _Confirmer:
         drops out.
 
         When the group is `proven_complete`, raise `MultiValuedConstraint` for the first
-        blocking conflict a later read cannot change, a settled refusal. A refusal rests on
-        a trusted read, so first each blocking conflict no trusted read showed is settled by
+        blocking conflict, in `order`, that a trusted read showed and a later read cannot
+        change, a settled refusal. A refusal rests on a trusted read, so while no such
+        conflict stands, the next 8 blocking conflicts no trusted read showed are settled by
         one (`read_alone`, under `refusal_budget`), and the conflicts are classified again.
+        The walk sends no read past the first settled refusal.
         Some cases leave a later read room, and none of them raises: without a confirmed
         root, `root_rereadable` says a later read may confirm one, and the group's
         undismissed candidates already hold it; and a blocking conflict whose read alone
@@ -841,13 +848,14 @@ class _Confirmer:
         if proven_complete and (root_confirmed or not root_rereadable):
             # Each pass settles every conflict it reads or leaves it past the budget, so
             # the loop ends.
-            while untrusted := [dcid for dcid in firm() if not self.trusted(dcid)]:
+            while firm_now := firm():
+                if refusing := [dcid for dcid in firm_now if self.trusted(dcid)]:
+                    error = self.conflicts[refusing[0]].error
+                    error.conflict_role_reads = self.role_reads
+                    raise error
+                untrusted = firm_now[:_SINGLE_READ_CONCURRENCY]
                 needed = self.read_alone(untrusted, budget=self.refusal_budget)
                 self.refusal_budget = max(0, self.refusal_budget - needed)
-            if refusing := firm():
-                error = self.conflicts[refusing[0]].error
-                error.conflict_role_reads = self.role_reads
-                raise error
         undismissed = tuple(
             dcid for dcid in blocking() if proven_complete and self.conflicts[dcid].left_undismissed
         )
@@ -1002,8 +1010,8 @@ def _rereadable(
     (`_SingleReads.defined`), as `_read_root_twins` trusts such a read. A read alone that
     carries a definition arc settles it too: a pass that leaves a candidate so read
     undismissed does so because the read contradicts the reverse index, which named the
-    candidate under arcs that read lacks. The exception is a candidate a pass needed to read
-    alone again and left past its budget (`_SingleReads.budget_left`). That candidate, and one
+    candidate under arcs that read lacks. The exception is a candidate a pass left past its
+    budget with no read alone since (`_SingleReads.budget_left`). That candidate, and one
     no trusted read reached, rests on a batch read, which can drop an arc, so a later walk,
     whose budgets may reach it, can settle it."""
     if arcs_complete(dcid):
@@ -1330,12 +1338,15 @@ class _ProvisionalDenominatorReader:
     once and keeps the verdict for the enumeration, so every read path, re-probes
     included, sees one denominator state. `_enumerate_resolved` uses it only for an
     unresolved-denominator ask, so concrete and absent denominators read unchanged. Reads
-    alone run on several threads at once (`_read_alone`), so the `typeOf` reads take a lock,
-    and a target two of them name is read once."""
+    alone run on several threads at once (`_read_alone`). Each claims the targets no read
+    has claimed under a lock, as a future of each verdict, and reads their `typeOf` outside
+    it, so two threads read distinct targets at once and a target two of them name is read
+    once: the second waits on the first's future. A claim whose read fails is released, so
+    a later read claims it again."""
 
     def __init__(self, graph: MemberArcReader) -> None:
         self._graph = graph
-        self._provisional: dict[str, bool] = {}
+        self._provisional: dict[str, Future[bool]] = {}
         self._lock = threading.Lock()
 
     def node_subjects(
@@ -1380,7 +1391,13 @@ class _ProvisionalDenominatorReader:
             if target != UNRESOLVED_NODE
         }
         with self._lock:
-            self._read_types(sorted(targets - self._provisional.keys()))
+            claimed = {
+                target: self._provisional.setdefault(target, Future())
+                for target in sorted(targets - self._provisional.keys())
+            }
+            verdicts = {target: self._provisional[target] for target in targets}
+        self._read_types(claimed)
+        provisional = {target: verdict.result() for target, verdict in verdicts.items()}
         # Copies, so a reader that caches its results keeps the originals.
         return {
             dcid: None
@@ -1389,7 +1406,7 @@ class _ProvisionalDenominatorReader:
                 **arcs,
                 _MEASUREMENT_DENOMINATOR: tuple(
                     dict.fromkeys(
-                        UNRESOLVED_NODE if self._provisional.get(target) else target
+                        UNRESOLVED_NODE if provisional.get(target) else target
                         for target in arcs[_MEASUREMENT_DENOMINATOR]
                     )
                 ),
@@ -1397,18 +1414,32 @@ class _ProvisionalDenominatorReader:
             for dcid, arcs in read.items()
         }
 
-    def _read_types(self, targets: Sequence[str]) -> None:
-        """Record whether each target is typed exactly `ProvisionalNode`. A target whose
-        `typeOf` reads empty in a batch is re-read alone, since a batch read can drop it."""
-        if not targets:
+    def _read_types(self, claimed: Mapping[str, Future[bool]]) -> None:
+        """Resolve each claimed target's future to whether it is typed exactly
+        `ProvisionalNode`. A target whose `typeOf` reads empty in a batch is re-read alone,
+        since a batch read can drop it. On a failed read the claims are released and their
+        futures carry the failure to any thread waiting on them."""
+        if not claimed:
             return
-        read = self._graph.node_arcs_many(targets, properties=("typeOf",))
-        for target in targets:
-            type_of = (read.get(target) or {}).get("typeOf", ())
-            if not type_of and len(targets) > 1:
-                alone = self._graph.node_arcs_many([target], properties=("typeOf",))
-                type_of = (alone.get(target) or {}).get("typeOf", ())
-            self._provisional[target] = type_of == _PROVISIONAL_NODE_TYPES
+        targets = list(claimed)
+        try:
+            read = self._graph.node_arcs_many(targets, properties=("typeOf",))
+            verdicts: dict[str, bool] = {}
+            for target in targets:
+                type_of = (read.get(target) or {}).get("typeOf", ())
+                if not type_of and len(targets) > 1:
+                    alone = self._graph.node_arcs_many([target], properties=("typeOf",))
+                    type_of = (alone.get(target) or {}).get("typeOf", ())
+                verdicts[target] = type_of == _PROVISIONAL_NODE_TYPES
+        except BaseException as exc:
+            with self._lock:
+                for target in targets:
+                    del self._provisional[target]
+            for verdict in claimed.values():
+                verdict.set_exception(exc)
+            raise
+        for target, verdict in claimed.items():
+            verdict.set_result(verdicts[target])
 
 
 def five_tuple_arcs_match(
@@ -1527,18 +1558,23 @@ def _confirm_group(
     unread = [dcid for dcid in candidate_dcids if dcid not in arcs_by_dcid]
     if unread or not prior_arcs:
         arcs_by_dcid.update(graph.node_arcs_many(unread, properties=properties))
+    unprobed_extras: tuple[str, ...] = ()
     if deduped_extra:
-        arcs_by_dcid.update(
-            graph.node_arcs_many(
-                deduped_extra,
-                properties=properties,
-                individual_probe_budget=_EXTRA_CANDIDATE_PROBE_BUDGET,
-            )
+        extra_arcs = graph.node_arcs_many(
+            deduped_extra,
+            properties=properties,
+            individual_probe_budget=_EXTRA_CANDIDATE_PROBE_BUDGET,
         )
+        arcs_by_dcid.update(extra_arcs)
+        if len(deduped_extra) > _EXTRA_CANDIDATE_PROBE_BUDGET:
+            # The budget may have left any empty read unprobed.
+            unprobed_extras = tuple(dcid for dcid in deduped_extra if extra_arcs.get(dcid) is None)
+            graph.budget_left.update(unprobed_extras)
     all_dcids = tuple(candidate_dcids) + deduped_extra
     arcs_by_dcid, inconsistent_candidates = _reconcile_filter_covered(
         five_tuple, candidate_dcids, arcs_by_dcid, slots=slots, properties=properties, graph=graph
     )
+    inconsistent_candidates += unprobed_extras
     confirmer = _Confirmer(
         five_tuple=five_tuple, slots=slots, reads=single_reads, arcs_complete=arcs_complete
     )
@@ -1547,8 +1583,9 @@ def _confirm_group(
     for dcid in all_dcids:
         arcs = arcs_by_dcid.get(dcid)
         if arcs is None:
-            # `_reconcile_filter_covered` re-probed empty reads. A remaining `None`
-            # is already recorded as inconsistent, so skip it as a member candidate.
+            # `_reconcile_filter_covered` re-probed empty reads of walked candidates, and an
+            # extra past the probe budget is in `unprobed_extras`. A remaining `None` is
+            # already recorded as inconsistent or is a trusted absence, so skip it.
             continue
         if _type_of_names_a_non_stat_var(arcs):
             continue
@@ -1830,11 +1867,12 @@ def _read_root_twins(
     definition arc (`_SingleReads.defined`), when it stays unsettled. A twin with no trusted
     read is read alone while the budget lasts, and stays unsettled on its batch read past it.
 
-    From a single-dcid read that carries a definition arc, a confirmed member joins the group
-    (a root twin survives beside the root, any other the root dominates), and a non-match is
-    dismissed. A twin in `walked` is the exception when its read lacks a filter-covered arc:
-    the reverse query proved that arc, so the read contradicts the index and settles nothing,
-    as in `_reconcile_filter_covered`. Returns the confirmed members, the twins still
+    From a single-dcid read that carries a definition arc, a twin whose `typeOf` lacks
+    `StatisticalVariable`, an empty one included, is no StatVar and is dismissed, a confirmed
+    member joins the group (a root twin survives beside the root, any other the root
+    dominates), and a non-match is dismissed. A StatVar twin in `walked` is the exception
+    when its read lacks a filter-covered arc: the reverse query proved that arc, so the read
+    contradicts the index and settles nothing, as in `_reconcile_filter_covered`. Returns the confirmed members, the twins still
     unsettled, and the twins settled as stubs, each in `twins` order."""
     scalar_expected, slot_expected = _filter_covered_expectations(
         confirmer.five_tuple, confirmer.slots
@@ -1858,7 +1896,7 @@ def _read_root_twins(
         if arcs is None:
             unsettled.append(dcid)
             continue
-        if _type_of_names_a_non_stat_var(arcs):
+        if _STATISTICAL_VARIABLE not in arcs.get("typeOf", ()):
             continue
         if dcid in walked and not _matches_filter_covered(arcs, scalar_expected, slot_expected):
             unsettled.append(dcid)
@@ -2164,8 +2202,12 @@ class _SingleReads:
     """Read arcs through `graph`, keeping what its reads of `properties` settle: each dcid's
     latest single-dcid read (`arcs`), the dcids a read with no probe budget found no node for
     (`absent`), and the dcids any read showed a definition arc (`defined`). `budget_left`
-    holds the dcids a pass needed to read alone again and left past its budget
-    (`_reverify_antichain`), which `_rereadable` reads.
+    holds the dcids a pass left past its budget with no read alone since, which `_rereadable`
+    reads: the reconciliation passes (`_reconcile_filter_covered`,
+    `_reconcile_absence_rejected`), the winners' re-read (`_reverify_antichain`), the reads
+    alone that settle conflicts (`_Confirmer.read_alone`), and caller-supplied extras past
+    `_EXTRA_CANDIDATE_PROBE_BUDGET` (`_confirm_group`). A later read alone of a dcid takes it
+    out of `budget_left`.
 
     A batch read can drop an arc and a single-dcid read does not, so a kept read settles a
     decision that rests on an arc reading empty without another request. A batch read with no
@@ -2231,6 +2273,7 @@ class _SingleReads:
             if len(dcids) == 1:
                 with self._lock:
                     self.arcs[dcids[0]] = read.get(dcids[0])
+                    self.budget_left.discard(dcids[0])
         return read
 
 
