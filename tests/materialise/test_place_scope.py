@@ -297,7 +297,9 @@ def test_one_node_check_covers_every_list_and_drops_places_the_graph_does_not_kn
     )
     graph = _Graph(nodes={_AFRICA, _KEN, _TGO, "country/ZAF", "Earth"})
 
-    presence = read_default_presence(graph=graph, availability=availability, stat_vars=["A", "B"])
+    presence = read_default_presence(
+        graph=graph, availability=availability, stat_vars=["A", "B"], consulted=["A", "B"]
+    )
 
     assert presence.scope("A").places == (_AFRICA, _KEN, _TGO, "Earth")
     assert presence.scope("B").places == (_KEN, "country/ZAF")
@@ -321,9 +323,13 @@ def test_a_stat_var_availability_lists_nowhere_has_an_empty_every_place_scope():
 
 def test_a_settled_scope_is_read_once_per_generation():
     availability, graph = _Availability(data=_EVERY), _Graph()
-    first = read_default_presence(graph=graph, availability=availability, stat_vars=["A"])
+    first = read_default_presence(
+        graph=graph, availability=availability, stat_vars=["A"], consulted=["A"]
+    )
 
-    again = read_default_presence(graph=graph, availability=availability, stat_vars=["A"])
+    again = read_default_presence(
+        graph=graph, availability=availability, stat_vars=["A"], consulted=["A"]
+    )
 
     assert again.scopes == first.scopes
     assert again.cold_reads == 0
@@ -333,10 +339,12 @@ def test_a_settled_scope_is_read_once_per_generation():
 
 def test_the_memo_is_shared_by_every_graph_client_on_one_generation():
     availability = _Availability(data=_EVERY)
-    read_default_presence(graph=_Graph(), availability=availability, stat_vars=["A"])
+    read_default_presence(
+        graph=_Graph(), availability=availability, stat_vars=["A"], consulted=["A"]
+    )
 
     other = _Graph()
-    read_default_presence(graph=other, availability=availability, stat_vars=["A"])
+    read_default_presence(graph=other, availability=availability, stat_vars=["A"], consulted=["A"])
 
     assert availability.read_stat_vars() == ["A"]
     assert other.reads == []
@@ -357,6 +365,7 @@ def test_the_memo_is_shared_only_by_readers_of_the_same_backends(
         graph=_Graph(source="graph-a"),
         availability=_Availability(data=[("A", _KEN)], source="mixer-a"),
         stat_vars=["A"],
+        consulted=["A"],
     )
     availability = _Availability(data=[("A", _UGA)], source=availability_source)
 
@@ -372,9 +381,11 @@ def test_a_source_scope_reads_and_memoises_apart_from_the_unscoped_request():
     availability = _Availability(errors={"D": SdmxHttpError("server error", upstream_status=500)})
     graph = _Graph(admitted=_ADMITTED)
     with bound_catalogue(current_catalogue().scoped(frozenset({"provenance/X"}))):
-        read_default_presence(graph=graph, availability=availability, stat_vars=["D"])
+        read_default_presence(
+            graph=graph, availability=availability, stat_vars=["D"], consulted=["D"]
+        )
 
-    read_default_presence(graph=graph, availability=availability, stat_vars=["D"])
+    read_default_presence(graph=graph, availability=availability, stat_vars=["D"], consulted=["D"])
 
     assert availability.read_stat_vars() == ["D", "D"]
 
@@ -397,8 +408,12 @@ def test_a_unit_hold_is_lifted_for_the_scope_read_and_shares_its_memo():
     graph = _Recording(admitted=_ADMITTED)
     hold = UnitRefHold(units=frozenset({"CurrencyUSD"}), stat_vars=frozenset({"D"}))
     with unit_held_reads(hold):
-        held = read_default_presence(graph=graph, availability=availability, stat_vars=["D"])
-    unheld = read_default_presence(graph=graph, availability=availability, stat_vars=["D"])
+        held = read_default_presence(
+            graph=graph, availability=availability, stat_vars=["D"], consulted=["D"]
+        )
+    unheld = read_default_presence(
+        graph=graph, availability=availability, stat_vars=["D"], consulted=["D"]
+    )
 
     assert holds == [None]
     assert held.scope("D") == unheld.scope("D") == _countries_of_d()
@@ -408,24 +423,27 @@ def test_a_unit_hold_is_lifted_for_the_scope_read_and_shares_its_memo():
 def test_a_generation_change_clears_the_memo_and_reads_the_scope_again():
     availability, graph = _Availability(data=_EVERY), _Graph()
     graph.generation.register("default_place_scope", stats=memo_stats, clear=clear_memo)
-    read_default_presence(graph=graph, availability=availability, stat_vars=["A"])
+    read_default_presence(graph=graph, availability=availability, stat_vars=["A"], consulted=["A"])
     assert memo_stats()["entries"] == 1
 
     graph.generation.advance("r2")
 
     assert memo_stats()["entries"] == 0
-    read_default_presence(graph=graph, availability=availability, stat_vars=["A"])
+    read_default_presence(graph=graph, availability=availability, stat_vars=["A"], consulted=["A"])
     assert availability.read_stat_vars() == ["A", "A"]
 
 
 def test_a_new_stamp_misses_the_memo_without_a_clear():
     availability = _Availability(data=_EVERY)
-    read_default_presence(graph=_Graph(), availability=availability, stat_vars=["A"])
+    read_default_presence(
+        graph=_Graph(), availability=availability, stat_vars=["A"], consulted=["A"]
+    )
 
     read_default_presence(
         graph=_Graph(generation=FakeGeneration(token="r2")),
         availability=availability,
         stat_vars=["A"],
+        consulted=["A"],
     )
 
     assert availability.read_stat_vars() == ["A", "A"]
@@ -447,7 +465,9 @@ def test_a_cap_or_server_error_falls_back_to_countries_and_is_memoised(error, ca
     availability = _Availability(errors={"D": error})
     graph = _Graph(admitted=_ADMITTED)
 
-    presence = read_default_presence(graph=graph, availability=availability, stat_vars=["D"])
+    presence = read_default_presence(
+        graph=graph, availability=availability, stat_vars=["D"], consulted=["D"]
+    )
 
     assert _fallback_logs(caplog) == [("D", "definite")]
 
@@ -456,7 +476,9 @@ def test_a_cap_or_server_error_falls_back_to_countries_and_is_memoised(error, ca
     assert presence.unsettled == frozenset()
     assert graph.reads == [("countries", ()), ("presence", ("D",))]
 
-    again = read_default_presence(graph=graph, availability=availability, stat_vars=["D"])
+    again = read_default_presence(
+        graph=graph, availability=availability, stat_vars=["D"], consulted=["D"]
+    )
 
     assert again.scope("D") == _countries_of_d()
     assert availability.read_stat_vars() == ["D"]
@@ -485,13 +507,15 @@ def test_a_gateway_status_or_the_settle_bound_falls_back_for_the_request_only(er
     availability = _Availability(errors={"D": error})
     graph = _Graph(admitted=_ADMITTED)
 
-    presence = read_default_presence(graph=graph, availability=availability, stat_vars=["D"])
+    presence = read_default_presence(
+        graph=graph, availability=availability, stat_vars=["D"], consulted=["D"]
+    )
 
     assert presence.scope("D") == _countries_of_d()
     assert presence.unsettled == {"D"}
     assert _fallback_logs(caplog) == [("D", "transient")]
 
-    read_default_presence(graph=graph, availability=availability, stat_vars=["D"])
+    read_default_presence(graph=graph, availability=availability, stat_vars=["D"], consulted=["D"])
 
     assert availability.read_stat_vars() == ["D", "D"]
     assert graph.kinds() == ["countries", "presence", "countries", "presence"]
@@ -503,7 +527,7 @@ def test_stat_vars_falling_back_together_share_one_presence_read():
     graph = _Graph(admitted=_ADMITTED)
 
     presence = read_default_presence(
-        graph=graph, availability=availability, stat_vars=["D", "W", "X"]
+        graph=graph, availability=availability, stat_vars=["D", "W", "X"], consulted=["D", "W", "X"]
     )
 
     assert presence.scope("D") == _countries_of_d()
@@ -521,7 +545,7 @@ def test_a_known_presence_lends_its_countries_to_the_fallback():
     known = DefaultPresence(countries=_COUNTRIES, scopes={})
 
     presence = read_default_presence(
-        graph=graph, availability=availability, stat_vars=["D"], known=known
+        graph=graph, availability=availability, stat_vars=["D"], consulted=["D"], known=known
     )
 
     assert presence.scope("D") == _countries_of_d()
@@ -536,7 +560,10 @@ def test_an_earth_listing_naming_no_country_refuses():
 
     with pytest.raises(DefaultScopeUnknownError, match="'Earth' named no 'Country'"):
         read_default_presence(
-            graph=graph, availability=_Availability(errors={"D": cap}), stat_vars=["D"]
+            graph=graph,
+            availability=_Availability(errors={"D": cap}),
+            stat_vars=["D"],
+            consulted=["D"],
         )
 
     assert graph.kinds() == ["countries"]
@@ -558,18 +585,16 @@ _READ_ERRORS = pytest.mark.parametrize(
     "reading",
     [
         {"stat_vars": [], "consulted": ["A"]},
-        {"stat_vars": ["A"]},
-        {"stat_vars": ["A"], "settle": True},
+        {"stat_vars": ["A"], "consulted": [], "settle": True},
     ],
-    ids=["consulted", "no-split", "settling"],
+    ids=["consulted", "settling"],
 )
 def test_any_other_availability_error_raises_one_place_scope_read_error(
     error, status, reading, caplog
 ):
     """Reads are single-flight across doors, so the error a joiner gets carries no reader's
     own type: each door refuses `PlaceScopeReadError`, a `GraphReadError`. It raises for a
-    StatVar the call consults, for every StatVar a call naming no consulted StatVars reads, and
-    for any StatVar a settling call reads."""
+    StatVar the call consults, and for any StatVar a settling call reads."""
     availability = _Availability(errors={"A": error})
 
     with pytest.raises(PlaceScopeReadError) as raised:
@@ -607,7 +632,9 @@ def test_a_defect_in_the_availability_read_propagates_as_itself(error):
     availability = _Availability(errors={"A": error})
 
     with pytest.raises(type(error)) as raised:
-        read_default_presence(graph=_Graph(), availability=availability, stat_vars=["A"])
+        read_default_presence(
+            graph=_Graph(), availability=availability, stat_vars=["A"], consulted=["A"]
+        )
 
     assert raised.value is error
     assert memo_stats()["entries"] == 0
@@ -674,7 +701,9 @@ def test_a_node_check_past_its_window_or_failing_falls_back_for_the_request_only
     availability = _Availability(data=[("D", _KEN), ("D", _AFRICA)])
     graph = _Graph(admitted=_ADMITTED, node_error=error)
 
-    presence = read_default_presence(graph=graph, availability=availability, stat_vars=["D"])
+    presence = read_default_presence(
+        graph=graph, availability=availability, stat_vars=["D"], consulted=["D"]
+    )
 
     assert presence.scope("D") == _countries_of_d()
     assert presence.unsettled == {"D"}
@@ -684,7 +713,9 @@ def test_a_node_check_past_its_window_or_failing_falls_back_for_the_request_only
     # The list stays memoised, so the next request checks its places again and reads no
     # availability.
     graph.node_error = None
-    again = read_default_presence(graph=graph, availability=availability, stat_vars=["D"])
+    again = read_default_presence(
+        graph=graph, availability=availability, stat_vars=["D"], consulted=["D"]
+    )
 
     assert again.scope("D") == DefaultPlaceScope(places=(_AFRICA, _KEN), every_place=True)
     assert again.unsettled == frozenset()
@@ -778,7 +809,9 @@ def test_a_probe_left_unsettled_is_read_again_when_a_later_call_consults_it(monk
     release = threading.Event()
     availability = _Availability(data=[("D", _AFRICA)], blocked={"D": release})
     graph = _Graph(admitted=_ADMITTED)
-    first = read_default_presence(graph=graph, availability=availability, stat_vars=["D"])
+    first = read_default_presence(
+        graph=graph, availability=availability, stat_vars=["D"], consulted=["D"]
+    )
     release.set()
     _drain()
 
@@ -831,6 +864,44 @@ def test_a_failing_probe_node_check_leaves_the_consulted_stat_vars_settled(error
     ]
 
 
+class _FailingAfricaNodes(_Graph):
+    """A graph whose node read of any batch holding Africa raises `error`."""
+
+    def __init__(self, error: Exception, **kwargs) -> None:
+        super().__init__(**kwargs)
+        self._africa_error = error
+
+    def node_arcs_many(self, dcids, *, properties, deadline=None):
+        result = super().node_arcs_many(dcids, properties=properties, deadline=deadline)
+        if _AFRICA in dcids:
+            raise self._africa_error
+        return result
+
+
+@pytest.mark.parametrize(
+    ("error", "warm", "settle"),
+    [
+        (GraphReadError("bad", upstream_status=400), False, True),
+        (RuntimeError("defect"), False, False),
+        (RuntimeError("defect"), True, False),
+    ],
+    ids=["settling-client-error", "defect", "defect-probes-only"],
+)
+def test_a_probe_node_check_error_the_call_does_not_tolerate_propagates(error, warm, settle):
+    """`C` is consulted and lists Kenya; `P` is probed and lists Africa, whose node read
+    raises. A settling call tolerates no probe check failure, and no call tolerates a defect,
+    whether the probe batch runs beside the consulted batch or alone."""
+    availability = _Availability(data=[("C", _KEN), ("P", _AFRICA)])
+    graph = _FailingAfricaNodes(error, admitted=[("P", _KEN)])
+    if warm:
+        read_default_presence(graph=graph, availability=availability, stat_vars=[], consulted=["C"])
+
+    with pytest.raises(type(error)):
+        read_default_presence(
+            graph=graph, availability=availability, stat_vars=["P"], consulted=["C"], settle=settle
+        )
+
+
 def test_the_consulted_and_probe_node_checks_run_at_once_and_read_a_shared_place_once():
     """Each node read waits at a barrier for the other, so the call finishes only when the
     two batches run at once. Kenya, which both `C` and `P` list, is read by the consulted
@@ -862,7 +933,9 @@ def test_a_node_check_failing_on_the_client_side_propagates():
     graph = _Graph(node_error=GraphReadError("bad request", upstream_status=400))
 
     with pytest.raises(GraphReadError, match="bad request"):
-        read_default_presence(graph=graph, availability=_Availability(data=_EVERY), stat_vars=["A"])
+        read_default_presence(
+            graph=graph, availability=_Availability(data=_EVERY), stat_vars=["A"], consulted=["A"]
+        )
 
 
 def test_a_later_check_reads_only_the_places_no_earlier_check_answered():
@@ -871,8 +944,10 @@ def test_a_later_check_reads_only_the_places_no_earlier_check_answered():
     availability = _Availability(data=[*_EVERY, ("B", _KEN), ("B", _NAIROBI), ("B", "country/ZAF")])
     graph = _Graph(nodes={_AFRICA, _KEN, _TGO, "country/ZAF", "Earth"})
 
-    read_default_presence(graph=graph, availability=availability, stat_vars=["A"])
-    later = read_default_presence(graph=graph, availability=availability, stat_vars=["B"])
+    read_default_presence(graph=graph, availability=availability, stat_vars=["A"], consulted=["A"])
+    later = read_default_presence(
+        graph=graph, availability=availability, stat_vars=["B"], consulted=["B"]
+    )
 
     assert later.scope("B").places == (_KEN, "country/ZAF")
     assert [places for kind, places in graph.reads if kind == "nodes"][1:] == [("country/ZAF",)]
@@ -941,7 +1016,11 @@ def test_a_check_waits_for_the_places_another_check_is_reading(first_error, read
     def presence(stat_var: str, deadline: float | None) -> None:
         try:
             found[stat_var] = read_default_presence(
-                graph=graph, availability=availability, stat_vars=[stat_var], deadline=deadline
+                graph=graph,
+                availability=availability,
+                stat_vars=[stat_var],
+                consulted=[stat_var],
+                deadline=deadline,
             )
         except Exception as exc:
             found[stat_var] = exc
@@ -983,7 +1062,9 @@ def test_a_read_past_the_requests_wait_settles_in_the_background(monkeypatch):
     availability = _Availability(data=[("D", _AFRICA), ("D", _KEN)], blocked={"D": release})
     graph = _Graph(admitted=_ADMITTED)
 
-    cut = read_default_presence(graph=graph, availability=availability, stat_vars=["D"])
+    cut = read_default_presence(
+        graph=graph, availability=availability, stat_vars=["D"], consulted=["D"]
+    )
 
     assert cut.scope("D") == _countries_of_d()
     assert cut.unsettled == {"D"}
@@ -991,14 +1072,16 @@ def test_a_read_past_the_requests_wait_settles_in_the_background(monkeypatch):
 
     release.set()
     _drain()
-    settled = read_default_presence(graph=graph, availability=availability, stat_vars=["D"])
+    settled = read_default_presence(
+        graph=graph, availability=availability, stat_vars=["D"], consulted=["D"]
+    )
 
     assert settled.scope("D") == DefaultPlaceScope(places=(_AFRICA, _KEN), every_place=True)
     assert settled.unsettled == frozenset()
     assert settled.cold_reads == 0
     assert availability.read_stat_vars() == ["D"]
     # The first request's countries, then the settled list's node check, then nothing.
-    read_default_presence(graph=graph, availability=availability, stat_vars=["D"])
+    read_default_presence(graph=graph, availability=availability, stat_vars=["D"], consulted=["D"])
     assert graph.kinds() == ["countries", "presence", "nodes"]
 
 
@@ -1009,7 +1092,7 @@ def test_a_cut_read_that_ends_in_a_gateway_status_memoises_nothing(monkeypatch):
         errors={"D": SdmxHttpError("unavailable", upstream_status=503)}, blocked={"D": release}
     )
     graph = _Graph(admitted=_ADMITTED)
-    read_default_presence(graph=graph, availability=availability, stat_vars=["D"])
+    read_default_presence(graph=graph, availability=availability, stat_vars=["D"], consulted=["D"])
 
     release.set()
     _drain()
@@ -1072,10 +1155,10 @@ def test_a_queued_read_past_its_settle_deadline_ends_unread_and_unmemoised(monke
     release = threading.Event()
     availability = _Availability(data=[("D", _AFRICA)], blocked={"A": release})
     graph = _Graph(admitted=_ADMITTED)
-    read_default_presence(graph=graph, availability=availability, stat_vars=["A"])
+    read_default_presence(graph=graph, availability=availability, stat_vars=["A"], consulted=["A"])
     # `D` is queued behind `A` with a bound already past.
     monkeypatch.setattr(place_scope, "SETTLE_DEADLINE_SECONDS", 0.0)
-    read_default_presence(graph=graph, availability=availability, stat_vars=["D"])
+    read_default_presence(graph=graph, availability=availability, stat_vars=["D"], consulted=["D"])
 
     release.set()
     _drain()
@@ -1090,7 +1173,9 @@ def test_a_read_past_its_settle_deadline_is_not_memoised():
     availability = _Availability(errors={"D": TimeoutError("absolute caller deadline")})
     graph = _Graph(admitted=_ADMITTED)
 
-    presence = read_default_presence(graph=graph, availability=availability, stat_vars=["D"])
+    presence = read_default_presence(
+        graph=graph, availability=availability, stat_vars=["D"], consulted=["D"]
+    )
 
     assert presence.unsettled == {"D"}
     assert memo_stats()["entries"] == 0
@@ -1178,7 +1263,9 @@ def test_a_queued_read_runs_in_the_context_of_the_call_that_queued_it(monkeypatc
 
     def call(caller: str, stat_vars: list[str]) -> None:
         _CALLER.set(caller)
-        read_default_presence(graph=graph, availability=availability, stat_vars=stat_vars)
+        read_default_presence(
+            graph=graph, availability=availability, stat_vars=stat_vars, consulted=stat_vars
+        )
 
     contextvars.Context().run(call, "A", ["W0", "W1"])
     contextvars.Context().run(call, "B", ["Z"])
@@ -1207,8 +1294,12 @@ def test_a_read_two_lanes_hold_runs_once(monkeypatch):
             assert resolve.wait(timeout=5)
 
     monkeypatch.setattr(place_scope, "_end_flight", end_and_hold)
-    read_default_presence(graph=graph, availability=availability, stat_vars=["W0", "W1"])
-    read_default_presence(graph=graph, availability=availability, stat_vars=["W1"])
+    read_default_presence(
+        graph=graph, availability=availability, stat_vars=["W0", "W1"], consulted=["W0", "W1"]
+    )
+    read_default_presence(
+        graph=graph, availability=availability, stat_vars=["W1"], consulted=["W1"]
+    )
     release.set()
     assert ended.wait(timeout=5)
 
@@ -1236,7 +1327,9 @@ def test_reads_a_call_stopped_waiting_for_leave_threads_for_a_later_consulted_re
     released = {sv: threading.Event() for sv in ("U1", "U2", "U3", "U4")}
     availability = _Availability(data=[("B", _AFRICA)], blocked=released)
     graph = _Graph(admitted=_ADMITTED)
-    read_default_presence(graph=graph, availability=availability, stat_vars=list(released))
+    read_default_presence(
+        graph=graph, availability=availability, stat_vars=list(released), consulted=list(released)
+    )
     flights = {key.stat_var: f for key, f in list(place_scope._flights.items())}
     released["U1"].set()
     flights["U1"].result(timeout=5)
@@ -1292,7 +1385,7 @@ def test_reads_every_caller_left_leave_a_thread_and_a_get_slot_for_a_later_consu
                 presences = list(
                     calls.map(
                         lambda sv: read_default_presence(
-                            graph=graph, availability=client, stat_vars=[sv]
+                            graph=graph, availability=client, stat_vars=[sv], consulted=[sv]
                         ),
                         held,
                     )
@@ -1322,7 +1415,7 @@ def test_reads_no_call_waits_for_past_the_queue_bound_are_dropped(monkeypatch):
     graph = _Graph(admitted=_ADMITTED)
 
     presence = read_default_presence(
-        graph=graph, availability=availability, stat_vars=["A", "B", "C"]
+        graph=graph, availability=availability, stat_vars=["A", "B", "C"], consulted=["A", "B", "C"]
     )
 
     assert presence.unsettled == {"A", "B", "C"}
@@ -1340,10 +1433,12 @@ def test_a_read_no_call_waits_for_arriving_at_a_full_queue_is_dropped(monkeypatc
     release = threading.Event()
     availability = _Availability(data=[("D", _AFRICA)], blocked={"A": release})
     graph = _Graph(admitted=_ADMITTED)
-    read_default_presence(graph=graph, availability=availability, stat_vars=["A"])
+    read_default_presence(graph=graph, availability=availability, stat_vars=["A"], consulted=["A"])
     monkeypatch.setattr(place_scope, "MAX_COLD_READS_PER_REQUEST", 0)
 
-    presence = read_default_presence(graph=graph, availability=availability, stat_vars=["D"])
+    presence = read_default_presence(
+        graph=graph, availability=availability, stat_vars=["D"], consulted=["D"]
+    )
 
     assert presence.unsettled == {"D"}
     assert memo_stats()["in_flight"] == 1
@@ -1387,9 +1482,11 @@ def test_a_request_arriving_beside_a_queue_takes_the_next_free_thread(monkeypatc
     released = {sv: threading.Event() for sv in wide}
     availability = _Availability(data=[("Z", _KEN)], blocked=released)
     graph = _Graph(admitted=_ADMITTED)
-    read_default_presence(graph=graph, availability=availability, stat_vars=wide)
+    read_default_presence(graph=graph, availability=availability, stat_vars=wide, consulted=wide)
 
-    second = read_default_presence(graph=graph, availability=availability, stat_vars=["Z"])
+    second = read_default_presence(
+        graph=graph, availability=availability, stat_vars=["Z"], consulted=["Z"]
+    )
     (z_flight,) = (f for key, f in place_scope._flights.items() if key.stat_var == "Z")
     released[wide[0]].set()
     z_flight.result(timeout=5)
@@ -1400,7 +1497,9 @@ def test_a_request_arriving_beside_a_queue_takes_the_next_free_thread(monkeypatc
         *wide[:AVAILABILITY_WORKERS],
         "Z",
     ]
-    settled = read_default_presence(graph=graph, availability=availability, stat_vars=["Z"])
+    settled = read_default_presence(
+        graph=graph, availability=availability, stat_vars=["Z"], consulted=["Z"]
+    )
     assert settled.scope("Z") == DefaultPlaceScope(places=(_KEN,), every_place=True)
     assert settled.cold_reads == 0
     for event in released.values():
@@ -1475,14 +1574,13 @@ def test_stat_vars_past_the_cold_read_cap_take_countries_and_settle(monkeypatch)
     [
         pytest.param((), {"D"}, id="probed-past-the-cap"),
         pytest.param(("D",), frozenset(), id="consulted-outside-the-cap"),
-        pytest.param(None, frozenset(), id="no-split-consults-every-stat-var"),
     ],
 )
 def test_the_cold_read_cap_counts_probes_across_a_requests_known_presence(
     monkeypatch, consulted, unsettled
 ):
     """`A`'s probe spends the request's cap. A top-up probing `D` takes its countries, and
-    one consulting `D`, by name or by naming no consulted StatVars, waits for its read."""
+    one consulting `D` waits for its read."""
     monkeypatch.setattr(place_scope, "MAX_COLD_READS_PER_REQUEST", 1)
     availability = _Availability(data=[("A", _KEN), ("D", _AFRICA)])
     graph = _Graph(admitted=_ADMITTED)
@@ -1565,6 +1663,7 @@ def test_a_pool_task_cancelled_before_it_runs_ends_its_flight(monkeypatch):
                 graph=_Graph(admitted=_ADMITTED),
                 availability=availability,
                 stat_vars=["D"],
+                consulted=["D"],
                 settle=True,
             )
         ),
@@ -1587,7 +1686,7 @@ def test_a_cancelled_flight_leaves_at_once_and_its_read_still_memoises(monkeypat
     release = threading.Event()
     availability = _Availability(data=[("D", _AFRICA)], blocked={"D": release})
     graph = _Graph(admitted=_ADMITTED)
-    read_default_presence(graph=graph, availability=availability, stat_vars=["D"])
+    read_default_presence(graph=graph, availability=availability, stat_vars=["D"], consulted=["D"])
     (flight,) = place_scope._flights.values()
     # The pool task still holds the read; the flight is cancelled from outside, as a caller
     # cancelling the futures it waits on would.
@@ -1621,7 +1720,10 @@ def test_a_flight_started_inside_a_request_runs_detached_from_its_deadline():
 
     with request_deadline(time.monotonic() + 1):
         read_default_presence(
-            graph=_Graph(), availability=_RecordingAvailability(data=_EVERY), stat_vars=["A"]
+            graph=_Graph(),
+            availability=_RecordingAvailability(data=_EVERY),
+            stat_vars=["A"],
+            consulted=["A"],
         )
 
     assert request_bounds == [None]
@@ -1634,7 +1736,11 @@ def test_a_settling_read_waits_past_the_requests_window(monkeypatch):
     threading.Timer(0.05, release.set).start()
 
     presence = read_default_presence(
-        graph=_Graph(admitted=_ADMITTED), availability=availability, stat_vars=["D"], settle=True
+        graph=_Graph(admitted=_ADMITTED),
+        availability=availability,
+        stat_vars=["D"],
+        consulted=["D"],
+        settle=True,
     )
 
     assert presence.scope("D") == DefaultPlaceScope(places=(_AFRICA,), every_place=True)
@@ -1646,7 +1752,9 @@ def test_a_settling_read_joins_a_flight_another_request_cut(monkeypatch):
     release = threading.Event()
     availability = _Availability(data=[("D", _AFRICA)], blocked={"D": release})
     graph = _Graph(admitted=_ADMITTED)
-    assert read_default_presence(graph=graph, availability=availability, stat_vars=["D"]).unsettled
+    assert read_default_presence(
+        graph=graph, availability=availability, stat_vars=["D"], consulted=["D"]
+    ).unsettled
     threading.Timer(0.05, release.set).start()
 
     settled = default_place_scope("D", graph=graph, availability=availability, settle=True)
@@ -1662,11 +1770,11 @@ def test_a_settling_read_waits_out_a_saturated_pool(monkeypatch, queue):
     release = threading.Event()
     availability = _Availability(data=[("D", _AFRICA)], blocked={"A": release})
     graph = _Graph(admitted=_ADMITTED)
-    read_default_presence(graph=graph, availability=availability, stat_vars=["A"])
+    read_default_presence(graph=graph, availability=availability, stat_vars=["A"], consulted=["A"])
     threading.Timer(0.05, release.set).start()
 
     presence = read_default_presence(
-        graph=graph, availability=availability, stat_vars=["D"], settle=True
+        graph=graph, availability=availability, stat_vars=["D"], consulted=["D"], settle=True
     )
 
     assert presence.scope("D") == DefaultPlaceScope(places=(_AFRICA,), every_place=True)
@@ -1693,7 +1801,9 @@ def test_a_settling_read_memoises_as_a_request_does():
     graph = _Graph()
     default_place_scope("D", graph=graph, availability=availability, settle=True)
 
-    again = read_default_presence(graph=graph, availability=availability, stat_vars=["D"])
+    again = read_default_presence(
+        graph=graph, availability=availability, stat_vars=["D"], consulted=["D"]
+    )
 
     assert again.scope("D") == DefaultPlaceScope(places=(_AFRICA,), every_place=True)
     assert availability.read_stat_vars() == ["D"]
@@ -1705,7 +1815,7 @@ def test_a_settling_read_takes_countries_on_a_definite_fallback_and_memoises_it(
     graph = _Graph(admitted=_ADMITTED)
 
     presence = read_default_presence(
-        graph=graph, availability=availability, stat_vars=["D"], settle=True
+        graph=graph, availability=availability, stat_vars=["D"], consulted=["D"], settle=True
     )
 
     assert presence.scope("D") == _countries_of_d()
@@ -1724,7 +1834,11 @@ def test_a_settling_read_takes_countries_on_a_transient_outcome_and_marks_it(err
     availability = _Availability(errors={"D": error})
 
     presence = read_default_presence(
-        graph=_Graph(admitted=_ADMITTED), availability=availability, stat_vars=["D"], settle=True
+        graph=_Graph(admitted=_ADMITTED),
+        availability=availability,
+        stat_vars=["D"],
+        consulted=["D"],
+        settle=True,
     )
 
     assert presence.scope("D") == _countries_of_d()
@@ -1737,7 +1851,11 @@ def test_a_settling_read_past_its_settle_deadline_is_transient(monkeypatch):
     availability = _Availability(data=[("D", _AFRICA)])
 
     presence = read_default_presence(
-        graph=_Graph(admitted=_ADMITTED), availability=availability, stat_vars=["D"], settle=True
+        graph=_Graph(admitted=_ADMITTED),
+        availability=availability,
+        stat_vars=["D"],
+        consulted=["D"],
+        settle=True,
     )
 
     assert presence.scope("D") == _countries_of_d()
@@ -1755,6 +1873,7 @@ def test_a_settling_read_refuses_when_the_requests_deadline_ends_its_wait():
             graph=_Graph(),
             availability=availability,
             stat_vars=["D"],
+            consulted=["D"],
             deadline=time.monotonic() + 0.05,
             settle=True,
         )
@@ -1773,6 +1892,7 @@ def test_a_deadline_already_past_refuses_before_any_read():
             graph=graph,
             availability=availability,
             stat_vars=["A", "D"],
+            consulted=["A", "D"],
             deadline=time.monotonic() - 1,
         )
 
@@ -1833,6 +1953,7 @@ def test_a_node_check_the_deadline_ends_refuses():
             graph=_ExpiringGraph(),
             availability=_Availability(data=_EVERY),
             stat_vars=["A"],
+            consulted=["A"],
             deadline=time.monotonic() + 0.05,
         )
 
@@ -1846,6 +1967,7 @@ def test_the_countries_fallback_reads_take_the_requests_deadline():
         graph=graph,
         availability=_Availability(errors={"D": cap}),
         stat_vars=["D"],
+        consulted=["D"],
         deadline=deadline,
     )
 
@@ -1861,6 +1983,7 @@ def test_a_countries_fallback_read_the_deadline_ends_refuses(read):
             graph=_Graph(admitted=_ADMITTED, expire=[read]),
             availability=_Availability(errors={"D": cap}),
             stat_vars=["D"],
+            consulted=["D"],
             deadline=time.monotonic() + 0.5,
         )
 
@@ -1885,7 +2008,12 @@ def test_a_un_variable_without_a_un_deployment_refuses_before_any_read():
     availability, graph = _Availability(data=_EVERY), _Graph()
 
     with pytest.raises(MaterialisationUsageError, match="reaches none"):
-        read_default_presence(graph=graph, availability=availability, stat_vars=["A", _UN_VARIABLE])
+        read_default_presence(
+            graph=graph,
+            availability=availability,
+            stat_vars=["A", _UN_VARIABLE],
+            consulted=["A", _UN_VARIABLE],
+        )
 
     assert availability.reads == []
     assert graph.reads == []
@@ -1897,19 +2025,23 @@ def test_a_un_variable_without_a_un_deployment_refuses_before_any_read():
 def test_no_stat_var_makes_no_read():
     availability, graph = _Availability(data=_EVERY), _Graph()
 
-    assert read_default_presence(graph=graph, availability=availability, stat_vars=[]) == (
-        DefaultPresence(countries=(), scopes={})
-    )
+    assert read_default_presence(
+        graph=graph, availability=availability, stat_vars=[], consulted=[]
+    ) == (DefaultPresence(countries=(), scopes={}))
     assert availability.reads == []
     assert graph.reads == []
 
 
 def test_a_known_presence_covering_every_stat_var_is_returned_as_it_is():
     availability, graph = _Availability(data=_EVERY), _Graph()
-    known = read_default_presence(graph=graph, availability=availability, stat_vars=["A"])
+    known = read_default_presence(
+        graph=graph, availability=availability, stat_vars=["A"], consulted=["A"]
+    )
 
     assert (
-        read_default_presence(graph=graph, availability=availability, stat_vars=["A"], known=known)
+        read_default_presence(
+            graph=graph, availability=availability, stat_vars=["A"], consulted=["A"], known=known
+        )
         is known
     )
 

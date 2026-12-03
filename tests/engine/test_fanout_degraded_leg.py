@@ -164,7 +164,7 @@ def test_an_unsettled_presence_read_no_answer_uses_notes_nothing() -> None:
         patch("search.engine.place.place_scope.read_default_presence", return_value=presence),
         recording_degraded_reads() as lost,
     ):
-        read_default_presence(graph=FakeGraph(), sdmx=FakeSdmxClient(), stat_vars=[])
+        read_default_presence(graph=FakeGraph(), sdmx=FakeSdmxClient(), stat_vars=[], consulted=[])
 
     assert lost.degraded is False
 

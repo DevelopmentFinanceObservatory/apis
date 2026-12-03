@@ -34,11 +34,12 @@ The rule, per StatVar:
    no waiter, up to `SETTLE_THREADS`. So `AWAITED_RESERVE` threads are free
    or run reads a call waits for, however many earlier callers left their reads, until
    `SETTLE_THREADS - AWAITED_RESERVE` running reads have no waiter. Each read's GETs run under a
-   claim (`dc_sdmx.GetClaim`) that answers whether a call waits on the read when the GET asks for
-   its slot, so Search's GET slots (`dc_sdmx.ClaimedSlots`) apply the same rule: a GET no call
-   waits on takes a slot only within `AWAITED_RESERVE` of the total, a GET a call waits on may
-   take up to `AWAITED_RESERVE` slots above those that GETs no call waits on hold, and a read no
-   call waits on starts no GET past its first, ending unsettled. A read runs for at most
+   claim (`dc_sdmx.GetClaim`) whose flag says whether a call waits on the read, set as calls
+   join and leave and read when the GET asks for its slot, so Search's GET slots
+   (`dc_sdmx.ClaimedSlots`) apply the same rule: a GET no call waits on takes a slot only
+   within `AWAITED_RESERVE` of the total, a GET a call waits on may take up to `AWAITED_RESERVE`
+   slots above those that GETs no call waits on hold, and a read no call waits on starts no GET
+   past its first, ending unsettled. A read runs for at most
    `SETTLE_SECONDS` from when it holds its GET slot, capped at `MAX_EVERY_PLACE` values and
    `MAX_EVERY_PLACE_BYTES`, and for at most `SETTLE_DEADLINE_SECONDS` from its submission, slot
    waits included. The request waits for it for `EVERY_PLACE_SECONDS`. The read settles whether or
@@ -56,21 +57,20 @@ The rule, per StatVar:
    reading waits for that read, so concurrent requests and a batch of variables read each place
    once. Availability lists data keys the graph holds no node for: on dev
    `LifeExpectancy_Person_Female` lists `country/SouthAfrica` beside `country/ZAF`.
-4. Every other StatVar takes its countries with data, from one `entities_with_data_by_variable` read
-   over Earth's countries and Earth for all of them, else Earth when only Earth holds data, else
-   nothing. That scope is memoised when availability's answer was definite. A StatVar whose read is
-   still running after `EVERY_PLACE_SECONDS`, whose read ended in a gateway status or at either time
-   bound, whose node check ran past its window or failed on the server, or that is probed past
-   `MAX_COLD_READS_PER_REQUEST`, takes its countries for that request only and is listed in
-   `DefaultPresence.unsettled`. A call waits `EVERY_PLACE_SECONDS` however busy the settle pool is,
-   for every StatVar it consults and for the StatVars it probes up to the request's cap, in the
-   order given. A call that names no consulted StatVars consults every StatVar it reads; only a call
-   that names them, even none, probes the rest. A probe read past the cap is queued in the call's
-   lane to settle while fewer than `MAX_QUEUED_SETTLES` reads no call waits for are queued, and is
-   dropped past that. When a call's wait ends, its queued reads that no other call waits for are
-   dropped past that bound too, last queued first, ending unsettled and unmemoised. A later reader
-   of the presence asks whether the memo has since settled an unsettled StatVar at the scope the
-   request took (`DefaultPresence.current_scope`).
+4. Every other StatVar takes its countries with data, from one `entities_with_data_by_variable`
+   read over Earth's countries and Earth for all of them, else Earth when only Earth holds data,
+   else nothing. That scope is memoised when availability's answer was definite. A StatVar whose
+   read is still running after `EVERY_PLACE_SECONDS`, whose read ended in a gateway status or at
+   either time bound, whose node check ran past its window or failed on the server, or that is
+   probed past `MAX_COLD_READS_PER_REQUEST`, takes its countries for that request only and is
+   listed in `DefaultPresence.unsettled`. A call waits `EVERY_PLACE_SECONDS` however busy the
+   settle pool is, for every StatVar it consults and for the StatVars it probes up to the request's
+   cap, in the order given. Every call names the StatVars it consults, and probes the rest. A probe
+   read past the cap is queued in the call's lane to settle while fewer than `MAX_QUEUED_SETTLES`
+   reads no call waits for are queued, and is dropped past that. When a call's wait ends, its
+   queued reads that no other call waits for are dropped past that bound too, last queued first,
+   ending unsettled and unmemoised. A later reader of the presence asks whether the memo has since
+   settled an unsettled StatVar at the scope the request took (`DefaultPresence.current_scope`).
 5. The request's deadline bounds every wait and graph read. A wait or read it ends raises
    `PlaceScopeDeadlineError`, which both doors answer 504 `timeout`.
 6. Any other failed availability read of a StatVar a call consults, or of any StatVar a settling
@@ -114,8 +114,9 @@ import logging
 import sys
 import threading
 import time
+import weakref
 from collections import deque
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import Future, InvalidStateError, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field, replace
 from enum import Enum
@@ -507,6 +508,14 @@ settle thread. The rest wait in a lane of `_lanes`. Guarded by `_lock`."""
 _waiters: dict[Future[_Outcome], int] = {}
 """The calls waiting on each flight, from when a call queues or joins it until its wait
 ends. A flight no call waits on has no entry. Guarded by `_lock`."""
+_claims: weakref.WeakKeyDictionary[Future[_Outcome], GetClaim] = weakref.WeakKeyDictionary()
+"""The claim of each flight a call has waited on or whose read has started (`_claim_of`),
+dropped with the flight."""
+_request_waits: contextvars.ContextVar[weakref.WeakSet[Future[_Outcome]] | None] = (
+    contextvars.ContextVar("place_scope_request_waits", default=None)
+)
+"""The reads the current request has waited its window for (`waiting_once`). Guarded by
+`_lock`."""
 _lanes: deque[deque[_Read]] = deque()
 """The calls' lanes holding reads not yet submitted, in the order free threads take them.
 Guarded by `_lock`."""
@@ -563,7 +572,7 @@ def read_default_presence(
     graph: PresenceReader,
     availability: AvailabilityReader,
     stat_vars: Iterable[str],
-    consulted: Iterable[str] | None = None,
+    consulted: Iterable[str],
     known: DefaultPresence | None = None,
     deadline: float | None = None,
     settle: bool = False,
@@ -573,9 +582,9 @@ def read_default_presence(
 
     `consulted` names the StatVars whose scopes decide the caller's answer, and the rest of
     `stat_vars` are the StatVars it probes. The presence covers both, and a StatVar in both is
-    consulted. With `consulted` `None`, every StatVar of `stat_vars` is consulted, so a caller
-    that reads the scope of each StatVar it passes needs no split; only a caller that passes
-    `consulted`, even empty, probes the rest. The call waits `EVERY_PLACE_SECONDS` for every
+    consulted. Every caller names its consulted StatVars, empty when its answer rests on none,
+    so a call that passes many StatVars probes them under the per-request cap unless it says
+    its answer reads each. The call waits `EVERY_PLACE_SECONDS` for every
     consulted StatVar's read, outside `MAX_COLD_READS_PER_REQUEST`, and for probe reads up to
     the cap, in the order given. Consulted reads lead the call's lane.
 
@@ -613,20 +622,29 @@ def _read_default_presence(
     graph: PresenceReader,
     availability: AvailabilityReader,
     stat_vars: Iterable[str],
-    consulted: Iterable[str] | None,
+    consulted: Iterable[str],
     known: DefaultPresence | None,
     deadline: float | None,
     settle: bool,
 ) -> DefaultPresence:
     """`read_default_presence`'s read, under the catalogue it binds."""
     stat_vars = list(stat_vars)
-    deciding = dict.fromkeys(stat_vars if consulted is None else consulted)
-    # A consulted StatVar the request holds as a countries fallback is read again.
-    missing = [
-        sv
-        for sv in dict.fromkeys([*deciding, *stat_vars])
-        if known is None or sv not in known.scopes or (sv in deciding and sv in known.unsettled)
-    ]
+    deciding = dict.fromkeys(consulted)
+    waited_before = _request_waits.get()
+    # A consulted StatVar the request holds as a countries fallback is read again, unless the
+    # request already waited its window for the read, which still runs.
+    with _lock:
+        missing = [
+            sv
+            for sv in dict.fromkeys([*deciding, *stat_vars])
+            if known is None
+            or sv not in known.scopes
+            or (
+                sv in deciding
+                and sv in known.unsettled
+                and not _waited_out(known.unsettled_keys.get(sv), waited_before)
+            )
+        ]
     if not missing:
         return known if known is not None else DefaultPresence(countries=(), scopes={})
     readers = {sv: _un_reader(sv, graph) if is_un_dcid(sv) else availability for sv in missing}
@@ -661,6 +679,8 @@ def _read_default_presence(
                 settled[sv] = memoised
             elif memoised is not None:
                 outcomes[sv] = memoised
+            elif not settle and waited_before is not None and flight in waited_before:
+                outcomes[sv] = _Fallback.TRANSIENT
             elif not costs or waits:
                 if flight is None:
                     flight = _register(key)
@@ -676,7 +696,7 @@ def _read_default_presence(
                     backlog += 1
                 outcomes[sv] = _Fallback.TRANSIENT
         for flight in waiting.values():
-            _waiters[flight] = _waiters.get(flight, 0) + 1
+            _join_wait(flight)
         # The reads the call waits for lead its lane, so `_dispatch` meets a read no call
         # waits for only once the lane holds no other.
         lane.extend(unawaited)
@@ -701,11 +721,14 @@ def _read_default_presence(
         )
     finally:
         _leave({keys[sv]: flight for sv, flight in waiting.items()})
+    if waited_before is not None:
+        with _lock:
+            waited_before.update(flight for flight in waiting.values() if not flight.done())
     listed = {sv: out.places for sv, out in outcomes.items() if isinstance(out, _Listed)}
     checked = _check_lists(
         listed,
         consulted=deciding,
-        tolerant=consulted is not None and not settle,
+        tolerant=not settle,
         graph=graph,
         key=_ChecksKey(stamp_key, graph_source),
         deadline=deadline,
@@ -774,6 +797,7 @@ def default_place_scope(
         graph=graph,
         availability=availability,
         stat_vars=[stat_var],
+        consulted=[stat_var],
         deadline=deadline,
         settle=settle,
     ).scope(stat_var)
@@ -900,10 +924,7 @@ def _leave(waited: Mapping[_MemoKey, Future[_Outcome]]) -> None:
     dropped: list[Future[_Outcome]] = []
     with _lock:
         for flight in waited.values():
-            if (count := _waiters.get(flight, 0) - 1) > 0:
-                _waiters[flight] = count
-            else:
-                _waiters.pop(flight, None)
+            _end_wait(flight)
         excess = _backlog() - MAX_QUEUED_SETTLES
         for key, flight in reversed(list(waited.items())):
             if excess <= 0:
@@ -964,7 +985,9 @@ def _settle(
     run under it. A read that ends in an error logs it once, whether or not a request still
     waits for it."""
     try:
-        with claiming(GetClaim(lambda: _waited(flight))):
+        with _lock:
+            claim = _claim_of(flight)
+        with claiming(claim):
             outcome = _every_place(key.stat_var, reader, deadline=deadline)
     except BaseException as exc:
         if isinstance(exc, Exception):
@@ -984,11 +1007,59 @@ def _settle(
         flight.set_result(outcome)
 
 
-def _waited(flight: Future[_Outcome]) -> bool:
-    """Whether a call waits on `flight` now, the claim its read's GETs run under
-    (`dc_sdmx.GetClaim`)."""
-    with _lock:
-        return flight in _waiters
+@contextlib.contextmanager
+def waiting_once() -> Iterator[None]:
+    """Bind a record of the reads one request has waited its window for, or keep the one bound,
+    so a request waits `EVERY_PLACE_SECONDS` for each read at most once. While a read the
+    record holds still runs, a later call of the request takes that StatVar's countries for the
+    request with no wait, and keeps a consulted scope `known` holds unsettled without reading it
+    again; a read that has ended answers from the memo, and a new read is waited for. Search
+    binds one for each request (`core.resolve_events`) and keeps it for each part it resolves.
+    A call outside any record waits for each read it joins."""
+    if _request_waits.get() is not None:
+        yield
+        return
+    token = _request_waits.set(weakref.WeakSet())
+    try:
+        yield
+    finally:
+        _request_waits.reset(token)
+
+
+def _waited_out(key: _MemoKey | None, waited: weakref.WeakSet[Future[_Outcome]] | None) -> bool:
+    """Whether the read of `key` still runs and the request has waited its window for it. The
+    caller holds `_lock`."""
+    return (
+        key is not None
+        and waited is not None
+        and (flight := _flights.get(key)) is not None
+        and flight in waited
+    )
+
+
+def _join_wait(flight: Future[_Outcome]) -> None:
+    """Count one more call waiting on `flight`. The caller holds `_lock`."""
+    _waiters[flight] = _waiters.get(flight, 0) + 1
+    _claim_of(flight).waited = True
+
+
+def _end_wait(flight: Future[_Outcome]) -> None:
+    """Count one call fewer waiting on `flight`. The caller holds `_lock`."""
+    if (count := _waiters.get(flight, 0) - 1) > 0:
+        _waiters[flight] = count
+        return
+    _waiters.pop(flight, None)
+    _claim_of(flight).waited = False
+
+
+def _claim_of(flight: Future[_Outcome]) -> GetClaim:
+    """The claim `flight`'s GETs run under (`dc_sdmx.GetClaim`), its `waited` flag set by
+    `_join_wait` and `_end_wait` under `_lock`, so a GET slot's admission reads it under no
+    lock of this module's."""
+    claim = _claims.get(flight)
+    if claim is None:
+        claim = _claims[flight] = GetClaim()
+    return claim
 
 
 def _end_flight(
@@ -1104,13 +1175,14 @@ def _check_lists(
     another, on `_check_pool`, at once and under one `PLACE_CHECK_SECONDS` window. A probe
     takes a place both batches list from the consulted batch, so the consulted batch never
     waits on the probe batch. The call waits for the probe batch until the window ends, then
-    cancels it. A probe batch that fails in any way or runs past the window leaves its lists
-    unchecked, logs one warning, and leaves the consulted lists as their batch checked them.
-    A probe list holding a place of a failed consulted batch fails too. A request deadline the
-    consulted batch meets raises `PlaceScopeDeadlineError`. With `tolerant`, a call that named
-    its consulted StatVars and does not settle, a check of probe lists alone takes any failure
-    but the request deadline the same way; without it, that check's failure propagates as a
-    consulted batch's does."""
+    cancels it. A probe batch that runs past the window leaves its lists unchecked, logs one
+    warning, and leaves the consulted lists as their batch checked them. A probe list holding a
+    place of a failed consulted batch fails too. A request deadline the consulted batch meets
+    raises `PlaceScopeDeadlineError`. With `tolerant`, a call that does not settle, a probe
+    batch that fails on a graph read (`GraphReadError`) or meets
+    the request's deadline beside a consulted batch is taken as one past the window, and a
+    check of probe lists alone takes a graph read failure the same way. Without `tolerant`,
+    either batch's failure propagates, and any other error propagates in every case."""
     deciding = {sv: places for sv, places in listed.items() if sv in consulted}
     probes = {sv: places for sv, places in listed.items() if sv not in consulted}
     window = time.monotonic() + PLACE_CHECK_SECONDS
@@ -1124,9 +1196,7 @@ def _check_lists(
                 window=window,
                 consulted=bool(deciding),
             )
-        except PlaceScopeDeadlineError:
-            raise
-        except Exception as exc:
+        except GraphReadError as exc:
             if deciding or not tolerant:
                 raise
             places = len({place for places in listed.values() for place in places})
@@ -1150,7 +1220,7 @@ def _check_lists(
         consulted_known = _graph_places(
             deciding, graph=graph, key=key, deadline=deadline, window=window, consulted=True
         )
-        probe_known = _probe_outcome(probe_check, probe_only, window=window)
+        probe_known = _probe_outcome(probe_check, probe_only, window=window, tolerant=tolerant)
     finally:
         probe_check.cancel()
     checked: dict[str, frozenset[str] | None] = dict.fromkeys(deciding, consulted_known)
@@ -1169,21 +1239,29 @@ def _probe_outcome(
     probe_only: Mapping[str, Sequence[str]],
     *,
     window: float,
+    tolerant: bool,
 ) -> frozenset[str] | None:
-    """`probe_check`'s held places, waited on until `window` ends. A check still running then,
-    or one that raised any error, gives `None` and logs one warning naming the StatVars of
-    `probe_only`; a check that gave `None` has logged its own."""
+    """`probe_check`'s held places, waited on until `window` ends. A check still running then
+    gives `None` and logs one warning naming the StatVars of `probe_only`; a check that gave
+    `None` has logged its own. With `tolerant`, a check that failed on a graph read
+    (`GraphReadError`) or met the request's deadline gives `None` the same way. Any other
+    error, and any error without `tolerant`, propagates."""
     try:
         return probe_check.result(timeout=max(0.0, window - time.monotonic()))
     except Exception as exc:
-        cause = (
-            exc
-            if probe_check.done()
-            else GraphDeadlineExceededError("the probe node check ran past its window")
-        )
-        places = len({place for places in probe_only.values() for place in places})
-        _check_fallback(probe_only, places=places, cause=cause)
-        return None
+        # The check's own error is the one its future holds; any other is the wait's timeout.
+        own = probe_check.done() and not probe_check.cancelled() and probe_check.exception() is exc
+        if not own:
+            cause: Exception = GraphDeadlineExceededError(
+                "the probe node check ran past its window"
+            )
+        elif tolerant and isinstance(exc, GraphReadError | PlaceScopeDeadlineError):
+            cause = exc
+        else:
+            raise
+    places = len({place for places in probe_only.values() for place in places})
+    _check_fallback(probe_only, places=places, cause=cause)
+    return None
 
 
 def _graph_places(

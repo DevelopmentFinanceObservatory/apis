@@ -1154,6 +1154,9 @@ def probe_facets(
                 graph=graph,
                 availability=availability,
                 stat_vars=[stat_var],
+                # A mint's probe rests on this scope. Search's decision probes it, so a read
+                # past the per-request cap takes the countries.
+                consulted=[stat_var] if settle else (),
                 deadline=deadline,
                 settle=settle,
             ).scope(stat_var)
@@ -1541,6 +1544,10 @@ def probe_collection_candidates(
                 graph=graph,
                 availability=availability,
                 stat_vars=group_stat_vars,
+                # A mint's probe rests on each member's scope. A probe that does not settle
+                # reads them under the per-request cap, so a held family's hundreds of members
+                # do not each hold a settle thread and GET slot reserved for consulted reads.
+                consulted=group_stat_vars if settle else (),
                 deadline=deadline,
                 settle=settle,
             )

@@ -18,6 +18,7 @@ from code_index.shared import get_index
 from code_index.types import PartyWord
 from dc_sdmx import SdmxCapExceededError
 from entity_resolution import Admission, EntityResolver, Resolution
+from materialise import place_scope
 from materialise.member_conversion import request_conversion_reader
 from origin_catalogue import (
     UnitHold,
@@ -462,6 +463,7 @@ async def resolve_variable(
         try:
             with (
                 held_family_memo(),
+                place_scope.waiting_once(),
                 recording_degraded_reads() as lost,
                 scoped_reads(_read_scope(source_scope, source_code)),
                 unit_held_reads(_unit_hold(source_code)),

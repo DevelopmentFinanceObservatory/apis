@@ -233,6 +233,7 @@ def test_a_read_search_started_fails_a_datasets_joiner_as_a_retryable_upstream_e
             graph=_Graph(),
             availability=_Availability(error=error),
             stat_vars=[_SV],
+            consulted=[_SV],
             settle=True,
         )
 

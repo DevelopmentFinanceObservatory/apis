@@ -125,7 +125,7 @@ class ConsultedPresence:
         graph: EngineGraphClient,
         sdmx: EngineSdmxClient,
         stat_vars: Iterable[str],
-        consulted: Iterable[str] | None = None,
+        consulted: Iterable[str],
         deadline: float | None,
     ) -> ConsultedPresence:
         """This presence topped up with the scopes of `consulted` and `stat_vars` it lacks
@@ -203,7 +203,7 @@ def read_default_presence(
     graph: EngineGraphClient,
     sdmx: EngineSdmxClient,
     stat_vars: Iterable[str],
-    consulted: Iterable[str] | None = None,
+    consulted: Iterable[str],
     known: ConsultedPresence | None = None,
     deadline: float | None = None,
 ) -> ConsultedPresence:
@@ -212,8 +212,7 @@ def read_default_presence(
     `sdmx` reads our variables' availability; `graph` reads the UN deployment's.
 
     `consulted` names the StatVars whose scopes the caller's answer takes, such as the members an
-    elected shape serves, and `stat_vars` those it probes. With `consulted` `None` every StatVar of
-    `stat_vars` is consulted; Search's call sites each pass an explicit list. The read waits for
+    elected shape serves, and `stat_vars` those it probes. The read waits for
     every consulted StatVar's read and for probe reads up to the request's cap, so a top-up that
     brings a served member waits for it however many probes earlier reads spent.
 
@@ -246,7 +245,7 @@ def _read_presence(
     graph: EngineGraphClient,
     sdmx: EngineSdmxClient,
     stat_vars: Iterable[str],
-    consulted: Iterable[str] | None,
+    consulted: Iterable[str],
     known: DefaultPresence | None,
     deadline: float | None,
 ) -> DefaultPresence:

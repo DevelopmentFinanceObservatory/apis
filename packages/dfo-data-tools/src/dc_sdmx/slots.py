@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 
@@ -36,9 +36,11 @@ class ClaimRefusedError(Exception):
 
 
 class GetClaim:
-    """The claim of one read's GETs. `waited` answers whether a caller waits on the read now."""
+    """The claim of one read's GETs. `waited` says whether a caller waits on the read now; the
+    read's owner sets it as callers join and leave, and `ClaimedSlots` reads it with no lock
+    of the owner's."""
 
-    def __init__(self, waited: Callable[[], bool]) -> None:
+    def __init__(self, *, waited: bool = False) -> None:
         self.waited = waited
         self.taken = 0
         """Slots this claim has taken. Guarded by the `ClaimedSlots` that admits it."""
@@ -128,9 +130,9 @@ class ClaimedSlots(threading.BoundedSemaphore):
         unwaited = sum(
             count
             for holder, count in self._held.items()
-            if holder is not None and not holder.waited()
+            if holder is not None and not holder.waited
         )
-        if claim.waited():
+        if claim.waited:
             return held < min(self.value + self.reserve, max(self.value, unwaited + self.reserve))
         if claim.taken:
             raise ClaimRefusedError("no caller waits on this read, so it starts no further GET")
