@@ -950,9 +950,9 @@ def _analysis_job(
     roots reading the versions keying read (`_Keyed.versions`), so it reads no head, and
     marking its reads in the request's `carried`, so it marks no read keying marked. A run
     with a root that pins a file is prepared here again even when keying prepared it, so each
-    pin is checked against the link the run reads (`LiveRootSource._check_pin`) and a link
+    pin is judged against the link the run reads (`LiveRootSource._pinned_link`) and a link
     replaced since keying refuses (`PinnedFileReplaced`). It reads the versions keying read
-    and the StatVars any earlier source of the request read (`CarriedReads.stat_vars`), so
+    and the StatVars any earlier source of the request read (`RequestFacts.stat_vars`), so
     its unpinned roots read no head and no stored frame again."""
     stores = analysis_stores(current, deps=deps)
     body, source, prepared = keyed.body, keyed.source, keyed.prepared
