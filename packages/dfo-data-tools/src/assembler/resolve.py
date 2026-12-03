@@ -15,23 +15,25 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import NamedTuple, cast
+from typing import cast
 
 from dfo_frame_grammar import TIME_PERIOD_COLUMN, UNIT_COLUMN
 
 from assembler.errors import BindingInvalid, ResourceExhausted, escape_pointer_segment
 from assembler.frame_view import dimension_columns, facet_dimension_names, series_keys
-from assembler.limits import MAX_SELECTORS, MAX_SERIES_PER_COMPONENT, PER_DIMENSION_LISTING_CAP
+from assembler.limits import (
+    COMPONENT_SERIES_LIMIT,
+    MAX_SELECTORS,
+    PER_DIMENSION_LISTING_CAP,
+    Limit,
+)
 from assembler.ports import Continuation, DimensionView, ResolvedFrame, StructuralView
 from assembler.series_id import Coordinates, mint_series_ids
-from dfo_platform.codes import RegisteredLimitName
 from materialise.bundle_columns import MEASUREMENT_METHOD_COLUMN
 from materialise.unit_cells import UnitKeyAmbiguous, bind_unit_key
 
 __all__ = [
-    "COMPONENT_SERIES_LIMIT",
     "ResolvedSeries",
-    "SeriesLimit",
     "check_resolved_series",
     "resolve_selectors",
     "series_limit_exhausted",
@@ -57,19 +59,9 @@ class ResolvedSeries:
     rows: tuple[Row, ...]
 
 
-class SeriesLimit(NamedTuple):
-    """The most series a component draws, and the `limit_name` a refusal of it names."""
-
-    name: RegisteredLimitName
-    cap: int
-
-
-COMPONENT_SERIES_LIMIT = SeriesLimit(name="MAX_SERIES_PER_COMPONENT", cap=MAX_SERIES_PER_COMPONENT)
-
-
 def series_limit_exhausted(
     *,
-    limit: SeriesLimit,
+    limit: Limit,
     found: str,
     counts: Mapping[str, int],
     kept: str | None,
@@ -195,7 +187,7 @@ def check_resolved_series(
     *,
     series: Sequence[ResolvedSeries],
     selectors: Sequence[Mapping[str, object]],
-    limit: SeriesLimit,
+    limit: Limit,
     offer: Callable[[], str] = _no_offer,
 ) -> None:
     """Refuses `series`, resolved from `selectors`, when they number more than `limit.cap`.
@@ -292,7 +284,7 @@ def _check_series_estimate(
         if factor > math.prod(widest.values()):
             widest = factors
             widest_listed = [name for name, values in bound.items() if len(values) > 1]
-    if estimate <= MAX_SERIES_PER_COMPONENT:
+    if estimate <= COMPONENT_SERIES_LIMIT.cap:
         return
     raise series_limit_exhausted(
         limit=COMPONENT_SERIES_LIMIT,

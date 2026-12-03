@@ -39,7 +39,7 @@ Exposes metadata for the pinned component catalogue release (`BakedReleaseRegist
 
 | Method | Endpoint                    | Description                                                                                                                                                                                                                              |
 | :----- | :-------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET`  | `/api/presentation/release` | Returns catalogue versions (`catalog_version`, `schema_version`), member types, constraint IDs, retry modes, the envelope JSON Schema and its per-member-type component schemas, tolerant intent schemas, and minimal intent structures. |
+| `GET`  | `/api/presentation/release` | Returns catalogue versions (`catalog_version`, `schema_version`), member types, constraint IDs, retry modes, the envelope JSON Schema and its per-member-type component schemas, tolerant intent schemas, minimal intent structures, and `limits`, the four chart limits keyed by the `limit_name` a refusal of each states. |
 
 ### 3. Frames Door
 

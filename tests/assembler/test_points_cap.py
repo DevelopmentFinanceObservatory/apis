@@ -11,7 +11,7 @@ import pytest
 from assembler.catalogue.constraints import ConstraintFailure, ConstraintSpec
 from assembler.errors import BindingInvalid, ConstraintViolation, ResourceExhausted, SchemaInvalid
 from assembler.fakes import FakeReleaseRegistry
-from assembler.limits import MAX_SERIES_PER_COMPONENT
+from assembler.limits import COMPONENT_SERIES_LIMIT
 from assembler.pipeline import write_component
 from assembler.ports import FrameRef
 from assembler.testing import build_resolved_frame
@@ -67,7 +67,7 @@ def _write_line_chart(*, frame, select, frame_store, revision_store, release_reg
         pytest.param(lambda cap: cap + 1, "MAX_LINE_CHART_SERIES", id="one-over"),
         # An estimate over MAX_SERIES_PER_COMPONENT names the limit the estimate tests.
         pytest.param(
-            lambda _cap: MAX_SERIES_PER_COMPONENT + 1,
+            lambda _cap: COMPONENT_SERIES_LIMIT.cap + 1,
             "MAX_SERIES_PER_COMPONENT",
             id="over-the-component-cap",
         ),
@@ -384,7 +384,7 @@ def test_a_line_chart_refusal_offers_no_type_whose_own_write_refuses(
         # frame's line chart never draws, so it names the component limit of the bar chart
         # the span refusal points to.
         pytest.param(
-            lambda _cap: MAX_SERIES_PER_COMPONENT + 1,
+            lambda _cap: COMPONENT_SERIES_LIMIT.cap + 1,
             ResourceExhausted,
             "MAX_SERIES_PER_COMPONENT",
             id="over-the-estimate",
@@ -413,7 +413,7 @@ def test_a_span_frame_estimate_refusal_advises_what_the_bar_chart_draws(
     """A span frame's line chart never draws, so its estimate refusal names the
     `MAX_SERIES_PER_COMPONENT` series a bar chart draws, and a bar chart listing that many of
     them draws."""
-    frame = _recipients_frame(count=MAX_SERIES_PER_COMPONENT + 1, periods=("2018/2022",))
+    frame = _recipients_frame(count=COMPONENT_SERIES_LIMIT.cap + 1, periods=("2018/2022",))
     with pytest.raises(ResourceExhausted) as excinfo:
         _write_line_chart(
             frame=frame,
@@ -423,7 +423,7 @@ def test_a_span_frame_estimate_refusal_advises_what_the_bar_chart_draws(
             release_registry=release_registry,
         )
     assert excinfo.value.limit_name == "MAX_SERIES_PER_COMPONENT"
-    assert f"bind it to at most {MAX_SERIES_PER_COMPONENT} values" in excinfo.value.detail
+    assert f"bind it to at most {COMPONENT_SERIES_LIMIT.cap} values" in excinfo.value.detail
     written = write_component(
         intent={
             "type": "bar_chart",
@@ -432,7 +432,9 @@ def test_a_span_frame_estimate_refusal_advises_what_the_bar_chart_draws(
                 "content_version": frame.frame_ref.content_version,
             },
             "select": {
-                "recipient": [f"country/C{index:02d}" for index in range(MAX_SERIES_PER_COMPONENT)]
+                "recipient": [
+                    f"country/C{index:02d}" for index in range(COMPONENT_SERIES_LIMIT.cap)
+                ]
             },
         },
         frame_store=frame_store,
