@@ -70,8 +70,8 @@ class Constraint(ResponseModel):
 
     model_config = ConfigDict(title="GraphDefinitionConstraint")
 
-    property: NodeRef
-    value: NodeRef
+    property: NodeRef = Field(description="the constraint property")
+    value: NodeRef = Field(description="the value the variable fixes the property at")
 
 
 class Measure(ResponseModel):
@@ -88,7 +88,7 @@ class DefinitionText(ResponseModel):
     model_config = ConfigDict(title="GraphDefinitionText")
 
     of: NodeRef = Field(description="the part the text defines")
-    text: str
+    text: str = Field(description="the graph's prose for the part")
 
 
 class VariableDefinition(ResponseModel):

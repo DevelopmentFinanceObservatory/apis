@@ -63,15 +63,45 @@ async def get_capabilities(request: Request) -> Response:
     )
 
 
+_HEALTH_DESCRIPTION = """\
+Return `200` with `status` `ok`, the commit the service was built from and its capability \
+version while the service is running. Use it as a liveness probe. It reads no data, so it \
+says nothing about whether the graph itself answers; `GET /api/graph/capabilities` reports \
+the data builds the service has loaded."""
+
+_CAPABILITIES_DESCRIPTION = """\
+Return what this deployment of the graph API serves: which routes are live, the closed list of \
+node kinds, the request limits and timeouts, the member paths a route always leaves empty, and \
+the builds of the data it has loaded. Read the limits here instead of hard-coding them, because \
+a deployment sets the timeouts and pool size.
+
+`capability_version` changes only when the shape of a request or response changes, so a client \
+can cache its understanding of the API against it. `data_builds` moves whenever the data is \
+refreshed and leaves `capability_version` alone.
+
+The answer is cached for 300 seconds and carries an `ETag`; send it back in `If-None-Match` \
+to receive `304`. While the service is still starting, or the graph generation is unknown, the \
+`data_builds` members it cannot yet name are `null` and the answer is not cached."""
+
+
 def build_health_door() -> DoorContribution:
     router = APIRouter()
     router.add_api_route(
-        "/api/graph/healthz", get_health, methods=["GET"], response_model=HealthResponse
+        "/api/graph/healthz",
+        get_health,
+        methods=["GET"],
+        response_model=HealthResponse,
+        summary="Check that the graph service is running",
+        description=_HEALTH_DESCRIPTION,
+        response_description="The service status, build commit and capability version.",
     )
     router.add_api_route(
         "/api/graph/capabilities",
         get_capabilities,
         methods=["GET"],
         response_model=Capabilities,
+        summary="List the graph service's limits and routes",
+        description=_CAPABILITIES_DESCRIPTION,
+        response_description="The deployment's live routes, kinds, limits and data builds.",
     )
     return DoorContribution(router=router, classify=classify_health_exception)

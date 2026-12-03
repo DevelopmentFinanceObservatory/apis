@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import ConfigDict
+from pydantic import ConfigDict, Field
 
 from dfo_platform.wire import ResponseModel
 from origin_catalogue import DataCommons, SourceRef
@@ -19,8 +19,10 @@ class DataCommonsRef(ResponseModel):
 
     model_config = ConfigDict(title="GraphDataCommonsRef")
 
-    id: Literal["dfo", "base", "un_system"]
-    label: str
+    id: Literal["dfo", "base", "un_system"] = Field(
+        description="`dfo` for DFO's own graph, `base` for base Data Commons, `un_system` for the UN System Data Commons"
+    )
+    label: str = Field(description="the Data Commons' display name")
 
     @classmethod
     def of(cls, origin: DataCommons) -> DataCommonsRef:
@@ -33,8 +35,8 @@ class SourceNodeRef(ResponseModel):
 
     model_config = ConfigDict(title="GraphSourceNodeRef")
 
-    ref: str
-    label: str
+    ref: str = Field(description="the source node's dcid")
+    label: str = Field(description="the source's name")
 
     @classmethod
     def of(cls, source: SourceRef) -> SourceNodeRef:

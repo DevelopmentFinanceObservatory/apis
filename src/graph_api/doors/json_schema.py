@@ -89,12 +89,30 @@ async def get_json_schema(request: Request) -> Response:
     return _frozen_json_schema().respond(request)
 
 
+_JSON_SCHEMA_DESCRIPTION = """\
+Return the JSON Schema of every request and response body the graph API serves, keyed by \
+name (`resolve_request`, `node_response`, `members_response` and so on). Use it to generate \
+client types or to validate a body. `/openapi.json` describes the same bodies together with \
+the routes that carry them.
+
+The document changes only with a deployment. It is cached for 300 seconds, carries an `ETag` \
+(send it in `If-None-Match` to receive `304`) and is served gzip-compressed to clients that \
+accept it. `capabilities` holds the path of the capabilities route, which reports the \
+capability version that the schemas belong to."""
+
+
 def build_json_schema_door() -> DoorContribution:
     # Encode the document now, so a model that cannot render a schema fails startup.
     _frozen_json_schema()
     router = APIRouter()
     # `response_model` documents the response body in `/openapi.json`.
     router.add_api_route(
-        "/api/graph/json-schema", get_json_schema, methods=["GET"], response_model=GraphJsonSchema
+        "/api/graph/json-schema",
+        get_json_schema,
+        methods=["GET"],
+        response_model=GraphJsonSchema,
+        summary="Get the JSON Schema of every graph body",
+        description=_JSON_SCHEMA_DESCRIPTION,
+        response_description="The JSON Schema of each graph request and response body, by name.",
     )
     return DoorContribution(router=router, classify=classify_json_schema_exception)

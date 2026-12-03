@@ -58,8 +58,9 @@ import logging
 import time
 from dataclasses import dataclass, field
 from datetime import date
+from typing import Annotated
 
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, Path, Query, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, TypeAdapter
 
@@ -810,7 +811,10 @@ def graph_read_problem(exc: GraphReadError) -> ProblemSpec:
 
 
 async def get_node(
-    dcid: str, deps: GraphDepsDep, request: Request, as_of: date | None = None
+    dcid: Annotated[str, Path(description=_DCID_PARAMETER)],
+    deps: GraphDepsDep,
+    request: Request,
+    as_of: Annotated[date | None, Query(description=_AS_OF_PARAMETER)] = None,
 ) -> Response:
     if len(dcid) > routing.DCID_MAX_LENGTH:
         raise DcidTooLong(len(dcid))
@@ -827,6 +831,54 @@ async def get_nodes(body: NodesRequest, deps: GraphDepsDep, request: Request) ->
     return JSONResponse(response.model_dump(mode="json"))
 
 
+_DCID_PARAMETER = (
+    "the node's identifier, such as `country/NGA` or `CRSPurposeCode12220`, without a "
+    "`dcid:` prefix; at most 512 characters"
+)
+_AS_OF_PARAMETER = (
+    "an ISO 8601 date at which to read a group's or region's membership; today when left out. "
+    "A membership that records no dates refuses a date with `400`, and other kinds of node "
+    "ignore it"
+)
+
+_NODE_DESCRIPTION = """\
+Return one node of the graph as an envelope: its `ref`, `label`, `kind`, `types`, \
+`description`, `links`, `gaps` and `built_from`, plus one detail block named for its `kind` \
+(`stat_var`, `code`, `country`, `group`, `provenance` and so on). `links` names the lists the \
+node opens on `GET /api/graph/node/{dcid}/members`. A value the API cannot give is `null` and \
+its member path is listed in `gaps`.
+
+Use `POST /api/graph/nodes` to read several nodes in one request, and \
+`GET /api/graph/schema/node/{dcid}` to read the raw arcs of a node and its neighbours in the \
+model. A group or region takes `as_of` to date its membership. Take `dcid` from a resolve \
+result or a dataset; a `dcid:` prefix does not match.
+
+A node with no failed read is cached for 300 seconds and carries an `ETag`; a node with a gap \
+from a failed read answers `no-store`. `GET /api/graph/capabilities` reports the timeout and \
+the 512-character limit on `dcid`.
+
+Errors worth knowing: a `dcid` over the limit, or an `as_of` on a membership that records no \
+dates, answers `400` with code `request_invalid`. A node the deployment does not hold answers \
+`404` with code `node_not_held`. A graph read that outlasts the deadline answers `504` with \
+code `timeout`, a read the graph refused answers `502` with code `upstream_error`, and any \
+other failed read answers `503` with code `service_unavailable`."""
+
+_NODES_DESCRIPTION = """\
+Return up to 50 nodes in one request, as `nodes` in the order of `dcids`. Each entry is the \
+body `GET /api/graph/node/{dcid}` returns for that dcid, or `{ref, status: "not_held"}` where \
+that route answers `404`. A repeated dcid repeats its entry. Use it instead of many single \
+reads when a list of identifiers needs labels or kinds.
+
+Each dcid follows the single route's syntax and is at most 512 characters. A longer list or \
+dcid answers `400` with code `request_invalid`. The batch takes no `as_of` date, so a group \
+or region reads at today's membership. The answer is not cached over HTTP.
+
+Errors worth knowing: a graph read that outlasts the deadline answers `504` with code \
+`timeout`, a read the graph refused answers `502` with code `upstream_error`, and any other \
+failed read answers `503` with code `service_unavailable`. `GET /api/graph/capabilities` \
+reports the batch limit and the timeout."""
+
+
 def build_node_door() -> DoorContribution:
     # Load the code index now, so the first node request does not parse it.
     _role_properties(get_index())
@@ -837,12 +889,18 @@ def build_node_door() -> DoorContribution:
         get_node,
         methods=["GET"],
         response_model=NodeResponse,
+        summary="Get a graph node",
+        description=_NODE_DESCRIPTION,
+        response_description="The node's envelope and the detail block for its kind.",
     )
     router.add_api_route(
         "/api/graph/nodes",
         get_nodes,
         methods=["POST"],
         response_model=NodesResponse,
+        summary="Get several graph nodes",
+        description=_NODES_DESCRIPTION,
+        response_description="One entry per dcid, in request order.",
     )
     return DoorContribution(
         router=router,

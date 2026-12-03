@@ -189,9 +189,9 @@ from concurrent.futures import Executor
 from dataclasses import dataclass
 from enum import Enum
 from functools import partial
-from typing import NamedTuple
+from typing import Annotated, NamedTuple
 
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, Path, Request, Response
 
 from code_index import CodeIndex
 from code_index.shared import get_index
@@ -1227,7 +1227,19 @@ async def post_schema_check(deps: GraphDepsDep, body: SchemaCheckRequest) -> Res
     return Response(content=encoded, media_type="application/json")
 
 
-async def get_schema_node(dcid: str, deps: GraphDepsDep, request: Request) -> Response:
+async def get_schema_node(
+    dcid: Annotated[
+        str,
+        Path(
+            description=(
+                "the identifier of any node the graph holds, such as `age`, `crsPurpose` or "
+                "`country/USA`, without a `dcid:` prefix; at most 512 characters"
+            )
+        ),
+    ],
+    deps: GraphDepsDep,
+    request: Request,
+) -> Response:
     return (await _frozen_node_view(deps, dcid)).respond(request)
 
 
@@ -1243,54 +1255,212 @@ async def get_schema_usage_un_system(deps: GraphDepsDep, request: Request) -> Re
     return (await _frozen_origin_usage(deps, "un_system")).respond(request)
 
 
+_BUILD_ERRORS = """\
+While the first build after a graph release is still running the route answers `503` with \
+code `service_unavailable`, `cause.code` `schema_building` and a `Retry-After` of 5 seconds. \
+A build that passes its deadline answers `504` with code `timeout`. A graph that is limiting \
+reads answers `503` with `cause.code` `upstream_rate_limited` and its `Retry-After`. All of \
+these are safe to retry."""
+
+_SCHEMA_DESCRIPTION = f"""\
+Return the deployment's model as one document: every Class and Property DFO declares, every \
+node those name in `subClassOf`, `subPropertyOf`, `domainIncludes` or `rangeIncludes`, every \
+node a variable of the code index names, every listed instance of a Class, and the ancestors \
+of all of these. Each node carries its `label`, `types`, the properties the model names as \
+members (`sub_class_of`, `range_includes` and so on), the other properties it holds in \
+`other_properties`, and the origin that declares it in `declared_by` (`dfo`, `base` or \
+`un_system`). A Class that lists its instances, such as a value list like \
+`CurrencyDenomination`, carries them in `instances`.
+
+Use `GET /api/graph/schema/terms` for the list of terms without their arcs, and \
+`GET /api/graph/schema/node/{{dcid}}` for a node the document does not hold. The document is \
+large; the first request after a graph release builds it and takes longer than later ones.
+
+The answer is cached for 300 seconds, carries an `ETag` and is served gzip-compressed to \
+clients that accept it.
+
+Errors worth knowing: {_BUILD_ERRORS}"""
+
+_TERMS_DESCRIPTION = f"""\
+Return every Class and Property of the DFO graph, base Data Commons terms included and the UN \
+System origin's left out, each with its `label`, whether it is a `Class`, a `Property` or both, \
+its declaring `provenances` and `declared_by`. Use `GET /api/graph/schema/terms/un_system` for \
+the UN System terms, and `GET /api/graph/schema` for the terms with their arcs.
+
+The answer is cached for 300 seconds, carries an `ETag` and is served gzip-compressed to \
+clients that accept it.
+
+Errors worth knowing: {_BUILD_ERRORS}"""
+
+_UN_TERMS_DESCRIPTION = """\
+Return every Class and Property the UN System Data Commons declares, in the shape \
+`GET /api/graph/schema/terms` uses, with `generation` `null` and `declared_by` always \
+`un_system`. Use it to label UN series and terms that the DFO list does not hold.
+
+The answer is cached for 300 seconds and carries an `ETag`. Once a list has been served it \
+keeps answering through a rebuild. Before that, a listing the UN deployment could not complete \
+answers `503` with code `service_unavailable`, `cause.code` `listing_incomplete` and a \
+`Retry-After`, and a listing the UN deployment is rate-limiting answers `503` with \
+`cause.code` `upstream_rate_limited` and a `Retry-After`. Both are safe to retry after that \
+interval."""
+
+_USAGE_FIELDS = """\
+Each Provenance lists its variable count, the distinct `patterns` its variables follow (the \
+population type, measured property, statistic type and constraint properties), the values \
+each constraint property takes, and the units, scaling factors, periods and currencies of its \
+series in `facets`."""
+
+_USAGE_DESCRIPTION = f"""\
+Return how each DFO Provenance uses the model, with the name and description its graph node \
+carries. {_USAGE_FIELDS}
+
+Use `GET /api/graph/schema/usage/base` and `GET /api/graph/schema/usage/un_system` for the \
+Provenances of the other Data Commons. The answer is cached for 300 seconds and carries an \
+`ETag`.
+
+Errors worth knowing: {_BUILD_ERRORS}"""
+
+_USAGE_BASE_DESCRIPTION = f"""\
+Return how each base Data Commons Provenance uses the model, with the name and source \
+description the origin catalogue holds. {_USAGE_FIELDS} The `facets` lists are empty for these \
+Provenances. `terms` names every node the patterns and constraint values refer to, which labels \
+base terms that `GET /api/graph/schema/terms` does not list.
+
+Use `GET /api/graph/schema/usage` for DFO's own Provenances. The answer is cached for 300 \
+seconds and carries an `ETag`."""
+
+_USAGE_UN_DESCRIPTION = f"""\
+Return how each UN System agency's Provenance uses the model, with the name the origin \
+catalogue holds. {_USAGE_FIELDS} The `facets` lists are empty and `description` is `null` for \
+these Provenances. `terms` names every node the patterns and constraint values refer to, which \
+labels UN series.
+
+Use `GET /api/graph/schema/usage` for DFO's own Provenances. The answer is cached for 300 \
+seconds and carries an `ETag`.
+
+Errors worth knowing: a deployment that does not serve the UN origin answers `404` with code \
+`not_found` and `cause.code` `origin_not_served`, and retrying does not help."""
+
+_SCHEMA_NODE_DESCRIPTION = """\
+Return one node of the graph, base, UN or DFO, with its schema neighbours: `centre` is the \
+node with every outgoing arc, and `nodes` holds the nodes it points at, the subclasses and \
+properties that point at it, the members of a value list, and for a Class every class below \
+it. Use it for a term `GET /api/graph/schema` does not hold, such as the base property `age` \
+or a UN series, and `GET /api/graph/node/{dcid}` for the node's envelope instead.
+
+Lists are cut at 1,000 entries, and `capped` names each listing the view cut and the property \
+it was listed through. A centre property with more than 100 values, or a literal over 2,000 \
+characters, is cut too, and a centre property whose literal values total more than 32 KiB, \
+such as the `geoJsonCoordinates` of `country/USA`, is left out.
+
+The answer is cached for 300 seconds and carries an `ETag`.
+
+Errors worth knowing: a `dcid` over 512 characters answers `400` with code `request_invalid`. \
+A node no deployment holds answers `404` with code `not_found` and `cause.code` \
+`node_not_held`, and an id of the UN origin on a deployment that does not serve it answers \
+`404` with `cause.code` `origin_not_served`; neither is safe to retry. A node whose graph \
+answer passes 8 MiB, or whose paged answer does not advance, answers `500` with code \
+`internal_error` and `cause.code` `node_view_too_large` or `graph_not_advancing`. A read that \
+outlasts the deadline answers `504` with code `timeout`. A busy view pool, or a graph that is \
+limiting reads, answers `503` with code `service_unavailable` and is safe to retry."""
+
+_CHECK_DESCRIPTION = """\
+Check 1 to 2,000 candidate StatVar definitions against the model and return the faults found, \
+as `findings`. Each finding names its `row`, the `field` it is about, a machine-readable \
+`code` and a `severity` of `error` or `warning`. `definition_differs` compares a row whose \
+`dcid` the code index serves with the definition it serves. Use `GET /api/graph/schema/search` \
+to look up a term to put in a row.
+
+The check takes rows in order from the first and may stop before the end: `rows_checked` says \
+how many it checked, counted from the first row, and at least one row is always checked. When \
+it is less than the rows sent, send the remaining rows again from that index. A row names at \
+most 16 constraint properties and 4 observation properties, and each string is at most 512 \
+characters; an empty string counts as absent. `GET /api/graph/capabilities` reports these \
+limits.
+
+Each process runs two checks at once. A third answers `503` with code `service_unavailable`, \
+`cause.code` `check_busy` and a `Retry-After` of 1 second. A check waits at most 30 seconds by \
+default, and one that passes the deadline answers `504` with code `timeout`. While the first build \
+after a graph release is running, the route answers `503` with `cause.code` `schema_building`. \
+All of these are safe to retry. A request over the row limit answers `400` with code \
+`request_invalid`."""
+
+
 def build_schema_door() -> DoorContribution:
     router = APIRouter()
     # `response_model` documents the response body in OpenAPI. The handlers' responses pass
     # through.
     router.add_api_route(
-        "/api/graph/schema", get_schema, methods=["GET"], response_model=SchemaDocument
+        "/api/graph/schema",
+        get_schema,
+        methods=["GET"],
+        response_model=SchemaDocument,
+        summary="Get the graph's model",
+        description=_SCHEMA_DESCRIPTION,
+        response_description="Every node of the model, sorted by `ref`.",
     )
     router.add_api_route(
         "/api/graph/schema/terms",
         get_schema_terms,
         methods=["GET"],
         response_model=SchemaTerms,
+        summary="List the model's Classes and Properties",
+        description=_TERMS_DESCRIPTION,
+        response_description="Every Class and Property of the DFO graph, sorted by `ref`.",
     )
     router.add_api_route(
         "/api/graph/schema/terms/un_system",
         get_un_schema_terms,
         methods=["GET"],
         response_model=SchemaTerms,
+        summary="List the UN System model's Classes and Properties",
+        description=_UN_TERMS_DESCRIPTION,
+        response_description="Every Class and Property the UN System Data Commons declares.",
     )
     router.add_api_route(
         "/api/graph/schema/usage",
         get_schema_usage,
         methods=["GET"],
         response_model=DatasetUsage,
+        summary="Show how each DFO dataset uses the model",
+        description=_USAGE_DESCRIPTION,
+        response_description="One entry per DFO Provenance, sorted by `ref`.",
     )
     router.add_api_route(
         "/api/graph/schema/usage/base",
         get_schema_usage_base,
         methods=["GET"],
         response_model=DatasetUsage,
+        summary="Show how each base dataset uses the model",
+        description=_USAGE_BASE_DESCRIPTION,
+        response_description="One entry per base Data Commons Provenance, with `terms`.",
     )
     router.add_api_route(
         "/api/graph/schema/usage/un_system",
         get_schema_usage_un_system,
         methods=["GET"],
         response_model=DatasetUsage,
+        summary="Show how each UN System dataset uses the model",
+        description=_USAGE_UN_DESCRIPTION,
+        response_description="One entry per UN System agency, with `terms`.",
     )
     router.add_api_route(
         "/api/graph/schema/node/{dcid:dcid}",
         get_schema_node,
         methods=["GET"],
         response_model=SchemaNodeView,
+        summary="Get a node with its schema neighbours",
+        description=_SCHEMA_NODE_DESCRIPTION,
+        response_description="The node, its neighbours and the listings the view cut.",
     )
     router.add_api_route(
         "/api/graph/schema/check",
         post_schema_check,
         methods=["POST"],
         response_model=SchemaCheckResponse,
+        summary="Check candidate StatVar definitions",
+        description=_CHECK_DESCRIPTION,
+        response_description="The findings over the rows checked, and how many rows that was.",
     )
     return DoorContribution(
         router=router,

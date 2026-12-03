@@ -650,9 +650,33 @@ async def _search(
 async def get_schema_search(
     deps: GraphDepsDep,
     request: Request,
-    q: Annotated[SearchQuery, Query()],
-    base: bool = False,
-    un: bool = False,
+    q: Annotated[
+        SearchQuery,
+        Query(
+            description=(
+                "the text to search for: a dcid, a name or a description of an indicator, 1 to "
+                "256 characters once stripped of surrounding whitespace"
+            )
+        ),
+    ],
+    base: Annotated[
+        bool,
+        Query(
+            description=(
+                "whether to search the base Data Commons indicators too; `false` when left out, "
+                "which searches DFO's alone"
+            )
+        ),
+    ] = False,
+    un: Annotated[
+        bool,
+        Query(
+            description=(
+                "whether to search the UN System Data Commons indicators too; `false` when left "
+                "out. A deployment that does not serve the UN origin ignores it"
+            )
+        ),
+    ] = False,
 ) -> JSONResponse:
     started = time.monotonic()
     search = deps.schema_search
@@ -709,6 +733,28 @@ def classify_schema_search_exception(exc: BaseException) -> ProblemSpec | None:
     return None
 
 
+_SEARCH_DESCRIPTION = """\
+Return the nodes of the graph that a search-box query reaches, as `hits`: the node whose dcid \
+is the whole query first, then the nodes the entity resolver names, then the indicators whose \
+description matches, by descending `score` (at least 0.30). Each node appears once, with its \
+`label`, `types`, `declared_by` and how it was found in `via`. `hits` is empty when nothing \
+matched.
+
+Use it to find a term or indicator to look at or to put in a row of \
+`POST /api/graph/schema/check`; use `POST /api/graph/resolve` to turn a name into an entity \
+for a data request. `base` and `un` widen the indicator search to the base and UN System Data \
+Commons.
+
+`unavailable` lists each part of the search that failed or ran out of time (`dcid`, `names`, \
+`dfo`, `base`, `un_system` or `labels`), so its hits are missing or some hits lack their label \
+and types. An answer with a part unavailable is not cached.
+
+Errors worth knowing: a blank query, or one over 256 characters, answers `400` with code \
+`request_invalid`. When every part of the search fails, the route answers `503` with code \
+`service_unavailable`; if the graph is limiting reads, `cause.code` is `upstream_rate_limited` \
+and a `Retry-After` header says when to retry. Both are safe to retry."""
+
+
 def build_schema_search_door() -> DoorContribution:
     router = APIRouter()
     # `response_model` documents the body in OpenAPI. The JSONResponse passes through.
@@ -717,6 +763,9 @@ def build_schema_search_door() -> DoorContribution:
         get_schema_search,
         methods=["GET"],
         response_model=SchemaSearch,
+        summary="Search the graph's nodes",
+        description=_SEARCH_DESCRIPTION,
+        response_description="The hits for the query, and any part of the search that failed.",
     )
     return DoorContribution(
         router=router,

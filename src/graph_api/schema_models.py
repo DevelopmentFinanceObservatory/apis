@@ -175,7 +175,7 @@ class SchemaLiteral(ResponseModel):
 
     model_config = ConfigDict(extra="forbid", strict=True)
 
-    value: str
+    value: str = Field(description="the literal, as the string the graph holds")
 
 
 class SchemaNode(ResponseModel):
@@ -187,13 +187,23 @@ class SchemaNode(ResponseModel):
         description="the node's prose in the graph; null when it has none"
     )
     types: list[str] = Field(description="the node's typeOf values")
-    alternate_name: list[str]
-    sub_class_of: list[str]
-    sub_property_of: list[str]
-    specialization_of: list[str]
-    domain_includes: list[str]
-    range_includes: list[str]
-    classification_code: list[str]
+    alternate_name: list[str] = Field(description="the node's `alternateName` values, sorted")
+    sub_class_of: list[str] = Field(description="the dcids the node's `subClassOf` names, sorted")
+    sub_property_of: list[str] = Field(
+        description="the dcids the node's `subPropertyOf` names, sorted"
+    )
+    specialization_of: list[str] = Field(
+        description="the dcids the node's `specializationOf` names, sorted"
+    )
+    domain_includes: list[str] = Field(
+        description="the dcids of the classes a property applies to (`domainIncludes`), sorted"
+    )
+    range_includes: list[str] = Field(
+        description="the dcids of the classes a property accepts as values (`rangeIncludes`), sorted"
+    )
+    classification_code: list[str] = Field(
+        description="the node's `classificationCode` values, sorted"
+    )
     other_properties: dict[str, list[SchemaNodeReference | SchemaLiteral]] = Field(
         description="every other outgoing property the graph holds on the node, by property "
         "dcid, sorted; the named members are a closed set, and a property promoted to one "
@@ -226,7 +236,7 @@ class SchemaDocument(ResponseModel):
     generation: str | None = Field(
         description="the graph generation the document was built from; null when unknown"
     )
-    nodes: list[SchemaNode]
+    nodes: list[SchemaNode] = Field(description="the document's nodes, sorted by `ref`")
 
 
 class SchemaTerm(ResponseModel):
@@ -256,17 +266,25 @@ class SchemaTerms(ResponseModel):
     generation: str | None = Field(
         description="the graph generation the list was built from; null when unknown"
     )
-    terms: list[SchemaTerm]
+    terms: list[SchemaTerm] = Field(description="the terms, sorted by `ref`")
 
 
 class SchemaPattern(ResponseModel):
     """One distinct way a Provenance's StatVars use the model."""
 
-    population_type: str | None
-    measured_property: str
-    stat_type: str | None
-    measurement_qualifier: str | None
-    measurement_denominator: str | None
+    population_type: str | None = Field(
+        description="the population type's dcid; null when the StatVars state none"
+    )
+    measured_property: str = Field(description="the measured property's dcid")
+    stat_type: str | None = Field(
+        description="the statistic type's dcid; null when the StatVars state none"
+    )
+    measurement_qualifier: str | None = Field(
+        description="the measurement qualifier's dcid; null when the StatVars state none"
+    )
+    measurement_denominator: str | None = Field(
+        description="the measurement denominator's dcid; null when the StatVars state none"
+    )
     measurement_denominator_unresolved: bool | None = Field(
         default=None,
         exclude_if=is_none,
@@ -292,23 +310,25 @@ class SchemaPattern(ResponseModel):
 class SchemaValueCount(ResponseModel):
     """One value a constraint property takes, and how many StatVars take it."""
 
-    value: str
-    stat_var_count: int
+    value: str = Field(description="the value, as a node dcid or the literal the graph holds")
+    stat_var_count: int = Field(description="how many of the Provenance's StatVars take the value")
 
 
 class SchemaConstraintValues(ResponseModel):
     """The values one constraint property takes over a Provenance's StatVars."""
 
-    property: str
+    property: str = Field(description="the constraint property's dcid")
     values: list[SchemaValueCount] = Field(description="sorted by value")
 
 
 class SchemaFacets(ResponseModel):
     """The facet facts of a Provenance's coverage series, each list sorted and distinct."""
 
-    units: list[str]
-    scaling_factors: list[str]
-    measurement_methods: list[str]
+    units: list[str] = Field(description="the dcids of the units, sorted")
+    scaling_factors: list[str] = Field(description="the scaling factors, sorted")
+    measurement_methods: list[str] = Field(
+        description="the dcids of the measurement methods, sorted"
+    )
     observation_periods: list[str] = Field(description="ISO 8601 durations, such as `P1Y`")
     currencies: list[str] = Field(description="ISO 4217 codes of the currency units")
 
@@ -327,7 +347,7 @@ class ProvenanceUsage(ResponseModel):
         "none, "
         "as for every UN System Provenance"
     )
-    stat_var_count: int
+    stat_var_count: int = Field(description="how many StatVars the Provenance holds")
     patterns: list[SchemaPattern] = Field(
         description="sorted by StatVar count descending, then by the pattern's fields"
     )
@@ -489,13 +509,21 @@ class SchemaCheckRow(BaseModel):
         default=None,
         description="the StatVar's dcid; when the code index serves it, the row is compared",
     )
-    population_type: _OptionalText = None
+    population_type: _OptionalText = Field(
+        default=None, description="the population type's dcid; absent or empty states none"
+    )
     measured_property: _OptionalText = Field(
         default=None, description="absent or empty gets a `value_missing` finding"
     )
-    stat_type: _OptionalText = None
-    measurement_qualifier: _OptionalText = None
-    measurement_denominator: _OptionalText = None
+    stat_type: _OptionalText = Field(
+        default=None, description="the statistic type's dcid; absent or empty states none"
+    )
+    measurement_qualifier: _OptionalText = Field(
+        default=None, description="the measurement qualifier's dcid; absent or empty states none"
+    )
+    measurement_denominator: _OptionalText = Field(
+        default=None, description="the measurement denominator's dcid; absent or empty states none"
+    )
     constraint_properties: Annotated[
         dict[_Text, ConstraintValue], AfterValidator(_blank_value_is_absent)
     ] = Field(
@@ -504,7 +532,9 @@ class SchemaCheckRow(BaseModel):
         description="each constraint property and its value node; an empty value counts as null",
     )
     observation_properties: Annotated[list[_Text], AfterValidator(_drop_blank)] = Field(
-        default_factory=list, max_length=CHECK_MAX_OBSERVATION_PROPERTIES
+        default_factory=list,
+        max_length=CHECK_MAX_OBSERVATION_PROPERTIES,
+        description="the dcids of the observation properties, at most 4; an empty entry is dropped",
     )
 
 
@@ -530,8 +560,12 @@ class SchemaFinding(ResponseModel):
         description="for `definition_differs`, the value the code index serves (a sorted list "
         "for `observation_properties`, null where it serves none); null for every other code"
     )
-    code: FindingCode
-    severity: Literal["error", "warning"]
+    code: FindingCode = Field(
+        description="what the finding says about the cell: `node_not_held`, `not_a_node`, `node_provisional`, `node_untyped`, `origin_not_served`, `value_missing`, `not_a_property`, `not_a_class`, `value_outside_range`, `range_not_judged`, `property_outside_domain` or `definition_differs`"
+    )
+    severity: Literal["error", "warning"] = Field(
+        description="`error` for a fault, `warning` for a cell the check cannot rule wrong or that differs from the served definition"
+    )
 
 
 class SchemaCheckRequest(BaseModel):
@@ -540,7 +574,11 @@ class SchemaCheckRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid", title="GraphSchemaCheckRequest")
 
-    rows: list[SchemaCheckRow] = Field(min_length=1, max_length=CHECK_MAX_ROWS)
+    rows: list[SchemaCheckRow] = Field(
+        min_length=1,
+        max_length=CHECK_MAX_ROWS,
+        description="the candidate definitions, 1 to 2,000, checked in order from the first",
+    )
 
 
 class SchemaCheckResponse(ResponseModel):

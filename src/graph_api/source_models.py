@@ -76,8 +76,12 @@ ChangeKindWire = Literal["added", "changed", "deprecated", "removed", "fixed", "
 
 
 class SourceDetails(ResponseModel):
-    name_of_source: str | None
-    publisher: str | None
+    name_of_source: str | None = Field(
+        description="the source's name; null when the graph states none"
+    )
+    publisher: str | None = Field(
+        description="the publisher's name; null when the graph states none"
+    )
     source: SourceNodeRef | None = Field(
         description=(
             "the origin registry's source for the documented Provenances, null "
@@ -90,8 +94,12 @@ class SourceDetails(ResponseModel):
             "origin catalogue admits every one of them and they share one"
         )
     )
-    description: str | None
-    source_url: str | None
+    description: str | None = Field(
+        description="the source's description; null when the graph states none"
+    )
+    source_url: str | None = Field(
+        description="the publication's web page; null when the graph states none"
+    )
     source_data_url: str | None = Field(
         description="the file the pipeline downloads, the source's `sourceDataUrl`"
     )
@@ -99,13 +107,21 @@ class SourceDetails(ResponseModel):
 
 
 class SourceLicense(ResponseModel):
-    type: str | None
+    type: str | None = Field(
+        description="the licence's label; null when the graph states none or the provenances disagree"
+    )
     url: str | None = Field(
         description="the licence text on the publisher's site, the source's `license`"
     )
-    update_cadence: str | None
-    last_update: str | None
-    next_expected_update: str | None
+    update_cadence: str | None = Field(
+        description="how often the source is updated, as a label such as `Monthly`; null when unknown"
+    )
+    last_update: str | None = Field(
+        description="the date of the source's last update, as the graph states it; null when unknown"
+    )
+    next_expected_update: str | None = Field(
+        description="the date of the source's next expected update, as the graph states it; null when unknown"
+    )
 
 
 class ScopeAndUnits(ResponseModel):
@@ -115,10 +131,21 @@ class ScopeAndUnits(ResponseModel):
     one period and axis pair for the source.
     """
 
-    countries: list[str] = Field(default_factory=list)
-    years_covered: str | None = None
-    granularity: str | None = None
-    currencies: list[str] = Field(default_factory=list)
+    countries: list[str] = Field(
+        default_factory=list, description="always empty: the graph links no source to its variables"
+    )
+    years_covered: str | None = Field(
+        default=None,
+        description="the span of observation dates, as `YYYY` or `YYYY-YYYY`; null when unknown",
+    )
+    granularity: str | None = Field(
+        default=None,
+        description="a phrase such as `Annual, by provider and recipient`; null when the source's provenances do not share one period and one pair of axes",
+    )
+    currencies: list[str] = Field(
+        default_factory=list,
+        description="the ISO 4217 codes of the currency units of the source's series, sorted; empty when it has none",
+    )
 
 
 class Methodology(ResponseModel):
@@ -134,8 +161,10 @@ class UsageEntry(ResponseModel):
     all -- `graph_api.usage`'s own docstring is the record of why.
     """
 
-    documentation_url: str | None = None
-    code: str | None = None
+    documentation_url: str | None = Field(
+        default=None, description="the page that documents the sample; always null"
+    )
+    code: str | None = Field(default=None, description="a runnable sample; always null")
 
 
 class Usage(ResponseModel):
@@ -145,8 +174,14 @@ class Usage(ResponseModel):
     never constructed inline at a call site.
     """
 
-    api_access: UsageEntry | None = None
-    python: UsageEntry | None = None
+    api_access: UsageEntry | None = Field(
+        default=None,
+        description="how to read the source through the API; always null, because no source identifier yields a runnable sample",
+    )
+    python: UsageEntry | None = Field(
+        default=None,
+        description="how to read the source from Python; always null, because no source identifier yields a runnable sample",
+    )
 
 
 class TransformationLogEntry(ResponseModel):
@@ -188,19 +223,32 @@ class SourceDocumentation(ResponseModel):
 
     model_config = ConfigDict(json_schema_extra=optional_in_schema("licence"))
 
-    details: SourceDetails
+    details: SourceDetails = Field(
+        description="who publishes the source, where to get it and how to cite it"
+    )
     license: SourceLicense = Field(
         description="deprecated: the same block as `licence`, kept for clients that read it",
         json_schema_extra={"deprecated": True},
     )
-    scope_and_units: ScopeAndUnits = Field(default_factory=ScopeAndUnits)
-    methodology: Methodology
+    scope_and_units: ScopeAndUnits = Field(
+        default_factory=ScopeAndUnits,
+        description="what the source covers: years, currencies and granularity",
+    )
+    methodology: Methodology = Field(description="how the publisher collects and compiles the data")
     data_notes: list[str] = Field(
         default_factory=list, description="one caveat per entry, as CommonMark"
     )
-    usage: Usage = Field(default_factory=Usage)
-    transformation_log: list[TransformationLogEntry] = Field(default_factory=list)
-    version_history: list[VersionHistoryEntry] = Field(default_factory=list)
+    usage: Usage = Field(
+        default_factory=Usage, description="how to read the source; both entries are null"
+    )
+    transformation_log: list[TransformationLogEntry] = Field(
+        default_factory=list,
+        description="the pipeline's transformation steps, in pipeline order; empty when none is documented",
+    )
+    version_history: list[VersionHistoryEntry] = Field(
+        default_factory=list,
+        description="the pipeline's releases, newest first; empty when none is documented",
+    )
     gaps: list[str] = Field(
         description=(
             "every member path that is null or empty for this source, in spec "
@@ -224,15 +272,15 @@ class SourceDocumentation(ResponseModel):
 class ProvenanceEntry(ResponseModel):
     """One admitted provenance: its dcid and the provenance table's name for it."""
 
-    ref: str
-    label: str
+    ref: str = Field(description="the provenance's dcid")
+    label: str = Field(description="the provenance table's name for it")
 
 
 class Exclusion(ResponseModel):
     """A provenance a base source holds that this deployment does not admit, because
     another Data Commons supersedes it."""
 
-    ref: str
+    ref: str = Field(description="the excluded provenance's dcid")
     reason: Literal["superseded_by_dfo", "superseded_by_un_system"] = Field(
         description=(
             "superseded_by_dfo: an upstream copy of a dataset DFO imports. "
@@ -255,9 +303,11 @@ class DatasetEntry(ResponseModel):
 
     model_config = ConfigDict(json_schema_extra=optional_in_schema("licence_type"))
 
-    ref: str
-    label: str
-    provenances: list[ProvenanceEntry]
+    ref: str = Field(description="the dataset's dcid, or the provenance's when it has no dataset")
+    label: str = Field(description="the dataset's name, or the provenance's when it has no dataset")
+    provenances: list[ProvenanceEntry] = Field(
+        description="the admitted provenances that belong to the dataset"
+    )
     description: str | None = Field(
         description="its sole Provenance's description, as `details.description`; null when "
         "it has several"
@@ -293,10 +343,14 @@ class SourceCatalogueEntry(ResponseModel):
     admits under it and the provenances it excludes. DFO provenances and UN
     agencies exclude nothing here."""
 
-    source: SourceNodeRef
-    data_commons: DataCommonsRef
-    datasets: list[DatasetEntry]
-    exclusions: list[Exclusion]
+    source: SourceNodeRef = Field(description="the source node")
+    data_commons: DataCommonsRef = Field(description="the Data Commons that serves the source")
+    datasets: list[DatasetEntry] = Field(
+        description="the datasets this deployment admits under the source, sorted by `ref`"
+    )
+    exclusions: list[Exclusion] = Field(
+        description="the provenances of a base source that this deployment does not admit; empty for DFO sources and UN agencies"
+    )
 
 
 class SourceCatalogue(ResponseModel):
@@ -306,4 +360,6 @@ class SourceCatalogue(ResponseModel):
     origin catalogue admits under it, grouped by Dataset. UN agencies are left
     out when the UN origin is off. The response has no count and no pagination."""
 
-    sources: list[SourceCatalogueEntry]
+    sources: list[SourceCatalogueEntry] = Field(
+        description="DFO's sources, then the base Data Commons sources and the UN System agencies, in registry order"
+    )

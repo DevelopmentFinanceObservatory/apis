@@ -241,6 +241,29 @@ async def resolve(body: ResolveRequest, deps: GraphDepsDep, request: Request) ->
     return JSONResponse(response.model_dump(mode="json"))
 
 
+_RESOLVE_DESCRIPTION = """\
+Return the entity each of up to 25 texts names, as `results` in the order of `texts`. Use it to \
+turn a name such as "Nigeria", "G20" or "Sahel" into the identifier (`ref`) that dataset \
+requests and `GET /api/graph/node/{dcid}` take. Use `GET /api/graph/schema/search` instead to \
+look up terms of the model, and `GET /api/graph/node/{dcid}/members` to list a group's members.
+
+Every text gets one result, and each of the four `status` values answers `200`. `resolved` \
+names one entity, `ambiguous` lists the candidates the text could mean, `not_found` means no \
+candidate of the requested `kinds` matched, and `not_held` means the resolver recognised an \
+entity that this graph holds no node for. A group or region resolves like any entity, with its \
+member count; send `expand: ["members"]` to receive up to 256 members inline instead of a link \
+to the members route. Naming `code_system` without `code` in `kinds` is refused with `400`.
+
+Each text is 1 to 200 characters once stripped of surrounding whitespace. \
+`GET /api/graph/capabilities` reports the limits and the time the route waits before it gives \
+up.
+
+Errors worth knowing: a graph read that outlasts the deadline answers `504` with code \
+`timeout`, a graph read the graph itself refused answers `502` with code `upstream_error`, and \
+any other failed read answers `503` with code `service_unavailable`. All three are safe to \
+retry."""
+
+
 def build_resolve_door() -> DoorContribution:
     router = APIRouter()
     # `response_model` documents the results list. JSONResponse passes it through unchanged.
@@ -249,6 +272,9 @@ def build_resolve_door() -> DoorContribution:
         resolve,
         methods=["POST"],
         response_model=ResolveResponse,
+        summary="Resolve names to graph entities",
+        description=_RESOLVE_DESCRIPTION,
+        response_description="One result per text, in request order.",
     )
     return DoorContribution(
         router=router,
