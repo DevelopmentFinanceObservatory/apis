@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import functools
 from dataclasses import replace
+from urllib.parse import urlencode
 
 import pytest
 from httpx import Response
@@ -26,7 +27,7 @@ from datasets_api.config import DatasetsBuildSettings
 from datasets_api.deps import DepsCell
 from datasets_api.doors.files import build_files_door
 from datasets_api.doors.observations import build_observations_door, read_snapshot_observations
-from datasets_api.doors.pin import build_pin_door, pin_artifact
+from datasets_api.doors.pin import build_pin_door, pin_version_artifact
 from datasets_api.doors.refresh import build_refresh_door
 from datasets_api.doors.snapshot import build_snapshot_door
 from datasets_api.kinds.spec_id import resolve_served_definition
@@ -55,7 +56,7 @@ from ._snapshot_doubles import (
     make_client_for_door,
 )
 from .conftest import FakeDatasetStore
-from .test_pin_door import FakeArtifactReferenceWriter
+from .test_pin_door import FakeArtifactReferenceWriter, _ledger, _spent
 
 
 def _posted_identity() -> dict:
@@ -207,7 +208,7 @@ def test_the_files_door_resolves_a_link_under_the_posted_id(case: str):
 
 
 def _pin(reader: FakeSnapshotReader, store, location, references) -> None:
-    pin_artifact(
+    pin_version_artifact(
         id=_POSTED.spec_id,
         content_version="cv1",
         artifact_digest=location.artifact_digest,
@@ -234,6 +235,50 @@ def test_a_pin_under_the_posted_id_references_the_id_the_version_is_recorded_und
         return
     _pin(reader, store, location, references)
     assert [key[2] for key in references.records] == [subject_id]
+
+
+def test_a_pin_under_the_posted_id_answers_the_link_of_the_served_id_and_a_repeat_spends_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setenv("DFO_PUBLIC_SITE_URL", "https://sentinel-site.example")
+    monkeypatch.setenv("DFO_CALLER_HMAC_KEY", "test-caller-key")
+    store = FakeArtifactStore()
+    reader, subject_id, location = _recorded("served", store)
+    assert subject_id != _POSTED.spec_id
+    ledger = _ledger(pin=5)
+    settings = DatasetsBuildSettings.from_env()
+    door = build_pin_door(
+        deps=fake_deps_cell(
+            settings=settings,
+            spec_reader=_spec_reader(),
+            snapshot_reader=reader,
+            artifact_store=store,
+            reference_writer=FakeArtifactReferenceWriter(),
+            allowances=ledger,
+            now=lambda: _NOW,
+        ),
+        settings=settings,
+        allowed_principals=frozenset(),
+    )
+    client = make_client_for_door(door)
+
+    def pin() -> dict:
+        resp = client.post(
+            f"/api/datasets/{_POSTED.spec_id}/cv1/pin",
+            json={"artifact_digest": location.artifact_digest},
+            headers={"x-forwarded-for": "203.0.113.7"},
+        )
+        assert resp.status_code == 200, resp.text
+        return resp.json()["pinned"]
+
+    first = pin()
+    spent = _spent(ledger)
+    second = pin()
+
+    expected = "https://sentinel-site.example/data?" + urlencode({"spec": subject_id, "v": "cv1"})
+    assert first["url"] == second["url"] == expected
+    assert first["id"] == _POSTED.spec_id
+    assert spent and _spent(ledger) == spent
 
 
 def test_a_pin_rechecks_a_revocation_under_the_posted_id_at_the_write():
@@ -422,7 +467,7 @@ def _outcome(door: str, *, spec_store: FakeDatasetStore, recorded_under: str) ->
         return ("found" if resp.status_code == 302 else resp.json()["code"]), store.signings
     try:
         if door == "pin":
-            pin_artifact(
+            pin_version_artifact(
                 id=_POSTED.spec_id,
                 content_version="cv1",
                 artifact_digest=location.artifact_digest,

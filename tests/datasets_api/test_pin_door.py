@@ -1,4 +1,4 @@
-"""Tests `pin_artifact` decisions with in-memory fakes and the door's HTTP permission checks."""
+"""Tests `pin_version_artifact` decisions with in-memory fakes and the door's HTTP permission checks."""
 
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ from datasets_api.doors.pin import (
     OpenPinBudgetExhausted,
     PinBudgetExhausted,
     build_pin_door,
-    pin_artifact,
+    pin_version_artifact,
 )
 from datasets_api.reference_store import (
     ARTIFACT_REFERENCE_WRITE_FAILED_MARKER,
@@ -209,7 +209,7 @@ class BlockingFakeArtifactReferenceWriter(FakeArtifactReferenceWriter):
 
 def test_unregistered_id_refuses_spec_not_found():
     with pytest.raises(SpecNotFound):
-        pin_artifact(
+        pin_version_artifact(
             id="spec_unknown",
             content_version="cv1",
             artifact_digest="sha256:aaa",
@@ -225,7 +225,7 @@ def test_unregistered_id_refuses_spec_not_found():
 
 def test_unknown_content_version_refuses_snapshot_not_found():
     with pytest.raises(SnapshotNotFound):
-        pin_artifact(
+        pin_version_artifact(
             id="spec_a",
             content_version="cv_unknown",
             artifact_digest="sha256:aaa",
@@ -245,7 +245,7 @@ def test_a_revoked_version_refuses_snapshot_revoked():
         revocations={("spec_a", "cv1"): Revocation(reason=None, revoked_at=_NOW)},
     )
     with pytest.raises(SnapshotRevoked):
-        pin_artifact(
+        pin_version_artifact(
             id="spec_a",
             content_version="cv1",
             artifact_digest="sha256:aaa",
@@ -263,7 +263,7 @@ def test_a_digest_never_linked_to_this_version_refuses_artifact_not_found():
     store_artifact_store = object()  # not touched: refused before any store call
     reader = FakeSnapshotReader(versions={("spec_a", "cv1"): _version()})
     with pytest.raises(ArtifactNotFound):
-        pin_artifact(
+        pin_version_artifact(
             id="spec_a",
             content_version="cv1",
             artifact_digest="sha256:never-linked",
@@ -288,7 +288,7 @@ def test_a_digest_only_in_the_working_tier_and_expired_refuses_artifact_expired(
         locations={("spec_a", "cv1"): [location]},
     )
     with pytest.raises(ArtifactExpired):
-        pin_artifact(
+        pin_version_artifact(
             id="spec_a",
             content_version="cv1",
             artifact_digest=location.artifact_digest,
@@ -321,7 +321,7 @@ def test_a_revocation_landing_during_the_copy_window_is_caught_at_reference_writ
     )
 
     with pytest.raises(SnapshotRevoked):
-        pin_artifact(
+        pin_version_artifact(
             id="spec_a",
             content_version="cv1",
             artifact_digest=location.artifact_digest,
@@ -348,7 +348,7 @@ def test_pinning_a_working_tier_artifact_copies_it_and_records_a_reference():
     )
     reference_writer = FakeArtifactReferenceWriter()
 
-    pinned_at = pin_artifact(
+    pinned_at = pin_version_artifact(
         id="spec_a",
         content_version="cv1",
         artifact_digest=location.artifact_digest,
@@ -359,7 +359,7 @@ def test_pinning_a_working_tier_artifact_copies_it_and_records_a_reference():
         reference_writer=reference_writer,
         allowances=_ledger(),
         now=lambda: _NOW,
-    )
+    ).pinned_at
 
     assert pinned_at == _NOW
     assert (location.artifact_digest, Tier.pinned.value) in store._objects
@@ -389,7 +389,7 @@ def test_pinning_an_already_pinned_artifact_does_not_re_copy():
     )
     reference_writer = FakeArtifactReferenceWriter()
 
-    pin_artifact(
+    pin_version_artifact(
         id="spec_a",
         content_version="cv1",
         artifact_digest=location.artifact_digest,
@@ -440,7 +440,7 @@ def _pin_parquet(
     writer: FakeArtifactReferenceWriter,
     digest: str,
 ) -> datetime:
-    return pin_artifact(
+    return pin_version_artifact(
         id="spec_a",
         content_version="cv1",
         artifact_digest=digest,
@@ -451,7 +451,7 @@ def _pin_parquet(
         reference_writer=writer,
         allowances=_ledger(),
         now=lambda: _NOW,
-    )
+    ).pinned_at
 
 
 @pytest.mark.parametrize("kind", sorted(_FRAME_KINDS))
@@ -568,7 +568,7 @@ def _pin_named(store, location, ledger: LiveAllowanceLedger, *, caller: Caller |
         locations={("spec_a", "cv1"): [location]},
     )
     writer = FakeArtifactReferenceWriter()
-    pinned_at = pin_artifact(
+    pinned_at = pin_version_artifact(
         id="spec_a",
         content_version="cv1",
         artifact_digest=location.artifact_digest,
@@ -580,7 +580,7 @@ def _pin_named(store, location, ledger: LiveAllowanceLedger, *, caller: Caller |
         allowances=ledger,
         now=lambda: _NOW,
         caller=caller,
-    )
+    ).pinned_at
     return pinned_at, writer
 
 
@@ -782,7 +782,7 @@ def test_a_link_replaced_during_the_copy_refuses_artifact_not_found_without_the_
     )
 
     with caplog.at_level(logging.ERROR), pytest.raises(ArtifactNotFound):
-        pin_artifact(
+        pin_version_artifact(
             id="spec_a",
             content_version="cv1",
             artifact_digest=location.artifact_digest,
@@ -845,7 +845,7 @@ def test_repeat_pin_by_the_same_principal_reports_the_original_pinned_at():
     )
     reference_writer = FakeArtifactReferenceWriter()
 
-    first = pin_artifact(
+    first = pin_version_artifact(
         id="spec_a",
         content_version="cv1",
         artifact_digest=location.artifact_digest,
@@ -856,9 +856,9 @@ def test_repeat_pin_by_the_same_principal_reports_the_original_pinned_at():
         reference_writer=reference_writer,
         allowances=_ledger(),
         now=lambda: _NOW,
-    )
+    ).pinned_at
     later = datetime(2026, 7, 1, tzinfo=UTC)
-    second = pin_artifact(
+    second = pin_version_artifact(
         id="spec_a",
         content_version="cv1",
         artifact_digest=location.artifact_digest,
@@ -869,7 +869,7 @@ def test_repeat_pin_by_the_same_principal_reports_the_original_pinned_at():
         reference_writer=reference_writer,
         allowances=_ledger(),
         now=lambda: later,
-    )
+    ).pinned_at
 
     assert first == second == _NOW
 
@@ -893,7 +893,7 @@ def test_reference_write_failure_after_the_copy_logs_the_marker_and_an_identical
     writer = FlakyOnceArtifactReferenceWriter()
 
     def _pin(*, now: datetime) -> datetime:
-        return pin_artifact(
+        return pin_version_artifact(
             id="spec_a",
             content_version="cv1",
             artifact_digest=location.artifact_digest,
@@ -904,7 +904,7 @@ def test_reference_write_failure_after_the_copy_logs_the_marker_and_an_identical
             reference_writer=writer,
             allowances=_ledger(),
             now=lambda: now,
-        )
+        ).pinned_at
 
     with caplog.at_level(logging.ERROR), pytest.raises(DatasetsStoreUnavailable) as excinfo:
         _pin(now=_NOW)
@@ -923,7 +923,7 @@ def test_reference_write_failure_after_the_copy_logs_the_marker_and_an_identical
     assert "already_pinned=False" in caplog.text
 
     # The copy already landed before the reference write failed, and stays
-    # -- pin_artifact never compensates with a delete of it.
+    # -- pin_version_artifact never compensates with a delete of it.
     assert (location.artifact_digest, Tier.pinned.value) in store._objects
 
     pinned_at = _pin(now=_NOW)

@@ -30,7 +30,7 @@ from datasets_api.codes import DATASETS_CODE_CATALOGUE
 from datasets_api.config import DEFAULT_FRAME1_DECODE_MAX_BYTES, DatasetsBuildSettings
 from datasets_api.deps import build_ledger
 from datasets_api.doors.observations import build_observations_door, observations_body
-from datasets_api.doors.pin import pin_artifact
+from datasets_api.doors.pin import pin_version_artifact
 from datasets_api.ledger import ByteLedger, CallerClass
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
 from dfo_platform.app import Surface, create_app
@@ -1226,7 +1226,7 @@ def test_a_version_pinned_then_read_31_days_later_returns_its_observations():
     reader = StoreBackedSnapshotReader(store=store)
     world = _standard_world(reader=reader, store=store)
     csv = reader.locations[(_SPEC, _CV)][0]
-    pin_artifact(
+    pin_version_artifact(
         id=_SPEC,
         content_version=_CV,
         artifact_digest=csv.artifact_digest,
