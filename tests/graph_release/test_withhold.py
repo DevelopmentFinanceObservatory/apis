@@ -142,7 +142,10 @@ def test_withholding_iati_removes_what_iati_alone_declares() -> None:
     ((quantity, before),) = zip(withheld.quantities, DECLARATIONS.quantities, strict=True)
     assert quantity.datasets == tuple(d for d in before.datasets if d != _IATI)
     assert _IATI not in quantity.caveats
-    assert withheld.concepts == DECLARATIONS.concepts
+    changed = [
+        b.id for a, b in zip(withheld.concepts, DECLARATIONS.concepts, strict=True) if a != b
+    ]
+    assert changed == ["oda_loans"]
 
 
 def test_withholding_prunes_each_declaration_scoped_to_the_withheld_dataset() -> None:

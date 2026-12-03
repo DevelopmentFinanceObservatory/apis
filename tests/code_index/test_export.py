@@ -3738,6 +3738,26 @@ def _concept(concept_id: str, *members: tuple[str, ...], absent: tuple[str, ...]
         pytest.param(
             [_concept("x", ("sysA", "A9"), ("sysB", "B1"))], "no sysA row", id="missing-code"
         ),
+        pytest.param(
+            [
+                Concept(
+                    id="x",
+                    members=(
+                        ConceptMember(
+                            codes=(
+                                MemberCodes(
+                                    code_system="sysA",
+                                    codes=("A1",),
+                                    dataset_codes={"dataset/X": ("A2",)},
+                                ),
+                            )
+                        ),
+                    ),
+                )
+            ],
+            "ties sysA codes it does not bind",
+            id="dataset-code-not-bound",
+        ),
     ],
 )
 def test_a_malformed_concept_refuses(concepts, message):

@@ -16,6 +16,7 @@ from code_index.declarations import CODE_SYSTEMS, CONCEPTS, QUANTITIES
 from code_index.loader import parse_index
 from code_index.query import CodeIndex
 from code_index.types import ConceptMember, MemberCodes
+from graph_release.declarations import DECLARATIONS, withhold_datasets
 from tests.code_index.support import INDEX_FIXTURE, PRODUCTION_CODES, load_index
 
 _CRS = "provenance/OECDCreditorReportingSystem"
@@ -24,6 +25,7 @@ _DAC2A = "provenance/OECDDAC2A"
 _DAC2B = "provenance/OECDDAC2B"
 _IATI = "dataset/InternationalAidTransparencyInitiative"
 _HUMANITARIAN = ("CRSPurposeCode720", "CRSPurposeCode730", "CRSPurposeCode740")
+_LOAN_FINANCE = ("CRSTypeOfFinance420", "CRSTypeOfFinance430", "CRSTypeOfFinance500")
 
 
 @pytest.fixture(scope="module")
@@ -55,22 +57,46 @@ def _production_codes() -> dict[str, str]:
 def test_every_concept_member_names_a_code_each_recorded_graph_holds(index: CodeIndex, graph: str):
     """The export refuses a concept naming a code of an enumerated system that the graph does
     not hold (`code_index.export._check_concepts`), so each concept member must name codes
-    that dev's graph (`INDEX_FIXTURE`), which holds IATI, and production's, which does not,
-    both hold. Production withholds IATI's `iatiTransactionType` with every member binding it,
-    so production checks only the systems it enumerates."""
+    that dev's graph (`INDEX_FIXTURE`), which holds IATI, holds, and the members production
+    builds with, IATI withheld, must name codes production's graph holds. Production withholds
+    IATI's `iatiTransactionType` with every member binding it, and the codes only IATI's
+    ontology defines (`MemberCodes.dataset_codes`)."""
     if graph == "dev":
         codes = {row.dcid: row.code_system for row in index.codes}
-        checked = {system.code_system for system in CODE_SYSTEMS}
+        concepts = CONCEPTS
     else:
         codes = _production_codes()
-        checked = set(codes.values())
-    for concept in CONCEPTS:
+        concepts = withhold_datasets(DECLARATIONS, ["IATI"]).concepts
+        assert set(codes.values()) == {system.code_system for system in CODE_SYSTEMS} - {
+            "iatiTransactionType"
+        }
+    for concept in concepts:
         for member in concept.members:
             for entry in member.codes:
-                if entry.code_system not in checked:
-                    continue
                 for dcid in entry.codes:
                     assert codes.get(dcid) == entry.code_system, (concept.id, dcid)
+
+
+@pytest.mark.parametrize(
+    ("withheld", "finance"),
+    [
+        pytest.param((), ("CRSTypeOfFinance400", *_LOAN_FINANCE), id="iati-held"),
+        pytest.param(("IATI",), _LOAN_FINANCE, id="iati-withheld"),
+    ],
+)
+def test_oda_loans_names_the_iati_loan_type_only_where_iati_is_held(
+    withheld: tuple[str, ...], finance: tuple[str, ...]
+):
+    """IATI loans state finance types 410 and 411, children of the withdrawn type 400 that
+    only IATI's ontology defines, so the CRS member of `oda_loans` names 400 where the release
+    holds IATI and leaves it out where IATI is withheld."""
+    concepts = withhold_datasets(DECLARATIONS, withheld).concepts
+    (loans,) = (concept for concept in concepts if concept.id == "oda_loans")
+
+    assert [member.bindings().get("crsTypeOfFinance") for member in loans.members] == [
+        frozenset(finance),
+        None,
+    ]
 
 
 @pytest.mark.parametrize(
@@ -155,6 +181,17 @@ def test_every_concept_member_names_a_code_each_recorded_graph_holds(index: Code
             {"crsTypeOfFlow": {"CRSTypeOfFlow10"}, "crsTypeOfFinance": {"CRSTypeOfFinance100"}},
             "narrower",
             id="oda-grants-dac2a-to-crs-spans-two-systems",
+        ),
+        pytest.param(
+            {"dac2aAidType": ["DAC2aAidType218"]},
+            _IATI,
+            "counterpart",
+            {
+                "crsTypeOfFlow": {"CRSTypeOfFlow10"},
+                "crsTypeOfFinance": {"CRSTypeOfFinance400", *_LOAN_FINANCE},
+            },
+            "narrower",
+            id="oda-loans-dac2a-to-iati-reads-the-iati-loan-type",
         ),
         pytest.param(
             {"crsPurpose": ["CRSPurposeCode600"]},
@@ -345,3 +382,37 @@ def test_the_loader_drops_a_member_or_nesting_naming_a_code_the_release_lacks(
         ("DAC2aAidType216", "DAC2aAidType206"),
     )
     assert "DAC2aAidTypeMissing" in caplog.text and "refugees_in_donor" in caplog.text
+
+
+def test_the_loader_serves_a_member_less_the_codes_only_an_absent_dataset_defines():
+    """An index holding no row of the dataset whose ontology alone defines a code serves the
+    member without that code, as production's index, which holds no IATI, serves `oda_loans`
+    without `CRSTypeOfFinance400`."""
+    absent = "dataset/NotHeld"
+    concepts = tuple(
+        dataclasses.replace(
+            concept,
+            members=tuple(
+                dataclasses.replace(
+                    member,
+                    codes=tuple(
+                        dataclasses.replace(entry, dataset_codes={absent: ("CRSTypeOfFinance400",)})
+                        if entry.dataset_codes
+                        else entry
+                        for entry in member.codes
+                    ),
+                )
+                for member in concept.members
+            ),
+        )
+        for concept in CONCEPTS
+    )
+
+    index = parse_index(_document(), source="fixture", concepts=concepts)
+
+    loans = index.concept("oda_loans")
+    assert loans is not None
+    assert [member.bindings().get("crsTypeOfFinance") for member in loans.members] == [
+        frozenset(_LOAN_FINANCE),
+        None,
+    ]

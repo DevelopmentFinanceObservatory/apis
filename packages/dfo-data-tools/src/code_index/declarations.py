@@ -1497,10 +1497,11 @@ CONCEPTS: tuple[Concept, ...] = (
     # DAC2a's grants (201) hold its debt forgiveness grants (212), which the CRS files under
     # the debt-relief finance types, so the CRS's ODA grants are narrower. Its loans and other
     # long-term capital (218) hold rescheduled debt (214) and equity (217). The CRS member
-    # names debt instruments (420), which hold standard loans (421), mezzanine finance (430)
-    # and equity (500), and leaves rescheduling under debt relief. It leaves out the withdrawn
-    # loan type 400, which only the IATI import defines, so a graph without IATI holds no node
-    # of it. DAC1 reports grants and loans split into bilateral and multilateral lines with no
+    # names debt instruments (420, the parent of standard loans 421), mezzanine finance (430)
+    # and equity (500), and leaves rescheduling under debt relief. It names the withdrawn loan
+    # type 400 too, the parent of 410 and 411, which IATI loans state. Only IATI's ontology
+    # defines 400, so the member ties it to IATI and a graph without IATI reads 420, 430 and
+    # 500. DAC1 reports grants and loans split into bilateral and multilateral lines with no
     # total, so it states no counterpart of either.
     Concept(
         id="oda_grants",
@@ -1517,14 +1518,18 @@ CONCEPTS: tuple[Concept, ...] = (
     Concept(
         id="oda_loans",
         members=(
-            _member(
-                ("crsTypeOfFlow", ("CRSTypeOfFlow10",)),
-                (
-                    "crsTypeOfFinance",
-                    (
-                        "CRSTypeOfFinance420",
-                        "CRSTypeOfFinance430",
-                        "CRSTypeOfFinance500",
+            ConceptMember(
+                codes=(
+                    MemberCodes(code_system="crsTypeOfFlow", codes=("CRSTypeOfFlow10",)),
+                    MemberCodes(
+                        code_system="crsTypeOfFinance",
+                        codes=(
+                            "CRSTypeOfFinance400",
+                            "CRSTypeOfFinance420",
+                            "CRSTypeOfFinance430",
+                            "CRSTypeOfFinance500",
+                        ),
+                        dataset_codes={_IATI: ("CRSTypeOfFinance400",)},
                     ),
                 ),
                 relation="narrower",

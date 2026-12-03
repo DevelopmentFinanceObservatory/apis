@@ -264,7 +264,8 @@ def withhold_datasets(declarations: Declarations, names: Collection[str]) -> Dec
     of a withheld dataset, a quantity's datasets, caveats and scopes (the quantity going when
     fewer than two datasets remain, as `code_index.loader` serves it), and a concept's members
     binding a removed system and its `absent` entries naming one (the concept going when no
-    member remains). `Declarations.withheld` records the withheld datasets as `declarations`
+    member remains), and a member's codes that only a withheld dataset defines
+    (`MemberCodes.dataset_codes`). `Declarations.withheld` records the withheld datasets as `declarations`
     declares them and the code systems removed, added to any `declarations` already records.
 
     Raises `WithholdRefused` where a name matches no declared dataset, where it names a
@@ -313,7 +314,7 @@ def withhold_datasets(declarations: Declarations, names: Collection[str]) -> Dec
         raise WithholdRefused(f"declared composites read withheld datasets: {read}")
     _refuse_removed_systems(removed, datasets, composites, code_systems)
 
-    concepts = _concepts_without(declarations.concepts, frozenset(removed))
+    concepts = _concepts_without(declarations.concepts, frozenset(removed), withheld)
     whole_totals = {
         party: dataclasses.replace(
             total, datasets={d: w for d, w in total.datasets.items() if d not in withheld}
@@ -417,12 +418,21 @@ def _refuse_removed_systems(
         )
 
 
-def _concepts_without(concepts: Sequence[Concept], removed: frozenset[str]) -> tuple[Concept, ...]:
+def _concepts_without(
+    concepts: Sequence[Concept], removed: frozenset[str], withheld: frozenset[str]
+) -> tuple[Concept, ...]:
     """`concepts` less each member binding a code system of `removed` and each `absent` entry
-    naming one, and less every concept left with no member."""
+    naming one, each member's entries less the codes only `withheld` datasets define
+    (`MemberCodes.dataset_codes`), and less every concept left with no member."""
     kept: list[Concept] = []
     for concept in concepts:
-        members = tuple(member for member in concept.members if not member.code_systems & removed)
+        members = tuple(
+            dataclasses.replace(
+                member, codes=tuple(entry.without_datasets(withheld) for entry in member.codes)
+            )
+            for member in concept.members
+            if not member.code_systems & removed
+        )
         if members:
             kept.append(
                 dataclasses.replace(

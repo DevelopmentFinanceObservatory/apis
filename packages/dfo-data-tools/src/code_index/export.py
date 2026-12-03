@@ -871,7 +871,8 @@ def _check_concepts(
     """Raise `ExportRefused` where `concepts` contradict themselves or the exported codes.
 
     A concept id is declared once. A concept states each code system once, by one member or
-    in `absent`, and a member binds each code system once and at least one code of each.
+    in `absent`, and a member binds each code system once and at least one code of each,
+    and ties to a dataset (`MemberCodes.dataset_codes`) only codes it binds.
     Two members of different concepts may not bind the same codes, since a binding reads as
     one concept. A member naming a code of an exported system (`exported_systems`) must name
     a code row of that system; a member of a system the export does not enumerate is not
@@ -905,6 +906,14 @@ def _check_concepts(
                 if not entry.codes or len(set(entry.codes)) != len(entry.codes):
                     raise ExportRefused(
                         f"concept {concept.id!r} binds {entry.code_system} to {entry.codes!r}"
+                    )
+                if stray := sorted(
+                    {code for codes in entry.dataset_codes.values() for code in codes}
+                    - set(entry.codes)
+                ):
+                    raise ExportRefused(
+                        f"concept {concept.id!r} ties {entry.code_system} codes it does not "
+                        f"bind to datasets: {stray}"
                     )
                 if entry.code_system not in exported_systems:
                     continue

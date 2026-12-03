@@ -655,10 +655,39 @@ members differ from the concept, so neither scope is known to hold the other."""
 
 @dataclass(frozen=True, slots=True)
 class MemberCodes:
-    """Codes of one code system that a `ConceptMember` binds together."""
+    """Codes of one code system that a `ConceptMember` binds together.
+
+    `dataset_codes` names, by dataset id, the codes of `codes` that only that dataset's import
+    defines, so a graph without the dataset holds no node of them. The CRS's withdrawn loan
+    type `CRSTypeOfFinance400` reaches the graph only through IATI's ontology. Withholding the
+    dataset drops its codes (`graph_release.declarations.withhold_datasets`), and an index
+    that holds no row of the dataset serves the entry without them
+    (`code_index.loader.parse_index`)."""
 
     code_system: str
     codes: tuple[str, ...]
+    dataset_codes: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+
+    def without_datasets(self, datasets: Collection[str]) -> MemberCodes:
+        """The entry less the codes only `datasets` define, and less those datasets'
+        `dataset_codes`."""
+        if not self.dataset_codes.keys() & set(datasets):
+            return self
+        dropped = {
+            code
+            for dataset, codes in self.dataset_codes.items()
+            if dataset in datasets
+            for code in codes
+        }
+        return MemberCodes(
+            code_system=self.code_system,
+            codes=tuple(code for code in self.codes if code not in dropped),
+            dataset_codes={
+                dataset: codes
+                for dataset, codes in self.dataset_codes.items()
+                if dataset not in datasets
+            },
+        )
 
 
 @dataclass(frozen=True, slots=True)

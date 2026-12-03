@@ -9,7 +9,7 @@ import itertools
 import json
 import logging
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import TypeGuard, cast, get_args
 
 from code_index.declarations import CODE_SYSTEMS, COMPOSITES, CONCEPTS, QUANTITIES, CodeSystemConfig
@@ -211,7 +211,7 @@ def parse_index(
     served_quantities = _check_quantities(quantities, datasets)
     declarations = _with_code_system_rules(declarations, code_systems)
     served_concepts, declarations = _served_concepts(
-        concepts, served_quantities, declarations, codes
+        concepts, served_quantities, declarations, codes, {dataset.id for dataset in datasets}
     )
     return CodeIndex(
         stamp=stamp,
@@ -299,11 +299,14 @@ def _served_concepts(
     quantities: Sequence[Quantity],
     declarations: Sequence[CodeSystemDeclaration],
     codes: Sequence[CodeRow],
+    datasets: Collection[str],
 ) -> tuple[tuple[Concept, ...], list[CodeSystemDeclaration]]:
-    """`concepts` and `declarations` as the index serves them: each concept less the members
-    naming a code of a declared system that the index holds no row of, and each declaration
-    less the `nested_within` pairs naming a code of its system the index does not hold. Each
-    dropped member or pair is logged at WARNING, and a dropped member reads as undeclared for its
+    """`concepts` and `declarations` as the index serves them: each concept's members less
+    the codes only a dataset outside `datasets`, the datasets the index holds, defines
+    (`MemberCodes.dataset_codes`), each concept less the members left binding no code of a
+    system or naming a code of a declared system that the index holds no row of, and each
+    declaration less the `nested_within` pairs naming a code of its system the index does not
+    hold. Each dropped member or pair is logged at WARNING, and a dropped member reads as undeclared for its
     concept (`CodeIndex.counterpart`). The export refuses both
     (`code_index.export._check_concepts`, `_check_nested_within`), so only a deploy whose
     declarations name a code the served release predates drops any.
@@ -331,12 +334,26 @@ def _served_concepts(
         if len(set(stated)) != len(stated):
             raise IndexFormatError(f"concept {concept.id!r} states a code system more than once")
         kept: list[ConceptMember] = []
-        for member in concept.members:
-            key = frozenset(member.bindings().items())
+        for declared_member in concept.members:
+            key = frozenset(declared_member.bindings().items())
             if owner.setdefault(key, concept.id) != concept.id:
                 raise IndexFormatError(
                     f"concepts {owner[key]!r} and {concept.id!r} bind the same codes"
                 )
+            member = dataclasses.replace(
+                declared_member,
+                codes=tuple(
+                    entry.without_datasets(entry.dataset_codes.keys() - datasets)
+                    for entry in declared_member.codes
+                ),
+            )
+            if emptied := [entry.code_system for entry in member.codes if not entry.codes]:
+                logger.warning(
+                    "concept %s drops a member whose %s codes only datasets the index lacks define",
+                    concept.id,
+                    emptied,
+                )
+                continue
             lacking = [
                 dcid for entry in member.codes for dcid in missing(entry.code_system, entry.codes)
             ]
