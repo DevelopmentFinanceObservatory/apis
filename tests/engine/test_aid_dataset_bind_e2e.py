@@ -240,9 +240,11 @@ def _read_recorded_exclusions(monkeypatch: pytest.MonkeyPatch) -> None:
     """Read what each question leaves out from the recorded reads, through this module's
     doubles; any other double reads nothing left out."""
 
-    async def read(query: str, *, llm: object) -> tuple[ExclusionRead, dict | None, AnyAgreement]:
+    async def read(
+        query: str, *, llm: object, sources: object = None
+    ) -> tuple[ExclusionRead, dict | None, AnyAgreement]:
         if isinstance(llm, _RecordedLLM | _ScriptedLLM):
-            return await exclusion_read.read_exclusions(query, llm=llm)
+            return await exclusion_read.read_exclusions(query, llm=llm, sources=sources)
         return ExclusionRead(exclusions=[]), None, FixedAgreement(True)
 
     monkeypatch.setattr(raw_text, "read_exclusions", read)
@@ -1703,7 +1705,7 @@ def test_a_cue_before_a_list_puts_every_place_of_it_on_its_end(monkeypatch: pyte
     answers both on the recipient end. The question leaves nothing out."""
 
     async def nothing_left_out(
-        query: str, *, llm: object
+        query: str, *, llm: object, sources: object = None
     ) -> tuple[ExclusionRead, None, AnyAgreement]:
         return ExclusionRead(exclusions=[]), None, FixedAgreement(True)
 
@@ -3099,7 +3101,7 @@ def test_the_aid_type_default_binds_where_the_reply_bound_its_unnamed_root(
     override applies and the warning shows it. The question leaves nothing out."""
 
     async def nothing_left_out(
-        query: str, *, llm: object
+        query: str, *, llm: object, sources: object = None
     ) -> tuple[ExclusionRead, None, AnyAgreement]:
         return ExclusionRead(exclusions=[]), None, FixedAgreement(True)
 

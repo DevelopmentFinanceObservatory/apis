@@ -1010,10 +1010,13 @@ async def _phase_prune_and_rank(state: ResolveState) -> RegionResult | None:
     as for an excluding part whose filter removed nothing the menu would have offered.
     Falling
     through leaves ``_phase_bind`` to call the model. An excluding source mention that
-    publishes none of the recalled shapes is marked idle on the scope
-    (`with_idle_exclusions`), and its pass's outcome warns that it removed nothing unless
-    the answer's scope shows it withheld a composite (`pipeline._stating_idle_exclusions`),
-    and no refusal names it.
+    publishes none of the recalled shapes the part ranks (`_clears_floor`) is marked idle on
+    the scope (`with_idle_exclusions`), since leaving out a shape below the score floor
+    removes nothing: "ODA" recalls ozone shapes the World Bank's datasets publish, and
+    "ODA to Nigeria excluding the World Bank" leaves the World Bank idle as "official
+    development assistance to Nigeria excluding the World Bank" does. Its pass's outcome
+    warns that it removed nothing unless the answer's scope shows it withheld a composite
+    (`pipeline._stating_idle_exclusions`), and no refusal names it.
 
     A part whose run seats no menu, refusing or with only a not-electable list, and whose
     recall holds a shape of a five-tuple a house default dataset publishes, the CRS, DAC1
@@ -1540,7 +1543,10 @@ async def _prune_and_rank(
     the raw query (`ResolveState.query_text`). `held` holds the events of a first run,
     released once it seats a menu, and `quantity_reads` the quantity reads of the
     phase's runs (`_read_stated_quantity`)."""
-    state.scope = with_idle_exclusions(state.scope, state.shapes_found)
+    # A shape below the score floor ranks nothing, so leaving it out removes nothing.
+    state.scope = with_idle_exclusions(
+        state.scope, [s for s in state.shapes_found if _clears_floor(s)]
+    )
     _log_pool_origins(state.shapes_found)
     only_excludes = state.scope is not None and not state.scope.named
     candidates = _dataset_candidates(state.shapes_found, None if only_excludes else state.scope)
@@ -1575,11 +1581,7 @@ async def _prune_and_rank(
     # bind from. A role-bearing shape the index does not carry, a debt series, holds only
     # its recalled members, so a weak score is the whole of its claim to the question and
     # the floor applies.
-    floored = [
-        s
-        for s in candidates
-        if (is_role_bearing(s) and index_carries_shape(s)) or _meets_score_floor(s)
-    ]
+    floored = [s for s in candidates if _clears_floor(s)]
     # When the query's places name both flow ends and a role-bearing shape outranks the
     # subject-only ones (`_role_bearing_outranks`), admissibility refuses every subject-only
     # shape `role_incompatible` (`subject_shapes_refused`). Shapes refused on their measure
@@ -1857,6 +1859,12 @@ async def _read_availability(
             )
         )
     return read
+
+
+def _clears_floor(shape: ShapeDraft) -> bool:
+    """Whether `shape` stays in the pool the part ranks: a role-bearing shape the index
+    carries, or one whose recall score clears its pool's floor (`_meets_score_floor`)."""
+    return (is_role_bearing(shape) and index_carries_shape(shape)) or _meets_score_floor(shape)
 
 
 def _meets_score_floor(shape: ShapeDraft) -> bool:
@@ -4808,6 +4816,9 @@ def served_member_names(state: ResolveState) -> dict[str, str | None]:
     return {dcid: read_name(arcs.get(dcid, {}), dcid) for dcid in served}
 
 
+# Pure in `label`. One resolve reads the same member names tens of thousands of times,
+# and 16,384 entries hold the distinct labels of a resolve with room to spare.
+@functools.lru_cache(maxsize=16_384)
 def _label_words(label: str) -> frozenset[str]:
     """The words of `label`, folded as the code index folds words (`fold_word`), with the
     initials of each run of two or more of its content words (`_initialisms`), so "GDP" is
@@ -6454,6 +6465,7 @@ async def _phase_bind(state: ResolveState) -> RegionResult | None:
     t0 = now_ms()
     bind_result: _UniversalBindOutput
     _bind_usage: dict | None = None
+    jev_ms: int | None = None
     code = state.source_code
     bind_call = (
         _bind_on_code(state, request, policies=policies)
@@ -6476,6 +6488,7 @@ async def _phase_bind(state: ResolveState) -> RegionResult | None:
         try:
             decision, _bind_usage = await bind_task
             state.bind_decision = decision
+            jev_ms = decision.jev_ms
             bind_result = decision.output
         except LLMOutputRefused as exc:
             # The schema refuses a binding that names no value, so a model that answers
@@ -6527,7 +6540,15 @@ async def _phase_bind(state: ResolveState) -> RegionResult | None:
         if not bind_task.done():
             bind_task.cancel()
             await asyncio.gather(bind_task, return_exceptions=True)
-    state.timing["bind"] = now_ms() - t0
+    bind_ms = now_ms() - t0
+    # `bind` books the step's wall time less the bind call's Jev requests, which book apart
+    # as `jev_bind`, so a part's `total` counts each millisecond once. The step event
+    # reports the whole wall time.
+    if jev_ms is None:
+        state.timing.pop("jev_bind", None)
+    else:
+        state.timing["jev_bind"] = min(jev_ms, bind_ms)
+    state.timing["bind"] = bind_ms - state.timing.get("jev_bind", 0)
     # A call that broke the house-policy contract logs its breach in place of a decision.
     if breach is None:
         _log_bind_decision(state, None if refusal is not None else state.bind_decision)
@@ -6535,7 +6556,7 @@ async def _phase_bind(state: ResolveState) -> RegionResult | None:
         state.emit,
         state.variable_index,
         "bind",
-        ms=state.timing["bind"],
+        ms=bind_ms,
     )
     if breach is not None:
         # A binder that breaks the house-policy contract has an election nobody can

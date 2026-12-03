@@ -83,11 +83,14 @@ is then read as a dataset root naming that version is (`LiveRootSource._stored_h
 key alike. Every root of one dataset reads that one version, and the head's check is submitted
 once.
 
-Every root resolves in one step from records (`LiveRootSource._resolution`), whatever the
-source's mode, to the version it reads, the options it is read with and its StatVars, and to
-what the records leave open: nothing, a rendering of a version they name, a sum or cut whose
-version its render makes, or StatVars only the version's stored frame names. The mode decides
-only where that is carried out (`LiveRootSource._carried_out`). A rendering of a version the
+Every root is planned from records (`LiveRootSource._planned`), whatever the source's mode,
+to the version it reads, the options it is read with and its StatVars (`RootPlan`), or to the
+fact the records leave open (`Needs`): a head only a settle names, StatVars only the version's
+stored frame names, or a sum or cut whose version its render makes. The source acquires that
+fact as its mode says (`LiveRootSource._acquire`) and plans the root again, at most
+`_MOST_PLANS` times. The writes a plan's reads make (`_Effect`) are applied once its planning
+ends, each once a request (`CarriedReads.apply`), and a root refused for its pin makes none,
+since its pin is checked first (`_pin_verdict`). A rendering of a version the
 records name, an unminted rendering whose file is not served, its party-kind file named by the
 stamp a render now writes, or under `latest: "stored"` a recorded sum or cut whose file is not
 served, renders when the root is located (`_Deferred`). With `defer_renders` a sum or cut whose
@@ -104,7 +107,7 @@ import logging
 import threading
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import nullcontext
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from functools import cached_property, partial
 from typing import Any, Literal, cast
@@ -596,9 +599,23 @@ class _RefusalKey:
     method_status: str
 
 
+@dataclass
+class RequestFacts:
+    """What one request's sources learned besides records, shared by every source the request
+    makes (`CarriedReads.facts`), each true of a dataset version whatever the request's fate:
+    `stat_vars`, the StatVars each old-trace dataset version has rows for, by (spec id,
+    version), as a source read them from records or its stored frame, so a later source, the
+    run prepared again after its keying among them, reads none again; and `sum_refused`, each
+    refused sum a source met or read, by (spec id, version, and what
+    `LiveRootSource._refusal_key` keys its record by), so no source folds it again."""
+
+    stat_vars: dict[tuple[str, str], list[str]] = field(default_factory=dict)
+    sum_refused: dict[tuple[str, str, _RefusalKey], dict[str, str]] = field(default_factory=dict)
+
+
 @dataclass(frozen=True)
-class _Resolution:
-    """What the records say of a root (`LiveRootSource._resolution`): `named`, the dataset
+class RootPlan:
+    """What the records say of a root (`LiveRootSource._planned`): `named`, the dataset
     version it reads, whose manifest is `stored`, judged for revocation under
     `revoked_under`; `options`, the mint options it is read with, summed as the planner
     implies (`implied`), unsummed when that sum's refusal is recorded (`sum_refused`);
@@ -616,13 +633,23 @@ class _Resolution:
     - `count`: the version's StatVars, and so its options, are known once its stored frame's
       `stat_var` column is read.
 
-    `pinned` is the file the request root pins, and `checked` what this pass found when it
-    checked the pin against the link of the rendering the root names
-    (`LiveRootSource._check_pin`), which a read of that rendering reads
-    (`LiveRootSource._read_of`), set only for a root that reads the pinned file. A sum the
-    planner implies, a cut read from its base and a root that reads a stored frame carry the
-    pin with no `checked`: the pin vouches for the version at resolution, and the read is
-    carried out as the unpinned root's is."""
+    `pinned` is the file the request root pins, and its verdict, decided from the link of the
+    rendering the root names (`LiveRootSource._pinned_link`), is either `pin_linked`, the
+    rendering listing the pinned file that a read of that rendering reads
+    (`LiveRootSource._read_of`), with `pin_effects`, the writes that read makes, or
+    `pin_refused`, the refusal (`_pin_verdict`). `pin_linked` is set only for a root that
+    reads the pinned file. A sum the planner implies, a cut read from its base and a root that
+    reads a stored frame carry the pin with neither: the pin vouches for the version at
+    resolution, and the read is carried out as the unpinned root's is. A plan holding
+    `pin_refused` reads nothing more and waits on no fact, and `LiveRootSource._final` raises
+    it; over a party-totals cut it is held until the plan is known to read the cut's rows
+    unsummed, and dropped when it sums them from the base. A pin-refused root makes no read,
+    mark or renewal, and may still have written the facts an earlier plan of it learned,
+    which hold whatever the request's fate: a head settled (`settle_head`) and a sum the fold
+    refused (`record_sum_refused`).
+
+    The writes the plan's reads make (`_Effect`) are applied as its planning ends, a refusal or
+    a failure included (`LiveRootSource._planned`)."""
 
     named: DatasetRoot
     stored: Manifest
@@ -637,7 +664,39 @@ class _Resolution:
     head: StoredHead | None = None
     rendering_keys: tuple[str, ...] = ()
     pinned: RootPin | None = None
-    checked: _PinChecked | None = None
+    pin_linked: Manifest | None = None
+    pin_effects: tuple[_Effect, ...] = ()
+    pin_refused: PinnedFileReplaced | None = None
+
+
+@dataclass(frozen=True)
+class Needs:
+    """A fact a root's plan waits on (`LiveRootSource._planned`), acquired
+    (`LiveRootSource._acquire`) before the root is planned again: `head`, the settle of the
+    newest dataset `served` names; `stat_vars`, the StatVars of the version `plan` reads, from
+    its stored frame's `stat_var` column; `render`, the rendering `plan` names, made and stored,
+    or made in memory by a verification."""
+
+    kind: Literal["head", "stat_vars", "render"]
+    plan: RootPlan | None = None
+    served: StoredDefinition | None = None
+
+
+class _SettleNeeded(Exception):
+    """A newest root's head that only a settle names the version of (`Needs`, `head`)."""
+
+    def __init__(self, served: StoredDefinition) -> None:
+        super().__init__(served.spec_id)
+        self.served = served
+
+
+# The most plans one root's resolution makes: one for each fact it may acquire, then the final
+# plan. A root acquires at most five: a newest root's head settled, the StatVars of the version
+# it names, and of that version's base where a party-totals cut minted it (`_cut_base`), which
+# a newest root's version passes through as any other, a sum rendered, and the root rendered
+# unsummed once the sum is refused. A render that settles the head again renders once more
+# within the same acquisition (`_HeadSettledAgain`).
+_MOST_PLANS = 6
 
 
 @dataclass(frozen=True)
@@ -661,43 +720,41 @@ class _Recorded:
         return self.narrowed()
 
 
-@dataclass(frozen=True)
-class _PinChecked:
-    """A pin checked by one pass (`LiveRootSource._check_pin`) for a root that reads the
-    pinned file: `linked`, the rendering the version the pin names serves now for the
-    rendering its root names, listing the pinned file, and `write`, the writes reading it
-    makes (`_recorded_read`), run once the read goes ahead (`LiveRootSource._read_of`)."""
-
-    linked: Manifest
-    write: Callable[[], None]
-
-
 type _MarkKey = tuple[str, str, str, str, tuple[str, ...]]
 """A write a read makes once per request: its kind, a rendering read marked for render ahead
-(`LiveRootSource._mark_read`), a recorded version whose rendering is not served
-(`LiveRootSource._mark_unserved`), or a file renewed (`LiveRootSource._renew_expiring`); the
-Spec and dataset version read from; then the version and files of the rendering read, the
-recorded version and its rendering keys left unserved, or the renewed file's digest with its
-tier and `stored_at`."""
+(`LiveRootSource._read_marked`), a recorded version whose rendering is not served
+(`LiveRootSource._unserved_marked`), a file renewed (`LiveRootSource._renewals`), or a move
+facts refill offered (`LiveRootSource._refills`); the Spec and dataset version read from; then
+the version and files of the rendering read, the recorded version and its rendering keys left
+unserved, the renewed file's digest with its tier and `stored_at`, or no version and the files
+whose refill is offered."""
+
+
+@dataclass(frozen=True)
+class _Effect:
+    """A write a root's read makes, named by `key` and made by `run`, which a request makes
+    once whichever source or plan reads the root (`CarriedReads.apply`)."""
+
+    key: _MarkKey
+    run: Callable[[], None]
 
 
 class CarriedReads:
-    """The reads one request marked for render ahead (`LiveRootSource._mark_read`,
-    `LiveRootSource._mark_unserved`) and the files it renewed
-    (`LiveRootSource._renew_expiring`), shared by every source the request makes: each keying,
+    """The reads one request marked for render ahead (`LiveRootSource._read_marked`,
+    `LiveRootSource._unserved_marked`), the files it renewed (`LiveRootSource._renewals`) and
+    the refills it offered (`LiveRootSource._refills`), each an `_Effect` applied here
+    (`apply`), shared by every source the request makes: each keying,
     the keying again after a settle, the run or anchor, and the same again once a stored frame
     is found unreadable. So the request makes each such write once, whichever source reads
     it. Sources of one request run one after another, and a lock keeps a write single where
     roots resolve on several threads.
 
-    `stat_vars` holds the StatVars each old-trace dataset version has rows for, by (spec id,
-    version), as any source of the request read them from records or its stored frame, so a
-    later source, the run prepared again after its keying among them, reads none again."""
+    `facts` holds what the request's sources learned besides records (`RequestFacts`)."""
 
     def __init__(self) -> None:
         self._marked: set[_MarkKey] = set()
         self._lock = threading.Lock()
-        self.stat_vars: dict[tuple[str, str], list[str]] = {}
+        self.facts = RequestFacts()
 
     def first(self, key: _MarkKey) -> bool:
         """Whether `key` is marked here for the first time, recording it."""
@@ -706,6 +763,12 @@ class CarriedReads:
                 return False
             self._marked.add(key)
             return True
+
+    def apply(self, effects: Sequence[_Effect]) -> None:
+        """Make each of `effects` this request has not made yet, in order."""
+        for effect in effects:
+            if self.first(effect.key):
+                effect.run()
 
 
 @dataclass(frozen=True)
@@ -782,28 +845,22 @@ def _pinned_revocation(revoked: SnapshotRevoked, pin: str | None) -> PinnedRootR
 
 def _pinned_handle(root: ResolvedRoot, pin: RootPin | None) -> ResolvedRoot:
     """`root` with its file stamped with `pin`, where it reads the frame-layout file its pin
-    names (`_Resolution.checked`), so `LiveRootSource.read` fetches no other file under the
+    names (`RootPlan.pin_linked`), so `LiveRootSource.read` fetches no other file under the
     pin."""
     if pin is None or not isinstance(root.source, _FrameLayoutFile):
         return root
     return replace(root, source=replace(root.source, pin=pin.artifact_digest))
 
 
-def _no_write() -> None:
-    """A read that writes nothing (`LiveRootSource._recorded_read`)."""
-
-
-def _hold(pinned: RootPin, linked: Manifest | None) -> None:
-    """Refuse unless `linked`, the rendering a pinned root's version links, `None` for none
-    that is servable, lists the file `pinned` names.
-
-    Raises:
-        PinnedFileReplaced: It lists another file, or none.
-    """
+def _pin_verdict(pinned: RootPin, linked: Manifest | None) -> PinnedFileReplaced | None:
+    """The refusal of a root pinned to `pinned`, whose version links `linked` for the rendering
+    it names, `None` for none that is servable: `None` when `linked` lists the pinned file,
+    else the refusal naming the file it lists in its place, or none."""
     artifact = None if linked is None else _data_artifact(linked)
     digest = None if artifact is None else artifact.artifact_digest
     if digest != pinned.artifact_digest:
-        raise PinnedFileReplaced(pin=pinned, linked=digest)
+        return PinnedFileReplaced(pin=pinned, linked=digest)
+    return None
 
 
 def carried_facts(facts: MoveFactsModel | None) -> CarriedFacts | None:
@@ -899,11 +956,6 @@ def _recorded_groups(manifest: Manifest, *, profile: OutputProfile | None) -> in
     )
 
 
-def _frame_key(root: ResolvedRoot) -> tuple[str, str]:
-    """The pair `root`'s frame is named by, as a key."""
-    return root.frame.spec_id, root.frame.content_version
-
-
 def _distinct_stat_vars(
     location: StoredArtifactLocation, *, artifact_store: ArtifactStore, fold_max_rows: int
 ) -> list[object] | None:
@@ -992,7 +1044,8 @@ class LiveRootSource:
     reads a version whose stored frame is held. The root-row bound is the caller's
     (`analysis._bounded`).
 
-    Every root resolves from records first (`_resolution`), the same in every mode. A source
+    Every root is planned from records first (`_planned`), the same in every mode, and a fact
+    its plan waits on is acquired as the mode says (`_acquire`). A source
     that renders resolves a rendering of a version the records name from them and renders it
     at `locate` (`_Deferred`). `defer_renders` renders nothing and reads no frame on
     `resolve`, so a key and a stored answer read no frame and make no rendering: a sum or cut
@@ -1013,8 +1066,9 @@ class LiveRootSource:
     stored frame gone (`_settle_unreadable_head`). Either way a request reads one version of a
     dataset, recorded in `versions`.
 
-    `carried` holds the reads the request marked for render ahead, shared by every source the
-    request makes, so it marks each read once.
+    `carried` holds the reads the request marked for render ahead, and what its sources
+    learned besides records (`RequestFacts`), shared by every source the request makes, so it
+    marks each read once and learns each fact once.
 
     The read of a stored frame for its StatVars takes a reservation of its own
     (`_stored_stat_vars`). An in-memory rendering (`current.render_unstored`) takes none, so
@@ -1046,16 +1100,10 @@ class LiveRootSource:
         # The newest datasets whose head this source settled once more, by served id, so a
         # head is settled again at most once a request.
         self._settled_again: set[str] = set()
-        # Each refused sum this source met or read, by (spec id, version, and what
-        # `_refusal_key` keys its record by).
-        self._sum_refused: dict[tuple[str, str, _RefusalKey], dict[str, str]] = {}
-        # The `by` of the refused sum each root read unsummed was implied with, by its frame.
-        self._refused_by: dict[tuple[str, str], list[str]] = {}
-        # The reads the request marked for render ahead, shared with its other sources.
+        # The reads the request marked for render ahead, and what its sources learned besides
+        # records, shared with its other sources.
         self._carried = CarriedReads() if carried is None else carried
-        # The StatVars with rows in each old-trace dataset version, by (spec id, version),
-        # shared with the request's other sources.
-        self._stat_vars = self._carried.stat_vars
+        self._facts = self._carried.facts
 
     @property
     def versions(self) -> Mapping[str, str]:
@@ -1082,11 +1130,12 @@ class LiveRootSource:
         path_words: frozenset[str] | None = None,
         codes: Mapping[str, Sequence[str]] | None = None,
     ) -> ResolvedRoot:
-        """The version `root` is read at (`RootSource.resolve`), resolved from records
-        (`_resolution`) and then carried out as the source's mode says (`_carried_out`). A
-        stated groupby the code index cannot serve refuses first (`check_options_supported`),
-        before any version, stored rendering or answer is looked up by it. Under `latest:
-        "stored"` the root reads its dataset's stored head (`_stored_head`).
+        """The version `root` is read at (`RootSource.resolve`), planned from records
+        (`_planned`), each fact its plan waits on acquired as the source's mode says
+        (`_acquire`). A stated groupby the code index cannot serve refuses first
+        (`check_options_supported`), before any version, stored rendering or answer is looked
+        up by it. Under `latest: "stored"` the root reads its dataset's stored head
+        (`_stored_head`).
 
         Raises:
             QueryOptionsInvalid: As `check_options_supported` refuses `root`'s rendering.
@@ -1119,10 +1168,11 @@ class LiveRootSource:
         count: bool = False,
     ) -> ResolvedRoot:
         """`resolve`, rendering nothing and reading no frame with `defer`, except a version's
-        `stat_var` column with `count`. A pass that learns something the records did not hold
-        (the StatVars a column read names, or a sum the fold refused) keeps it on the source
-        and resolves again, so each pass holds more than the last and the loop ends. Every pass,
-        the deferred reads included, checks the pin against the link again (`_check_pin`)."""
+        `stat_var` column with `count`. The root is planned from records (`_planned`); a plan
+        that waits on a fact (`Needs`) acquires it (`_acquire`) and the root is planned again,
+        so each plan holds more than the last, and at most `_MOST_PLANS` are made. Every plan,
+        the deferred reads included, decides the pin's verdict from the link again
+        (`_pinned_link`)."""
         again = partial(
             self._resolve_root,
             root,
@@ -1132,20 +1182,17 @@ class LiveRootSource:
             codes=codes,
         )
         try:
-            while True:
-                resolution = self._resolution(
+            for _ in range(_MOST_PLANS):
+                planned = self._planned(
                     root,
                     latest=latest,
                     trace_id=trace_id,
                     path_words=path_words,
                     codes=codes,
                 )
-                try:
-                    resolved = self._carried_out(
-                        resolution, trace_id=trace_id, defer=defer, count=count
-                    )
-                except _HeadSettledAgain:
-                    continue
+                if not isinstance(planned, Needs):
+                    return self._final(planned)
+                resolved = self._acquire(planned, trace_id=trace_id, defer=defer, count=count)
                 if resolved is not None:
                     return resolved
         except StatVarsNeeded as needed:
@@ -1160,6 +1207,44 @@ class LiveRootSource:
             if (pinned := _pinned_revocation(revoked, root.artifact_digest)) is None:
                 raise
             raise pinned from revoked
+        raise RuntimeError(f"{root!r} still waits on a fact after {_MOST_PLANS} plans")
+
+    def _planned(
+        self,
+        root: SpecRoot | DatasetRoot,
+        *,
+        latest: Latest,
+        trace_id: str | None,
+        path_words: frozenset[str] | None,
+        codes: Mapping[str, Sequence[str]] | None,
+    ) -> RootPlan | Needs:
+        """The plan of `root` from its records (`_resolution`), or the fact it waits on: a head
+        only a settle names (`head`), StatVars only the version's stored frame names
+        (`stat_vars`), or a rendering to make (`render`), every rendering a verification reads
+        that no stored file serves among them. The writes the plan's reads make are applied
+        once planning ends, as a refusal or failure ends it too, each once a request
+        (`CarriedReads.apply`)."""
+        effects: list[_Effect] = []
+        try:
+            plan = self._resolution(
+                root,
+                latest=latest,
+                trace_id=trace_id,
+                path_words=path_words,
+                codes=codes,
+                effects=effects,
+            )
+        except _SettleNeeded as needed:
+            return Needs(kind="head", served=needed.served)
+        finally:
+            self._carried.apply(effects)
+        if plan.pin_refused is not None:
+            return plan
+        if plan.render == "count":
+            return Needs(kind="stat_vars", plan=plan)
+        if plan.render == "new_version" or (not self._render and plan.render != "none"):
+            return Needs(kind="render", plan=plan)
+        return plan
 
     def _resolution(
         self,
@@ -1169,7 +1254,8 @@ class LiveRootSource:
         trace_id: str | None,
         path_words: frozenset[str] | None,
         codes: Mapping[str, Sequence[str]] | None,
-    ) -> _Resolution:
+        effects: list[_Effect],
+    ) -> RootPlan:
         """What the records say of `root` read under `latest`, in every mode alike: the
         dataset version it reads (`_stored_head`, `_newest_version`, else the version it pins),
         then that version read as a dataset root naming it is (`_at_version`). It renders
@@ -1178,9 +1264,10 @@ class LiveRootSource:
 
         Raises:
             QueryOptionsInvalid, RootNotStored: As `resolve`.
-            HeadsUnsettled, AnalysisPending, RefreshRebuildFailed: As `_newest_version` and
-                `_stored_head`.
+            HeadsUnsettled: As `_newest_version`.
+            AnalysisPending, RefreshRebuildFailed: As `_stored_head`.
             SnapshotRevoked: The version is taken down under the id the root posts.
+            _SettleNeeded: As `_newest_version`.
         """
         deps = self._deps
         if root.rendering.groupby is not None:
@@ -1218,6 +1305,7 @@ class LiveRootSource:
                 revoked_under=(root.spec_id,),
                 unserved=True,
                 posted=False,
+                effects=effects,
             )
             return replace(resolution, head=head)
         if isinstance(root, SpecRoot) or latest:
@@ -1234,8 +1322,9 @@ class LiveRootSource:
                 codes=codes,
                 revoked_under=(root.spec_id,),
                 posted=False,
+                effects=effects,
             )
-        return self._at_version(root, path_words=path_words, codes=codes)
+        return self._at_version(root, path_words=path_words, codes=codes, effects=effects)
 
     def _stored_head(self, root: SpecRoot | DatasetRoot, *, trace_id: str | None) -> StoredHead:
         """The head of `root`'s dataset under `latest: "stored"`
@@ -1295,9 +1384,9 @@ class LiveRootSource:
         revoked_under: Sequence[str] = (),
         unserved: bool = False,
         posted: bool = True,
-        pinned: RootPin | None = None,
-        cut_refused: PinnedFileReplaced | None = None,
-    ) -> _Resolution:
+        cut: RootPlan | None = None,
+        effects: list[_Effect],
+    ) -> RootPlan:
         """The version `named` names, read in the rendering it names, from records: its
         manifest (`load_stored`, revocations judged under `revoked_under`), its StatVars where
         the root's version or record depends on them (`_contributing`), the groupby the
@@ -1313,29 +1402,32 @@ class LiveRootSource:
         A sum, implied or stated, over a version a party-totals cut minted reads the cut's
         base version with the cut and the sum in one rendering (`_cut_base`), the rendering
         that version's own frame would give, so the sum does not need the cut version's
-        file. A version a StatVar sum recorded from a stored `latest` frame whose window spans
-        several years refuses in any rendering (`_refuse_summed_version`).
+        file. That read is planned here again at the base, from the plan of the cut version
+        (`cut`), whose pin and verdict it carries. A version a StatVar sum recorded from a
+        stored `latest` frame whose window spans several years refuses in any rendering
+        (`_refuse_summed_version`).
 
-        A root that pins a file (`DatasetRoot.artifact_digest`) checks it against the link of
-        the rendering it names before anything else is read or written, on every pass
-        (`_check_pin`), so a refused root reads no StatVars, decodes no frame and writes
-        nothing. `posted` is whether `named` is the version the request root posts
-        (`RootPin.posted`). A root that names columns reads the file the check found, and a
-        sum the planner implies over it, checked the same way, reads a rendering of the same
-        version summed. A root that reads no file of the version it names is vouched for by
-        the pin at resolution only and read as the unpinned root's is: one that reads a stored
-        frame, a stated sum or cut naming no columns or the bare frame (`_check_pin`), and a
-        sum, stated or implied, with columns or without, over a party-totals cut, read from
-        the cut's base. A pin on a cut version is checked first like any other, and its
-        refusal held (`cut_refused`): raised once the root is known to read the cut's rows
-        unsummed, at the cut version or at its base, where no sum is implied or a recorded
-        refusal leaves the sum unsummed, and dropped when the root sums from the base. Where
-        only the stored frame names the StatVars that decide this, the held refusal is raised
-        before that frame is read. The read of the cut's base is given that pin (`pinned`), so
-        the root is keyed by it.
+        A root that pins a file (`DatasetRoot.artifact_digest`) has its verdict
+        (`RootPlan.pin_refused`) decided from the link of the rendering it names before
+        anything else is read or written, on every plan (`_pinned_link`). A refused plan reads
+        nothing more and asks for no fact, so a refused root reads no StatVars, decodes no
+        frame, marks and renews nothing, and `_final` raises its refusal. The facts an earlier
+        plan of it learned stay written: a head settled (`settle_head`) and a sum the fold
+        refused (`record_sum_refused`). `posted` is whether `named`
+        is the version the request root posts (`RootPin.posted`). A root that names columns
+        reads the file the verdict found, and a sum the planner implies over it, judged the
+        same way, reads a rendering of the same version summed. A root that reads no file of
+        the version it names is vouched for by the pin at resolution only and read as the
+        unpinned root's is: one that reads a stored frame, a stated sum or cut naming no
+        columns or the bare frame (`_pinned_link`), and a sum, stated or implied, with columns
+        or without, over a party-totals cut, read from the cut's base. A cut version's verdict
+        is decided first like any other and held on the plan: it stands once the plan reads
+        the cut's rows unsummed, at the cut version or at its base, where no sum is implied or
+        a recorded refusal leaves the sum unsummed, and it is dropped when the plan sums from
+        the base. Where only the stored frame names the StatVars that decide this, a refusal
+        held stands before that frame is read. The writes its reads make join `effects`.
 
         Raises:
-            PinnedFileReplaced: The pin is not the file the named rendering links.
             RollupNotSummableError: As `_refuse_summed_version`.
         """
         spec_id, content_version = named.spec_id, named.content_version
@@ -1348,52 +1440,47 @@ class LiveRootSource:
         )
         self._refuse_summed_version(spec_id, content_version, stored)
         options = record_options(mint_options(named.rendering), coverage=stored.coverage)
-        resolution = _Resolution(
+        plan = RootPlan(
             named=named,
             stored=stored,
             revoked_under=tuple(revoked_under),
             options=options,
-            pinned=pinned,
+            pinned=None if cut is None else cut.pinned,
+            pin_refused=None if cut is None else cut.pin_refused,
         )
-        if pinned is None and named.artifact_digest is not None:
-            resolution = replace(
-                resolution,
-                pinned=RootPin(
-                    spec_id=spec_id,
-                    content_version=content_version,
-                    artifact_digest=named.artifact_digest,
-                    posted=posted,
-                ),
+        if cut is None and named.artifact_digest is not None:
+            pinned = RootPin(
+                spec_id=spec_id,
+                content_version=content_version,
+                artifact_digest=named.artifact_digest,
+                posted=posted,
             )
-            if self._cut_base(spec_id, content_version) is None:
-                resolution = self._check_pin(resolution, unserved=unserved)
-            else:
-                # Over a party-totals cut the verdict is held until the root is known to read
-                # the cut's rows unsummed, and dropped when it sums them from the base.
-                try:
-                    resolution = self._check_pin(resolution, unserved=unserved)
-                except PinnedFileReplaced as refused:
-                    cut_refused = refused
+            plan = self._pinned_link(replace(plan, pinned=pinned), unserved=unserved)
+            # Over a party-totals cut the verdict is held until the plan is known to read the
+            # cut's rows unsummed, and dropped when it sums them from the base.
+            if plan.pin_refused is not None and self._cut_base(spec_id, content_version) is None:
+                return plan
+        refused = plan.pin_refused
         unsummed = path_words is None and "groupby" not in options
-        if unsummed and cut_refused is not None:
-            raise cut_refused
         if unsummed:
-            return self._read_of(resolution, unserved=unserved)
+            return (
+                plan
+                if refused is not None
+                else self._read_of(plan, unserved=unserved, effects=effects)
+            )
+        # A stated groupby sums, so its verdict, held only over a cut, is dropped.
+        plan = replace(plan, pin_refused=None)
         if path_words is None:
-            return self._stated(resolution, unserved=unserved)
+            return self._stated(plan, unserved=unserved, effects=effects)
         stat_vars = self._contributing(spec_id, content_version, stored.trace)
-        if stat_vars is None and cut_refused is not None:
+        if stat_vars is None and refused is not None:
             # Only the stored frame names the StatVars that decide whether the root sums from
             # the base, and the frame is read for no root that may yet refuse for its pin.
-            raise cut_refused
+            return replace(plan, pin_refused=refused)
         if stat_vars is None:
-            return replace(resolution, render="count")
-        groupby = (
-            None
-            if path_words is None
-            else implied_groupby(
-                stat_vars, path_words=path_words, code_index=self._deps.code_index, codes=codes
-            )
+            return replace(plan, render="count")
+        groupby = implied_groupby(
+            stat_vars, path_words=path_words, code_index=self._deps.code_index, codes=codes
         )
         if (groupby is not None or "groupby" in options) and (
             base := self._cut_base(spec_id, content_version)
@@ -1405,93 +1492,95 @@ class LiveRootSource:
                 codes=codes,
                 revoked_under=revoked_under,
                 unserved=unserved,
-                pinned=resolution.pinned,
-                cut_refused=cut_refused,
+                cut=replace(plan, pin_refused=refused),
+                effects=effects,
             )
-        if groupby is None and "groupby" not in options and cut_refused is not None:
-            raise cut_refused
-        resolution = replace(resolution, stat_vars=tuple(stat_vars))
+        if groupby is None and "groupby" not in options and refused is not None:
+            return replace(plan, pin_refused=refused)
+        plan = replace(plan, stat_vars=tuple(stat_vars))
         if groupby is None:
-            return self._read_of(resolution, unserved=unserved)
-        resolution = replace(resolution, implied=groupby)
+            return self._read_of(plan, unserved=unserved, effects=effects)
+        plan = replace(plan, implied=groupby)
+        # The sum's reads are dropped only where the plan holds a pin's refusal.
+        summing: list[_Effect] = []
         summed = self._read_of(
-            replace(resolution, options={**options, "groupby": groupby}, checked=None),
+            replace(plan, options={**options, "groupby": groupby}, pin_linked=None, pin_effects=()),
             unserved=unserved,
+            effects=summing,
         )
         if summed.render == "none":
+            effects.extend(summing)
             return summed
-        # No record serves the sum: one the door refused on an earlier read, or on an earlier
-        # pass of this source, is read unsummed, before anything is rendered or folded.
-        refused = self._recorded_refusal(spec_id, content_version, summed.options)
-        if refused is None:
+        # No record serves the sum: one the door refused on an earlier read, or earlier in this
+        # request, is read unsummed, before anything is rendered or folded.
+        sum_refused = self._recorded_refusal(spec_id, content_version, summed.options)
+        if refused is not None and sum_refused is not None:
+            return replace(plan, pin_refused=refused)
+        effects.extend(summing)
+        if sum_refused is None:
             return summed
-        if cut_refused is not None:
-            raise cut_refused
-        return self._read_of(replace(resolution, sum_refused=refused), unserved=unserved)
+        return self._read_of(
+            replace(plan, sum_refused=sum_refused), unserved=unserved, effects=effects
+        )
 
-    def _check_pin(self, resolution: _Resolution, *, unserved: bool) -> _Resolution:
-        """`resolution`, its pin checked against what the version `resolution.named` names
-        serves now for the rendering it names, with no write a read makes. Every pass checks
-        again and keeps nothing for the next, so a link that moves between passes or sources
-        refuses on the next pass.
+    def _pinned_link(self, plan: RootPlan, *, unserved: bool) -> RootPlan:
+        """`plan` with its pin's verdict (`_pin_verdict`) decided from what the version
+        `plan.named` names serves now for the rendering it names, with no write a read makes:
+        the file it reads (`RootPlan.pin_linked`) and the writes reading it makes
+        (`RootPlan.pin_effects`), or the refusal (`RootPlan.pin_refused`). Every plan decides
+        it again and keeps nothing for the next, so a link that moves between plans or sources
+        refuses on the next plan.
 
         A root that reads the file (`_reads_file`) needs it served: the recorded version's
         file (`_recorded_read` holding the file), which with `unserved` refuses when the
         version serves none, else the version's own link (`current.head_rendering` rendering
-        nothing). The root then reads that file (`_PinChecked`).
+        nothing).
 
         A root that reads its version's stored frame and no file, a sum or cut naming no
         columns or the bare frame, is vouched for by the pin at resolution only: the version
-        it names is stored and not taken down (`load_stored`, read before the check), and the
-        stored frame's rows are fixed by its `content_version`, so the check looks up no file
+        it names is stored and not taken down (`load_stored`, read before the verdict), and
+        the stored frame's rows are fixed by its `content_version`, so no file is looked up
         and the root is read as the unpinned root is, its rendering made again if it must be,
-        whatever file that render lists.
-
-        Raises:
-            PinnedFileReplaced: The rendering links another file, or none.
-        """
-        pinned = resolution.pinned
-        assert pinned is not None, "a pin is checked for a root that pins a file"
-        named = resolution.named
+        whatever file that render lists."""
+        pinned = plan.pinned
+        assert pinned is not None, "a verdict is decided for a root that pins a file"
+        named = plan.named
         spec_id, content_version = named.spec_id, named.content_version
-        if not _reads_file(resolution.options):
-            return resolution
-        mint = MintOptions.model_validate(resolution.options)
+        if not _reads_file(plan.options):
+            return plan
+        mint = MintOptions.model_validate(plan.options)
         found = self._recorded_lookup(
             spec_id,
             content_version,
             mint,
-            base=lambda: resolution.stored,
-            revoked_under=resolution.revoked_under,
+            base=lambda: plan.stored,
+            revoked_under=plan.revoked_under,
         )
-        recorded, write = self._recorded_read(
+        recorded, effects = self._recorded_read(
             spec_id, content_version, found, unserved=unserved, file_held=True
         )
         if isinstance(recorded, _Unserved):
-            raise PinnedFileReplaced(pin=pinned, linked=None)
-        if recorded is not None:
-            _hold(pinned, recorded)
-            return replace(resolution, checked=_PinChecked(linked=recorded, write=write))
-        linked = head_rendering(
-            subject_id=spec_id,
-            content_version=content_version,
-            deps=self._deps,
-            options=mint,
-            trace_id=None,
-            coverage_snapshot=self._deps.coverage.snapshot(),
-            render=False,
-            revoked_under=resolution.revoked_under,
-        )
-        _hold(pinned, linked)
-        assert linked is not None, "a checked pin names the file its rendering links"
-        return replace(
-            resolution,
-            checked=_PinChecked(
-                linked=linked, write=partial(self._mark_read, spec_id, content_version, linked)
-            ),
-        )
+            return replace(plan, pin_refused=PinnedFileReplaced(pin=pinned, linked=None))
+        if recorded is None:
+            recorded = head_rendering(
+                subject_id=spec_id,
+                content_version=content_version,
+                deps=self._deps,
+                options=mint,
+                trace_id=None,
+                coverage_snapshot=self._deps.coverage.snapshot(),
+                render=False,
+                revoked_under=plan.revoked_under,
+            )
+            effects = (
+                () if recorded is None else self._read_marked(spec_id, content_version, recorded)
+            )
+        if (refused := _pin_verdict(pinned, recorded)) is not None:
+            return replace(plan, pin_refused=refused)
+        assert recorded is not None, "a pin that holds names the file its rendering links"
+        return replace(plan, pin_linked=recorded, pin_effects=effects)
 
-    def _stated(self, resolution: _Resolution, *, unserved: bool) -> _Resolution:
+    def _stated(self, resolution: RootPlan, *, unserved: bool, effects: list[_Effect]) -> RootPlan:
         """`resolution`, a root stated with a groupby and no path words, read as `_at_version`
         reads it: over the base of a party-totals cut (`_cut_base`), then the rendering looked
         up (`_read_of`), with the version's StatVars (`_contributing`) unless a stored
@@ -1506,9 +1595,10 @@ class LiveRootSource:
                 codes=None,
                 revoked_under=resolution.revoked_under,
                 unserved=unserved,
-                pinned=resolution.pinned,
+                cut=resolution,
+                effects=effects,
             )
-        stated = self._read_of(resolution, unserved=unserved)
+        stated = self._read_of(resolution, unserved=unserved, effects=effects)
         if (
             stated.render == "none"
             and stated.served is not None
@@ -1520,7 +1610,7 @@ class LiveRootSource:
             return replace(resolution, render="count")
         return replace(stated, stat_vars=tuple(stat_vars))
 
-    def _read_of(self, resolution: _Resolution, *, unserved: bool) -> _Resolution:
+    def _read_of(self, resolution: RootPlan, *, unserved: bool, effects: list[_Effect]) -> RootPlan:
         """`resolution` with what its records serve for its options: the stored frame for the
         bare options; else a version a minting of them records as made from the version
         (`_recorded_rendering`), which with `unserved` resolves `same_version` when its frame
@@ -1529,10 +1619,10 @@ class LiveRootSource:
         `new_version`, and any other rendering `same_version`, at the version named. Each
         lookup answers only a rendering that lists its file.
 
-        A root that reads the file its pin names, checked by this pass (`_Resolution.checked`),
-        reads the rendering the check found, which lists the pinned file, looks up no link
-        again, and makes the writes the check's read holds. Any other root, pinned or not, is
-        read from its records here.
+        A root that reads the file its pin names (`RootPlan.pin_linked`) reads the rendering
+        its verdict found, which lists the pinned file, looks up no link again, and makes the
+        writes that read holds (`RootPlan.pin_effects`). Any other root, pinned or not, is
+        read from its records here. The writes its reads make join `effects`.
 
         Raises:
             RootExpired: The rendering the version links lists no file of it.
@@ -1545,21 +1635,18 @@ class LiveRootSource:
         if not options.keys() - BASE_OPTIONS.keys():
             return replace(resolution, served=stored, version=content_version)
         mint = MintOptions.model_validate(options)
-        checked = resolution.checked
-        if checked is None:
-            found = self._recorded_lookup(
-                spec_id,
-                content_version,
-                mint,
-                base=lambda: stored,
-                revoked_under=resolution.revoked_under,
-            )
-        else:
-            checked.write()
-            linked = checked.linked
+        if (linked := resolution.pin_linked) is not None:
+            effects.extend(resolution.pin_effects)
             return replace(resolution, served=linked, version=linked.content_version)
-        recorded, write = self._recorded_read(spec_id, content_version, found, unserved=unserved)
-        write()
+        found = self._recorded_lookup(
+            spec_id,
+            content_version,
+            mint,
+            base=lambda: stored,
+            revoked_under=resolution.revoked_under,
+        )
+        recorded, read = self._recorded_read(spec_id, content_version, found, unserved=unserved)
+        effects.extend(read)
         if isinstance(recorded, _Unserved):
             return replace(
                 resolution,
@@ -1578,7 +1665,7 @@ class LiveRootSource:
                 render=False,
                 revoked_under=resolution.revoked_under,
             )
-            self._mark_read(spec_id, content_version, recorded)
+            effects.extend(self._read_marked(spec_id, content_version, recorded))
         if recorded is None:
             if mint.groupby is not None or mint.without_party_totals:
                 return replace(resolution, render="new_version")
@@ -1595,142 +1682,171 @@ class LiveRootSource:
             )
         return replace(resolution, served=recorded, version=recorded.content_version)
 
-    def _carried_out(
-        self, resolution: _Resolution, *, trace_id: str | None, defer: bool, count: bool
-    ) -> ResolvedRoot | None:
-        """The root `resolution` reads, carried out in the source's mode, or `None` once this
-        pass learned what a fresh `_resolution` reads (StatVars, or a sum the fold refused).
+    def _final(self, plan: RootPlan) -> ResolvedRoot:
+        """The root a final `plan` reads, in every mode: `none`, the root the records serve;
+        `same_version`, resolved from records and rendered when the root is located
+        (`_deferred`).
 
-        - `none`: the root the records serve, in every mode.
-        - `count`: with `defer` and no `count`, raises `StatVarsNeeded`; otherwise reads the
-          version's `stat_var` column (`_stored_stat_vars`) and asks for another pass.
-        - A verification (`render` false) plans an in-memory rendering from records, making
-          the refusals they decide (`_planned_unstored`), and, with `defer`, raises
-          `RenderNeeded` whose `read` makes it from that plan, reading no record; without,
-          renders in memory now (`_in_memory`).
-        - `same_version`: resolves from records and renders when the root is located
-          (`_deferred`), in every mode.
-        - `new_version`: with `defer`, raises `RenderNeeded`; without, renders now (`_made`).
+        Raises:
+            PinnedFileReplaced: The plan holds its pin's refusal (`RootPlan.pin_refused`).
+        """
+        if plan.pin_refused is not None:
+            raise plan.pin_refused
+        named, stored = plan.named, plan.stored
+        spec_id, content_version = named.spec_id, named.content_version
+        if plan.render == "none":
+            served = plan.served
+            assert served is not None, "a root the records serve names what serves it"
+            return self._finished(
+                plan,
+                self._resolved(
+                    spec_id=spec_id,
+                    content_version=served.content_version,
+                    options=plan.options,
+                    manifest=served,
+                    base=content_version if served.content_version != content_version else None,
+                    stat_vars=plan.stat_vars,
+                ),
+            )
+        assert plan.version is not None, "a record names the version it renders"
+        return self._finished(
+            plan,
+            self._deferred(
+                named,
+                stored,
+                options=plan.options,
+                content_version=plan.version,
+                revoked_under=plan.revoked_under,
+                stat_vars=plan.stat_vars,
+                rendering_keys=plan.rendering_keys,
+            ),
+        )
+
+    def _acquire(
+        self, needs: Needs, *, trace_id: str | None, defer: bool, count: bool
+    ) -> ResolvedRoot | None:
+        """Acquire what `needs` waits on, in the source's mode: the root once a rendering
+        made reads it, else `None` once the fact is kept for the next plan.
+
+        - `head`: settles the head (`settle_head`) and keeps the version it names.
+        - `stat_vars`: with `defer` and no `count`, raises `StatVarsNeeded`; otherwise reads
+          the version's `stat_var` column (`_stored_stat_vars`) and keeps it.
+        - `render`, for a verification (`render` false): plans an in-memory rendering from
+          records, making the refusals they decide (`_planned_unstored`), and, with `defer`,
+          raises `RenderNeeded` whose `read` makes it from that plan, reading no record;
+          without, renders in memory now (`_in_memory`).
+        - `render`, otherwise: with `defer`, raises `RenderNeeded`; without, renders now
+          (`_made`), and once more where the render settled the head again for its gone frame
+          and the rebuild stored it at the same version (`_HeadSettledAgain`), as `_rendered`
+          does. A sum the fold refused is kept for the next plan.
 
         Raises:
             StatVarsNeeded, RenderNeeded: As above.
             RootExpired: A rendering cannot be made from the version's stored frame.
+            AnalysisPending, RefreshRebuildFailed: As `_settled`.
         """
-        named, stored = resolution.named, resolution.stored
+        if needs.kind == "head":
+            served = needs.served
+            assert served is not None, "a head to settle names its definition"
+            self._versions[served.spec_id] = _settled(served, deps=self._deps, trace_id=trace_id)
+            return None
+        plan = needs.plan
+        assert plan is not None, "StatVars and renderings wait on a plan"
+        named, stored = plan.named, plan.stored
         spec_id, content_version = named.spec_id, named.content_version
-        if resolution.render == "count":
+        if needs.kind == "stat_vars":
             if defer and not count:
                 raise StatVarsNeeded(
                     spec_id=spec_id,
                     content_version=content_version,
                     # Only a verification bounds by the rows (`analysis._bounded`).
-                    rows=stored.coverage.rows if self._render else self._fewest_rows(resolution),
-                    options=resolution.options,
+                    rows=stored.coverage.rows if self._render else self._fewest_rows(plan),
+                    options=plan.options,
                 )
-            self._stat_vars[(spec_id, content_version)] = self._stored_stat_vars(
+            self._facts.stat_vars[(spec_id, content_version)] = self._stored_stat_vars(
                 spec_id, content_version, stored.trace, rows=stored.coverage.rows
             )
             return None
-        if resolution.render == "none":
-            served = resolution.served
-            assert served is not None, "a root the records serve names what serves it"
-            return self._finished(
-                resolution,
-                self._resolved(
-                    spec_id=spec_id,
-                    content_version=served.content_version,
-                    options=resolution.options,
-                    manifest=served,
-                    base=content_version if served.content_version != content_version else None,
-                    stat_vars=resolution.stat_vars,
-                ),
-            )
         if not self._render:
             planned = self._planned_unstored(
                 spec_id,
                 content_version,
-                MintOptions.model_validate(resolution.options),
+                MintOptions.model_validate(plan.options),
                 stored,
-                pinned=resolution.pinned,
+                pinned=plan.pinned,
             )
             if defer:
                 raise RenderNeeded(
                     spec_id=spec_id,
                     content_version=content_version,
                     rows=stored.coverage.rows,
-                    options=resolution.options,
-                    read=partial(self._in_memory, resolution, planned),
+                    options=plan.options,
+                    read=partial(self._in_memory, plan, planned),
                     charge=planned.charge.bytes,
                 )
-            return self._in_memory(resolution, planned)
-        if resolution.render == "same_version":
-            assert resolution.version is not None, "a record names the version it renders"
-            return self._finished(
-                resolution,
-                self._deferred(
-                    named,
-                    stored,
-                    options=resolution.options,
-                    content_version=resolution.version,
-                    revoked_under=resolution.revoked_under,
-                    stat_vars=resolution.stat_vars,
-                    rendering_keys=resolution.rendering_keys,
-                ),
-            )
+            return self._in_memory(plan, planned)
         if defer:
             raise RenderNeeded(
                 spec_id=spec_id,
                 content_version=content_version,
                 rows=stored.coverage.rows,
-                options=resolution.options,
+                options=plan.options,
             )
+        make = partial(
+            self._made,
+            named,
+            stored,
+            options=plan.options,
+            revoked_under=plan.revoked_under,
+            stat_vars=plan.stat_vars,
+            trace_id=trace_id,
+            pinned=plan.pinned,
+        )
         try:
-            made = self._made(
-                named,
-                stored,
-                options=resolution.options,
-                revoked_under=resolution.revoked_under,
-                stat_vars=resolution.stat_vars,
-                trace_id=trace_id,
-                pinned=resolution.pinned,
-            )
+            try:
+                made = make()
+            except _HeadSettledAgain:
+                # The head stored its frame again at the same version: render again from it.
+                made = make()
         except RollupNotSummableError as refused:
-            if not self._folds_implied(resolution):
+            if not self._folds_implied(plan):
                 raise
-            self._record_refusal(
-                spec_id, content_version, resolution.options, _sum_refused(refused)
-            )
+            self._record_refusal(spec_id, content_version, plan.options, _sum_refused(refused))
             return None
-        return self._finished(resolution, made)
+        return self._finished(plan, made)
 
     @staticmethod
-    def _folds_implied(resolution: _Resolution) -> bool:
+    def _folds_implied(resolution: RootPlan) -> bool:
         """Whether `resolution` reads the sum the planner implied, so a fold refusing it reads
         the root unsummed (`_record_refusal`), where a stated sum's refusal stands."""
         return resolution.implied is not None and resolution.sum_refused is None
 
-    def _finished(self, resolution: _Resolution, root: ResolvedRoot) -> ResolvedRoot:
+    def _finished(self, resolution: RootPlan, root: ResolvedRoot) -> ResolvedRoot:
         """`root`, read as `resolution` says, with its recorded sum refusal, stored head and the
-        file its request root pins, checked already (`_check_pin`).
-        The `by` of a refused sum is kept by frame for the line `locate` logs."""
-        if resolution.sum_refused is not None and resolution.implied is not None:
-            self._refused_by[_frame_key(root)] = list(resolution.implied["by"])
+        file its request root pins, its verdict decided already (`_pinned_link`), and the `by`
+        of a refused sum, for the line `locate` logs."""
+        refused_by = (
+            tuple(resolution.implied["by"])
+            if resolution.sum_refused is not None and resolution.implied is not None
+            else None
+        )
         return _pinned_handle(
             replace(
                 root,
                 sum_refused=resolution.sum_refused,
+                sum_refused_by=refused_by,
                 head=resolution.head,
                 pinned=resolution.pinned,
             ),
-            resolution.pinned if resolution.checked is not None else None,
+            resolution.pinned if resolution.pin_linked is not None else None,
         )
 
-    def _in_memory(self, resolution: _Resolution, planned: UnstoredPlan) -> ResolvedRoot | None:
+    def _in_memory(self, resolution: RootPlan, planned: UnstoredPlan) -> ResolvedRoot | None:
         """The root `resolution` reads with its rendering made in memory by the plan `planned`
         from the version's stored frame (`current.render_unstored`), storing nothing and reading
         no record, for a verification, which holds the reservation that prices it. A fold
-        refusing the implied sum is kept on the source and answers `None`, so the next
-        resolution reads the root unsummed.
+        refusing the implied sum is kept for the request (`_record_refusal`) and answers
+        `None`, so the next plan reads the root unsummed.
 
         Raises:
             RootExpired: The version's stored frame cannot make the rendering.
@@ -1822,7 +1938,7 @@ class LiveRootSource:
                 revoked_under=revoked_under,
                 on_unreadable=unreadable.append,
             )
-            self._mark_read(spec_id, content_version, rendered)
+            self._carried.apply(self._read_marked(spec_id, content_version, rendered))
         if rendered is None and unreadable:
             self._settle_unreadable_head(
                 spec_id,
@@ -1869,13 +1985,14 @@ class LiveRootSource:
         self, spec_id: str, content_version: str, options: Mapping[str, Any]
     ) -> dict[str, str] | None:
         """The `rollup_not_summable` an earlier read of the version `content_version` with
-        `options` met under the serving stamp and fold: the one this source met, else the one
-        the version's records hold, else `None`. It is read before any rendering is looked up,
-        so a refused sum is never folded again under the same fold."""
+        `options` met under the serving stamp and fold: the one a source of this request met
+        (`RequestFacts.sum_refused`), else the one the version's records hold, else `None`. It
+        is read before any rendering is looked up, so a refused sum is never folded again under
+        the same fold."""
         refusal = self._refusal_key(options)
         key = (spec_id, content_version, refusal)
-        if key in self._sum_refused:
-            return self._sum_refused[key]
+        if key in self._facts.sum_refused:
+            return self._facts.sum_refused[key]
         lister = self._deps.version_lister
         if lister is None:
             return None
@@ -1888,7 +2005,7 @@ class LiveRootSource:
             method_status=refusal.method_status,
         )
         if refused is not None:
-            self._sum_refused[key] = refused
+            self._facts.sum_refused[key] = refused
         return refused
 
     def _record_refusal(
@@ -1898,12 +2015,12 @@ class LiveRootSource:
         options: Mapping[str, Any],
         refused: Mapping[str, str],
     ) -> None:
-        """Keep on the source, and record on the version's records, that its read with
-        `options` met `refused`, so the next pass and a later root read it unsummed with no
-        fold. A verification (`render` false) and a failed write record nothing; the source
-        still keeps it."""
+        """Keep for the request (`RequestFacts.sum_refused`), and record on the version's
+        records, that its read with `options` met `refused`, so the next plan, a later root and
+        the request's other sources read it unsummed with no fold. A verification (`render`
+        false) and a failed write record nothing; the request still keeps it."""
         refusal = self._refusal_key(options)
-        self._sum_refused[(spec_id, content_version, refusal)] = dict(refused)
+        self._facts.sum_refused[(spec_id, content_version, refusal)] = dict(refused)
         lister = self._deps.version_lister
         if lister is None or not self._render:
             return
@@ -1926,7 +2043,7 @@ class LiveRootSource:
                 exc_info=True,
             )
 
-    def _fewest_rows(self, resolution: _Resolution) -> int:
+    def _fewest_rows(self, resolution: RootPlan) -> int:
         """The fewest rows the root `resolution`, waiting on its version's StatVars (`count`),
         can be read with once they are known, from records: the fewest any version records
         that a recorded minting with a groupby made from its version, under the serving code
@@ -1997,10 +2114,11 @@ class LiveRootSource:
         """The StatVars with data in the dataset version `content_version`, as bare dcids,
         from records: those its `trace` counts observations for (`summed_refs`), or, for a
         trace that counts none, as a version minted before traces counted them records, those
-        this source or an earlier read recorded, else, with no servable stored frame, every
-        StatVar the trace resolved. `None` when only the stored frame names them, after the
-        refusal the frame's records decide (`_stat_vars_frame`): the caller reads them
-        (`_stored_stat_vars`) where it may read a frame.
+        a source of this request (`RequestFacts.stat_vars`) or an earlier read recorded, else,
+        with no servable stored frame, every StatVar the trace resolved. `None` when only the
+        stored frame names them, after the refusal the frame's records decide
+        (`_stat_vars_frame`): the caller reads them (`_stored_stat_vars`) where it may read a
+        frame.
 
         Raises:
             OverCeilingError: As `_stat_vars_frame`.
@@ -2008,8 +2126,8 @@ class LiveRootSource:
         if (recorded := recorded_contributors(trace)) is not None:
             return recorded
         key = (spec_id, content_version)
-        if key in self._stat_vars:
-            return self._stat_vars[key]
+        if key in self._facts.stat_vars:
+            return self._facts.stat_vars[key]
         lister = self._deps.version_lister
         recorded = None if lister is None else lister.read_frame_stat_vars(spec_id, content_version)
         if recorded is None:
@@ -2018,7 +2136,7 @@ class LiveRootSource:
             # No stored frame to read, so no read records any: the trace's StatVars are all
             # there is, as `_stored_stat_vars` answers.
             recorded = _resolved_stat_vars(trace)
-        self._stat_vars[key] = recorded
+        self._facts.stat_vars[key] = recorded
         return recorded
 
     def _stat_vars_frame(self, spec_id: str, content_version: str) -> StoredArtifactLocation | None:
@@ -2099,13 +2217,12 @@ class LiveRootSource:
         self, served: StoredDefinition, *, posted: str, trace_id: str | None
     ) -> str:
         """The dataset version every newest root of `served` in this request reads: the one
-        `settled` or an earlier root named, else the one its head's records serve
-        (`current.fresh_head_version`), else the one a settle here reads (`settle_head`).
+        `settled`, an earlier root or a settle here named, else the one its head's records
+        serve (`current.fresh_head_version`).
 
         Raises:
             HeadsUnsettled: Given `settled`, the head's records cannot serve it.
-            AnalysisPending: The settle's rebuild runs past the inline budget.
-            RefreshRebuildFailed: The rebuild failed and will not be retried.
+            _SettleNeeded: Given no `settled`, only a settle names it (`Needs`, `head`).
         """
         version = self._versions.get(served.spec_id)
         if version is None:
@@ -2113,7 +2230,7 @@ class LiveRootSource:
         if version is None and not self._settles:
             raise HeadsUnsettled({served.spec_id: posted})
         if version is None:
-            version = _settled(served, deps=self._deps, trace_id=trace_id)
+            raise _SettleNeeded(served)
         self._versions[served.spec_id] = version
         return version
 
@@ -2211,6 +2328,27 @@ class LiveRootSource:
             ),
         )
 
+    def _refills(
+        self, spec_id: str, content_version: str, artifacts: Sequence[ArtifactEntryModel]
+    ) -> tuple[_Effect, ...]:
+        """The refill queue of `artifacts`, files of `{spec_id, content_version}`, offered
+        (`_offer_refills`) once a request when one of them `refill_due` names. A verification
+        (`render` false) queues nothing."""
+        if not self._render or not any(refill_due(entry) for entry in artifacts):
+            return ()
+        return (
+            _Effect(
+                key=(
+                    "refill",
+                    spec_id,
+                    content_version,
+                    "",
+                    tuple(sorted(artifact.artifact_digest for artifact in artifacts)),
+                ),
+                run=partial(self._offer_refills, spec_id, content_version, artifacts),
+            ),
+        )
+
     def _offer_refills(
         self, spec_id: str, content_version: str, artifacts: Sequence[ArtifactEntryModel]
     ) -> None:
@@ -2218,8 +2356,9 @@ class LiveRootSource:
         which `refill_due` names, to `deps.task_creates`, so its links read, operation row and
         task create run beside the request on the surface's pool, which no door joins. A
         create Cloud Run freezes once the response leaves, or one the full pool refuses,
-        queues nothing, and the next read of the root queues it again. The queue
-        runs under the request's origin catalogue, whose build id its row records."""
+        queues nothing, and a later request's read of the root queues it again. It is
+        offered once a request (`_refills`). The queue runs under the request's origin
+        catalogue, whose build id its row records."""
         deps = self._deps
         code_index = deps.code_index
         # The pool runs `queue` in an empty context, so the stamp is the request's own.
@@ -2323,8 +2462,8 @@ class LiveRootSource:
         found = self._recorded_lookup(
             spec_id, content_version, options, base=base, revoked_under=revoked_under
         )
-        recorded, write = self._recorded_read(spec_id, content_version, found, unserved=unserved)
-        write()
+        recorded, effects = self._recorded_read(spec_id, content_version, found, unserved=unserved)
+        self._carried.apply(effects)
         return recorded
 
     def _recorded_read(
@@ -2335,16 +2474,16 @@ class LiveRootSource:
         *,
         unserved: bool,
         file_held: bool = False,
-    ) -> tuple[Manifest | _Unserved | None, Callable[[], None]]:
+    ) -> tuple[Manifest | _Unserved | None, tuple[_Effect, ...]]:
         """What `found`, the recorded version `_recorded_lookup` found for `content_version`,
         serves (`_recorded_rendering`), beside the writes a read of it makes, not yet made, so
-        a root that pins a file is checked before any of them (`_check_pin`): the read marked
-        (`_mark_read`, `_mark_unserved`) and the files it reads renewed (`_renew_expiring`).
+        a root that pins a file has its verdict before any of them (`_pinned_link`): the read marked
+        (`_read_marked`, `_unserved_marked`) and the files it reads renewed (`_renewals`).
         A version whose stored frame is not served serves nothing, unless a pin is checked
         against the rendering's file (`file_held`) and the version still links and serves
         it."""
         if found is None:
-            return None, _no_write
+            return None, ()
         deps, recorded, stored, frame = self._deps, found.version, found.stored, found.frame
         # A version an earlier render format wrote renders another version now, so only a
         # version of the serving format is read before its rendering is made again. Its files
@@ -2353,24 +2492,21 @@ class LiveRootSource:
             [*stored.servable, *stored.aged_out],
             enrichment_digest=deps.code_index.enrichment_digest,
         )
-        marked = partial(self._mark_unserved, spec_id, content_version, recorded, found.keys)
+        marked = (
+            self._unserved_marked(spec_id, content_version, recorded, found.keys)
+            if unserved
+            else ()
+        )
         left = _Unserved(recorded.content_version, found.keys) if unserved else None
         # The manifest is built only for a version that serves its frame or a checked pin.
         artifact = None if frame is None and not file_held else _data_artifact(found.manifest)
         if frame is None and artifact is None:
-            return left, marked if unserved else _no_write
+            return left, marked
         if artifact is None:
             assert frame is not None, "a version with no file of the rendering serves its frame"
             # The frame is served though the rendering's file is not, so the frame a later
             # render reads is renewed as a served rendering's is.
-            renewed = partial(self._renew_expiring, spec_id, recorded.content_version, frame)
-
-            def renewed_and_marked() -> None:
-                renewed()
-                if unserved:
-                    marked()
-
-            return left, renewed_and_marked
+            return left, (*self._renewals(spec_id, recorded.content_version, frame), *marked)
         rendering = dict(artifact.rendering)
         last_read = next(
             (
@@ -2380,18 +2516,18 @@ class LiveRootSource:
             ),
             None,
         )
-
-        def served() -> None:
-            if not read_recently(last_read, now=found.now):
-                self._mark_read(spec_id, content_version, found.manifest)
-            self._renew_expiring(
-                spec_id,
-                recorded.content_version,
-                *(() if frame is None else (frame,)),
-                *(loc for loc in stored.servable if dict(loc.rendering) == rendering),
-            )
-
-        return found.manifest, served
+        read = (
+            ()
+            if read_recently(last_read, now=found.now)
+            else self._read_marked(spec_id, content_version, found.manifest)
+        )
+        renewed = self._renewals(
+            spec_id,
+            recorded.content_version,
+            *(() if frame is None else (frame,)),
+            *(loc for loc in stored.servable if dict(loc.rendering) == rendering),
+        )
+        return found.manifest, (*read, *renewed)
 
     def _recorded_lookup(
         self,
@@ -2486,79 +2622,96 @@ class LiveRootSource:
             now=now,
         )
 
-    def _mark_unserved(
+    def _unserved_marked(
         self,
         spec_id: str,
         content_version: str,
         recorded: HeadVersion,
         keys: Sequence[str],
-    ) -> None:
-        """Record the read from `content_version` of `recorded`, whose rendering keyed by
-        `keys` is not served (`_Unserved`), from the links in hand
+    ) -> tuple[_Effect, ...]:
+        """The record of the read from `content_version` of `recorded`, whose rendering keyed
+        by `keys` is not served (`_Unserved`), from the links in hand
         (`render_ahead.mark_recorded_read`), so render ahead keeps rendering what stored
-        answers still read. A request marks each such read once (`CarriedReads`)."""
+        answers still read. A verification (`render` false) writes nothing."""
         lister = self._deps.version_lister
-        key = ("unserved", spec_id, content_version, recorded.content_version, tuple(keys))
-        if lister is not None and self._render and self._carried.first(key):
-            mark_recorded_read(
-                lister,
-                subject_id=spec_id,
-                recorded=recorded,
-                head_content_version=content_version,
-                rendering_keys=keys,
-                enrichment_digest=self._deps.code_index.enrichment_digest,
-                now=self._deps.now(),
-            )
+        if lister is None or not self._render:
+            return ()
+        deps = self._deps
+        return (
+            _Effect(
+                key=("unserved", spec_id, content_version, recorded.content_version, tuple(keys)),
+                run=lambda: mark_recorded_read(
+                    lister,
+                    subject_id=spec_id,
+                    recorded=recorded,
+                    head_content_version=content_version,
+                    rendering_keys=keys,
+                    enrichment_digest=deps.code_index.enrichment_digest,
+                    now=deps.now(),
+                ),
+            ),
+        )
 
-    def _renew_expiring(
+    def _renewals(
         self, spec_id: str, content_version: str, *locations: StoredArtifactLocation
-    ) -> None:
-        """Queue the renewal of each of `locations`, linked under `{spec_id, content_version}`,
-        whose working-tier retention ends within the renewal margin
-        (`operations.renewal.renew_if_expiring`), once per request (`CarriedReads`). A
-        verification (`render` false) queues nothing."""
+    ) -> tuple[_Effect, ...]:
+        """The renewal of each of `locations`, linked under `{spec_id, content_version}`, queued
+        when its working-tier retention ends within the renewal margin
+        (`operations.renewal.renew_if_expiring`). A verification (`render` false) queues
+        nothing."""
         if not self._render:
-            return
-        for location in locations:
-            # A location renewed since, with a later `stored_at`, is judged again.
-            key = (
-                "renew",
-                spec_id,
-                content_version,
-                location.artifact_digest,
-                (location.tier, location.stored_at.isoformat()),
+            return ()
+        deps = self._deps
+        return tuple(
+            _Effect(
+                # A location renewed since, with a later `stored_at`, is judged again.
+                key=(
+                    "renew",
+                    spec_id,
+                    content_version,
+                    location.artifact_digest,
+                    (location.tier, location.stored_at.isoformat()),
+                ),
+                run=partial(
+                    renew_if_expiring,
+                    deps,
+                    location,
+                    subject_id=spec_id,
+                    content_version=content_version,
+                ),
             )
-            if not self._carried.first(key):
-                continue
-            renew_if_expiring(
-                self._deps, location, subject_id=spec_id, content_version=content_version
-            )
+            for location in locations
+        )
 
-    def _mark_read(self, spec_id: str, content_version: str, manifest: Manifest | None) -> None:
-        """Record a read of the rendering `manifest` lists as made from the dataset version
-        `content_version`, which a render ahead reads (`render_ahead.mark_root_read`). A
-        rendering that minted no version of its own, and none at all, record nothing, and a
-        verification (`render` false) writes nothing. A request marks each read once, however
-        many passes and sources read it (`CarriedReads`)."""
+    def _read_marked(
+        self, spec_id: str, content_version: str, manifest: Manifest | None
+    ) -> tuple[_Effect, ...]:
+        """The record of a read of the rendering `manifest` lists as made from the dataset
+        version `content_version`, which a render ahead reads (`render_ahead.mark_root_read`).
+        A rendering that minted no version of its own, and none at all, record nothing, and a
+        verification (`render` false) writes nothing."""
         lister = self._deps.version_lister
         if lister is None or manifest is None or not self._render:
-            return
-        key = (
-            "read",
-            spec_id,
-            content_version,
-            manifest.content_version,
-            tuple(sorted(artifact.artifact_digest for artifact in manifest.artifacts)),
-        )
-        if not self._carried.first(key):
-            return
-        mark_root_read(
-            lister,
-            subject_id=spec_id,
-            head_content_version=content_version,
-            manifest=manifest,
-            enrichment_digest=self._deps.code_index.enrichment_digest,
-            now=self._deps.now(),
+            return ()
+        deps = self._deps
+        return (
+            _Effect(
+                key=(
+                    "read",
+                    spec_id,
+                    content_version,
+                    manifest.content_version,
+                    tuple(sorted(artifact.artifact_digest for artifact in manifest.artifacts)),
+                ),
+                run=lambda: mark_root_read(
+                    lister,
+                    subject_id=spec_id,
+                    head_content_version=content_version,
+                    manifest=manifest,
+                    enrichment_digest=deps.code_index.enrichment_digest,
+                    now=deps.now(),
+                ),
+            ),
         )
 
     def _stored_profile(self, spec_id: str, content_version: str) -> OutputProfile | None:
@@ -2584,7 +2737,7 @@ class LiveRootSource:
         """The root `manifest`, the version `content_version`, read with `options`. A groupby's
         version names `base`, the dataset version it was made from, else its record's base,
         and counts what it summed over `stat_vars`, the StatVars with data in the dataset
-        version it renders (`_Resolution.stat_vars`). `stamp` names a file `manifest` does not
+        version it renders (`RootPlan.stat_vars`). `stamp` names a file `manifest` does not
         list (`_root`), whose file holds `linked`, its facts and whether they are unread
         (`_linked_facts`), else the root carries the facts `manifest` states, unread when a
         listed file may yet be refilled. A file `manifest` lists with no move facts row under
@@ -2593,8 +2746,7 @@ class LiveRootSource:
         unread, a refill whose first queue failed, and a file read under another code index or
         judged record are queued by the next read of the root; a verification (`render` false)
         queues nothing. The queue runs off the request (`_offer_refills`)."""
-        if self._render and any(refill_due(entry) for entry in manifest.artifacts):
-            self._offer_refills(spec_id, content_version, manifest.artifacts)
+        self._carried.apply(self._refills(spec_id, content_version, manifest.artifacts))
         artifact = _data_artifact(manifest) if _reads_file(options) else None
         root = _root(
             spec_id=spec_id,
@@ -2755,7 +2907,7 @@ class LiveRootSource:
             if (pinned := _pinned_revocation(revoked, pin)) is None:
                 raise
             raise pinned from revoked
-        by = self._refused_by.get(_frame_key(root))
+        by = root.sum_refused_by
         if self._render and root.sum_refused is not None and by is not None:
             _log_sum_refused(
                 spec_id=root.dataset.spec_id,
@@ -3109,6 +3261,7 @@ __all__ = [
     "KIND_COLUMNS",
     "CarriedReads",
     "LiveRootSource",
+    "RequestFacts",
     "frame_from_frame_layout",
     "frame_ref_for",
     "frame_stat_vars",
