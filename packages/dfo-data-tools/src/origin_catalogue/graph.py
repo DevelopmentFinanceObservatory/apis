@@ -537,9 +537,8 @@ def _walk_subjects(
     subjects = page.subjects[:max_results]
     truncated = page.truncated or len(page.subjects) > max_results
     logger.info(
-        "origin_catalogue.walk_page dcid=%s property=%s filters=%d subjects=%d truncated=%s",
+        "origin_catalogue.walk_page dcid=%s filters=%d subjects=%d truncated=%s",
         dcid,
-        property,
         len(filters or {}),
         len(subjects),
         truncated,
