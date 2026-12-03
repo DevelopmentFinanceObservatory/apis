@@ -198,15 +198,24 @@ def asked_exclusion_warnings(spec: Spec, exclusions: Sequence[AskedExclusion]) -
         warning
         for exclusion in exclusions
         if exclusion.organisations
-        and (warning := organisation_exclusion_warning(spec, exclusion)) is not None
+        and (
+            warning := organisation_exclusion_warning(
+                spec,
+                phrase=exclusion.phrase,
+                organisations=[(o.name, frozenset(o.parties)) for o in exclusion.organisations],
+            )
+        )
+        is not None
     ]
     return found
 
 
-def organisation_exclusion_warning(spec: Spec, exclusion: AskedExclusion) -> Warning | None:
-    """The `query_qualifier_dropped` warning of `exclusion`, which left its organisations out
-    as a source, on `spec`, under its `spec_id`, naming those `spec` counts or may count as
-    a party, each with the roles in `spec`'s flow family it is counted in or that may
+def organisation_exclusion_warning(
+    spec: Spec, *, phrase: str, organisations: Sequence[tuple[str, AbstractSet[str]]]
+) -> Warning | None:
+    """The `query_qualifier_dropped` warning of the exclusion quoted as `phrase`, which left
+    `organisations`, each by its name with its parties, out as a source, on `spec`, under
+    its `spec_id`, naming those `spec` counts or may count as a party, each with the roles in `spec`'s flow family it is counted in or that may
     include it (`_role_nouns`). A reading counts an organisation where a total it binds is
     shown to hold one of its parties (`parties_counted`), and may count it where it reads
     every party on an axis whose dataset publishes one (`parties_eligible`). Its `params`
@@ -217,12 +226,11 @@ def organisation_exclusion_warning(spec: Spec, exclusion: AskedExclusion) -> War
     `spec` counts none. The raw-text door and the dataset_resubmit door both state it, so a
     part rebuilt on another dataset names that dataset's roles."""
     read: list[tuple[str, tuple[RoleNoun, ...], bool]] = []
-    for organisation in exclusion.organisations:
-        parties = frozenset(organisation.parties)
+    for name, parties in organisations:
         if counted := parties_counted(spec, parties):
-            read.append((organisation.name, _role_nouns(spec, counted), True))
+            read.append((name, _role_nouns(spec, counted), True))
         if eligible := parties_eligible(spec, parties):
-            read.append((organisation.name, _role_nouns(spec, eligible), False))
+            read.append((name, _role_nouns(spec, eligible), False))
     if not read:
         return None
     names = " and ".join(dict.fromkeys(name for name, _, _ in read))
@@ -237,12 +245,12 @@ def organisation_exclusion_warning(spec: Spec, exclusion: AskedExclusion) -> War
         code=QUERY_QUALIFIER_DROPPED,
         severity="degraded",
         message=(
-            f'The requested exclusion "{exclusion.phrase}" left out {names} as a source of '
+            f'The requested exclusion "{phrase}" left out {names} as a source of '
             f"data only: {each}, and search does not leave out {roles}."
         ),
         spec_id=spec.spec_id,
         params={
-            "exclusion": exclusion.phrase,
+            "exclusion": phrase,
             "organisations": [name for name, _, _ in read],
             "roles": [" or ".join(noun.singular for noun in nouns) for _, nouns, _ in read],
             "evidence": ["counted" if counted else "eligible" for _, _, counted in read],

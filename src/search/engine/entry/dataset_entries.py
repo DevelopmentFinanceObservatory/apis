@@ -36,6 +36,7 @@ from search.engine.region import RegionResult, resolve_spec_resubmit
 from search.engine.region.place_options import PlaceOptionsPool
 from search.engine.region.resubmit_request import served_posted_identity
 from search.engine.region.result import any_degraded
+from search.engine.region.source_choice import asked_exclusion_warnings
 from search.engine.region.state import EngineOptions
 from search.models import (
     ResubmitCandidate,
@@ -128,8 +129,10 @@ def _build_candidates_region(
     No-data and unsupported promotes both drop. Two or more survivors rebuild
     the set. One becomes definite and zero becomes no-data, each with a warning.
     Each survivor carries its candidate's assumptions echo and what it keeps of its
-    candidate's echoed `asked` (`asked.carried_asked`). A set reads each reading with its
-    own, and a lone survivor's definite part states its own. Candidates that rebuild
+    candidate's echoed `asked` (`asked.carried_asked`), and warns again for the exclusions
+    that `asked` records, with no model call (`source_choice.asked_exclusion_warnings`). A
+    set reads each reading with its own, and a lone survivor's definite part states its
+    own. Candidates that rebuild
     to one spec_id keep the first, with its echo, as a first-pass set keeps one reading
     per spec_id. The part is `degraded` when any promote is, survivor or not: an answer built
     from what remained stands on less when a promote's reads failed.
@@ -145,10 +148,13 @@ def _build_candidates_region(
     ]
     by_spec_id: dict[str, RegionResult] = {}
     for r, echo, asked in zip(promoted, echoes, carried, strict=True):
-        if r.status == "definite":
-            by_spec_id.setdefault(
-                r.spec.spec_id,
-                dataclasses.replace(r, assumption_echo=echo, carried_asked=asked),
+        if r.status == "definite" and r.spec.spec_id not in by_spec_id:
+            warned = () if asked is None else asked_exclusion_warnings(r.spec, asked.exclusions)
+            by_spec_id[r.spec.spec_id] = dataclasses.replace(
+                r,
+                assumption_echo=echo,
+                carried_asked=asked,
+                warnings=(*r.warnings, *warned),
             )
     survivors = list(by_spec_id.values())
     timing_by_step = _merge_timing_by_step(promoted)

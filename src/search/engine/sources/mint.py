@@ -159,36 +159,6 @@ class GreyedSource:
 type MintedSource = SourceOffer | GreyedSource
 
 
-@dataclass(frozen=True, slots=True)
-class OriginMint:
-    """The rows `mint_sources` minted from `origin` under the part's `variable_text`,
-    `operations` and `excluded` provenances, which the dataset_resubmit door mints to decide
-    whether a posted answer is one of the origin's sources and the part's listing reuses
-    (`serves`), so one click mints its origin once."""
-
-    origin: PartOrigin
-    variable_text: str
-    operations: tuple[Operation, ...]
-    excluded: frozenset[str]
-    rows: tuple[MintedSource, ...]
-
-    def serves(
-        self,
-        origin: PartOrigin,
-        *,
-        variable_text: str,
-        operations: Sequence[Operation],
-        excluded: frozenset[str],
-    ) -> bool:
-        """Whether these rows are the ones `mint_sources` mints for these inputs."""
-        return (
-            self.origin == origin
-            and self.variable_text == variable_text
-            and self.operations == tuple(operations)
-            and self.excluded == excluded
-        )
-
-
 def mint_sources(
     origin: PartOrigin,
     *,

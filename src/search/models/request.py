@@ -731,6 +731,9 @@ class WholeRequest(StrictModel):
 
 # The provenance options one Spec lists (config's max_options).
 _RESUBMIT_MAX_PUBLISHERS = 500
+# The spec_ids an origin's equivalent sources answer: one per declared dataset publishing
+# its quantity, at most `MAX_EXCLUDED_DATASETS`, kept across two listings.
+MAX_ORIGIN_OFFERS = 64
 
 
 class OriginPublisher(StrictModel):
@@ -766,6 +769,19 @@ class PartOrigin(StrictModel):
             "the publishers of the first answer's StatVars its Spec listed in its "
             "provenance facet_options, in their order, which a part rebuilt on one of "
             "them lists again as its same_series sources. [] when it listed none"
+        ),
+    )
+    offers: list[Annotated[str, Field(max_length=64)]] = Field(
+        default_factory=list,
+        max_length=MAX_ORIGIN_OFFERS,
+        description=(
+            "the spec_id each of the first answer's equivalent sources answers, as listed "
+            "beside the part, a row greyed after its identity was minted included. The "
+            "rebuilt part keeps this origin while the spec_id it answers, as it stands or "
+            "with no provenance pin, is the origin identity's or one of these; any other "
+            "answer, after an edit of the date, a place, the measure, a breakdown or the "
+            "unit, makes the part its own origin. [] when the origin lists no equivalent "
+            "source"
         ),
     )
 

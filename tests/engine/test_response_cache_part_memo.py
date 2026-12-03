@@ -343,7 +343,6 @@ def test_a_hit_folded_with_a_fresh_sibling_equals_an_all_fresh_run():
     assert set(warm.parts[0].timing_ms.by_step or {}) == {
         "response_cache_part_memo",
         "served_entry",
-        "origin_offers",
     }
     assert (record.memo_hits, record.memo_misses) == (1, 1)
 

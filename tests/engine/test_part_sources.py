@@ -35,6 +35,8 @@ from search.engine.sources.mint import GreyedSource, MintedSource, SourceOffer
 from search.engine.sources.wire import with_sources
 from search.engine.spec_id import identity_spec_id
 from search.models import (
+    AskedExclusion,
+    AskedOrganisation,
     BaseIdentity,
     CandidatesPart,
     DatasetResubmitInput,
@@ -474,7 +476,6 @@ def _region(part: Part, own: dict | None = None) -> RegionResult:
         excluded_sources=frozenset(),
         named_measure=(),
         posted_identity=False,
-        origin_mint=None,
         posted_entry=None,
         reading_carried_asked={},
         asked_exclusions=(),
@@ -705,7 +706,8 @@ def test_same_series_rows_project_the_provenance_facet_options(monkeypatch: pyte
     assert _row(built, wdi["ref"]).request is None
     (entry,) = _row(built, weo["ref"]).request.entries  # type: ignore[union-attr]
     assert isinstance(entry, ResubmitIdentityEntry)
-    assert entry.origin == origin
+    assert origin is not None
+    assert entry.origin == origin.model_copy(update={"offers": [f"s-{_IATI}"]})
     assert entry.identity.model_dump(mode="json", exclude_none=True)["facets"] == {
         "provenance": {"state": "value", "ref": weo["ref"]}
     }
@@ -1533,9 +1535,6 @@ def test_an_edit_of_intent_rebases_the_part_and_keeps_what_its_question_asked(
     )
 
     assert redated.origin is None
-    for rebuilt in (edited, switched, redated):
-        assert rebuilt.timing_ms is not None and rebuilt.timing_ms.by_step is not None
-        assert "origin_offers" in rebuilt.timing_ms.by_step
     assert redated.asked is not None and redated.asked.excluded_datasets == [excluded]
     assert [row.key for row in redated.sources if row.current] == [switch.key]
     assert _row(redated, excluded).reason == "source_excluded"
@@ -1593,8 +1592,8 @@ def test_a_place_edit_of_a_latest_answer_is_served_the_latest_year_of_the_new_pl
 
 
 def test_a_click_mints_its_origin_once(monkeypatch: pytest.MonkeyPatch):
-    """A click on IATI mints the origin's rows once: the door mints them to read that the
-    answer is one of the origin's sources, and the part's listing reuses them."""
+    """A click on IATI mints the origin's rows once, in the part's listing: the door reads
+    that the answer is one of the origin's sources from the offers the origin carries."""
     first = _asked_part("ODA", _IN_2024, (_TO_KENYA,), _DAC2A_NET_ODA, _IATI_DISBURSEMENTS)
     switch = _row(first, _IATI).request
     assert switch is not None
@@ -1614,25 +1613,36 @@ def test_a_click_mints_its_origin_once(monkeypatch: pytest.MonkeyPatch):
     assert minted == [switched.origin]
 
 
-@pytest.mark.parametrize("failure", ["greyed", "raises"])
-def test_a_click_on_a_row_that_no_longer_offers_keeps_the_origin(
+@pytest.mark.parametrize("failure", ["greyed", "row_fails", "raises"])
+def test_an_edit_rebases_with_no_mint_and_a_click_keeps_the_origin_past_a_failed_row(
     failure: str, monkeypatch: pytest.MonkeyPatch
 ):
-    """A click on IATI whose row greyed `no_data` since it was listed, or whose origin's
-    rows fail to mint at the click, keeps the origin, so the part leads back to the first
-    answer."""
+    """The IATI row's request carries the origin with the spec_id each offered row answers.
+    A click on IATI whose row greyed `no_data` since it was listed, whose row fails to mint
+    at the click, or whose origin's rows all fail to mint keeps the origin, since the door
+    reads the offers the origin carries and mints nothing. The switched part's rows keep
+    IATI's offer however its listing fared. A date edit of the switched part, its origin's
+    mint still failing, answers no offer and rebases."""
     first = _asked_part("ODA", _IN_2024, (_TO_KENYA,), _DAC2A_NET_ODA, _IATI_DISBURSEMENTS)
     switch = _row(first, _IATI).request
     assert switch is not None
     (entry,) = switch.entries
-    assert isinstance(entry, ResubmitIdentityEntry)
+    assert isinstance(entry, ResubmitIdentityEntry) and entry.origin is not None
+    iati = _minted(first)[_IATI].spec_id
+    assert iati in entry.origin.offers
     mint = wire_module.mint_sources
 
     def at_click(origin: PartOrigin, **kwargs: Any) -> tuple[MintedSource, ...]:
         if failure == "raises":
             raise RuntimeError("injected")
+        reason = "no_data" if failure == "greyed" else "mint_failed"
         return tuple(
-            GreyedSource(dataset=row.dataset, reason="no_data", caveats=(), spec_id=row.spec_id)
+            GreyedSource(
+                dataset=row.dataset,
+                reason=reason,
+                caveats=(),
+                spec_id=row.spec_id if reason == "no_data" else None,
+            )
             if isinstance(row, SourceOffer) and row.dataset == _IATI
             else row
             for row in mint(origin, **kwargs)
@@ -1643,6 +1653,17 @@ def test_a_click_on_a_row_that_no_longer_offers_keeps_the_origin(
     (switched,) = _definite(_respond(switch))
 
     assert switched.origin == entry.origin
+    assert switched.spec.spec_id == iati
+    for row in switched.sources:
+        if row.request is not None:
+            (posted,) = row.request.entries
+            assert isinstance(posted, ResubmitIdentityEntry)
+            assert posted.origin is not None and iati in posted.origin.offers, row.key
+
+    (edited,) = _definite(_respond(DatasetResubmitInput(entries=[_dated(switched.entry, 2023)])))
+
+    assert edited.origin is None
+    assert edited.spec.spec_id != iati
 
 
 def test_an_edit_that_answers_no_data_stays_editable():
@@ -1947,3 +1968,115 @@ def test_an_exclusion_that_removed_nothing_is_restated_while_the_answer_is_uncha
     assert [w for w in again.warnings if w in idle] == idle
     assert not [w for w in edited.warnings if w.message.startswith("The requested exclusion")]
     assert edited.asked is not None and edited.asked.exclusions == first.asked.exclusions
+
+
+def test_an_organisation_with_more_parties_than_the_record_holds_still_warns(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """An organisation the entity pack stores 40 more parties for than the UK and the FCDO
+    answers with its warning: the first answer names it from every party, and its `asked`
+    records the first 32 parties in order, which still hold the UK, so a verbatim post
+    warns alike."""
+    owners = frozenset({_GBR, _FCDO_PARTY, *(f"zz/party/{i:02d}" for i in range(40))})
+    parts = _excluding_the_fcdo(monkeypatch, owners)
+
+    assert [_exclusion_warnings(part) for part in parts] == [
+        [(part.spec.spec_id, _FCDO_ELIGIBLE)] for part in parts
+    ]
+    for part in parts:
+        assert part.asked is not None
+        (organisation,) = part.asked.exclusions[0].organisations
+        assert organisation.parties == sorted(owners)[:32]
+    verbatim = _rebuilt(
+        DatasetResubmitInput(entries=[cast("ResubmitEntry", part.entry) for part in parts])
+    )
+    assert [_exclusion_warnings(part) for part in verbatim] == [
+        _exclusion_warnings(part) for part in parts
+    ]
+
+
+def test_an_edited_candidates_entry_restates_each_readings_exclusion_warning():
+    """ "ODA to Kenya in 2024 excluding the World Bank", the World Bank counted among the
+    UK's parties, posted as a candidates entry of DAC2a's net ODA and its aid type 206,
+    both edited to 2023, rebuilds a set whose every reading warns under its own spec_id with
+    no model call. Edited so the second reading reads 2010, where DAC2a holds nothing, the
+    lone surviving reading warns as a definite part."""
+    question = ParsedPart(
+        variable_text="ODA",
+        entities=[ParsedEntity(text="Kenya", role_text="to")],
+        time_text="2024",
+    )
+    (first,) = _definite(
+        offline_resolve(
+            ResolveRequest(input=ParsedInput(parts=[question]), response_options=ResolveOptions()),
+            graph=_oda_and_nutrition(),
+            llm=_DefaultSeatLLM("ODA", date=_IN_2024, entities=(_TO_KENYA,)),
+            sdmx=FakeSdmxClient(observations={}, availability={}),
+        ).parts
+    )
+    phrase = "excluding the World Bank"
+    asked = cast("PartAsked", first.asked).model_copy(
+        update={
+            "exclusions": [
+                AskedExclusion(
+                    phrase=phrase,
+                    organisations=[AskedOrganisation(name="World Bank", parties=[_GBR])],
+                )
+            ]
+        }
+    )
+
+    def candidates(second_year: int) -> ResubmitCandidatesEntry:
+        aid_type = BaseIdentity.model_validate(_dac2a("DAC2aAidType206"))
+        return ResubmitCandidatesEntry(
+            variable_text="ODA",
+            ordering="intent_rank",
+            truncated=False,
+            candidates=[
+                ResubmitCandidate(
+                    identity=_dated(first.entry, 2023).identity,
+                    entity_groups=first.spec.resolved.entity_groups,
+                    asked=asked,
+                ),
+                ResubmitCandidate(
+                    identity=aid_type.model_copy(
+                        update={
+                            "requested_window": IdentityWindowRange(
+                                start_year=second_year, end_year=second_year
+                            )
+                        }
+                    ),
+                    asked=asked.model_copy(update={"measure": []}),
+                ),
+            ],
+        )
+
+    def warned(part: Part) -> list[tuple[str | None, object, object]]:
+        return [
+            (w.spec_id, (w.params or {}).get("exclusion"), (w.params or {}).get("organisations"))
+            for w in part.warnings
+            if w.code == "query_qualifier_dropped" and w.params
+        ]
+
+    (readings,) = _respond_without_model([candidates(2023)])
+    assert isinstance(readings, CandidatesPart)
+    assert warned(readings) == [
+        (spec.spec_id, phrase, ["World Bank"]) for spec in readings.candidates.specs
+    ]
+
+    (lone,) = _respond_without_model([candidates(2010)])
+    assert isinstance(lone, DefinitePart)
+    assert warned(lone) == [(lone.spec.spec_id, phrase, ["World Bank"])]
+
+
+def _respond_without_model(entries: list[ResubmitEntry]) -> list[Part]:
+    """The parts the dataset_resubmit door answers for `entries` with no model call."""
+    response = offline_resolve(
+        ResolveRequest(
+            input=DatasetResubmitInput(entries=entries), response_options=ResolveOptions()
+        ),
+        graph=_oda_and_nutrition(),
+        llm=_NoCallLLM(),
+        sdmx=FakeSdmxClient(observations={}, availability={}),
+    )
+    return list(response.parts)

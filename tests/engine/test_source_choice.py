@@ -44,7 +44,6 @@ from search.engine.region.result import RegionResult, source_refusal_result
 from search.engine.region.source_choice import (
     allows_un_system,
     idle_exclusion_warnings,
-    organisation_exclusion_warning,
     parties_counted,
     parties_eligible,
     with_idle_exclusions,
@@ -82,7 +81,6 @@ from search.models import (
     SlotKey,
     SourceMention,
     Spec,
-    Warning,
 )
 from search.observations import provenance_facet_ref
 from series_coverage.shared import CoverageSnapshot
@@ -1084,7 +1082,7 @@ def test_an_excluded_organisation_an_answer_counts_as_a_party_is_disclosed(
     excluded = raw_text._OrganisationExclusion(stretch, (world_bank,), (0,))
     scope = _excluding_scope("World Bank")
 
-    warnings = _organisation_warnings(excluded, [cast(Spec, spec)], scope=scope)
+    warnings = excluded.warnings([cast(Spec, spec)], scope=scope)
 
     assert parties_counted(cast(Spec, spec), parties) == counted
     assert parties_eligible(cast(Spec, spec), parties) == eligible
@@ -1154,9 +1152,7 @@ def test_an_organisation_warning_names_each_organisation_in_its_own_role(monkeyp
         expansions=(frozenset(),) * 2,
     )
 
-    (warning,) = _organisation_warnings(
-        excluded, [cast(Spec, SimpleNamespace(spec_id="spec_a"))], scope=scope
-    )
+    (warning,) = excluded.warnings([cast(Spec, SimpleNamespace(spec_id="spec_a"))], scope=scope)
 
     assert warning.params == {
         "exclusion": phrase,
@@ -1196,8 +1192,8 @@ def test_an_organisation_counted_on_one_role_and_eligible_on_another_is_named_fo
         LeftOut(phrase, ("IMF",), (15,), phrase), (imf,), (0,)
     )
 
-    (warning,) = _organisation_warnings(
-        excluded, [cast(Spec, SimpleNamespace(spec_id="spec_a"))], scope=_excluding_scope("IMF")
+    (warning,) = excluded.warnings(
+        [cast(Spec, SimpleNamespace(spec_id="spec_a"))], scope=_excluding_scope("IMF")
     )
 
     assert warning.params == {
@@ -1206,21 +1202,6 @@ def test_an_organisation_counted_on_one_role_and_eligible_on_another_is_named_fo
         "roles": ["provider", "recipient"],
         "evidence": ["counted", "eligible"],
     }
-
-
-def _organisation_warnings(
-    excluded: raw_text._OrganisationExclusion, specs: list[Spec], *, scope: SourceScope
-) -> list[Warning]:
-    """The warnings the raw-text door states for `excluded` on each of `specs`: the
-    exclusion as the part's `asked` records it, read by the one builder both doors use."""
-    asked = excluded.asked(scope)
-    if asked is None:
-        return []
-    return [
-        warning
-        for spec in specs
-        if (warning := organisation_exclusion_warning(spec, asked)) is not None
-    ]
 
 
 def _excluding_scope(words: str, *, idle: bool = False) -> SourceScope:

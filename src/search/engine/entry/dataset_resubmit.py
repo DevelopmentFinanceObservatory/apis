@@ -41,9 +41,7 @@ to its own region's `reads_deadline` too, so a composite whose walk ran the full
 its components past the request deadline.
 
 An identity entry's part books the time `_served_entry` and `_as_composite` take under the
-`served_entry` and `as_composite` steps of its `timing_by_step`, the time an entry posting
-an origin takes to read whether its answer is one of the origin's offers, a mint of them
-where the answer is not the origin's identity (`_part_origin`), under `origin_offers`, a buffered composite
+`served_entry` and `as_composite` steps of its `timing_by_step`, a buffered composite
 preview's read under `composite_preview`, and the component-plan resolves that state every
 composite's continuation and held-back runs under `composite_plans`, beside the steps
 `resolve_spec_resubmit` books, so the part's total covers the scope compile and the
@@ -75,10 +73,11 @@ A part whose answer stands on less than a later request may read
 (`RegionResult.degraded`) marks the `DoneEvent` `degraded_leg`, as the parsed door does.
 
 An identity entry's part keeps the entry's origin while the identity it answers is one of
-that origin's offers (`sources.wire.origin_offers`), as after a source click. Any other
-edit makes the part its own origin, carrying the excluded datasets, measure kinds and
-latest window of the `asked` the entry echoes (`_part_origin`). The decision runs in the
-promote's worker thread, outside the part memo's key.
+that origin's offers, the spec_ids the origin carries (`PartOrigin.offers`,
+`sources.wire.keeps_origin`), as after a source click. Any other edit makes the part its
+own origin, carrying the excluded datasets, exclusions, measure kinds and latest window of
+the `asked` the entry echoes (`_part_origin`). The decision mints nothing and is applied
+after the part memo lookup, outside the memo's key.
 
 Four task-creation sites register trailing handles with the request scope, whose
 `core.resolve_events` cleanup cancels and awaits unclaimed tasks on exit. Parsed
@@ -149,7 +148,7 @@ from search.engine.region.source_choice import asked_exclusion_warnings
 from search.engine.region.state import EngineOptions
 from search.engine.response_cache_flow import PartMemoScope
 from search.engine.retrieval.bound_values import identity_dataset
-from search.engine.sources.wire import OriginReach, listed_sources, origin_offers
+from search.engine.sources.wire import keeps_origin, listed_sources
 from search.models import (
     BaseIdentity,
     DatasetResubmitInput,
@@ -225,18 +224,17 @@ def _served_entry(
 
 
 def _part_origin(
-    entry: ResubmitIdentityEntry, reach: OriginReach | None
+    entry: ResubmitIdentityEntry, answered: BaseIdentity
 ) -> tuple[PartOrigin | None, PartAsked | None]:
     """The origin `entry`'s part keeps, and what it carries of its echoed `asked` when it is
-    its own origin, given `reach`, whether its answer is one of its posted origin's sources
-    (`sources.wire.origin_offers`), None where it posts none.
+    its own origin, given `answered`, the served identity it answers.
 
-    The part keeps the entry's origin while its answer is one of that origin's sources, as
-    after a source click. An edit of intent, the date, a place, the measure, a breakdown or
+    The part keeps the entry's origin while its answer is one of that origin's offers
+    (`sources.wire.keeps_origin`), as after a source click. An edit of intent, the date, a place, the measure, a breakdown or
     the unit, makes the part its own origin, and so does an entry posting none. Such a part
     carries its entry's `asked`, else its origin's (`carried_asked`)."""
     origin = entry.origin
-    if origin is not None and reach is not None and reach.kept:
+    if origin is not None and keeps_origin(origin, answered):
         return origin, None
     echo = entry.asked if entry.asked is not None or origin is None else origin.asked
     return None, None if echo is None else carried_asked(echo, entry.identity)
@@ -645,10 +643,7 @@ async def handle(
                 memo.store(promoted.key, region)
         scope = promoted.scope
         steps = {"served_entry": promoted.served_entry_ms}
-        started = now_ms()
-        reach = await _origin_reach(entry, promoted.identity)
-        origin, carried = _part_origin(entry, reach)
-        steps["origin_offers"] = now_ms() - started
+        origin, carried = _part_origin(entry, promoted.identity)
         if promoted.read is promoted.identity and region.status == "definite":
             # It reads coverage and scans families, so it runs off the event loop. The memo
             # stores the region without it, since the posted scope entries decide it.
@@ -673,7 +668,6 @@ async def handle(
             assumption_echo=None if entry.assumptions is None else tuple(entry.assumptions),
             origin=origin,
             carried_asked=carried,
-            origin_mint=None if reach is None else reach.mint,
             posted_entry=entry,
             variable_text=entry.variable_text,
             earliest_index=index,
@@ -699,32 +693,6 @@ async def handle(
                 preview_semaphore=sem,
             )
         return answered
-
-    async def _origin_reach(
-        entry: ResubmitIdentityEntry, identity: BaseIdentity
-    ) -> OriginReach | None:
-        """Whether `identity`, the served identity `entry` answers, is one of its posted
-        origin's sources (`sources.wire.origin_offers`), read off the event loop and bounded
-        by the request's deadline, as the listing is (`listed_sources`). None for an entry
-        posting no origin. A read past the deadline keeps the origin, logged."""
-        if entry.origin is None:
-            return None
-        try:
-            return await _await_bounded(
-                asyncio.to_thread(
-                    origin_offers,
-                    entry.origin,
-                    identity,
-                    variable_text=entry.variable_text,
-                    operations=entry.operations,
-                    excluded=frozenset(entry.excluded_sources),
-                    coverage=params.coverage,
-                ),
-                deadline=params.deadline,
-            )
-        except TimeoutError:
-            logger.warning("the sources of an origin ran past the deadline; the part keeps it")
-            return OriginReach(kept=True)
 
     def _memo_hit(stored: RegionResult) -> RegionResult:
         """Return `stored` with this request's relaunch closures, built over its own conversion

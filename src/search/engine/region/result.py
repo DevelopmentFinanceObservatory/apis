@@ -75,7 +75,6 @@ if TYPE_CHECKING:
     from search.engine.region.scope_decision import ScopeDecision
     from search.engine.retrieval.coverage import CoverageForm
     from search.engine.retrieval.read_plan import ReadPlan
-    from search.engine.sources.mint import OriginMint
 
 FacetPredicate = Callable[[Facet], bool]
 """Test whether a facet passes one axis's filter, including computed filters.
@@ -316,19 +315,15 @@ class RegionResult:
     named_measure: frozenset[tuple[str, str]] = frozenset()
     # The first answer a dataset_resubmit identity entry switched this part from
     # (`ResubmitIdentityEntry.origin`), echoed onto its part while its answer is one of that
-    # origin's offers (`sources.wire.origin_offers`). None on every other door, on an entry
+    # origin's offers (`sources.wire.keeps_origin`). None on every other door, on an entry
     # that posts none, and on one whose edit leaves the origin's offers.
     origin: PartOrigin | None = None
     # What a dataset_resubmit identity entry's part that is its own origin keeps of the
     # `asked` its entry echoes (`ResubmitIdentityEntry.asked`, else its origin's): the
-    # excluded datasets, each measure value's kind, and the window the door read
-    # (`dataset_resubmit._carried_asked`). Its part's `asked` reads them
+    # excluded datasets, the exclusions, each measure value's kind, and the window the door
+    # read (`dataset_resubmit._part_origin`, `engine.asked.carried_asked`). Its part's `asked` reads them
     # (`engine.asked.part_asked`). None on every other door and part.
     carried_asked: PartAsked | None = None
-    # The origin's rows the dataset_resubmit door minted to decide whether the answer is one
-    # of the origin's sources (`sources.wire.origin_offers`), which the part's listing reuses
-    # (`sources.wire.PartReading.minted`). None on every other door and part.
-    origin_mint: OriginMint | None = None
     # The identity entry a dataset_resubmit door answered this part from, which a no_data
     # answer posts again as its entry (`Part.entry`), so the part stays editable. None on
     # every other door and entry kind.

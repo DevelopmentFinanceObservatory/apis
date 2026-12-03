@@ -9,8 +9,10 @@ the row's identity entry, carrying the origin, and every other part as the entry
 reproduces it as it stands, built at assembly from the part and its own region before any
 same-shape merge and carried on the part (`Part.entry`, `with_entry`). A part's offered
 equivalent rows are also listed in the deprecated `dataset_options` shape
-(`models.response.dataset_options`). The dataset_resubmit door reads whether an edited
-entry's answer is still one of its origin's offers here too (`origin_offers`).
+(`models.response.dataset_options`). Each row's request carries the origin with
+the spec_ids its rows answer (`PartOrigin.offers`), from which the dataset_resubmit door
+reads whether an edited entry's answer is still one of its origin's offers with no mint
+(`keeps_origin`).
 """
 
 from __future__ import annotations
@@ -39,7 +41,6 @@ from search.models import (
     IdentityBindingValue,
     IdentityWindowLatest,
     NoDataPart,
-    Operation,
     OriginPublisher,
     Part,
     PartAsked,
@@ -57,10 +58,11 @@ from search.models import (
     UnsupportedPart,
     dataset_options,
 )
+from search.models.request import MAX_ORIGIN_OFFERS
 from search.scope.composite import composite_exclusions
 from series_coverage.shared import CoverageSnapshot
 
-from .mint import GreyedSource, MintedSource, OriginMint, mint_sources
+from .mint import GreyedSource, MintedSource, mint_sources
 
 if TYPE_CHECKING:
     from search.engine.region import RegionResult
@@ -108,15 +110,12 @@ class PartReading:
     same-shape merge, the one a minted row of the answer states. `excluded` are the
     provenances the part's source mentions exclude that a composite reads as a component
     table (`DefinitePart.excluded_sources`, `composite.composite_exclusions`), which every
-    request of its rows echoes. `minted` are the origin's rows the dataset_resubmit door
-    minted to keep the origin (`RegionResult.origin_mint`), which the listing reuses where
-    they were minted for the same inputs."""
+    request of its rows echoes."""
 
     origin: PartOrigin | None
     entry: ResubmitEntry | None
     answered: str | None = None
     excluded: frozenset[str] = frozenset()
-    minted: OriginMint | None = None
 
 
 async def listed_sources(
@@ -179,7 +178,6 @@ def part_reading(region: RegionResult, part: Part) -> PartReading:
         entry=part.entry,
         answered=answered,
         excluded=excluded,
-        minted=region.origin_mint,
     )
 
 
@@ -508,11 +506,7 @@ def _sources(
         "excluded": reading.excluded,
     }
     try:
-        minted = (
-            reading.minted.rows
-            if reading.minted is not None and reading.minted.serves(origin, **inputs)
-            else mint_sources(origin, **inputs, coverage=coverage)
-        )
+        minted = mint_sources(origin, **inputs, coverage=coverage)
     except Exception:
         logger.exception(
             "the sources of part %d (origin %s) failed to mint",
@@ -521,9 +515,14 @@ def _sources(
         )
         return []
 
+    offering = _with_offers(origin, minted)
+
     def request(entry: ResubmitIdentityEntry) -> DatasetResubmitInput:
+        update: dict[str, object] = {"separate": part.separate}
+        if entry.origin is origin or entry.origin == origin:
+            update["origin"] = offering
         entries = [
-            entry.model_copy(update={"separate": part.separate})
+            entry.model_copy(update=update)
             if position == index
             else cast("ResubmitEntry", others[position])
             for position in range(len(parts))
@@ -618,61 +617,29 @@ def _default_label(origin: PartOrigin) -> str:
     return listed.get(pinned.ref, ORIGINAL_SOURCES_LABEL)
 
 
-@dataclass(frozen=True, slots=True)
-class OriginReach:
-    """Whether a posted answer is one of its origin's sources (`kept`), and the origin's
-    rows where deciding minted them (`mint`), which the part's listing reuses."""
-
-    kept: bool
-    mint: OriginMint | None = None
-
-
-def origin_offers(
-    origin: PartOrigin,
-    identity: BaseIdentity,
-    *,
-    variable_text: str,
-    operations: Sequence[Operation],
-    excluded: frozenset[str],
-    coverage: CoverageSnapshot,
-) -> OriginReach:
+def keeps_origin(origin: PartOrigin, identity: BaseIdentity) -> bool:
     """Whether `identity`, the served identity a dataset_resubmit identity entry answers, is
     one of `origin`'s sources, so the part keeps `origin`: as it stands or with no provenance
-    pin, it is the origin's identity, as is or with no provenance pin, or the identity of
-    one of the origin's minted rows (`mint.mint_sources`), the row a part's own answer marks
-    current (`_minted_row`), a row that greyed after its identity was minted included, so a
-    click on a row coverage greyed since it was listed keeps the origin. A provider
-    composite is a provenance pin a row itself posts, and a same_series switch pins one on a
-    row's identity. A source click passes; an edit of the date, a place, the measure, a
-    breakdown or the unit leaves every row.
-
-    The spec_ids are compared before anything is minted. A mint that fails is logged and
-    keeps the origin, since the click may be on one of its rows."""
+    pin, it has the spec_id of the origin's identity, as is or with no provenance pin, or one
+    of the origin's offers (`PartOrigin.offers`), the spec_ids its listed rows answer, a row
+    greyed since it was listed included. A provider composite is a provenance pin a row
+    itself posts, and a same_series switch pins one on a row's identity. A source click
+    passes; an edit of the date, a place, the measure, a breakdown or the unit leaves every
+    offer. Nothing is minted, so the decision reads only what the request posts."""
     answered = {identity_spec_id(identity), identity_spec_id(_unpinned(identity))}
-    if answered & {identity_spec_id(origin.identity), identity_spec_id(_unpinned(origin.identity))}:
-        return OriginReach(kept=True)
-    try:
-        rows = mint_sources(
-            origin,
-            variable_text=variable_text,
-            operations=operations,
-            excluded=excluded,
-            coverage=coverage,
-        )
-    except Exception:
-        logger.exception(
-            "the sources of origin %s failed to mint; the part keeps it",
-            identity_spec_id(origin.identity),
-        )
-        return OriginReach(kept=True)
-    mint = OriginMint(
-        origin=origin,
-        variable_text=variable_text,
-        operations=tuple(operations),
-        excluded=excluded,
-        rows=rows,
-    )
-    return OriginReach(kept=any(row.spec_id in answered for row in rows), mint=mint)
+    own = {identity_spec_id(origin.identity), identity_spec_id(_unpinned(origin.identity))}
+    return not answered.isdisjoint(own | set(origin.offers))
+
+
+def _with_offers(origin: PartOrigin, rows: Sequence[MintedSource]) -> PartOrigin:
+    """`origin` carrying the spec_id each of `rows` answers (`PartOrigin.offers`), its own
+    row and rows with none left out, then the offers it already carried, at most
+    `MAX_ORIGIN_OFFERS`. A row greyed `mint_failed` on this listing answers none, so an
+    offer an earlier listing recorded for it stands."""
+    own = identity_spec_id(origin.identity)
+    minted = [row.spec_id for row in rows if row.spec_id is not None and row.spec_id != own]
+    offers = list(dict.fromkeys([*minted, *origin.offers]))[:MAX_ORIGIN_OFFERS]
+    return origin if offers == origin.offers else origin.model_copy(update={"offers": offers})
 
 
 def _unpinned(identity: BaseIdentity) -> BaseIdentity:

@@ -185,7 +185,11 @@ from search.models import (
     StudioRoute,
     Warning,
 )
-from search.models.asked import MAX_EXCLUSION_ORGANISATIONS, MAX_EXCLUSION_PHRASE_CHARS
+from search.models.asked import (
+    MAX_EXCLUSION_ORGANISATIONS,
+    MAX_EXCLUSION_PHRASE_CHARS,
+    MAX_ORGANISATION_PARTIES,
+)
 from search.render.assumptions import NameCorrection
 from search.render.no_data import alternate_preserves_bound_role
 from search.scope.state import ScopeIntake
@@ -1157,18 +1161,21 @@ class _ExtractionPrep:
         shown = _shown_specs(region, max_candidates=max_candidates)
         # A stretch the part already reports as not applied raises no organisation warning.
         reported = {exclusion for _, exclusion in unmet}
-        asked = tuple(
-            read
+        stated = [
+            exclusion
             for exclusion in self.organisation_exclusions
             if i in exclusion.targets and exclusion.stretch not in reported
-            if (read := exclusion.asked(region.source_scope)) is not None
-        )
+        ]
         warnings += [
             warning
-            for exclusion in asked
-            for spec in shown
-            if (warning := organisation_exclusion_warning(spec, exclusion)) is not None
+            for exclusion in stated
+            for warning in exclusion.warnings(shown, scope=region.source_scope)
         ]
+        asked = tuple(
+            read
+            for exclusion in stated
+            if (read := exclusion.asked(region.source_scope)) is not None
+        )
         if warnings:
             region = dataclasses.replace(region, warnings=(*region.warnings, *warnings))
         if asked:
@@ -1229,31 +1236,54 @@ class _OrganisationExclusion:
     organisations: tuple[ExcludedSource, ...]
     targets: tuple[int, ...]
 
+    def left_out(self, scope: SourceScope | None) -> tuple[ExcludedSource, ...]:
+        """Each of `organisations` the part's source scope left out as a source
+        (`_left_out_by`). An exclusion that removed nothing already warns that it was not
+        applied (`source_choice.idle_exclusion_warnings`, or the disclosure of a source the
+        part's cap dropped), so it names none here."""
+        return tuple(source for source in self.organisations if _left_out_by(scope, source))
+
+    def warnings(self, specs: Sequence[Spec], *, scope: SourceScope | None) -> list[Warning]:
+        """One `query_qualifier_dropped` warning for each of `specs` that counts or may count
+        one of the organisations `scope` left out (`left_out`), quoting the stretch up to
+        `config.max_dropped_qualifier_length` characters and naming every such organisation,
+        built as every door builds it (`source_choice.organisation_exclusion_warning`)."""
+        left_out = [(source.text, source.parties) for source in self.left_out(scope)]
+        if not left_out:
+            return []
+        phrase = self.stretch.phrase[: settings().max_dropped_qualifier_length]
+        return [
+            warning
+            for spec in specs
+            if (
+                warning := organisation_exclusion_warning(
+                    spec, phrase=phrase, organisations=left_out
+                )
+            )
+            is not None
+        ]
+
     def asked(self, scope: SourceScope | None) -> AskedExclusion | None:
-        """This stretch as a part's question records it (`PartAsked.exclusions`): its
-        quoted phrase and each of `organisations` the part's source scope left out as a
-        source (`_left_out_by`), with its parties. None where the scope left none out: an
-        exclusion that removed nothing already warns that it was not applied
-        (`source_choice.idle_exclusion_warnings`, or the disclosure of a source the part's
-        cap dropped), so it raises no second warning."""
+        """This stretch as a part's question records it (`PartAsked.exclusions`): its quoted
+        phrase and each organisation `scope` left out (`left_out`), with its parties, each
+        cut to the record's bounds (`models.asked`). None where the scope left none out. A
+        rebuilt part warns from this record, so an organisation past the bounds is named by
+        the first answer alone."""
         organisations = [
             AskedOrganisation(
-                name=source.text[:MAX_EXCLUSION_PHRASE_CHARS], parties=sorted(source.parties)
+                name=source.text[:MAX_EXCLUSION_PHRASE_CHARS],
+                parties=sorted(source.parties)[:MAX_ORGANISATION_PARTIES],
             )
-            for source in self.organisations
-            if _left_out_by(scope, source)
+            for source in self.left_out(scope)[:MAX_EXCLUSION_ORGANISATIONS]
         ]
         if not organisations:
             return None
         return AskedExclusion(
-            phrase=_quoted_phrase(self.stretch.phrase),
-            organisations=organisations[:MAX_EXCLUSION_ORGANISATIONS],
+            phrase=self.stretch.phrase[
+                : min(settings().max_dropped_qualifier_length, MAX_EXCLUSION_PHRASE_CHARS)
+            ],
+            organisations=organisations,
         )
-
-
-def _quoted_phrase(phrase: str) -> str:
-    """`phrase` as a warning quotes it, cut to `config.max_dropped_qualifier_length`."""
-    return phrase[: min(settings().max_dropped_qualifier_length, MAX_EXCLUSION_PHRASE_CHARS)]
 
 
 def _left_out_by(scope: SourceScope | None, source: ExcludedSource) -> bool:
