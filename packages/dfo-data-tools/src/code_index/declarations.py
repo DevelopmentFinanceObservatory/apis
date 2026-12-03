@@ -1497,9 +1497,11 @@ CONCEPTS: tuple[Concept, ...] = (
     # DAC2a's grants (201) hold its debt forgiveness grants (212), which the CRS files under
     # the debt-relief finance types, so the CRS's ODA grants are narrower. Its loans and other
     # long-term capital (218) hold rescheduled debt (214) and equity (217). The CRS member
-    # names loans, debt instruments, mezzanine finance and equity, and leaves rescheduling
-    # under debt relief. DAC1 reports grants and loans split into bilateral and multilateral
-    # lines with no total, so it states no counterpart of either.
+    # names debt instruments (420), which hold standard loans (421), mezzanine finance (430)
+    # and equity (500), and leaves rescheduling under debt relief. It leaves out the withdrawn
+    # loan type 400, which only the IATI import defines, so a graph without IATI holds no node
+    # of it. DAC1 reports grants and loans split into bilateral and multilateral lines with no
+    # total, so it states no counterpart of either.
     Concept(
         id="oda_grants",
         members=(
@@ -1520,7 +1522,6 @@ CONCEPTS: tuple[Concept, ...] = (
                 (
                     "crsTypeOfFinance",
                     (
-                        "CRSTypeOfFinance400",
                         "CRSTypeOfFinance420",
                         "CRSTypeOfFinance430",
                         "CRSTypeOfFinance500",
