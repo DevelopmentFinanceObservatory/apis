@@ -74,7 +74,10 @@ class EnrichmentLookup:
     """Resolves refs to their available graph fields: `iso3`, `iso2`, `label` and `type`. The
     fields are cached per ref in an LRU capped at `_CACHE_CEILING`, and lookups promote refs to
     most-recently used. An entry also keys on the bound release's content key
-    (`served_content_key`), as the release answers a DFO variable's `name` and `typeOf`.
+    (`served_content_key`), as the release answers a DFO variable's `name` and `typeOf`, and on
+    the graph's generation stamp (`GraphReader.generation_stamp`), as the mixer answers a
+    place's codes, name and types, and a release serving the same views can follow a DC
+    serving revision that changed them.
 
     The lock guards cache access only. Graph calls run unlocked, so concurrent misses may
     duplicate requests. Results use each call's own hits and fetches, even if another call
@@ -83,7 +86,7 @@ class EnrichmentLookup:
     def __init__(self, graph: GraphReader) -> None:
         self._graph = graph
         self._lock = threading.Lock()
-        self._cache: OrderedDict[tuple[str, str], Mapping[str, str]] = OrderedDict()
+        self._cache: OrderedDict[tuple[str, str, str], Mapping[str, str]] = OrderedDict()
 
     def lookup(
         self, refs: Iterable[str], *, deadline: float | None = None
@@ -96,7 +99,8 @@ class EnrichmentLookup:
         requested = list(dict.fromkeys(refs))
         if not requested:
             return {}
-        hits, missing = self._hits_and_missing(requested)
+        scope = self._scope()
+        hits, missing = self._hits_and_missing(requested, scope)
         if missing:
             fetched = self._graph.node_arcs_many(
                 missing,
@@ -108,31 +112,34 @@ class EnrichmentLookup:
                 ref: {} if (node := fetched.get(ref)) is None else _node_fields(ref, node)
                 for ref in missing
             }
-            self._store(resolved)
+            self._store(resolved, scope)
             hits.update(resolved)
         return {ref: hits[ref] for ref in requested}
 
+    def _scope(self) -> tuple[str, str]:
+        """The bound release's content key and the graph's generation stamp key, read once per
+        lookup so its hits and its stores key alike."""
+        return served_content_key(), self._graph.generation_stamp().key
+
     def _hits_and_missing(
-        self, requested: list[str]
+        self, requested: list[str], scope: tuple[str, str]
     ) -> tuple[dict[str, Mapping[str, str]], list[str]]:
-        release = served_content_key()
         with self._lock:
             hits: dict[str, Mapping[str, str]] = {}
             missing: list[str] = []
             for ref in requested:
-                if (key := (ref, release)) in self._cache:
+                if (key := (ref, *scope)) in self._cache:
                     self._cache.move_to_end(key)
                     hits[ref] = self._cache[key]
                 else:
                     missing.append(ref)
             return hits, missing
 
-    def _store(self, resolved: Mapping[str, Mapping[str, str]]) -> None:
-        release = served_content_key()
+    def _store(self, resolved: Mapping[str, Mapping[str, str]], scope: tuple[str, str]) -> None:
         with self._lock:
             for ref, fields in resolved.items():
-                self._cache[ref, release] = fields
-                self._cache.move_to_end((ref, release))
+                self._cache[ref, *scope] = fields
+                self._cache.move_to_end((ref, *scope))
             while len(self._cache) > _CACHE_CEILING:
                 self._cache.popitem(last=False)
 

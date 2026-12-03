@@ -24,6 +24,7 @@ from code_index.shared import get_index
 from code_index.types import PartyRow, WholeMarker
 from datasets_api.render import _RenderReads
 from dc_graph import GraphClient
+from graph_generation.fake import FakeGeneration
 from graph_release.context import bound_release, current_release
 from materialise.enrichment import (
     PARTY_FIELDS,
@@ -871,27 +872,45 @@ def test_a_rows_cells_give_its_party_whole_cell(ref, period, provenance, expecte
     )
 
 
+@pytest.mark.parametrize("moved", [False, True], ids=["same-generation", "generation-moved"])
 @pytest.mark.parametrize(
     ("changed", "shared"), KEYED_ALIKE_CHANGES.values(), ids=KEYED_ALIKE_CHANGES
 )
-def test_a_name_read_under_one_release_is_read_again_under_the_next(monkeypatch, changed, shared):
-    """The bound release answers a DFO variable's name, so a name cached under one release is
-    served under a release serving the same views, and read again under one serving others."""
+def test_a_name_read_under_one_release_is_read_again_under_the_next(
+    monkeypatch, changed, shared, moved
+):
+    """The bound release answers a DFO variable's name and the mixer a place's, so a name
+    cached under one release and graph generation is served under a release serving the same
+    views at the same generation, and read again under one serving other views or once the
+    generation moves, as it does when a DC serving revision renames a place under a release
+    whose views are unchanged."""
     first = release_keyed_alike("rev-1")
     second = release_keyed_alike("rev-2", changed=changed)
-    names = {first.release_id: "Debt flows", second.release_id: "Debt flows, renamed"}
+    generation = FakeGeneration(token="gen-1")
     graph = FakeGraphReader(arcs={})
+    renamed_by = {second.release_id} if changed else set()
+    reads = []
 
     def node_arcs_many(dcids, **_kwargs):
-        return {dcid: {"name": (names[current_release().release_id],)} for dcid in dcids}
+        reads.append(tuple(dcids))
+        renamed = current_release().release_id in renamed_by or generation.stamp().key != "gen-1"
+        name = "Debt flows, renamed" if renamed else "Debt flows"
+        return {dcid: {"name": (name,)} for dcid in dcids}
 
     monkeypatch.setattr(graph, "node_arcs_many", node_arcs_many)
+    monkeypatch.setattr(graph, "generation_stamp", generation.stamp)
     lookup = EnrichmentLookup(graph)
     read = []
     for release in (first, second, first):
         with bound_release(release):
             read.append(lookup.lookup([_DEBT])[_DEBT]["label"])
+        if moved:
+            generation.advance("gen-2")
 
-    assert read == (
-        ["Debt flows"] * 3 if shared else ["Debt flows", "Debt flows, renamed", "Debt flows"]
-    )
+    old, new = "Debt flows", "Debt flows, renamed"
+    assert (read, len(reads)) == {
+        (True, False): ([old, old, old], 1),
+        (True, True): ([old, new, new], 2),
+        (False, False): ([old, new, old], 2),
+        (False, True): ([old, new, new], 3),
+    }[shared, moved]

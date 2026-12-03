@@ -291,11 +291,6 @@ class ViewReuse:
             return build()
 
 
-RELEASE_VIEWS = ("code_and_measure_index", "coverage", "entities", "origin")
-"""The name each view of a release takes in `ViewReuse` and `Release.inputs`: every view a
-request reads the release's parts through."""
-
-
 def build_release_views(loaded: LoadedRelease, *, reuse: ViewReuse | None = None) -> ReleaseViews:
     """The serving views of `loaded`, each taken from the served release where `reuse` holds one
     built from the same inputs. Raises `graph_release.views.ViewRefused` when one does not
@@ -350,6 +345,8 @@ class Release:
     inputs: Mapping[str, str] = field(default_factory=dict, repr=False)
     """The key of each view, by view name (`ViewReuse`), so the next release whose view has the
     same key takes this release's view."""
+    unkeyed: tuple[str, ...] = field(default=(), repr=False)
+    """The views built with no key (`ViewReuse.unkeyed`), which `inputs` leaves out."""
 
     @property
     def served(self) -> bool:
@@ -375,15 +372,22 @@ class Release:
 
     @cached_property
     def content_key(self) -> str:
-        """What the release serves: a digest of the key of every view
-        (`RELEASE_VIEWS`, `Release.inputs`), or the release id when a view has no key. A request
-        reads the release's parts only through its views, so two releases with the same content
-        key answer every request alike, and a value a request computes from one serves the
-        other. A changed part a view reads, or a coverage build year, changes it."""
-        if any(name not in self.inputs for name in RELEASE_VIEWS):
+        """A digest of the key of every view (`Release.inputs`), or the release id when a view
+        has no key (`Release.unkeyed`) or the release carries no keys, as one built outside a
+        service does. A view's key digests every argument its build takes, so the content key
+        covers what the views decide: two releases with the same content key serve the same
+        code index, measure index, coverage, entities and origin views. A changed part a view
+        reads, or a coverage build year, changes it.
+
+        Manifest values outside the views differ between such releases, so a cache keyed on
+        the content key holds none of them: the read time (`Manifest.read_timestamp` and
+        `Release.exported_at`), the import's ingestion ids and completion time
+        (`import_execution_id`, `ingested_imports`, `import_completed_at`), the DC serving
+        revision, and the release id with what keys on it, such as the word build
+        (`origin_catalogue.context.current_words_build`)."""
+        if self.unkeyed or not self.inputs:
             return self.release_id
-        keys = {name: self.inputs[name] for name in RELEASE_VIEWS}
-        return hashlib.sha256(json.dumps(keys, sort_keys=True).encode()).hexdigest()
+        return hashlib.sha256(json.dumps(dict(self.inputs), sort_keys=True).encode()).hexdigest()
 
     @cached_property
     def imported_data(self) -> str:
@@ -620,7 +624,12 @@ class ReleaseService:
         finally:
             _build_ms.reset(token)
         release = Release(
-            loaded=loaded, views=views, origin=origin, service=self, inputs=reuse.inputs
+            loaded=loaded,
+            views=views,
+            origin=origin,
+            service=self,
+            inputs=reuse.inputs,
+            unkeyed=tuple(reuse.unkeyed),
         )
         weakref.finalize(release, self._files.drop, names)
         return release, reuse
@@ -831,7 +840,6 @@ def reset_release_service() -> None:
 
 __all__ = [
     "DEFAULT_RECHECK_SECONDS",
-    "RELEASE_VIEWS",
     "Release",
     "ReleaseLoader",
     "ReleaseService",

@@ -19,12 +19,13 @@ probe's breadth across every place or role tuple. `group_served` reads the origi
 bound to the context, so a read needs one bound.
 
 `FacetProfileCache` holds profiles in a `SingleFlightCache` keyed on variable, catalogue build,
-coverage build and source scope, under the graph generation. Each missing variable reads in a
-flight of its own, so a batch's profiles store as each finishes and a retry reads only the
-variables still missing. Its flights run on the executor it is given, and their facet reads
-on a second one, so that executor bounds the facet reads of every flight together. A flight
-runs in an empty context binding only the catalogue it is keyed on and its deadline, so it
-writes into no request's records. A variable without a profile is `ProfileUnavailable`, which
+coverage key (the bound release's content key, `Release.content_key`) and source scope, under
+the graph generation. Each missing variable reads in a flight of its own, so a batch's
+profiles store as each finishes and a retry reads only the variables still missing. Its
+flights run on the executor it is given, and their facet reads on a second one, so that
+executor bounds the facet reads of every flight together. A flight runs in an empty context
+binding only the catalogue it is keyed on and its deadline, so it writes into no request's
+records. A variable without a profile is `ProfileUnavailable`, which
 is never stored, whether its scope is unsettled, its own probe raised, one of its reads failed
 or its flight passed its deadline.
 """
@@ -394,14 +395,14 @@ def _profile(
 
 
 class ProfileKey(NamedTuple):
-    """A cached profile's key. The cache adds the graph generation. `coverage_build` is the
+    """A cached profile's key. The cache adds the graph generation. `coverage_key` is the
     coverage snapshot's cache key (`CoverageSnapshot.cache_key`), the release's content key.
     `unit_hold` is the key of the catalogue's unit hold (`Catalogue.unit_hold`, `UnitHold.key`),
     `None` for none."""
 
     stat_var: str
     catalogue_build: str
-    coverage_build: str
+    coverage_key: str
     source_scope: frozenset[str] | None
     unit_hold: str | None = None
 
@@ -497,7 +498,7 @@ class FacetProfileCache:
             ProfileKey(
                 stat_var=sv,
                 catalogue_build=catalogue.build_id,
-                coverage_build=coverage.cache_key,
+                coverage_key=coverage.cache_key,
                 source_scope=catalogue.scope,
                 unit_hold=None if catalogue.unit_hold is None else catalogue.unit_hold.key,
             )

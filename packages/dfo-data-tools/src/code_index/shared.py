@@ -10,6 +10,7 @@ names (`graph_release.context.bound_served_release`).
 
 from __future__ import annotations
 
+import threading
 import weakref
 from collections.abc import Callable
 
@@ -60,27 +61,37 @@ def per_index[T](build: Callable[[CodeIndex], T]) -> Callable[[CodeIndex], T]:
     return cached
 
 
+_READ_TIMES_PER_INDEX = 3
+"""How many read times `per_index_read` holds a value for per index: while a swap drains,
+requests bound to the old and the new release alternate on one carried index, and a third
+covers a swap that opens before the previous drain ends."""
+
+
 def per_index_read[T](build: Callable[[CodeIndex], T]) -> Callable[[CodeIndex], T]:
     """Memoise `build` as `per_index` does, and also on the bound release's read time
     (`graph_release.service.Release.exported_at`), for a value that reports the index's lineage.
 
     One index serves every release whose `code_index_blocks` part is equal, and its lineage is
     the serving release's, so a value naming it is held per index and read time. Each index
-    holds the value of the last read time it was called under. Raises
-    `graph_release.context.ReleaseNotBound` when no release is bound.
+    holds the values of the last `_READ_TIMES_PER_INDEX` read times it was called under and
+    drops the oldest first. Raises `graph_release.context.ReleaseNotBound` when no release is
+    bound.
     """
     held_by_index = per_index(lambda _index: dict[str, T]())
+    lock = threading.Lock()
 
     def cached(index: CodeIndex) -> T:
         read_at = current_release().exported_at
         held = held_by_index(index)
-        try:
-            return held[read_at]
-        except KeyError:
-            value = build(index)
-            held.clear()
-            held[read_at] = value
-            return value
+        with lock:
+            if read_at in held:
+                return held[read_at]
+        value = build(index)
+        with lock:
+            value = held.setdefault(read_at, value)
+            while len(held) > _READ_TIMES_PER_INDEX:
+                del held[next(iter(held))]
+        return value
 
     return cached
 

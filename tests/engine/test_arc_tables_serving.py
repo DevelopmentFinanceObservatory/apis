@@ -92,6 +92,7 @@ from search.engine.retrieval.bound_values import (
     held_family_exact,
     held_family_memo,
     narrowed_to,
+    read_held_families,
     shape_member_facts,
     shape_query,
 )
@@ -669,6 +670,30 @@ def test_a_held_decode_keys_on_the_bound_release(tmp_path: Path, bind_catalogue)
     assert dropped not in swapped
     assert swapped == [dcid for dcid in held.arcs if dcid != dropped]
     assert shared is held
+
+
+def test_a_request_reads_each_held_family_off_the_loop_once(
+    tmp_path: Path, bind_catalogue, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`read_held_families` skips a family the request's memo holds under the key
+    `_held_members` stores it under, so a second phase's read of the same family reads
+    nothing."""
+    bind_catalogue(_recorded_catalogue(with_dfo=False))
+    release = _origin_release(tmp_path, revision="rev-a")
+    shape = cast("ShapeDraft", SimpleNamespace(held_family=_FLOWS, twin_families=()))
+    to_thread = asyncio.to_thread
+    reads: list[object] = []
+
+    async def counted(func, /, *args, **kwargs):
+        reads.append(func)
+        return await to_thread(func, *args, **kwargs)
+
+    monkeypatch.setattr(bound_values.asyncio, "to_thread", counted)
+    with bound_release(release), held_family_memo():
+        asyncio.run(read_held_families([shape]))
+        asyncio.run(read_held_families([shape]))
+
+    assert len(reads) == 1
 
 
 def _held_debt_shape(
