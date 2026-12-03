@@ -485,8 +485,8 @@ class TestFacetProbeSemaphore:
 
 @pytest.mark.parametrize(
     ("total", "chunk"),
-    [(5, 4), (9, 8), (12, 8), (20, 8)],
-    ids=["small", "reserve-1", "mid", "default"],
+    [(5, 4), (9, 8), (12, 8), (20, 8), (6, 2), (5, 1)],
+    ids=["small", "reserve-1", "mid", "default", "narrow-chunk", "chunk-1"],
 )
 def test_the_sdmx_slots_admit_the_configured_total_at_most(total: int, chunk: int) -> None:
     """Reads whose callers left hold every ordinary slot, and GETs a caller waits on take the
@@ -528,7 +528,7 @@ def test_ordinary_sdmx_gets_keep_the_chunk_width(total: int) -> None:
     assert taken >= chunk
 
 
-@pytest.mark.parametrize(("total", "chunk"), [(9, 8), (12, 8), (20, 8)])
+@pytest.mark.parametrize(("total", "chunk"), [(9, 8), (12, 8), (20, 8), (6, 2), (5, 1)])
 def test_unwaited_sdmx_gets_cannot_take_the_reserve(total: int, chunk: int) -> None:
     """GETs no caller waits on stop a reserve short of the ordinary slots, so the reserve stays
     free, and a GET a caller waits on still gets a slot."""
@@ -543,8 +543,8 @@ def test_unwaited_sdmx_gets_cannot_take_the_reserve(total: int, chunk: int) -> N
             if not slots.acquire(blocking=False):
                 break
         taken += 1
-    reserve = min(AWAITED_RESERVE, total - chunk)
+    reserve = min(AWAITED_RESERVE, total - chunk, (total - 1) // 2)
 
-    assert taken == total - 2 * reserve
+    assert taken == total - 2 * reserve >= 1
     with claiming(GetClaim(waited=True)):
         assert slots.acquire(blocking=False)

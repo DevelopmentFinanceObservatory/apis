@@ -779,6 +779,10 @@ class SearchSettings(BaseSettings):
             raise ValueError(
                 f"SEARCH_SDMX_CHUNK_CONCURRENCY must be >= 1; got {self.sdmx_chunk_concurrency!r}"
             )
+        if self.sdmx_total_concurrency < 3:
+            raise ValueError(
+                f"SEARCH_SDMX_TOTAL_CONCURRENCY must be >= 3; got {self.sdmx_total_concurrency!r}"
+            )
         if self.sdmx_total_concurrency <= self.sdmx_chunk_concurrency:
             raise ValueError(
                 f"SEARCH_SDMX_TOTAL_CONCURRENCY ({self.sdmx_total_concurrency!r}) must be "

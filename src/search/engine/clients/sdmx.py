@@ -515,11 +515,13 @@ def _split_facet_ids_for_request(
 
 def total_slots(total: int, chunk: int) -> ClaimedSlots:
     """GET slots whose most in flight is `total`. Their reserve is `AWAITED_RESERVE`, or the
-    slots beyond `chunk` when that is fewer, so the reserve is at least 1 once `total` exceeds
-    `chunk` (config validation requires it) and the ordinary slots, what is left of `total`,
+    slots beyond `chunk` when that is fewer, or the most that leaves a GET no caller waits on a
+    slot, `(total - 1) // 2`, when that is fewer. Config validation requires `total` above
+    `chunk` and at least 3, so the reserve is at least 1, a GET no caller waits on can still
+    take `total - 2 * reserve >= 1` slots, and the ordinary slots, what is left of `total`,
     never fall below `chunk`, the width of one chunked call. A GET a caller waits on can raise
     the count to `total` and no further."""
-    reserve = min(AWAITED_RESERVE, total - chunk)
+    reserve = min(AWAITED_RESERVE, total - chunk, (total - 1) // 2)
     return ClaimedSlots(total - reserve, reserve=reserve)
 
 

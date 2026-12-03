@@ -126,6 +126,13 @@ class TestNumericBounds:
         ):
             config.SearchSettings()
 
+    def test_sdmx_total_concurrency_below_three(self, monkeypatch: pytest.MonkeyPatch):
+        # A total of 2 leaves no reserve that also leaves unwaited GETs a slot.
+        monkeypatch.setenv("SEARCH_SDMX_CHUNK_CONCURRENCY", "1")
+        monkeypatch.setenv("SEARCH_SDMX_TOTAL_CONCURRENCY", "2")
+        with pytest.raises(ValueError, match="SEARCH_SDMX_TOTAL_CONCURRENCY must be >= 3"):
+            config.SearchSettings()
+
     def test_sdmx_total_one_above_chunk_concurrency_validates(
         self, monkeypatch: pytest.MonkeyPatch
     ):
