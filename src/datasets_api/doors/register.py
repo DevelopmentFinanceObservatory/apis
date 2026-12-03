@@ -71,6 +71,20 @@ def classify_register_exception(exc: BaseException) -> ProblemSpec | None:
     return classify_datasets_refusal(exc)
 
 
+_REGISTER_DESCRIPTION = """\
+Store a dataset definition in the registry and return it with its dataset id. Registering the same definition again \
+returns the same id. The call writes the definition only; `POST /api/datasets` builds the data.
+
+The body carries the identity document and, optionally, the `spec_id` the caller expects. When `spec_id` is given, it \
+must equal the id the identity hashes to.
+
+An identity document that fails validation answers `400` with code `request_invalid`. An id that does not match the \
+identity answers `422` with code `spec_id_mismatch`. A collision answers `500` with code `identity_collision`, and a \
+quarantined identity `500` with code `identity_quarantined`; a retry changes neither. A busy write gate or an \
+unavailable registry answers `503`; retry it.
+"""
+
+
 def build_register_door(*, deps: DepsCell) -> DoorContribution:
     """Build the register door over the surface's dependency cell. Registry writes run on
     the read executor. A full executor raises `RegistryBackpressure` and sheds load.
@@ -83,7 +97,13 @@ def build_register_door(*, deps: DepsCell) -> DoorContribution:
 
     router = APIRouter()
 
-    @router.post("/api/datasets/register", response_model=DefinitionResponse)
+    @router.post(
+        "/api/datasets/register",
+        response_model=DefinitionResponse,
+        summary="Register a dataset definition",
+        description=_REGISTER_DESCRIPTION,
+        response_description="The canonical definition, with the id the registry holds it under.",
+    )
     async def register(body: RegisterRequest) -> Response:
         current = deps.get()
         trace_id = get_trace_id()

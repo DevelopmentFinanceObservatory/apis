@@ -1806,6 +1806,29 @@ def _publish_route_class(state: _PublishDoorState) -> type[APIRoute]:
     return _PublishRoute
 
 
+_PUBLISH_DESCRIPTION = """\
+Store a frame an analysis computed, under its `ops_` id and `ocv_` content version, so the datasets and presentation \
+surfaces serve it like a dataset version. The body carries the frame as `role_keys` and `rows`, the `input_content_versions` \
+it was derived from, and optionally its `recipe` and `steps`. The frame is stored as a canonical frame and as a flat \
+Parquet file, and the response names the file. `PUT /api/datasets/frames/{spec_id}/{content_version}/recipe` adds a \
+recipe to a frame published without one.
+
+Publishing the same frame again with the same `input_content_versions` answers `200` with `created` false, and \
+makes the stored file servable again if it has aged out. A frame is held for good once stored.
+
+A frame holds at most 250,000 rows. A body is at most about 123 MiB once decoded; send a large one gzipped, since the \
+hosting platform accepts at most 32 MiB in a request. The call needs a `Content-Length`, and a `Content-Encoding` \
+other than `identity` or `gzip` is refused. The caller needs the `publish` grant.
+
+A body or frame that fails validation answers `400` with code `request_invalid`, and a pointer to the fault. A frame \
+that differs from the one stored under the same id, or lineage that differs, answers `409` with code \
+`publish_conflict`. A frame whose version was taken down answers `410` with code `snapshot_revoked`. A frame or body \
+past its limits answers `422` with code `over_ceiling`. A caller without the grant answers `403` with code \
+`publish_not_permitted`. A busy work pool, or a body that arrives too slowly, answers `503` with code \
+`service_unavailable`; retry it.
+"""
+
+
 def build_publish_door(
     *,
     deps: DepsCell,
@@ -1831,7 +1854,13 @@ def build_publish_door(
 
     router = APIRouter(route_class=_publish_route_class(state))
 
-    @router.post(_PUBLISH_ROUTE, response_model=PublishFrameResponse)
+    @router.post(
+        _PUBLISH_ROUTE,
+        response_model=PublishFrameResponse,
+        summary="Publish a derived frame",
+        description=_PUBLISH_DESCRIPTION,
+        response_description="The coordinates of the stored frame and whether this call stored it.",
+    )
     async def post_publish(body: PublishFrameRequest) -> JSONResponse:
         """Publish a derived frame. The route class serves this route with `_serve_publish`,
         so this function documents the request and response and never runs."""

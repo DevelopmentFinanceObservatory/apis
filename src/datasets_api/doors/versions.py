@@ -64,7 +64,7 @@ import logging
 from datetime import datetime
 from typing import Annotated, Final, Literal
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Path, Query
 from fastapi.responses import JSONResponse
 from pydantic import (
     BaseModel,
@@ -137,7 +137,9 @@ class VersionsBackpressure(Backpressure):
 class DatasetVersion(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    content_version: str
+    content_version: str = Field(
+        description="the version id, as `GET /api/datasets/{id}/{content_version}` takes it"
+    )
     base_content_version: str | None = Field(
         description=(
             "the raw version a derived version (a full groupby collapse, a party-totals cut, "
@@ -199,8 +201,8 @@ class DatasetVersion(BaseModel):
 class DatasetVersionsPage(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    schema_version: Literal[1] = 1
-    spec_id: str
+    schema_version: Literal[1] = Field(default=1, description="the response schema version, `1`")
+    spec_id: str = Field(description="the dataset id the versions belong to")
     enrichment_stamp: str = Field(
         description=(
             "the digest of the party kinds, classes and whole-total markers the answering code "
@@ -222,7 +224,7 @@ class DatasetVersionsPage(BaseModel):
 class RenderingNameModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    spec_id: str
+    spec_id: str = Field(description="the dataset id the frame name belongs to")
     frame_version: str = Field(
         description=(
             "the content_version a frame read from the artifact is held under: the version's own "
@@ -490,21 +492,66 @@ def _decode_cursor(cursor: str, binding: str) -> VersionsPageKey:
     return VersionsPageKey(recorded_at=at, content_version=content_version)
 
 
+_VERSIONS_DESCRIPTION = """\
+Return one page of a dataset's stored versions, newest first. Each version states how it was rendered: `plain` for a \
+raw version, `groupby` for a roll-up, `without_party_totals` for a cut that leaves party totals out, or \
+`not_recorded` for a derived version with no file recording its options. Versions that were taken down are left out. \
+Use `GET /api/datasets/{id}/{content_version}` to read one version's manifest. The response is not cached.
+
+A page holds at most 500 versions, 100 when `limit` is left out. Follow `next_cursor` until `complete` is true.
+
+An unknown id answers `404` with code `spec_not_found`, and a quarantined id `500` with code `identity_quarantined`. A \
+`limit` outside 1 to 500, or a `cursor` that does not decode or came from another dataset, answers `400` with code \
+`request_invalid`. A busy read pool answers `503` with code `service_unavailable`; retry it.
+"""
+
+_RENDERING_NAME_DESCRIPTION = """\
+Return what a frame name holds: the dataset version the frame was read from, the rendering members that named it, and \
+the file and enrichment stamp it came from. Analysis calls name frames this way. A dataset's own version answers \
+with no file while the version is stored and not taken down. The response is not cached.
+
+The route answers only while the name is current, meaning its file is stored and has not aged out or been replaced.
+
+An unknown id answers `404` with code `spec_not_found`. A frame no mint named, or one whose dataset version is not \
+stored, answers `404` with code `snapshot_not_found`. A version taken down answers `410` with code \
+`snapshot_revoked`, and a file that aged out or was replaced `410` with code `artifact_expired`. A busy read pool \
+answers `503` with code `service_unavailable`; retry it.
+"""
+
+
 def build_versions_door(*, deps: DepsCell) -> DoorContribution:
     """Build the versions door over the surface's dependency cell. Reads run on the read
     executor."""
     router = APIRouter()
 
-    @router.get("/api/datasets/{id:dfo_spec_id}/versions", response_model=DatasetVersionsPage)
+    @router.get(
+        "/api/datasets/{id:dfo_spec_id}/versions",
+        response_model=DatasetVersionsPage,
+        summary="List a dataset's versions",
+        description=_VERSIONS_DESCRIPTION,
+        response_description="One page of the dataset's stored versions, newest first.",
+    )
     async def list_versions(
-        id: str,
+        id: Annotated[str, Path(description="the dataset id, a `spec_` id")],
         limit: Annotated[
             int,
             # Declared for the OpenAPI document only. `read_versions_page` enforces the range,
             # so an out-of-range value keeps its `request_invalid` refusal and `/limit` pointer.
-            Query(json_schema_extra={"minimum": 1, "maximum": VERSIONS_PAGE_MAX}),
+            Query(
+                description=("the most versions the page holds, 1 to 500; 100 when left out"),
+                json_schema_extra={"minimum": 1, "maximum": VERSIONS_PAGE_MAX},
+            ),
         ] = VERSIONS_PAGE_DEFAULT,
-        cursor: str | None = None,
+        cursor: Annotated[
+            str | None,
+            Query(
+                description=(
+                    "the `next_cursor` of the previous page, which continues the list after "
+                    "it. Leave it out for the first page. A cursor works only for the id that "
+                    "issued it"
+                )
+            ),
+        ] = None,
     ) -> JSONResponse:
         current = deps.get()
         with door_call("versions", logger=logger) as call:
@@ -530,8 +577,22 @@ def build_versions_door(*, deps: DepsCell) -> DoorContribution:
     @router.get(
         "/api/datasets/{id:dfo_spec_id}/renderings/{content_version}",
         response_model=RenderingNameModel,
+        summary="Look up a frame's rendering name",
+        description=_RENDERING_NAME_DESCRIPTION,
+        response_description="The dataset version, rendering and file the frame name holds.",
     )
-    async def get_rendering_name(id: str, content_version: str) -> JSONResponse:
+    async def get_rendering_name(
+        id: Annotated[str, Path(description="the dataset id, a `spec_` id")],
+        content_version: Annotated[
+            str,
+            Path(
+                description=(
+                    "the frame's `frame_version`: the dataset's own content version, or a "
+                    "`cv_` name for a file's rendering"
+                )
+            ),
+        ],
+    ) -> JSONResponse:
         current = deps.get()
         with door_call("renderings", logger=logger) as call:
             name = await current.read_executor.run(
