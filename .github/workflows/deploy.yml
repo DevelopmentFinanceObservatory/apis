@@ -457,14 +457,17 @@ jobs:
       # `python -m graph_release.verify` opens the release GRAPH_RELEASE_URI's
       # pointer names for the new image's format through
       # `graph_release.service.ReleaseService`, building the serving views and
-      # the origin view, and exits non-zero unless they build. It runs as an
+      # the origin view, and exits non-zero unless they build and the release
+      # was built from the new image's builder code hash and declarations hash
+      # (outcome `stale_inputs`, unless the pointer is held). It runs as an
       # execution of the graph release job with its args overridden, so it reads
-      # the job's GRAPH_RELEASE_URI.
+      # the job's GRAPH_RELEASE_URI and GRAPH_RELEASE_WITHHOLD_DATASETS.
       #
       # Every serving process fails startup without a release it can open, so
       # the step runs on every deploy. Verify runs first. A format bump
       # has no pointer in the new format, and a release the new view code
-      # refuses fails too, so the build job runs once on the new image and a
+      # refuses or built from other declarations or builder code fails too, so
+      # the build job runs once on the new image and a
       # second verify checks what it published. The build runs with
       # `--wait-for-lease`. While a scheduled tick holds the lease, it runs the
       # tick again every 30 seconds for up to 1830 seconds (one lease and one
@@ -493,7 +496,10 @@ jobs:
               --wait \
               --task-timeout=3630s \
               --args=-m,graph_release.job,--wait-for-lease
-            verify
+            if ! verify; then
+              echo "::error::The second graph release verify failed; read its graph_release_verify line in the execution log of ${{ vars.JOB_GRAPH_RELEASE }}. When that line logged stale_inputs, or refused with an override field (an input-check refusal), no release from this image's builder code and declarations was published: to deploy anyway on the current release, run the override, python -m graph_release.hold set <release_id>, as an execution of the job, then run the deploy again. Any other outcome (refused with no override, no_pointer) names what failed, and a hold does not clear it (deploy/graph-release.md)."
+              exit 1
+            fi
           fi
 
       # The search catalogue job (`python -m search.catalogue.job`) builds the
