@@ -53,6 +53,7 @@ from dc_sdmx.results import (
     observed_value,
     resolve_data_header,
 )
+from dc_sdmx.slots import ClaimedSlots, ClaimRefusedError, GetClaim, claiming
 
 __all__ = [
     "ATTRIBUTE_COLUMNS",
@@ -63,8 +64,11 @@ __all__ = [
     "VALUE_COLUMN",
     "VARIABLE_COLUMN",
     "Among",
+    "ClaimRefusedError",
+    "ClaimedSlots",
     "ContainedIn",
     "EntityFilter",
+    "GetClaim",
     "SdmxAvailabilityResult",
     "SdmxCapExceededError",
     "SdmxClient",
@@ -83,6 +87,7 @@ __all__ = [
     "SdmxUnexpectedResponseShapeError",
     "SdmxUnsupportedFilterError",
     "aggregate_observations_by_facet",
+    "claiming",
     "is_observed",
     "iter_data_csv_batches",
     "iter_data_csv_rows",

@@ -3,6 +3,8 @@
 `stamp()` reads an immutable snapshot without I/O and starts at most one refresh thread per
 60-second poll interval. With a catalogue, each stamp also carries the build id of the catalogue
 the calling request is bound to, and a change of the loaded build clears every registered cache.
+A token change clears them too and marks a heap refreeze due (`dfo_platform.heap`), so their
+frozen cycles are collected.
 Polling is request-triggered because `cpu_idle=true` starves idle loops. Requests can await `refresh_if_stale`. The default wait is 1 second.
 A token becomes unknown after 300 seconds without a successful read. `UNKNOWN_GENERATION` is the
 no-op default for unconfigured caches."""
@@ -20,6 +22,7 @@ from dataclasses import dataclass
 
 import httpx
 
+from dfo_platform.heap import mark_refreeze_due
 from graph_generation.protocol import CatalogueBuilds, GenerationProvider
 from graph_generation.registry import CacheRegistry, RegistrationHandle
 from graph_generation.source import GenerationReadResult, GenerationSource
@@ -219,6 +222,8 @@ class GraphGeneration:
                 result.token,
             )
             self._registry.clear_all()
+            # The cleared caches may hold frozen cycles, which the next refreeze collects.
+            mark_refreeze_due()
         elif recovered_from_unknown:
             logger.info("graph generation: unknown -> known (token=%r)", result.token)
         self._log_urls_and_check_host(result)

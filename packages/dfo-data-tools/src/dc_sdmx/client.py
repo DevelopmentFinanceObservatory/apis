@@ -50,6 +50,7 @@ from dc_sdmx.results import (
     observation_schema,
     parse_availability_json,
 )
+from dc_sdmx.slots import claiming, current_claim
 from dfo_platform.cloud_run_auth import cloud_run_auth
 from dfo_platform.request_deadline import bounded_deadline
 from dfo_platform.timings import carrying_timings, count
@@ -361,10 +362,13 @@ def _on_chunk_future_done(future: Future[Any], *, plan_index: int, guard: _Deadl
 class _TotalSlot:
     """One acquired total-concurrency slot, shared by the read that acquired it and each send
     that read launches on its own thread. Each holder takes a lease, and the slot is freed when
-    the last lease is released."""
+    the last lease is released. It is built in the context that acquired the slot, and frees
+    the slot under that context's claim (`slots.claiming`), whichever thread releases the last
+    lease, so `ClaimedSlots` counts the release against the claim that took it."""
 
     def __init__(self, semaphore: threading.BoundedSemaphore) -> None:
         self._semaphore = semaphore
+        self._claim = current_claim()
         self._leases = 0
         self._lock = threading.Lock()
 
@@ -381,7 +385,8 @@ class _TotalSlot:
             self._leases -= 1
             freed = self._leases == 0
         if freed:
-            self._semaphore.release()
+            with claiming(self._claim):
+                self._semaphore.release()
 
 
 class _TotalSlotLease:

@@ -36,6 +36,7 @@ from code_index.types import (
     summable_axes,
 )
 from datasets_api.decode import build_decode_plan
+from dfo_analysis_engine.engine.columnar import named_reporters
 from dfo_platform.columns import PROVENANCE_COLUMN
 from materialise.columnar import grouped_in_row_order
 from materialise.profile import OutputProfile
@@ -44,6 +45,7 @@ from materialise.roles import KNOWN_ROLE_NAMES
 from series_coverage.schema import ABSENT_ENTITY
 
 if TYPE_CHECKING:
+    from datasets_api.mint_models import GroupbyOptions
     from series_coverage.coverage_types import Role
     from series_coverage.index import CoverageIndex
     from series_coverage.schema import RoleNames
@@ -477,7 +479,11 @@ class ReporterCheck:
 
     `summed_reporters` counts the reporting organisations whose rows the collapse sums, and
     reads zero unless some total folds rows of two or more of them, the figure the
-    `reporters_summed` warning describes.
+    `reporters_summed` warning describes. `framed_reporters` counts the members of
+    `overlapping`, the overlap policy (`code_index.members.overlapping_reporters`), the noted
+    rows name, by the rule every count reads (`named_reporters`), the figure the
+    `reporters_combined` warning describes when two or more sit side by side in the frame and
+    no total adds two of them.
 
     `refuse_unknown_absence`, run with `reads_zero` after the `stat_var` fold's own
     preconditions, refuses a total missing a member whose absence the dataset reads as
@@ -512,6 +518,7 @@ class ReporterCheck:
         reads_zero: Callable[[str | None, int | None], bool] | None = None,
         coverage: MemberCoverage | None = None,
         member_provenances: Iterable[str] = (),
+        overlapping: frozenset[str],
     ) -> None:
         self.cell_columns = tuple(cell_columns)
         self._lookup = lookup
@@ -520,6 +527,7 @@ class ReporterCheck:
         self._reads_zero = reads_zero
         self._coverage = coverage
         self._member_provenances = frozenset(member_provenances)
+        self._overlapping = overlapping
         self._expected: dict[str, set[str]] = {}
         for ref in members:
             if self._selected(ref):
@@ -593,6 +601,17 @@ class ReporterCheck:
             return 0
         summed = reporters.filter(pc.is_in(totals, value_set=mixing.combine_chunks()))
         return len(pc.unique(summed).drop_null())
+
+    def framed_reporters(self) -> int:
+        """How many members of the overlap policy the noted rows name, across every total
+        (`named_reporters`). A row naming no reporting organisation, or one outside the
+        policy, counts as none."""
+        if not self._parts:
+            return 0
+        reporters = pa.chunked_array(
+            [part.column(_REPORTER_COLUMN) for part in self._parts], type=pa.string()
+        )
+        return len(named_reporters(reporters, self._overlapping))
 
     def refuse_unknown_absence(self) -> None:
         """Raise `RollupNotSummableError` (`missing_members`) for a total missing a member
@@ -1564,6 +1583,53 @@ def refuse_provenance_disagreement(*, provenance_refs: Sequence[str]) -> None:
             axis="provenance",
             precondition="provenance_disagreement",
         )
+
+
+def latest_window_spans_years(applied_window: Mapping[str, object] | None) -> bool:
+    """Whether `applied_window`, a version's stored applied window (`coverage.window`), is a
+    `latest` window whose start and end years differ."""
+    return (
+        applied_window is not None
+        and applied_window.get("kind") == "latest"
+        and applied_window.get("start_year") != applied_window.get("end_year")
+    )
+
+
+def refuse_mixed_latest_sum(applied_window: Mapping[str, object] | None) -> None:
+    """Raise `RollupNotSummableError` (`rollup_not_summable`, `latest_mixed_years`) for a sum
+    across the StatVars of a frame whose stored applied window (`coverage.window`) is
+    `latest` and starts and ends in different years.
+
+    A `latest` read serves one period for the whole read, so a stored `latest` frame whose
+    window spans several years holds its StatVars at different years, and a sum of it would
+    add figures of different years under each year's label. The refusal names one year to
+    ask for, the window's last. A frame of any other window, or with no stored window,
+    passes."""
+    if applied_window is None or not latest_window_spans_years(applied_window):
+        return
+    start, end = applied_window.get("start_year"), applied_window.get("end_year")
+    raise RollupNotSummableError(
+        f"groupby refused: this version is a stored latest frame whose window spans several "
+        f"years, {start} to {end}, so a sum across its StatVars would add figures of different "
+        f"years; ask for one year, such as {end}, or read the spec again for a version whose "
+        "latest window serves one year for every StatVar",
+        axis=_STAT_VAR_COLUMN,
+        precondition="latest_mixed_years",
+    )
+
+
+def refuse_stored_mixed_latest_sum(
+    groupby: GroupbyOptions | None, applied_window: Mapping[str, object] | None
+) -> None:
+    """`refuse_mixed_latest_sum` for a stored rendering of `groupby` over the version whose
+    stored applied window is `applied_window`, as a render of any groupby refuses it
+    (`render._reshape_groupby_collapse`): a groupby keeping `stat_var` still adds the members
+    its StatVars decode to on the axes it sums. A linked or recorded sum is served without a
+    render, so the stored reads check the window before they serve it
+    (`current.head_rendering`, `analysis_roots.AnalysisRootSource`). A version such a sum
+    recorded is checked where it is read (`recorded_rendering.refuse_summed_version`)."""
+    if groupby is not None:
+        refuse_mixed_latest_sum(applied_window)
 
 
 SUMMED_READ_BY: tuple[str, ...] = ("time_period",)

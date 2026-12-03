@@ -100,6 +100,54 @@ def test_tables_refuse_a_node_held_twice_or_a_dependency_they_do_not_hold(
 
 
 @pytest.mark.parametrize(
+    ("base", "walk", "subject"),
+    [
+        pytest.param({"a": None}, {"a": None}, "a", id="walk-node-in-base"),
+        pytest.param(
+            {},
+            {"a": {"measurementDenominator": {"nodes": [{"dcid": "d"}]}}},
+            "a",
+            id="walk-denominator-not-held",
+        ),
+        pytest.param(
+            {"b": {"measurementDenominator": {"nodes": [{"dcid": "d"}]}}},
+            {"d": None},
+            "b",
+            id="base-denominator-held-by-walk-alone",
+        ),
+    ],
+)
+def test_tables_refuse_a_walk_node_held_twice_or_a_dependency_out_of_reach(
+    base: dict, walk: dict, subject: str
+) -> None:
+    with pytest.raises(ArcTablesError) as raised:
+        build_arc_tables(dfo={}, base=base, schema={}, walk=walk)
+    assert raised.value.subject == subject
+
+
+def test_walk_rows_stay_out_of_the_tables_serving_reads() -> None:
+    tables = build_arc_tables(
+        dfo={},
+        base={"b": {"typeOf": {"nodes": [{"dcid": "StatisticalVariable"}]}}},
+        schema={},
+        walk={
+            "a": {
+                "typeOf": {"nodes": [{"dcid": "StatisticalVariable"}]},
+                "measurementDenominator": {"nodes": [{"dcid": "d", "name": "D"}]},
+            },
+            "d": None,
+        },
+    )
+
+    assert tables.arcs("a") is None
+    assert tables.walk_arcs("a") is not None
+    assert tables.walk_arcs("d") == ()
+    assert set(tables.targets) == {"StatisticalVariable"}
+    assert set(tables.walk_targets) == {"d"}
+    assert tables.labels["d"] == "D"
+
+
+@pytest.mark.parametrize(
     ("labels", "subject"),
     [
         pytest.param({}, "Years0", id="target-without-label"),

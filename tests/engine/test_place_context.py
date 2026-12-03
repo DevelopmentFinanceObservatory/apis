@@ -202,7 +202,11 @@ class _PresenceGraph:
 
 def _read(graph: _PresenceGraph, sdmx: _PresenceSdmx, stat_vars, **kwargs) -> ConsultedPresence:
     return read_default_presence(
-        graph=cast(Any, graph), sdmx=cast(Any, sdmx), stat_vars=stat_vars, **kwargs
+        graph=cast(Any, graph),
+        sdmx=cast(Any, sdmx),
+        stat_vars=stat_vars,
+        consulted=stat_vars,
+        **kwargs,
     )
 
 

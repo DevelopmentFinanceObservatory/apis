@@ -19,9 +19,11 @@ from collections.abc import Iterable, Mapping, Sequence
 import pytest
 
 from code_index.declarations import DAC2A_INCLUSIVE
-from code_index.shared import get_index
+from code_index.shared import get_index, per_index
+from dfo_platform.lru_memo import LruMemo
 from search.engine import core as search_core
 from search.engine.extract import ExtractedDate, ExtractedEntity
+from search.engine.retrieval import bound_values
 from search.engine.sources import mint as mint_module
 from search.engine.sources.mint import GreyedSource, MintedSource, SourceOffer, mint_sources
 from search.engine.spec_id import identity_spec_id
@@ -366,6 +368,16 @@ def test_every_offer_answers_the_spec_and_measure_it_names(name: str):
     assert sorted(offers) == sorted(_OFFERED[name])
     assert [row.dataset for row in menu] == [_CRS, _DAC1, _DAC2A, _DAC2B, _IATI]
 
+    _assert_offers_answer(origin, offers)
+    (home,) = (offer for offer in offers.values() if offer.origin)
+    assert home.spec_id == _post(home.entry)[0].spec.spec_id
+    assert home.entry.identity == origin.identity
+
+
+def _assert_offers_answer(origin: PartOrigin, offers: Mapping[str, SourceOffer]) -> None:
+    """Each of `offers`, its entry posted unchanged through the dataset_resubmit door,
+    answers the row's spec_id on the row's measure label, over the row's years and with its
+    series in the last of them, and carries `origin` back."""
     for dataset, offer in offers.items():
         (clicked,) = _post(offer.entry)
         assert clicked.spec.spec_id == offer.spec_id, dataset
@@ -375,9 +387,36 @@ def test_every_offer_answers_the_spec_and_measure_it_names(name: str):
         assert (download.window.start_year, download.window.end_year) == offer.years, dataset
         assert (None if headline is None else headline.series) == offer.series, dataset
         assert clicked.origin == origin, dataset
-    (home,) = (offer for offer in offers.values() if offer.origin)
-    assert home.spec_id == _post(home.entry)[0].spec.spec_id
-    assert home.entry.identity == origin.identity
+
+
+def test_a_latest_row_states_the_one_year_its_request_answers(monkeypatch: pytest.MonkeyPatch):
+    """The CRS's humanitarian aid to Kenya asked for the latest year reads four series: the
+    UK's emergency response holds 2025, and the other three end in 2024. Each purpose
+    elected alone would read 2025 for one series and 2024 for two, but the answer elects
+    one year over the four (`CoverageIndex.elected_family_year`): 2025, held by one, is
+    under half as full as 2024, held by all four. So the row states 2024 and four series,
+    as its posted request answers."""
+    patch_coverage(
+        monkeypatch,
+        [
+            (_CRS_EMERGENCY, "crs", _GBR, _KEN, [2023, 2024, 2025]),
+            (_CRS_EMERGENCY, "crs", _FRA, _KEN, [2023, 2024]),
+            (_CRS_RECONSTRUCTION, "crs", _GBR, _KEN, [2023, 2024]),
+            (_CRS_RECONSTRUCTION, "crs", _FRA, _KEN, [2023, 2024]),
+        ],
+        role_names=_role_names(_MEMBERS),
+        facet_metadata=_FACETS,
+    )
+    document = _crs_humanitarian()
+    document["entities"] = {"destination": [_KEN]}
+    document["requested_window"] = {"kind": "latest"}
+    origin = _posted_origin(document, elected=_MEASURE)
+
+    offers = _offers(_menu(origin))
+
+    home = offers[_CRS]
+    assert (home.years, home.series) == ((2024, 2024), 4)
+    _assert_offers_answer(origin, {_CRS: home})
 
 
 def test_humanitarian_aid_translates_between_the_crs_purposes_and_dac2a_216():
@@ -622,25 +661,45 @@ def test_a_composite_row_counts_the_series_its_components_serve(monkeypatch: pyt
     assert home.years == (download.window.start_year, download.window.end_year)
 
 
-def test_a_second_mint_reads_each_dataset_rows_from_the_memo(monkeypatch: pytest.MonkeyPatch):
-    """The first menu builds each other dataset's rows once (`build_target_rows`); a second
-    menu of the same release builds none and mints the same rows."""
+def test_a_second_mint_reads_what_the_release_holds_from_its_memos(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """The first menu builds each other dataset's rows once (`build_target_rows`), each
+    served family's antichain (`bound_values._family_served`) and each member set's held
+    codes (`bound_values._members_held_codes`); a second menu of the same release builds
+    none of them and mints the same rows."""
     origin = _ORIGINS["oda-to-kenya"]()
     monkeypatch.setattr(mint_module, "_TARGET_ROWS", weakref.WeakKeyDictionary())
+    monkeypatch.setattr(bound_values, "_served_cache", {})
+    monkeypatch.setattr(
+        bound_values,
+        "_held_codes_memo",
+        per_index(lambda _index: LruMemo(bound_values._HELD_CODES_SIZE)),
+    )
     built: list[str] = []
-    build = mint_module.build_target_rows
 
-    def counting(index, quantity, dataset):
-        built.append(dataset)
-        return build(index, quantity, dataset)
+    def counting(module: object, name: str) -> None:
+        build = getattr(module, name)
 
-    monkeypatch.setattr(mint_module, "build_target_rows", counting)
+        def counted(*args: object, **kwargs: object) -> object:
+            built.append(name)
+            return build(*args, **kwargs)
+
+        monkeypatch.setattr(module, name, counted)
+
+    counting(mint_module, "build_target_rows")
+    counting(bound_values, "antichain_minimal_rows")
+    counting(bound_values, "rows_held_codes")
 
     first = _menu(origin)
-    assert sorted(built) == sorted([_CRS, _DAC1, _DAC2B, _IATI])
+    assert sorted(set(built)) == ["antichain_minimal_rows", "build_target_rows", "rows_held_codes"]
+    assert built.count("build_target_rows") == 4  # CRS, DAC1, DAC2b and IATI
     built.clear()
     assert _menu(origin) == first
     assert built == []
+    bound_values.clear_family_memo()
+    assert _menu(origin) == first
+    assert "rows_held_codes" in built
 
 
 def test_a_row_that_fails_to_mint_leaves_the_others(

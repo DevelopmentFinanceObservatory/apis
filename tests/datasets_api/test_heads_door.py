@@ -142,14 +142,37 @@ class _Rig:
         age: timedelta = _FRESH,
         imported_data: str | None = None,
         recorded: bool = True,
+        served_years: tuple[int | None, ...] = (),
+        served_periods: tuple[str, ...] | None = None,
+        fingerprint: bool = True,
+        window: tuple[int, int] | None = None,
     ) -> None:
         """Write `subject_id`'s head at `content_version`, materialised and confirmed `age`
         before `_NOW`, keyed on `imported_data` when given, with its version record unless
-        `recorded` is false."""
+        `recorded` is false. `served_years` are the years the fingerprint records each of its
+        `latest` members served, each electing it, or with `served_periods` electing none
+        and recording each member's period where it is not empty. A head with no
+        `fingerprint` reads none, and `window` is the `latest` window its version record
+        stores."""
         record = materialisation_record(subject_id=subject_id, content_version=content_version)
         if imported_data is not None:
             record = replace(
                 record, dependencies={**record.dependencies, "imported_data": imported_data}
+            )
+        if served_years:
+            periods = served_periods or ("",) * len(served_years)
+            latest_years = [
+                {
+                    "stat_var": f"dcid:M{n}",
+                    "elected": None if served_periods is not None else year,
+                    "served": year,
+                }
+                | {"facet_ids": [], "omitted": []}
+                | ({"served_period": period} if period else {})
+                for n, (year, period) in enumerate(zip(served_years, periods, strict=True))
+            ]
+            record = replace(
+                record, dependencies={**record.dependencies, "latest_years": latest_years}
             )
         written = LiveHeadStore(store=self.store, now=lambda: _NOW - age).advance_head(
             materialisation=record,
@@ -158,13 +181,33 @@ class _Rig:
             expected_materialisation_id=None,
         )
         assert written is not None
+        if not fingerprint:
+            # A head whose run is not recorded reads with no fingerprint.
+            with self.store.transaction() as tx:
+                tx.execute(
+                    "UPDATE datasets.subject_head SET materialisation_id = NULL "
+                    "WHERE subject_id = %s",
+                    (subject_id,),
+                )
         if recorded:
+            coverage = (
+                None
+                if window is None
+                else {
+                    "window": {
+                        "kind": "latest",
+                        "start_year": window[0],
+                        "end_year": window[1],
+                        "origin": "query",
+                    }
+                }
+            )
             with self.store.transaction() as tx:
                 tx.execute(
                     "INSERT INTO datasets.version_record (subject_id, subject_kind, "
-                    "content_version, schema_version, immutable_body, recorded_at) "
-                    "VALUES (%s, %s, %s, %s, %s, %s)",
-                    (subject_id, "spec", content_version, 1, {}, _NOW - age),
+                    "content_version, schema_version, immutable_body, recorded_at, coverage) "
+                    "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                    (subject_id, "spec", content_version, 1, {}, _NOW - age, coverage),
                 )
 
     def revoke(self, subject_id: str, content_version: str) -> None:
@@ -222,6 +265,25 @@ def test_each_spec_answers_the_version_a_stored_read_serves_or_null(rig: _Rig) -
     assert posted != served
     rig.head(served, _cv(9))
     unregistered = _unregistered(1)
+    # A head whose members served different `latest` years does not serve, fresh or not, and
+    # nor does one with no fingerprint whose version stores a `latest` window of several
+    # years. A fingerprint of an earlier schema serves stale as any other.
+    mixed = rig.register()
+    rig.head(mixed, _cv(10), served_years=(2023, 2024))
+    one_year = rig.register()
+    rig.head(one_year, _cv(11), age=_PAST_WINDOW, served_years=(2024, 2024, None))
+    unprinted_mixed = rig.register()
+    rig.head(unprinted_mixed, _cv(12), age=_PAST_WINDOW, fingerprint=False, window=(2021, 2023))
+    unprinted_one_year = rig.register()
+    rig.head(unprinted_one_year, _cv(13), age=_PAST_WINDOW, fingerprint=False, window=(2023, 2023))
+    # A group electing no year whose members served different periods of one year does not
+    # serve, and nor does one recorded before members recorded a period.
+    two_periods = rig.register()
+    rig.head(two_periods, _cv(14), served_years=(2024, 2024), served_periods=("2024-06", "2024-03"))
+    one_period = rig.register()
+    rig.head(one_period, _cv(15), served_years=(2024, 2024), served_periods=("2024-06", "2024-06"))
+    year_only = rig.register()
+    rig.head(year_only, _cv(16), served_years=(2024, 2024), served_periods=("", ""))
     expected = {
         fresh: _cv(1),
         past_window: _cv(2),
@@ -234,6 +296,13 @@ def test_each_spec_answers_the_version_a_stored_read_serves_or_null(rig: _Rig) -
         quarantined: None,
         posted: _cv(9),
         unregistered: None,
+        mixed: None,
+        one_year: _cv(11),
+        unprinted_mixed: None,
+        unprinted_one_year: _cv(13),
+        two_periods: None,
+        one_period: _cv(15),
+        year_only: None,
     }
 
     resp = rig.get(list(expected))

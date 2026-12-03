@@ -1,23 +1,29 @@
-"""A `latest` answer and a Datasets read of the same StatVar serve one period from the same
-entities. A role-bearing StatVar serves the year the coverage index elects for it
-(`series_coverage.index.CoverageIndex.elected_years`), and the newest period any of its
-series holds when no row holds that year. A place-keyed StatVar, which the index does not
-hold, serves the newest period any of its series holds (`materialise.window.latest_period`).
+"""A `latest` answer and a Datasets read of the same StatVars serve one period from the same
+entities. A role-bearing read serves the year the coverage index elects over the pooled
+series of every StatVar (`series_coverage.index.CoverageIndex.elected_family_year`), a
+series with no row in that year serves nothing, and the read serves the newest period any
+of its series holds when no row holds that year. A place-keyed read, which the index does
+not hold, serves the newest period any of its series holds
+(`materialise.window.latest_period`).
 
 Each world holds its StatVars at Aland and Bland, whose series end in different years or
 whose coverage index disagrees with SDMX. Search answers through the first door of the
 answer-invariants world (`_answer_invariants_world`), and Datasets previews the same StatVar
 through `materialise_preview`, which reads and reduces a `latest` window as a mint does, or
-mints it through `materialise_group`.
+mints every StatVar together through `materialise_group`.
 """
 
 from __future__ import annotations
 
 import logging
-from typing import cast
+from collections.abc import Coroutine
+from dataclasses import replace
+from typing import Any, cast
 
 import pytest
 
+from datasets_api.manifest import year_members
+from datasets_api.manifest_models import MissingYearCoverage
 from materialise import (
     MaterialisationRequest,
     MaterialisationResult,
@@ -26,11 +32,18 @@ from materialise import (
     materialise_preview,
 )
 from materialise.facets import FacetBinding, UnitRequest
+from materialise.graph import GraphReadError
 from materialise.rate_tables import RateTableCache
 from materialise.recipe_bodies import RECIPE_BODIES
+from search.engine.concurrency import scoped_concurrency
+from search.engine.events import ObservationsEvent
 from search.engine.region.codes import OBSERVATIONS_PROBE_FAILED
+from search.engine.region.observations import bulk_role_series as bulk_role_series_module
+from search.engine.region.observations import fetch as fetch_module
 from search.engine.region.observations.fetch import _at_latest_periods, _SeriesRead
+from search.engine.region.state import EngineOptions
 from search.models import TimeWindow, Warning
+from series_coverage.schema import FacetMetadata, RoleNames
 from tests.engine import _answer_invariants_world as world_module
 from tests.engine._answer_invariants_world import (
     ALAND,
@@ -38,16 +51,36 @@ from tests.engine._answer_invariants_world import (
     CREDITOR,
     DATES,
     EUR,
+    IDS,
     USD,
     Answer,
     Row,
     World,
 )
+from tests.engine._fake_coverage import build_coverage_index
 from tests.materialise._rate_table_support import recipe_table_bodies
+from tests.materialise.test_conversion_finish import (
+    _BARE_STAT_VAR,
+    _BARE_STAT_VAR_B,
+    _EXCHANGE_VAR,
+    _MEMBER_PROVENANCE,
+    _ROLE_HEADER,
+    _STAT_VAR,
+    _STAT_VAR_B,
+    _SUBJECT_HEADER,
+    _base_arcs,
+    _graph,
+    _rate_row,
+    _request,
+    _role_row,
+    _router_sdmx,
+)
+from tests.origin_catalogue.fake_catalogue import documenting
 
 _ALTCRED = "country/ALT"
 _TO_2020, _TO_2022 = tuple(range(2010, 2021)), tuple(range(2012, 2023))
 _TO_2023, _TO_2024 = tuple(range(2012, 2024)), tuple(range(2012, 2025))
+_TO_2025 = tuple(range(2012, 2026))
 _INDEX_DISAGREES = "the coverage index and the observations read disagree"
 
 
@@ -261,28 +294,59 @@ _TOTAL, _PART = "TESTFIXTURE/LatestParity/Total", "TESTFIXTURE/LatestParity/Part
 _CREDITORS = tuple(f"country/CR{i}" for i in range(5))
 
 
-def _creditor_rows(stat_var: str, ends: tuple[int, ...]) -> tuple[Row, ...]:
-    """One series of `stat_var` at Bland from each creditor, from 2015 to its year in `ends`."""
+type _Held = int | tuple[int, ...]
+"""A series' years: from 2015 to the year given, or the years given."""
+
+
+def _held_years(held: _Held) -> tuple[int, ...]:
+    return tuple(range(2015, held + 1)) if isinstance(held, int) else held
+
+
+def _creditor_rows(
+    stat_var: str,
+    ends: tuple[_Held, ...],
+    read_ends: tuple[_Held, ...] | None = None,
+    blank: tuple[int, ...] = (),
+) -> tuple[Row, ...]:
+    """One series of `stat_var` at Bland from each of the first creditors, holding its
+    years in `ends`, which SDMX reads as its years in `read_ends` where given. SDMX returns
+    the series of each creditor position in `blank` with an empty value in its newest
+    year."""
     return tuple(
-        Row(stat_var, "f-ids", BLAND, tuple(range(2015, end + 1)), creditor=creditor)
-        for creditor, end in zip(_CREDITORS, ends, strict=True)
+        Row(
+            stat_var,
+            "f-ids",
+            BLAND,
+            _held_years(end),
+            creditor=creditor,
+            sdmx_years=None if read_ends is None else _held_years(read_end),
+            blank_years=(_held_years(read_end)[-1],) if position in blank else (),
+        )
+        for position, (creditor, end, read_end) in enumerate(
+            zip(_CREDITORS, ends, read_ends or ends, strict=False)
+        )
     )
+
+
+def _requests(world: World) -> list[MaterialisationRequest]:
+    """A `latest` request of every StatVar of `world`, every role open."""
+    return [
+        MaterialisationRequest(
+            stat_var=f"dcid:{stat_var}",
+            role_bindings={},
+            declared_roles=world.declared_roles,
+            facet_bindings={},
+            window=RequestedWindow(kind="latest"),
+        )
+        for stat_var in world.stat_vars
+    ]
 
 
 def _mint(world: World) -> MaterialisationResult:
     """A mint of every StatVar of `world` under `latest`, every role open."""
     graph = world.materialise_graph
     return materialise_group(
-        [
-            MaterialisationRequest(
-                stat_var=f"dcid:{stat_var}",
-                role_bindings={},
-                declared_roles=world.declared_roles,
-                facet_bindings={},
-                window=RequestedWindow(kind="latest"),
-            )
-            for stat_var in world.stat_vars
-        ],
+        _requests(world),
         sdmx=world.materialise_sdmx,
         graph=graph,
         materialiser_build="latest-parity",
@@ -310,57 +374,188 @@ def _minted_points(result: MaterialisationResult) -> set[tuple[str, str, str, st
     return points
 
 
+_COMPANION = "TESTFIXTURE/LatestParity/Companion"
+
+
+def _datasets_missing(world: World, result: MaterialisationResult) -> MissingYearCoverage | None:
+    """The `missing_year` a Datasets version of `result`, a `latest` mint of every StatVar of
+    `world`, states (`year_members`)."""
+    return cast(
+        "MissingYearCoverage | None",
+        year_members(result, requests=_requests(world), index=world.index).get("missing_year"),
+    )
+
+
 @pytest.mark.parametrize(
     "route",
     [pytest.param("discovered_pair", id="per-pair"), pytest.param("discovered_bulk", id="bulk")],
 )
 @pytest.mark.parametrize(
-    ("ends", "years", "headline"),
+    ("ends", "reads", "year", "elected", "missing", "build_year", "blank", "partial"),
     [
         pytest.param(
             {_TOTAL: (2024, 2024, 2023, 2023, 2022)},
-            {_TOTAL: 2023},
-            (2023, 4),
+            None,
+            2023,
+            2023,
+            (1, 2022, 2022),
+            None,
+            (),
+            None,
             id="one-variable",
         ),
         pytest.param(
             {_TOTAL: (2024, 2024, 2024, 2024, 2023), _PART: (2024, 2023, 2023, 2023, 2023)},
-            {_TOTAL: 2024, _PART: 2023},
-            (2024, 4),
+            None,
+            2024,
+            2024,
+            (5, 2023, 2023),
+            None,
+            (),
+            None,
             id="a-part-electing-an-earlier-year",
+        ),
+        pytest.param(
+            {_TOTAL: (2024, 2024, 2024, 2024, 2023), _PART: (2023, 2023, 2023, 2023, 2023)},
+            None,
+            2023,
+            2023,
+            None,
+            None,
+            (),
+            None,
+            id="a-family-electing-below-its-newest-member",
+        ),
+        pytest.param(
+            {_TOTAL: (2024, 2024, 2024, 2024, 2023), _PART: (2024, 2023, 2023, 2023, 2023)},
+            {_TOTAL: (2023, 2023, 2023, 2023, 2023), _PART: (2022, 2022, 2022, 2022, 2022)},
+            2023,
+            2024,
+            (5, 2022, 2022),
+            None,
+            (),
+            None,
+            id="no-member-holding-the-elected-year",
+        ),
+        pytest.param(
+            {_TOTAL: (2023, 2023, 2023, 2023, 2023)},
+            {_TOTAL: (2023, 2023, 2023, 2023, 2022)},
+            2023,
+            2023,
+            (1, 2022, 2022),
+            None,
+            (),
+            None,
+            id="a-series-ending-before-the-year-its-index-holds",
+        ),
+        pytest.param(
+            {_TOTAL: (2019, 2017), _PART: (2018,)},
+            None,
+            2019,
+            None,
+            (2, 2017, 2018),
+            2014,
+            (),
+            None,
+            id="no-year-elected",
+        ),
+        pytest.param(
+            {_TOTAL: ((2023, 2024), (2022, 2025), (2025,))},
+            None,
+            2024,
+            2024,
+            (1, 2022, 2022),
+            2024,
+            (),
+            None,
+            id="a-gap-at-the-elected-year",
+        ),
+        pytest.param(
+            {_TOTAL: (2023, 2023, 2023, 2023, 2023)},
+            None,
+            2023,
+            2023,
+            (1, 2022, 2022),
+            None,
+            (4,),
+            None,
+            id="a-blank-newest-value",
+        ),
+        pytest.param(
+            {_TOTAL: ((*range(2015, 2022), 2024), 2023, 2023, 2023, 2023)},
+            None,
+            2023,
+            2023,
+            (1, 2021, 2021),
+            None,
+            (),
+            2024,
+            id="a-held-back-newest-year",
         ),
     ],
 )
 def test_search_predicts_the_year_and_the_series_a_mint_serves(
     route: str,
-    ends: dict[str, tuple[int, ...]],
-    years: dict[str, int],
-    headline: tuple[int, int],
+    ends: dict[str, tuple[_Held, ...]],
+    reads: dict[str, tuple[_Held, ...]] | None,
+    year: int,
+    elected: int | None,
+    missing: tuple[int, int, int] | None,
+    build_year: int | None,
+    blank: tuple[int, ...],
+    partial: int | None,
     search_settings,
+    bind_catalogue,
 ) -> None:
-    """Five creditors' series of one StatVar end in 2024, 2024, 2023, 2023 and 2022: two of
-    the five holding 2022 reach 2024, so the StatVar elects 2023, which four hold. Search's
-    headline names 2023 with four series, its preview serves those four points, and a mint
-    of the StatVar holds the same four rows and records 2023, on the per-pair route and in
-    bulk. The series at the newest period alone would serve 2024 from two.
+    """A `latest` read serves one period for the whole read: the year the coverage index
+    elects over the pooled series of every StatVar, and a series with no row in that year
+    serves nothing. Search's headline names the year and counts the series holding it, its
+    preview serves those points, and a mint of the StatVars holds the same rows and records
+    the year, on the per-pair route and in bulk.
 
-    With a second StatVar in the part, the total holds 2024 at four of five and elects it,
-    and the part holds 2024 at one of five and elects 2023. The headline names 2024 with
-    the total's four series, and the preview and the mint serve the total's four rows of
-    2024 and the part's five of 2023."""
+    Five creditors' series of one StatVar end in 2024, 2024, 2023, 2023 and 2022, so it
+    elects 2023, which four hold; the series at the newest period alone would serve 2024
+    from two. With a part beside the total, 2024 at five of ten series elects 2024 for both,
+    where the part alone would elect 2023. With a part ending in 2023 everywhere, 2024 at
+    four of ten elects 2023 for both, where the total alone, and the newest year any member
+    elects, would be 2024. Where SDMX holds the total to 2023 and the part to 2022, no
+    member holds the elected 2024, so the read serves the newest period across it, the
+    total's 2023, and the part serves nothing; the headline states 2023 and the total's
+    five series, as the mint's rows do. An index built in 2014 elects no year, so the read
+    serves the newest period across it, the total's 2019.
+
+    The headline also states the series with no value in its year and the span of their own
+    latest years before it (`missing_year`), and the coverage of a Datasets version states
+    the same (`year_members`), whether the mint read the StatVars as a group or one alone:
+    every surface counts the series the index dates against the ones its cross-section
+    serves (`series_coverage.index.missing_year`). Where SDMX ends one of five series in
+    2022 that the index holds to 2023, the read still serves 2023 from four series and
+    states the fifth at 2022. So it does for a series whose 2023 row holds no value, and at
+    2021 for one whose newest year, 2024, its source marks partial. With 2024 elected, a
+    series holding 2022 and 2025 is stated at 2022 and one holding 2025 alone is not
+    stated. A read that fell back counts its `recent_years` from the year it serves.
+
+    One StatVar mints through the read of one member, so its group read is minted beside a
+    companion StatVar holding no series, which leaves its `missing_year` as it is."""
     search_settings(obs_preview_max_pairs=1 if route.endswith("bulk") else 120)
+    if partial is not None:
+        bind_catalogue(documenting({IDS: {"partialObservationDate": (str(partial),)}}))
     world = World(
         route=route,
         rows=tuple(
-            row for stat_var, held in ends.items() for row in _creditor_rows(stat_var, held)
+            row
+            for stat_var, held in ends.items()
+            for row in _creditor_rows(
+                stat_var, held, (reads or {}).get(stat_var), blank if stat_var == _TOTAL else ()
+            )
         ),
         stat_vars=dict.fromkeys(ends, ("latestParityAmount", None)),
+        build_year=build_year,
     )
     expected = {
-        (stat_var, creditor, BLAND, str(years[stat_var]))
-        for stat_var, held in ends.items()
-        for creditor, end in zip(_CREDITORS, held, strict=True)
-        if end >= years[stat_var]
+        (row.stat_var, row.creditor, BLAND, str(year))
+        for row in world.rows
+        if year in row.read_years and year not in row.blank_years
     }
 
     with world_module.door_loop():
@@ -379,16 +574,209 @@ def test_search_predicts_the_year_and_the_series_a_mint_serves(
         for p in s.points
     }
     minted = _mint(world)
+    serving = {stat_var for stat_var, *_rest in expected}
 
     assert served == _minted_points(minted) == expected
-    assert {sv.removeprefix("dcid:"): y.served for sv, y in minted.latest_years.items()} == years
-    assert not any(year.fell_back for year in minted.latest_years.values())
+    assert {sv.removeprefix("dcid:"): y.served for sv, y in minted.latest_years.items()} == {
+        stat_var: year if stat_var in serving else None for stat_var in ends
+    }
+    assert {y.elected for y in minted.latest_years.values()} == {elected}
     predicted = spec.resolved.headline
-    assert predicted is not None and (predicted.year, predicted.series) == headline
-    assert headline == (
-        max(years.values()),
-        sum(1 for stat_var, *_rest in expected if years[stat_var] == max(years.values())),
+    assert predicted is not None and (predicted.year, predicted.series) == (year, len(expected))
+    assert predicted.role_counts == {
+        "creditor": len({creditor for _sv, creditor, _debtor, _date in expected}),
+        "debtor": 1,
+    }
+    if reads is not None:
+        assert [entry.year for entry in predicted.recent_years] == [year, year - 1, year - 2]
+    stated = (
+        None
+        if missing is None
+        else MissingYearCoverage(series=missing[0], start_year=missing[1], end_year=missing[2])
     )
+    by_surface = {
+        "search": None
+        if predicted.missing_year is None
+        else MissingYearCoverage(**predicted.missing_year.model_dump()),
+        "datasets": _datasets_missing(world, minted),
+    }
+    if len(ends) == 1:
+        paired = replace(
+            world, stat_vars={**world.stat_vars, _COMPANION: ("latestParityAmount", None)}
+        )
+        by_surface["datasets-group"] = _datasets_missing(paired, _mint(paired))
+    assert by_surface == dict.fromkeys(by_surface, stated)
+
+
+_FLOW = "TESTFIXTURE/LatestParity/Flow"
+
+
+@pytest.mark.parametrize(
+    ("route", "settings", "rows", "failing", "counted", "role_counts", "missing"),
+    [
+        pytest.param(
+            "discovered_bulk",
+            {"obs_preview_max_pairs": 1, "role_bulk_rank_max_rows": 0, "role_bulk_series_max": 1},
+            _creditor_rows(_TOTAL, (2023, 2023, 2023, 2023, 2022)),
+            None,
+            (2023, 4),
+            {"creditor": 4, "debtor": 1},
+            (1, 2022, 2022),
+            id="fixed-bulk-below-the-population",
+        ),
+        pytest.param(
+            "discovered_pair",
+            {"obs_preview_max_pairs": 120},
+            (
+                Row(_FLOW, "f-ids", ALAND, _TO_2023),
+                Row(_FLOW, "f-ids", ALAND, _TO_2023, creditor=_ALTCRED),
+                Row(_FLOW, "f-ids", BLAND, _TO_2023),
+            ),
+            ALAND,
+            (2023, 3),
+            {"creditor": 2, "debtor": 2},
+            None,
+            id="a-failed-dispatch",
+        ),
+        pytest.param(
+            "discovered_pair",
+            {"obs_preview_max_pairs": 120},
+            (
+                Row(_FLOW, "f-ids", ALAND, _TO_2024, sdmx_years=_TO_2023),
+                Row(_FLOW, "f-ids", ALAND, _TO_2024, creditor=_ALTCRED, sdmx_years=_TO_2023),
+                Row(_FLOW, "f-ids", BLAND, _TO_2024, sdmx_years=_TO_2023),
+            ),
+            ALAND,
+            (2023, 3),
+            {"creditor": 2, "debtor": 2},
+            None,
+            id="a-failed-dispatch-and-a-fallback",
+        ),
+    ],
+)
+def test_a_series_the_read_did_not_read_keeps_the_index_dating(
+    route: str,
+    settings: dict[str, int],
+    rows: tuple[Row, ...],
+    failing: str | None,
+    counted: tuple[int, int],
+    role_counts: dict[str, int],
+    missing: tuple[int, int, int] | None,
+    search_settings,
+    monkeypatch,
+) -> None:
+    """A `latest` headline counts a series the read did not read by the coverage index's
+    dating at the year, and states as missing only the series the read read without a value
+    there. A `fixed` bulk preview reads one of five creditors' series, four of which the
+    index dates in 2023 and one in 2022, and states the four and the one as a mint does. A
+    per-pair preview whose read at Aland fails upstream states Aland's two series in 2023
+    as the index dates them, beside Bland's one it served. So it does where SDMX ends every
+    series in 2023 that the index holds to 2024: the read falls back to 2023 and counts
+    Aland's unread series there as the index dates them."""
+    search_settings(**settings)
+    world = World(
+        route=route, rows=rows, stat_vars={rows[0].stat_var: ("latestParityAmount", None)}
+    )
+    original = fetch_module._preview_one
+
+    def failing_at(dispatch, **kwargs):
+        if failing is not None and ("debtor", failing) in dispatch.bound:
+            raise GraphReadError("an injected upstream failure")
+        return original(dispatch, **kwargs)
+
+    monkeypatch.setattr(fetch_module, "_preview_one", failing_at)
+    with world_module.door_loop():
+        answer = world.first(
+            sorted({row.place for row in rows}), DATES["latest"], preview=True, unit_text=None
+        )
+    (spec,) = answer.specs
+    headline = spec.resolved.headline
+
+    assert headline is not None
+    assert (headline.year, headline.series) == counted
+    assert headline.role_counts == role_counts
+    stated = headline.missing_year
+    assert (
+        None if stated is None else (stated.series, stated.start_year, stated.end_year)
+    ) == missing
+
+
+@pytest.mark.parametrize(
+    "route",
+    [pytest.param("discovered_pair", id="per-pair"), pytest.param("discovered_bulk", id="bulk")],
+)
+def test_a_streamed_answer_states_the_fallback_headline_the_buffered_one_states(
+    route: str, search_settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The index elects 2024 for the total and the part, which SDMX holds to 2023 and 2022, so
+    the read serves the total's 2023. The buffered answer's headline states 2023, its five
+    series and the three years ending at it, and a streamed answer's trailing observations
+    event carries that same headline for the client to state in place of the response's."""
+    search_settings(obs_preview_max_pairs=1 if route.endswith("bulk") else 120)
+    ends = {_TOTAL: (2024, 2024, 2024, 2024, 2023), _PART: (2024, 2023, 2023, 2023, 2023)}
+    reads = {_TOTAL: (2023,) * 5, _PART: (2022,) * 5}
+    world = World(
+        route=route,
+        rows=tuple(
+            row
+            for stat_var, held in ends.items()
+            for row in _creditor_rows(stat_var, held, reads[stat_var])
+        ),
+        stat_vars=dict.fromkeys(ends, ("latestParityAmount", None)),
+    )
+    with world_module.door_loop():
+        buffered = world.first([BLAND], DATES["latest"], preview=True, unit_text=None)
+    (spec,) = buffered.specs
+    stated = spec.resolved.headline
+    assert stated is not None and (stated.year, stated.series) == (2023, 5)
+    assert stated.recent_years[0].year == 2023
+
+    buffering = World._options
+
+    def streaming(self: World, *, preview: bool) -> EngineOptions:
+        return replace(buffering(self, preview=preview), stream_observations=True)
+
+    running = world_module._run_to_completion
+
+    def scoped[T](main: Coroutine[Any, Any, T]) -> T:
+        # A streamed answer launches its trailing task in a request scope, as
+        # `core.resolve_events` opens one.
+        async def within() -> T:
+            async with scoped_concurrency():
+                return await main
+
+        return running(within())
+
+    monkeypatch.setattr(World, "_options", streaming)
+    monkeypatch.setattr(world_module, "_run_to_completion", scoped)
+    with world_module.door_loop():
+        streamed = world.first([BLAND], DATES["latest"], preview=True, unit_text=None)
+        region = streamed.result
+        assert region is not None, streamed.error
+        assert region.observations_relaunch is not None
+        relaunch = region.observations_relaunch
+
+        async def trailing() -> tuple[object, ...]:
+            events, _warnings = await relaunch(spec.spec_id)
+            return events
+
+        (event,) = world_module._run_to_completion(trailing())
+
+    assert isinstance(event, ObservationsEvent)
+    assert event.headline == stated
+
+
+def _minted_by_stat_var(
+    world: World, stat_vars: tuple[str, ...], *, role: str
+) -> dict[str, set[tuple[str, str]]]:
+    """The `(entity on role, period)` rows a mint of every StatVar of `world` under `latest`
+    holds of each of `stat_vars`, `role` being `creditor` or `debtor`."""
+    at = 1 if role == "creditor" else 2
+    points = _minted_points(_mint(world))
+    return {
+        stat_var: {(point[at], point[3]) for point in points if point[0] == stat_var}
+        for stat_var in stat_vars
+    }
 
 
 def _series_key(world: World, place: str) -> tuple[str, tuple[tuple[str, str], ...]]:
@@ -515,15 +903,14 @@ def test_a_converted_latest_read_ignores_a_rate_gap_after_its_elected_year(
     "aland_indexed_to",
     [pytest.param(2020, id="index-agrees"), pytest.param(2023, id="index-ahead")],
 )
-def test_a_bulk_read_serves_each_statvar_its_own_latest_period(
+def test_a_bulk_read_serves_one_period_across_its_statvars(
     aland_indexed_to: int, search_settings, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """Two StatVars read in bulk under one elected facet, the facet a mint of each elects.
-    Flow A's series end in 2020 and 2023, flow B's in 2018 and 2016. Each StatVar serves its
-    own newest period from the series holding it, A 2023 at Bland and B 2018 at Aland, as a
-    Datasets read of each does, and coverage spans the two years. Where the index dates flow
-    A at Aland to 2023, the bulk read dispatches that pair, finds no 2023 point, drops it and
-    logs it."""
+    """Two StatVars read in bulk under one elected facet. Flow A's series end in 2020 and
+    2023, flow B's in 2018 and 2016. The read serves one period across both, 2023 from flow
+    A at Bland, and flow B, holding no row in it, serves nothing, as a mint of the two does;
+    coverage names 2023 alone. Where the index dates flow A at Aland to 2023, the bulk read
+    dispatches that pair, finds no 2023 point, drops it and logs it."""
     search_settings(obs_preview_max_pairs=1)
     flow_a, flow_b = "TESTFIXTURE/LatestParity/FlowA", "TESTFIXTURE/LatestParity/FlowB"
     world = World(
@@ -565,17 +952,19 @@ def test_a_bulk_read_serves_each_statvar_its_own_latest_period(
         for stat_var in (flow_a, flow_b)
     }
 
-    datasets = {stat_var: _datasets_served(world, stat_var) for stat_var in (flow_a, flow_b)}
+    minted = _minted_by_stat_var(world, (flow_a, flow_b), role="debtor")
 
-    assert served == datasets == {flow_a: {(BLAND, "2023")}, flow_b: {(ALAND, "2018")}}
-    assert spec.resolved.coverage.window == TimeWindow(start_year=2018, end_year=2023)
+    assert served == minted == {flow_a: {(BLAND, "2023")}, flow_b: set()}
+    assert spec.resolved.coverage.window == TimeWindow(start_year=2023, end_year=2023)
 
 
-def test_a_bulk_read_judges_a_statvars_elected_year_on_its_own_points(search_settings) -> None:
-    """Flow A elects 2023 and holds it at Bland. The index dates flow B to 2024, but its
-    series end in 2023 and 2016, so the `LATEST` read returns flow B a 2023 point and none
-    in 2024. Flow B serves its newest period from that one read, as a Datasets read of it
-    does, and flow A keeps its year."""
+def test_a_bulk_read_whose_elected_year_no_pair_holds_serves_the_newest_period_across_it(
+    search_settings,
+) -> None:
+    """The index dates flow B to 2024 at both places, so the read elects 2024 over both
+    flows, but flow B's series end in 2023 and 2016 and flow A's in 2020 and 2023. No pair
+    holds 2024, so the read serves the newest period across it, 2023, from flow A at Bland
+    and flow B at Aland, as a mint of the two does."""
     search_settings(obs_preview_max_pairs=1)
     flow_a, flow_b = "TESTFIXTURE/LatestParity/FlowA", "TESTFIXTURE/LatestParity/FlowB"
     world = World(
@@ -603,10 +992,13 @@ def test_a_bulk_read_judges_a_statvars_elected_year_on_its_own_points(search_set
         for stat_var in (flow_a, flow_b)
     }
 
-    datasets = {stat_var: _datasets_served(world, stat_var) for stat_var in (flow_a, flow_b)}
+    minted = _minted_by_stat_var(world, (flow_a, flow_b), role="debtor")
 
-    assert served == datasets == {flow_a: {(BLAND, "2023")}, flow_b: {(ALAND, "2023")}}
-    assert answer.recorder.counts()["sdmx.role_series"] == 1
+    assert served == minted == {flow_a: {(BLAND, "2023")}, flow_b: {(ALAND, "2023")}}
+    # `LATEST` for flow B, the one member dispatched, a read of 2024 for both flows, which
+    # holds no row, then the fallback's `LATEST` read of both, flow A being one the index
+    # dates before 2024 and the read dispatched no pair of.
+    assert answer.recorder.counts()["sdmx.role_series"] == 3
 
 
 def test_a_bulk_read_falls_back_to_the_newest_period_any_returned_series_holds(
@@ -644,6 +1036,119 @@ def test_a_bulk_read_falls_back_to_the_newest_period_any_returned_series_holds(
     assert answer.recorder.counts()["sdmx.role_series"] == 1
 
 
+@pytest.mark.parametrize(
+    ("route", "bland_creditor", "bland_read", "year"),
+    [
+        pytest.param("named_bulk", CREDITOR, None, "2023", id="bound-places"),
+        pytest.param("discovered_bulk", _ALTCRED, None, "2023", id="every-role-open"),
+        pytest.param("named_bulk", CREDITOR, _TO_2025, "2024", id="elected-year-off-the-index"),
+    ],
+)
+def test_a_bulk_fallback_reads_every_place_for_the_newest_period(
+    route: str,
+    bland_creditor: str,
+    bland_read: tuple[int, ...] | None,
+    year: str,
+    search_settings,
+) -> None:
+    """The index dates the flow at Aland to 2024 and at Bland to 2023, so it elects 2024 and
+    the bulk read dispatches Aland's pair alone. SDMX holds Aland to 2022. The read first
+    asks for 2024 again over every place the answer binds, or, with every role open, over
+    the narrowest role of every pair the flow holds in any year, here both creditors, as a
+    mint reads every chunk at the elected year. Where SDMX holds Bland to 2025 that read
+    finds Bland's 2024, which both surfaces serve. Where SDMX holds Bland to 2023 no row
+    holds 2024, and the read serves the newest period across it, Bland's 2023."""
+    search_settings(obs_preview_max_pairs=1)
+    flow = "TESTFIXTURE/LatestParity/Flow"
+    world = World(
+        route=route,
+        rows=(
+            Row(flow, "f-ids", ALAND, _TO_2024, sdmx_years=_TO_2022),
+            Row(flow, "f-ids", BLAND, _TO_2023, creditor=bland_creditor, sdmx_years=bland_read),
+        ),
+        stat_vars={flow: ("latestParityAmount", None)},
+    )
+
+    answer = _latest_answer(world)
+    (spec,) = answer.specs
+    observations = spec.resolved.observations
+    assert observations is not None and observations.omitted is None
+    served = {
+        (next(e.ref for e in s.entities if e.role == "destination"), p.date)
+        for s in observations.series
+        for p in s.points
+    }
+
+    assert served == _minted_by_stat_var(world, (flow,), role="debtor")[flow] == {(BLAND, year)}
+
+
+def _fallback_world() -> World:
+    """The index dates the flow at Aland to 2024 alone and at Bland, from two creditors, to
+    2023, so 2024 holds one series of the three and elects. SDMX holds Aland to 2022, so the
+    read falls back to Bland's two series of 2023."""
+    flow = "TESTFIXTURE/LatestParity/Flow"
+    return World(
+        route="named_bulk",
+        rows=(
+            Row(flow, "f-ids", ALAND, (2024,), sdmx_years=_TO_2022),
+            Row(flow, "f-ids", BLAND, (2023,)),
+            Row(flow, "f-ids", BLAND, (2023,), creditor=_ALTCRED),
+        ),
+        stat_vars={flow: ("latestParityAmount", None)},
+    )
+
+
+def test_a_bulk_fallback_counts_the_series_it_serves(search_settings) -> None:
+    """The elected year's population is Aland's one series, and the fallback serves Bland's
+    two. Shown one at a time, the preview shows one and warns that it shows one of two,
+    and the headline counts two."""
+    search_settings(obs_preview_max_pairs=1, role_bulk_series_max=1)
+
+    answer = _latest_answer(_fallback_world())
+
+    (spec,) = answer.specs
+    observations = spec.resolved.observations
+    assert observations is not None and len(observations.series) == 1
+    assert answer.result is not None
+    (truncated,) = [w for w in answer.result.warnings if w.code == "observations_series_truncated"]
+    assert truncated.params is not None
+    assert (truncated.params["shown"], truncated.params["total"]) == (1, 2)
+    headline = spec.resolved.headline
+    assert headline is not None and (headline.year, headline.series) == (2023, 2)
+
+
+def test_a_bulk_fallback_counts_only_the_series_its_conversion_keeps(
+    search_settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The fallback serves Bland's two series in euros, and the conversion leaves out
+    Altcred's, as a missing deflator leaves out an entity's rows. The preview serves one
+    series and the headline counts one."""
+    search_settings(obs_preview_max_pairs=1)
+    converting = bulk_role_series_module.convert_pairs
+
+    def leaving_out_altcred(pair_points, **kwargs):
+        converted = converting(pair_points, **kwargs)
+        kept = {
+            pair: points
+            for pair, points in converted.points.items()
+            if ("creditor", _ALTCRED) not in pair[1]
+        }
+        return replace(converted, points=kept)
+
+    monkeypatch.setattr(bulk_role_series_module, "convert_pairs", leaving_out_altcred)
+
+    with world_module.door_loop():
+        answer = _fallback_world().first(
+            [ALAND, BLAND], DATES["latest"], preview=True, unit_text="EUR"
+        )
+
+    (spec,) = answer.specs
+    observations = spec.resolved.observations
+    assert observations is not None and len(observations.series) == 1
+    headline = spec.resolved.headline
+    assert headline is not None and (headline.year, headline.series) == (2023, 1)
+
+
 _CREDITORS = tuple(f"country/C{i:02d}" for i in range(5))
 
 
@@ -654,25 +1159,25 @@ def _years(first: int, last: int, *, without: tuple[int, ...] = ()) -> tuple[int
 @pytest.mark.parametrize(
     ("flow_a_reads", "flow_a_served"),
     [
-        pytest.param(None, {(c, "2024") for c in _CREDITORS}, id="both-years-held"),
+        pytest.param(None, {(c, "2024") for c in _CREDITORS}, id="both-flows-hold-the-year"),
         pytest.param(
             (_years(2012, 2025, without=(2024,)), _years(2012, 2022)),
-            {(_CREDITORS[0], "2025")},
-            id="flow-a-falls-back",
+            set(),
+            id="flow-a-holds-no-row-of-it",
         ),
     ],
 )
-def test_bulk_reads_of_two_elected_years_serve_each_statvar_its_own(
+def test_a_bulk_read_of_two_statvars_serves_the_year_elected_over_both(
     search_settings,
     flow_a_reads: tuple[tuple[int, ...], tuple[int, ...]] | None,
     flow_a_served: set[tuple[str, str]],
 ) -> None:
-    """Flow A holds 2024 at five creditors and 2025 at one, and elects 2024. Flow B holds
-    2022 at five and 2024 at one, and elects 2022. One creditor of each ends after its
-    year, so after `LATEST` the bulk read asks flow B for 2022 and flow A for 2024, one
-    read each. Each serves its own year alone, as a Datasets read of it does. Where SDMX
-    holds flow A at 2025, 2023 and 2022 only, its year returns no row and it serves its
-    `LATEST` 2025 point."""
+    """Flow A holds 2024 at five creditors and 2025 at one, and flow B 2022 at five and
+    2024 at one, so their pooled series elect 2024, which six of ten hold, where flow B
+    alone would elect 2022. After `LATEST` the bulk read asks both flows for 2024 in one
+    read, and serves flow A's five creditors and flow B's one there, as a mint of the two
+    does. Where SDMX holds flow A at 2025, 2023 and 2022 only, flow A holds no row of 2024
+    and serves nothing, while flow B still holds it."""
     search_settings(obs_preview_max_pairs=1)
     flow_a, flow_b = "TESTFIXTURE/LatestParity/FlowA", "TESTFIXTURE/LatestParity/FlowB"
     lead_reads, rest_reads = flow_a_reads or (None, None)
@@ -707,14 +1212,9 @@ def test_bulk_reads_of_two_elected_years_serve_each_statvar_its_own(
         for stat_var in (flow_a, flow_b)
     }
 
-    assert served == {flow_a: flow_a_served, flow_b: {(c, "2022") for c in _CREDITORS}}
-    assert {
-        stat_var: {period for _creditor, period in points} for stat_var, points in served.items()
-    } == {
-        stat_var: {period for _place, period in _datasets_served(world, stat_var)}
-        for stat_var in (flow_a, flow_b)
-    }
-    assert answer.recorder.counts()["sdmx.role_series"] == 3
+    assert served == {flow_a: flow_a_served, flow_b: {(_CREDITORS[0], "2024")}}
+    assert served == _minted_by_stat_var(world, (flow_a, flow_b), role="creditor")
+    assert answer.recorder.counts()["sdmx.role_series"] == 2
 
 
 @pytest.mark.parametrize(
@@ -771,11 +1271,11 @@ def _read(*dates: str) -> _SeriesRead:
     )
 
 
-def test_a_preview_keeps_each_statvars_latest_period_across_its_reads() -> None:
-    """Each read returns its series' points in its StatVar's latest year, so the preview
+def test_a_preview_keeps_the_reads_one_latest_period_across_its_statvars() -> None:
+    """Each read returns its series' points in the read's latest year, so the preview
     reduces them once they all return. Bland keeps its December point, Aland's June falls
-    below the StatVar's period and an empty read holds none, so both drop, and another
-    StatVar's 2020 is its own latest."""
+    below the read's period and an empty read holds none, so both drop, and another
+    StatVar's 2020 falls below it too."""
     flow = "TESTFIXTURE/LatestParity/Flow"
     other = "TESTFIXTURE/LatestParity/Other"
 
@@ -791,9 +1291,104 @@ def test_a_preview_keeps_each_statvars_latest_period_across_its_reads() -> None:
 
     kept, dropped = _at_latest_periods(reads)
 
-    assert {k: read.points for k, read in kept.items()} == {
-        key(flow, BLAND): [("2023-12", 1.0)],
-        key(other, ALAND): [("2020", 1.0)],
-    }
+    assert {k: read.points for k, read in kept.items()} == {key(flow, BLAND): [("2023-12", 1.0)]}
     assert kept[key(flow, BLAND)].total_rows == 1
-    assert dropped == (key(flow, ALAND), key(flow, "country/CCC"))
+    assert dropped == (key(flow, ALAND), key(flow, "country/CCC"), key(other, ALAND))
+
+
+_KEN, _UGA, _TZA, _REGION = "country/KEN", "country/UGA", "country/TZA", "southOfSahara"
+
+
+@pytest.mark.parametrize("read", ["one-statvar", "group"])
+def test_a_mint_counts_missing_year_against_the_rows_it_serves(read: str, bind_catalogue) -> None:
+    """A `latest` mint into each recipient's own currency of four recipients' series. Kenya
+    holds 2021 and 2022, Uganda 2020 and 2023, a year its source marks partial, Tanzania 2021
+    and a 2022 row holding no value, and a region, which no currency names, 2022. The read
+    leaves the region out, holds Uganda's 2023 back and elects 2022 over the rest, which
+    Kenya alone serves. Its version states the two series it leaves out, Uganda at 2020 and
+    Tanzania at 2021, as the coverage index dates them before 2022: the region is not a
+    series it reads, Uganda's 2023 is not a year it serves, and Tanzania's blank 2022 is not a
+    value. A read of the StatVar as one member and as a group, beside a StatVar holding no
+    series, state the same."""
+    bind_catalogue(documenting({_MEMBER_PROVENANCE: {"partialObservationDate": ("2023",)}}))
+    stat_vars = (_STAT_VAR, _STAT_VAR_B) if read == "group" else (_STAT_VAR,)
+    bare = [stat_var.removeprefix("dcid:") for stat_var in stat_vars]
+    arcs = _base_arcs(bare_stat_vars=tuple(bare))
+    currencies = {_KEN: "CurrencyKES", _UGA: "CurrencyUGX", _TZA: "CurrencyTZS"}
+    for place, currency in currencies.items():
+        arcs[currency] = {"typeOf": ("CurrencyUnit",), "nationalCurrencyOf": (place,)}
+    held = {
+        _KEN: {"2021": "100", "2022": "1"},
+        _UGA: {"2020": "100", "2023": "1"},
+        _TZA: {"2021": "100", "2022": ""},
+        _REGION: {"2022": "50"},
+    }
+    rows = "".join(
+        _role_row(recipient=place, year=year, value=value)
+        for place, values in held.items()
+        for year, value in values.items()
+    )
+    rates = _SUBJECT_HEADER + "".join(
+        _rate_row(
+            stat_var=_EXCHANGE_VAR,
+            entity=currency,
+            year=str(year),
+            value="1.0" if currency == "CurrencyUSD" else "2.0",
+        )
+        for currency in ("CurrencyUSD", *currencies.values())
+        for year in range(2020, 2024)
+    )
+    sdmx, _ = _router_sdmx(
+        role_bodies={_BARE_STAT_VAR: _ROLE_HEADER + rows, _BARE_STAT_VAR_B: _ROLE_HEADER},
+        subject_bodies={_EXCHANGE_VAR: rates},
+    )
+    index = build_coverage_index(
+        [
+            (_BARE_STAT_VAR, "f1", "country/FRA", place, sorted(int(year) for year in values))
+            for place, values in held.items()
+        ],
+        role_names=dict.fromkeys(
+            bare, RoleNames(donor="financingProvider", recipient="financingRecipient")
+        ),
+        facet_metadata={
+            "f1": FacetMetadata(
+                provenance_id=_MEMBER_PROVENANCE,
+                measurement_method="GrantEquivalent",
+                unit="CurrencyUSD",
+            )
+        },
+    )
+    requests = [
+        _request(
+            stat_var=stat_var,
+            unit=FacetBinding(state="request", request=UnitRequest("destination", "current")),
+            window=RequestedWindow(kind="latest"),
+            role_bindings={"financingProvider": ["country/FRA"], "financingRecipient": [*held]},
+        )
+        for stat_var in stat_vars
+    ]
+
+    result = materialise_group(
+        requests,
+        sdmx=sdmx,
+        graph=_graph(arcs),
+        materialiser_build="test-build",
+        capability_version="v1",
+        parties={},
+        rate_cache=RateTableCache(),
+        coverage=index,
+    )
+
+    served = {
+        (recipient, period)
+        for frame in result.frame_chunks()
+        for recipient, period in zip(
+            frame.table["financingRecipient"].to_pylist(),
+            frame.table["time_period"].to_pylist(),
+            strict=True,
+        )
+    }
+    assert served == {(_KEN, "2022")}
+    assert year_members(result, requests=requests, index=index).get(
+        "missing_year"
+    ) == MissingYearCoverage(series=2, start_year=2020, end_year=2021)

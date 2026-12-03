@@ -71,6 +71,7 @@ CheckName = Literal[
     "refusal",
     "warnings",
     "assumptions",
+    "exclusions",
     "candidates",
     "parts",
     "skills",
@@ -333,6 +334,36 @@ class ExpectedAssumption(_CaseModel):
     text: _NonEmpty | None = None
 
 
+class ExpectedOrganisationWarning(_CaseModel):
+    """The `params` of one `query_qualifier_dropped` warning that names an organisation the
+    question left out as a source and the answer counts, or may count, as a party to the
+    flow: the organisations, each one's roles and each one's evidence, in order."""
+
+    organisations: Annotated[list[_NonEmpty], Field(min_length=1)]
+    roles: Annotated[list[_NonEmpty], Field(min_length=1)]
+    evidence: Annotated[list[Literal["counted", "eligible"]], Field(min_length=1)]
+
+
+class ExpectedExclusions(_CaseModel):
+    """What the part leaves out of its sources. ``sources`` is the exact set of references
+    the part leaves out: each dataset of ``asked.excluded_datasets`` and the reference of
+    each excluding mention of ``restatement.sources``. ``organisation_warnings`` is the exact
+    list of the part's warnings naming an excluded organisation as a party, by their
+    ``params``; ``[]`` asserts none. ``not_applied`` is the exact list of the phrases the
+    part's ``measure_not_applied`` departures quote, in order; ``[]`` asserts none. An
+    omitted field is unasserted."""
+
+    sources: list[Pending] | None = None
+    organisation_warnings: list[ExpectedOrganisationWarning] | None = None
+    not_applied: list[_NonEmpty] | None = None
+
+    @model_validator(mode="after")
+    def _asserts_something(self) -> Self:
+        if not self.model_fields_set:
+            raise ValueError("exclusions asserts nothing; omit it")
+        return self
+
+
 class ExpectedUnit(_CaseModel):
     """The unit request the identity carries. An omitted field is unasserted."""
 
@@ -373,6 +404,10 @@ class _Assertions(_CaseModel):
     assumptions: list[ExpectedAssumption] | None = Field(
         default=None,
         description="the part's assumptions in clause order; [] asserts none",
+    )
+    exclusions: ExpectedExclusions | None = Field(
+        default=None,
+        description="the sources the part leaves out and the organisation warnings it carries",
     )
 
     @field_validator("entities")
@@ -802,6 +837,8 @@ def assertion_checks(block: _Assertions) -> set[CheckName]:
         checks.add("warnings")
     if "assumptions" in fields:
         checks.add("assumptions")
+    if "exclusions" in fields:
+        checks.add("exclusions")
     if isinstance(block, DefiniteExpect | MixedExpect):
         checks.add("materialisation")
     if isinstance(block, DefiniteExpect) and "skills" in fields:
