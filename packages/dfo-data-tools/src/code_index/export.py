@@ -1291,8 +1291,9 @@ def _reject_shared_declared_children(config: CodeSystemConfig) -> None:
 
 def export_code_system(
     reader: ExportReader, config: CodeSystemConfig, *, max_results: int = _DEFAULT_MAX_RESULTS
-) -> tuple[dict, list[dict]]:
-    """Return a declaration and rows for `config`'s code system.
+) -> tuple[dict, list[dict]] | None:
+    """Return a declaration and rows for `config`'s code system, or `None` for an `opt_in`
+    system whose enum the graph gives no code (`CodeSystemConfig.opt_in`).
 
     Add the parent codes DFO declares (`_declared_parent_row`). Derive `hierarchical` from
     parent arcs and reject disagreement with the configured value or parents outside the
@@ -1304,6 +1305,7 @@ def export_code_system(
             "classification codes -- set classification_codes on its CodeSystemConfig or drop "
             "uncoded"
         )
+    _reject_shared_declared_children(config)
     page = reader.node_subjects(config.enum_dcid, property="typeOf", max_results=max_results)
     if page.truncated:
         raise ExportRefused(
@@ -1312,6 +1314,8 @@ def export_code_system(
             "code system"
         )
     dcids = sorted(set(page.dcids))
+    if not dcids and config.opt_in:
+        return None
 
     arcs_by_dcid = _fetch_arcs_many(reader, dcids, properties=_CODE_ARC_PROPERTIES)
     rows = []
@@ -1324,7 +1328,6 @@ def export_code_system(
             )
         rows.append(_build_code_row(config, dcid, arcs))
     _reject_cross_system_parents(config, set(dcids), rows)
-    _reject_shared_declared_children(config)
     rows_by_dcid = {row["dcid"]: row for row in rows}
     declared = (
         _declared_parent_row(config, parent, rows_by_dcid) for parent in config.declared_parents
@@ -2865,7 +2868,10 @@ def export_graph_blocks(
     `units` and `place_units` of each variable by provenance, and `national_currencies`),
     and the parents of their constraint values into `value_parents`
     (`export_value_parents`). Each of `broad_readings` is checked against the rows of both
-    blocks (`_verify_broad_readings`).
+    blocks (`_verify_broad_readings`). An `opt_in` system the graph gives no code is left out
+    of every block and every later check (`export_code_system`), as is each of `datasets` it
+    lists in `declared_by_every_statvar_of`, since such a dataset holds no StatVar. The index
+    loads without the dataset (`code_index.loader.parse_index`).
 
     StatVar rows carry no `datasets`, dataset rows no `members`, and the result has no stamp,
     so it does not load as an index. `export_index` completes it.
@@ -2873,11 +2879,27 @@ def export_graph_blocks(
     declarations = []
     codes = []
     code_rows_by_system: dict[str, list[dict]] = {}
+    exported_systems: list[CodeSystemConfig] = []
     for config in code_systems:
-        declaration, rows = export_code_system(reader, config)
+        exported = export_code_system(reader, config)
+        if exported is None:
+            continue
+        declaration, rows = exported
         declarations.append(declaration)
         codes.extend(rows)
         code_rows_by_system[config.code_system] = rows
+        exported_systems.append(config)
+    # Every StatVar of a dataset declares a code of each system listing it, so a dataset an
+    # absent system lists holds no StatVar.
+    absent = {config.code_system for config in code_systems} - code_rows_by_system.keys()
+    datasets = [
+        dataset
+        for dataset in datasets
+        if not any(
+            config.code_system in absent for config in _complete_systems(dataset, code_systems)
+        )
+    ]
+    code_systems = exported_systems
     _apply_concept_groups(codes, concepts, code_rows_by_system.keys())
     _check_quantities(quantities, concepts)
     declarations.sort(key=lambda d: d["code_system"])
