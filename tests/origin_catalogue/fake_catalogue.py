@@ -15,7 +15,7 @@ import hashlib
 import json
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from artifact_publication.jobs import Ingestion
@@ -59,7 +59,10 @@ from origin_catalogue.service import CatalogueService
 from origin_catalogue.un_mirror import EMPTY_UN_MIRROR, UnArc, UnMirror, UnVariable
 from origin_catalogue.unit_hold import UnitHold
 
-FAKE_BUILT_AT = datetime(2026, 9, 29, tzinfo=UTC)
+FAKE_BUILT_AT = datetime.now(UTC).replace(microsecond=0) - timedelta(days=1)
+"""The build time of a fake catalogue: a day before the test process started, so its walk table
+is current (`CatalogueSnapshot.walk_current`) whenever the suite runs. A test of staleness
+passes its own old `built_at`."""
 
 
 def _fake_build_id(

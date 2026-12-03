@@ -268,7 +268,8 @@ class SearchSettings(BaseSettings):
     # reserve of at least 1 remains. It is the most GETs in flight: the place scope's reserve
     # (place_scope.AWAITED_RESERVE, 4, fewer where it would leave ordinary GETs under
     # sdmx_chunk_concurrency) is part of it (clients.sdmx.total_slots). At 20, 16 slots stay
-    # ordinary and 4 serve GETs a caller waits on.
+    # ordinary and 4 serve GETs a caller waits on. An explicit value is the whole cap including
+    # the reserve: 16 means 16 in flight, where it used to allow 20.
     sdmx_total_concurrency: int = 20
 
     # Maximum role_series cache entries. 0 disables caching. A 26-facet, 8-role,
