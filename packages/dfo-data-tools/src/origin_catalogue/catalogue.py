@@ -926,6 +926,11 @@ class CatalogueSnapshot:
         return self.arc_answers.answer(dcid, rows)
 
     def walk_current(self) -> bool:
+        """Whether the walk table answers: the build is within `STALE_AFTER` and the bound
+        release's ingestion is the one the pages were read for. The public base graph publishes
+        no revision, so age alone bounds how long its stored members serve."""
+        if self.is_stale():
+            return False
         return release_walk_current(self.walk_pages, build_id=self.build_id)
 
     def walk_arcs(self, dcid: str) -> tuple[UnArc, ...] | None:
