@@ -629,7 +629,7 @@ class SchemaSearchHit(ResponseModel):
         "resolver named it, indicator when an indicator resolve returned it"
     )
     score: float | None = Field(
-        description="the indicator resolver's score for an indicator hit, at least 0.30; null "
+        description="the indicator resolver's score for an indicator hit, at least 0.60; null "
         "for a dcid or name hit"
     )
 

@@ -348,7 +348,7 @@ class SourceCatalogueEntry(ResponseModel):
     source: SourceNodeRef = Field(description="the source node")
     data_commons: DataCommonsRef = Field(description="the Data Commons that serves the source")
     datasets: list[DatasetEntry] = Field(
-        description="the datasets this deployment admits under the source, sorted by `ref`"
+        description="the datasets this deployment admits under the source, in the order of each dataset's first provenance identifier"
     )
     exclusions: list[Exclusion] = Field(
         description="the provenances of a base source that this deployment does not admit; empty for DFO sources and UN agencies"

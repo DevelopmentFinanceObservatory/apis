@@ -736,7 +736,7 @@ def classify_schema_search_exception(exc: BaseException) -> ProblemSpec | None:
 _SEARCH_DESCRIPTION = """\
 Return the nodes of the graph that a search-box query reaches, as `hits`: the node whose dcid \
 is the whole query first, then the nodes the entity resolver names, then the indicators whose \
-description matches, by descending `score` (at least 0.30). Each node appears once, with its \
+description matches, by descending `score` (at least 0.60). Each node appears once, with its \
 `label`, `types`, `declared_by` and how it was found in `via`. `hits` is empty when nothing \
 matched.
 

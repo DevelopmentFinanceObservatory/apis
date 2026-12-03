@@ -1731,7 +1731,7 @@ def build_analysis_door(*, deps: DepsCell, running: RunningAnalyses) -> DoorCont
             "one run.\n\n"
             "Set `verify` to `true` to compute the tree again at the versions it names and "
             "compare the result with the stored frame. The answer is `AnalysisVerified`; "
-            "nothing is stored. Only first-party callers may verify, and others answer `403` "
+            "nothing is stored. A caller without the `verify` grant answers `403` "
             "with code `verify_not_permitted`. A verification reads the versions the roots "
             "name, so it cannot be combined with `latest` or `include`, which answer `400` "
             "with code `request_invalid`.\n\n"

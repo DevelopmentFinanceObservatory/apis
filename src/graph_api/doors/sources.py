@@ -321,7 +321,7 @@ async def get_documentation(
         str,
         Path(
             description=(
-                "the identifier of a Source, Dataset or Provenance node, such as "
+                "the identifier of a Dataset or Provenance node, such as "
                 "`provenance/OECDCreditorReportingSystem`, without a `dcid:` prefix; at most "
                 "512 characters"
             )
@@ -454,7 +454,7 @@ not carry is `null` or an empty list, and `gaps` names each such member path, so
 tell "unknown" from "none". `document_errors` lists a Markdown document the source carries \
 that the API could not serve.
 
-Use `GET /api/graph/sources` to find the identifier of a source, and `GET /api/graph/node/{dcid}` \
+Use `GET /api/graph/sources` to find the `ref` of a dataset or provenance, and `GET /api/graph/node/{dcid}` \
 for the node itself. `license` and `licence` hold the same block; `licence` is the preferred \
 spelling.
 
@@ -463,8 +463,9 @@ coverage facts could not be read. `GET /api/graph/capabilities` reports the 512-
 limit on `dcid`, the timeout, and `source_document_gaps`, the member paths that are always \
 empty.
 
-Errors worth knowing: a node that is not a Source, Dataset or Provenance, or a `dcid` over \
-the limit, answers `400` with code `request_invalid`. A node the deployment does not hold \
+Errors worth knowing: a node that is neither a Dataset nor a Provenance (a Source node \
+included), or a `dcid` over the limit, answers `400` with code `request_invalid`. A node the \
+deployment does not hold, or a Dataset none of whose provenances the catalogue admits, \
 answers `404` with code `node_not_held`. A source with more child provenances than the read \
 returns answers `503` with code `service_unavailable`, and retrying does not help. A graph \
 read that outlasts the deadline answers `504` with code `timeout`, a read the graph refused \
@@ -478,8 +479,8 @@ admits, with their provenances and card facts (description, licence type, update
 years covered and URL), and the provenances it excludes because another Data Commons \
 supersedes them. UN agencies are left out when the deployment does not serve the UN origin.
 
-The list is complete: it has no count and no pagination. Use `ref` from an entry with \
-`GET /api/graph/documentation/{dcid}` to read a source's documentation, and \
+The list is complete: it has no count and no pagination. Pass the `ref` of a dataset entry, or of one of its provenances, to \
+`GET /api/graph/documentation/{dcid}` to read its documentation, and \
 `GET /api/graph/node/{dcid}/members` with `relation=datasets` to list one source's datasets.
 
 The answer is cached for 300 seconds, carries an `ETag` and is served gzip-compressed to \

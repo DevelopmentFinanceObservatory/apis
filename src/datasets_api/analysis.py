@@ -614,7 +614,7 @@ class AnalysisRequest(BaseModel):
     verify: bool = Field(
         default=False,
         description="compute the tree again at the versions it names and compare its frame "
-        "with the one stored under its pair, storing nothing; first-party callers only",
+        "with the one stored under its pair, storing nothing; callers with the `verify` grant only",
     )
     tree: Annotated[
         Annotated[StepNode, Tag("step")] | Annotated[DerivedRoot, Tag("derived")],
