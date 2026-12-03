@@ -259,8 +259,8 @@ class ViewReuse:
     part file, so it keeps nothing of the served release alive. The views keep their own memos
     (the coverage index's admitted facet sets, the origin view's base summaries of the last few
     catalogue builds), and the memos held per code index object (`code_index.shared.per_index`)
-    keep theirs, so a view taken over keeps what they hold. The code index holds no lineage of
-    the release that built it (`Release.exported_at`)."""
+    keep theirs, so a view taken over keeps what they hold. The lineage a code index reports
+    is its serving release's (`Release.exported_at`)."""
 
     def __init__(self, served: Release | None = None) -> None:
         self._served = served
@@ -365,9 +365,9 @@ class Release:
     @property
     def exported_at(self) -> str:
         """The read time of this release, as its code index's lineage reports it
-        (`graph_release.views.release_exported_at`). The code index holds no lineage, since one
-        index serves every release whose blocks are equal; `release_id` names the coverage its
-        export joined."""
+        (`graph_release.views.release_exported_at`). One code index serves every release whose
+        blocks are equal, so the index holds no lineage of its own. `release_id` names the
+        coverage its export joined."""
         return release_exported_at(self.loaded.manifest)
 
     @cached_property
@@ -375,7 +375,7 @@ class Release:
         """A digest of the key of every view (`Release.inputs`), or the release id when a view
         has no key (`Release.unkeyed`) or the release carries no keys, as one built outside a
         service does. A view's key digests every argument its build takes, so the content key
-        covers what the views decide: two releases with the same content key serve the same
+        covers what the views decide. Two releases with the same content key serve the same
         code index, measure index, coverage, entities and origin views. A changed part a view
         reads, or a coverage build year, changes it.
 

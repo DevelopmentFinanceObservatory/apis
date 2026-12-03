@@ -3136,7 +3136,7 @@ def export_index(
 
     The stamp holds only what the blocks determine and `graph_endpoint`, so an unchanged index
     keeps its bytes. Its empty `exported_at` and null `coverage_build` keep the document's
-    format; `code_index.loader` reads neither, and the serving release carries both
+    format. `code_index.loader` reads neither, and the serving release carries both
     (`graph_release.service.Release`). `statvars_without_coverage` counts the
     StatVar rows `coverage` gives no provenance, those no series measures.
 

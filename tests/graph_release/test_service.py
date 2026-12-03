@@ -694,8 +694,8 @@ class TestViews:
 
 
 _READ_AT = "2026-10-19T00:00:00+00:00"
-_CODE = "code_and_measure_index"
 """`build_test_release`'s default read timestamp."""
+_CODE = "code_and_measure_index"
 
 
 def _same_parts(tables: dict[str, pa.Table], blobs: dict[str, bytes]) -> None:
@@ -903,8 +903,8 @@ class TestViewReuse:
         """A release with the served `code_index_blocks` part and a later read time serves the
         served code index, and a capability document read under each release names that
         release's read time, as does the code index stamp a mint's trace stores. The search
-        capability document is held per index, so the second read finds the memo the first
-        filled."""
+        capability document is held per index and read time, so each read names its own
+        release's."""
         build_view_release(root)
         clock = _Clock()
         service = _service(root, local_dir, clock=clock)

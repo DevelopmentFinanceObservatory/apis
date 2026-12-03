@@ -18,7 +18,7 @@ For a published release, `release_coverage_index` takes the role axes from the `
 part and the build year from the manifest's `read_timestamp`. `release_code_indexes` reads the
 `code_index_blocks` part alone, so its view holds only what the blocks determine and one index
 serves every release whose blocks are equal. The index's lineage belongs to the release that
-serves it: the release id names the coverage the export joined, and `exported_at` gives the
+serves it. The release id names the coverage the export joined, and `exported_at` gives the
 manifest's read time in the stamp's format. Its `content_hash` covers the blocks alone, so it
 moves only when the index does.
 

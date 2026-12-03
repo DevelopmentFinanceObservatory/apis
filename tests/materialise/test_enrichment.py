@@ -883,7 +883,7 @@ def test_a_name_read_under_one_release_is_read_again_under_the_next(
     cached under one release and graph generation is served under a release serving the same
     views at the same generation, and read again under one serving other views or once the
     generation moves, as it does when a DC serving revision renames a place under a release
-    whose views are unchanged."""
+    serving the same views."""
     first = release_keyed_alike("rev-1")
     second = release_keyed_alike("rev-2", changed=changed)
     generation = FakeGeneration(token="gen-1")

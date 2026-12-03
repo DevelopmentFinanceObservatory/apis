@@ -9,11 +9,11 @@ a pool runs under a copied context, as it does for the catalogue
 Every release carries its serving views (`graph_release.service.ReleaseViews`), from which
 `code_index.shared.get_index` and `series_coverage.shared.ReleaseCoverage` read
 (`current_views`), and its origin view (`graph_release.origin`), from which the origin
-catalogue reads its DFO half (`served_origin`). A cache whose values a request computes from the release's
-views (a member group, an options answer, a node's facts) keys on the release's content key
-(`served_content_key`), which a swap that changes no view leaves equal. A stamp that names the
-release a value was read under (the description words' build, `served_origin_key`) holds the
-release id.
+catalogue reads its DFO half (`served_origin`). A cache whose values a request computes from
+the release's views (a member group, an options answer, a node's facts) keys on the release's
+content key (`served_content_key`), which a swap that changes no view leaves equal. A stamp
+that names the release a value was read under (the description words' build,
+`served_origin_key`) holds the release id.
 """
 
 from __future__ import annotations

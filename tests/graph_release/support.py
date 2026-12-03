@@ -274,11 +274,11 @@ SECOND_VIEW_RELEASES: dict[str, tuple[dict[str, str], bool]] = {
     "facets-changed": ({"revision": "rev-b", "facet_scaling": "1000"}, False),
     "read-year": ({"revision": "rev-b", "read_timestamp": "2027-01-04T00:00:00+00:00"}, False),
 }
-"""The `open_view_release` arguments of a second view release under another id beside a first
-opened with none: with every view input equal to the first's, with a `facets` part the coverage
-view reads changed, and read in another year, which the coverage view reads. Each with whether
-the two releases serve the same views (`Release.content_key`), so a cache keeps what it
-computed under the first."""
+"""The `open_view_release` arguments of a second release beside a first opened with none, each
+with whether the two serve the same views (`Release.content_key`), so a cache keeps what it
+computed under the first. `same-views` changes no view input, `facets-changed` changes a
+`facets` part the coverage view reads, and `read-year` reads the release in another year, which
+the coverage view reads. The second release has another id in each."""
 
 
 COVERAGE_SLICE = Path(__file__).parents[1] / "fixtures" / "coverage_slice" / "format-3"
@@ -478,16 +478,16 @@ KEYED_ALIKE_CHANGES: dict[str, tuple[tuple[str, ...], bool]] = {
     "same-views": ((), True),
     "origin-changed": (("origin",), False),
 }
-"""The views a second `release_keyed_alike` release keys afresh beside a first that keys none,
-each with whether the two releases serve the same views (`Release.content_key`), so a cache
-keeps what it computed under the first."""
+"""The `changed` argument of `release_keyed_alike` for a second release, each with whether the
+two releases serve the same views (`Release.content_key`), so a cache keeps what it computed
+under the first."""
 
 
 def release_keyed_alike(revision: str, *, changed: tuple[str, ...] = ()) -> Release:
     """The bound release under the id DC serving revision `revision` gives it, carrying the
     bound release's view keys (`Release.inputs`) with each view `changed` names keyed afresh,
-    served by no service: the release a swap opens when it takes over every view of the bound
-    release, or builds the views `changed` names because a part they read changed."""
+    served by no service. It is the release a swap opens when it takes over every view of the
+    bound release, or builds the views `changed` names because a part they read changed."""
     inputs = dict(current_release().inputs)
     assert set(changed) <= set(inputs), changed
     for name in changed:

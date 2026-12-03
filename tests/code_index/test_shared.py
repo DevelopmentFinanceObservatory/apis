@@ -1,5 +1,5 @@
-"""Test the `per_index` and `per_index_read` memos and the bound release's indexes, which `get_index` and
-`get_measure_index` serve. Tests run with no release bound unless they bind one."""
+"""Test the `per_index` and `per_index_read` memos and the bound release's indexes, which
+`get_index` and `get_measure_index` serve. Tests run with no release bound unless they bind one."""
 
 from __future__ import annotations
 
