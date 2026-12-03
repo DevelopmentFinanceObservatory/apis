@@ -400,13 +400,20 @@ DEFAULT_MAX_JOIN_ROWS = 250_000
 
 
 class SpecRoot(BaseModel):
-    """A Spec, read at its dataset's newest version. `artifact_digest` pins the file that
-    version links for its rendering, as a dataset root's does."""
+    # `artifact_digest` pins the file that version links for its rendering, as a dataset
+    # root's does.
+    """A spec, read at its dataset's newest version."""
 
     model_config = ConfigDict(extra="forbid")
 
-    spec_id: str = Field(pattern=r"^spec_[0-9a-f]{32}$")
-    rendering: RootRendering = Field(default_factory=RootRendering)
+    spec_id: str = Field(
+        pattern=r"^spec_[0-9a-f]{32}$", description="the spec whose dataset is read"
+    )
+    rendering: RootRendering = Field(
+        default_factory=RootRendering,
+        description="how to read the version's frame. Left out, the frame gets the columns its "
+        "dataset's roles need and is read unsummed",
+    )
     artifact_digest: str | None = artifact_digest_field()
 
 
@@ -415,17 +422,31 @@ class DerivedRoot(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    spec_id: str = Field(pattern=r"^ops_[0-9a-f]{32}$")
-    content_version: str = Field(pattern=r"^ocv_[0-9a-f]{32}$")
+    spec_id: str = Field(
+        pattern=r"^ops_[0-9a-f]{32}$",
+        description="the identifier of the earlier analysis, prefixed `ops_`",
+    )
+    content_version: str = Field(
+        pattern=r"^ocv_[0-9a-f]{32}$",
+        description="the stored result to read, `ocv_` plus a digest of its content",
+    )
 
 
 class _RefSpec(BaseModel):
+    """The spec of a ref member."""
+
     model_config = ConfigDict(extra="ignore")
 
-    spec_id: str = Field(pattern=r"^(?:spec|ops)_[0-9a-f]{32}$")
+    spec_id: str = Field(
+        pattern=r"^(?:spec|ops)_[0-9a-f]{32}$",
+        description="the identifier of the dataset: `spec_` for a dataset or `ops_` for a "
+        "stored analysis",
+    )
 
 
 class _RefRendering(BaseModel):
+    """How a ref member's frame was rendered."""
+
     model_config = ConfigDict(extra="ignore")
 
     without_party_totals: bool = without_party_totals_field()
@@ -433,24 +454,38 @@ class _RefRendering(BaseModel):
     party_totals: bool | None = party_totals_field()
     _fold_party_totals = model_validator(mode="before")(fold_party_totals)
     _refuse_unfolded_party_totals = field_validator(PARTY_TOTALS)(refuse_unfolded_party_totals)
-    groupby: GroupbyOptions | None = None
+    groupby: GroupbyOptions | None = Field(
+        default=None,
+        description="how the frame was summed. Left out, the frame is unsummed",
+    )
 
 
 class _RefArtifact(BaseModel):
+    """The file a ref member names."""
+
     model_config = ConfigDict(extra="ignore")
 
-    rendering: _RefRendering = Field(default_factory=_RefRendering)
+    rendering: _RefRendering = Field(
+        default_factory=_RefRendering, description="how the file's frame was rendered"
+    )
 
 
 class _RefMember(BaseModel):
-    """A ref member, held to the pair a root of its kind takes (`DatasetRoot`, `DerivedRoot`),
-    so a malformed member refuses as the request does."""
+    # Held to the pair a root of its kind takes (`DatasetRoot`, `DerivedRoot`), so a malformed
+    # member refuses as the request does.
+    """One dataset version a dataset reference names."""
 
     model_config = ConfigDict(extra="ignore")
 
-    spec: _RefSpec
-    content_version: str = Field(pattern=r"^(?:cv|ocv)_[0-9a-f]{32}$")
-    artifact: _RefArtifact | None = None
+    spec: _RefSpec = Field(description="the dataset the member belongs to")
+    content_version: str = Field(
+        pattern=r"^(?:cv|ocv)_[0-9a-f]{32}$",
+        description="the version, `cv_` for a dataset or `ocv_` for a stored analysis, "
+        "matching the kind of `spec.spec_id`",
+    )
+    artifact: _RefArtifact | None = Field(
+        default=None, description="the file the member names. Left out, the version's frame"
+    )
 
     @model_validator(mode="after")
     def _pair_of_one_kind(self) -> Self:
@@ -463,18 +498,25 @@ class _RefMember(BaseModel):
 
 
 class _Ref(BaseModel):
+    """A dataset reference."""
+
     model_config = ConfigDict(extra="ignore")
 
-    format_version: Literal[1, 2]
-    members: list[_RefMember] = Field(min_length=1, max_length=256)
+    format_version: Literal[1, 2] = Field(description="the format of the reference, 1 or 2")
+    members: list[_RefMember] = Field(
+        min_length=1,
+        max_length=256,
+        description="the dataset versions the reference names, 1 to 256. The analysis reads "
+        "its one member",
+    )
 
 
 class RefRoot(BaseModel):
-    """A DatasetRef, read as its one member."""
+    """A dataset reference, read as its one member."""
 
     model_config = ConfigDict(extra="forbid")
 
-    ref: _Ref
+    ref: _Ref = Field(description="the dataset reference to read")
 
 
 def _node_kind(value: object) -> str:
@@ -512,21 +554,30 @@ Node = Annotated[
 
 
 class StepInputs(BaseModel):
+    """The inputs of a step."""
+
     model_config = ConfigDict(extra="forbid")
 
-    data: Node
-    other: Node | None = None
+    data: Node = Field(description="the main input: another step or a root")
+    other: Node | None = Field(
+        default=None,
+        description="the second input of a verb that takes two. Left out for a verb that takes one",
+    )
 
 
 class StepNode(BaseModel):
-    """One verb over its inputs. `arguments` are the verb's op-spec parameters in the caller's
-    vocabulary (see the module docstring)."""
+    # `arguments` are the verb's op-spec parameters in the caller's vocabulary (see the module
+    # docstring).
+    """One operation over its inputs."""
 
     model_config = ConfigDict(extra="forbid")
 
-    verb: Verb
-    arguments: dict[str, JsonValue] = Field(default_factory=dict)
-    inputs: StepInputs
+    verb: Verb = Field(description="the operation to apply")
+    arguments: dict[str, JsonValue] = Field(
+        default_factory=dict,
+        description="the operation's parameters, by name. Left out, the operation's defaults apply",
+    )
+    inputs: StepInputs = Field(description="what the operation reads")
 
 
 StepInputs.model_rebuild()
@@ -546,16 +597,17 @@ type Included = Literal["manifest", "summary"]
 
 
 class AnalysisRequest(BaseModel):
-    """`POST /api/datasets/analysis`: the tree to compute, and how its roots pick their
-    versions (`latest`). A `tree` that is a derived root alone computes that frame's stored
-    recipe again, so `latest` reads it on its datasets' newest versions under the recipe's own
-    ids. `rolling` `"tree"` takes the populations and the latest period of every rolling
-    overlay a derived root's recipe holds from the whole tree, so derived rolling inputs are
-    computed again under one latest period. Left out, each keeps its stored populations and
-    periods. `include` names the optional members of the 200 (`doors.analysis.AnalysisReady`).
-    `verify` computes the tree again at the versions it names, past any stored answer, and
-    stores nothing (`verify_analysis`). It reads the versions its roots name only, so it refuses `latest`,
-    `include` and a Spec root, which reads its dataset's newest version."""
+    # `POST /api/datasets/analysis`: the tree to compute, and how its roots pick their
+    # versions (`latest`). A `tree` that is a derived root alone computes that frame's stored
+    # recipe again, so `latest` reads it on its datasets' newest versions under the recipe's own
+    # ids. `rolling` `"tree"` takes the populations and the latest period of every rolling
+    # overlay a derived root's recipe holds from the whole tree, so derived rolling inputs are
+    # computed again under one latest period. Left out, each keeps its stored populations and
+    # periods. `include` names the optional members of the 200 (`doors.analysis.AnalysisReady`).
+    # `verify` computes the tree again at the versions it names, past any stored answer, and
+    # stores nothing (`verify_analysis`). It reads the versions its roots name only, so it refuses `latest`,
+    # `include` and a Spec root, which reads its dataset's newest version.
+    """The body of an analysis request: the tree of operations to compute, and how its roots pick their versions."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -567,7 +619,11 @@ class AnalysisRequest(BaseModel):
     tree: Annotated[
         Annotated[StepNode, Tag("step")] | Annotated[DerivedRoot, Tag("derived")],
         Discriminator(_node_kind),
-    ]
+    ] = Field(
+        description="the operations to compute, over roots that name datasets. A stored result "
+        "on its own computes again from its recorded steps, on its datasets' newest versions "
+        "when `latest` is true"
+    )
     latest: Latest = Field(
         default=False,
         description="false reads each root at the version it names; true at its dataset's "
@@ -582,7 +638,12 @@ class AnalysisRequest(BaseModel):
         "when it names it",
         json_schema_extra={"uniqueItems": True},
     )
-    rolling: Literal["tree"] | None = None
+    rolling: Literal["tree"] | None = Field(
+        default=None,
+        description='`"tree"` takes the populations and the latest period of every rolling '
+        "step in the tree's stored results from the whole tree, so they compute again under one "
+        "latest period. Left out, each keeps its stored populations and periods",
+    )
     anchor_roots: (
         list[
             Annotated[
@@ -591,7 +652,13 @@ class AnalysisRequest(BaseModel):
             ]
         ]
         | None
-    ) = Field(default=None, min_length=1, max_length=DEFAULT_MAX_NODES)
+    ) = Field(
+        default=None,
+        min_length=1,
+        max_length=DEFAULT_MAX_NODES,
+        description="the roots a rolling step's latest period is taken over, in place of the "
+        "tree's own. Left out, the tree's roots are used",
+    )
 
     @field_validator("latest")
     @classmethod
@@ -5486,8 +5553,7 @@ def _verified(
 
 
 class AnchorRequest(BaseModel):
-    """`POST /api/datasets/analysis/anchor`: the roots and populations a latest period is
-    taken over."""
+    """The body of a request for the latest period shared by a set of roots."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -5496,8 +5562,15 @@ class AnchorRequest(BaseModel):
             Annotated[SpecRoot, Tag("spec")] | Annotated[DatasetRoot, Tag("dataset")],
             Discriminator(_node_kind),
         ]
-    ] = Field(min_length=1, max_length=DEFAULT_MAX_NODES)
-    populations: list[dict[str, JsonValue]] = Field(min_length=1)
+    ] = Field(
+        min_length=1,
+        max_length=DEFAULT_MAX_NODES,
+        description="the roots to take the latest period over",
+    )
+    populations: list[dict[str, JsonValue]] = Field(
+        min_length=1,
+        description="the populations the rolling step counts over, one object each",
+    )
     latest: Latest = Field(
         default=False,
         description='as the analysis request\'s: false, true or "stored"',
