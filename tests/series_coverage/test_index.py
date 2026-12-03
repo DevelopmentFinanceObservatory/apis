@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import gc
 import logging
 import tracemalloc
+import weakref
 from collections.abc import Mapping, Sequence
 from typing import Any, cast
 
@@ -2229,3 +2231,29 @@ def test_series_filers_counts_and_names_what_series_provenances_lists(
                 expected_filers.setdefault(position, set()).update(filers)
     assert named_filers == expected_filers
     assert found.observed.num_rows == sum(len(filers) for filers in expected_filers.values())
+
+
+class _StandInCodeIndex:
+    """Stands for a `CodeIndex`: `CoverageIndex._held_facets` reads only `dataset_of`."""
+
+    def dataset_of(self, provenance_id: str) -> str:
+        return provenance_id
+
+
+def test_a_code_index_reused_across_coverage_swaps_keeps_no_dead_coverage_facets(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One code index outlives several coverage views with equal code blocks. Once a view is
+    collected, the arrays its held-facet memo built go with it."""
+    code_index = _StandInCodeIndex()
+    monkeypatch.setattr("series_coverage.index.get_index", lambda: code_index)
+    metadata = {_WINDOW_FACET: FacetMetadata(provenance_id=_CRS_PROVENANCE, unit="USD")}
+    built: list[weakref.ref[np.ndarray]] = []
+
+    for years in range(1, 4):
+        view = _election_index(_donor_rows(_WINDOW_SV, {2025: years}), metadata)
+        built.append(weakref.ref(view._held_facets().provenance))
+        del view
+        gc.collect()
+
+    assert [ref() for ref in built] == [None, None, None]
