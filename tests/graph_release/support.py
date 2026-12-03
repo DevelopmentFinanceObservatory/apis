@@ -474,6 +474,18 @@ def release_with(
     return dataclasses.replace(release, loaded=loaded, service=None, inputs={})
 
 
+def release_of_import(execution: str) -> Release:
+    """The bound release keyed alike (`release_keyed_alike`) under another id, read from the
+    import `execution`: it serves the same views, so its content key is equal, and a catalogue
+    build's walk table read for the bound release's import stops answering for it
+    (`origin_catalogue.catalogue.release_walk_current`)."""
+    release = release_keyed_alike(f"import-{execution}")
+    manifest = dataclasses.replace(release.manifest, import_execution_id=execution)
+    return dataclasses.replace(
+        release, loaded=dataclasses.replace(release.loaded, manifest=manifest)
+    )
+
+
 KEYED_ALIKE_CHANGES: dict[str, tuple[tuple[str, ...], bool]] = {
     "same-views": ((), True),
     "origin-changed": (("origin",), False),

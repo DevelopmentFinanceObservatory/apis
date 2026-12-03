@@ -92,6 +92,7 @@ from materialise.shared_profiles import (
     release_shared_profiles,
 )
 from origin_catalogue import bound_catalogue, current_catalogue
+from origin_catalogue.read_identity import reader_identity
 from origin_catalogue.service import (
     CatalogueService,
     get_catalogue_service,
@@ -650,6 +651,7 @@ async def list_options(body: OptionsRequest, deps: SearchDepsDep) -> Response:
             build_commit=engine_build,
             coverage=coverage_snapshot,
             catalogue=catalogue,
+            read=reader_identity(materialise_graph),
         )
         # A shared compute reads by its flight's deadline, so this request's deadline never
         # cuts a result others reuse. get_or_compute bounds this request's wait.
