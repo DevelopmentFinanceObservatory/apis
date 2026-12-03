@@ -93,8 +93,13 @@ class ResolveRequest(BaseModel):
 
 
 class Matched(ResponseModel):
-    """The listed text the input matched, and whether it is the entity's name, an alias, or a
-    code. A phrase naming a group's members ("EU countries") matches as `alias`."""
+    """What the input matched, and whether it is the entity's name, an alias, or a code.
+
+    `text` is the input as written for resolvekit and fallback matches, and the listed label
+    or synonym for code matches. A fallback match on a folded spelling still carries the
+    input as written. It matches a listed name once dashes, whitespace, soft hyphens, and
+    apostrophes are folded. A phrase naming a group's members ("EU countries") matches as
+    `alias`."""
 
     model_config = ConfigDict(
         title="GraphResolveMatched", validate_by_name=True, serialize_by_alias=True

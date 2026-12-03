@@ -54,7 +54,6 @@ _PER_USD = ComposedUnit(
 _INDEX = CodeIndex(
     stamp=IndexStamp(
         graph_endpoint="https://graph.test",
-        exported_at="2026-10-11T00:00:00Z",
         code_counts={},
         statvar_shape_counts={},
         content_hash="index-hash",

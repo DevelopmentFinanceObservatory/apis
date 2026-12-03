@@ -45,11 +45,11 @@ Reads that depend only on loaded tables or contain permanent gaps answer `Cache-
 
 ### POST /api/graph/resolve
 
-Resolves a batch of 1 to 25 free-text strings to references the graph holds. A result names one entity (`resolved`), the candidates the text names (`ambiguous`), nothing (`not_found`), or an entity the graph does not hold (`not_held`). Countries, continents, UN subregions, continental unions, organisations, DAC aggregates, places below a country, membership groups (for example G7, G20, DAC, the EU, OECD) and, on request, codes are in scope; `geo.region` (loose undata-geo groupings such as WHO member-state lists) is excluded. A `resolved` or `ambiguous` outcome names entities that the input text itself names, by a listed name, alias, or code. A spelling-corrected match, for example "Lagos" resolving to Laos, comes back as `not_found` instead, with the corrected name as the first near match.
+Resolves a batch of 1 to 25 free-text strings to references the graph holds. A result names one entity (`resolved`), the candidates the text names (`ambiguous`), nothing (`not_found`), or an entity the graph does not hold (`not_held`). Countries, continents, UN subregions, continental unions, organisations, DAC aggregates, places below a country, membership groups (for example G7, G20, DAC, the EU, OECD) and, on request, codes are in scope; `geo.region` (loose undata-geo groupings such as WHO member-state lists) is excluded. A `resolved` or `ambiguous` outcome names entities that the input text itself names, by a listed name, alias, or code, or, in the fallback ladder below, by a spelling that folds to a listed name. A spelling-corrected match, for example "Lagos" resolving to Laos, comes back as `not_found` instead, with the corrected name as the first near match.
 
 A text that resolves to nothing on the first pass gets one retry, with a leading "the" stripped (case-insensitive, only when followed by whitespace) and any trailing run of `.`, `,`, `;`, `:`, `!`, or `?` characters stripped. The retry's result replaces the miss only when it produces a survivor. "the EU" resolves to the European Union this way, and "Kenya." resolves to `country/KEN`. A name that carries the article, such as "the Gambia", resolves on the first pass and is untouched by the retry.
 
-A text with no listed-name survivor takes the description-arc fallback ladder, which admits a node only when the text is one of that node's own listed names.
+A text with no listed-name survivor takes the description-arc fallback ladder, which tries Country, Continent, UNGeoRegion, then unrestricted description arcs. Each rung admits the nodes that list the text, compared after normalisation, as a `name` or `alternateName`. When none does, it admits the nodes whose `name` or `alternateName` matches after folding dashes, whitespace, soft hyphens, and apostrophes. An exact listing on any rung settles the text, so a listing on a later rung beats a folded match on an earlier one. A text that no rung lists exactly takes its earliest folded match. So "Taita-Taveta County" finds the node named "Taita–Taveta County". For a folded match `matched.text` is still the input as written. A dash at either end of the text stays as written.
 
 #### Request constraints
 
@@ -510,7 +510,7 @@ Lists what belongs to a node under one `relation`. The route must be mounted ahe
 | `codes`     | a code system's graph id  | the system's codes, `{ref, label, code, parent}`                              | code index                                     | code     |
 | `children`  | a code                    | the code's direct children, same items; a leaf answers an empty list          | code index                                     | code     |
 | `datasets`  | a source                  | the source's upstream Datasets; a provenance with no Dataset is its own entry | origin catalogue, through the source index     | dcid     |
-| `variables` | a Dataset or a Provenance | the variables DFO indexes under it                                            | code index provenance map and origin catalogue | dcid     |
+| `variables` | a Dataset or a Provenance | the variables the code index or the origin catalogue's variable table lists under it | code index provenance map and origin catalogue | dcid     |
 | `members`   | a group                   | the group's members under a projection and an `as_of` date                    | membership policy                              | dcid     |
 | `countries` | a region                  | the region's countries under a projection                                     | membership policy                              | dcid     |
 | `facets`    | a stat var                | the variable's facets, each as the card's series reads them                   | facet profile and coverage index               | facet id |
@@ -534,7 +534,7 @@ Gaps on a list:
 
 - `membership_incomplete`: the authority holds the projection only in part. The page is `complete: false`.
 - `projection_not_recorded`: the authority records no members for the projection (`institutions`). The page has no items.
-- `variables_not_indexed`: a Provenance of the Dataset belongs to no dataset with an entry in the code index.
+- `variables_not_indexed`: a Provenance of the Dataset belongs to no dataset with an entry in the code index, and the origin catalogue's variable table lists no variable under it (`Catalogue.provenance_variables`).
 - `labels_not_read`: the label read failed, ran past the deadline or found every DCP-read worker busy, and the labels are `null`.
 - `facets_not_read`: the variable's facet profile could not be read. The page lists nothing.
 - `facets_not_served`: the surface reads no facet profiles, because it has no profile cache. The page lists nothing. The gap is permanent.

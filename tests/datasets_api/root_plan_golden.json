@@ -1787,6 +1787,7 @@
       "fix": {
         "advice": "newest",
         "call": "fetch",
+        "content_version": "cv_70f3285ea2e2a5b2188743f92ad61108",
         "spec_id": "spec_cdc23f05a2a8cb519cc8cf206fe9eef4"
       },
       "retry_mode": "correct_and_retry",
@@ -6211,6 +6212,7 @@
       "fix": {
         "advice": "newest",
         "call": "fetch",
+        "content_version": "cv_70f3285ea2e2a5b2188743f92ad61108",
         "spec_id": "spec_cdc23f05a2a8cb519cc8cf206fe9eef4"
       },
       "retry_mode": "correct_and_retry",

@@ -89,6 +89,7 @@ from datasets_api.timings import door_call, run_with_timings
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
 from dfo_platform.build import build_commit
 from dfo_platform.doors import DoorContribution, route_registry_endpoints
+from graph_release.context import current_release
 from spec_registry import IdentityQuarantined
 from spec_registry.reader import SpecReader
 
@@ -112,6 +113,7 @@ def _stored_snapshot_manifest(
         capability_version=DATASETS_CAPABILITY_VERSION,
         build=build_commit(),
         code_index_stamp=code_index.stamp,
+        exported_at=current_release().exported_at,
         declarations=code_index.declarations,
         settings=settings,
     )

@@ -56,6 +56,7 @@ from dfo_platform.config import executor_max_workers as _default_executor_max_wo
 from dfo_platform.cors import PlatformCORSMiddleware
 from dfo_platform.doors import RouteKey, route_keys
 from dfo_platform.executor import SaturationTrackingExecutor, current_thread_is_owned_by
+from dfo_platform.heap import freeze_heap, heap_freeze_enabled, unfreeze_heap
 from dfo_platform.problem import (
     PROBLEM_JSON,
     Envelope,
@@ -1001,7 +1002,9 @@ async def _lifespan(
     `executor_max_workers` at startup so configuration loaded by a surface
     import is available. After teardown, restore the prior executor and shut
     down the platform pool with `wait=False, cancel_futures=True` because
-    running `to_thread` calls are uninterruptible.
+    running `to_thread` calls are uninterruptible. Once every surface lifespan has loaded,
+    freeze the heap (`dfo_platform.heap.freeze_heap`) unless `heap_freeze_enabled` is false,
+    and release that freeze after teardown (`dfo_platform.heap.unfreeze_heap`).
     """
     loop = asyncio.get_running_loop()
     # Save the existing executor so the host loop can be restored after the app lifespan.
@@ -1028,14 +1031,21 @@ async def _lifespan(
                 "rests entirely on the startup and shutdown ownership "
                 "probes"
             )
+        froze_heap = False
         try:
             async with AsyncExitStack() as stack:
                 for surface in surfaces:
                     if surface.lifespan is not None:
                         await stack.enter_async_context(surface.lifespan(_app))
                 await _assert_default_executor_is_ours(loop, platform_executor=executor)
+                if heap_freeze_enabled():
+                    freeze_heap()
+                    froze_heap = True
                 yield
         finally:
+            if froze_heap:
+                # The last freezing lifespan out returns the frozen objects to the collector.
+                unfreeze_heap()
             # Probe after surface teardown so the check cannot delay resource cleanup.
             await _log_default_executor_ownership_at_shutdown(loop, platform_executor=executor)
     finally:

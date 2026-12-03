@@ -2983,6 +2983,7 @@ def resolve_dataset_members(
     declared: Collection[str],
     listed: Collection[str],
     covered: Collection[str],
+    may_be_empty: bool = False,
 ) -> DatasetMembers:
     """The members of each of `declared`, resolved downward from the declarations.
 
@@ -2993,7 +2994,8 @@ def resolve_dataset_members(
     Raises `ExportRefused` with code `DATASET_MEMBER_CLAIMED_TWICE` for a covered provenance
     two of these claim, its `rows` each the provenance followed by its claimants, sorted, and
     with code `DATASET_WITHOUT_MEMBERS` for a declared Dataset that owns no covered provenance,
-    its `rows` each `(dataset,)`."""
+    its `rows` each `(dataset,)`, unless `may_be_empty`, where such a Dataset has no members:
+    the reading of datasets a build withholds, which the graph may not hold yet."""
     declared_ids = sorted(set(declared))
     typed = reader.node_arcs_many(declared_ids, properties=["typeOf"])
     dataset_nodes = {
@@ -3027,7 +3029,7 @@ def resolve_dataset_members(
     for provenance, dataset in dataset_of.items():
         owned[dataset].append(provenance)
     empty = [(dataset,) for dataset in sorted(dataset_nodes) if not owned.get(dataset)]
-    if empty:
+    if empty and not may_be_empty:
         raise ExportRefused(
             f"declared Datasets hold no covered provenance: {_capped(empty)}; a declared "
             "Dataset needs a provenance with series that is part of it",
@@ -3127,16 +3129,20 @@ def export_index(
     whole_total_sets: Sequence[WholeTotalSet] = WHOLE_TOTAL_SETS,
     listed_datasets: Collection[str] = (),
     source_code_units: Mapping[tuple[str, str], UnitPin] = MappingProxyType({}),
+    quantities: Sequence[Quantity] = QUANTITIES,
+    concepts: Sequence[Concept] = CONCEPTS,
 ) -> dict:
     """Build the index document: the graph blocks (`export_graph_blocks`), with the StatVars
     `coverage` assigns to `listed_datasets` as listed rows (`listed_dcids`), each row's
     provenances from `coverage`, every party of `coverage` with its kind, class, group and
     whole markers (`export_parties`, read through `party_reader`), each dataset row's members
-    from `coverage`, and the stamp.
+    from `coverage`, and the stamp. `quantities` and `concepts` are the ones the graph blocks
+    check the code rows against.
 
-    The stamp holds only what the blocks determine and `graph_endpoint`: an empty
-    `exported_at` and no `coverage_build`, which `graph_release.views` fills from the release
-    manifest, so an unchanged index keeps its bytes. `statvars_without_coverage` counts the
+    The stamp holds only what the blocks determine and `graph_endpoint`, so an unchanged index
+    keeps its bytes. Its empty `exported_at` and null `coverage_build` keep the document's
+    format. `code_index.loader` reads neither, and the serving release carries both
+    (`graph_release.service.Release`). `statvars_without_coverage` counts the
     StatVar rows `coverage` gives no provenance, those no series measures.
 
     Raises `ExportRefused` where a step refuses the graph or the declarations. Whether the
@@ -3160,6 +3166,8 @@ def export_index(
         variable_aliases=variable_aliases,
         stat_type_words=stat_type_words,
         whole_total_sets=whole_total_sets,
+        quantities=quantities,
+        concepts=concepts,
         source_code_units=source_code_units,
         units=coverage.units,
         place_units=coverage.place_units,

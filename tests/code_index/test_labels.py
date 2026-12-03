@@ -35,7 +35,6 @@ def _objective_index() -> CodeIndex:
     return CodeIndex(
         stamp=IndexStamp(
             graph_endpoint="synthetic",
-            exported_at="2026-01-01T00:00:00Z",
             code_counts={_OBJECTIVE: len(rows)},
             statvar_shape_counts={},
             content_hash="synthetic",

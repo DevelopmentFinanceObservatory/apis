@@ -805,7 +805,7 @@ def test_a_dateless_role_plan_runs_no_election(monkeypatch, search_settings, bul
         role_names={_TOTAL: RoleNames(donor=None, recipient="debtor")},
     )
     elections: list[object] = []
-    monkeypatch.setattr(index, "elected_years", lambda **rows: elections.append(rows) or {})
+    monkeypatch.setattr(index, "elected_family_year", lambda **rows: elections.append(rows) or None)
     plan = _role_plan(
         [_TOTAL],
         member_facts={_TOTAL: _Constraints({"sector": _TOTAL})},
@@ -1263,7 +1263,7 @@ def test_a_latest_bulk_plan_reads_the_member_s_year_under_every_facet_it_selects
     under `latest` the member's year is the newest either reaches,
     2021, its dates are that year, and the facets its series state are those holding a pair
     there: `fM2` alone. The index is built in 2014, before every year held, so coverage
-    elects the member no year (`CoverageIndex.elected_years`) and it serves its own latest
+    elects the member no year (`CoverageIndex.elected_family_year`) and it serves its own latest
     period."""
     search_settings(obs_preview_max_pairs=1)
     rows = [

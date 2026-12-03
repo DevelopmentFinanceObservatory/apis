@@ -76,7 +76,7 @@ from fastapi import APIRouter, Path, Request, Response
 from fastapi.responses import JSONResponse
 
 from code_index.query import CodeIndex
-from code_index.shared import per_index
+from code_index.shared import per_index_read
 from dataset_store.clock import Clock
 from dataset_store.snapshot import SnapshotNotFound, SnapshotReader, SnapshotRevoked
 from datasets_api.adapter import family_basis
@@ -129,6 +129,7 @@ from dfo_platform.build import build_commit
 from dfo_platform.doors import DoorContribution, path_registry_endpoints
 from dfo_platform.problem import PROBLEM_JSON, Cause, Refusal
 from dfo_platform.static_response import FrozenJSON, freeze_public_json
+from graph_release.context import current_release
 from materialise.trace import family_stated_at, with_family
 from spec_registry import IdentityQuarantined
 from spec_registry.reader import SpecReader
@@ -478,12 +479,13 @@ def build_meta_door(
         async def get_json_schema(request: Request) -> Response:
             return schema_document.respond(request)
 
-    @per_index
+    @per_index_read
     def capabilities_document(index: CodeIndex) -> FrozenJSON:
         payload = build_capabilities(
             capability_version=DATASETS_CAPABILITY_VERSION,
             build=build_commit(),
             code_index_stamp=index.stamp,
+            exported_at=current_release().exported_at,
             declarations=index.declarations,
             settings=settings,
         )
@@ -509,7 +511,8 @@ def build_meta_door(
         response_description="The deployment's capabilities document.",
     )
     async def get_capabilities(request: Request) -> Response:
-        # The document carries the serving code index's stamp, so it is frozen per index.
+        # The document carries the serving code index's stamp and the bound release's read
+        # time, so it is frozen per index and read time.
         return capabilities_document(serving_index()).respond(request)
 
     @router.get(

@@ -10,16 +10,19 @@ import logging
 import threading
 import time
 from collections.abc import Callable
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
 import origin_catalogue.service as catalogue_service_module
 from graph_generation import FakeGeneration, GenerationStamp
+from graph_release.context import bound_release
 from materialise.facets import bound_variable_breadth
 from materialise.graph import Facet as MaterialiseFacet
 from materialise.graph import GraphReadError
 from origin_catalogue import note_un_blocked_places, record_un_read_failure
+from origin_catalogue.read_identity import ReadIdentity
 from search.engine import config
 from search.engine.degraded_reads import fail_open_reads, note_degraded_read
 from search.engine.options import surface
@@ -39,6 +42,7 @@ from search.models import (
     OptionsSet,
     Warning,
 )
+from series_coverage.shared import get_coverage_service
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._options_fixtures import (
@@ -50,8 +54,12 @@ from tests.engine._options_fixtures import (
 )
 from tests.engine._search_app import search_app
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
+from tests.graph_release.support import SECOND_VIEW_RELEASES, open_view_release
 from tests.materialise.conftest import FakeGraphReader
 from tests.origin_catalogue.fake_catalogue import FakeCatalogue, fake_catalogue_service
+
+_READ = ReadIdentity(source="fake", generation="gen-a", catalogue="build-a", walk_current=True)
+"""The read identity every key here is built under, unless a test varies it."""
 
 _GHANA_DCID = "country/GHA"
 _KENYA_CHILD_DCID = "administrativearea1/KEN_X"
@@ -195,6 +203,7 @@ class TestCacheKeyMovesWithTheCoverageStamp:
             build_commit="commit-x",
             coverage=empty_coverage_snapshot(stamp="stamp-a"),
             catalogue=FakeCatalogue(),
+            read=_READ,
         )
         key_b = options_response_cache_key(
             req,
@@ -202,9 +211,39 @@ class TestCacheKeyMovesWithTheCoverageStamp:
             build_commit="commit-x",
             coverage=empty_coverage_snapshot(stamp="stamp-b"),
             catalogue=FakeCatalogue(),
+            read=_READ,
         )
 
         assert key_a != key_b
+
+    @pytest.mark.parametrize(
+        ("second_release", "shared"), SECOND_VIEW_RELEASES.values(), ids=SECOND_VIEW_RELEASES
+    )
+    def test_a_release_serving_the_same_views_keeps_the_key(
+        self, tmp_path: Path, second_release: dict[str, str], shared: bool
+    ):
+        """The options read the release's coverage view, so a release whose coverage view reads
+        another part or build year keys apart, and one serving the same views keys alike."""
+        req = _peers_request(_KENYA_DCID)
+        target = _peers_target()
+        keys = []
+        for release in (
+            open_view_release(tmp_path / "a"),
+            open_view_release(tmp_path / "b", **second_release),
+        ):
+            with bound_release(release):
+                keys.append(
+                    options_response_cache_key(
+                        req,
+                        target,
+                        build_commit="commit-x",
+                        coverage=get_coverage_service().snapshot(),
+                        catalogue=FakeCatalogue(),
+                        read=_READ,
+                    )
+                )
+
+        assert (keys[0] == keys[1]) is shared
 
     def test_the_same_coverage_stamp_reproduces_the_same_key(self):
         req = _peers_request(_KENYA_DCID)
@@ -212,10 +251,20 @@ class TestCacheKeyMovesWithTheCoverageStamp:
         coverage = empty_coverage_snapshot(stamp="stamp-a")
 
         key_first = options_response_cache_key(
-            req, target, build_commit="commit-x", coverage=coverage, catalogue=FakeCatalogue()
+            req,
+            target,
+            build_commit="commit-x",
+            coverage=coverage,
+            catalogue=FakeCatalogue(),
+            read=_READ,
         )
         key_second = options_response_cache_key(
-            req, target, build_commit="commit-x", coverage=coverage, catalogue=FakeCatalogue()
+            req,
+            target,
+            build_commit="commit-x",
+            coverage=coverage,
+            catalogue=FakeCatalogue(),
+            read=_READ,
         )
 
         assert key_first == key_second
@@ -239,9 +288,50 @@ class TestCacheKeyMovesWithTheOriginCatalogue:
 
         key_a, key_b = (
             options_response_cache_key(
-                req, target, build_commit="commit-x", coverage=coverage, catalogue=catalogue
+                req,
+                target,
+                build_commit="commit-x",
+                coverage=coverage,
+                catalogue=catalogue,
+                read=_READ,
             )
             for catalogue in (FakeCatalogue(build_id="build-a"), other)
+        )
+
+        assert key_a != key_b
+
+
+class TestCacheKeyMovesWithTheReadIdentity:
+    @pytest.mark.parametrize(
+        "change",
+        [
+            {"walk_current": False},
+            {"generation": "gen-b"},
+            {"catalogue": "build-b"},
+            {"source": "other"},
+        ],
+        ids=["walk-table", "generation", "catalogue", "source"],
+    )
+    def test_each_read_identity_field_keys_apart(self, change: dict[str, object]):
+        """The options hold the population a walk read through the reader, so each input of
+        its read identity moves the key, a release of another import turning the walk table
+        off among them, while the coverage key stays equal."""
+        from dataclasses import replace
+
+        req = _peers_request(_KENYA_DCID)
+        target = _peers_target()
+        coverage = empty_coverage_snapshot()
+
+        key_a, key_b = (
+            options_response_cache_key(
+                req,
+                target,
+                build_commit="commit-x",
+                coverage=coverage,
+                catalogue=FakeCatalogue(),
+                read=read,
+            )
+            for read in (_READ, replace(_READ, **change))
         )
 
         assert key_a != key_b
@@ -282,6 +372,7 @@ class TestCacheKeyMovesWithTheNationalCurrencies:
                     build_commit="commit-x",
                     coverage=coverage,
                     catalogue=FakeCatalogue(),
+                    read=_READ,
                 )
 
         assert key_under({_KENYA_DCID: "KES"}) == key_under({_KENYA_DCID: "KES"})
@@ -309,6 +400,7 @@ class TestCacheKeyMovesWithTheOpenedRole:
                 build_commit="commit-x",
                 coverage=coverage,
                 catalogue=FakeCatalogue(),
+                read=_READ,
             )
             for open_roles in (None, ["origin"], ["destination"])
         }

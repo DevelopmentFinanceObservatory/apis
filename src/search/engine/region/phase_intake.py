@@ -919,7 +919,7 @@ async def _phase_derive_shapes(state: ResolveState) -> RegionResult | None:
                 state.source_code.code,
                 state.source_code.dcids,
             )
-        return state.no_data("variable_not_resolved")
+        return state.no_data("variable_not_resolved", no_measure_matched=True)
 
     # Prune before ranking so every later count sees only compatible shapes.
     admission_t0 = now_ms()

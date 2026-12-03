@@ -220,7 +220,6 @@ def code_index(*, absent_zero: bool, extra: Sequence[StatVarRow] = ()) -> CodeIn
     return CodeIndex(
         stamp=IndexStamp(
             graph_endpoint="https://example.test/core/api",
-            exported_at="2026-09-09T00:00:00Z",
             code_counts={},
             statvar_shape_counts={},
             content_hash="deadbeef",

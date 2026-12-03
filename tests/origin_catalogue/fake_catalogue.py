@@ -37,7 +37,7 @@ from origin_catalogue import (
     UnTables,
     entry_ref,
 )
-from origin_catalogue.arc_tables import EMPTY_ARC_TABLES, ArcTables
+from origin_catalogue.arc_tables import EMPTY_ARC_TABLES, ArcTables, WalkPage
 from origin_catalogue.card_facts import source_documentation_of
 from origin_catalogue.catalogue import (
     EMPTY_UN_TABLES,
@@ -96,7 +96,7 @@ class FakeCatalogue:
     `successors` maps a superseded variable to the UN variable standing for
     it, empty by default, and names none with the UN origin off.
     `arcs` holds no arc table by default, so every node of ours is read from
-    our mixer, and it holds no topic table. `families` are the family tables
+    our mixer, and it holds no topic table and no walk table. `families` are the family tables
     of `arcs` and `un`, computed as the catalogue job computes them, and `base_families`
     the summaries of `arcs.base` alone. Its arcs and families answer as a snapshot's do: the
     bound graph release's DFO half joined to its own base and UN halves
@@ -196,6 +196,9 @@ class FakeCatalogue:
     def variable_provenances(self, variable: str) -> tuple[ProvenanceRow, ...]:
         return ()
 
+    def provenance_variables(self, provenance: str) -> tuple[str, ...]:
+        return ()
+
     def un_variable(self, dcid: str) -> UnVariable | None:
         return self.un.mirror.variables.get(dcid)
 
@@ -213,6 +216,17 @@ class FakeCatalogue:
 
     def arc_answer(self, dcid: str, rows: tuple[UnArc, ...]) -> FrozenArcs:
         return served_arcs(rows)
+
+    def walk_current(self) -> bool:
+        return False
+
+    def walk_arcs(self, dcid: str) -> tuple[UnArc, ...] | None:
+        return None
+
+    def walk_page(
+        self, dcid: str, *, property: str, filters: Mapping[str, str] | None = None
+    ) -> WalkPage | None:
+        return None
 
     def held_family(self, key: FamilyKey) -> FamilySummary | None:
         return release_held_family(

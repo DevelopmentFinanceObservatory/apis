@@ -85,7 +85,6 @@ def _fixture_code_index(*, code_system: str = "syntheticAxis") -> CodeIndex:
     return CodeIndex(
         stamp=IndexStamp(
             graph_endpoint="https://fixture.example.org",
-            exported_at="2026-09-15T00:00:00Z",
             code_counts={code_system: 0},
             statvar_shape_counts={},
             content_hash="sha256:fixture",
@@ -266,7 +265,6 @@ def _modality_code_index() -> CodeIndex:
     return CodeIndex(
         stamp=IndexStamp(
             graph_endpoint="https://fixture.example.org",
-            exported_at="2026-09-15T00:00:00Z",
             code_counts={_MODALITY_PROPERTY: 0},
             statvar_shape_counts={},
             content_hash="sha256:fixture-modality",

@@ -1210,7 +1210,6 @@ def test_head_hit_with_no_stored_frame_re_materialises_instead_of_rendering_on_d
 
 _GROUPBY_CODE_STAMP = IndexStamp(
     graph_endpoint="https://example.test/core/api",
-    exported_at="2026-09-09T00:00:00Z",
     code_counts={},
     statvar_shape_counts={},
     content_hash="deadbeef",
