@@ -38,10 +38,12 @@ measure index, the `CoverageIndex` and the entity records, and its origin view (
 built in the thread that opens the release, so at construction or in the recheck inside the
 swap guards, and live on the `Release`, so they die with it. A release whose views do not build
 is refused as an unreadable one is, and its files are unlinked. Construction raises, and a
-recheck keeps the served release. After the first load and after each swap, that thread hands
-the memory the load freed back to the OS (`_return_freed_memory`). The process's member
-enumerator drops the member groups of each release the service replaces
-(`statvar_members.MemberEnumerator.follow_swaps`).
+recheck keeps the served release. After each swap that thread collects the replaced release's
+cycles and refreezes the heap (`dfo_platform.heap.refreeze_heap`), and each recheck runs a
+refreeze left pending by requests in flight (`dfo_platform.heap.refreeze_if_pending`). After
+the first load and after each swap, that thread hands the memory the load freed back to the
+OS (`_return_freed_memory`). The process's member enumerator drops the member groups of each
+release the service replaces (`statvar_members.MemberEnumerator.follow_swaps`).
 
 Callbacks registered with `before_serve` run with each new release after its views build and
 before the flip, so what they build for it (the resolver pack of its entity records,
@@ -79,6 +81,7 @@ from code_index.composites import population_check
 from code_index.query import CodeIndex
 from code_index.types import MeasureIndex
 from dfo_platform.cloud_logging import log_event
+from dfo_platform.heap import refreeze_heap, refreeze_if_pending
 from dfo_platform.singleton import RefCountedSingleton
 from graph_release.context import URI_ENV_VAR, release_uri
 from graph_release.entities import ReleaseEntities
@@ -475,6 +478,7 @@ class ReleaseService:
     def _run_recheck(self, future: concurrent.futures.Future[None]) -> None:
         try:
             self._swap_if_moved()
+            refreeze_if_pending()
         finally:
             with self._refresh_lock:
                 self._in_flight = None
@@ -528,6 +532,9 @@ class ReleaseService:
                     self._served = _Served(release=release, checked_at=self._clock())
                     self._refused = None
                     del served
+                # The service holds no reference to the replaced release here, so its cycles
+                # are collectable.
+                refreeze_heap()
                 _return_freed_memory()
                 log_event(
                     logger,

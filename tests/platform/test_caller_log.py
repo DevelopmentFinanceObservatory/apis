@@ -18,7 +18,6 @@ from starlette.datastructures import Headers
 from starlette.requests import Request
 from starlette.responses import JSONResponse, StreamingResponse
 
-from dfo_platform import app as app_module
 from dfo_platform import caller
 from dfo_platform.app import Surface, _trace_id_dispatch, create_app
 from dfo_platform.caller import (
@@ -28,6 +27,7 @@ from dfo_platform.caller import (
 )
 from dfo_platform.cloud_logging import JsonFormatter
 from dfo_platform.config import CallerSettings
+from dfo_platform.heap import requests_in_flight
 from dfo_platform.trace import get_cloud_trace_id, get_trace_id
 
 _EMAIL = "website@dev-fin-observatory.iam.gserviceaccount.com"
@@ -242,7 +242,7 @@ def test_a_request_logs_its_arrival_with_the_trace_id_and_the_requests_in_flight
 
     @router.get("/api/t/ok")
     async def ok():
-        seen.append(app_module._in_flight)
+        seen.append(requests_in_flight())
         return {}
 
     surface = Surface(name="t", prefix="/api/t", router=router, capability_version="v-t", codes={})
@@ -256,7 +256,7 @@ def test_a_request_logs_its_arrival_with_the_trace_id_and_the_requests_in_flight
     assert arrival["http_path"] == "/api/t/ok"
     assert arrival["in_flight"] == 1
     assert seen == [1]
-    assert app_module._in_flight == 0
+    assert requests_in_flight() == 0
 
 
 def _stream_app(seen: list[int]):
@@ -265,7 +265,7 @@ def _stream_app(seen: list[int]):
 
     async def events():
         yield b"data: 1\n\n"
-        seen.append(app_module._in_flight)
+        seen.append(requests_in_flight())
         yield b"data: 2\n\n"
 
     @router.get("/api/t/stream")
@@ -304,14 +304,14 @@ def test_an_event_stream_counts_in_flight_through_its_terminal_send():
         await asyncio.sleep(3600)  # the client never disconnects
 
     async def send(message):
-        sent.append((message["type"], message.get("more_body", False), app_module._in_flight))
+        sent.append((message["type"], message.get("more_body", False), requests_in_flight()))
 
     asyncio.run(app(_get("/api/t/stream"), receive, send))
 
     assert seen == [1]
     assert sent[-1] == ("http.response.body", False, 1)
     assert {count for _type, _more, count in sent} == {1}
-    assert app_module._in_flight == 0
+    assert requests_in_flight() == 0
 
 
 @pytest.mark.parametrize("failure", ["disconnect", "send_fails"])
@@ -335,7 +335,7 @@ def test_a_client_gone_mid_stream_leaves_the_count_as_the_app_returns(failure):
         # The stack may wrap the failed send.
         with contextlib.suppress(Exception):
             await app(_get("/api/t/stream"), receive, send)
-        after.append(app_module._in_flight)
+        after.append(requests_in_flight())
 
     gc.disable()
     try:
