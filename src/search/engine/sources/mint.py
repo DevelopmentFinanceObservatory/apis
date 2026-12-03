@@ -16,6 +16,7 @@ bookkeeping (`CodeIndex.is_table_local`), IATI's transaction types, carries nowh
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 import threading
 import weakref
@@ -52,6 +53,7 @@ from search.engine.retrieval.coverage import ServedRow
 from search.engine.spec_build import measure_label_for_partition
 from search.engine.spec_id import identity_spec_id
 from search.models import (
+    MAX_ORIGIN_OFFERS,
     BaseIdentity,
     EntityGroup,
     EntityRoleKey,
@@ -145,11 +147,15 @@ class SourceOffer:
 
 @dataclass(frozen=True, slots=True)
 class GreyedSource:
-    """A dataset of the origin's quantity that offers no request, and why (`GreyReason`)."""
+    """A dataset of the origin's quantity that offers no request, and why (`GreyReason`).
+    `spec_id` is the Spec its minted identity would answer, where the row greyed after its
+    identity was minted (`no_data`, `facet_not_available`), so a click on the row while it
+    was offered still reads as one of the origin's sources; None for any other row."""
 
     dataset: str
     reason: GreyReason
     caveats: tuple[str, ...]
+    spec_id: str | None = None
 
 
 type MintedSource = SourceOffer | GreyedSource
@@ -175,7 +181,7 @@ def mint_sources(
     dataset the origin's request excluded (`PartAsked.excluded_datasets`) greys
     `source_excluded`. A dataset
     other than the origin's mints its identity from the origin's (`_mint`), and the
-    origin's own row posts the origin identity as it is. Every entry carries `origin`, so
+    origin's own row posts the origin identity as it is. Every entry carries `origin` with the spec_ids of these rows among its offers (`with_offers`), so
     the part it rebuilds offers this same menu. The identities read the bound release's
     code index, and `coverage` is the request's snapshot. A row that fails to mint is
     logged with its dataset and the origin's spec_id and greys `mint_failed`, and the
@@ -203,7 +209,28 @@ def mint_sources(
         excluded=excluded,
     )
     ranked = sorted(quantity.datasets, key=lambda dataset: (index.datasets[dataset].rank, dataset))
-    return tuple(_row(context, dataset) for dataset in ranked)
+    rows = tuple(_row(context, dataset) for dataset in ranked)
+    offering = with_offers(origin, rows)
+    if offering is origin:
+        return rows
+    return tuple(
+        dataclasses.replace(row, entry=row.entry.model_copy(update={"origin": offering}))
+        if isinstance(row, SourceOffer)
+        else row
+        for row in rows
+    )
+
+
+def with_offers(origin: PartOrigin, rows: Sequence[MintedSource]) -> PartOrigin:
+    """`origin` carrying the spec_id each of `rows` answers (`PartOrigin.offers`), its own
+    row and rows with none left out, then the offers it already carried, at most
+    `MAX_ORIGIN_OFFERS`, so a posted row keeps its origin (`wire.keeps_origin`). A row
+    greyed `mint_failed` here answers none, so an offer an earlier mint recorded for it
+    stands."""
+    own = identity_spec_id(origin.identity)
+    minted = [row.spec_id for row in rows if row.spec_id is not None and row.spec_id != own]
+    offers = list(dict.fromkeys([*minted, *origin.offers]))[:MAX_ORIGIN_OFFERS]
+    return origin if offers == origin.offers else origin.model_copy(update={"offers": offers})
 
 
 def _row(context: _Context, dataset: str) -> MintedSource:
@@ -877,7 +904,9 @@ def _offer(
     except (EngineInputError, *_MEMBER_REFUSALS):
         members = None
     if not members:
-        return GreyedSource(dataset=dataset, reason="no_data", caveats=caveats)
+        return GreyedSource(
+            dataset=dataset, reason="no_data", caveats=caveats, spec_id=identity_spec_id(served)
+        )
     variables = sorted(members)
     label = measure_label_for_partition(
         MeasurePartition(values=partition, members=tuple(variables)), identity=table
@@ -889,7 +918,9 @@ def _offer(
     else:
         held = _coverage(context, variables, table)
     if isinstance(held, str):
-        return GreyedSource(dataset=dataset, reason=held, caveats=caveats)
+        return GreyedSource(
+            dataset=dataset, reason=held, caveats=caveats, spec_id=identity_spec_id(served)
+        )
     years, series = held
     return SourceOffer(
         dataset=dataset,

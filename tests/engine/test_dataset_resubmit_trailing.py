@@ -180,7 +180,7 @@ def test_a_candidates_part_keeps_the_read_health_of_a_discarded_promote(survivor
     ]
     entry = SimpleNamespace(
         variable_text="GDP",
-        candidates=[SimpleNamespace(assumptions=None) for _ in promoted],
+        candidates=[SimpleNamespace(assumptions=None, asked=None) for _ in promoted],
         ordering="broadest_first",
         truncated=False,
         separate=False,

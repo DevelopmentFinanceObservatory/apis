@@ -27,6 +27,8 @@ from .request import (
     Operation,
     ParsedPart,
     PartOrigin,
+    ResubmitEntry,
+    ResubmitIdentityEntry,
     _is_false,
     _is_none,
 )
@@ -66,7 +68,7 @@ class EntityRefs(StrictModel):
     )
 
 
-def _is_empty(value: list[object]) -> bool:
+def _is_empty(value: list[object] | dict[str, object]) -> bool:
     return not value
 
 
@@ -148,10 +150,12 @@ class PartSource(StrictModel):
     )
     kind: SourceKind = Field(
         description=(
-            "'default' for the publisher the origin's election reads, listed first and only "
-            "on a part a same_series switch pinned to another publisher; a part whose "
-            "question named a dataset lists none, since its equivalent rows offer every "
-            "other dataset of its quantity; 'equivalent' for a dataset the code index "
+            "'default' for the way back to the origin's identity exactly, listed first and "
+            "only on a definite or no_data part carrying an origin whose answer is not the "
+            "origin's identity, "
+            "where no other row posts that identity; its label is 'Default source' for an "
+            "origin pinning no provenance, its declared dataset's name for one pinning one, and "
+            "'Original sources' for one pinning a set; 'equivalent' for a dataset the code index "
             "declares to publish the quantity of the part's first answer (its origin), whose "
             "StatVars can differ; 'same_series' for another publisher of the answer's own "
             "StatVars, from the Spec's facet_options entry with axis 'provenance'"
@@ -251,8 +255,8 @@ class PartSource(StrictModel):
             "or its own pre-merge identity where it shares this part's spec_id; a candidates "
             "part its candidate set; a no_data or unsupported part a parsed entry of its "
             "restatement, or a placeholder carrying its origin when it has none. The default "
-            "row posts the origin's identity with its provenance pin removed, carrying the "
-            "origin. Post it unchanged. Left out on "
+            "row posts the origin's identity exactly, carrying the origin. Post it unchanged. "
+            "Left out on "
             "the current row, on a greyed row, and on every row when a part sharing this "
             "part's spec_id has no entry of its own"
         ),
@@ -433,6 +437,33 @@ class _PartBase(StrictModel):
             "Spec.resolved.entity_groups, assumptions and asked"
         ),
     )
+    entry: ResubmitEntry | None = Field(
+        default=None,
+        description=(
+            "the dataset_resubmit entry that reproduces this part's answer, built from the "
+            "part's own answer before any same-shape merge: an identity entry for a "
+            "definite part, carrying the identity it answers (a latest window where its "
+            "question asked for the latest year), entity groups, operations, assumptions, "
+            "asked, excluded_sources and the origin it carries, none where it is its own; a "
+            "candidates entry of its shown readings with their reading_assumptions and "
+            "asked, and its excluded_sources; for a no_data part a dataset_resubmit "
+            "identity entry answered, that entry again with the part's origin, so the part "
+            "stays editable and a click on another part reads it again, from the part memo "
+            "where it holds it; else a placeholder of its reason or code, a no_data one "
+            "carrying its origin and excluded_sources, which the door restates with no read. Posting every part's entry unchanged, in part order, "
+            "reproduces the response's parts: the same status, spec_id, asked, origin and "
+            "sources. The entry posts the identity a part's scope entries or whole compiled "
+            "to, with no scope_entries or whole, so the replayed part states no "
+            "scope_choices of its own. A client editing a part edits this entry, replacing "
+            "identity (and entity_groups, scope_entries or whole where the edit sets them), "
+            "and posts every other part's entry verbatim; the door decides whether the "
+            "edited part keeps its origin. Every row request in `sources` posts the other "
+            "parts' entries as given here. Every part the engine builds carries the key; "
+            "null for a part with no variable_text, an empty query's, and for one whose "
+            "entry breaks a bound of the door other than its text (more than 67 "
+            "assumptions, or more candidates than the door takes)"
+        ),
+    )
 
     @field_validator("departures")
     @classmethod
@@ -463,10 +494,13 @@ class DefinitePart(_PartBase):
             "request named its years, asked for the latest year or named no date. Outside "
             "the identity and its spec_id, so two parts with one spec_id can differ here. "
             "Every definite part the engine builds carries it. A part rebuilt from a "
-            "dataset_resubmit identity entry reads every measure value as named, since the "
-            "entry posts each, unless the entry posts an origin: then a value reads as "
-            "named where the origin named the same value on the same axis, and the window "
-            "reads as latest where the origin's did"
+            "dataset_resubmit identity entry that keeps its origin reads a value as named "
+            "where the origin named the same value on the same axis, and the window as the "
+            "origin's. One that is its own origin reads from the asked its entry echoes, "
+            "else its origin's: the excluded datasets, each value the identity still holds "
+            "with the echo's kind and any other as named, and the window the posted "
+            "identity asks for, latest for a latest window. With no echo, "
+            "every value reads as named, since the entry posts each"
         ),
     )
     sources: list[PartSource] = Field(
@@ -525,11 +559,23 @@ class CandidatesPart(_PartBase):
             "part's own assumptions are the items every list here holds alike, text "
             "included, so an open role one reading reads, or an item two readings word "
             "differently ('every provider' against 'every creditor'), is stated here "
-            "alone. A client that picks a reading posts its identity as a "
-            "dataset_resubmit identity entry and echoes reading_assumptions[spec_id] as "
-            "the entry's assumptions, so the picked answer states what that reading "
-            "assumed. A client that edits the set echoes each reading's entry as its "
-            "candidate's assumptions. [] for a reading that assumes nothing"
+            "alone. A client that picks a reading posts its ready entry "
+            "(reading_entries[spec_id]), which echoes reading_assumptions[spec_id] as its "
+            "assumptions, so the picked answer states what that reading assumed. [] for a "
+            "reading that assumes nothing"
+        ),
+    )
+    reading_entries: dict[str, ResubmitIdentityEntry] = Field(
+        default_factory=dict,
+        exclude_if=_is_empty,
+        description=(
+            "the ready dataset_resubmit identity entry that picks each shown reading, keyed "
+            "by its Spec's spec_id: its identity and groups, its reading_assumptions, the "
+            "part's operations and excluded_sources, and what the question asked of it "
+            "(asked: the excluded datasets and each measure value's kind), so the picked "
+            "answer keeps the question's exclusions and elected measures. A client picking a "
+            "reading posts its entry here in place of this part's entry, and every other "
+            "part's entry verbatim. Left out where the part has no entry"
         ),
     )
 

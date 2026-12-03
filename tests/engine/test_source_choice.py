@@ -1054,7 +1054,7 @@ def test_an_excluded_organisation_an_answer_counts_as_a_party_is_disclosed(
     no data served for it, counts neither and says nothing."""
     monkeypatch.setattr(source_choice_module, "served_datasets", lambda _spec: frozenset({served}))
     monkeypatch.setattr(
-        raw_text,
+        source_choice_module,
         "heading_for",
         lambda _spec: SimpleNamespace(heading=SimpleNamespace(family="aid")),
     )
@@ -1105,12 +1105,12 @@ def test_a_party_takes_the_role_noun_of_its_answers_flow_family(monkeypatch, fam
     """A party counted on an axis is named by the role of the answer's flow family, as its
     `open_role` assumptions are: a creditor in a debt answer, else a provider."""
     monkeypatch.setattr(
-        raw_text,
+        source_choice_module,
         "heading_for",
         lambda _spec: SimpleNamespace(heading=SimpleNamespace(family=family)),
     )
 
-    named = raw_text._role_nouns(cast(Spec, None), ("origin", "destination"))
+    named = source_choice_module._role_nouns(cast(Spec, None), ("origin", "destination"))
 
     assert tuple(noun.singular for noun in named) == nouns
 
@@ -1119,10 +1119,12 @@ def test_an_organisation_warning_names_each_organisation_in_its_own_role(monkeyp
     """A warning about two organisations names each with the role the reading counts it in,
     and none in a role it is not counted in."""
     axes = {"World Bank": ("origin",), "IMF": ("destination",)}
-    monkeypatch.setattr(raw_text, "parties_counted", lambda _spec, parties: axes[min(parties)])
-    monkeypatch.setattr(raw_text, "parties_eligible", lambda _spec, parties: ())
     monkeypatch.setattr(
-        raw_text,
+        source_choice_module, "parties_counted", lambda _spec, parties: axes[min(parties)]
+    )
+    monkeypatch.setattr(source_choice_module, "parties_eligible", lambda _spec, parties: ())
+    monkeypatch.setattr(
+        source_choice_module,
         "_role_nouns",
         lambda _spec, counted: tuple(role_wording("aid").noun(axis) for axis in counted),
     )
@@ -1165,10 +1167,14 @@ def test_an_organisation_counted_on_one_role_and_eligible_on_another_is_named_fo
 ):
     """A reading that counts the IMF among its providers and whose recipients may include it
     names the IMF twice, once with each role and its evidence."""
-    monkeypatch.setattr(raw_text, "parties_counted", lambda _spec, _parties: ("origin",))
-    monkeypatch.setattr(raw_text, "parties_eligible", lambda _spec, _parties: ("destination",))
     monkeypatch.setattr(
-        raw_text,
+        source_choice_module, "parties_counted", lambda _spec, _parties: ("origin",)
+    )
+    monkeypatch.setattr(
+        source_choice_module, "parties_eligible", lambda _spec, _parties: ("destination",)
+    )
+    monkeypatch.setattr(
+        source_choice_module,
         "_role_nouns",
         lambda _spec, counted: tuple(role_wording("aid").noun(axis) for axis in counted),
     )

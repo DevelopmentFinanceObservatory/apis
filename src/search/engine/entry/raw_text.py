@@ -23,7 +23,6 @@ from code_index.shared import get_index
 from code_index.tokens import word_tokens
 from dc_sdmx import SdmxClient as MaterialiseSdmxClient
 from dfo_platform.build import build_commit
-from dfo_platform.roles import RoleNoun, role_wording
 from dfo_platform.trace import get_trace_id
 from entity_resolution import Admission, EntityResolver, Resolved
 from entity_resolution.pack import organisations_named
@@ -133,8 +132,7 @@ from search.engine.region.result import (
 from search.engine.region.sentence_events import answer_events
 from search.engine.region.source_choice import (
     ContestedOrganisation,
-    parties_counted,
-    parties_eligible,
+    organisation_exclusion_warning,
 )
 from search.engine.region.state import (
     PartExclusions,
@@ -172,13 +170,18 @@ from search.engine.source_scope import (
     source_dictionary,
 )
 from search.engine.source_spans import read_sources, unclaimed_stretches, unclaimed_words
-from search.engine.sources.wire import listed_sources
+from search.engine.sources.wire import listed_sources, with_entry
 from search.engine.stated_scope import part_scope_intakes, without_scope_phrases
 from search.engine.studio_router import JevRead, RouteRecord, decide
 from search.engine.surface_resolution import corrected_surfaces, is_surface, named_dcids
 from search.engine.unit.bind import names_price_basis, names_unit_request
 from search.heading.departure_fact import DepartureFact
 from search.models import (
+    MAX_EXCLUSION_ORGANISATIONS,
+    MAX_EXCLUSION_PHRASE_CHARS,
+    MAX_ORGANISATION_PARTIES,
+    AskedExclusion,
+    AskedOrganisation,
     CatalogueAnswer,
     DeclinedAnswer,
     GraphRef,
@@ -193,7 +196,6 @@ from search.models import (
     Warning,
 )
 from search.render.assumptions import NameCorrection
-from search.render.heading import heading_for
 from search.render.no_data import alternate_preserves_bound_role
 from search.scope.state import ScopeIntake
 
@@ -644,12 +646,15 @@ async def _empty_query_response(
         if w is not None
     ]
     diag = make_diagnostics(build_commit(), skills_warnings, {}, now_ms() - start_ms)
-    part = build_no_data_part(
-        "variable_not_resolved",
-        variable_text=None,
-        warnings=[],
-        include_skills=params.include_skills,
-        skills_index=params.skills_index,
+    part = with_entry(
+        build_no_data_part(
+            "variable_not_resolved",
+            variable_text=None,
+            warnings=[],
+            include_skills=params.include_skills,
+            skills_index=params.skills_index,
+        ),
+        None,
     )
     response = make_response(
         echo,
@@ -833,12 +838,15 @@ async def _no_variables_response(
         now_ms() - start_ms,
         llm_usage=extract_usage,
     )
-    part = build_no_data_part(
-        "variable_not_resolved",
-        variable_text=query.strip(),
-        warnings=list(warnings),
-        include_skills=params.include_skills,
-        skills_index=params.skills_index,
+    part = with_entry(
+        build_no_data_part(
+            "variable_not_resolved",
+            variable_text=query.strip(),
+            warnings=list(warnings),
+            include_skills=params.include_skills,
+            skills_index=params.skills_index,
+        ),
+        None,
     )
     response = make_response(
         echo,
@@ -1185,7 +1193,8 @@ class _ExtractionPrep:
         out, so the envelope's warning shows it on no other part. Each reading the part shows,
         the first `max_candidates` of a candidates part's, warns for each organisation an
         exclusion in its words left out as a source that the reading counts as a party
-        (`_OrganisationExclusion.warnings`).
+        (`source_choice.organisation_exclusion_warning`), and records those exclusions on
+        the region (`RegionResult.asked_exclusions`), which its `asked` carries.
 
         The answer applies a narrowing word when the region admitted it as a qualifier
         phrase, or when every Spec it answers with binds a value or a party named by it
@@ -1216,14 +1225,25 @@ class _ExtractionPrep:
         shown = _shown_specs(region, max_candidates=max_candidates)
         # A stretch the part already reports as not applied raises no organisation warning.
         reported = {exclusion for _, exclusion in unmet}
-        warnings += [
-            warning
+        stated = [
+            exclusion
             for exclusion in self.organisation_exclusions
             if i in exclusion.targets and exclusion.stretch not in reported
+        ]
+        warnings += [
+            warning
+            for exclusion in stated
             for warning in exclusion.warnings(shown, scope=region.source_scope)
         ]
+        asked = tuple(
+            read
+            for exclusion in stated
+            if (read := exclusion.asked(region.source_scope)) is not None
+        )
         if warnings:
             region = dataclasses.replace(region, warnings=(*region.warnings, *warnings))
+        if asked:
+            region = dataclasses.replace(region, asked_exclusions=asked)
         request_unapplied = unapplied_qualifier_warnings(
             self.qualifier_warnings,
             self.dropped_qualifier_phrases,
@@ -1280,70 +1300,54 @@ class _OrganisationExclusion:
     organisations: tuple[ExcludedSource, ...]
     targets: tuple[int, ...]
 
+    def left_out(self, scope: SourceScope | None) -> tuple[ExcludedSource, ...]:
+        """Each of `organisations` the part's source scope left out as a source
+        (`_left_out_by`). An exclusion that removed nothing already warns that it was not
+        applied (`source_choice.idle_exclusion_warnings`, or the disclosure of a source the
+        part's cap dropped), so it names none here."""
+        return tuple(source for source in self.organisations if _left_out_by(scope, source))
+
     def warnings(self, specs: Sequence[Spec], *, scope: SourceScope | None) -> list[Warning]:
         """One `query_qualifier_dropped` warning for each of `specs` that counts or may count
-        one of `organisations` as a party where the part's source scope left it out as a
-        source (`_left_out_by`), under its `spec_id`, naming only those organisations, each
-        with the roles the reading counts it in or that may include it, worded for the reading's flow family
-        (`_role_nouns`). A reading counts an organisation where a total it binds is shown to
-        hold one of its parties (`source_choice.parties_counted`), and may count it where it
-        reads every party on an axis whose dataset publishes one
-        (`source_choice.parties_eligible`), a dataset-wide declaration that makes the party
-        eligible and shows nothing of this answer. Its `params` carry the quoted stretch
-        (`exclusion`), the organisations (`organisations`) and, in their order, each one's
-        roles, " or "-joined (`roles`), and whether the reading counts it there or those
-        roles may include it, "counted" or "eligible" (`evidence`): an organisation counted
-        on one role and eligible on another is named twice, once with each. An exclusion that removed nothing already warns
-        that it was not applied (`source_choice.idle_exclusion_warnings`, or the disclosure
-        of a source the part's cap dropped), so it raises no second warning here."""
-        found: list[Warning] = []
-        for spec in specs:
-            read: list[tuple[ExcludedSource, tuple[RoleNoun, ...], bool]] = []
-            for source in self.organisations:
-                if not _left_out_by(scope, source):
-                    continue
-                if counted := parties_counted(spec, source.parties):
-                    read.append((source, _role_nouns(spec, counted), True))
-                if eligible := parties_eligible(spec, source.parties):
-                    read.append((source, _role_nouns(spec, eligible), False))
-            if read:
-                found.append(self._warning(read, spec))
-        return found
-
-    def _warning(
-        self, read: Sequence[tuple[ExcludedSource, tuple[RoleNoun, ...], bool]], spec: Spec
-    ) -> Warning:
+        one of the organisations `scope` left out (`left_out`), quoting the stretch up to
+        `config.max_dropped_qualifier_length` characters and naming every such organisation,
+        built as every door builds it (`source_choice.organisation_exclusion_warning`)."""
+        left_out = [(source.text, source.parties) for source in self.left_out(scope)]
+        if not left_out:
+            return []
         phrase = self.stretch.phrase[: settings().max_dropped_qualifier_length]
-        names = " and ".join(dict.fromkeys(source.text for source, _, _ in read))
-        roles = " or ".join(dict.fromkeys(noun.plural for _, nouns, _ in read for noun in nouns))
-        each = " and ".join(
-            f"this answer counts {source.text} among its {' or '.join(n.plural for n in nouns)}"
-            if counted
-            else f"this answer's {' or '.join(n.plural for n in nouns)} may include {source.text}"
-            for source, nouns, counted in read
-        )
-        return Warning(
-            code=QUERY_QUALIFIER_DROPPED,
-            severity="degraded",
-            message=(
-                f'The requested exclusion "{phrase}" left out {names} as a source of data '
-                f"only: {each}, and search does not leave out {roles}."
-            ),
-            spec_id=spec.spec_id,
-            params={
-                "exclusion": phrase,
-                "organisations": [source.text for source, _, _ in read],
-                "roles": [" or ".join(noun.singular for noun in nouns) for _, nouns, _ in read],
-                "evidence": ["counted" if counted else "eligible" for _, _, counted in read],
-            },
-        )
+        return [
+            warning
+            for spec in specs
+            if (
+                warning := organisation_exclusion_warning(
+                    spec, phrase=phrase, organisations=left_out
+                )
+            )
+            is not None
+        ]
 
-
-def _role_nouns(spec: Spec, axes: Sequence[RoleAxis]) -> tuple[RoleNoun, ...]:
-    """The noun of each of `axes` in `spec`'s flow family (`dfo_platform.roles.role_wording`),
-    as its `open_role` assumptions name it: a creditor in a debt answer, a provider in aid."""
-    wording = role_wording(heading_for(spec).heading.family)
-    return tuple(wording.noun(axis) for axis in axes)
+    def asked(self, scope: SourceScope | None) -> AskedExclusion | None:
+        """This stretch as a part's question records it (`PartAsked.exclusions`): its quoted
+        phrase and each organisation `scope` left out (`left_out`), with its parties, each
+        cut to the record's bounds (`models.asked`). None where the scope left none out. A
+        rebuilt part warns from this record, so an organisation past the bounds is named by
+        the first answer alone."""
+        organisations = [
+            AskedOrganisation(
+                name=source.text[:MAX_EXCLUSION_PHRASE_CHARS],
+                parties=sorted(source.parties)[:MAX_ORGANISATION_PARTIES],
+            )
+            for source in self.left_out(scope)[:MAX_EXCLUSION_ORGANISATIONS]
+        ]
+        if not organisations:
+            return None
+        return AskedExclusion(
+            phrase=self.stretch.phrase[
+                : min(settings().max_dropped_qualifier_length, MAX_EXCLUSION_PHRASE_CHARS)
+            ],
+            organisations=organisations,
+        )
 
 
 def _left_out_by(scope: SourceScope | None, source: ExcludedSource) -> bool:
