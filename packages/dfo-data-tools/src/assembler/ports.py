@@ -60,13 +60,15 @@ class FrameRef:
 
 @dataclass(frozen=True)
 class DimensionView:
-    """A frame dimension's capped values, full count, and plural status."""
+    """A frame dimension's capped values, full count, and plural status. `total_count` counts
+    non-null values; `holds_null` says whether any row holds a null in the column."""
 
     name: str
     values: tuple[str, ...]
     total_count: int
     truncated: bool
     plural: bool
+    holds_null: bool
 
 
 @dataclass(frozen=True)

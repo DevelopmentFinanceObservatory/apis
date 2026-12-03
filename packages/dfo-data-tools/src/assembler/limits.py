@@ -20,13 +20,14 @@ class Limit(NamedTuple):
 COMPONENT_SERIES_LIMIT = Limit(name="MAX_SERIES_PER_COMPONENT", cap=24)
 """Series one component may resolve, the assembler's own policy and no looser than the series
 the catalogue's chart schemas can hold (`CatalogueRelease.chart_max_series`, which a release
-must hold at least this many of to build). `resolve.py` checks an upper-bound estimate
-of it from a selector's declared shape before it ever groups a frame's rows into series,
-ahead of the cross-product expansion.
+must hold at least this many of to build). `resolve.resolve_selectors` counts the series a
+select resolves against it once every binding resolves, on every write and render but a line
+chart's write held to its own cap.
 
 A line chart draws fewer. Its cap is `CatalogueRelease.line_chart_max_series`, the catalogue's
-limit on its select array, which the write path checks against the resolved series and
-reports as `MAX_LINE_CHART_SERIES`."""
+limit on its select array. A write that creates a line chart or changes its select is counted
+against that cap in place of this one (`resolve_selectors`'s `limit`), and its refusal reports
+`MAX_LINE_CHART_SERIES`."""
 
 
 def line_chart_limit(release: CatalogueRelease) -> Limit:

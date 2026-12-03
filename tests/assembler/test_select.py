@@ -44,10 +44,20 @@ def test_normalize_produces_exactly_one_selector():
 _VIEW = StructuralView(
     dimensions=(
         DimensionView(
-            name="stat_var", values=("dcid:X",), total_count=1, truncated=False, plural=False
+            name="stat_var",
+            values=("dcid:X",),
+            total_count=1,
+            truncated=False,
+            plural=False,
+            holds_null=False,
         ),
         DimensionView(
-            name="recipient", values=("country/KEN",), total_count=26, truncated=True, plural=True
+            name="recipient",
+            values=("country/KEN",),
+            total_count=26,
+            truncated=True,
+            plural=True,
+            holds_null=False,
         ),
     ),
     period_grain="year",
