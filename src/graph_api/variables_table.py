@@ -7,9 +7,16 @@ Columns, in order (`TABLE_SCHEMA`):
 - `name`: its label, null where `GET /api/graph/variables` answers a null `label`;
 - `origins`, `datasets`, `sources`: the item's lists of the same names, in the same order.
 
-The schema's key-value metadata holds `built_from` (a JSON object naming the build of each
-table the rows read), `gaps` (a JSON array of the list's gap codes) and `complete` (`true`,
-since the table holds the whole unfiltered list).
+The schema's key-value metadata holds:
+
+- `built_from`: a JSON object naming the build of each table the rows read;
+- `gaps`: a JSON array of the unfiltered list's gap codes, those `GET /api/graph/variables`
+  answers with no filter;
+- `origins_served`: a JSON array of the origin groups the deployment serves, in the order
+  `dfo`, `data_commons`, `un`. With the UN origin off it holds no `un`, and a client filtering
+  the table to `un` answers as `origin=un` does: no rows, incomplete, with the gap
+  `origin_not_served`;
+- `complete`: `true`, since the table holds the whole unfiltered list.
 
 Every writer option is pinned, so one pyarrow version writes identical bytes for identical rows
 in every process, and the body's sha256 names it on every instance of one image. Columns are
@@ -29,7 +36,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from graph_api.node_models import BuiltFromTable
-from series_coverage.served_variables import VariableRow
+from series_coverage.served_variables import OriginGroup, VariableRow
 
 TABLE_MEDIA_TYPE: Final = "application/vnd.apache.parquet"
 
@@ -52,10 +59,14 @@ _PAGE_BYTES: Final = 1 << 20
 
 
 def encode_table(
-    rows: Sequence[VariableRow], *, built_from: Mapping[BuiltFromTable, str], gaps: Sequence[str]
+    rows: Sequence[VariableRow],
+    *,
+    built_from: Mapping[BuiltFromTable, str],
+    gaps: Sequence[str],
+    origins_served: Sequence[OriginGroup],
 ) -> bytes:
-    """The Parquet bytes of `rows`, in their order, with `built_from` and `gaps` in the key-value
-    metadata."""
+    """The Parquet bytes of `rows`, in their order, with `built_from`, `gaps` and
+    `origins_served` in the key-value metadata."""
     table = pa.Table.from_arrays(
         [
             pa.array([row.ref for row in rows], pa.string()),
@@ -68,6 +79,7 @@ def encode_table(
             {
                 "built_from": json.dumps(dict(built_from), sort_keys=True),
                 "gaps": json.dumps(list(gaps)),
+                "origins_served": json.dumps(list(origins_served)),
                 "complete": "true",
             }
         ),

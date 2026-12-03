@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
+import gc
 import hashlib
 import io
 import json
@@ -16,6 +17,7 @@ import subprocess
 import sys
 import threading
 import time
+import weakref
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
@@ -37,7 +39,7 @@ from graph_api.deps import GRAPH_DEPS_SLOT, DcpReadExecutor, GraphDeps, new_chec
 from graph_api.doors import members, variables
 from graph_api.doors.schema import new_schema_cache
 from graph_api.doors.sources import new_provenance_doc_cache
-from graph_api.doors.variables import build_variables_door, warm_variables
+from graph_api.doors.variables import VariablesPage, build_variables_door, warm_variables
 from graph_api.version import GRAPH_CAPABILITY_VERSION
 from graph_generation import UNKNOWN_GENERATION
 from origin_catalogue import Catalogue, CatalogueSnapshot, bound_catalogue
@@ -413,23 +415,37 @@ _COLUMNS = [
     ("sources", pa.list_(pa.field("element", pa.string(), nullable=False))),
 ]
 
-# Re-encodes the rows on stdin with `encode_table`, each distinct list one shared tuple as the
-# row builder gives them, and prints the sha256 of the bytes.
-_ENCODE_IN_CHILD = """
-import hashlib, json, sys
-from graph_api.variables_table import encode_table
-from series_coverage.served_variables import VariableRow
-sent = json.load(sys.stdin)
-shared = {}
-def one(values):
-    value = tuple(values)
-    return shared.setdefault(value, value)
-rows = [
-    VariableRow(ref=r, label=n, origins=one(o), datasets=one(d), sources=one(s))
-    for r, n, o, d, s in sent["rows"]
-]
-body = encode_table(rows, built_from=sent["built_from"], gaps=sent["gaps"])
-print(hashlib.sha256(body).hexdigest())
+# Binds the session release as `tests.conftest` does, builds the rows and table from the same
+# sample build and coverage fixture as `client`, and prints the table's digest.
+_BUILD_IN_CHILD = """
+import tempfile
+from dataclasses import replace
+from pathlib import Path
+
+import tests.conftest as session
+
+
+class _Config:
+    def addinivalue_line(self, *_: object) -> None: ...
+
+
+session.pytest_configure(_Config())
+from graph_api.doors import variables
+from origin_catalogue import bound_catalogue
+from origin_catalogue.catalogue import UnTables
+from tests.graph_api.test_variables_door import _StaticCoverage
+from tests.origin_catalogue.support import sample_un_mirror
+from tests.search_catalogue.support import origin_snapshot
+from tests.series_coverage.support import build_test_index
+
+try:
+    with tempfile.TemporaryDirectory() as base:
+        snapshot = replace(origin_snapshot(Path(base)), un=UnTables(mirror=sample_un_mirror()))
+        with bound_catalogue(snapshot):
+            bound = variables._bind(_StaticCoverage(build_test_index()))
+            print(variables._build(bound).digest)
+finally:
+    session.pytest_unconfigure(_Config())
 """
 
 
@@ -503,6 +519,25 @@ def test_the_table_holds_the_json_route_s_whole_list(client):
     assert metadata[b"complete"] == b"true"
 
 
+@pytest.mark.parametrize(
+    ("un_system_enabled", "served"),
+    [(True, ["dfo", "data_commons", "un"]), (False, ["dfo", "data_commons"])],
+    ids=["un-on", "un-off"],
+)
+def test_the_table_names_the_origins_the_deployment_serves(
+    serve, snapshot, un_system_enabled, served
+):
+    """A client filtering the table to `un` reads `origins_served` to answer as `origin=un`
+    does: complete with the UN origin on, incomplete with it off."""
+    with serve(replace(snapshot, un_system_enabled=un_system_enabled)) as client:
+        _, response = _table(client)
+        page = _page(client, origin="un")
+
+    metadata = pq.read_schema(io.BytesIO(response.content)).metadata
+    assert json.loads(metadata[b"origins_served"]) == served
+    assert page["complete"] is ("un" in served)
+
+
 def test_a_row_names_each_source_listing_one_of_its_datasets(client, snapshot):
     """A row names a source exactly when the source index lists one of the row's datasets under
     it, so the table's `sources` and the route's `source` filter keep the same rows."""
@@ -530,27 +565,23 @@ def test_a_row_names_each_source_listing_one_of_its_datasets(client, snapshot):
     assert walked == {source: held[source] for source in walked}
 
 
-def test_the_table_bytes_are_the_same_in_another_process(client):
-    """The second interpreter takes a few seconds to import, which this test pays once."""
-    digest, response = _table(client)
-    table = pq.read_table(io.BytesIO(response.content))
-    sent = {
-        "rows": [list(row.values()) for row in table.to_pylist()],
-        "built_from": json.loads(table.schema.metadata[b"built_from"]),
-        "gaps": json.loads(table.schema.metadata[b"gaps"]),
-    }
+def test_another_process_builds_the_same_table_from_the_same_builds(client):
+    """The child builds the rows as well as the bytes under another hash seed, so an order that
+    follows set or dict iteration fails here. Its imports and session release take a few
+    seconds, which this test pays once."""
+    digest, _ = _table(client)
 
     child = subprocess.run(
-        [sys.executable, "-c", _ENCODE_IN_CHILD],
-        input=json.dumps(sent),
+        [sys.executable, "-c", _BUILD_IN_CHILD],
         capture_output=True,
         text=True,
+        cwd=Path(__file__).parents[2],
         env={**os.environ, "PYTHONHASHSEED": "4321"},
         check=True,
         timeout=120,
     )
 
-    assert child.stdout.strip() == digest
+    assert child.stdout.strip().splitlines()[-1] == digest
 
 
 def test_the_warm_up_builds_once_for_every_route(client, snapshot, monkeypatch):
@@ -616,3 +647,151 @@ def test_a_failed_build_is_not_kept(client, monkeypatch):
     assert client.get(_TABLE, follow_redirects=False).status_code == 500
     assert client.get(_TABLE, follow_redirects=False).status_code == 303
     assert len(calls) == 2
+
+
+def test_a_gzip_page_carries_the_weak_form_of_the_identity_etag(client):
+    """The page is gzip-encoded off the event loop with the headers the gzip middleware gives
+    a JSON response."""
+    identity = _get_encoded(client, "identity")
+    zipped = _get_encoded(client, "gzip")
+    etag = identity.headers["etag"]
+
+    assert zipped.headers["content-encoding"] == "gzip"
+    assert zipped.headers["etag"] == f"W/{etag}"
+    assert zipped.json() == identity.json()
+    assert VariablesPage.model_validate(identity.json()).model_dump(mode="json") == identity.json()
+    for named in (etag, f"W/{etag}"):
+        revalidated = _get_encoded(client, "gzip", if_none_match=named)
+        assert revalidated.status_code == 304
+        assert revalidated.headers["etag"] == named
+
+
+def _get_encoded(client: TestClient, encoding: str, if_none_match: str | None = None) -> Any:
+    headers = {"accept-encoding": encoding}
+    if if_none_match is not None:
+        headers["if-none-match"] = if_none_match
+    return client.get("/api/graph/variables", headers=headers)
+
+
+def test_a_selection_is_scanned_once_however_empty(client, monkeypatch):
+    scans: list[Any] = []
+    scan = variables._Variables._scan
+
+    def counted(self: Any, filters: Any) -> Any:
+        scans.append(filters)
+        return scan(self, filters)
+
+    monkeypatch.setattr(variables._Variables, "_scan", counted)
+    first = _page(client, origin="un", dataset=WDI_DATASET)
+    second = _page(client, origin="un", dataset=WDI_DATASET)
+
+    assert first == second
+    assert (first["items"], first["total"], first["complete"]) == ([], 0, True)
+    assert len(scans) == 1
+
+
+def test_the_selections_asked_for_least_recently_are_dropped_first(client, monkeypatch):
+    scans: list[Any] = []
+    scan = variables._Variables._scan
+
+    def counted(self: Any, filters: Any) -> Any:
+        scans.append(filters[0])
+        return scan(self, filters)
+
+    monkeypatch.setattr(variables._Variables, "_scan", counted)
+    monkeypatch.setattr(variables, "_SELECTIONS_KEPT", 2)
+    for origin in ("dfo", "un", "dfo", "data_commons", "dfo", "un"):
+        _page(client, origin=origin)
+
+    assert scans == ["dfo", "un", "data_commons", "un"]
+
+
+def _key(catalogue: str) -> variables._ListingKey:
+    return variables._ListingKey(
+        catalogue=catalogue, release="r", coverage="c", code_index="i", un_system_enabled=True
+    )
+
+
+def _returning(value: Any) -> Callable[[], Any]:
+    """A build answering `value`, which stands in for the rows."""
+    return lambda: value
+
+
+def test_a_request_bound_to_older_builds_never_evicts_a_newer_running_build():
+    """During a swap, requests bound to the old builds and to the new ones each share their
+    own build; a third key drops the oldest finished build and keeps the running one."""
+    latest = variables._Latest()
+    old, new, third = _key("old"), _key("new"), _key("third")
+    built: list[str] = []
+    release = threading.Event()
+
+    def build(name: str, *, wait: bool = False) -> Callable[[], Any]:
+        def run() -> Any:
+            built.append(name)
+            if wait:
+                release.wait(5)
+            return name
+
+        return run
+
+    async def swap() -> None:
+        assert await latest.get(old, build("old")) == "old"
+        running = asyncio.ensure_future(latest.get(new, build("new", wait=True)))
+        await asyncio.sleep(0)
+        assert await latest.get(old, build("old")) == "old"
+        assert await latest.get(third, build("third")) == "third"
+        joined = asyncio.ensure_future(latest.get(new, build("new")))
+        release.set()
+        assert await running == await joined == "new"
+
+    asyncio.run(swap())
+
+    assert built == ["old", "new", "third"]
+    assert latest.peek(old) is None
+
+
+def test_a_build_whose_thread_does_not_start_fails_and_is_not_kept(monkeypatch):
+    latest = variables._Latest()
+    start = threading.Thread.start
+    starts: list[int] = []
+
+    def refuse_once(self: threading.Thread) -> None:
+        starts.append(1)
+        if len(starts) == 1:
+            raise RuntimeError("can't start new thread")
+        start(self)
+
+    monkeypatch.setattr(threading.Thread, "start", refuse_once)
+
+    async def twice() -> Any:
+        with pytest.raises(RuntimeError, match="can't start new thread"):
+            await asyncio.wait_for(latest.get(_key("a"), _returning("a")), 2)
+        return await asyncio.wait_for(latest.get(_key("a"), _returning("a")), 2)
+
+    assert asyncio.run(twice()) == "a"
+
+
+def test_a_failed_build_holds_none_of_its_locals():
+    """A caller keeping the exception, as a log record does, keeps no rows the build made."""
+    latest = variables._Latest()
+    made: list[weakref.ref[Any]] = []
+
+    class _Rows:
+        pass
+
+    def failing() -> Any:
+        rows = _Rows()
+        made.append(weakref.ref(rows))
+        raise RuntimeError("build failed")
+
+    async def fail() -> pytest.ExceptionInfo[RuntimeError]:
+        with pytest.raises(RuntimeError) as raised:
+            await latest.get(_key("a"), failing)
+        return raised
+
+    raised = asyncio.run(fail())
+    gc.collect()
+
+    assert raised.value.__traceback__ is not None
+    assert made[0]() is None
+    assert latest.peek(_key("a")) is None

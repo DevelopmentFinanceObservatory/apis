@@ -53,6 +53,16 @@ def _strong_etag(body: bytes) -> str:
     return f'"{digest}"'
 
 
+def not_modified(request: Request, etag: str) -> bool:
+    """Return whether the request's `If-None-Match` names `etag` or `*`.
+
+    The fixed-length quoted ETag matches as a token, including inside weak `W/` entries. A bare
+    `*` matches because the response always has a current representation."""
+    if_none_match = ", ".join(request.headers.getlist("if-none-match"))
+    tokens = [token.strip() for token in if_none_match.split(",")]
+    return "*" in tokens or etag in if_none_match
+
+
 def _conditional_response(
     request: Request,
     *,
@@ -75,11 +85,7 @@ def _conditional_response(
         "Vary": "Accept-Encoding, Origin",
     }
 
-    # The fixed-length quoted ETag matches as a token, including inside weak `W/` entries.
-    # A bare `*` matches because this response always has a current representation.
-    if_none_match = ", ".join(request.headers.getlist("if-none-match"))
-    tokens = [token.strip() for token in if_none_match.split(",")]
-    if "*" in tokens or etag in if_none_match:
+    if not_modified(request, etag):
         return Response(status_code=304, headers=headers)
 
     if content_encoding is not None:

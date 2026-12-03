@@ -30,10 +30,18 @@ Three filters narrow the list, and combine:
   variables on its facets.
 
 The rows are built once per catalogue build, graph release, coverage build, code index and UN
-switch, on a worker thread, and kept until any of them changes. Concurrent requests under one
-key share one build, and only the build holds a thread (`_Latest`). A live surface builds the
-rows of the stamp it binds at startup (`warm_variables`); a later stamp builds on its first
-request. A page holds `VARIABLES_PAGE_DEFAULT`
+switch, on a worker thread, with the source index lists they read (`_catalogue_lists`).
+Concurrent requests under one key share one build, and only the build holds a thread
+(`_Latest`). The builds of the last two keys asked for are kept, so during a swap the requests
+still bound to the old builds and those bound to the new ones each find theirs; a third key
+drops the oldest finished build and never one still running. A failed build is dropped with
+the locals its traceback held. A live surface builds the rows of the stamp it binds at
+startup (`warm_variables`); a later stamp builds on its first request.
+
+The build also groups the rows by origin group, dataset and source. A filtered list starts
+from the smallest group a filter names, and the `_SELECTIONS_KEPT` lists asked for most
+recently are kept with their gaps. Each page is selected, assembled as plain JSON, hashed and
+gzip-encoded on a worker thread, so the event loop only sends it. A page holds `VARIABLES_PAGE_DEFAULT`
 items unless `limit` asks for up to `VARIABLES_PAGE_MAX`, in dcid order. The cursor
 (`graph_api.cursor`) is bound to the filters and continues after the last item's dcid, so a
 page read after a rebuild repeats no item and skips none present in both builds; `built_from`
@@ -66,7 +74,11 @@ rows and held in memory beside them, gzip-encoded where gzip saves bytes:
   another bound to the same builds.
 
 Clients filter the table themselves: `origins`, `datasets` and `sources` hold what `origin`,
-`dataset` and `source` match on the JSON route.
+`dataset` and `source` match on the JSON route. The file's key-value metadata carries the
+unfiltered list's `gaps`, its `built_from`, and `origins_served`, a JSON array of the origin
+groups the deployment serves. With the UN origin off, `origins_served` holds no `un`, and a
+client filtering the table to `un` answers as `origin=un` does here: no rows, incomplete,
+with the gap `origin_not_served`.
 """
 
 from __future__ import annotations
@@ -78,8 +90,9 @@ import hashlib
 import logging
 import threading
 import time
-from collections import defaultdict
-from collections.abc import Callable, Mapping
+import traceback
+from collections import OrderedDict, defaultdict
+from collections.abc import Callable
 from concurrent.futures import Future
 from dataclasses import dataclass, field
 from typing import Annotated, NamedTuple
@@ -90,9 +103,10 @@ from pydantic import ConfigDict, Field
 from code_index.query import CodeIndex
 from code_index.shared import get_index
 from dfo_platform import ProblemSpec
+from dfo_platform.compression import EncodedJSON, encode_json
 from dfo_platform.doors import DoorContribution, path_registry_endpoints
 from dfo_platform.problem import Cause
-from dfo_platform.static_response import FrozenBody, freeze_public_body, gapped_public_json
+from dfo_platform.static_response import FrozenBody, freeze_public_body
 from dfo_platform.wire import ResponseModel
 from graph_api import cursor
 from graph_api.deps import GraphDepsDep
@@ -120,7 +134,9 @@ _TABLE_REDIRECT_CACHE = "public, max-age=60"
 _TABLE_CACHE = "public, max-age=31536000, immutable"
 _ORIGIN_NOT_SERVED = "origin_not_served"
 _LABELS_NOT_HELD = "labels_not_held"
+_PAGE_CACHE = "public, max-age=300"
 _SELECTIONS_KEPT = 64
+_BUILDS_KEPT = 2
 
 
 class VariableItem(ResponseModel):
@@ -201,46 +217,73 @@ class _ListingKey(NamedTuple):
 type _Filters = tuple[OriginGroup | None, str | None, str | None]
 
 
+class _Selection(NamedTuple):
+    """The rows one filter tuple keeps, in dcid order, the page's gaps, and whether the rows are
+    the whole list the filters name."""
+
+    rows: tuple[VariableRow, ...]
+    gaps: tuple[str, ...]
+    whole: bool = True
+
+
 @dataclass(slots=True)
 class _Variables:
-    """Every served StatVar's row in dcid order, the rows of each origin group and dataset,
-    the dcids whose label no in-memory table holds, the Parquet table of every row and the
-    sha256 hex of its identity bytes, and the filtered lists asked for so far."""
+    """Every served StatVar's row in dcid order, the rows of each origin group, dataset and
+    source, the dcids whose label no in-memory table holds, the sources and entries the source
+    index lists, the Parquet table of every row and the sha256 hex of its identity bytes, and
+    the filtered lists asked for most recently."""
 
     rows: tuple[VariableRow, ...]
     by_group: dict[OriginGroup, tuple[VariableRow, ...]]
     by_dataset: dict[str, tuple[VariableRow, ...]]
+    by_source: dict[str, tuple[VariableRow, ...]]
     unlabelled: frozenset[str]
+    sources: frozenset[str]
+    entries: frozenset[str]
     table: FrozenBody
     digest: str
-    selections: dict[_Filters, tuple[VariableRow, ...]] = field(default_factory=dict)
+    selections: OrderedDict[_Filters, _Selection] = field(default_factory=OrderedDict)
     lock: threading.Lock = field(default_factory=threading.Lock)
 
-    def kept(self, filters: _Filters) -> tuple[VariableRow, ...] | None:
-        """The rows `filters` keep, where an earlier request selected them."""
+    def select(self, filters: _Filters) -> _Selection:
+        """The rows `filters` keep and their gaps, kept for the next page of the same walk.
+        Blocks on a scan of up to every row, so callers run it off the event loop."""
         with self.lock:
-            return self.selections.get(filters)
+            if (found := self.selections.get(filters)) is not None:
+                self.selections.move_to_end(filters)
+                return found
+        selection = self._scan(filters)
+        with self.lock:
+            self.selections[filters] = selection
+            self.selections.move_to_end(filters)
+            while len(self.selections) > _SELECTIONS_KEPT:
+                self.selections.popitem(last=False)
+        return selection
 
-    def select(self, filters: _Filters) -> tuple[VariableRow, ...]:
-        """The rows `filters` keep, in dcid order, kept for the next page of the same walk."""
-        if (found := self.kept(filters)) is not None:
-            return found
+    def _scan(self, filters: _Filters) -> _Selection:
+        """Start from the smallest group a filter names and keep the rows the others match."""
         origin, source, dataset = filters
-        if dataset is not None:
-            rows = self.by_dataset.get(dataset, ())
-        elif origin is not None:
-            rows = self.by_group[origin]
+        groups = [
+            (rows, name)
+            for rows, name in (
+                (self.by_dataset.get(dataset, ()) if dataset is not None else None, "dataset"),
+                (self.by_source.get(source, ()) if source is not None else None, "source"),
+                (self.by_group[origin] if origin is not None else None, "origin"),
+            )
+            if rows is not None
+        ]
+        if not groups:
+            rows, start = self.rows, None
         else:
-            rows = self.rows
-        if dataset is not None and origin is not None:
+            rows, start = min(groups, key=lambda group: len(group[0]))
+        if origin is not None and start != "origin":
             rows = tuple(row for row in rows if origin in row.origins)
-        if source is not None:
+        if source is not None and start != "source":
             rows = tuple(row for row in rows if source in row.sources)
-        with self.lock:
-            if len(self.selections) >= _SELECTIONS_KEPT:
-                self.selections.clear()
-            self.selections[filters] = rows
-        return rows
+        if dataset is not None and start != "dataset":
+            rows = tuple(row for row in rows if dataset in row.datasets)
+        unlabelled = bool(self.unlabelled) and any(row.ref in self.unlabelled for row in rows)
+        return _Selection(rows=rows, gaps=(_LABELS_NOT_HELD,) if unlabelled else ())
 
 
 @dataclass(frozen=True, slots=True)
@@ -282,18 +325,16 @@ def _bind(served: ServedCoverage) -> _Bound:
     )
 
 
-def _dataset_sources(catalogue: CatalogueSnapshot) -> dict[str, list[str]]:
-    """The sources `GET /api/graph/sources` lists each source-index entry under."""
-    found: dict[str, list[str]] = {}
-    for source, datasets in _catalogue_lists(catalogue.build_id).datasets_by_source.items():
-        for dataset in datasets:
-            found.setdefault(dataset.ref, []).append(source)
-    return found
-
-
-def _build(bound: _Bound, dataset_sources: Mapping[str, list[str]]) -> _Variables:
+def _build(bound: _Bound) -> _Variables:
+    """The rows, groups and table of the builds `bound` names. Runs on a worker thread in the
+    request's context, so the source index lists read the catalogue the request binds."""
     started = time.monotonic()
     catalogue = bound.catalogue
+    lists = _catalogue_lists(catalogue.build_id)
+    dataset_sources: dict[str, list[str]] = {}
+    for source, datasets in lists.datasets_by_source.items():
+        for dataset in datasets:
+            dataset_sources.setdefault(dataset.ref, []).append(source)
     built = variable_rows(
         catalogue=catalogue,
         coverage=bound.coverage.index,
@@ -302,12 +343,15 @@ def _build(bound: _Bound, dataset_sources: Mapping[str, list[str]]) -> _Variable
     )
     by_group: dict[OriginGroup, list[VariableRow]] = {group: [] for group in ORIGIN_GROUPS}
     by_dataset: dict[str, list[VariableRow]] = defaultdict(list)
+    by_source: dict[str, list[VariableRow]] = defaultdict(list)
     unlabelled: set[str] = set()
     for row in built.rows:
         for group in row.origins:
             by_group[group].append(row)
         for dataset in row.datasets:
             by_dataset[dataset].append(row)
+        for source in row.sources:
+            by_source[source].append(row)
         # Only a row with no label can be one no table holds.
         if (
             row.label is None
@@ -320,6 +364,9 @@ def _build(bound: _Bound, dataset_sources: Mapping[str, list[str]]) -> _Variable
         built.rows,
         built_from=bound.built_from,
         gaps=(_LABELS_NOT_HELD,) if unlabelled else (),
+        origins_served=tuple(
+            group for group in ORIGIN_GROUPS if group != "un" or catalogue.un_system_enabled
+        ),
     )
     table = freeze_public_body(body, media_type=TABLE_MEDIA_TYPE, cache_control=_TABLE_CACHE)
     logger.info(
@@ -338,69 +385,101 @@ def _build(bound: _Bound, dataset_sources: Mapping[str, list[str]]) -> _Variable
         rows=built.rows,
         by_group={group: tuple(rows) for group, rows in by_group.items()},
         by_dataset={dataset: tuple(rows) for dataset, rows in by_dataset.items()},
+        by_source={source: tuple(rows) for source, rows in by_source.items()},
         unlabelled=frozenset(unlabelled),
+        sources=frozenset(lists.datasets_by_source),
+        entries=frozenset(lists.provenances_by_dataset),
         table=table,
         digest=hashlib.sha256(body).hexdigest(),
     )
 
 
 class _Latest:
-    """The rows of the last key asked for, or the build making them. The first request under a
-    key starts the build on a worker thread; every request under the key awaits the same
-    future, so concurrent requests share one build and only the build holds a thread. A failed
-    build is not kept: the next request under its key builds again."""
+    """The builds of the last `_BUILDS_KEPT` keys asked for, finished or running, in the order
+    first asked. The first request under a key starts its build on a worker thread; every
+    request under the key awaits the same future, so concurrent requests share one build and
+    only the build holds a thread.
+
+    A new key drops the oldest finished build past the limit and never a running one, so during
+    a swap a request still bound to the old builds cannot evict the new build while it runs. A
+    failed build, or one whose thread does not start, fails its future and is dropped at once,
+    with the locals of its traceback's frames cleared, so it pins no rows; the next request
+    under its key builds again."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._entry: tuple[_ListingKey, Future[_Variables]] | None = None
+        self._entries: dict[_ListingKey, Future[_Variables]] = {}
 
     def peek(self, key: _ListingKey) -> _Variables | None:
         """The rows built under `key`, where its build has finished."""
-        entry = self._entry
-        if entry is None or entry[0] != key or not entry[1].done():
+        future = self._entries.get(key)
+        if future is None or not future.done() or future.exception() is not None:
             return None
-        future = entry[1]
-        return None if future.exception() is not None else future.result()
+        return future.result()
 
     async def get(self, key: _ListingKey, build: Callable[[], _Variables]) -> _Variables:
         """The rows built under `key`, joining its build or starting one."""
         with self._lock:
-            entry = self._entry
-            joined = (
-                entry is not None
-                and entry[0] == key
-                and not (entry[1].done() and entry[1].exception() is not None)
-            )
-            if joined:
-                assert entry is not None
-                future = entry[1]
-            else:
+            future = self._entries.get(key)
+            started = future is None
+            if future is None:
                 future = Future()
                 # A running future refuses `cancel`, so a request that goes away while it waits
                 # leaves the build to the others.
                 future.set_running_or_notify_cancel()
-                self._entry = (key, future)
-        if not joined:
+                self._entries[key] = future
+                self._trim()
+        if started:
             context = contextvars.copy_context()
             # The thread completes the future whatever becomes of this request.
-            threading.Thread(
+            thread = threading.Thread(
                 target=context.run,
-                args=(_complete, future, build),
+                args=(self._run, key, future, build),
                 name="graph-variables-build",
                 daemon=True,
-            ).start()
+            )
+            try:
+                thread.start()
+            except BaseException as exc:
+                self._fail(key, future, exc)
         return await asyncio.wrap_future(future)
 
     def clear(self) -> None:
         with self._lock:
-            self._entry = None
+            self._entries.clear()
 
+    def _run(
+        self, key: _ListingKey, future: Future[_Variables], build: Callable[[], _Variables]
+    ) -> None:
+        try:
+            result = build()
+        except BaseException as exc:
+            self._fail(key, future, exc)
+            return
+        future.set_result(result)
+        with self._lock:
+            self._trim()
 
-def _complete(future: Future[_Variables], build: Callable[[], _Variables]) -> None:
-    try:
-        future.set_result(build())
-    except BaseException as exc:
+    def _fail(self, key: _ListingKey, future: Future[_Variables], exc: BaseException) -> None:
+        with self._lock:
+            if self._entries.get(key) is future:
+                del self._entries[key]
+        seen: set[int] = set()
+        chained: BaseException | None = exc
+        while chained is not None and id(chained) not in seen:
+            seen.add(id(chained))
+            if chained.__traceback__ is not None:
+                traceback.clear_frames(chained.__traceback__)
+            chained = chained.__cause__ or chained.__context__
         future.set_exception(exc)
+
+    def _trim(self) -> None:
+        """Drop the oldest finished builds past `_BUILDS_KEPT`. Holds `_lock`."""
+        while len(self._entries) > _BUILDS_KEPT:
+            oldest = next((key for key, f in self._entries.items() if f.done()), None)
+            if oldest is None:
+                return
+            del self._entries[oldest]
 
 
 _LATEST = _Latest()
@@ -411,9 +490,7 @@ async def _variables(bound: _Bound) -> _Variables:
     found = _LATEST.peek(bound.key)
     if found is not None:
         return found
-    # Read here, where the request binds its catalogue.
-    dataset_sources = _dataset_sources(bound.catalogue)
-    return await _LATEST.get(bound.key, lambda: _build(bound, dataset_sources))
+    return await _LATEST.get(bound.key, lambda: _build(bound))
 
 
 async def warm_variables(coverage: ServedCoverage) -> None:
@@ -431,13 +508,6 @@ async def warm_variables(coverage: ServedCoverage) -> None:
         logger.info("Graph variables warm-up built in %.2f s", time.monotonic() - started)
 
 
-@dataclass(frozen=True, slots=True)
-class _Listing:
-    rows: tuple[VariableRow, ...]
-    gaps: tuple[str, ...]
-    whole: bool
-
-
 def _origin(value: str | None) -> OriginGroup | None:
     if value is None:
         return None
@@ -447,18 +517,15 @@ def _origin(value: str | None) -> OriginGroup | None:
     raise ListRequestInvalid("/origin", f"origin must be one of {', '.join(ORIGIN_GROUPS)}")
 
 
-def _check_source(catalogue: CatalogueSnapshot, source: str) -> None:
-    """Refuse a `source` the source index does not list, 404."""
-    if source not in _catalogue_lists(catalogue.build_id).datasets_by_source:
+def _check_filters(
+    catalogue: CatalogueSnapshot, variables: _Variables, source: str | None, dataset: str | None
+) -> None:
+    """Refuse a `source` the source index does not list, 404, and a `dataset` that is no
+    source-index entry: 400 naming the entry for a member provenance of one, 404 for anything
+    else."""
+    if source is not None and source not in variables.sources:
         raise FilterNotHeld("/source", source)
-
-
-def _check_dataset(catalogue: CatalogueSnapshot, variables: _Variables, dataset: str) -> None:
-    """Refuse a `dataset` that is no source-index entry: 400 naming the entry for a member
-    provenance of one, 404 for anything else."""
-    if dataset in variables.by_dataset:
-        return
-    if dataset in _catalogue_lists(catalogue.build_id).provenances_by_dataset:
+    if dataset is None or dataset in variables.by_dataset or dataset in variables.entries:
         return
     row = catalogue.provenance(dataset)
     if row is not None and (entry := entry_ref(row)) != dataset:
@@ -487,14 +554,43 @@ def _page(
     return page, next_cursor
 
 
-def _item(row: VariableRow) -> VariableItem:
-    return VariableItem(
-        ref=row.ref,
-        label=row.label,
-        origins=list(row.origins),
-        datasets=list(row.datasets),
-        sources=list(row.sources),
-    )
+def _page_json(
+    variables: _Variables,
+    filters: _Filters,
+    *,
+    origin_served: bool,
+    binding: cursor.Binding,
+    after: str | None,
+    limit: int,
+    built_from: dict[BuiltFromTable, str],
+    accept_encoding: str,
+) -> EncodedJSON:
+    """The page body of `VariablesPage`'s shape as plain JSON, encoded and gzip-encoded for
+    `accept_encoding`. Runs on a worker thread: it may scan every row, and the body of 5,000
+    items is about 2 MB."""
+    if origin_served:
+        selection = variables.select(filters)
+    else:
+        selection = _Selection(rows=(), gaps=(_ORIGIN_NOT_SERVED,), whole=False)
+    rows, next_cursor = _page(selection.rows, binding, after, limit)
+    payload = {
+        "items": [
+            {
+                "ref": row.ref,
+                "label": row.label,
+                "origins": list(row.origins),
+                "datasets": list(row.datasets),
+                "sources": list(row.sources),
+            }
+            for row in rows
+        ],
+        "next_cursor": next_cursor,
+        "complete": next_cursor is None and selection.whole,
+        "total": len(selection.rows) if selection.whole else None,
+        "gaps": list(selection.gaps),
+        "built_from": built_from,
+    }
+    return encode_json(payload, accept_encoding=accept_encoding)
 
 
 async def list_variables(
@@ -521,23 +617,8 @@ async def list_variables(
     if not 1 <= limit <= VARIABLES_PAGE_MAX:
         raise ListRequestInvalid("/limit", f"limit must be between 1 and {VARIABLES_PAGE_MAX}")
     bound = _bind(deps.coverage)
-    catalogue = bound.catalogue
-    if source is not None:
-        _check_source(catalogue, source)
     variables = await _variables(bound)
-    if dataset is not None:
-        _check_dataset(catalogue, variables, dataset)
-    filters: _Filters = (group, source, dataset)
-    if group == "un" and not catalogue.un_system_enabled:
-        listing = _Listing(rows=(), gaps=(_ORIGIN_NOT_SERVED,), whole=False)
-    else:
-        # A selection not yet kept filters every row, off the event loop.
-        rows = variables.kept(filters) or await asyncio.to_thread(variables.select, filters)
-        unlabelled = bool(variables.unlabelled) and any(
-            row.ref in variables.unlabelled for row in rows
-        )
-        listing = _Listing(rows=rows, gaps=(_LABELS_NOT_HELD,) if unlabelled else (), whole=True)
-
+    _check_filters(bound.catalogue, variables, source, dataset)
     named = (("origin", origin), ("source", source), ("dataset", dataset))
     binding = cursor.Binding(
         node=_PATH,
@@ -547,16 +628,19 @@ async def list_variables(
         order="dcid",
         filters=tuple((name, value) for name, value in named if value is not None),
     )
-    rows, next_cursor = _page(listing.rows, binding, cursor_token, limit)
-    page = VariablesPage(
-        items=[_item(row) for row in rows],
-        next_cursor=next_cursor,
-        complete=next_cursor is None and listing.whole,
-        total=len(listing.rows) if listing.whole else None,
-        gaps=list(listing.gaps),
+    encoded = await asyncio.to_thread(
+        _page_json,
+        variables,
+        (group, source, dataset),
+        origin_served=group != "un" or bound.catalogue.un_system_enabled,
+        binding=binding,
+        after=cursor_token,
+        limit=limit,
         built_from=bound.built_from,
+        accept_encoding=", ".join(request.headers.getlist("accept-encoding")),
     )
-    return gapped_public_json(page.model_dump(mode="json"), request, transient_gap=False)
+    # Every gap is permanent, so the page is public with an `ETag`.
+    return encoded.respond(request, cache_control=_PAGE_CACHE)
 
 
 async def get_variables_table(deps: GraphDepsDep) -> Response:
