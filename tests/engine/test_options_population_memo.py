@@ -45,8 +45,8 @@ from tests.statvar_members.conftest import FakeMemberArcReader, kenya_reader
 @pytest.fixture(autouse=True)
 def _walks_store_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
     """Each derivation walks the graph, so a graph read counts a derivation the memo ran.
-    The shared enumerator's own cache would otherwise answer a repeat walk."""
-    enumerator = MemberEnumerator(max_weight=0)
+    The shared enumerator's own group and page caches would otherwise answer a repeat walk."""
+    enumerator = MemberEnumerator(max_weight=0, max_page_weight=0)
     monkeypatch.setattr(population_module, "shared_enumerator", lambda: enumerator)
 
 
