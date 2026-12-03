@@ -1249,6 +1249,8 @@ _COPIED_FIELDS = frozenset(
         "operations",
         "open_axes",
         "query_text",
+        "sources_alone",
+        "settled_measure_unnamed",
         "unclaimed",
         "qualifiers",
         "pac",
@@ -1591,6 +1593,7 @@ async def _prune_and_rank(
         return state.no_data(
             "qualifier_not_bound",
             unbound_sources=_out_of_scope_records(state.shapes_found, state.scope),
+            no_measure_matched=True,
         )
     # One reading of each text source, in every code system and in each candidate's
     # vocabulary (`qualifier_match.read_by_vocabulary`), serves the named-dataset check, the
@@ -1717,7 +1720,9 @@ async def _prune_and_rank(
                 ),
             )
         await _record_shape_step(state)
-        return state.no_data("variable_not_resolved", llm_usage=state.var_usage)
+        return state.no_data(
+            "variable_not_resolved", llm_usage=state.var_usage, no_measure_matched=True
+        )
     # A place named without a direction is read on the axis one rule settles over the
     # eligible readings, and stays open when none does (`settle_undirected_axis`), so the
     # rules below, the house policies and the measure basis read the part as its directed
@@ -1775,6 +1780,7 @@ async def _prune_and_rank(
                 "qualifier_not_bound",
                 unbound_sources=exclusion_records(state, excluding),
                 llm_usage=state.var_usage,
+                no_measure_matched=True,
             )
     if not menu:
         # Every admissible reading is a leaf of a root larger than the menu, so the part
@@ -1964,7 +1970,9 @@ def _refusal_before_bind(state: ResolveState, *, llm_usage: dict | None = None) 
     refused readings the bind model named: the reason `NO_DATA_RESOLUTION_ORDER` elects
     among the refused interpretations' reasons (`InterpretationSet.refusal_reason`),
     flagging nothing. A `qualifier_not_bound` refusal names the codes each reading refused
-    on them cannot bind."""
+    on them cannot bind. Only a `variable_not_resolved` refusal found no measure in the
+    part's words (`RegionResult.no_measure_matched`); a part whose readings refused on its
+    roles, its form or its codes keeps a measure."""
     judged = state.interpretations.interpretations
     reason = state.interpretations.refusal_reason()
     if reason is None:
@@ -1981,6 +1989,7 @@ def _refusal_before_bind(state: ResolveState, *, llm_usage: dict | None = None) 
             for record in pinned_code_records(interpretation)
         ),
         llm_usage=llm_usage,
+        no_measure_matched=reason == "variable_not_resolved",
     )
 
 
@@ -2232,8 +2241,9 @@ def _declined_terminal(state: ResolveState, *, llm_usage: dict | None = None) ->
                 else exclusion_records(state, scope)
             ),
             llm_usage=llm_usage,
+            no_measure_matched=True,
         )
-    return state.no_data("variable_not_resolved", llm_usage=llm_usage)
+    return state.no_data("variable_not_resolved", llm_usage=llm_usage, no_measure_matched=True)
 
 
 def exclusion_records(state: ResolveState, excluding: SourceScope) -> tuple[ResolvedQualifier, ...]:
@@ -6675,7 +6685,10 @@ async def _phase_bind(state: ResolveState) -> RegionResult | None:
     if declined:
         if unelected := _unelected_qualifiers(state):
             return state.no_data(
-                "qualifier_not_bound", unbound_qualifiers=unelected, llm_usage=_var_usage
+                "qualifier_not_bound",
+                unbound_qualifiers=unelected,
+                llm_usage=_var_usage,
+                no_measure_matched=True,
             )
         return _declined_terminal(state, llm_usage=_var_usage)
     return None

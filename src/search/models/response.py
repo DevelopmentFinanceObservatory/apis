@@ -36,6 +36,7 @@ from .vocab import (
     DeclinedReason,
     SourceGreyReason,
     SourceKind,
+    SourceRefKind,
     SourceStatus,
     StatusLiteral,
     _require_schema_version_int,
@@ -683,6 +684,26 @@ class _AnswerBase(BaseModel):
     )
 
 
+class ScopeSource(GraphRef):
+    """A data source a catalogue or declined answer was scoped to: its dcid, its origin
+    catalogue label and the kind of node the dcid names."""
+
+    model_config = ConfigDict(extra="forbid", title="AnswerScopeSource")
+
+    label: str = Field(description="plain-language display name, read from the origin catalogue")
+    kind: SourceRefKind = Field(
+        description=(
+            "the kind of node `ref` names, in the Graph API's node kinds: 'source' for "
+            "a publishing organisation, 'dataset' for a Dataset, 'provenance' for one "
+            "import"
+        )
+    )
+
+
+def _no_sources(sources: list[ScopeSource]) -> bool:
+    return not sources
+
+
 class Scope(StrictModel):
     """What a catalogue or declined answer was scoped to. Titled apart from the
     datasets API's own `Scope`, which the composed app's OpenAPI also publishes."""
@@ -695,6 +716,17 @@ class Scope(StrictModel):
             "the country the question named, when the engine confirmed it as a "
             "country; null when the question named no place or named one that is "
             "not a confirmed country"
+        ),
+    )
+    sources: list[ScopeSource] = Field(
+        default_factory=list,
+        exclude_if=_no_sources,
+        description=(
+            "the data sources the question named, in query order, each the origin "
+            "catalogue's publishing Source, Dataset or provenance its words name: "
+            "'Kenya Census' in 'Kenya Census data'. GET /api/graph/documentation/{ref} "
+            "serves a Dataset's or provenance's document. Absent when the question "
+            "named none"
         ),
     )
 

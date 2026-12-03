@@ -79,7 +79,12 @@ from search.engine.region.coverage_series import (
 from search.engine.region.decisions import PartyReadingWithdrawn
 from search.engine.region.facets import identity_unit_hold, unit_binding_unheld
 from search.engine.region.phase_answer import _phase_outcome
-from search.engine.region.phase_election import _phase_settle, judge_coverage, log_would_refuse
+from search.engine.region.phase_election import (
+    _phase_settle,
+    elected_measure_unnamed,
+    judge_coverage,
+    log_would_refuse,
+)
 from search.engine.region.phase_intake import (
     _phase_check_entities,
     _phase_derive_shapes,
@@ -246,6 +251,7 @@ async def resolve_variable(
     door: EntryPath = "parsed",
     scope_intake: ScopeIntake | None = None,
     detected: Detected | None = None,
+    sources_alone: str | None = None,
 ) -> RegionResult:
     """Run recall, binding, materialisation, and answer assembly for one variable.
 
@@ -305,6 +311,10 @@ async def resolve_variable(
     resolution of the part starts its `ResolveState.scope_selection` from; None posts none.
     `detected` is a detection of the part's recall text the door already made under the
     part's scope, which recall takes in place of its own (`interpret.recall`).
+    `sources_alone` is the request's own words for the tables the part covers, set when the
+    request's text names sources and nothing else (`ResolveState.sources_alone`); each
+    pass's result records whether those words name a measure it rests on
+    (`RegionResult.elected_measure_unnamed`).
 
     `graph` and `sdmx` are shared, thread-safe clients. Dev-finance role-keyed observation and
     availability reads use `sdmx`. `llm` is stateless per call. `binder` reads the quantity
@@ -379,6 +389,7 @@ async def resolve_variable(
         pass reads it under another, and `recall_detection` the door's detection, made
         under the part's own scope."""
         return ResolveState(
+            sources_alone=sources_alone,
             party_words_off=party_words_off,
             variable=variable,
             entities=entities,
@@ -1388,7 +1399,7 @@ async def _fill_gap(
         if isinstance(exc, _UPSTREAM_FAILURES):
             return _with_un_search_warning(result, _UN_PASS_INCOMPLETE)
         logger.exception("the UN pass of part %d failed", first.variable_index)
-        return result
+        return _unproven_no_measure(result)
     un_elected = state.shape_draft
     _log_gap_fill(
         first,
@@ -1434,11 +1445,16 @@ async def _fill_gap(
         if chosen.alternates_left_out
         else tuple(w for w in other.warnings if w.code == ALTERNATES_UNEVALUATED)
     )
+    # The words name no measure only where neither pass found one they name, whichever
+    # answer stands: each pass either matched none or elected one the words do not name.
+    other_unnamed = other.no_measure_matched or other.elected_measure_unnamed
     return dataclasses.replace(
         chosen,
         warnings=(*chosen.warnings, *carried),
         timing_by_step=timing,
         llm_usage=sum_usage(result.llm_usage, second.llm_usage),
+        no_measure_matched=chosen.no_measure_matched and other_unnamed,
+        elected_measure_unnamed=chosen.elected_measure_unnamed and other_unnamed,
     )
 
 
@@ -1503,8 +1519,17 @@ def _unseated_un_shapes(first: ResolveState) -> list[ShapeDraft]:
 
 
 def _with_un_search_warning(result: RegionResult, message: str) -> RegionResult:
+    """`result` with the warning that the UN pass read less than it meant to, and with
+    neither fact that the words name no measure (`_unproven_no_measure`)."""
     warning = Warning(code=UN_SYSTEM_UNAVAILABLE, severity="warn", message=message)
-    return dataclasses.replace(result, warnings=(*result.warnings, warning))
+    return _unproven_no_measure(dataclasses.replace(result, warnings=(*result.warnings, warning)))
+
+
+def _unproven_no_measure(result: RegionResult) -> RegionResult:
+    """`result` without `RegionResult.no_measure_matched` and
+    `RegionResult.elected_measure_unnamed`: a UN pass that did not finish might have found
+    a measure the words name, so it proves neither."""
+    return dataclasses.replace(result, no_measure_matched=False, elected_measure_unnamed=False)
 
 
 def _log_gap_fill(
@@ -1655,8 +1680,8 @@ async def _run_phases(state: ResolveState) -> RegionResult:
                     )
                     if (refused := unserved_scope_refusal(answered)) is not None:
                         await _cancel_trailing_tasks([answered])
-                        return refused
-                    return await _with_composite_preview(answered, state)
+                        return _with_pass_facts(refused, state)
+                    return _with_pass_facts(await _with_composite_preview(answered, state), state)
                 if state.capped_shapes and state.scope is not None and not scoped:
                     reads.enter_context(scoped_reads(state.scope.provenances))
                     scoped = True
@@ -1665,6 +1690,17 @@ async def _run_phases(state: ResolveState) -> RegionResult:
         _cancel_queued_reads(state)
         enter_phase("end_related_reads", pool=state.pool)
         await _end_related_reads(state)
+
+
+def _with_pass_facts(result: RegionResult, state: ResolveState) -> RegionResult:
+    """`result`, the pass's terminal result, carrying whether it rests only on measures the
+    request's words for the part's tables do not name
+    (`phase_election.elected_measure_unnamed`), whatever exit produced it: from its specs,
+    or for a refusal from the election the pass settled. The entry door reads it to answer a text naming sources alone as a
+    catalogue question, whatever the part's outcome (`raw_text._answers_as_catalogue`)."""
+    return dataclasses.replace(
+        result, elected_measure_unnamed=elected_measure_unnamed(state, result)
+    )
 
 
 def _admitted_phrases(

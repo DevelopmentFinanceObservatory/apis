@@ -510,7 +510,7 @@ Lists what belongs to a node under one `relation`. The route must be mounted ahe
 | `codes`     | a code system's graph id  | the system's codes, `{ref, label, code, parent}`                              | code index                                     | code     |
 | `children`  | a code                    | the code's direct children, same items; a leaf answers an empty list          | code index                                     | code     |
 | `datasets`  | a source                  | the source's upstream Datasets; a provenance with no Dataset is its own entry | origin catalogue, through the source index     | dcid     |
-| `variables` | a Dataset or a Provenance | the variables DFO indexes under it                                            | code index provenance map and origin catalogue | dcid     |
+| `variables` | a Dataset or a Provenance | the variables the code index or the origin catalogue's variable table lists under it | code index provenance map and origin catalogue | dcid     |
 | `members`   | a group                   | the group's members under a projection and an `as_of` date                    | membership policy                              | dcid     |
 | `countries` | a region                  | the region's countries under a projection                                     | membership policy                              | dcid     |
 | `facets`    | a stat var                | the variable's facets, each as the card's series reads them                   | facet profile and coverage index               | facet id |
@@ -534,7 +534,7 @@ Gaps on a list:
 
 - `membership_incomplete`: the authority holds the projection only in part. The page is `complete: false`.
 - `projection_not_recorded`: the authority records no members for the projection (`institutions`). The page has no items.
-- `variables_not_indexed`: a Provenance of the Dataset belongs to no dataset with an entry in the code index.
+- `variables_not_indexed`: a Provenance of the Dataset belongs to no dataset with an entry in the code index, and the origin catalogue's variable table lists no variable under it (`Catalogue.provenance_variables`).
 - `labels_not_read`: the label read failed, ran past the deadline or found every DCP-read worker busy, and the labels are `null`.
 - `facets_not_read`: the variable's facet profile could not be read. The page lists nothing.
 - `facets_not_served`: the surface reads no facet profiles, because it has no profile cache. The page lists nothing. The gap is permanent.

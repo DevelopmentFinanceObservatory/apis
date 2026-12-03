@@ -421,6 +421,27 @@ def test_variable_provenances_names_base_rows_and_the_un_agency() -> None:
     assert on.variable_provenances("Unlisted") == ()
 
 
+def test_provenance_variables_lists_each_variable_once_under_each_provenance() -> None:
+    """A base variable naming a provenance twice is listed under it once, and a DFO
+    provenance lists nothing."""
+    tables = sample_tables()
+    gdp = tables.base_variables[GDP]
+    repeated = replace(
+        tables,
+        base_variables={
+            **tables.base_variables,
+            GDP: replace(gdp, provenances=(*gdp.provenances, *gdp.provenances)),
+        },
+    )
+
+    assert repeated.variables_by_provenance == tables.variables_by_provenance
+    assert [repeated.variables_by_provenance[pid].count(GDP) for pid in gdp.provenances] == [
+        1
+    ] * len(gdp.provenances)
+    assert GDP in _snapshot().provenance_variables(WDI)
+    assert _snapshot().provenance_variables(CRS) == ()
+
+
 def test_topic_admission_caps_admitted_leaves_as_search_does() -> None:
     unadmitted = tuple(f"sdg/unadmitted_{i}" for i in range(TOPIC_EXPAND_MAX_MEMBERS + 10))
     too_many_admitted = tuple(f"Count_{i}" for i in range(TOPIC_EXPAND_MAX_MEMBERS + 1))
