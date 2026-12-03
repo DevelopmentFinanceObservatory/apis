@@ -5,13 +5,13 @@ the part a preview delivers (`read_plan`):
 
 - A per-series plan (`PairPlan`) serves each served series' group. Materialise collapses the
   group's rows to one per date and observation period (`materialise.facet_collapse`), so a
-  series counts its distinct points (`read_plan.series_points`). Under `latest` each StatVar
-  serves its one latest period, one point from each series holding it (`PairPlan.served`).
+  series counts its distinct points (`read_plan.series_points`). Under `latest` the read
+  serves one period, one point from each series holding it (`PairPlan.served`).
   A range counts the points inside it. A scope-defaulted plan serves its one facet at every
   place.
 - A bulk role plan (`BulkPlan`) serves its elected facet across every pair of each member
-  in that member's years (`BulkPlan.member_years`). Under `latest` those are the member's
-  own latest year alone, the newest any of its pairs reaches. It counts each pair's years
+  in that member's years (`BulkPlan.member_years`). Under `latest` those are the read's one
+  year alone (`BulkPlan.member_year`). It counts each pair's years
   with data (`n_obs`), which are its observations, since the graph release refuses a facet
   whose period is not `P1Y` and a role-bearing series with two observations in a year
   (`graph_release.platform.build_platform_parts`).
@@ -20,8 +20,8 @@ The window a range or `latest` answer states spans the years of the dates the pl
 (`read_plan.served_dates`), the dates each StatVar is dated from.
 
 The headline counts the plan's served rows (`served_rows`) inside the plan's years. Under
-`latest` a role-bearing plan elects each member's year once, over the rows it holds
-before any reduction (`plan_election`, which the plan runs as `elected_years`), and the
+`latest` a role-bearing plan elects one year for every member once, over the pooled rows
+they hold before any reduction (`plan_election`, which the plan runs as `elected_years`), and the
 plan's reductions, the headline and the download read it there (`latest_election`,
 `counted_rows`). Option coverage plans each option's facets the same way. This module
 performs no I/O beyond the coverage index lookups the headline and bulk counts make.
@@ -57,13 +57,15 @@ from search.models import (
     CoverageExact,
     Headline,
     HeadlineYear,
+    MissingYear,
     TimeWindow,
 )
-from series_coverage.coverage_types import COVERAGE_ROLE_AXES
+from series_coverage.coverage_types import COVERAGE_ROLE_AXES, SeriesSelection
+from series_coverage.schema import DONOR_COLUMN, RECIPIENT_COLUMN, VARIABLE_COLUMN
 
 if TYPE_CHECKING:
     from search.engine.extract import DateRequest
-    from series_coverage.index import BoundRoles, CoverageIndex
+    from series_coverage.index import BoundRoles, CoverageIndex, LatestRead
     from series_coverage.index import Role as CoverageRole
 
 # Shared label for served-variable coverage.
@@ -215,7 +217,7 @@ def _pair_coverage(
         )
 
     if plan.years == "latest" and window is not None:
-        # Each served series serves one point, at its StatVar's one period.
+        # Each served series serves one point, at the read's one period.
         per_series = [1 for s in served if plan.series_dates(s) is not None]
     else:
         per_series = [series_points(s, read) for s in served]
@@ -314,30 +316,37 @@ def held_rows(plan: ReadPlan) -> frozenset[ServedRow]:
 
 
 def plan_election(coverage_index: CoverageIndex) -> Election:
-    """The election a role-bearing plan is built with (`read_plan.plan_role_read`): the
-    year each of its members elects for a `latest` read (`CoverageIndex.elected_years`),
-    over the rows the plan holds before any reduction (`held_rows`) less those a conversion
-    leaves out. A member the index cannot elect for is absent and serves its own latest
-    period. The plan runs it once (`PairPlan.elected_years`, `BulkPlan.elected_years`), and
-    nothing else elects for a plan."""
+    """The election a role-bearing plan is built with (`read_plan.plan_role_read`): the one
+    year a `latest` read of every member serves (`CoverageIndex.elected_family_year`), over
+    the rows the plan holds before any reduction (`held_rows`) less those a conversion leaves
+    out, as a mint of the answer's Spec elects it (`materialise.generation
+    .family_latest_year`). Every member maps to that year, and a member with no row in it
+    serves nothing. With no year elected the mapping is empty and the read serves the newest
+    period across its members. The plan runs it once (`PairPlan.elected_years`,
+    `BulkPlan.elected_years`), and nothing else elects for a plan."""
 
     def elect(plan: ReadPlan) -> Mapping[str, int]:
         assert plan.roles is not None  # only a role-bearing plan holds an election
-        return coverage_index.elected_years(
-            variables=plan.members,
-            bound=plan.roles.bound,
-            served=held_rows(plan),
-            excluded=coverage_exclusions(plan),
+        year = coverage_index.elected_family_year(
+            selections=[
+                SeriesSelection(
+                    variables=plan.members,
+                    bound=plan.roles.bound,
+                    served=held_rows(plan),
+                    excluded=coverage_exclusions(plan),
+                )
+            ],
             include=opt_in(plan.years),
         )
+        return {} if year is None else dict.fromkeys(plan.members, year)
 
     return elect
 
 
 def latest_election(plan: ReadPlan, years: PlanYears) -> Mapping[str, int] | None:
-    """The year each member of `plan` elected, for a count of it under `years`
-    (`ReadPlan.elected_years`). None unless `years` is `latest`. A plan holding no
-    election elects nothing, and each of its members serves its own latest period."""
+    """The year `plan`'s `latest` read elected, keyed by member, for a count of it under
+    `years` (`ReadPlan.elected_years`). None unless `years` is `latest`. A plan holding no
+    election elects nothing."""
     return (plan.elected_years or {}) if years == "latest" else None
 
 
@@ -359,12 +368,14 @@ def answer_headline(
 ) -> Headline | None:
     """The headline of a role-bearing plan: the latest year its served rows reach inside its
     years clipped to the years the request names (`DateRequest.window`), with that year's
-    counts, and under `latest` the newest year a member elected (`latest_election`), with
-    the counts of the members serving it. The rows a conversion leaves out
+    counts, and under `latest` the year the read elected (`latest_election`), with the
+    counts of the series holding it. The rows a conversion leaves out
     (`ReadPlan.omitted`) count for nothing. The clip keeps the count inside the years the
     headline names: a span counted back from now that keeps its request reads every span it
-    may settle on (`extract.read_window`), years before the ones it names. None for a plan
-    that is not role-bearing."""
+    may settle on (`extract.read_window`), years before the ones it names. Under `latest` it
+    states the series the plan reads that hold no value in its year
+    (`latest_missing_year`), as the index dates them before any read. None for a plan that
+    is not role-bearing."""
     if plan.roles is None:
         return None
     window = plan.years if isinstance(plan.years, TimeWindow) else None
@@ -376,7 +387,7 @@ def answer_headline(
     if asked is not None and asked.end_year is not None:
         last = asked.end_year if last is None else min(last, asked.end_year)
     elected = latest_election(plan, plan.years)
-    return headline_from_coverage_index(
+    headline = headline_from_coverage_index(
         coverage_index,
         variables=plan.members,
         bound=plan.roles.bound,
@@ -388,6 +399,65 @@ def answer_headline(
         last_year=last,
         elected=elected,
     )
+    if headline is None or elected is None:
+        return headline
+    return headline.model_copy(
+        update={"missing_year": latest_missing_year(plan, coverage_index, year=headline.year)}
+    )
+
+
+def latest_missing_year(
+    plan: ReadPlan,
+    coverage_index: CoverageIndex,
+    *,
+    year: int,
+    latest_read: LatestRead | None = None,
+) -> MissingYear | None:
+    """The `missing_year` of a `latest` read of role-bearing `plan` serving `year`: the
+    series it reads before any reduction (`held_rows`), less those a conversion leaves out,
+    that the cross-section the read observed, `latest_read`, leaves out, each at its newest
+    indexed year before `year` (`series_coverage.index.missing_year`). `latest_read` keys
+    each series by `(variable, recipient, donor)`; None, before the read, holds the series
+    the index dates in `year`, as a series the read did not read holds. None when no series
+    is left out."""
+    assert plan.roles is not None
+    found = coverage_index.missing_at(
+        selection=SeriesSelection(
+            variables=plan.members,
+            bound=plan.roles.bound,
+            served=held_rows(plan),
+            excluded=coverage_exclusions(plan),
+        ),
+        latest_read=latest_read,
+        year=year,
+    )
+    if found is None:
+        return None
+    return MissingYear(series=found.series, start_year=found.start_year, end_year=found.end_year)
+
+
+def latest_unread_at(
+    plan: ReadPlan, coverage_index: CoverageIndex, *, year: int, latest_read: LatestRead
+) -> list[tuple[str, str, str]]:
+    """The series a `latest` read of role-bearing `plan` reads (`held_rows`), less those a
+    conversion leaves out, that `latest_read` did not read and the index dates in `year`,
+    each `(variable, recipient, donor)` (`CoverageIndex.unread_at`): the series a
+    cross-section serving `year` holds as the index dates them."""
+    assert plan.roles is not None
+    found = coverage_index.unread_at(
+        selection=SeriesSelection(
+            variables=plan.members,
+            bound=plan.roles.bound,
+            served=held_rows(plan),
+            excluded=coverage_exclusions(plan),
+        ),
+        latest_read=latest_read,
+        year=year,
+    )
+    columns = (
+        found[name].to_pylist() for name in (VARIABLE_COLUMN, RECIPIENT_COLUMN, DONOR_COLUMN)
+    )
+    return list(zip(*columns, strict=True))
 
 
 def coverage_exclusions(plan: ReadPlan) -> list[tuple[str, CoverageRole, str]]:
@@ -416,11 +486,15 @@ def headline_from_coverage_index(
     first_year: int | None = None,
     last_year: int | None = None,
     elected: Mapping[str, int] | None = None,
+    latest_read: LatestRead | None = None,
 ) -> Headline | None:
     """Build the exact latest-year headline for `variables` under `bound`, counting only the
     `served` rows inside `[first_year, last_year]` less the `excluded` `(variable, role,
     dcid)` rows, so the headline names the year the preview's points reach. A `latest`
-    read passes the year each variable `elected` (`CoverageIndex.headline`).
+    read passes the year each variable `elected` (`CoverageIndex.headline`), and once it has
+    read, what it observed, `latest_read`, each series a `(variable, recipient, donor)`: the
+    year's counts leave out the series it read and did not serve. It states no `missing_year`, which counts
+    the series a read holds before any reduction (`latest_missing_year`).
 
     Return `None` when no candidate survives. Map coverage labels such as
     `donor` and `recipient` to Data Commons role dcids for the wire; omit roles
@@ -443,6 +517,7 @@ def headline_from_coverage_index(
         last_year=last_year,
         elected=elected,
         include=named_window.opt_in if named_window is not None else frozenset(),
+        latest_read=latest_read,
     )
     if result is None:
         return None

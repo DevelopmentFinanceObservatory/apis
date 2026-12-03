@@ -45,6 +45,7 @@ from materialise.roles import KNOWN_ROLE_NAMES
 from series_coverage.schema import ABSENT_ENTITY
 
 if TYPE_CHECKING:
+    from datasets_api.mint_models import GroupbyOptions
     from series_coverage.coverage_types import Role
     from series_coverage.index import CoverageIndex
     from series_coverage.schema import RoleNames
@@ -1582,6 +1583,53 @@ def refuse_provenance_disagreement(*, provenance_refs: Sequence[str]) -> None:
             axis="provenance",
             precondition="provenance_disagreement",
         )
+
+
+def latest_window_spans_years(applied_window: Mapping[str, object] | None) -> bool:
+    """Whether `applied_window`, a version's stored applied window (`coverage.window`), is a
+    `latest` window whose start and end years differ."""
+    return (
+        applied_window is not None
+        and applied_window.get("kind") == "latest"
+        and applied_window.get("start_year") != applied_window.get("end_year")
+    )
+
+
+def refuse_mixed_latest_sum(applied_window: Mapping[str, object] | None) -> None:
+    """Raise `RollupNotSummableError` (`rollup_not_summable`, `latest_mixed_years`) for a sum
+    across the StatVars of a frame whose stored applied window (`coverage.window`) is
+    `latest` and starts and ends in different years.
+
+    A `latest` read serves one period for the whole read, so a stored `latest` frame whose
+    window spans several years holds its StatVars at different years, and a sum of it would
+    add figures of different years under each year's label. The refusal names one year to
+    ask for, the window's last. A frame of any other window, or with no stored window,
+    passes."""
+    if applied_window is None or not latest_window_spans_years(applied_window):
+        return
+    start, end = applied_window.get("start_year"), applied_window.get("end_year")
+    raise RollupNotSummableError(
+        f"groupby refused: this version is a stored latest frame whose window spans several "
+        f"years, {start} to {end}, so a sum across its StatVars would add figures of different "
+        f"years; ask for one year, such as {end}, or read the spec again for a version whose "
+        "latest window serves one year for every StatVar",
+        axis=_STAT_VAR_COLUMN,
+        precondition="latest_mixed_years",
+    )
+
+
+def refuse_stored_mixed_latest_sum(
+    groupby: GroupbyOptions | None, applied_window: Mapping[str, object] | None
+) -> None:
+    """`refuse_mixed_latest_sum` for a stored rendering of `groupby` over the version whose
+    stored applied window is `applied_window`, as a render of any groupby refuses it
+    (`render._reshape_groupby_collapse`): a groupby keeping `stat_var` still adds the members
+    its StatVars decode to on the axes it sums. A linked or recorded sum is served without a
+    render, so the stored reads check the window before they serve it
+    (`current.head_rendering`, `analysis_roots.AnalysisRootSource`). A version such a sum
+    recorded is checked where it is read (`recorded_rendering.refuse_summed_version`)."""
+    if groupby is not None:
+        refuse_mixed_latest_sum(applied_window)
 
 
 SUMMED_READ_BY: tuple[str, ...] = ("time_period",)

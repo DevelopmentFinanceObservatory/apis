@@ -422,6 +422,7 @@ def test_apply_pending_applies_every_real_migration_in_order():
         "0060_frame_run_warning_reporter_count.sql",
         "0061_rendering_name.sql",
         "0062_version_record_reporter_policy_key.sql",
+        "0063_version_record_missing_year.sql",
     ]
     statements = [sql for sql, _params in conn.executed]
     assert any("CREATE TABLE datasets.version_record" in sql for sql in statements)
@@ -525,6 +526,7 @@ def _statement_kinds(name: str) -> list[str]:
         ("0037_version_record_recency.sql", ["SET LOCAL", "CREATE INDEX"]),
         ("0038_version_record_frame_summed.sql", ["SET LOCAL", "ALTER TABLE"]),
         ("0062_version_record_reporter_policy_key.sql", ["SET LOCAL", "ALTER TABLE"]),
+        ("0063_version_record_missing_year.sql", ["SET LOCAL", "ALTER TABLE"]),
         (
             "0033_output_profile_party_kind.sql",
             [

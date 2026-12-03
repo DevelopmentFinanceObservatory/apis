@@ -59,6 +59,7 @@ CREATE TABLE datasets.version_record (
     frame_sha256 TEXT,
     frame_summed INTEGER,
     reporter_policy_key TEXT,
+    missing_year TEXT,
     PRIMARY KEY (subject_id, content_version)
 );
 CREATE TABLE datasets.version_artifact (
@@ -355,6 +356,7 @@ _JSON_COLUMNS = frozenset(
         "immutable_body",
         "definition",
         "coverage",
+        "missing_year",
         "citation",
         "trace",
         "warnings",

@@ -16,12 +16,13 @@ A bare answer passes on ``has_data`` and a breadth answer on every dimension cou
 something. An exact count is checked, within 5 percent, against the oracle's own count of
 the facets the answer states it serves, inside the coverage window under the requested
 window's opt-in (``definition.identity.requested_window.include``), and under a ``latest``
-request at each StatVar's one period. A facet's provenance is read as the dataset it is a
+request at the read's one period. A facet's provenance is read as the dataset it is a
 member of in the bound release's code index (``CodeIndex.dataset_of``), the ref an answer
-states. A role-bearing answer's StatVar serves the year the coverage index elects for it over those facets and the bound roles
-(``CoverageIndex.elected_years``), from the series holding that year. A place-keyed
-answer's StatVar, and a role-bearing one the index elects no year for, serves its latest
-period from the series reaching it. A series whose
+states. A role-bearing answer serves the one year the coverage index elects over the pooled
+series of every StatVar under those facets and the bound roles
+(``CoverageIndex.elected_family_year``), from the series holding that year. A place-keyed
+answer, and a role-bearing one the index elects no year for, serves the newest period any
+of its series reaches, from the series reaching it. A series whose
 stated facets end before the coverage window does also counts the points after its last
 one from the same source's estimates continuing it (``materialise.facets.continuation``),
 which the answer serves without stating their method. The StatVars are those
@@ -107,7 +108,7 @@ from search.eval.checks.base import (
 )
 from search.eval.checks.specs import SpecView
 from search.models import HeldKind, TimeWindow, in_window
-from series_coverage.coverage_types import BoundRoles
+from series_coverage.coverage_types import BoundRoles, SeriesSelection
 from series_coverage.coverage_types import Role as CoverageRole
 from series_coverage.shared import CoverageSnapshot
 
@@ -247,10 +248,10 @@ def _add_totals(totals: int, other: int) -> int:
 
 
 def _latest_totals(series_latest: Sequence[Sequence[str | None]], window: TimeWindow | None) -> int:
-    """The totals one StatVar's series give under `latest`, as a bitset, from each series'
+    """The totals a read's series give under `latest`, as a bitset, from each series'
     stated groups' latest periods (`_group_latest`).
 
-    The StatVar serves one period, the newest its series' groups reach, and one point from
+    The read serves one period, the newest its series' groups reach, and one point from
     each series whose group reaches it (`materialise.window.latest_period`, the rule
     `search.engine.retrieval.read_plan.PairPlan.served` applies). A series whose group ends
     earlier serves nothing, and a period outside `window` gives nothing. Each period `p` a
@@ -277,8 +278,8 @@ def _latest_totals(series_latest: Sequence[Sequence[str | None]], window: TimeWi
 def _elected_totals(
     series_groups: Sequence[Sequence[Sequence[Facet]]], year: int, window: TimeWindow | None
 ) -> int:
-    """The totals one StatVar's series give under `latest` when the StatVar serves the
-    elected `year`, as a bitset, from each series' stated groups.
+    """The totals a read's series give under `latest` when the read serves the elected
+    `year`, as a bitset, from each series' stated groups.
 
     A series serves one point when its group holds a point in `year` and nothing
     otherwise (`search.engine.retrieval.read_plan.PairPlan.served`), so a series left with
@@ -302,7 +303,7 @@ def _reachable_totals(
     *,
     window: TimeWindow | None,
     latest: bool,
-    elected: Mapping[str, int],
+    elected: int | None,
     dataset_of: _DatasetOf,
 ) -> int | None:
     """The totals the stated facets can give across `facets_by_series`, each series keyed by
@@ -313,30 +314,23 @@ def _reachable_totals(
     (`_stated_groups`, `_series_points`), and nothing when no facet matches. A series
     pinned to one group adds its points to every total, and a series left with several
     groups branches into one total per group.
-    Under `latest` each StatVar's series count together: at the year `elected` holds for
-    it (`_elected_totals`), and for a StatVar absent from `elected` at its latest period
-    (`_latest_totals`). The set holds at most one bit per observation the largest groups
-    hold together.
+    Under `latest` the read serves one period across every StatVar's series: the year
+    `elected` names (`_elected_totals`), or with none the newest period any series' groups
+    reach (`_latest_totals`). The set holds at most one bit per observation the largest
+    groups hold together.
     """
     if not any(facets for _sv, facets in facets_by_series):
         return None
     totals = 1
     if latest:
-        by_sv: dict[str, list[list[list[Facet]]]] = {}
-        for sv, facets in facets_by_series:
-            by_sv.setdefault(sv, []).append(
-                list(_stated_groups(facets, stated, dataset_of).values())
-            )
-        for sv, series_groups in by_sv.items():
-            if sv in elected:
-                served = _elected_totals(series_groups, elected[sv], window)
-            else:
-                series_latest = [
-                    [_group_latest(g) for g in groups] or [None] for groups in series_groups
-                ]
-                served = _latest_totals(series_latest, window)
-            totals = _add_totals(totals, served)
-        return totals
+        series_groups = [
+            list(_stated_groups(facets, stated, dataset_of).values())
+            for _sv, facets in facets_by_series
+        ]
+        if elected is not None:
+            return _elected_totals(series_groups, elected, window)
+        series_latest = [[_group_latest(g) for g in groups] or [None] for groups in series_groups]
+        return _latest_totals(series_latest, window)
     for _sv, facets in facets_by_series:
         points = 0
         for group in _stated_groups(facets, stated, dataset_of).values():
@@ -664,13 +658,12 @@ def _exact(spec: SpecView, response: Mapping[str, Any], ctx: ScoreContext) -> Re
             facets_by_series = _role_series_facets(read.stat_vars, read_bound, snapshot)
             # The rows a conversion leaves out of the election make the answer unchecked above.
             elected = (
-                snapshot.index.elected_years(
-                    variables=read.stat_vars,
-                    bound=read_bound,
+                snapshot.index.elected_family_year(
+                    selections=[SeriesSelection(variables=read.stat_vars, bound=read_bound)],
                     admits=_stated_admits(read.stated, snapshot, dataset_of),
                 )
                 if latest
-                else {}
+                else None
             )
             # Coverage holding no row of the bound tuples reaches a total of 0 alone.
             served_totals = _reachable_totals(
@@ -705,7 +698,7 @@ def _exact(spec: SpecView, response: Mapping[str, Any], ctx: ScoreContext) -> Re
             read.stated,
             window=read.window,
             latest=latest,
-            elected={},
+            elected=None,
             dataset_of=dataset_of,
         )
         if served_totals is not None:

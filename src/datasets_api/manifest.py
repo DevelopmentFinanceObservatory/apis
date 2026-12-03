@@ -46,11 +46,12 @@ from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 from typing import TYPE_CHECKING, Protocol, cast
 
+import pyarrow as pa
 from dfo_frame_grammar import FRAME_GRAMMAR_VERSION
 from dfo_frame_grammar.rolling import ANCHOR_SHARE
 
 from code_index.query import CodeIndex
-from dataset_store.snapshot import FrameLineage, ManifestFacts, StoredVersion
+from dataset_store.snapshot import FrameLineage, ManifestFacts, StoredVersion, stored_coverage
 from datasets_api.admission import bound_roles
 from datasets_api.capabilities import build_capabilities
 from datasets_api.config import DatasetsBuildSettings
@@ -72,6 +73,7 @@ from datasets_api.manifest_models import (
     HeldBack,
     IncompleteAfter,
     Manifest,
+    MissingYearCoverage,
     OutputOptionsModel,
     ReleaseModel,
     ReportedShare,
@@ -129,8 +131,9 @@ from materialise.statistics import SeriesFigures
 from materialise.trace import ManifestTrace
 from materialise.window import Coverage, LatestYear, ReadSeries, RequestedWindow
 from origin_catalogue import Catalogue, CatalogueNotBound, current_catalogue
-from series_coverage.coverage_types import YearCount
-from series_coverage.index import CoverageIndex, Role
+from series_coverage.coverage_types import MissingYear, SeriesSelection, YearCount
+from series_coverage.index import CoverageIndex, LatestRead, Role, series_keys
+from series_coverage.schema import ABSENT_ENTITY, DONOR_COLUMN, RECIPIENT_COLUMN, VARIABLE_COLUMN
 from spec_registry.reader import StoredDefinition
 
 if TYPE_CHECKING:
@@ -148,6 +151,24 @@ class StatisticsFacts(Protocol):
 
     @property
     def figures(self) -> SeriesFigures: ...
+
+
+class LatestServedFacts(Protocol):
+    """What `year_members` reads of a materialisation: its coverage, its read and latest
+    years, and the series its `latest` read served (`MaterialisationResult.latest_served`),
+    an Arrow table per StatVar, which only the materialisation holds."""
+
+    @property
+    def coverage(self) -> Coverage: ...
+
+    @property
+    def read_series(self) -> Mapping[str, ReadSeries]: ...
+
+    @property
+    def latest_years(self) -> Mapping[str, LatestYear]: ...
+
+    @property
+    def latest_served(self) -> Mapping[str, pa.Table]: ...
 
 
 class MintFacts(Protocol):
@@ -741,16 +762,17 @@ def year_coverage(
     result: MintFacts,
     *,
     requests: Sequence[MaterialisationRequest],
-    index: CoverageIndex | None,
+    members: Mapping[str, object],
     judged: JudgedIncompleteAfter | None,
 ) -> dict[str, object]:
     """The members of the `coverage` of the frame `result` holds that its mint counts once
-    and stores with the version: the year members (`year_members`) and the `held_back` runs
-    of `judged`, its judged record (`judged_record`), each absent when not stated. A mint
-    whose catalogue judged nothing (`judged` None) states the runs its read found
-    (`held_back_coverage`), projected runs included, which need no catalogue. A version
-    already on record keeps its stored runs over these (`serve._base_record`)."""
-    members = year_members(result, requests=requests, index=index)
+    and stores with the version: the year members `members`, counted by `year_members` while
+    the materialisation was in hand, and the `held_back` runs of `judged`, its judged record
+    (`judged_record`), each absent when not stated. A mint whose catalogue judged nothing
+    (`judged` None) states the runs its read found (`held_back_coverage`), projected runs
+    included, which need no catalogue. A version already on record keeps its stored runs over
+    these (`serve._base_record`)."""
+    members = dict(members)
     runs = held_back_coverage(result, requests=requests) if judged is None else judged.held_back
     if runs:
         members["held_back"] = [dict(run) for run in runs]
@@ -771,8 +793,35 @@ def with_held_back(
     return refreshed
 
 
+def _served_keys(
+    latest_served: Mapping[str, pa.Table], *, recipient: str | None, donor: str | None
+) -> pa.Table:
+    """The series key table (`series_coverage.index.series_keys`) of each StatVar's served
+    role rows in `latest_served`, whose `recipient` and `donor` columns are the coverage
+    index's recipient and donor roles, `ABSENT_ENTITY` for one a row does not carry."""
+
+    def column(table: pa.Table, name: str | None) -> pa.Array:
+        if name is not None and name in table.column_names:
+            return table[name].combine_chunks().cast(pa.string())
+        return pa.nulls(table.num_rows, pa.string()).fill_null(ABSENT_ENTITY)
+
+    tables = [
+        pa.table(
+            {
+                VARIABLE_COLUMN: pa.nulls(served.num_rows, pa.string()).fill_null(
+                    bare_stat_var_ref(stat_var)
+                ),
+                RECIPIENT_COLUMN: column(served, recipient),
+                DONOR_COLUMN: column(served, donor),
+            }
+        )
+        for stat_var, served in latest_served.items()
+    ]
+    return pa.concat_tables(tables) if tables else series_keys(())
+
+
 def year_members(
-    result: MintFacts,
+    result: LatestServedFacts,
     *,
     requests: Sequence[MaterialisationRequest],
     index: CoverageIndex | None,
@@ -788,13 +837,21 @@ def year_members(
     cover the series each request's run read (`MaterialisationResult.read_series`): those of
     its StatVar's selected facets, less the entities a conversion omitted.
 
-    Under `latest` each StatVar must have served the year it elected
-    (`MaterialisationResult.latest_years`), since the index's counts otherwise describe
-    other rows than the frame's. A named year states the members a `latest` frame of the
-    requests would: the StatVars must elect one year between them over the series read
-    (`CoverageIndex.elected_years`), at or before the named year, which the index's build
-    year must not precede. An earlier named year states nothing, and neither does a StatVar
-    the index elects no year for, as one of a facet finer than a year.
+    Under `latest` the StatVars must have elected one year between them, the family's
+    (`MaterialisationResult.latest_years`), and each must have served it or nothing, since
+    the index's counts otherwise describe other rows than the frame's. A StatVar with no row
+    in that year serves nothing, and the counts of `recent_years` hold the series it drops. A
+    named year states the members a `latest` frame of the requests would: the family must
+    elect one year over the series read (`CoverageIndex.elected_family_year`), at or before
+    the named year, which the index's build year must not precede. An earlier named year
+    states nothing, and neither do StatVars the index elects no year for, as those of a
+    facet finer than a year.
+
+    Under `latest`, `missing_year` counts the series read that the frame's cross-section
+    leaves out of the year it serves (`MaterialisationResult.latest_served`), each at its
+    newest indexed year before that year (`series_coverage.index.missing_year`), and is
+    `None` when none is left out. A frame that served another year than it elected, or
+    elected none, states it alone. A named year states none.
 
     `recent_years` is `CoverageIndex.headline`'s three calendar years, newest first, up to
     the index's build year, and `elected_year` the newest year a request's StatVar elected.
@@ -849,24 +906,40 @@ def year_members(
         for role, entity in read[request.stat_var].omitted
         if role in coverage_role
     ]
+    selection = SeriesSelection(variables=variables, bound=bound, served=served, excluded=excluded)
+    # A mint reads every series it selects, so a series it did not serve is absent.
+    latest_read = LatestRead(
+        served=_served_keys(
+            result.latest_served, recipient=labels["recipient"], donor=labels["donor"]
+        )
+    )
     elected: dict[str, int] = {}
     if latest:
         for variable, request in zip(variables, requests, strict=True):
             recorded = result.latest_years.get(request.stat_var)
-            if recorded is None or recorded.elected is None or recorded.served != recorded.elected:
+            if recorded is None:
                 return {}
+            if recorded.fell_back or recorded.elected is None:
+                # The read served another year than it elected, or elected none, so no
+                # headline of an elected year counts it; the series it left out still hold.
+                missing = _missing_year(
+                    index.missing_at(
+                        selection=selection, latest_read=latest_read, year=year, include=include
+                    )
+                )
+                return {"missing_year": missing} if missing is not None else {}
             elected[variable] = recorded.elected
+        if len(set(elected.values())) > 1:
+            return {}
     else:
-        elected = index.elected_years(
-            variables=variables, bound=bound, served=served, excluded=excluded, include=include
-        )
+        family = index.elected_family_year(selections=[selection], include=include)
         if (
-            any(variable not in elected for variable in variables)
-            or len(set(elected.values())) > 1
-            or year < elected[variables[0]]
+            family is None
+            or year < family
             or (index.build_year is not None and year > index.build_year)
         ):
             return {}
+        elected = dict.fromkeys(variables, family)
     counted = functools.partial(
         index.headline,
         variables=variables,
@@ -875,7 +948,7 @@ def year_members(
         excluded=excluded,
         include=include,
     )
-    headline = counted(elected=elected)
+    headline = counted(elected=elected, latest_read=latest_read if latest else None)
     recent = headline.recent_years if headline is not None else ()
     held = next((entry for entry in recent if entry.year == year), None)
     if held is None:
@@ -911,7 +984,20 @@ def year_members(
         "recent_years": [_entry(count) for count in recent],
         "elected_year": max(elected.values()),
         "fullest_year": _entry(fullest) if fullest is not None else None,
+        "missing_year": _missing_year(None if headline is None else headline.missing)
+        if latest
+        else None,
     }
+
+
+def _missing_year(found: MissingYear | None) -> MissingYearCoverage | None:
+    """The `coverage.missing_year` of the series a `latest` read left out of the year it
+    serves (`series_coverage.index.missing_year`). None when no series is missing it."""
+    if found is None:
+        return None
+    return MissingYearCoverage(
+        series=found.series, start_year=found.start_year, end_year=found.end_year
+    )
 
 
 def cited_documentation(doc: ProvenanceDoc) -> CitedDocumentation:
@@ -1514,11 +1600,15 @@ def version_body(record: VersionRecord) -> dict[str, object]:
     conversion records, which run to tens of megabytes on a wide converted mint. A published
     frame's body is its `version_document`, which holds its `continuations` when they are known and some continue
     its series, with a non-empty `composed_stat_vars` added. An absent fact omits its key. Neither
-    holds `incomplete_after`, which its own column alone stores, so a body stays one the
-    previous image decodes. Nothing in this image reads the body.
+    holds `incomplete_after`, which its own column alone stores, nor its coverage's
+    `missing_year`, which its own column stores too, so a body stays one the previous image
+    decodes. Nothing in this image reads the body.
     """
     body = version_document(unlinked_state(record).version)
     body.pop("incomplete_after", None)
+    if isinstance(coverage := body.get("coverage"), Mapping):
+        # `missing_year` is stored in its own column (`snapshot.stored_coverage`).
+        body["coverage"] = stored_coverage(cast("Mapping[str, object]", coverage))
     facts = record.facts
     if isinstance(facts, FrameLineage):
         if facts.continuations is None:

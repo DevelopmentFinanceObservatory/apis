@@ -127,6 +127,7 @@ from datasets_api.groupby import (
     SUMMED_READ_BY,
     recorded_fold_groups,
     recorded_stat_var_bound,
+    refuse_stored_mixed_latest_sum,
 )
 from datasets_api.ledger import ByteLedger, holding
 from datasets_api.manifest import (
@@ -241,6 +242,7 @@ from materialise.dependencies import (
     dependency_changes,
     refreshed_dependencies,
     run_imported_data,
+    serves_several_latest_periods,
 )
 from materialise.errors import (
     DefaultFacetUndefinedError,
@@ -1210,6 +1212,7 @@ def _rendered_from_frame(
             identity=manifest.definition.identity,
             code_index=deps.code_index,
         ),
+        applied_window=manifest.coverage.window,
     )
     return rendered, documentation_complete
 
@@ -1972,7 +1975,14 @@ def _narrowed_stored(
     revoked_under: Sequence[str],
 ) -> Manifest:
     """The stored version, its artifacts narrowed to the rendering `options` names, or with no
-    artifacts for `options` `None` (`load_stored`, under `revoked_under`)."""
+    artifacts for `options` `None` (`load_stored`, under `revoked_under`). Every stored read
+    of a rendering, linked or rendered now, passes here, so a `groupby` sum of a stored
+    `latest` frame whose window spans several years refuses before it is served
+    (`groupby.refuse_stored_mixed_latest_sum`).
+
+    Raises:
+        RollupNotSummableError: `options` sums the StatVars of such a frame.
+    """
     keys = (
         resolved_rendering_keys(
             options, site=deps.settings.site, enrichment_digest=deps.code_index.enrichment_digest
@@ -1980,7 +1990,7 @@ def _narrowed_stored(
         if options is not None
         else None
     )
-    return load_stored(
+    manifest = load_stored(
         subject_id=subject_id,
         content_version=content_version,
         deps=deps,
@@ -1988,6 +1998,9 @@ def _narrowed_stored(
         rendering_keys=keys,
         revoked_under=revoked_under,
     )
+    if options is not None:
+        refuse_stored_mixed_latest_sum(options.groupby, manifest.coverage.window)
+    return manifest
 
 
 def _lists_rendering(manifest: Manifest) -> bool:
@@ -2025,6 +2038,18 @@ def _import_replaced(head: SubjectHead) -> bool:
     keyed = _head_import(head)
     bound = bound_release_or_none()
     return keyed is not None and bound is not None and keyed != bound.imported_data
+
+
+def _serves_mixed_latest_years(head: SubjectHead) -> bool:
+    """Whether `head`'s version serves its `latest` members at different periods: its
+    fingerprint records them served at more than one (`serves_several_latest_periods`, read
+    whatever the fingerprint's schema), or, with no fingerprint, its version record stores a
+    `latest` window spanning several years (`SubjectHead.mixed_latest_window`). Such a
+    version was minted before a `latest` read served one period, and its next mint
+    rebuilds."""
+    if head.dependencies is None:
+        return head.mixed_latest_window
+    return serves_several_latest_periods(head.dependencies)
 
 
 def _max_age(head: SubjectHead, *, deps: DefinitionDeps) -> timedelta:
@@ -2069,13 +2094,14 @@ def stored_head_servable(
     """Whether a stored read serves from `head` at `now` by its head rule alone, before its
     version's revocation is read: a head keyed on no import, or on the one the bound release
     carries, confirmed inside `recheck_interval` or materialised less than
-    `serve_stale_max_age` (`head_serve_stale_max_age_seconds`) ago. No head, a replaced import
+    `serve_stale_max_age` (`head_serve_stale_max_age_seconds`) ago. No head, a replaced import,
+    a version serving its `latest` members at different years (`_serves_mixed_latest_years`)
     and a head past that ceiling do not serve.
 
     `serve_stored_head`, `stored_head_version` and the stored-head check
     (`stored_heads.dataset_heads`) judge a head by this one rule, so the check answers the
     version a `latest: "stored"` read serves."""
-    if head is None or _import_replaced(head):
+    if head is None or _import_replaced(head) or _serves_mixed_latest_years(head):
         return False
     return (
         now - head.confirmed_at < recheck_interval
@@ -2090,6 +2116,9 @@ _IMPORTED_DATA = "imported_data"
 _UNSERVABLE = "unservable"
 _YEAR_COVERAGE = "year_coverage"
 _LABELS_INCOMPLETE = "labels_incomplete"
+# A head whose members serve at different `latest` years rebuilds under the fingerprint
+# member that records those years, the reason the fingerprint check gives the same cause.
+_LATEST_YEARS = "latest_years"
 
 
 def _fingerprint_changes(
@@ -2149,7 +2178,9 @@ def _judge_head(
     coverage: CoverageIndex,
 ) -> _Freshness:
     """Whether `head`, the head of the served definition `stored`, is current (`serve_current`'s
-    head rule). A head keyed on an import the bound release no longer carries rebuilds, and so
+    head rule). A head whose version serves its `latest` members at different years
+    (`_serves_mixed_latest_years`) rebuilds under `latest_years`, fresh or not, as
+    `stored_head_servable` refuses it. A head keyed on an import the bound release no longer carries rebuilds, and so
     does one the bound catalogue would key on none now (`_catalogue_unkeys`). A head past the
     recheck window and younger than its maximum age (`_max_age`) whose fingerprint matches is
     confirmed, and the verdict serves the head the confirmation wrote,
@@ -2162,6 +2193,8 @@ def _judge_head(
     subject_id = stored.spec_id
     if head is None:
         return _Freshness(head=None, rebuild_reason=_NO_HEAD)
+    if _serves_mixed_latest_years(head):
+        return _Freshness(head=None, rebuild_reason=_LATEST_YEARS)
     if _head_serves_fresh(head, now=now, deps=deps):
         return _Freshness(head=head)
     if _import_replaced(head):

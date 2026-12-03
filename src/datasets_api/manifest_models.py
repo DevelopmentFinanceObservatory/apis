@@ -106,6 +106,19 @@ class YearCoverage(BaseModel):
     role_counts: dict[str, int]
 
 
+class MissingYearCoverage(BaseModel):
+    """The series a `latest` frame's requests read that its rows leave out of the year it
+    serves: how many, and the oldest and newest of their own latest years before that year,
+    as the coverage index dates them (`series_coverage.index.missing_year`). A series with a
+    gap at that year counts at its newest year before it, and one whose only values are
+    after it is left out."""
+
+    model_config = ConfigDict(extra="forbid", title="DatasetsMissingYear")
+    series: int
+    start_year: int
+    end_year: int
+
+
 class ReportedShare(BaseModel):
     """How much of a partial period its source has reported so far, against `against`, the
     calendar year before it. `value`: the summed value at the partial period over the summed
@@ -203,6 +216,17 @@ class CoverageModel(BaseModel):
             "the year holding the most series of the ten calendar years ending at the "
             "newest of `recent_years`, stated when it is earlier than those three and the "
             "frame's year holds under the share of its series a latest window's year must hold"
+        ),
+    )
+    missing_year: MissingYearCoverage | None = Field(
+        default=None,
+        exclude_if=_is_none,
+        description=(
+            "for a latest window, the series the frame's run read that its rows leave out of "
+            "its year, and the span of their own latest years before it, counted when the "
+            "version was minted. A series with values only after the year is not counted. "
+            "Absent when every series holds the year, for a named year, and on a version "
+            "minted before versions stated it"
         ),
     )
     held_back: list[HeldBack] | None = Field(

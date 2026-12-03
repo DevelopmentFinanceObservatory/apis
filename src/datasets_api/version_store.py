@@ -99,6 +99,8 @@ from dataset_store.snapshot import (
     WORKING_TIER_RETENTION,
     ManifestFacts,
     VersionState,
+    own_column_coverage,
+    stored_coverage,
     version_fact_values,
     version_state_in,
 )
@@ -587,13 +589,13 @@ def _fill_year_coverage(tx: Transaction, record: VersionRecord) -> None:
         cast("Mapping[str, object]", stored)
     ):
         return
-    coverage = json.dumps(dict(facts.coverage))
+    coverage = json.dumps(stored_coverage(facts.coverage))
     tx.execute(
-        "UPDATE datasets.version_record SET coverage = %s::jsonb, "
+        "UPDATE datasets.version_record SET coverage = %s::jsonb, missing_year = %s::jsonb, "
         "immutable_body = CASE WHEN jsonb_typeof(immutable_body) = 'object' "
         "THEN jsonb_set(immutable_body, '{coverage}', %s::jsonb) ELSE immutable_body END "
         "WHERE subject_id = %s AND content_version = %s",
-        (coverage, coverage, *key),
+        (coverage, own_column_coverage(facts.coverage), coverage, *key),
     )
 
 
@@ -1850,14 +1852,16 @@ def _stored_role_columns(rows: Sequence[Mapping[str, object]]) -> dict[str, Sequ
     }
 
 
-# A head's columns with its fingerprint kept only while its run produced its version, and
-# whether its version's record holds a profile whose labels were not read.
+# A head's columns with its fingerprint kept only while its run produced its version,
+# whether its version's record holds a profile whose labels were not read, and the record's
+# coverage, whose applied window `_head` reads.
 _JUDGED_HEADS = (
     "SELECT h.subject_id, h.content_version, h.confirmed_at, h.materialised_at, "
     "h.materialisation_id, "
     "CASE WHEN m.content_version = h.content_version THEN h.dependencies END AS dependencies, "
     "h.family, "
-    "v.labels_incomplete IS NOT NULL AS labels_incomplete "
+    "v.labels_incomplete IS NOT NULL AS labels_incomplete, "
+    "v.coverage "
     "FROM datasets.subject_head h "
     "LEFT JOIN datasets.materialisation m ON m.id = h.materialisation_id "
     "LEFT JOIN datasets.version_record v "
@@ -1926,6 +1930,20 @@ def _head(subject_id: str, row: Mapping[str, object]) -> SubjectHead:
         dependencies=cast("Mapping[str, object] | None", row["dependencies"]),
         family=parse_recorded_family(row["family"]),
         labels_incomplete=None if labels_incomplete is None else bool(labels_incomplete),
+        mixed_latest_window=_mixed_latest_window(row.get("coverage")),
+    )
+
+
+def _mixed_latest_window(coverage: object) -> bool:
+    """Whether a version record's `coverage` stores a `latest` applied window whose start and
+    end years differ."""
+    if not isinstance(coverage, Mapping):
+        return False
+    window = cast("Mapping[str, object]", coverage).get("window")
+    return (
+        isinstance(window, Mapping)
+        and window.get("kind") == "latest"
+        and window.get("start_year") != window.get("end_year")
     )
 
 

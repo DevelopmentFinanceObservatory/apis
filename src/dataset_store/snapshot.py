@@ -183,7 +183,24 @@ VERSION_FACT_COLUMNS = (
     "incomplete_after",
     "incomplete_after_built_at",
     "labels_incomplete",
+    "missing_year",
 )
+
+# The `coverage` member stored in its own column, outside `coverage` and the `coverage` of
+# `immutable_body`, since an image whose `CoverageModel` does not name it refuses a coverage
+# holding it (migration 0063).
+_OWN_COLUMN_COVERAGE = "missing_year"
+
+
+def stored_coverage(coverage: Mapping[str, object]) -> dict[str, object]:
+    """`coverage` as the `coverage` column and the `coverage` of `immutable_body` store it,
+    without the member its own column stores (`_OWN_COLUMN_COVERAGE`)."""
+    return {key: value for key, value in coverage.items() if key != _OWN_COLUMN_COVERAGE}
+
+
+def own_column_coverage(coverage: Mapping[str, object]) -> str | None:
+    """The `missing_year` column's value for `coverage`, NULL when it states none."""
+    return _json(coverage.get(_OWN_COLUMN_COVERAGE))
 
 
 def _json(value: object) -> str | None:
@@ -202,11 +219,12 @@ def version_fact_values(facts: VersionFacts) -> tuple[object, ...]:
             _json(None if facts.incomplete_after is None else list(facts.incomplete_after)),
             facts.incomplete_after_built_at,
             None,
+            None,
         )
     return (
         facts.prepared_at,
         _json(dict(facts.definition)),
-        _json(dict(facts.coverage)),
+        _json(stored_coverage(facts.coverage)),
         _json(dict(facts.citation)),
         _json(dict(facts.trace)),
         _json(list(facts.warnings)),
@@ -221,6 +239,7 @@ def version_fact_values(facts: VersionFacts) -> tuple[object, ...]:
         _json(None if facts.incomplete_after is None else list(facts.incomplete_after)),
         facts.incomplete_after_built_at,
         facts.labels_incomplete,
+        own_column_coverage(facts.coverage),
     )
 
 
@@ -240,6 +259,16 @@ class VersionFactsMissing(Exception):
         )
 
 
+def _with_own_columns(
+    coverage: Mapping[str, object], row: Mapping[str, object]
+) -> Mapping[str, object]:
+    """`coverage` with the member its own column of `row` stores, when it states one."""
+    stated = row.get(_OWN_COLUMN_COVERAGE)
+    if stated is None or not isinstance(coverage, Mapping):
+        return coverage
+    return {**coverage, _OWN_COLUMN_COVERAGE: stated}
+
+
 def _version_facts(
     row: Mapping[str, object], *, subject_id: str, content_version: str
 ) -> VersionFacts:
@@ -254,7 +283,7 @@ def _version_facts(
         return ManifestFacts(
             prepared_at=prepared_at.astimezone(UTC),
             definition=cast("Mapping[str, object]", row["definition"]),
-            coverage=cast("Mapping[str, object]", row["coverage"]),
+            coverage=_with_own_columns(cast("Mapping[str, object]", row["coverage"]), row),
             citation=cast("Mapping[str, object]", row["citation"]),
             trace=cast("Mapping[str, object]", row["trace"]),
             warnings=cast("list[Mapping[str, object]] | None", row["warnings"]) or [],

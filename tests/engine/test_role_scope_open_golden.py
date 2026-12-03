@@ -235,14 +235,13 @@ def test_open_oda_discovery_matches_the_golden(
     assert _bulk_preview(result, date_name) == expected["bulk_preview"]
 
 
-def test_a_latest_bulk_read_of_open_oda_names_years_only_for_members_ending_after_theirs(
+def test_a_latest_bulk_read_of_open_oda_reads_the_family_year_once(
     _snapshot: CoverageSnapshot,
 ) -> None:
-    """The members elect 48 distinct years. The read asks `LATEST` of every member, 26,994
-    rows, one a series, then reads again the 83 members a series of which ends after the
-    year its member elected, one read for each of the 9 years they elect, naming each
-    member its own year alone. Those reads return 356 rows, fewer than the answer keeps,
-    the count the `ranked` gate admitted."""
+    """The members elect one year for the whole read, 2024. The read dispatches the 1,937
+    members holding a series in it and asks `LATEST` of them once, 20,777 rows. No series
+    ends after 2024, so no member is read again, and the `ranked` gate admitted the 6,179
+    series of 2024."""
     plan = _discover(_snapshot, "latest", "destination").read_plan
     assert isinstance(plan, BulkPlan) and plan.elected_years is not None
     fetch = _plan_role_bulk_fetch(plan)
@@ -250,15 +249,9 @@ def test_a_latest_bulk_read_of_open_oda_names_years_only_for_members_ending_afte
 
     _bulk_role_series(plan, list(plan.members), sdmx=sdmx, graph=FakeGraph(), facet_filter=None)
 
-    newest, *named = sdmx.series_calls
+    (newest,) = sdmx.series_calls
     assert (newest["variables"], newest["time_period"]) == (fetch.facet_svs, "LATEST")
-    assert len({plan.elected_years[sv] for sv in fetch.facet_svs}) == 48
-    read_again = [sv for call in named for sv in call["variables"]]
-    assert (newest["rows"], len(named), len(read_again)) == (26_994, 9, 83)
-    assert set(read_again) < set(fetch.facet_svs)
-    for call in named:
-        assert all(call["time_period"] == [str(plan.elected_years[sv])] for sv in call["variables"])
-    rows_again = sum(call["rows"] for call in named)
+    assert set(plan.elected_years.values()) == {2024}
+    assert (len(fetch.facet_svs), newest["rows"]) == (1_937, 20_777)
     assert fetch.order == "ranked"
-    assert rows_again == 356
-    assert rows_again < fetch.population_n_obs <= observation_settings().role_bulk_rank_max_rows
+    assert fetch.population_n_obs == 6_179 <= observation_settings().role_bulk_rank_max_rows

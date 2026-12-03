@@ -419,7 +419,7 @@ def test_a_catalogue_judging_nothing_states_the_runs_the_read_found() -> None:
 
     with bound_catalogue(FakeCatalogue()):
         judged = judged_record(result, requests=[request])
-        members = year_coverage(result, requests=[request], index=None, judged=judged)
+        members = year_coverage(result, requests=[request], members={}, judged=judged)
 
     assert judged is None
     held = cast("list[dict[str, object]]", members["held_back"])
