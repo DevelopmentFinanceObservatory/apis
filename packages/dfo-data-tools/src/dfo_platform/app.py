@@ -55,7 +55,6 @@ from dfo_platform.config import executor_max_workers as _default_executor_max_wo
 from dfo_platform.cors import PlatformCORSMiddleware
 from dfo_platform.doors import RouteKey, route_keys
 from dfo_platform.executor import SaturationTrackingExecutor, current_thread_is_owned_by
-from dfo_platform.heap import freeze_heap, heap_freeze_enabled, unfreeze_heap
 from dfo_platform.problem import (
     PROBLEM_JSON,
     Envelope,
@@ -837,12 +836,8 @@ async def _lifespan(
                     if surface.lifespan is not None:
                         await stack.enter_async_context(surface.lifespan(_app))
                 await _assert_default_executor_is_ours(loop, platform_executor=executor)
-                if heap_freeze_enabled():
-                    freeze_heap()
                 yield
         finally:
-            # Let the collector reclaim the frozen startup objects once the surfaces are gone.
-            unfreeze_heap()
             # Probe after surface teardown so the check cannot delay resource cleanup.
             await _log_default_executor_ownership_at_shutdown(loop, platform_executor=executor)
     finally:

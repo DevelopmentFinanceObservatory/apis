@@ -8,13 +8,6 @@ reloads only when `build_id` changes. The recheck runs on a daemon thread
 started by a request, because background loops starve under
 `cpu_idle=true`. A failed reload, or a build over the memory budget, keeps
 the last good snapshot serving. Each swap runs the `on_swap` callbacks.
-
-A full collection of the replaced build's cycles and a freeze of the new
-build (`dfo_platform.heap.refreeze_heap`) run on the recheck thread only,
-since the collection holds the GIL for a few hundred milliseconds. The
-recheck thread runs it after its own swap, before the `on_swap` callbacks.
-A swap through `snapshot_current`, which a request awaits, marks it pending
-for the next recheck instead.
 """
 
 from __future__ import annotations
@@ -29,7 +22,6 @@ from dataclasses import dataclass
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from dfo_platform.heap import refreeze_heap
 from dfo_platform.singleton import RefCountedSingleton
 from origin_catalogue.artifact import (
     DEFAULT_MAX_RESIDENT_BYTES,
@@ -116,8 +108,6 @@ class CatalogueService:
         self._in_flight: concurrent.futures.Future[None] | None = None
         self._consecutive_failures = 0
         self._swap_callbacks: list[Callable[[], None]] = []
-        # Set by a swap that ran on a request path, cleared by the recheck that refreezes.
-        self._refreeze_pending = False
         # Read lock-free, since the GIL makes this reference's assignment and read atomic.
         self._loaded = _Loaded(snapshot=self._loader(artifact_uri), checked_at=clock())
 
@@ -150,7 +140,7 @@ class CatalogueService:
         """Reads `current.json` and returns a snapshot at least as recent as
         the build it names, waiting for any in-flight reload. Pointer and
         loader errors propagate and leave the served snapshot unchanged."""
-        return self._load_if_moved(refreeze=False)
+        return self._load_if_moved()
 
     def close(self) -> None:
         """Waits for an in-flight background reload to finish."""
@@ -176,23 +166,17 @@ class CatalogueService:
     def _run_refresh(self, future: concurrent.futures.Future[None]) -> None:
         try:
             try:
-                self._load_if_moved(refreeze=True)
+                self._load_if_moved()
             except Exception as exc:
                 self._record_reload_failure(exc)
             else:
                 self._consecutive_failures = 0
-            if self._refreeze_pending:
-                self._refreeze_pending = False
-                refreeze_heap()
         finally:
             with self._refresh_lock:
                 self._in_flight = None
             future.set_result(None)
 
-    def _load_if_moved(self, *, refreeze: bool) -> Catalogue:
-        """Loads the published build when it moved. On a change of build, `refreeze`
-        collects the replaced build's cycles here; without it the collection waits for the
-        next recheck."""
+    def _load_if_moved(self) -> Catalogue:
         with self._load_lock:
             old = self._loaded.snapshot
             published = read_published_pointer(self._artifact_uri)
@@ -201,22 +185,14 @@ class CatalogueService:
                 return old
             loaded = self._loader(self._artifact_uri)
             self._loaded = _Loaded(snapshot=loaded, checked_at=self._clock())
-        old_build_id, old_built_at = old.build_id, old.built_at
-        # The replaced build's cycles are collectable once this frame drops it.
-        del old
         logger.info(
             "origin catalogue: published build changed (%r built %s -> %r built %s)",
-            old_build_id,
-            old_built_at.isoformat(),
+            old.build_id,
+            old.built_at.isoformat(),
             loaded.build_id,
             loaded.built_at.isoformat(),
         )
-        if loaded.build_id != old_build_id:
-            if refreeze:
-                self._refreeze_pending = False
-                refreeze_heap()
-            else:
-                self._refreeze_pending = True
+        if loaded.build_id != old.build_id:
             self._run_swap_callbacks()
         return loaded
 

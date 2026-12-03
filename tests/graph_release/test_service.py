@@ -33,7 +33,6 @@ from datasets_api.ledger import ByteLedger, CallerClass
 from datasets_api.operation_store import LiveOperationStore
 from datasets_api.operations.oidc import FakeOidcVerifier
 from datasets_api.operations.worker_app import RUN_ROUTE_PATH, build_worker_app
-from dfo_platform.heap import freeze_heap, unfreeze_heap
 from graph_api.app import graph_surface
 from graph_release.context import ReleaseNotBound, bound_release, current_release
 from graph_release.format import (
@@ -348,29 +347,6 @@ class TestService:
         build_test_release(root, tables=_other_tables())
         _recheck(service, clock)
         assert handed_back[1:] == ["graph-release-recheck"]
-
-    def test_a_swap_collects_a_frozen_cycle_holding_the_replaced_release(
-        self, root: str, local_dir: Path
-    ):
-        """Under a frozen heap (`dfo_platform.heap.freeze_heap`), a reference cycle that
-        holds the replaced release is collected by its swap, and the new heap is frozen."""
-        build_test_release(root, tables=sample_tables())
-        clock = _Clock()
-        service = _service(root, local_dir, clock=clock)
-        served = service.snapshot()
-        # A cycle through the release, as a view or cache it holds may form.
-        object.__setattr__(served, "probe_cycle", [served])
-        replaced = weakref.ref(served)
-        del served
-        build_test_release(root, tables=_other_tables())
-        freeze_heap()
-        try:
-            _recheck(service, clock)
-
-            assert replaced() is None
-            assert gc.get_freeze_count() > 0
-        finally:
-            unfreeze_heap()
 
     def test_a_release_never_unlinks_the_file_of_a_part_its_loader_skipped(
         self, root: str, local_dir: Path

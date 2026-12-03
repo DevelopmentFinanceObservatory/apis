@@ -51,9 +51,6 @@ _SESSION_RELEASE_DIR = Path(tempfile.mkdtemp(prefix="session-graph-release-"))
 os.environ[URI_ENV_VAR] = (_SESSION_RELEASE_DIR / "releases").as_uri()
 # Every bundle render links to the public website origin, which the surfaces require.
 os.environ.setdefault("DFO_PUBLIC_SITE_URL", "https://site.example")
-# A test worker starts thousands of apps over one large heap, and the startup freeze's full
-# collection costs each of them 0.6 to 0.8 s there. The freeze tests turn it on.
-os.environ["DFO_FREEZE_HEAP"] = "false"
 
 # Surfaces acquire the catalogue and release services at construction, some during collection,
 # so both are in place for the whole session. Tests of either service isolate its singleton.
