@@ -29,6 +29,7 @@ import pytest
 import rfc8785
 from dfo_frame_grammar import build_frame_from_arrow
 from dfo_frame_grammar.grammar import REPORTING_ORGANISATION_COLUMN, UnitRequest
+from fastapi.testclient import TestClient
 
 from artifact_store import LiveArtifactInventory
 from dataset_store.snapshot import SnapshotRevoked
@@ -56,7 +57,7 @@ from datasets_api.default_enrichment import coverage_roles, enrichment_columns
 from datasets_api.doors import analysis as analysis_door
 from datasets_api.doors.definition import JudgedHead
 from datasets_api.doors.refresh import RefreshRebuildFailed
-from datasets_api.manifest_models import CoverageModel
+from datasets_api.manifest_models import CoverageModel, WarningModel
 from datasets_api.mint_models import GroupbyOptions, MintOptions
 from datasets_api.move_facts import serving_facts_stamp
 from datasets_api.operations.submit import OperationSubmitted
@@ -70,6 +71,7 @@ from datasets_api.version_store import (
     rendering_key_under,
 )
 from datasets_api.versions import NO_PARTY_ROLE, RENDER_FORMAT, SUM_RULE
+from datasets_api.warnings import reporters_summed_message
 from dfo_analysis_engine.frame_ref import FrameRef
 from dfo_analysis_engine.op_spec import Verb
 from materialise.content_version import mint_version
@@ -755,6 +757,7 @@ def test_a_groupby_rendered_in_memory_names_the_stat_vars_it_summed(
             coverage=CoverageModel(rows=2, dimensions=[]),
             artifacts=[],
             trace=_TWO_COUNTED,
+            warnings=[],
         ),
     )
     monkeypatch.setattr(analysis_roots, "head_rendering", lambda **_: None)
@@ -789,6 +792,80 @@ def test_a_groupby_rendered_in_memory_names_the_stat_vars_it_summed(
 
     assert resolved.dataset.content_version == derived_cv
     assert (resolved.summed_count, resolved.stat_vars_summed) == (2, ("A", "B"))
+
+
+@pytest.mark.parametrize(
+    ("rendering", "answers", "warns"),
+    [
+        pytest.param(RootRendering(columns=()), _CV, True, id="no-groupby"),
+        pytest.param(
+            RootRendering(columns=(), groupby={"by": ["time_period"], "op": "sum"}),
+            _CV,
+            True,
+            id="groupby-of-the-same-version",
+        ),
+        pytest.param(
+            RootRendering(columns=(), groupby={"by": ["time_period"], "op": "sum"}),
+            "cv_" + "2" * 32,
+            False,
+            id="groupby-making-another-version",
+        ),
+    ],
+)
+def test_a_root_rendered_in_memory_keeps_its_version_s_stored_reporters_summed(
+    monkeypatch: pytest.MonkeyPatch, rendering: RootRendering, answers: str, warns: bool
+) -> None:
+    """A summed groupby version whose rendering aged out is rendered in memory, which raises
+    no warning of its own. Where the rendering answers the version read, the root carries the
+    version's stored `reporters_summed`, as a root read from its servable file does; a
+    rendering making another version carries only what its own render raised."""
+    summed = WarningModel(
+        code="reporters_summed", severity="warn", message=reporters_summed_message()
+    )
+    monkeypatch.setattr(
+        analysis_roots,
+        "load_stored",
+        lambda **_: SimpleNamespace(
+            content_version=_CV,
+            coverage=CoverageModel(rows=2, dimensions=[]),
+            artifacts=[],
+            trace=_TWO_COUNTED,
+            move_facts=None,
+            warnings=[summed],
+        ),
+    )
+    monkeypatch.setattr(analysis_roots, "head_rendering", lambda **_: None)
+    monkeypatch.setattr(analysis_roots, "plan_unstored", _planned)
+    monkeypatch.setattr(
+        analysis_roots,
+        "render_unstored",
+        lambda **_: SimpleNamespace(
+            content_version=answers, artifact=None, data=b"", rows=1, frame=None, warnings=()
+        ),
+    )
+    deps = SimpleNamespace(
+        snapshot_reader=SimpleNamespace(
+            read_version=lambda *_: SimpleNamespace(
+                base_content_version=None, frame_summed=None, facts=None
+            )
+        ),
+        coverage=SimpleNamespace(snapshot=lambda: None),
+        code_index=_hierarchical_code_index(),
+        version_lister=None,
+    )
+    roots = LiveRootSource(
+        deps=deps,  # ty: ignore[invalid-argument-type]
+        recipes=Unwired("recipes"),  # ty: ignore[invalid-argument-type]
+        render=False,
+    )
+
+    resolved = roots.resolve(
+        DatasetRoot(spec_id=_SPEC, content_version=_CV, rendering=rendering),
+        latest=False,
+        trace_id=None,
+    )
+
+    assert resolved.reporters_summed is warns
 
 
 def test_a_frame_of_columns_is_named_by_them_and_by_its_kinds_stamp() -> None:
@@ -1389,6 +1466,160 @@ def test_verify_reads_a_root_rendered_in_memory_under_the_reservation_it_was_ren
     )
 
 
+def _store_latest_window(store: FakeVersionRecordDatasetStore, content_version: str) -> None:
+    """Store `content_version`'s coverage window as a `latest` window from 2021 to 2023, as a
+    group that held each StatVar at its own newest year stored it."""
+    with store.transaction() as tx:
+        row = tx.fetch_one(
+            "SELECT coverage, immutable_body FROM datasets.version_record "
+            "WHERE content_version = %s",
+            (content_version,),
+        )
+        assert row is not None
+        window = {"kind": "latest", "start_year": 2021, "end_year": 2023, "origin": "query"}
+        coverage = {**row["coverage"], "window": window}
+        tx.execute(
+            "UPDATE datasets.version_record SET coverage = %s, immutable_body = %s "
+            "WHERE content_version = %s",
+            (coverage, {**row["immutable_body"], "coverage": coverage}, content_version),
+        )
+
+
+_KEPT_STAT_VARS = {"by": ["time_period", "stat_var"], "op": "sum"}
+
+
+def _latest_spanning_versions() -> tuple[
+    TestClient, str, dict[str, str], FakeVersionRecordDatasetStore
+]:
+    """A client over a dataset version (`raw`), the versions a StatVar sum recorded from it in
+    Parquet (`summed`) and in CSV (`summed_csv`), and one a sum keeping `stat_var` recorded
+    (`kept`), each storing a `latest` window spanning 2021 to 2023 after it was minted. Its
+    two members decode to one StatVar on a summed axis, so every groupby adds them."""
+    store = FakeVersionRecordDatasetStore()
+    client = _client(
+        graph=_graph(),
+        sdmx_transport=_sdmx_transport(),
+        version_store=store,
+        code_index=_hierarchical_code_index(),
+        coverage=_coverage_service(),
+        recipe_store=LiveRecipeStore(store=store),
+        version_lister=LiveVersionLister(store=store),
+    )
+    spec_id, sidecar = _spec_id_and_sidecar()
+    versions = {
+        name: _mint(client, spec_id=spec_id, sidecar=sidecar, options=options)["content_version"]
+        for name, options in (
+            ("raw", _BARE),
+            ("summed", {**_BARE, "groupby": _STAT_VARS_SUM}),
+            ("summed_csv", {"format": "csv", "bundle": False, "groupby": _STAT_VARS_SUM}),
+            ("kept", {**_BARE, "groupby": _KEPT_STAT_VARS}),
+        )
+    }
+    for content_version in versions.values():
+        _store_latest_window(store, content_version)
+    return client, spec_id, versions, store
+
+
+@pytest.mark.parametrize(
+    ("named", "rendering", "refused"),
+    [
+        pytest.param(
+            "raw", {"columns": [], "groupby": _STAT_VARS_SUM}, True, id="raw-with-groupby"
+        ),
+        pytest.param(
+            "summed", {"columns": [], "groupby": _STAT_VARS_SUM}, True, id="summed-with-groupby"
+        ),
+        pytest.param("summed", {"columns": []}, True, id="summed-version-itself"),
+        pytest.param("summed", {}, True, id="summed-version-without-columns"),
+        pytest.param("summed_csv", {"columns": []}, True, id="summed-version-minted-as-csv"),
+        pytest.param("kept", {"columns": []}, True, id="a-sum-keeping-stat-var"),
+        pytest.param("raw", {"columns": []}, False, id="raw-unsummed"),
+        pytest.param("unknown", {"columns": []}, True, id="a-sum-recording-no-frame-flag"),
+        pytest.param("unknown_cut", {"columns": []}, False, id="a-cut-recording-no-frame-flag"),
+        pytest.param(
+            "unknown_ambiguous", {"columns": []}, True, id="a-cut-or-sum-recording-no-frame-flag"
+        ),
+    ],
+)
+def test_a_recorded_sum_of_a_latest_frame_spanning_several_years_is_refused(
+    named: str, rendering: dict, refused: bool
+) -> None:
+    """A dataset version and the versions groupbys recorded from it store a `latest` window
+    spanning 2021 to 2023. A root reading a groupby's sum, through the groupby or by naming
+    the summed version in any rendering, refuses `rollup_not_summable` on `stat_var` before
+    the recorded version is served, as a render of the sum refuses
+    (`render._reshape_groupby_collapse`). A groupby keeping `stat_var` still adds the family's members
+    the frame's StatVars decode to: here it records the very version the StatVar sum does.
+    The dataset version unsummed serves.
+
+    A derived version recorded before versions stated whether their frame is summed
+    (`frame_summed` null) is told apart by the files linked under it: one linking only
+    groupby files is a sum and refuses; one linking its party-totals cut's own file is a cut
+    and serves; one linking only files of a groupby over a cut, which a cut version and a
+    sum of a cut both link, cannot be told apart and refuses."""
+    client, spec_id, versions, store = _latest_spanning_versions()
+    if named.startswith("unknown"):
+        summed = versions["summed"]
+        with store.transaction() as tx:
+            tx.execute(
+                "UPDATE datasets.version_record SET frame_summed = NULL WHERE content_version = %s",
+                (summed,),
+            )
+            linked, *others = tx.fetch_all(
+                "SELECT * FROM datasets.version_artifact WHERE content_version = %s "
+                "AND rendering LIKE %s",
+                (summed, "%groupby%"),
+            )
+            if named == "unknown_cut":
+                cut = {"format": "parquet", "bundle": False, "layout": "frame"}
+                tx.execute(
+                    "INSERT INTO datasets.version_artifact (subject_id, content_version, "
+                    "artifact_digest, rendering_key, rendering, media_type) "
+                    "VALUES (%s, %s, %s, %s, %s, %s)",
+                    (
+                        linked["subject_id"],
+                        summed,
+                        linked["artifact_digest"],
+                        "cut-file",
+                        {**cut, "without_party_totals": True},
+                        linked["media_type"],
+                    ),
+                )
+            if named == "unknown_ambiguous":
+                for link in (linked, *others):
+                    tx.execute(
+                        "UPDATE datasets.version_artifact SET rendering = %s "
+                        "WHERE content_version = %s AND rendering_key = %s",
+                        (
+                            {**link["rendering"], "without_party_totals": True},
+                            summed,
+                            link["rendering_key"],
+                        ),
+                    )
+        named = "summed"
+    tree = {
+        "verb": "aggregate",
+        "arguments": {"aggregation": "sum", "group_by": ["stat_var"]},
+        "inputs": {
+            "data": {
+                "spec_id": spec_id,
+                "content_version": versions[named],
+                "rendering": rendering,
+            }
+        },
+    }
+
+    response = client.post("/api/datasets/analysis", json={"tree": tree})
+
+    if not refused:
+        assert response.status_code == 200, response.text
+        return
+    assert response.status_code == 422, response.text
+    body = response.json()
+    assert body["code"] == "rollup_not_summable"
+    assert body["issues"] == [{"pointer": "/options/groupby", "axis": "stat_var"}]
+
+
 def _summed_stat_vars(client, data: dict, *, latest: bool = False) -> dict:
     """The ref member of a sum over `data`'s StatVars, which must answer."""
     tree = {
@@ -1937,6 +2168,10 @@ _FOLD_FINGERPRINTS = {
     3: "4ecfd12c6ca3e9be09e632f19486f4ce92e59f047f70f848bef2dd10391e48d2",
     4: "73fa6edacaafceda7a1513eb10d0a173cdbb8f3fb78be7e3e6d285ce409ecdd2",
     5: "47760bdba7d24fb09b74383c8ce024342ef0ff1c497c021ce2757a44f6892f31",
+    6: "a4d92287a1936bf4af275423d3c69e4f9a4ade201f5fa196d62addb2e047b0ed",
+    7: "0d117ff38f3231356ca68af9edb9ca4dcee484e06abaffed608901bb36b79787",
+    8: "7359c4d08fb64007bf5998ab4fbe3e41e6f71ce82d94cd07c49bf03c425b482b",
+    9: "18e4cd234df3b565408c79a35e7d1c124c7bb22e1f145a1616d5a5cf2c59dc33",
 }
 
 # The checkout's root, whose source files outside `.venv` hold the repository's own modules.

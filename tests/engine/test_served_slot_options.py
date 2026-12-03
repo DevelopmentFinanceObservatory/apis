@@ -1117,8 +1117,10 @@ _TWO_DONORS_DIFFERENT_LAST_YEARS = [
     [
         pytest.param({}, (_MODALITY, "CRSCooperationModalityC01"), {}, True, id="unbound-slot"),
         pytest.param({}, (_FLOW, _OOF), {}, True, id="bound-slot"),
+        # A `latest` read serves 2021, the year the answer's members elect together, which
+        # technical assistance alone holds of Germany's aid.
         pytest.param(
-            {}, (_MODALITY, "CRSCooperationModalityC01"), {"window": "latest"}, True, id="latest"
+            {}, (_MODALITY, "CRSCooperationModalityD02"), {"window": "latest"}, True, id="latest"
         ),
         pytest.param(
             {},

@@ -15,15 +15,17 @@ import pytest
 
 import series_coverage.index as coverage_index_module
 from origin_catalogue import bound_catalogue
-from series_coverage.coverage_types import ServedExtent
+from series_coverage.coverage_types import MissingYear, SeriesSelection, ServedExtent
 from series_coverage.index import (
     BoundRoles,
     CoverageIndex,
     Estimate,
     KeptFacets,
+    LatestRead,
     PairRows,
     ProvenanceShape,
     elected_year,
+    series_keys,
 )
 from series_coverage.schema import FacetMetadata, RoleNames, YearHorizon
 from tests._group_order import reverse_group_by
@@ -932,6 +934,122 @@ def test_a_two_variable_headline_names_the_newest_elected_year_and_counts_its_va
     assert extent == ServedExtent(rows=10, series=10, first_year=2024, last_year=2025)
     assert idx.elected_headline(variables=variables) == (elected, 4)
     assert idx.elected_headline(variables=["Unknown"]) == ({}, None)
+
+
+def test_a_latest_headline_states_the_series_without_its_year_and_their_latest_years() -> None:
+    """The variable elects 2024, which nine of eleven donors hold. Two hold 2023 at the
+    latest, a third ends in 2022 and a fourth in 2019, so four series have no value in 2024
+    and end between 2019 and 2023. Donor 0 also holds a series of another facet ending in
+    2020, which counts for nothing: its other facet holds 2024 for the same series."""
+    rows = [
+        *_donor_rows(_WINDOW_SV, {2025: 5, 2024: 9, 2023: 11}),
+        (_WINDOW_SV, _WINDOW_FACET, _donor(11), KEN, [2021, 2022]),
+        (_WINDOW_SV, _WINDOW_FACET, _donor(12), KEN, [2019]),
+        (_WINDOW_SV, "facet/other", _donor(0), KEN, [2020]),
+    ]
+    idx = _election_index(rows)
+
+    elected = idx.elected_years(variables=[_WINDOW_SV])
+    headline = idx.headline(variables=[_WINDOW_SV], elected=elected)
+
+    assert elected == {_WINDOW_SV: 2024}
+    assert headline is not None
+    assert (headline.year, headline.series) == (2024, 9)
+    assert headline.missing == MissingYear(series=4, start_year=2019, end_year=2023)
+
+
+def test_a_latest_headline_states_no_series_without_its_year_when_every_series_holds_it() -> None:
+    """Every series holds 2024, the year the read serves, so none is missing it."""
+    idx = _election_index(_donor_rows(_WINDOW_SV, {2024: 3, 2023: 3}))
+
+    headline = idx.headline(variables=[_WINDOW_SV], elected={_WINDOW_SV: 2024})
+
+    assert headline is not None
+    assert (headline.year, headline.missing) == (2024, None)
+
+
+@pytest.mark.parametrize(
+    ("served", "read", "series", "missing"),
+    [
+        pytest.param([1, 2, 3, 4], None, 4, (1, 2023, 2023), id="one-unserved"),
+        pytest.param([0, 1, 2], None, 3, (2, 2023, 2023), id="two-unserved"),
+        pytest.param([1, 2], [0, 1, 2], 4, (1, 2023, 2023), id="two-unread"),
+    ],
+)
+def test_a_latest_headline_counts_a_series_its_read_did_not_serve_as_missing_the_year(
+    served: list[int], read: list[int] | None, series: int, missing: tuple[int, int, int]
+) -> None:
+    """The index dates five donors' series to 2024, which they elect. A series the read
+    read and its cross-section does not hold counts among those missing the year, at its
+    newest indexed year before it, 2023, and is left out of the year's counts. A series the
+    read did not read counts in 2024 as the index dates it. `recent_years` keeps the index's
+    counts of all five."""
+    idx = _election_index(_donor_rows(_WINDOW_SV, {2024: 5, 2023: 5}))
+
+    headline = idx.headline(
+        variables=[_WINDOW_SV],
+        elected={_WINDOW_SV: 2024},
+        latest_read=LatestRead(
+            served=series_keys((_WINDOW_SV, KEN, _donor(i)) for i in served),
+            read=None if read is None else series_keys((_WINDOW_SV, KEN, _donor(i)) for i in read),
+        ),
+    )
+
+    assert headline is not None
+    assert (headline.year, headline.series) == (2024, series)
+    assert headline.missing == MissingYear(*missing)
+    assert headline.recent_years[0].series == 5
+
+
+@pytest.mark.parametrize(
+    ("held", "read", "missing"),
+    [
+        pytest.param(None, None, (1, 2022, 2022), id="index-dated"),
+        pytest.param([0], None, (1, 2022, 2022), id="read-holding-the-index-dated-series"),
+        pytest.param([0, 1], None, None, id="read-holding-a-series-the-index-leaves-undated"),
+        pytest.param([], None, (2, 2022, 2023), id="read-holding-nothing"),
+        pytest.param([], [1], (1, 2022, 2022), id="an-unread-series-the-index-dates"),
+    ],
+)
+def test_missing_year_counts_against_the_read_and_dates_before_the_year(
+    held: list[int] | None, read: list[int] | None, missing: tuple[int, int, int] | None
+) -> None:
+    """Three donors' series: one holding 2023 and 2024, one 2022 and 2025, a gap at 2024,
+    and one 2025 alone, read at 2024. A series the read read and its cross-section does not
+    hold is missing, at its newest indexed year before 2024: the gapped series at 2022,
+    never at 2025. The series holding 2025 alone has no year before 2024 and is not stated.
+    A series the read holds is not missing, though the index does not date it in 2024, and
+    with no read the index's own dating decides, as it does for a series the read did not
+    read (`read`): read at the gapped series alone, the first series, which the index dates
+    in 2024, is not missing."""
+    years = {0: [2023, 2024], 1: [2022, 2025], 2: [2025]}
+    idx = _election_index(
+        [(_WINDOW_SV, _WINDOW_FACET, _donor(i), KEN, held_years) for i, held_years in years.items()]
+    )
+
+    stated = idx.missing_at(
+        selection=SeriesSelection(variables=[_WINDOW_SV]),
+        latest_read=None
+        if held is None
+        else LatestRead(
+            served=series_keys((_WINDOW_SV, KEN, _donor(i)) for i in held),
+            read=None if read is None else series_keys((_WINDOW_SV, KEN, _donor(i)) for i in read),
+        ),
+        year=2024,
+    )
+
+    assert stated == (None if missing is None else MissingYear(*missing))
+
+
+def test_a_window_headline_states_no_series_without_its_year() -> None:
+    """A read of a window serves every year in it, so its headline states no series
+    missing its latest year, whatever series end earlier."""
+    idx = _election_index(_donor_rows(_WINDOW_SV, {2024: 3, 2023: 5}))
+
+    headline = idx.headline(variables=[_WINDOW_SV])
+
+    assert headline is not None
+    assert (headline.year, headline.missing) == (2024, None)
 
 
 @pytest.mark.parametrize("offset", [0, 1])

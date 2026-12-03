@@ -600,7 +600,7 @@ def _served_keys(plan: ReadPlan) -> dict[str, dict[_FacetKey, Callable[[], _Serv
     expansion of those rows (`_ServedRows`), which runs only for a key whose rows convert.
 
     A per-series read keys each served series' group facets, and under `latest` reads each
-    series in the year of its StatVar's one period alone (`PairPlan.series_dates`), the
+    series in the year of the read's one period alone (`PairPlan.series_dates`), the
     period a latest read serves and every served series holds (`PairPlan.served`). A bulk
     read keys its served members under the lead's unit and provenance, which every facet
     its group's selection serves (`BulkPlan.selected`) and every facet continuing the lead

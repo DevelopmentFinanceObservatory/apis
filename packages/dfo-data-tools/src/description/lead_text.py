@@ -302,7 +302,8 @@ def _partial_label(period: str) -> str:
 
 def value_words(value: float, unit: Unit, vocabulary: Vocabulary) -> str | None:
     """`value` in words with `unit` (`_number`), with a currency's symbol (`CURRENCY_SYMBOLS`)
-    ahead of it or its noun after it, a percentage as "4.2%", a rate's base after it, any other
+    ahead of it or its noun after it, a percentage as "4.2%", a growth rate stored as a fraction
+    as "+4.2%", a rate's base after it, any other
     unit's label after it, and a price basis the unit states in brackets at the end. A
     composed unit reads "<numerator value> per <denominator> (<basis>)", the denominator
     "person" when the code index lists its variable as a count of people (`_counts_people`)
@@ -342,6 +343,9 @@ def _unit_value(value: float, unit: SimpleUnit, vocabulary: Vocabulary) -> str:
         return f"{_words(value)} {noun}"
     if classed is not None and classed.kind == "percent":
         return f"{_in_full(value)}%"
+    if classed is not None and classed.kind == "relative_change":
+        # A growth rate is stored as a fraction of its start value: 0.3158 reads "+31.6%".
+        return f"{'+' if value > 0 else ''}{_in_full(value * 100)}%"
     if ref is not None and isinstance(rate := parse_unit(ref), Rate):
         return f"{_words(value)} {rate_phrase(rate)}"
     label = unit_label(unit, vocabulary)

@@ -20,8 +20,14 @@ refuses `snapshot_revoked` (410) before `If-None-Match` is compared, so a 304 ne
 revocation. An unknown version, and a version that holds no record, refuse
 `snapshot_not_found` (404); an unregistered `spec_` id refuses `spec_not_found` (404).
 
-A description costs the record read, for a computed version one read of the records of the
-inputs it was computed from, code-index lookups for codes, one batched label read for the places,
+A version's `reporters_combined` verdict is the one the warnings its manifest serves give
+(`description_record.served_record`): a dataset version's stored warnings, and a computed
+version's derived manifest warnings, read from its serving run row under the request's code
+index (`derived.served_run_warnings`), so the door reads no frame.
+
+A description costs the record read, for a computed version one read of its recipe and run
+warning rows in one transaction (`RecipeReader.read_recipe_with_warnings`) and one read of the
+records of the inputs it was computed from, code-index lookups for codes, one batched label read for the places,
 organisations, variables and unindexed properties the version's record names and those each
 input's title names (`EnrichmentLookup.lookup`), and the source citations with their documents
 (`materialise.provenance_doc.read_source_citations`) of the sources the version credits, or for
@@ -65,13 +71,20 @@ from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import TypeAdapter, ValidationError
 
+from code_index.members import overlapping_reporters
 from code_index.query import CodeIndex
 from code_index.shared import get_measure_index
-from dataset_store.snapshot import SnapshotNotFound, SnapshotRevoked, read_servable_version
+from dataset_store.snapshot import (
+    ManifestFacts,
+    SnapshotNotFound,
+    SnapshotRevoked,
+    read_servable_version,
+)
 from datasets_api import routing  # noqa: F401 -- registers the route converter
 from datasets_api.codes_snapshot import SpecNotFound
 from datasets_api.deps import Deps, DepsCell
-from datasets_api.description_record import named_refs, title_named, unlabelled
+from datasets_api.derived import served_run_warnings
+from datasets_api.description_record import named_refs, served_record, title_named, unlabelled
 from datasets_api.doors.snapshot import read_under_served_id
 from datasets_api.headers import no_store_headers
 from datasets_api.publish_models import OcvContentVersion, OpsSpecId
@@ -210,6 +223,18 @@ def _read_servable_record(
     record = deps.description_store.read_description(id=subject_id, content_version=content_version)
     if record is None:
         raise SnapshotNotFound(id=subject_id, content_version=content_version)
+    facts = servable.version.facts
+    record = served_record(
+        record,
+        warnings=facts.warnings
+        if isinstance(facts, ManifestFacts)
+        else served_run_warnings(
+            deps.recipe_store,
+            spec_id=subject_id,
+            content_version=content_version,
+            serving_policy=overlapping_reporters(deps.code_index),
+        ),
+    )
     return Described(record=record, marked=servable.version.facts.incomplete_after)
 
 

@@ -709,7 +709,7 @@
   "latest/destination": {
     "bulk_preview": {
       "entities": {
-        "financingProvider": 87
+        "financingProvider": 84
       },
       "facet_id": "17650800455313554206",
       "order": "ranked",
@@ -721,19 +721,19 @@
       ],
       "time_period": null,
       "to_fetch": {
-        "pairs": 9192,
-        "sha256": "4541149150cc34b5035cc24dcf2b3fd2f3e2fe957c8ee4513fe1ae012b4d3428"
+        "pairs": 6179,
+        "sha256": "30ccb542b6e7463e685d4f656e11725ce95c752592229c93a6e6adf06d7bedc8"
       },
-      "total_population": 9192,
+      "total_population": 6179,
       "unshipped_obs": 0
     },
-    "sha256": "fad8ad32906290cf055c827e2889ab627851e6c8a5acb2ae416749d9fd8d8327",
+    "sha256": "f2230d2a300e070e5a5ce930cd415355e2f07bedd659f80b8e96ae7d5626963c",
     "summary": {
       "candidate_count": 3913,
       "coverage": {
         "dimensions": [
           {
-            "count": 151,
+            "count": 150,
             "label": "recipients",
             "residual_count": 20
           },
@@ -742,7 +742,7 @@
             "label": "sources"
           },
           {
-            "count": 3913,
+            "count": 1937,
             "label": "variables"
           }
         ],
@@ -750,7 +750,7 @@
         "kind": "breadth",
         "window": {
           "end_year": 2024,
-          "start_year": 1973
+          "start_year": 2024
         }
       },
       "discovered_scope": {
@@ -760,8 +760,13 @@
         "role_name": "financingRecipient"
       },
       "headline": {
+        "missing_year": {
+          "end_year": 2023,
+          "series": 20997,
+          "start_year": 1973
+        },
         "named_window": null,
-        "observations": 6092,
+        "observations": 6179,
         "recent_years": [
           {
             "observations": 6179,
@@ -795,7 +800,7 @@
           "financingProvider": 84,
           "financingRecipient": 150
         },
-        "series": 6092,
+        "series": 6179,
         "year": 2024,
         "year_named": false
       },
@@ -807,7 +812,7 @@
   "latest/origin": {
     "bulk_preview": {
       "entities": {
-        "financingProvider": 87
+        "financingProvider": 84
       },
       "facet_id": "17650800455313554206",
       "order": "ranked",
@@ -819,19 +824,19 @@
       ],
       "time_period": null,
       "to_fetch": {
-        "pairs": 9192,
-        "sha256": "4541149150cc34b5035cc24dcf2b3fd2f3e2fe957c8ee4513fe1ae012b4d3428"
+        "pairs": 6179,
+        "sha256": "30ccb542b6e7463e685d4f656e11725ce95c752592229c93a6e6adf06d7bedc8"
       },
-      "total_population": 9192,
+      "total_population": 6179,
       "unshipped_obs": 0
     },
-    "sha256": "aa8dfdb24c71668a9d2ee3c693843c87e221804cc56aace80106775efd2beae9",
+    "sha256": "18b7a9e59405df791e4fc5aa1d29b8ffce09da4c90616157a08198548f578f82",
     "summary": {
       "candidate_count": 3913,
       "coverage": {
         "dimensions": [
           {
-            "count": 87,
+            "count": 84,
             "label": "providers"
           },
           {
@@ -839,7 +844,7 @@
             "label": "sources"
           },
           {
-            "count": 3913,
+            "count": 1937,
             "label": "variables"
           }
         ],
@@ -847,7 +852,7 @@
         "kind": "breadth",
         "window": {
           "end_year": 2024,
-          "start_year": 1973
+          "start_year": 2024
         }
       },
       "discovered_scope": {
@@ -857,8 +862,13 @@
         "role_name": "financingProvider"
       },
       "headline": {
+        "missing_year": {
+          "end_year": 2023,
+          "series": 20997,
+          "start_year": 1973
+        },
         "named_window": null,
-        "observations": 6092,
+        "observations": 6179,
         "recent_years": [
           {
             "observations": 6179,
@@ -892,7 +902,7 @@
           "financingProvider": 84,
           "financingRecipient": 150
         },
-        "series": 6092,
+        "series": 6179,
         "year": 2024,
         "year_named": false
       },
