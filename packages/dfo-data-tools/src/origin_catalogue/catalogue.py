@@ -992,7 +992,12 @@ def release_walk_current(pages: WalkPages, *, build_id: str) -> bool:
     answers. Either case logs one WARNING line, `origin_catalogue_walk_stale` followed by a
     JSON object. A mismatch logs once per catalogue build and release. A build with no
     ingestion logs once per build, with `catalogue_ingestion` null and no release fields. Raises
-    `graph_release.context.ReleaseNotBound` with no release bound and an ingestion recorded."""
+    `graph_release.context.ReleaseNotBound` with no release bound and an ingestion recorded.
+
+    The check covers the DFO import alone. The pages and walk rows were read through our mixer
+    from the public base Data Commons graph, which publishes no revision, so they serve under
+    the same ISO-week base freshness as the `base` arc table: the ISO week in the build identity
+    bounds base staleness to a week."""
     ours = pages.ingestion
     if ours is None:
         if _first_stale((build_id, None)):

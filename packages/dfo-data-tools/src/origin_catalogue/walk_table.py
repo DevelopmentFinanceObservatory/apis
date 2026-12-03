@@ -35,6 +35,14 @@ reads them from our mixer. This stage stores both reads in the build:
 
 The `walk` table stays out of `ArcTables.arcs`, so it changes no family summary, no
 `Catalogue.held_arcs` answer and no reader of a listed variable.
+
+Pages and arcs are read through our mixer, which answers base nodes from the public base
+Data Commons graph. That graph publishes no revision, so the walk table carries and serves
+under the same ISO-week base freshness as the `base` arc table. Rows and labels carry while
+the published build's `job.base_tables_key`, which holds the ISO week, equals the new
+build's and that build recorded the same `walk_code`. Serving checks the DFO import
+(`catalogue.release_walk_current`), which catches an ingestion, and the ISO week in the
+build identity bounds base staleness to a week.
 """
 
 from __future__ import annotations
