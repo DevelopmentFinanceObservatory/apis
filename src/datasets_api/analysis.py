@@ -1147,7 +1147,8 @@ class ResolvedRoot:
     version records it, `None` where the reader has none. `source` is the reader's own handle.
     `summed_count` is how many StatVars a groupby summed into the frame, 0 where it sums none,
     and `stat_vars_summed` names them as bare dcids as far as its version's trace does. `sum_refused` is the `{axis, precondition}` of the `rollup_not_summable`
-    a sum the planner implied met, the root then read unsummed (`RootSource.resolve`).
+    a sum the planner implied met, the root then read unsummed (`RootSource.resolve`), and
+    `sum_refused_by` the `by` that sum was implied with, which the line logging it names.
     `carried` is what the move facts of its rendering state about its measure and periods
     (`calls.CarriedFacts`), `None` where its rendering states no move facts, which a run reads
     as every fact unknown. `reporters_summed` is whether the version's own sum warns
@@ -1196,6 +1197,7 @@ class ResolvedRoot:
         return {**read, "base_content_version": base}
 
     sum_refused: Mapping[str, str] | None = None
+    sum_refused_by: tuple[str, ...] | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -3550,8 +3552,9 @@ def merged_roots[R: ResolvedRoot](
     words is planned twice (`_Plan.root`), and reads one frame when the words imply the same
     rendering, as they do for a root of one StatVar, so the recipe, its ids and the rows read
     are those of a tree naming the root once. Two request roots that resolve alike stay two.
-    A merged root keeps the first `sum_refused` among those it merges, and names `stat_var`
-    when any of them did (`ResolvedRoot.stat_var_named`)."""
+    A merged root keeps the first `sum_refused` among those it merges, with the `by` it is
+    logged with (`sum_refused_by`), and names `stat_var` when any of them did
+    (`ResolvedRoot.stat_var_named`)."""
     index: dict[int, int] = {}
     kept: list[R] = []
     first: dict[tuple[str, bytes], int] = {}
@@ -3565,6 +3568,7 @@ def merged_roots[R: ResolvedRoot](
             kept[first[key]] = replace(
                 held,
                 sum_refused=held.sum_refused or root.sum_refused,
+                sum_refused_by=held.sum_refused_by or root.sum_refused_by,
                 stat_var_named=held.stat_var_named or root.stat_var_named,
             )
         index[at] = first[key]
