@@ -358,21 +358,38 @@ def _direction_corpus_queries() -> list[str]:
 def _direction_corpus_collect(*, harvest_path: Path) -> None:
     """Run extraction over direction queries and append every requested key to the shared file.
 
-    Extraction reads no graph, so this collector runs in-process. A fresh `FakeLLM` per query
+    Extraction reads no live graph, so this collector runs in-process, under the release the
+    suite serves (`tests.graph_release.support.build_session_release`), published to a
+    temporary directory and bound as a request binds its own. A fresh `FakeLLM` per query
     reloads fixtures written earlier in the same pass. The key hashes the query and the
     system prompt template, with its year left as `[[YEAR]]`, so the collector needs no
     pinned date.
     """
+    from graph_release.context import bound_served_release
+    from graph_release.service import ReleaseService
     from search.engine.extract import extract as _extract
     from tests.fixtures import FakeLLM
+    from tests.graph_release.support import build_session_release
 
     old_env = os.environ.get(HARVEST_MISS_PATH_ENV)
     os.environ[HARVEST_MISS_PATH_ENV] = str(harvest_path)
     try:
-        for query in _direction_corpus_queries():
-            # FakeLLM logs the miss before raising.
-            with contextlib.suppress(MissingFixtureError):
-                asyncio.run(_extract(query, llm=FakeLLM()))
+        with tempfile.TemporaryDirectory(prefix="harvest-release-") as root_dir:
+            root = Path(root_dir)
+            (root / "releases").mkdir()
+            uri = (root / "releases").as_uri()
+            build_session_release(uri)
+            local_dir = root / "local"
+            local_dir.mkdir()
+            service = ReleaseService(uri=uri, local_dir=local_dir)
+            try:
+                with bound_served_release(service):
+                    for query in _direction_corpus_queries():
+                        # FakeLLM logs the miss before raising.
+                        with contextlib.suppress(MissingFixtureError):
+                            asyncio.run(_extract(query, llm=FakeLLM()))
+            finally:
+                service.close()
     finally:
         if old_env is None:
             os.environ.pop(HARVEST_MISS_PATH_ENV, None)
