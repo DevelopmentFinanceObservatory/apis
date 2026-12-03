@@ -9,6 +9,9 @@ from .vocab import MeasureAskedKind, WindowAskedKind
 # The datasets the code index declares, the most a request excludes. A test pins the
 # relation.
 MAX_EXCLUDED_DATASETS = 32
+# The measure axes the code index declares, the most measure values an answer holds. A test
+# pins the relation.
+MAX_MEASURE_AXES = 6
 
 
 class AskedMeasure(StrictModel):
@@ -45,6 +48,7 @@ class PartAsked(StrictModel):
 
     measure: list[AskedMeasure] = Field(
         default_factory=list,
+        max_length=MAX_MEASURE_AXES,
         description=(
             "each measure axis the identity holds a value on, in the code index's measure "
             "axis order, with whether the request named that value. [] for an identity "

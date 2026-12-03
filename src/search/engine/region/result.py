@@ -54,6 +54,7 @@ from search.models import (
     PartOrigin,
     PartScope,
     ResolvedQualifier,
+    ResubmitIdentityEntry,
     RoleAxis,
     SlotOptions,
     Spec,
@@ -73,6 +74,7 @@ if TYPE_CHECKING:
     from search.engine.region.scope_decision import ScopeDecision
     from search.engine.retrieval.coverage import CoverageForm
     from search.engine.retrieval.read_plan import ReadPlan
+    from search.engine.sources.mint import OriginMint
 
 FacetPredicate = Callable[[Facet], bool]
 """Test whether a facet passes one axis's filter, including computed filters.
@@ -322,6 +324,14 @@ class RegionResult:
     # (`dataset_resubmit._carried_asked`). Its part's `asked` reads them
     # (`engine.asked.part_asked`). None on every other door and part.
     carried_asked: PartAsked | None = None
+    # The origin's rows the dataset_resubmit door minted to decide whether the answer is one
+    # of the origin's sources (`sources.wire.origin_offers`), which the part's listing reuses
+    # (`sources.wire.PartReading.minted`). None on every other door and part.
+    origin_mint: OriginMint | None = None
+    # The identity entry a dataset_resubmit door answered this part from, which a no_data
+    # answer posts again as its entry (`Part.entry`), so the part stays editable. None on
+    # every other door and entry kind.
+    posted_entry: ResubmitIdentityEntry | None = None
     # The member provenances the part's source mentions exclude (`SourceScope.excluded`), or
     # those a dataset resubmit entry echoes (`ResubmitIdentityEntry.excluded_sources`), on
     # every result of the part. A scope rebuilt over its answer reads them
@@ -343,6 +353,11 @@ class RegionResult:
     # candidates part reads each reading with its echo (`render.assumptions.assumptions_for`);
     # a reading absent here echoed none. Empty on every other door.
     reading_assumption_echoes: Mapping[str, tuple[Assumption, ...]] = field(default_factory=dict)
+    # What each reading of a dataset resubmit candidates entry keeps of the `asked` its
+    # candidate echoed (`ResubmitCandidate.asked`, `engine.asked.carried_asked`), keyed by
+    # the rebuilt reading's spec_id, which its pick entry reads
+    # (`CandidatesPart.reading_entries`). Empty on every other result.
+    reading_carried_asked: Mapping[str, PartAsked] = field(default_factory=dict)
     # Unawaited coverage probe for streamed slot options, sent after `response`.
     # It leaves `specs[].slot_options` and the buffered response unchanged.
     # Its events and warnings feed the terminal `done` event.
@@ -575,6 +590,7 @@ def unserved_scope_refusal(region: RegionResult) -> RegionResult | None:
         unapplied_qualifier_warnings=region.unapplied_qualifier_warnings,
         name_corrections=region.name_corrections,
         origin=region.origin,
+        posted_entry=region.posted_entry,
         degraded=True,
     )
 

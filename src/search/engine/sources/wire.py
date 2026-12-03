@@ -22,6 +22,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
 
+from code_index.composites import provenance_datasets
 from code_index.shared import get_index
 from search.engine.asked import part_asked
 from search.engine.deadline import _await_bounded
@@ -36,10 +37,12 @@ from search.models import (
     EntityGroup,
     EntityRoleKey,
     IdentityBindingValue,
+    IdentityWindowLatest,
     NoDataPart,
     Operation,
     OriginPublisher,
     Part,
+    PartAsked,
     PartOrigin,
     PartSource,
     PartSourceYears,
@@ -57,7 +60,7 @@ from search.models import (
 from search.scope.composite import composite_exclusions
 from series_coverage.shared import CoverageSnapshot
 
-from .mint import GreyedSource, MintedSource, SourceOffer, mint_sources
+from .mint import GreyedSource, MintedSource, OriginMint, mint_sources
 
 if TYPE_CHECKING:
     from search.engine.region import RegionResult
@@ -105,12 +108,15 @@ class PartReading:
     same-shape merge, the one a minted row of the answer states. `excluded` are the
     provenances the part's source mentions exclude that a composite reads as a component
     table (`DefinitePart.excluded_sources`, `composite.composite_exclusions`), which every
-    request of its rows echoes."""
+    request of its rows echoes. `minted` are the origin's rows the dataset_resubmit door
+    minted to keep the origin (`RegionResult.origin_mint`), which the listing reuses where
+    they were minted for the same inputs."""
 
     origin: PartOrigin | None
     entry: ResubmitEntry | None
     answered: str | None = None
     excluded: frozenset[str] = frozenset()
+    minted: OriginMint | None = None
 
 
 async def listed_sources(
@@ -168,7 +174,13 @@ def part_reading(region: RegionResult, part: Part) -> PartReading:
     excluded = _excluded(region, part)
     origin = part.origin or _guarded(lambda: _own_origin(region, part), what="origin", part=part)
     answered = region.spec.spec_id if isinstance(part, DefinitePart) else None
-    return PartReading(origin=origin, entry=part.entry, answered=answered, excluded=excluded)
+    return PartReading(
+        origin=origin,
+        entry=part.entry,
+        answered=answered,
+        excluded=excluded,
+        minted=region.origin_mint,
+    )
 
 
 def with_entry[P: Part](part: P, region: RegionResult | None) -> P:
@@ -195,7 +207,52 @@ def with_entry[P: Part](part: P, region: RegionResult | None) -> P:
         what="entry",
         part=part,
     )
-    return part.model_copy(update={"entry": entry})
+    if not isinstance(part, CandidatesPart) or entry is None:
+        return part.model_copy(update={"entry": entry})
+    picks = _guarded(
+        lambda: _reading_entries(region, part, excluded=excluded), what="pick entries", part=part
+    )
+    return part.model_copy(update={"entry": entry, "reading_entries": picks or {}})
+
+
+def _reading_asked(region: RegionResult | None, spec: Spec) -> PartAsked | None:
+    """What a candidates part's question asked of the reading answering with `spec`
+    (`asked.part_asked`): read from the question, or kept from the candidate's echo on a
+    set a dataset_resubmit candidates entry rebuilt (`RegionResult.reading_carried_asked`).
+    None with no region."""
+    if region is None:
+        return None
+    return part_asked(
+        spec,
+        named=region.named_measure,
+        posted=region.posted_identity,
+        origin=None,
+        excluded=region.excluded_sources,
+        carried=region.reading_carried_asked.get(spec.spec_id),
+    )
+
+
+def _reading_entries(
+    region: RegionResult | None, part: CandidatesPart, *, excluded: frozenset[str]
+) -> dict[str, ResubmitIdentityEntry]:
+    """The identity entry that picks each reading `part` shows, keyed by its spec_id
+    (`CandidatesPart.reading_entries`): its identity in the window its question asked for
+    (`_asked_identity`), its groups and `reading_assumptions`, the part's operations, its
+    `separate` flag and `excluded`, and what the question asked of it (`_reading_asked`)."""
+    picks: dict[str, ResubmitIdentityEntry] = {}
+    for spec in part.candidates.specs:
+        asked = _reading_asked(region, spec)
+        picks[spec.spec_id] = ResubmitIdentityEntry(
+            variable_text=part.variable_text or "",
+            identity=_asked_identity(spec.definition.identity, asked),
+            entity_groups=_entity_groups(spec),
+            separate=part.separate,
+            operations=list(part.operations),
+            assumptions=part.reading_assumptions.get(spec.spec_id),
+            asked=asked,
+            excluded_sources=sorted(excluded),
+        )
+    return picks
 
 
 def _excluded(region: RegionResult, part: Part) -> frozenset[str]:
@@ -261,19 +318,23 @@ def _part_entry(
 ) -> ResubmitEntry:
     """The dataset_resubmit entry that reproduces `part` as it stands, each carrying its
     operations and `separate` flag. A definite part posts its region's Spec, its own answer
-    before any same-shape merge, with that Spec's groups, its assumptions, its `asked`,
-    `origin` and `excluded`, so the door merges it again as it merged it here. A candidates
+    before any same-shape merge, its window the one its question asked for
+    (`_asked_identity`), with that Spec's groups, its assumptions, its `asked`, `origin`
+    and `excluded`, so the door merges it again as it merged it here. A candidates
     part posts each reading it shows with its groups and `reading_assumptions`, and
     `excluded`. A no_data or unsupported part posts a placeholder of its reason or code, a
     no_data one carrying `origin` and `excluded`, which the door restates with no read and
-    no model call; a parsed entry of its restatement would bind it again."""
+    no model call; a parsed entry of its restatement would bind it again. A no_data part a
+    dataset_resubmit identity entry answered posts that entry again, the identity and
+    `asked` it posted with the origin the part carries, so an edit that answers no data
+    stays editable (`RegionResult.posted_entry`)."""
     variable_text = part.variable_text or ""
     operations = list(part.operations)
     if isinstance(part, DefinitePart):
         spec = part.spec if region is None else region.spec
         return ResubmitIdentityEntry(
             variable_text=variable_text,
-            identity=spec.definition.identity,
+            identity=_asked_identity(spec.definition.identity, part.asked),
             entity_groups=_entity_groups(spec),
             separate=part.separate,
             operations=operations,
@@ -289,15 +350,27 @@ def _part_entry(
             truncated=part.candidates.truncated,
             candidates=[
                 ResubmitCandidate(
-                    identity=spec.definition.identity,
+                    identity=_asked_identity(spec.definition.identity, asked),
                     entity_groups=_entity_groups(spec),
                     assumptions=part.reading_assumptions.get(spec.spec_id),
+                    asked=asked,
                 )
                 for spec in part.candidates.specs
+                for asked in [_reading_asked(region, spec)]
             ],
             excluded_sources=sorted(excluded),
             separate=part.separate,
             operations=operations,
+        )
+    if isinstance(part, NoDataPart) and region is not None and region.posted_entry is not None:
+        return region.posted_entry.model_copy(
+            update={
+                "variable_text": variable_text,
+                "separate": part.separate,
+                "operations": operations,
+                "origin": part.origin,
+                "excluded_sources": sorted(excluded),
+            }
         )
     if isinstance(part, NoDataPart):
         return ResubmitPlaceholderEntry(
@@ -317,6 +390,25 @@ def _part_entry(
         separate=part.separate,
         operations=operations,
     )
+
+
+def _asked_identity(identity: BaseIdentity, asked: PartAsked | None) -> BaseIdentity:
+    """`identity` with the window its question asked for: a latest window where it asked for
+    the latest year and the identity holds the one year a provider composite elected
+    (`scope.provider.elect_latest_window`), so an edit of the entry, a place among them, is
+    served the latest year of what it then asks. Else `identity` itself."""
+    window = identity.requested_window
+    if asked is None or asked.window != "latest" or window.kind != "range":
+        return identity
+    return identity.model_copy(
+        update={"requested_window": IdentityWindowLatest(include=window.include)}
+    )
+
+
+def _origin_entry_identity(origin: PartOrigin) -> BaseIdentity:
+    """`origin`'s identity as its part's entry posts it (`_asked_identity`), which a part's
+    own entry is compared with."""
+    return _asked_identity(origin.identity, origin.asked)
 
 
 def _publishers(spec: Spec) -> list[OriginPublisher]:
@@ -408,13 +500,16 @@ def _sources(
     others = {position: other.entry for position, other in enumerate(readings) if position != index}
     if any(entry is None for entry in others.values()):
         return []
+    inputs = {
+        "variable_text": part.variable_text or "",
+        "operations": part.operations,
+        "excluded": reading.excluded,
+    }
     try:
-        minted = mint_sources(
-            origin,
-            variable_text=part.variable_text or "",
-            operations=part.operations,
-            excluded=reading.excluded,
-            coverage=coverage,
+        minted = (
+            reading.minted.rows
+            if reading.minted is not None and reading.minted.serves(origin, **inputs)
+            else mint_sources(origin, **inputs, coverage=coverage)
         )
     except Exception:
         logger.exception(
@@ -447,6 +542,7 @@ def _sources(
                 request=request,
             )
         )
+    if isinstance(own, ResubmitIdentityEntry):
         default = _default_row(part, reading, own, request=request)
         if default is not None and not any(_posts_origin(row, index, origin) for row in rows):
             rows.insert(0, default)
@@ -465,7 +561,11 @@ type _Request = Callable[[ResubmitIdentityEntry], DatasetResubmitInput]
 
 
 def _default_row(
-    part: DefinitePart, reading: PartReading, own: ResubmitIdentityEntry, *, request: _Request
+    part: DefinitePart | NoDataPart,
+    reading: PartReading,
+    own: ResubmitIdentityEntry,
+    *,
+    request: _Request,
 ) -> PartSource | None:
     """The row returning `part`, whose answer a switch moved off its origin's identity, to
     that identity exactly, carrying the origin: with no provenance pin, the publishers'
@@ -475,7 +575,7 @@ def _default_row(
     minted row does and a same_series row on the one ref the origin pins does
     (`_posts_origin`)."""
     origin = reading.origin
-    if part.origin is None or origin is None or own.identity == origin.identity:
+    if part.origin is None or origin is None or own.identity == _origin_entry_identity(origin):
         return None
     entry = ResubmitIdentityEntry(
         variable_text=part.variable_text or "",
@@ -498,18 +598,31 @@ def _default_row(
 
 def _default_label(origin: PartOrigin) -> str:
     """The label of a part's default row: "Default source" for an origin pinning no
-    provenance, the publisher's name for one pinning one ref (its listed label, else its
-    declared dataset's, else the ref), and "Original sources" for one pinning a set."""
+    provenance; for one pinning one ref, the label of the declared dataset it belongs to
+    (`CodeIndex.dataset_of`), a provider composite's that of the dataset its first
+    component reads (`composites.provenance_datasets`), else the name its Spec listed it
+    by (`origin.publishers`); and "Original sources" for one pinning a set, or a ref none
+    of these name."""
     pinned = (origin.identity.facets or {}).get("provenance")
     if pinned is None:
         return DEFAULT_LABEL
     if not isinstance(pinned, IdentityBindingValue):
         return ORIGINAL_SOURCES_LABEL
+    index = get_index()
+    for ref in provenance_datasets(pinned.ref):
+        if (dataset := index.datasets.get(index.dataset_of(ref))) is not None:
+            return dataset.label
     listed = {publisher.ref: publisher.label for publisher in origin.publishers}
-    if pinned.ref in listed:
-        return listed[pinned.ref]
-    dataset = get_index().datasets.get(pinned.ref)
-    return pinned.ref if dataset is None else dataset.label
+    return listed.get(pinned.ref, ORIGINAL_SOURCES_LABEL)
+
+
+@dataclass(frozen=True, slots=True)
+class OriginReach:
+    """Whether a posted answer is one of its origin's sources (`kept`), and the origin's
+    rows where deciding minted them (`mint`), which the part's listing reuses."""
+
+    kept: bool
+    mint: OriginMint | None = None
 
 
 def origin_offers(
@@ -520,21 +633,24 @@ def origin_offers(
     operations: Sequence[Operation],
     excluded: frozenset[str],
     coverage: CoverageSnapshot,
-) -> bool:
+) -> OriginReach:
     """Whether `identity`, the served identity a dataset_resubmit identity entry answers, is
-    one of `origin`'s offers, so the part keeps `origin`: as it stands or with no provenance
+    one of `origin`'s sources, so the part keeps `origin`: as it stands or with no provenance
     pin, it is the origin's identity, as is or with no provenance pin, or the identity of
-    one of the origin's minted offers (`mint.mint_sources`), the row a part's own answer
-    marks current (`_minted_row`). A provider composite is a provenance pin a row itself
-    posts, and a same_series switch pins one on a row's identity. A
-    source click passes; an edit of the date, a place, the measure, a breakdown or the unit
-    leaves every offer. A mint that fails is logged and reads as no offer, so the part
-    becomes its own origin."""
+    one of the origin's minted rows (`mint.mint_sources`), the row a part's own answer marks
+    current (`_minted_row`), a row that greyed after its identity was minted included, so a
+    click on a row coverage greyed since it was listed keeps the origin. A provider
+    composite is a provenance pin a row itself posts, and a same_series switch pins one on a
+    row's identity. A source click passes; an edit of the date, a place, the measure, a
+    breakdown or the unit leaves every row.
+
+    The spec_ids are compared before anything is minted. A mint that fails is logged and
+    keeps the origin, since the click may be on one of its rows."""
     answered = {identity_spec_id(identity), identity_spec_id(_unpinned(identity))}
     if answered & {identity_spec_id(origin.identity), identity_spec_id(_unpinned(origin.identity))}:
-        return True
+        return OriginReach(kept=True)
     try:
-        minted = mint_sources(
+        rows = mint_sources(
             origin,
             variable_text=variable_text,
             operations=operations,
@@ -543,10 +659,18 @@ def origin_offers(
         )
     except Exception:
         logger.exception(
-            "the offers of origin %s failed to mint", identity_spec_id(origin.identity)
+            "the sources of origin %s failed to mint; the part keeps it",
+            identity_spec_id(origin.identity),
         )
-        return False
-    return any(isinstance(row, SourceOffer) and row.spec_id in answered for row in minted)
+        return OriginReach(kept=True)
+    mint = OriginMint(
+        origin=origin,
+        variable_text=variable_text,
+        operations=tuple(operations),
+        excluded=excluded,
+        rows=rows,
+    )
+    return OriginReach(kept=any(row.spec_id in answered for row in rows), mint=mint)
 
 
 def _unpinned(identity: BaseIdentity) -> BaseIdentity:
@@ -624,7 +748,8 @@ def _same_series(
     origin = cast("PartOrigin", reading.origin)
     spec = part.spec
     shown = spec.resolved.facets.get("provenance")
-    carried = origin.publishers if _unpinned(own.identity) == _unpinned(origin.identity) else []
+    same = _unpinned(own.identity) == _unpinned(_origin_entry_identity(origin))
+    carried = origin.publishers if same else []
     index = get_index()
     rows: list[PartSource] = []
     for publisher in [*carried, *_publishers(spec)]:

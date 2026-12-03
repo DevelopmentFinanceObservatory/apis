@@ -86,9 +86,6 @@ _PARSED_MAX_SOURCE_TEXT_CHARS = 200
 _PARSED_MAX_SOURCE_MENTION_CHARS = 120
 _PARSED_MAX_PART_SOURCES = 8
 _PARSED_MAX_SOURCE_CODE_CHARS = 64
-# The longest query a request holds (`config.max_query_chars`), and so the longest
-# variable text a raw-text part carries, which an identity, candidates or placeholder entry
-# echoes. A test pins the relation.
 _PARSED_MAX_RAW_QUERY_CHARS = 2000
 # At least extract's MAX_OPERATIONS, the most one query can carry, so every part
 # the engine echoes posts back unrefused. A test pins the relation.
@@ -785,8 +782,12 @@ class ResubmitIdentityEntry(StrictModel):
     )
     variable_text: str = Field(
         min_length=1,
-        max_length=_PARSED_MAX_RAW_QUERY_CHARS,
-        description="this part's variable text, echoed back onto the rebuilt part",
+        description=(
+            "this part's variable text, echoed back onto the rebuilt part. Holds up to "
+            "caps.max_entry_variable_text_chars characters, the query cap, since a raw-text "
+            "part's text is part of its query; a longer one refuses request_invalid at the "
+            "engine"
+        ),
     )
     identity: BaseIdentity = Field(
         description=(
@@ -855,9 +856,9 @@ class ResubmitIdentityEntry(StrictModel):
             "the asked of the part this entry rebuilds (DefinitePart.asked), echoed as the "
             "response gave it in Part.entry. A part that becomes its own origin keeps "
             "from it the datasets its request excluded, each measure value the echo reads "
-            "as named or elected where the identity still holds it, and a latest window "
-            "where the identity's window is still the latest one. None, the default, "
-            "echoes nothing"
+            "as named or elected where the identity still holds it, and reads its window "
+            "from the posted identity, latest for a latest window, as Part.entry posts a "
+            "latest question's. None, the default, echoes nothing"
         ),
     )
 
@@ -930,6 +931,16 @@ class ResubmitCandidate(StrictModel):
             "open roles and place scope the reading reads"
         ),
     )
+    asked: PartAsked | None = Field(
+        default=None,
+        exclude_if=_is_none,
+        description=(
+            "what the question asked of this reading, as the candidates part's entry gives "
+            "it: the datasets its source mentions excluded and each measure value's kind. "
+            "The rebuilt reading's pick entry (CandidatesPart.reading_entries) and a lone "
+            "surviving reading's asked keep them. None, the default, echoes nothing"
+        ),
+    )
 
 
 _RESUBMIT_MAX_CANDIDATES = 50
@@ -955,8 +966,12 @@ class ResubmitCandidatesEntry(StrictModel):
     )
     variable_text: str = Field(
         min_length=1,
-        max_length=_PARSED_MAX_RAW_QUERY_CHARS,
-        description="this part's variable text, echoed back onto the rebuilt part",
+        description=(
+            "this part's variable text, echoed back onto the rebuilt part. Holds up to "
+            "caps.max_entry_variable_text_chars characters, the query cap, since a raw-text "
+            "part's text is part of its query; a longer one refuses request_invalid at the "
+            "engine"
+        ),
     )
     ordering: Ordering = Field(
         description=(
@@ -986,10 +1001,11 @@ class ResubmitCandidatesEntry(StrictModel):
         exclude_if=_is_empty_list,
         max_length=_MAX_EXCLUDED_SOURCES,
         description=(
-            "the provenances the candidates part's sources exclude that a declared "
+            "the provenances the candidates part's question excluded that a declared "
             "composite reads as a component table, as its Part.entry gives them. Each "
-            "candidate binding such a composite is served the table it stacks on, and a "
-            "reading picked from the rebuilt set echoes them. [], the default, excludes none"
+            "candidate binding such a composite is served the table it stacks on, and each "
+            "rebuilt reading's pick entry (CandidatesPart.reading_entries) posts them. [], "
+            "the default, excludes none"
         ),
     )
     separate: bool = Field(
@@ -1021,8 +1037,12 @@ class ResubmitPlaceholderEntry(StrictModel):
     )
     variable_text: str = Field(
         min_length=1,
-        max_length=_PARSED_MAX_RAW_QUERY_CHARS,
-        description="this part's variable text, echoed back onto the rebuilt part",
+        description=(
+            "this part's variable text, echoed back onto the rebuilt part. Holds up to "
+            "caps.max_entry_variable_text_chars characters, the query cap, since a raw-text "
+            "part's text is part of its query; a longer one refuses request_invalid at the "
+            "engine"
+        ),
     )
     status: Literal["no_data", "unsupported"] = Field(
         description="which stub outcome to restate for this part"

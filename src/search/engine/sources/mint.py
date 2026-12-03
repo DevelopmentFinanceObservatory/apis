@@ -145,14 +145,48 @@ class SourceOffer:
 
 @dataclass(frozen=True, slots=True)
 class GreyedSource:
-    """A dataset of the origin's quantity that offers no request, and why (`GreyReason`)."""
+    """A dataset of the origin's quantity that offers no request, and why (`GreyReason`).
+    `spec_id` is the Spec its minted identity would answer, where the row greyed after its
+    identity was minted (`no_data`, `facet_not_available`), so a click on the row while it
+    was offered still reads as one of the origin's sources; None for any other row."""
 
     dataset: str
     reason: GreyReason
     caveats: tuple[str, ...]
+    spec_id: str | None = None
 
 
 type MintedSource = SourceOffer | GreyedSource
+
+
+@dataclass(frozen=True, slots=True)
+class OriginMint:
+    """The rows `mint_sources` minted from `origin` under the part's `variable_text`,
+    `operations` and `excluded` provenances, which the dataset_resubmit door mints to decide
+    whether a posted answer is one of the origin's sources and the part's listing reuses
+    (`serves`), so one click mints its origin once."""
+
+    origin: PartOrigin
+    variable_text: str
+    operations: tuple[Operation, ...]
+    excluded: frozenset[str]
+    rows: tuple[MintedSource, ...]
+
+    def serves(
+        self,
+        origin: PartOrigin,
+        *,
+        variable_text: str,
+        operations: Sequence[Operation],
+        excluded: frozenset[str],
+    ) -> bool:
+        """Whether these rows are the ones `mint_sources` mints for these inputs."""
+        return (
+            self.origin == origin
+            and self.variable_text == variable_text
+            and self.operations == tuple(operations)
+            and self.excluded == excluded
+        )
 
 
 def mint_sources(
@@ -877,7 +911,9 @@ def _offer(
     except (EngineInputError, *_MEMBER_REFUSALS):
         members = None
     if not members:
-        return GreyedSource(dataset=dataset, reason="no_data", caveats=caveats)
+        return GreyedSource(
+            dataset=dataset, reason="no_data", caveats=caveats, spec_id=identity_spec_id(served)
+        )
     variables = sorted(members)
     label = measure_label_for_partition(
         MeasurePartition(values=partition, members=tuple(variables)), identity=table
@@ -889,7 +925,9 @@ def _offer(
     else:
         held = _coverage(context, variables, table)
     if isinstance(held, str):
-        return GreyedSource(dataset=dataset, reason=held, caveats=caveats)
+        return GreyedSource(
+            dataset=dataset, reason=held, caveats=caveats, spec_id=identity_spec_id(served)
+        )
     years, series = held
     return SourceOffer(
         dataset=dataset,

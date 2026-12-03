@@ -106,6 +106,13 @@ class CapabilityCaps(BaseModel):
     max_variable_text_chars: int = Field(
         description="parsed part variable_text character ceiling; over this refuses request_invalid"
     )
+    max_entry_variable_text_chars: int = Field(
+        description=(
+            "dataset_resubmit identity, candidates and placeholder entry variable_text "
+            "character ceiling, the query cap, so every entry a part carries posts back; "
+            "over this refuses request_invalid"
+        )
+    )
     max_entity_text_chars: int = Field(
         description="parsed entity text character ceiling; over this refuses request_invalid"
     )
@@ -291,6 +298,7 @@ def build_capabilities(index: CodeIndex | None = None) -> Capabilities:
             max_entities=settings().max_entities,
             max_part_entities=SEARCH_MAX_PART_ENTITIES,
             max_variable_text_chars=SEARCH_MAX_VARIABLE_TEXT_CHARS,
+            max_entry_variable_text_chars=settings().max_query_chars,
             max_entity_text_chars=SEARCH_MAX_ENTITY_TEXT_CHARS,
             max_role_text_chars=SEARCH_MAX_ROLE_TEXT_CHARS,
             max_time_text_chars=SEARCH_MAX_TIME_TEXT_CHARS,

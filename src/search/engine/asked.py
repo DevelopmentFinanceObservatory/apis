@@ -133,6 +133,16 @@ def part_asked(
     return PartAsked(measure=measure, window=window, excluded_datasets=excluded_datasets)
 
 
+def carried_asked(echo: PartAsked, posted: BaseIdentity) -> PartAsked:
+    """What a dataset_resubmit part that is its own origin keeps of `echo`, the `asked` its
+    entry carries (`RegionResult.carried_asked`): the excluded datasets and each measure
+    value's kind, which `part_asked` reads where the identity still holds the value, and the
+    window `posted`, the identity the entry posts, asks for: latest for a latest window, as
+    a latest question's entry posts it (`Part.entry`), named for a range, all for none."""
+    kind = posted.requested_window.kind
+    return echo.model_copy(update={"window": "named" if kind == "range" else kind})
+
+
 def excluded_datasets_of(excluded: Collection[str]) -> list[str]:
     """The declared datasets (`CodeIndex.datasets`) holding one of the member provenances
     `excluded`, sorted."""

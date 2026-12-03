@@ -139,6 +139,7 @@ class TestPublishedCapsEqualEnforcedValues:
         assert caps["max_entities"] == settings().max_entities
         assert caps["max_part_entities"] == SEARCH_MAX_PART_ENTITIES
         assert caps["max_variable_text_chars"] == SEARCH_MAX_VARIABLE_TEXT_CHARS
+        assert caps["max_entry_variable_text_chars"] == settings().max_query_chars
         assert caps["max_entity_text_chars"] == SEARCH_MAX_ENTITY_TEXT_CHARS
         assert caps["max_role_text_chars"] == SEARCH_MAX_ROLE_TEXT_CHARS
         assert caps["max_time_text_chars"] == SEARCH_MAX_TIME_TEXT_CHARS

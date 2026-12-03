@@ -90,6 +90,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import logging
 from collections.abc import AsyncGenerator
 from contextlib import aclosing
 
@@ -103,6 +104,7 @@ from materialise import GraphReader
 from materialise.member_conversion import request_conversion_reader
 from materialise.rate_tables import RateTableCache
 from origin_catalogue import current_catalogue
+from search.engine.asked import carried_asked
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.llm import SupportsLLM
 from search.engine.clients.sdmx import EngineSdmxClient
@@ -146,17 +148,17 @@ from search.engine.region.sentence_events import answer_events, response_sentenc
 from search.engine.region.state import EngineOptions
 from search.engine.response_cache_flow import PartMemoScope
 from search.engine.retrieval.bound_values import identity_dataset
-from search.engine.sources.wire import listed_sources, origin_offers
+from search.engine.sources.wire import OriginReach, listed_sources, origin_offers
 from search.models import (
     BaseIdentity,
     DatasetResubmitInput,
     EntityGroup,
-    IdentityWindowLatest,
     PartAsked,
     PartOrigin,
     PartScope,
     QueryEcho,
     ResubmitCandidatesEntry,
+    ResubmitEntry,
     ResubmitIdentityEntry,
     ResubmitIdentityPayload,
     ResubmitParsedEntry,
@@ -164,7 +166,6 @@ from search.models import (
     ScopeAxis,
     Unsupported,
     Warning,
-    WindowAskedKind,
 )
 from search.scope.basis import identity_basis_record
 from search.scope.build import build_part_scope, refusal_error
@@ -175,6 +176,8 @@ from search.scope.state import AxisRecord, ScopeState
 from search.scope.tables import PartFacts, ScopeFacts
 from search.scope.whole import WholeRefusal, derive_whole, whole_error
 from series_coverage.shared import CoverageSnapshot
+
+logger = logging.getLogger(__name__)
 
 
 def full_read_deadline_for(deadline: float) -> float:
@@ -189,8 +192,7 @@ class _Promoted:
     """An identity entry's promote: the scope its scope entries compiled to, the identity it
     answers, the table identity it read, the part memo key it stores
     under, the region, which the part memo held when `stored`, the ms `_served_entry`
-    took, and the origin and carried asked its part reads (`_part_origin`), with the ms that
-    decision took where the entry posts an origin, None where it posts none."""
+    took."""
 
     scope: PartScope | None
     identity: BaseIdentity
@@ -199,9 +201,6 @@ class _Promoted:
     region: RegionResult
     stored: bool
     served_entry_ms: int
-    origin: PartOrigin | None
-    carried: PartAsked | None
-    origin_ms: int | None
 
 
 def _served_entry(
@@ -225,50 +224,21 @@ def _served_entry(
 
 
 def _part_origin(
-    entry: ResubmitIdentityEntry, identity: BaseIdentity, facts: ScopeFacts
+    entry: ResubmitIdentityEntry, reach: OriginReach | None
 ) -> tuple[PartOrigin | None, PartAsked | None]:
-    """The origin `entry`'s part keeps and what it carries of its echoed `asked` when it
-    is its own origin, for `identity`, the identity the entry answers as served.
+    """The origin `entry`'s part keeps, and what it carries of its echoed `asked` when it is
+    its own origin, given `reach`, whether its answer is one of its posted origin's sources
+    (`sources.wire.origin_offers`), None where it posts none.
 
-    The part keeps the entry's origin while its answer is one of that origin's offers
-    (`sources.wire.origin_offers`), as after a source click. An edit of intent, the date, a
-    place, the measure, a breakdown or the unit, makes the part its own origin, and so does
-    an entry posting none. Such a part carries its entry's `asked`, else its origin's
-    (`_carried_asked`)."""
+    The part keeps the entry's origin while its answer is one of that origin's sources, as
+    after a source click. An edit of intent, the date, a place, the measure, a breakdown or
+    the unit, makes the part its own origin, and so does an entry posting none. Such a part
+    carries its entry's `asked`, else its origin's (`carried_asked`)."""
     origin = entry.origin
-    if origin is not None and origin_offers(
-        origin,
-        identity,
-        variable_text=entry.variable_text,
-        operations=entry.operations,
-        excluded=frozenset(entry.excluded_sources),
-        coverage=facts.coverage,
-    ):
+    if origin is not None and reach is not None and reach.kept:
         return origin, None
     echo = entry.asked if entry.asked is not None or origin is None else origin.asked
-    return None, None if echo is None else _carried_asked(echo, identity, facts)
-
-
-def _carried_asked(echo: PartAsked, identity: BaseIdentity, facts: ScopeFacts) -> PartAsked:
-    """What a part that is its own origin keeps of `echo`, the `asked` its entry carries,
-    answering `identity` as served (`RegionResult.carried_asked`): the excluded datasets and
-    each measure value's kind, which `asked.part_asked` reads where the identity still
-    holds the value, and a latest window where `identity`'s is still the year the latest
-    election gives (`scope.provider.elect_latest_window`), else the window it holds."""
-    window = identity.requested_window
-    still_latest = window.kind == "latest" or (
-        echo.window == "latest"
-        and window.kind == "range"
-        and elect_latest_window(
-            identity.model_copy(
-                update={"requested_window": IdentityWindowLatest(include=window.include)}
-            ),
-            facts,
-        )
-        == identity
-    )
-    held: WindowAskedKind = "named" if window.kind == "range" else window.kind
-    return echo.model_copy(update={"window": "latest" if still_latest else held})
+    return None, None if echo is None else carried_asked(echo, entry.identity)
 
 
 def _compiled_scope(
@@ -438,6 +408,21 @@ def _unsupported_detail(code: str, *, index: int) -> str:
     return entry[1]
 
 
+def _check_variable_text(entry: ResubmitEntry, *, index: int) -> None:
+    """Refuse `request_invalid` for an identity, candidates or placeholder entry whose
+    `variable_text` is longer than a query may be (`max_query_chars`), the most text a part
+    the engine answers carries, so every entry a part carries posts back."""
+    if isinstance(entry, ResubmitParsedEntry):
+        return
+    if len(entry.variable_text) > (cap := settings().max_query_chars):
+        raise EngineInputError(
+            f"entry {index} posts a variable_text of {len(entry.variable_text)} characters, "
+            f"above this deployment's ceiling of {cap}",
+            code="request_invalid",
+            pointer=f"/input/entries/{index}/variable_text",
+        )
+
+
 def _part_restated_warning(entry: ResubmitPlaceholderEntry) -> Warning:
     return Warning(
         code="part_restated",
@@ -509,6 +494,7 @@ async def handle(
     # Validate placeholder codes and candidate counts before creating tasks.
     # These static errors precede resolution failures and point to their entry.
     for i, entry in enumerate(inp.entries):
+        _check_variable_text(entry, index=i)
         if isinstance(entry, ResubmitPlaceholderEntry) and entry.status == "unsupported":
             assert entry.code is not None, (
                 "ResubmitPlaceholderEntry's own validator requires code when status is unsupported"
@@ -593,9 +579,6 @@ async def handle(
             )
         )
         # The memo keys the payload alone, so the origin is decided outside it.
-        started = now_ms()
-        origin, carried = _part_origin(entry, identity, facts)
-        origin_ms = None if entry.origin is None else now_ms() - started
         key = memo.key(payload, read_options) if memo is not None and memo.active else None
         stored = memo.lookup(key) if memo is not None and key is not None else None
         if stored is not None:
@@ -607,9 +590,6 @@ async def handle(
                 region=stored,
                 stored=True,
                 served_entry_ms=served_entry_ms,
-                origin=origin,
-                carried=carried,
-                origin_ms=origin_ms,
             )
         try:
             region = resolve_spec_resubmit(
@@ -630,9 +610,6 @@ async def handle(
             region=region,
             stored=False,
             served_entry_ms=served_entry_ms,
-            origin=origin,
-            carried=carried,
-            origin_ms=origin_ms,
         )
 
     async def _resolve_one(index: int, entry: ResubmitIdentityEntry) -> RegionResult:
@@ -651,8 +628,10 @@ async def handle(
                 memo.store(promoted.key, region)
         scope = promoted.scope
         steps = {"served_entry": promoted.served_entry_ms}
-        if promoted.origin_ms is not None:
-            steps["origin_offers"] = promoted.origin_ms
+        started = now_ms()
+        reach = await _origin_reach(entry, promoted.identity)
+        origin, carried = _part_origin(entry, reach)
+        steps["origin_offers"] = now_ms() - started
         if promoted.read is promoted.identity and region.status == "definite":
             # It reads coverage and scans families, so it runs off the event loop. The memo
             # stores the region without it, since the posted scope entries decide it.
@@ -675,8 +654,10 @@ async def handle(
             region,
             timing_by_step={**region.timing_by_step, **steps},
             assumption_echo=None if entry.assumptions is None else tuple(entry.assumptions),
-            origin=promoted.origin,
-            carried_asked=promoted.carried,
+            origin=origin,
+            carried_asked=carried,
+            origin_mint=None if reach is None else reach.mint,
+            posted_entry=entry,
             variable_text=entry.variable_text,
             earliest_index=index,
             separate=entry.separate,
@@ -699,6 +680,32 @@ async def handle(
                 preview_semaphore=sem,
             )
         return answered
+
+    async def _origin_reach(
+        entry: ResubmitIdentityEntry, identity: BaseIdentity
+    ) -> OriginReach | None:
+        """Whether `identity`, the served identity `entry` answers, is one of its posted
+        origin's sources (`sources.wire.origin_offers`), read off the event loop and bounded
+        by the request's deadline, as the listing is (`listed_sources`). None for an entry
+        posting no origin. A read past the deadline keeps the origin, logged."""
+        if entry.origin is None:
+            return None
+        try:
+            return await _await_bounded(
+                asyncio.to_thread(
+                    origin_offers,
+                    entry.origin,
+                    identity,
+                    variable_text=entry.variable_text,
+                    operations=entry.operations,
+                    excluded=frozenset(entry.excluded_sources),
+                    coverage=params.coverage,
+                ),
+                deadline=params.deadline,
+            )
+        except TimeoutError:
+            logger.warning("the sources of an origin ran past the deadline; the part keeps it")
+            return OriginReach(kept=True)
 
     def _memo_hit(stored: RegionResult) -> RegionResult:
         """Return `stored` with this request's relaunch closures, built over its own conversion

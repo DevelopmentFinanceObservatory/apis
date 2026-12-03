@@ -722,6 +722,7 @@ class SearchSettings(BaseSettings):
                 "max_entities": self.max_entities,
                 "max_part_entities": SEARCH_MAX_PART_ENTITIES,
                 "max_variable_text_chars": SEARCH_MAX_VARIABLE_TEXT_CHARS,
+                "max_entry_variable_text_chars": self.max_query_chars,
                 "max_entity_text_chars": SEARCH_MAX_ENTITY_TEXT_CHARS,
                 "max_stated_scope_texts": SEARCH_MAX_STATED_SCOPE_TEXTS,
                 "max_stated_scope_text_chars": self.max_query_chars,
