@@ -17,9 +17,10 @@ from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
 
 import dfo_platform.app as platform_app
+import dfo_platform.heap as heap
 from dfo_platform.app import Surface, SurfaceConfigurationError, create_app
 from dfo_platform.executor import SaturationTrackingExecutor
-from dfo_platform.heap import FREEZE_HEAP_ENV, refreeze_heap
+from dfo_platform.heap import FREEZE_HEAP_ENV, freeze_heap, refreeze_heap, unfreeze_heap
 
 
 def _thread_name_surface(prefix: str) -> Surface:
@@ -587,6 +588,28 @@ async def _wait_until_frozen() -> None:
 class TestStartupHeapFreeze:
     """The app freezes the startup heap after the surface lifespans load, and releases it.
     A swap refreezes only while no request is in flight."""
+
+    @pytest.fixture(autouse=True)
+    def _no_refreeze_waiting(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(heap, "_pending", False)
+        monkeypatch.setattr(heap, "_retry_after", 0.0)
+
+    def test_a_lifespan_that_did_not_freeze_leaves_another_freeze_in_place(
+        self, monkeypatch: pytest.MonkeyPatch
+    ):
+        monkeypatch.setenv(FREEZE_HEAP_ENV, "false")
+        app = create_app([_probe_surface({})])
+
+        async def scenario() -> None:
+            async with app.router.lifespan_context(app):
+                pass
+
+        freeze_heap()
+        try:
+            asyncio.run(scenario())
+            assert _heap_frozen()
+        finally:
+            unfreeze_heap()
 
     @pytest.mark.parametrize(("setting", "frozen"), [("true", True), ("false", False)])
     def test_objects_loaded_by_a_surface_lifespan_are_frozen_while_the_app_runs(

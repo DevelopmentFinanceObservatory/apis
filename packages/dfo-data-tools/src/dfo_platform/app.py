@@ -808,7 +808,7 @@ async def _lifespan(
     down the platform pool with `wait=False, cancel_futures=True` because
     running `to_thread` calls are uninterruptible. Once every surface lifespan has loaded,
     freeze the heap (`dfo_platform.heap.freeze_heap`) unless `heap_freeze_enabled` is false,
-    and unfreeze it after teardown.
+    and unfreeze it after teardown when this lifespan froze it.
     """
     loop = asyncio.get_running_loop()
     # Save the existing executor so the host loop can be restored after the app lifespan.
@@ -835,6 +835,7 @@ async def _lifespan(
                 "rests entirely on the startup and shutdown ownership "
                 "probes"
             )
+        froze_heap = False
         try:
             async with AsyncExitStack() as stack:
                 for surface in surfaces:
@@ -843,10 +844,13 @@ async def _lifespan(
                 await _assert_default_executor_is_ours(loop, platform_executor=executor)
                 if heap_freeze_enabled():
                     freeze_heap()
+                    froze_heap = True
                 yield
         finally:
-            # Let the collector reclaim the frozen startup objects once the surfaces are gone.
-            unfreeze_heap()
+            if froze_heap:
+                # Let the collector reclaim the frozen startup objects once the surfaces
+                # are gone.
+                unfreeze_heap()
             # Probe after surface teardown so the check cannot delay resource cleanup.
             await _log_default_executor_ownership_at_shutdown(loop, platform_executor=executor)
     finally:

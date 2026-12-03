@@ -195,6 +195,36 @@ def test_a_recheck_swap_collects_a_frozen_cycle_holding_the_replaced_build(
         unfreeze_heap()
 
 
+class _CachedEntry:
+    """A cache entry in a reference cycle, as a member group or page may form."""
+
+    def __init__(self) -> None:
+        self.cycle = self
+
+
+def test_a_recheck_swap_collects_a_frozen_cache_its_swap_callback_drops(tmp_path: Path) -> None:
+    """The refreeze runs after the `on_swap` callbacks, so a cyclic cache entry a callback
+    drops is collected rather than frozen again."""
+    now = [0.0]
+    uri = _uri(tmp_path)
+    publish_sample(uri)
+    service = CatalogueService(artifact_uri=uri, recheck_seconds=10, clock=lambda: now[0])
+    cache = {"entry": _CachedEntry()}
+    dropped = weakref.ref(cache["entry"])
+    service.on_swap(cache.clear)
+    publish_sample(uri, build_id="build-b")
+    freeze_heap()
+    try:
+        now[0] = 11.0
+        service.snapshot()
+        service.close()
+
+        assert service.snapshot().build_id == "build-b"
+        assert dropped() is None
+    finally:
+        unfreeze_heap()
+
+
 def test_a_swap_through_snapshot_current_leaves_the_collection_to_the_next_recheck(
     tmp_path: Path,
 ) -> None:
