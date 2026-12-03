@@ -4,8 +4,10 @@ refusals and their pointers, and the cursor's binding to every field of its walk
 
 from __future__ import annotations
 
+import gc
 import logging
 import threading
+import weakref
 from collections.abc import Callable, Iterator
 from contextlib import asynccontextmanager
 from dataclasses import replace
@@ -33,6 +35,7 @@ from entity_resolution.shared import SharedResolver
 from graph_api import cursor
 from graph_api.codes import GRAPH_CODE_CATALOGUE
 from graph_api.deps import GRAPH_DEPS_SLOT, DcpReadExecutor, GraphDeps, new_check_executor
+from graph_api.doors import members
 from graph_api.doors.members import build_members_door
 from graph_api.doors.node import NODE_MEMBERSHIP_SLOT, build_node_door
 from graph_api.doors.schema import new_schema_cache
@@ -40,12 +43,21 @@ from graph_api.doors.sources import new_provenance_doc_cache
 from graph_api.version import GRAPH_CAPABILITY_VERSION
 from graph_generation import UNKNOWN_GENERATION
 from materialise.graph import GraphReadError
-from origin_catalogue import DFO, Catalogue, DatasetRef, ProvenanceRow, SourceRef, bound_catalogue
+from origin_catalogue import (
+    BASE,
+    DFO,
+    Catalogue,
+    CatalogueSnapshot,
+    DatasetRef,
+    ProvenanceRow,
+    SourceRef,
+    bound_catalogue,
+)
 from origin_catalogue.service import get_catalogue_service
 from series_coverage.shared import get_coverage_service
 from tests.datasets_api._release_doubles import bound_index
 from tests.materialise._ledger import LEDGER, MEMBERS, NORTH, SOLO, SOLO_MEMBER, SOUTH, ledger_index
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue
+from tests.origin_catalogue.fake_catalogue import FakeCatalogue, restrictive_catalogue
 
 from .conftest import FakeGraphNodeReader, make_client, make_resolver
 
@@ -371,6 +383,124 @@ class TestCatalogueLists:
         assert page["complete"] is False
         assert page["gaps"] == ([] if whole else ["variables_not_indexed"])
         assert (page["total"] is None) is not whole
+
+
+_CENSUS = "dc/base/Census"
+_CENSUS_TWO = "dc/base/CensusTwo"
+_CENSUS_DATASET = "dc/d/Census"
+_UNLISTED_BASE = "dc/base/Unlisted"
+_BASE_SOURCE = SourceRef(ref="dc/s/OpenDataForAfrica", label="Open Data for Africa")
+
+
+_BASE_VARIABLES = {
+    "Count_B": ([_CENSUS], ["country/KEN"]),
+    "Count_A": ([_CENSUS, _CENSUS_TWO], ["country/KEN"]),
+    "Count_C": ([_CENSUS_TWO], ["country/KEN"]),
+}
+
+
+def _base_catalogue(
+    base_variables: dict[str, tuple[list[str], list[str]]] = _BASE_VARIABLES,
+) -> CatalogueSnapshot:
+    """Two base provenances of one Dataset, sharing one of the variables the variable table
+    (`base_variables`) lists under them, and a base provenance the table names under no
+    variable. Every such catalogue carries one build id, whatever its variable table."""
+    rows = [
+        replace(_row(provenance, dataset), data_commons=BASE, source=_BASE_SOURCE)
+        for provenance, dataset in (
+            (_CENSUS, _CENSUS_DATASET),
+            (_CENSUS_TWO, _CENSUS_DATASET),
+            (_UNLISTED_BASE, "dc/d/Unlisted"),
+        )
+    ]
+    return restrictive_catalogue(
+        provenances=rows,
+        base_variables=base_variables,
+        scan_places=["country/KEN"],
+        build_id="base-variables",
+    )
+
+
+class TestBaseVariables:
+    @pytest.mark.parametrize(
+        ("dcid", "variables"),
+        [
+            (_CENSUS, ["Count_A", "Count_B"]),
+            (_CENSUS_DATASET, ["Count_A", "Count_B", "Count_C"]),
+        ],
+        ids=["provenance", "dataset"],
+    )
+    def test_a_base_provenance_lists_the_variables_the_catalogue_names_under_it(
+        self, shared_resolver, serve_catalogue, dcid, variables
+    ):
+        serve_catalogue(_base_catalogue())
+        app = _surface_app(shared=shared_resolver, policy=_POLICY, graph=_GRAPH)
+        with TestClient(app, raise_server_exceptions=False) as client:
+            refs = _walk_refs(client, dcid, relation="variables", limit=1)
+            page = _page(client, dcid, relation="variables")
+
+        assert refs == variables
+        assert (page["complete"], page["total"], page["gaps"]) == (True, len(variables), [])
+
+    def test_the_pages_of_one_listing_read_its_union_once(
+        self, shared_resolver, serve_catalogue, monkeypatch
+    ):
+        catalogue = _base_catalogue()
+        reads: list[str] = []
+        listed = CatalogueSnapshot.provenance_variables
+
+        def _counted(self: CatalogueSnapshot, provenance: str) -> tuple[str, ...]:
+            reads.append(provenance)
+            return listed(self, provenance)
+
+        monkeypatch.setattr(CatalogueSnapshot, "provenance_variables", _counted)
+        serve_catalogue(catalogue)
+        app = _surface_app(shared=shared_resolver, policy=_POLICY, graph=_GRAPH)
+        with TestClient(app, raise_server_exceptions=False) as client:
+            refs = _walk_refs(client, _CENSUS_DATASET, relation="variables", limit=1)
+
+        assert refs == ["Count_A", "Count_B", "Count_C"]
+        assert sorted(reads) == [_CENSUS, _CENSUS_TWO]
+
+    def test_a_catalogue_reads_its_own_variable_table_under_another_s_build_id(
+        self, shared_resolver, serve_catalogue
+    ):
+        """Unions built for one catalogue are not read for another carrying its build id."""
+        later = _base_catalogue({"Count_D": ([_CENSUS, _CENSUS_TWO], ["country/KEN"])})
+        listed = []
+        for catalogue in (_base_catalogue(), later):
+            serve_catalogue(catalogue)
+            app = _surface_app(shared=shared_resolver, policy=_POLICY, graph=_GRAPH)
+            with TestClient(app, raise_server_exceptions=False) as client:
+                listed.append(_walk_refs(client, _CENSUS_DATASET, relation="variables"))
+
+        assert listed == [["Count_A", "Count_B", "Count_C"], ["Count_D"]]
+
+    def test_a_reload_frees_the_catalogue_and_index_the_unions_were_built_for(self):
+        """The unions keep neither the catalogue nor the code index they were built for
+        alive once a reload replaces them."""
+        catalogue, index = _base_catalogue(), _ledger_index()
+        built = members._variable_unions(catalogue, index)
+        assert members._variable_unions(catalogue, index) is built
+        freed = weakref.ref(catalogue), weakref.ref(index)
+        del catalogue, index, built
+        gc.collect()
+
+        assert [ref() for ref in freed] == [None, None]
+
+    def test_a_base_provenance_the_catalogue_lists_no_variable_under_names_the_gap(
+        self, shared_resolver, serve_catalogue
+    ):
+        serve_catalogue(_base_catalogue())
+        app = _surface_app(shared=shared_resolver, policy=_POLICY, graph=_GRAPH)
+        with TestClient(app, raise_server_exceptions=False) as client:
+            page = _page(client, _UNLISTED_BASE, relation="variables")
+
+        assert (page["items"], page["complete"], page["gaps"]) == (
+            [],
+            False,
+            ["variables_not_indexed"],
+        )
 
 
 class TestMembership:

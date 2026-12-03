@@ -1076,6 +1076,16 @@ class ResolveState:
     party_alias_spans: tuple[tuple[int, int], ...] = ()
     variable_index: int
     emit: EventSink | None
+    # The request's own words for the tables the part covers, the provenances and Datasets
+    # its text names (`source_scan.SourcesAlone.table_words`), when the request's text names
+    # sources and nothing else, so its parts may answer as a catalogue; "" where it covers
+    # none, as "World Bank data" names a publisher alone. The election records whether these
+    # words name the measure it elects (`elected_measure_unnamed`). None on any other text.
+    sources_alone: str | None = None
+    # Whether the election found that `sources_alone` does not name the measure it elected
+    # (`phase_election._phase_settle`), carried onto the pass's result
+    # (`RegionResult.elected_measure_unnamed`).
+    elected_measure_unnamed: bool = False
     include_option_coverage: bool
     stream_slot_options: bool
     include_observations: bool
@@ -2192,6 +2202,7 @@ class ResolveState:
         role_assignments: tuple[Mapping[str, RoleAxis], ...] = (),
         candidate: _Candidate | None = None,
         matched: Sequence[MintedComposite] = (),
+        no_measure_matched: bool = False,
     ) -> RegionResult:
         """Build a no-data result, preserving `cause`. A `no_observations` answer over an
         elected result holding data outside the years read carries its `year_unavailable`
@@ -2213,6 +2224,10 @@ class ResolveState:
         each read over the identity its rows were read for (`whole_totals_as_read`): `matched` holds
         the composites a match minted at its own build is minted as, which the part's answer
         (`minted`) is not. `elected_stat_vars` names members without a Spec and raises none.
+
+        `no_measure_matched` marks the refusals that found no measure in the part's words
+        (`RegionResult.no_measure_matched`): derivation found no shape, or the bind, or the
+        source scope before it, declined every shape recall offered. The caller sets it.
         """
         if (
             refused := self.source_code_no_data(reason, llm_usage=llm_usage, candidate=candidate)
@@ -2260,6 +2275,7 @@ class ResolveState:
             untold_labels=untold_labels,
             ambiguous_entities=ambiguous_entities,
             resolved_entity_dcids=dict(resolved_entity_dcids or {}),
+            no_measure_matched=no_measure_matched,
             role_not_admitted_entities=role_not_admitted_entities,
             cause=cause,
             window_gap_fact=(

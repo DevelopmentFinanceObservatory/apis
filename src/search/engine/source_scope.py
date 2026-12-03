@@ -39,7 +39,7 @@ import logging
 import re
 import unicodedata
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal
 
 from code_index.query import CodeIndex
@@ -178,13 +178,29 @@ class SourceDictionary:
     `keys` maps a normalised name to its references in catalogue order, or to the
     collection an alias gives it. `provenances` maps every reference to its admitted
     provenances, `parents` a reference to the references containing it, and `every`
-    holds every admitted provenance."""
+    holds every admitted provenance. `keys_by_first_word` maps each key's first word to the
+    words of every key starting with it, longest first, built once with the dictionary so
+    every scan of a text reads it (`source_scan._key_runs`)."""
 
     references: Mapping[str, SourceReference]
     keys: Mapping[str, tuple[SourceReference, ...] | SourceCollection]
     provenances: Mapping[str, tuple[str, ...]]
     parents: Mapping[str, frozenset[str]]
     every: frozenset[str]
+    keys_by_first_word: Mapping[str, tuple[tuple[str, ...], ...]] = field(
+        init=False, repr=False, compare=False
+    )
+
+    def __post_init__(self) -> None:
+        by_first: dict[str, list[tuple[str, ...]]] = {}
+        for key in self.keys:
+            words = tuple(key.split())
+            by_first.setdefault(words[0], []).append(words)
+        object.__setattr__(
+            self,
+            "keys_by_first_word",
+            {first: tuple(sorted(keys, key=len, reverse=True)) for first, keys in by_first.items()},
+        )
 
 
 def source_label(ref: str) -> str:

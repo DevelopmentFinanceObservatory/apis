@@ -152,9 +152,9 @@ def _note_cut_read(read: str) -> None:
 
 
 def note_words_read(text: str) -> None:
-    """Note that a model call read `text`, the request's own words, which the response
-    cache compares with the text its layer-2 key holds. Outside a record it notes
-    nothing."""
+    """Note that the answer read `text`, the request's own words, through a model call or
+    a catalogue answer's scope, which the response cache compares with the text its
+    layer-2 key holds. Outside a record it notes nothing."""
     for record in _bound_chain():
         record.words.append(text)
 

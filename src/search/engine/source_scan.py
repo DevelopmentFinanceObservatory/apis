@@ -8,16 +8,41 @@ it in capitals, so "who" and "un" in running text name nothing.
 
 The extraction's entities and measures decide which hits are sources:
 
-- A hit inside a longer entity name belongs to that name: "CRS" in "Catholic Relief
-  Services (CRS)", "World Bank" in "World Bank IDA".
+- The longer span owns the words. A hit stands against the entities when each entity
+  occurrence it shares characters with lies inside it, or holds it with nothing more than
+  the words a source phrase carries beside a source's own (`_SOURCE_PHRASE_WORDS`): the
+  entity "Kenya" in "Kenya Census" is a word of the dataset's name, and "the Kenya Census"
+  or "Kenya Census data" is the dataset. An entity that holds the hit with other words, or
+  crosses its edge, takes the span: "CRS" in "Catholic Relief Services (CRS)", "World Bank"
+  in "World Bank IDA", "Ireland Census" in "Northern Ireland census".
+- A hit made of a place followed by data words (`_DATA_WORDS`), and nothing else, reads as
+  the place and its data, whatever entity the extraction wrote for it. The place is the
+  name of a country or region (`names_a_geo_place`); an organisation or a group followed by
+  data words, as "OECD statistics", names no place and stays a source. The hit names the
+  dataset only where a data word follows it or a source cue precedes it: "Nigeria statistics on
+  poverty" asks for poverty in Nigeria, and "Nigeria statistics data on poverty" names the
+  source. This holds only beside a measure, which the place might scope. With no measure,
+  as in a catalogue question or a stretch read for what it leaves out, the hit is the
+  source: "what does Statistics Finland publish", "excluding Statistics Canada". Data
+  words written before the place are a name and need no cue: "GDP from Statistics Canada"
+  and "Statistics Canada trade" name the source.
 - A hit whose words are a whole measure is that measure: "adolescent birth rate", also a
-  dataset's label.
+  dataset's label. A hit that shares words with a measure without lying inside it or
+  holding it is the measure's where the measure's other words are more than a source phrase
+  carries, unless the hit names a table: "South Africa budget" in "South Africa budget
+  deficit" is the deficit's, and "Kenya census" in "Kenya census population" the Kenya
+  Census. The longest key among the hit's words that shares none with such a measure is
+  read in its place (`_key_outside`): "OECD" in "OECD DAC ODA" with the measure "DAC ODA".
 - A hit inside a longer code label the query writes is that code's words: "UN" in "UN
   peacekeeping", a CRS channel.
-- A hit that names an organisation (a Source, or a collection such as the DAC) that the
-  entity pack does not name, and is an entity or lies inside a measure's words, is a party
-  to the flow: "OECD core contributions". A data word just after it ("OECD data on aid") or
-  "according to" just before it makes it the source of the numbers.
+- Beside a measure, a hit that names an organisation (a Source, or a collection such as
+  the DAC) that the entity pack does not name, and is an entity (one holding it with phrase
+  words alone), holds an entity that names an organisation, or lies inside a measure's
+  words, is a party to the flow: "OECD core contributions", "European Union Eurostat" with
+  the entity "European Union". A place inside it leaves it a source: "Uganda Bureau of
+  Statistics". A data word just after it ("OECD data on aid") or "according to" just
+  before it makes it the source of the numbers. With no measure there is no flow, so such
+  a hit is the source: "what does the OECD publish" with the entity "OECD".
 - A hit the entity pack also names as an organisation (`entity_resolution.pack`) that no
   data word or source cue marks is contested (`SourceHit.contested`), whether or not the
   extraction returned it as an entity: "Ghana debt service to the World Bank", "World Bank
@@ -64,11 +89,18 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Literal
 
 from code_index.query import CodeIndex
-from entity_resolution.pack import is_organisation_name, longest_name_words, written_as_stored
+from entity_resolution.pack import (
+    is_organisation_name,
+    longest_name_words,
+    names_a_geo_place,
+    written_as_stored,
+)
+from search.engine.function_words import FUNCTION_WORDS
 from search.engine.qualifier_match import read_by_vocabulary
 from search.engine.source_scope import (
     SourceCollection,
     SourceDictionary,
+    SourceReference,
     match_source_words,
     normalise_source_text,
 )
@@ -114,6 +146,13 @@ _SOURCE_PHRASE_WORDS = frozenset(
     | {word for cue in _INCLUSION_CUES for word in cue}
 )
 """The words a phrase may carry beside a source's own and still only name that source."""
+
+_BREAKDOWN_WORDS = frozenset({"by", "per", "across", "between"})
+"""Words that ask for a breakdown ("by county", "per donor"), which a text naming sources
+alone (`sources_alone`) does not hold, though "by" is a function word and a source cue's."""
+
+_CARRIED_WORDS = (FUNCTION_WORDS | _SOURCE_PHRASE_WORDS) - _BREAKDOWN_WORDS
+"""The words a text naming sources alone may hold beside the sources it names."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -252,22 +291,12 @@ def _names_a_table(dictionary: SourceDictionary, text: str) -> bool:
     return bool(named) and all(reference.kind != "source" for reference in named)
 
 
-def _keys_by_first_word(dictionary: SourceDictionary) -> dict[str, list[tuple[str, ...]]]:
-    keys: dict[str, list[tuple[str, ...]]] = {}
-    for key in dictionary.keys:
-        words = tuple(key.split())
-        keys.setdefault(words[0], []).append(words)
-    for candidates in keys.values():
-        candidates.sort(key=len, reverse=True)
-    return keys
-
-
 def _key_runs(
     words: Sequence[_Word], dictionary: SourceDictionary
 ) -> list[tuple[int, tuple[str, ...]]]:
     """Each dictionary key `words` write, as the position of its first word and the key: at
     each word the longest key that starts there and runs over whole words, then past it."""
-    keys = _keys_by_first_word(dictionary)
+    keys = dictionary.keys_by_first_word
     runs: list[tuple[int, tuple[str, ...]]] = []
     cursor = 0
     while cursor < len(words):
@@ -306,39 +335,129 @@ def find_source_hits(
     words = _words(query)
     codes = code_spans(query, index) if codes is None else codes
     entities = [
-        (span, normalise_source_text(phrase))
-        for phrase, spans in _entity_occurrences(entity_spans, words).items()
-        for span in spans
+        span for spans in _entity_occurrences(entity_spans, words).values() for span in spans
     ]
     measure_words = [_folded(measure) for measure in measures]
-    measure_spans = [next(iter(_occurrences(measure, words)), None) for measure in measures]
+    measure_occurrences = [_occurrences(measure, words) for measure in measures]
+    measure_spans = [next(iter(spans), None) for spans in measure_occurrences]
 
-    hits: list[SourceHit] = []
-    for first, key in _key_runs(words, dictionary):
+    def read(first: int, key: tuple[str, ...]) -> SourceHit | None:
         after = first + len(key)
         start, end = words[first].start, words[after - 1].end
         text = query[start:end]
 
-        overlapping = [name for (s, e), name in entities if s < end and start < e]
-        if any(name != normalise_source_text(text) for name in overlapping):
-            continue
+        overlapping = [(s, e) for s, e in entities if s < end and start < e]
+        inner = [(s, e) for s, e in overlapping if start <= s and e <= end]
+        named = [
+            (s, e)
+            for s, e in overlapping
+            if s <= start and end <= e and _phrase_words_only(words, (s, e), (start, end))
+        ]
+        if any(span not in inner and span not in named for span in overlapping):
+            return None
         if key in measure_words:
-            continue
+            return None
+        table = _names_a_table(dictionary, text)
+        if not table and (straddled := _straddles(words, start, end, measure_occurrences)):
+            shorter = _key_outside(words, first, after, straddled, dictionary)
+            return read(*shorter) if shorter is not None else None
         if _inside_longer(start, end, codes):
-            continue
+            return None
+        data_word = after < len(words) and words[after].folded in _DATA_WORDS
+        cued = data_word or _cued(words, first, _SOURCE_CUES)
+        if measures and not cued and _place_and_data_words(words[first:after]):
+            return None
         contested = False
-        if not _names_a_table(dictionary, text):
-            data_word = after < len(words) and words[after].folded in _DATA_WORDS
-            cued = data_word or _cued(words, first, _SOURCE_CUES)
+        if not table:
             contested = not cued and is_organisation_name(text)
             if contested and normalise_source_text(text) in parties:
-                continue
+                return None
             in_measure = any(_holds(held, key) for held in measure_words)
-            if (overlapping or in_measure) and not cued and not contested:
-                continue
+            organisation_inside = any(is_organisation_name(query[s:e]) for s, e in inner)
+            party = named or organisation_inside or in_measure
+            if measures and party and not cued and not contested:
+                return None
         targets = _attach(key, start, end, measure_words, measure_spans)
-        hits.append(SourceHit(start, end, text, "include", targets, contested=contested))
-    return hits
+        return SourceHit(start, end, text, "include", targets, contested=contested)
+
+    return [hit for first, key in _key_runs(words, dictionary) if (hit := read(first, key))]
+
+
+def _place_and_data_words(hit: Sequence[_Word]) -> bool:
+    """Whether the words of a hit (`hit`) are a place followed by data words (`_DATA_WORDS`)
+    and nothing else. At least one data word follows every other word, and the other words
+    together name a country or region (`names_a_geo_place`), as "Nigeria" in "Nigeria
+    statistics". An organisation or a group followed by data words, as "OECD statistics",
+    names no place, whether or not the extraction writes it as an entity. Data words written
+    before the place read as a name, as in "Statistics Canada"."""
+    data = [word.folded in _DATA_WORDS for word in hit]
+    if data[0] or not data[-1] or data != sorted(data):
+        return False
+    return names_a_geo_place(
+        " ".join(word.folded for word, is_data in zip(hit, data, strict=True) if not is_data)
+    )
+
+
+def _phrase_words_only(
+    words: Sequence[_Word], outer: tuple[int, int], inner: tuple[int, int]
+) -> bool:
+    """Whether every word of the characters `outer` outside `inner` is one a source phrase
+    carries beside the source's own (`_SOURCE_PHRASE_WORDS`), as "the" and "data" in "the
+    Kenya Census data"."""
+    return all(
+        word.folded in _SOURCE_PHRASE_WORDS
+        for word in words
+        if outer[0] <= word.start < outer[1] and not inner[0] <= word.start < inner[1]
+    )
+
+
+def _straddles(
+    words: Sequence[_Word],
+    start: int,
+    end: int,
+    measures: Sequence[Sequence[tuple[int, int]]],
+) -> list[tuple[int, int]]:
+    """The occurrences of measures (`measures`, each measure's occurrences) that share
+    characters with the characters `start` to `end` without lying inside them or holding
+    them, where the measure's words outside them are more than a source phrase carries
+    (`_phrase_words_only`): "budget deficit" against "South Africa budget", and none of
+    "Imputed Multilateral Sectors data" against "ONE Imputed Multilateral Sectors"."""
+    return [
+        (s, e)
+        for spans in measures
+        for s, e in spans
+        if s < end
+        and start < e
+        and not (s <= start and end <= e)
+        and not (start <= s and e <= end)
+        and not _phrase_words_only(words, (s, e), (start, end))
+    ]
+
+
+def _key_outside(
+    words: Sequence[_Word],
+    first: int,
+    after: int,
+    measures: Sequence[tuple[int, int]],
+    dictionary: SourceDictionary,
+) -> tuple[int, tuple[str, ...]] | None:
+    """The longest dictionary key written among `words[first:after]` that shares no
+    characters with the measure occurrences `measures`, as the position of its first word
+    and the key (the first of equal length), or `None` where there is none. "OECD" in "OECD
+    DAC" against the measure "DAC ODA"."""
+    keys = dictionary.keys_by_first_word
+    found: tuple[int, tuple[str, ...]] | None = None
+    for at in range(first, after):
+        for key in keys.get(words[at].folded, ()):
+            end = at + len(key)
+            if end > after or (found is not None and len(key) <= len(found[1])):
+                continue
+            span = (words[at].start, words[end - 1].end)
+            if _key_matches(key, words[at:end]) and not any(
+                s < span[1] and span[0] < e for s, e in measures
+            ):
+                found = (at, key)
+    return found
 
 
 def code_spans(query: str, index: CodeIndex) -> list[tuple[int, int]]:
@@ -648,20 +767,177 @@ def scan_sources(
             if key in bucket:
                 mentions[position] = list(bucket).index(key)
         hit_mentions.append(mentions)
-    occurrences = _entity_occurrences(entity_spans, _words(query))
-    source_entities = frozenset(
-        phrase
-        for phrase, spans in occurrences.items()
-        if spans and all(any(s < hit.end and hit.start < e for hit in read) for s, e in spans)
-    )
     return SourceScan(
         per_measure=[tuple(bucket.values()) for bucket in attached],
-        source_entities=source_entities,
+        source_entities=covered_entities(query, entity_spans=entity_spans, hits=read),
         source_stretches=frozenset(source_stretches),
         stretch_targets=tuple(stretch_targets),
         hits=tuple(read),
         hit_mentions=tuple(hit_mentions),
     )
+
+
+def covered_entities(
+    query: str, *, entity_spans: Sequence[str], hits: Sequence[SourceHit]
+) -> frozenset[str]:
+    """The `entity_spans` that occur in `query` and whose every occurrence shares characters
+    with one of `hits`. An occurrence inside a longer entity span belongs to that span and
+    does not count."""
+    occurrences = _entity_occurrences(entity_spans, _words(query))
+    return frozenset(
+        phrase
+        for phrase, spans in occurrences.items()
+        if spans and all(any(s < hit.end and hit.start < e for hit in hits) for s, e in spans)
+    )
+
+
+def hit_references(hit: SourceHit, *, dictionary: SourceDictionary) -> tuple[SourceReference, ...]:
+    """The references the words of `hit` name: the one they resolve to
+    (`match_source_words`), each member of the collection they name, or each of several
+    unrelated references when every one is a provenance or Dataset, as where they name a
+    table (`_names_a_table`). "ONE conversion tables" names both the DAC and the IMF
+    conversion tables. Words naming several references, one of them a publishing Source,
+    name none."""
+    match match_source_words(dictionary, hit.text):
+        case SourceCollection(members=members):
+            return members
+        case (reference,):
+            return (reference,)
+        case tuple() as references if all(r.kind != "source" for r in references):
+            return references
+        case _:
+            return ()
+
+
+def named_references(
+    hits: Sequence[SourceHit], *, dictionary: SourceDictionary
+) -> tuple[SourceReference, ...]:
+    """The references the included `hits` name (`hit_references`), in query order without
+    repeats."""
+    named: dict[str, SourceReference] = {}
+    for hit in hits:
+        if hit.polarity != "include":
+            continue
+        for reference in hit_references(hit, dictionary=dictionary):
+            named.setdefault(reference.ref, reference)
+    return tuple(named.values())
+
+
+@dataclass(frozen=True, slots=True)
+class SourcesAlone:
+    """What a text that names sources and nothing else names (`sources_alone`): the
+    references (`references`), in text order without repeats, and, parallel to the
+    measures it was read against, the text's own words for the tables each measure's part
+    covers (`table_words`, `_table_words`)."""
+
+    references: tuple[SourceReference, ...]
+    table_words: tuple[str, ...] = ()
+
+
+def sources_alone(
+    query: str,
+    *,
+    dictionary: SourceDictionary,
+    entity_spans: Sequence[str],
+    index: CodeIndex,
+    left_out: Sequence[LeftOut] = (),
+    codes: Sequence[tuple[int, int]] | None = None,
+    measures: Sequence[str] = (),
+) -> SourcesAlone | None:
+    """The sources `query` names when it names them and nothing else, else `None`.
+
+    `query` is read with no measure (`find_source_hits` with `measures=()`). Each of its
+    words must lie in a hit that names a reference (`hit_references`), or be a function
+    word (`function_words.FUNCTION_WORDS`) or a word a source phrase carries
+    (`_SOURCE_PHRASE_WORDS`) that asks for no breakdown (`_BREAKDOWN_WORDS`), though both
+    word lists hold "by", which is carried only where it ends a source cue just before a
+    hit ("as published by the World Bank"). A place outside the hits fails like any other word, since a
+    listing answers no place: "CRS for Kenya" asks for data at Kenya. A place inside a hit
+    is a word of the source's name: "Kenya" in "Kenya census". A text with a stretch it
+    leaves out (`left_out`) names none. "Kenya census" and "World Bank data" name a source
+    alone; "Kenya census households", "Kenya census 2019", "Kenya census by county",
+    "Kenya census data for Nairobi" and "World Bank data excluding IDA" ask for more.
+    `measures` are the request's measures, which the hits are not read against; each
+    part's `SourcesAlone.table_words` reads the hits it covers (`_table_words`)."""
+    if left_out:
+        return None
+    hits = [
+        hit
+        for hit in find_source_hits(
+            query,
+            dictionary=dictionary,
+            entity_spans=entity_spans,
+            measures=(),
+            index=index,
+            codes=codes,
+        )
+        if hit_references(hit, dictionary=dictionary)
+    ]
+    references = named_references(hits, dictionary=dictionary)
+    if not references:
+        return None
+    words = _words(query)
+    if any(
+        word.folded not in _CARRIED_WORDS
+        and not any(hit.start <= word.start and word.end <= hit.end for hit in hits)
+        and not _ends_cue_before_hit(words, position, hits)
+        for position, word in enumerate(words)
+    ):
+        return None
+    return SourcesAlone(
+        references=references,
+        table_words=_table_words(hits, query=query, measures=measures, dictionary=dictionary),
+    )
+
+
+def _ends_cue_before_hit(words: Sequence[_Word], index: int, hits: Sequence[SourceHit]) -> bool:
+    """Whether `words[index]` is the "by" that ends a source cue (`_SOURCE_CUES`: "as
+    published by") with nothing but filler words between it and a hit, so it introduces the
+    source and asks for no breakdown. "by" elsewhere is a breakdown word."""
+    if words[index].folded != "by":
+        return False
+    following = index + 1
+    while following < len(words) and words[following].folded in _FILLER_BEFORE_SOURCE:
+        following += 1
+    if following >= len(words) or not any(hit.start == words[following].start for hit in hits):
+        return False
+    before = tuple(word.folded for word in words[: index + 1])
+    return any(cue[-1] == "by" and before[-len(cue) :] == cue for cue in _SOURCE_CUES)
+
+
+def _table_words(
+    hits: Sequence[SourceHit],
+    *,
+    query: str,
+    measures: Sequence[str],
+    dictionary: SourceDictionary,
+) -> tuple[str, ...]:
+    """For each of `measures`, the words of the `hits` its part covers that name a table, a
+    provenance or Dataset (`_names_a_table`) whose name the entity pack holds as no
+    organisation, joined in text order. These are the request's own words for what the part
+    may measure: "Kenya census" names the Kenya Census, and "adolescent birth rate" the
+    WHO's Adolescent Birth Rate table, while a publisher's name names no measure, whether
+    it is a publishing Source ("World Bank") or a provenance named for its organisation
+    ("UNHCR"). A part covers each hit its measure's words overlap in `query`, and each other
+    hit `_attach` gives it: every part where `query` writes no measure, as where an
+    extraction writes "Kenya census" as "population"."""
+    words = _words(query)
+    measure_words = [_folded(measure) for measure in measures]
+    occurrences = [_occurrences(measure, words) for measure in measures]
+    spans = [next(iter(found), None) for found in occurrences]
+    covered: list[list[str]] = [[] for _ in measures]
+    for hit in hits:
+        if not _names_a_table(dictionary, hit.text) or is_organisation_name(hit.text):
+            continue
+        overlapping = tuple(
+            position
+            for position, found in enumerate(occurrences)
+            if any(s < hit.end and hit.start < e for s, e in found)
+        )
+        parts = overlapping or _attach(_folded(hit.text), hit.start, hit.end, measure_words, spans)
+        for position in parts:
+            covered[position].append(hit.text)
+    return tuple(" ".join(texts) for texts in covered)
 
 
 def source_phrases(phrases: Sequence[str], *, query: str, hits: Sequence[SourceHit]) -> set[str]:
@@ -674,7 +950,9 @@ def source_phrases(phrases: Sequence[str], *, query: str, hits: Sequence[SourceH
     "from the April 2025 World Economic Outlook" and "commitments" a measure in "commitments
     from the CRS", and the source applies none of it. A hit lies in the phrase the part it
     qualifies dropped, so a source another part names applies nothing here, and a source the
-    query leaves out applies nothing."""
+    query leaves out applies nothing. A phrase lying wholly inside an included hit is a
+    word of the source's own name, which the source applies: "census" in "Kenya census
+    households"."""
     words = _words(query)
     included = [hit for hit in hits if hit.polarity == "include"]
     return {
@@ -682,10 +960,13 @@ def source_phrases(phrases: Sequence[str], *, query: str, hits: Sequence[SourceH
         for phrase in phrases
         for start, end in _occurrences(phrase, words)
         for hit in included
-        if start <= hit.start
-        and hit.end <= end
-        and _introduces([w.folded for w in words if start <= w.start and w.end <= hit.start])
-        and all(w.folded in _DATA_WORDS for w in words if hit.end <= w.start and w.end <= end)
+        if (hit.start <= start and end <= hit.end)
+        or (
+            start <= hit.start
+            and hit.end <= end
+            and _introduces([w.folded for w in words if start <= w.start and w.end <= hit.start])
+            and all(w.folded in _DATA_WORDS for w in words if hit.end <= w.start and w.end <= end)
+        )
     }
 
 

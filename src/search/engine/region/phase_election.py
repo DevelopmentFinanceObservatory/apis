@@ -31,6 +31,7 @@ from search.engine.bind_repair import (
 from search.engine.binders import StatedWordsRequest
 from search.engine.binders.house_policy import slot_values
 from search.engine.clients.llm import sum_usage
+from search.engine.closest_match import words_name_elected_measure
 from search.engine.config import settings
 from search.engine.degraded_reads import note_degraded_read
 from search.engine.departures import whole_total_ended_fact
@@ -43,6 +44,7 @@ from search.engine.qualifier_match import (
     QualifierTie,
     _normalize,
 )
+from search.engine.region.admissibility import draft_evidence
 from search.engine.region.codes import (
     RETRIEVAL_SCORE_WEAK,
     SLOT_DEFAULT_NOT_APPLIED,
@@ -178,6 +180,17 @@ async def _phase_settle(state: ResolveState) -> RegionResult | None:
     The part as it stands on entry is kept (`ResolveState.pre_election`), and the elected
     shape settles on it, as every alternate does, so no install reaches what a settling
     reads.
+
+    On a text that names sources alone (`ResolveState.sources_alone`), the election records
+    whether the request's words for the part's tables name the settled shape
+    (`_words_name_the_election`), whether or not installing the shape refuses the part, and
+    the part goes on answering either way. "Kenya census" names no population count, which
+    the binder elected as the closest measure it holds, so the part records
+    `ResolveState.elected_measure_unnamed`, and the entry door decides whether the request
+    answers as the Kenya Census catalogue or the part's own answer stands
+    (`raw_text._answers_as_catalogue`). The leg's held `frame` and `shape` events
+    wait for its final result, which records the election that stands
+    (`fanout._stream_one_variable`).
     """
     state.pre_election = snapshot = state.fork()
     await read_held_families(state.capped_shapes)
@@ -185,7 +198,31 @@ async def _phase_settle(state: ResolveState) -> RegionResult | None:
     settled = settle_shape(
         snapshot, state.shape_draft, state.bind_result.bindings, _place_binder(snapshot)
     )
-    return _install(state, settled)
+    refused = _install(state, settled)
+    if state.sources_alone is not None and not _words_name_the_election(state):
+        state.elected_measure_unnamed = True
+    return refused
+
+
+def _words_name_the_election(state: ResolveState) -> bool:
+    """Whether the request's words for the part's tables (`ResolveState.sources_alone`) name
+    the measure its settled shape states (`closest_match.words_name_elected_measure`), so
+    a table named for its measure ("adolescent birth rate data") names it, and a publisher
+    ("UNHCR data"), whose name gives no words, names none. The rule reads
+    the shape draft (`admissibility.draft_evidence`) and the codes the settled bindings
+    bind on their what and how slots, the slots `closest_match.reading_inputs` reads on an
+    answer."""
+    bound_codes = (
+        code
+        for binding in state.bindings
+        if binding.axis in ("what", "how")
+        for code in binding.value_dcids
+    )
+    return words_name_elected_measure(
+        state.sources_alone or "",
+        evidence=draft_evidence(state.shape_draft, {}, state.denominator_reads),
+        bound_codes=dict.fromkeys(bound_codes),
+    )
 
 
 def _elect(state: ResolveState) -> None:

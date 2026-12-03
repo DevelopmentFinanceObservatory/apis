@@ -203,6 +203,7 @@ def test_a_declining_kind_answers_declined_with_its_reason(reason: str):
         "coverage",
         "extract",
         "exclusion_read",
+        "source_scan",
         "entity_check",
     }
     assert llm.schemas == ["Extraction"] * 2, (
@@ -333,6 +334,24 @@ def test_a_resolver_failure_answers_without_a_place_and_is_not_cached():
     assert _response(repeat).scope.place == GraphRef(ref="country/KEN", label="Kenya")
 
 
+def test_a_failed_source_scan_keeps_the_answer_out_of_the_cache_without_degrading_it(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    def _fail(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("scan failed")
+
+    monkeypatch.setattr("search.engine.entry.raw_text.scan_sources", _fail)
+    llm = _ExtractOnlyLLM(_extraction("catalogue", entities=["Kenya"]))
+    cache = ResponseCache()
+
+    first = _events("What can I find on Kenya?", llm, _StubResolver(), response_cache=cache)
+
+    assert isinstance(_response(first), CatalogueAnswer)
+    assert _done(first).degraded_leg is False
+    repeat = _events("What can I find on Kenya?", llm, _StubResolver(), response_cache=cache)
+    assert _shape(repeat) == _SHORT_CIRCUIT_SEQUENCE, "no cache entry was stored"
+
+
 def test_a_resolver_timeout_answers_without_a_place(search_settings):
     search_settings(request_timeout_s=0.2)
     llm = _ExtractOnlyLLM(_extraction("out_of_scope", entities=["Kenya"]))
@@ -370,6 +389,7 @@ def test_a_repeated_catalogue_question_is_a_layer1_hit():
         "coverage",
         "extract",
         "exclusion_read",
+        "source_scan",
         "entity_check",
         "cache_lookup",
     }, "a miss books the layer-1 lookup that preceded it"

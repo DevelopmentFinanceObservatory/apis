@@ -40,6 +40,7 @@ __all__ = [
     "EventSink",
     "FacetOptionsEvent",
     "FrameEvent",
+    "HeldEvents",
     "InterpretationEvent",
     "LateDepartures",
     "ObservationsEvent",
@@ -557,6 +558,44 @@ Event = Annotated[
 ]
 
 EventSink = Callable[[Event], Awaitable[None]]
+
+
+class HeldEvents:
+    """A leg's event sink that holds its `frame` and `shape` events until the part's words
+    are known to name its measure (`release`), for a text that may answer as a catalogue
+    (`ResolveState.sources_alone`). Once one event is held, every later one is held behind
+    it, so the leg's events reach `sink` in the order it sent them. `withheld` is what is
+    still held when the leg ends, which the door sends once every leg ends while the
+    request stays a resolution; a catalogue answer sends its `step` events alone
+    (`fanout._FanOutResult.withheld`)."""
+
+    def __init__(self, sink: EventSink) -> None:
+        self._sink = sink
+        self._held: list[Event] | None = []
+
+    async def emit(self, event: Event) -> None:
+        """Send `event` to the sink, or hold it: a `frame` or `shape` event, or any event
+        once one is held, before `release`."""
+        if self._held is not None and (self._held or isinstance(event, FrameEvent | ShapeEvent)):
+            self._held.append(event)
+            return
+        await self._sink(event)
+
+    async def release(self) -> None:
+        """Send every held event in order and pass every later one through."""
+        held = self._held
+        if held is None:
+            return
+        # An event sent while the held ones go out joins them behind the rest.
+        while held:
+            await self._sink(held[0])
+            held.pop(0)
+        self._held = None
+
+    @property
+    def withheld(self) -> tuple[Event, ...]:
+        """The events held and never released, in the order the leg sent them."""
+        return tuple(self._held or ())
 
 
 def serialize_sse(event: Event) -> str:

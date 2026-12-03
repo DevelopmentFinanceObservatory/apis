@@ -16,6 +16,7 @@ from materialise.place_scope import DefaultPlaceScope, DefaultPresence
 from search.engine.binders import GeminiBinder
 from search.engine.degraded_reads import DegradedReads, recording_degraded_reads
 from search.engine.errors import GraphInfraError
+from search.engine.events import FrameEvent, StepEvent
 from search.engine.fanout import _FanOutResult, _run_variables_streaming
 from search.engine.place import ConsultedPresence, read_default_presence
 from search.engine.region import RegionResult
@@ -316,3 +317,42 @@ def test_deadline_backfill_sets_timed_out_and_leaves_degraded_leg_false():
     out = asyncio.run(_scenario())
     assert out.timed_out is True
     assert any_degraded(out.regions) is False
+
+
+def test_a_leg_cut_at_the_deadline_hands_on_the_events_it_held():
+    """On a text naming sources alone each leg holds its `frame` event and every event
+    after it (`HeldEvents`). A leg still running at the deadline is cancelled, and what it
+    held lands on `out.withheld` in the order it sent it, as a finished leg's does, so the
+    door can send it."""
+    frame = FrameEvent.model_construct(kind="frame", variable_index=1)
+    step = StepEvent(variable_index=1, step="shape", ran=True, ms=1)
+
+    async def _stub_resolve_variable(variable: str, **kwargs: Any) -> RegionResult:
+        if kwargs["variable_index"] == 0:
+            return _no_data_region(variable)
+        await kwargs["emit"](frame)
+        await kwargs["emit"](step)
+        await asyncio.Event().wait()  # leg 1 never finishes
+        raise AssertionError("unreachable")
+
+    async def _scenario() -> _FanOutResult:
+        out = _FanOutResult()
+        # A leg's first run loads the code index before it reaches `resolve_variable`, which
+        # can take longer than the 0.05 s the other deadline tests allow, so the leg gets a
+        # second to send what it holds.
+        kwargs = _fanout_kwargs(deadline=time.monotonic() + 1.0)
+        with patch("search.engine.fanout.resolve_variable", new=_stub_resolve_variable):
+            await _drain(
+                _run_variables_streaming(
+                    ["v0", "v1"],
+                    degrade_on_error=True,
+                    out=out,
+                    per_variable_table_words=["", ""],
+                    **kwargs,
+                )
+            )
+        return out
+
+    out = asyncio.run(_scenario())
+    assert out.timed_out is True
+    assert out.withheld == [frame, step]

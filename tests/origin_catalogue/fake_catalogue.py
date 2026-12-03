@@ -196,6 +196,9 @@ class FakeCatalogue:
     def variable_provenances(self, variable: str) -> tuple[ProvenanceRow, ...]:
         return ()
 
+    def provenance_variables(self, provenance: str) -> tuple[str, ...]:
+        return ()
+
     def un_variable(self, dcid: str) -> UnVariable | None:
         return self.un.mirror.variables.get(dcid)
 

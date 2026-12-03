@@ -275,6 +275,7 @@ def layer2_key(
     declared_default_slots_named: Sequence[str],
     scope: dict,
     query_text_value_source: str | None = None,
+    sources_alone: Sequence[str] | None = None,
     source_codes: Sequence[str | None] = (),
     unit_texts: Sequence[str | None] = (),
     separate: Sequence[bool] = (),
@@ -336,6 +337,12 @@ def layer2_key(
     `query_text_value_source` holds the single-variable query whose words ground drafted
     values. Their names can come from graph taxonomies known only after retrieval, so
     the whole source participates in the key.
+
+    `sources_alone` holds, for a request of several parts whose text names sources and
+    nothing else (`source_scan.sources_alone`), the text's own words for each part's tables
+    (`SourcesAlone.table_words`). Those words decide whether the request answers as a
+    catalogue question or a resolution, and another wording of the same extraction can give
+    other words, so the key states them, only when they are given.
     """
     document = {
         "scope": scope,
@@ -367,6 +374,8 @@ def layer2_key(
         ]
     if query_text_value_source is not None:
         document["query_text_value_source"] = " ".join(query_text_value_source.split())
+    if sources_alone is not None:
+        document["sources_alone"] = list(sources_alone)
     if any(code is not None for code in source_codes):
         document["source_codes"] = list(source_codes)
     if any(text is not None for text in unit_texts):
