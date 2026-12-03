@@ -154,7 +154,9 @@ class _Rig:
             io.BytesIO(self.artifacts.get(artifact_digest=digest, tier=Tier.working))
         )
         sink = io.BytesIO()
-        pq.write_table(table, sink, compression="gzip")
+        # Uncompressed, so the new file's digest is the same on every platform: pyarrow's gzip
+        # writes other bytes on Linux than on macOS.
+        pq.write_table(table, sink, compression="none")
         stored = self.artifacts.put(sink.getvalue(), tier=Tier.working)
         assert stored.digest != digest
         with self.store.transaction() as tx:

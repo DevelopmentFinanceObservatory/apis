@@ -1544,13 +1544,13 @@
     "body": {
       "capability_version": "dset_c8880e9f19fef787",
       "code": "artifact_expired",
-      "detail": "the frame spec_cdc23f05a2a8cb519cc8cf206fe9eef4, cv_70f3285ea2e2a5b2188743f92ad61108 cannot be read: it is pinned to the file sha256:2fa2e8f5e356ee195345fa8e8d9bbf38b6689a238031e0cc033111f5be63aa27 of the rendering it names, and it links sha256:59ea4b879f0106294b8c6ddc045e05935a3dae9fa756901c6b3d5293be238332. Fetch this version and pin the file that fetch names",
+      "detail": "the frame spec_cdc23f05a2a8cb519cc8cf206fe9eef4, cv_70f3285ea2e2a5b2188743f92ad61108 cannot be read: it is pinned to the file sha256:2fa2e8f5e356ee195345fa8e8d9bbf38b6689a238031e0cc033111f5be63aa27 of the rendering it names, and it links sha256:afa327c99ea706a4057c142bc3b3ad4d30725047bc63e727e5f738be44a24f01. Fetch this version and pin the file that fetch names",
       "fix": {
         "advice": "same_version",
         "artifact_digest": "sha256:2fa2e8f5e356ee195345fa8e8d9bbf38b6689a238031e0cc033111f5be63aa27",
         "call": "fetch",
         "content_version": "cv_70f3285ea2e2a5b2188743f92ad61108",
-        "linked": "sha256:59ea4b879f0106294b8c6ddc045e05935a3dae9fa756901c6b3d5293be238332",
+        "linked": "sha256:afa327c99ea706a4057c142bc3b3ad4d30725047bc63e727e5f738be44a24f01",
         "spec_id": "spec_cdc23f05a2a8cb519cc8cf206fe9eef4"
       },
       "retry_mode": "correct_and_retry",
@@ -1753,7 +1753,7 @@
     },
     "code": null,
     "fetched": [
-      "sha256:59ea4b879f0106294b8c6ddc045e05935a3dae9fa756901c6b3d5293be238332"
+      "sha256:afa327c99ea706a4057c142bc3b3ad4d30725047bc63e727e5f738be44a24f01"
     ],
     "refill_offers": 1,
     "status": 200,
@@ -1764,8 +1764,8 @@
         "cv_70f3285ea2e2a5b2188743f92ad61108",
         "cv_70f3285ea2e2a5b2188743f92ad61108",
         [
-          "sha256:59ea4b879f0106294b8c6ddc045e05935a3dae9fa756901c6b3d5293be238332",
-          "sha256:82256477fb58eba561df446ac2ecc14a12fcd3f6a6f30e441f7e0b6b6ecac790"
+          "sha256:82256477fb58eba561df446ac2ecc14a12fcd3f6a6f30e441f7e0b6b6ecac790",
+          "sha256:afa327c99ea706a4057c142bc3b3ad4d30725047bc63e727e5f738be44a24f01"
         ]
       ],
       [
@@ -1773,8 +1773,8 @@
         "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
         "cv_70f3285ea2e2a5b2188743f92ad61108",
         [
-          "sha256:59ea4b879f0106294b8c6ddc045e05935a3dae9fa756901c6b3d5293be238332",
-          "sha256:82256477fb58eba561df446ac2ecc14a12fcd3f6a6f30e441f7e0b6b6ecac790"
+          "sha256:82256477fb58eba561df446ac2ecc14a12fcd3f6a6f30e441f7e0b6b6ecac790",
+          "sha256:afa327c99ea706a4057c142bc3b3ad4d30725047bc63e727e5f738be44a24f01"
         ]
       ]
     ]
@@ -8987,13 +8987,13 @@
     "body": {
       "capability_version": "dset_c8880e9f19fef787",
       "code": "artifact_expired",
-      "detail": "the frame spec_cdc23f05a2a8cb519cc8cf206fe9eef4, cv_70f3285ea2e2a5b2188743f92ad61108 cannot be read: it is pinned to the file sha256:2fa2e8f5e356ee195345fa8e8d9bbf38b6689a238031e0cc033111f5be63aa27 of the rendering it names, and it links sha256:59ea4b879f0106294b8c6ddc045e05935a3dae9fa756901c6b3d5293be238332. Fetch this version and pin the file that fetch names",
+      "detail": "the frame spec_cdc23f05a2a8cb519cc8cf206fe9eef4, cv_70f3285ea2e2a5b2188743f92ad61108 cannot be read: it is pinned to the file sha256:2fa2e8f5e356ee195345fa8e8d9bbf38b6689a238031e0cc033111f5be63aa27 of the rendering it names, and it links sha256:afa327c99ea706a4057c142bc3b3ad4d30725047bc63e727e5f738be44a24f01. Fetch this version and pin the file that fetch names",
       "fix": {
         "advice": "same_version",
         "artifact_digest": "sha256:2fa2e8f5e356ee195345fa8e8d9bbf38b6689a238031e0cc033111f5be63aa27",
         "call": "fetch",
         "content_version": "cv_70f3285ea2e2a5b2188743f92ad61108",
-        "linked": "sha256:59ea4b879f0106294b8c6ddc045e05935a3dae9fa756901c6b3d5293be238332",
+        "linked": "sha256:afa327c99ea706a4057c142bc3b3ad4d30725047bc63e727e5f738be44a24f01",
         "spec_id": "spec_cdc23f05a2a8cb519cc8cf206fe9eef4"
       },
       "retry_mode": "correct_and_retry",
@@ -9359,10 +9359,10 @@
             "artifact_digest": "sha256:2fa2e8f5e356ee195345fa8e8d9bbf38b6689a238031e0cc033111f5be63aa27",
             "call": "fetch",
             "content_version": "cv_70f3285ea2e2a5b2188743f92ad61108",
-            "linked": "sha256:59ea4b879f0106294b8c6ddc045e05935a3dae9fa756901c6b3d5293be238332",
+            "linked": "sha256:afa327c99ea706a4057c142bc3b3ad4d30725047bc63e727e5f738be44a24f01",
             "spec_id": "spec_cdc23f05a2a8cb519cc8cf206fe9eef4"
           },
-          "reason": "it is pinned to the file sha256:2fa2e8f5e356ee195345fa8e8d9bbf38b6689a238031e0cc033111f5be63aa27 of the rendering it names, and it links sha256:59ea4b879f0106294b8c6ddc045e05935a3dae9fa756901c6b3d5293be238332",
+          "reason": "it is pinned to the file sha256:2fa2e8f5e356ee195345fa8e8d9bbf38b6689a238031e0cc033111f5be63aa27 of the rendering it names, and it links sha256:afa327c99ea706a4057c142bc3b3ad4d30725047bc63e727e5f738be44a24f01",
           "spec_id": "spec_cdc23f05a2a8cb519cc8cf206fe9eef4"
         }
       ],
