@@ -5,7 +5,9 @@ base samples and one confirm round (one head sample, then one base sample). It r
 ``NEEDS_BASE`` or ``NEEDS_CONFIRM`` while the verdict depends on a run that has not
 happened, and the driver calls it again once that run is scored. The head samples decide
 first, so a base or confirm run taken for one check cannot change another check's verdict.
-The rows, in the order they apply:
+The outcomes in ``BLOCKING`` are the regression outcomes: the eval is advisory, so they
+decide what the PR comment reports, and the exit code, not whether the PR merges. The
+rows, in the order they apply:
 
 - a head sample whose run or graph or coverage read failed (``Observation.infra``): infra,
   except that a failed run (``"run"``) on a case whose ``known_failure.checks`` holds
@@ -17,14 +19,15 @@ The rows, in the order they apply:
 - every head sample is unreached, or a reached head sample passes: pass, reported unstable
   when another reached head sample fails. A pass no reached head sample supports
   (``Judgement.reached`` false) can turn into a failure on more samples;
-- no head sample passes and the case is new or changed: new-case failure, blocking;
-- no head pass on ``structural``: structural failure, blocking;
+- no head sample passes and the case is new or changed: new-case failure, a regression
+  outcome;
+- no head pass on ``structural``: structural failure, a regression outcome;
 - a base sample is infra: infra;
 - every base sample is unreached, or a reached base sample fails: pre-existing;
-- a reached base sample is unverifiable and none fails: unverifiable at base, blocking
-  until an override releases it;
+- a reached base sample is unverifiable and none fails: unverifiable at base, a regression
+  outcome;
 - every reached base sample passes ``disposition`` or ``answer`` on a wrong answer (see
-  below): wrong answer at base, which does not block;
+  below): wrong answer at base, which is no regression;
 - every reached base sample passes and one of them stayed degraded after its retries
   (``Observation.degraded``): base inconclusive, which counts as infra. A degraded answer
   is a partial one, so its pass is no baseline to regress from, while its failure still
@@ -56,7 +59,7 @@ is None), a base sample that did not pass counts as its verdict on the whole ans
 initial base samples are read against every part any reached initial head sample failed on,
 so a base that passed a part some head sample failed goes to the confirm round. The
 confirm base sample is read against the confirm head sample's failed parts alone, so the
-confirm round blocks with a regression only when the confirm base passes a part the confirm
+confirm round finds a regression only when the confirm base passes a part the confirm
 head failed.
 
 A base sample's pass on ``disposition`` or ``answer`` (``WRONG_ANSWER_CHECKS``) is a pass on a
@@ -115,10 +118,12 @@ BLOCKING = frozenset(
         Outcome.UNVERIFIABLE_AT_BASE,
     }
 )
-"""Outcomes that fail the gate with exit 1. The ``eval-override`` label releases them."""
+"""The regression outcomes, which exit 1 (``exit_code``). The eval is advisory: they say
+what the PR comment reports as a regression, and the reviewer decides whether it is
+acceptable. The name is kept from when they blocked the merge."""
 
 NOT_JUDGED = frozenset({Outcome.INFRA, Outcome.BASE_INCONCLUSIVE})
-"""Outcomes the gate could not judge, which fail it with exit 3 unless a verdict blocks."""
+"""Outcomes the gate could not judge, which exit 3 unless a regression outcome exits 1."""
 
 WRONG_ANSWER_CHECKS = frozenset({"disposition", ANSWER})
 """Checks a base sample can pass on a wrong answer: the right status on the wrong series."""
@@ -334,11 +339,11 @@ def is_new_case(case_id: str, head_hash: str, base_hashes: Mapping[str, str] | N
 
 
 def exit_code(outcomes: Iterable[Outcome]) -> int:
-    """1 when any verdict blocks, else 3 when any could not be judged (``NOT_JUDGED``),
-    else 0.
+    """1 when any verdict is a regression outcome (``BLOCKING``), else 3 when any could
+    not be judged (``NOT_JUDGED``), else 0.
 
-    A blocking verdict is a finding whatever else could not be judged, so it outranks
-    infra. Raises ``ValueError`` on a verdict still waiting for a run.
+    A regression is a finding whatever else could not be judged, so it outranks infra.
+    Raises ``ValueError`` on a verdict still waiting for a run.
     """
     seen = set(outcomes)
     if waiting := seen & PENDING:

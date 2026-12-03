@@ -1,12 +1,67 @@
-"""`shed_coverage`: which coverage members a step list over its byte bound sheds, and in what
-order."""
+"""`call_step`: the unit a growth step names. `shed_coverage`: which coverage members a step
+list over its byte bound sheds, and in what order."""
 
 from __future__ import annotations
 
 import pytest
 import rfc8785
+from dfo_frame_grammar import Frame
 
-from dfo_analysis_engine.call_steps import shed_coverage
+from dfo_analysis_engine.call_steps import call_step, shed_coverage
+from dfo_analysis_engine.engine.growth import GrowthChange, run_growth
+from dfo_analysis_engine.identity import canonicalize_op_spec, op_spec_hash_for
+from dfo_analysis_engine.op_spec import GrowthOpSpec, OpSpecAdapter
+from dfo_analysis_engine.steps import SimpleUnit
+
+
+@pytest.mark.parametrize(
+    ("change", "unit", "ref"),
+    [
+        ("relative", "dcid:USDollar", "RelativeChange"),
+        ("absolute", "dcid:USDollar", "USDollar"),
+        ("absolute", "Percent", "Percent"),
+    ],
+)
+def test_a_growth_step_names_its_output_unit(change: GrowthChange, unit: str, ref: str) -> None:
+    """A relative change is in `RelativeChange`, an absolute one in its input's unit."""
+    frame = Frame.build(
+        role_keys=["reporter"],
+        rows=[
+            {
+                "stat_var": "dcid:X",
+                "reporter": "dcid:USA",
+                "time_period": year,
+                "value": value,
+                "unit": unit,
+            }
+            for year, value in (("2020", 100.0), ("2021", 131.58))
+        ],
+    )
+    op_spec = OpSpecAdapter.validate_python(
+        {
+            "verb": "growth",
+            "frame_ref": {"spec_id": "spec_" + "a" * 32, "content_version": "cv_" + "1" * 32},
+            "window_start": "2020",
+            "window_end": "2021",
+            "entity_by": ["reporter"],
+            "change": change,
+        }
+    )
+    assert isinstance(op_spec, GrowthOpSpec)
+    result = run_growth(
+        frame, window_start="2020", window_end="2021", entity_by=("reporter",), change=change
+    )
+
+    step = call_step(
+        op_spec,
+        result,
+        op_spec_hash=op_spec_hash_for(op_spec),
+        canonical_op_spec=canonicalize_op_spec(op_spec).decode(),
+        ratio=change == "relative" or unit == "Percent",
+        input_ratios=[unit == "Percent"],
+    )
+
+    assert step.unit == SimpleUnit(ref=ref)
 
 
 def _entities(count: int) -> list[dict[str, object]]:

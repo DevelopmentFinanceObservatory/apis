@@ -404,6 +404,55 @@ def test_a_republish_of_identical_bytes_with_other_step_facts_is_refused(
     assert served_steps(record) == steps
 
 
+@pytest.mark.parametrize(
+    "first", [None, "stepless"], ids=["a-first-publish", "one-filling-a-stepless-record"]
+)
+def test_a_publish_writing_a_posted_reporters_summed_is_refused(first: str | None) -> None:
+    """A step's `reporters_summed` is a run's verdict, which a read states from the pair's run
+    warning row: a client's flag names no overlap policy and no reporters, so no row can hold
+    it. A publish whose posted steps would be written with the flag, a first publish or one
+    filling a record published without steps, is refused at the flag, and the record is left
+    as it was. Its stored frame and frame file stay inventoried, as a refused recipe's do."""
+    store = FakeVersionRecordDatasetStore()
+    client = datasets_client(store, with_description_store=True)
+    if first == "stepless":
+        assert publish(client, publish_body(steps=None)).status_code == 200
+    steps = quotient_steps()
+    flagged = [*steps[:-1], {**steps[-1], "reporters_summed": True}]
+
+    response = publish(client, publish_body(steps=flagged))
+
+    assert response.status_code == 400, response.text
+    body = response.json()
+    assert body["code"] == "request_invalid"
+    assert body["pointer"] == f"/steps/{len(steps) - 1}/reporters_summed"
+    record = read_record(store, subject_id=OPS_ID, content_version=OCV)
+    with store.transaction() as tx:
+        inventoried = tx.fetch_one("SELECT COUNT(*) AS n FROM datasets.artifact_inventory", ())
+    assert inventoried is not None and inventoried["n"] == 2
+    if first is None:
+        assert version_rows(store, OPS_ID) == set()
+    else:
+        assert record is not None and record.steps is None
+
+
+def test_a_republish_posting_reporters_summed_over_recorded_steps_is_accepted() -> None:
+    """A pair whose record holds its steps takes no posted step: a republish's flag is
+    compared as wording, as the steps a description serves carry it, and accepted."""
+    store = FakeVersionRecordDatasetStore()
+    client = datasets_client(store, with_description_store=True)
+    steps = quotient_steps()
+    assert publish(client, publish_body(steps=steps)).status_code == 200
+
+    flagged = [*steps[:-1], {**steps[-1], "reporters_summed": True}]
+    response = publish(client, publish_body(steps=flagged))
+
+    assert response.status_code == 200, response.text
+    record = read_record(store, subject_id=OPS_ID, content_version=OCV)
+    assert record is not None
+    assert served_steps(record) == steps
+
+
 def test_a_contradicting_republish_is_refused_when_the_record_builder_fails(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

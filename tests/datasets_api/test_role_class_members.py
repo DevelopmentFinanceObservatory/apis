@@ -236,7 +236,8 @@ def test_one_enumerator_keeps_an_open_role_resolution_apart_from_the_total():
     """The shared enumerator keys a walk by its open role keys. The identity that asks for
     every creditor resolves the by-creditor family, the same identity without the open
     role resolves the recipient-only family, each states its own family digest, and the
-    second total is served from the first total's entry."""
+    second total is served from the first total's entry. The by-creditor walk reads the
+    page the total's walk stored, so the graph answers one reverse read."""
     graph = FakeMintGraphReader(arcs=_DEBT)
     enumerator = MemberEnumerator()
 
@@ -261,7 +262,7 @@ def test_one_enumerator_keeps_an_open_role_resolution_apart_from_the_total():
         member_digest(["Debt_ByCreditor", "Debt_Guaranteed_ByCreditor"]),
     )
     assert total_again == total
-    assert graph.calls["node_subjects"] == 2
+    assert graph.calls["node_subjects"] == 1
 
 
 class _Deps:

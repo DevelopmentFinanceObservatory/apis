@@ -229,9 +229,11 @@ async def run_cases(
     client: httpx.AsyncClient | None = None,
     backoff_s: float = 2.0,
     gate: asyncio.Semaphore | None = None,
+    honour_repeat: bool = True,
 ) -> dict[str, CaseRun]:
     """Post every case ``samples`` times to ``<url>/api/search/resolve``, and a case that
-    sets ``repeat`` at least that many times.
+    sets ``repeat`` at least that many times unless ``honour_repeat`` is False, as when
+    extending a run that already took its ``repeat``.
 
     At most ``concurrency`` posts are in flight at once. A post that fails on transport,
     times out, returns 502, 503 or 504, or returns an unreadable body is retried, as is a
@@ -258,7 +260,7 @@ async def run_cases(
                     endpoint,
                     case.id,
                     requests[case.id],
-                    samples=max(samples, case.repeat or 1),
+                    samples=max(samples, case.repeat or 1) if honour_repeat else samples,
                     gate=gate,
                     backoff_s=backoff_s,
                 )

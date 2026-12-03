@@ -67,8 +67,11 @@ from materialise.statistics import SeriesFigures
 
 logger = logging.getLogger(__name__)
 
-# Members that word a fact without stating one, which a republish may change.
-_WORDING_MEMBERS = frozenset({"label", "at_mint"})
+# Members a republish may change: those that word a fact without stating one, and a step's
+# reporter verdicts, `reporters_summed` and `reporters_combined`, which a read states from the
+# warnings the version's manifest serves whatever the record stores
+# (`description_record.served_record`).
+_WORDING_MEMBERS = frozenset({"label", "at_mint", "reporters_summed", "reporters_combined"})
 
 # A publish's label read has the description route's bound (`doors.description`).
 _PUBLISH_LABEL_READ_SECONDS: Final = 10.0

@@ -335,7 +335,7 @@ class JevBinder:
             for prop, values in confidence.inferred.items()
             for value in values
         )
-        return result, replace(call, inferred=inferred)
+        return replace(result, jev_ms=call.ms), replace(call, inferred=inferred)
 
     async def judge(
         self,

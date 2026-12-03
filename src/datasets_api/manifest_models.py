@@ -106,6 +106,19 @@ class YearCoverage(BaseModel):
     role_counts: dict[str, int]
 
 
+class MissingYearCoverage(BaseModel):
+    """The series a `latest` frame's requests read that its rows leave out of the year it
+    serves: how many, and the oldest and newest of their own latest years before that year,
+    as the coverage index dates them (`series_coverage.index.missing_year`). A series with a
+    gap at that year counts at its newest year before it, and one whose only values are
+    after it is left out."""
+
+    model_config = ConfigDict(extra="forbid", title="DatasetsMissingYear")
+    series: int
+    start_year: int
+    end_year: int
+
+
 class ReportedShare(BaseModel):
     """How much of a partial period its source has reported so far, against `against`, the
     calendar year before it. `value`: the summed value at the partial period over the summed
@@ -203,6 +216,17 @@ class CoverageModel(BaseModel):
             "the year holding the most series of the ten calendar years ending at the "
             "newest of `recent_years`, stated when it is earlier than those three and the "
             "frame's year holds under the share of its series a latest window's year must hold"
+        ),
+    )
+    missing_year: MissingYearCoverage | None = Field(
+        default=None,
+        exclude_if=_is_none,
+        description=(
+            "for a latest window, the series the frame's run read that its rows leave out of "
+            "its year, and the span of their own latest years before it, counted when the "
+            "version was minted. A series with values only after the year is not counted. "
+            "Absent when every series holds the year, for a named year, and on a version "
+            "minted before versions stated it"
         ),
     )
     held_back: list[HeldBack] | None = Field(
@@ -478,8 +502,9 @@ class WarningModel(BaseModel):
     `unserved_entities`, `requested_years` and `served_years`, `currency_unmapped_omitted`
     `omitted_entities`, `deflator_missing_omitted` `omitted_entity_years`, and
     `withheld_by_registry` `unserved_entities`, `withheld_members` and `withheld_provenances`, and
-    `un_system_unavailable` `unserved_entities`, and an Analysis answer's `reporters_summed`
-    `reporting_organisation_count`. A stored warning can lack a field its code carries: a `withheld_by_registry` warning can
+    `un_system_unavailable` `unserved_entities`, and `reporters_summed` and
+    `reporters_combined` `reporting_organisation_count`. A stored warning can lack a field its
+    code carries: a `withheld_by_registry` warning can
     withhold with none of its three. A `None` field is left out of every dump, so other codes'
     warnings, on the wire and in stored version bodies, stay exactly `{code, severity,
     message}`.
@@ -528,10 +553,13 @@ class WarningModel(BaseModel):
         ge=2,
         exclude_if=_is_none,
         description=(
-            "reporters_summed only, on an Analysis answer: the most reporting organisations "
-            "whose overlapping accounts one value of the answer's final step adds together; "
-            "absent when that step adds none and the warning comes from an earlier step or a "
-            "root's own sum"
+            "reporters_summed and reporters_combined only: how many reporting organisations "
+            "with overlapping accounts the warning concerns. On reporters_combined, those whose "
+            "figures the frame sets side by side. On a mint's reporters_summed, those named by "
+            "the totals that add two or more of them; on an Analysis answer's, the most one "
+            "value of the final step adds together, absent when that step adds none and the "
+            "warning comes from an earlier step or a root's own sum. Absent on a warning stored "
+            "before the count was recorded"
         ),
     )
     off_cadence_members: CountedRefsModel | None = Field(

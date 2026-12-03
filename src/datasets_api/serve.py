@@ -116,6 +116,7 @@ from datasets_api.manifest import (
     with_held_back,
     with_stat_vars_within_trace,
     year_coverage,
+    year_members,
 )
 from datasets_api.manifest_models import (
     ArtifactEntryModel,
@@ -147,6 +148,7 @@ from datasets_api.render import (
     render_and_store_series_statistics,
     stored_artifact_entry,
 )
+from datasets_api.reporter_counts import FramedReporters
 from datasets_api.timings import count, phase, record_elapsed
 from datasets_api.version_descriptions import mint_describers
 from datasets_api.version_store import current_rendering_keys
@@ -165,6 +167,7 @@ from datasets_api.versions import (
     VersionWrite,
     link_digest,
 )
+from datasets_api.warnings import REPORTER_CODES, with_verdict_in_place
 from dc_graph import GraphCapExceededError, GraphDeadlineExceededError, GraphReadError
 from dc_sdmx import SdmxClient
 from materialise import (
@@ -192,6 +195,7 @@ from materialise.errors import (
     DestinationUnclassifiedError,
     MaterialisationUsageError,
 )
+from materialise.formats import Frame
 from materialise.graph import GraphReader
 from materialise.held_runs import HeldRun
 from materialise.profile import (
@@ -536,6 +540,11 @@ class BuiltVersion:
     `inventory` the inventory rows their writes owe, which the serve writes once the build's
     reservation ends (`VersionRecordWriter.write_inventory`). `output_profile` is the frame's
     measured profile, whose labels the describe stage reads (`LabelledVersion`).
+    `reporter_policy_key` is the key of the overlap policy `warnings`' reporter verdict was
+    counted under (`reporter_counts.FramedReporters.policy_key`), which the version row stores.
+    `year_members` is the frame's year coverage (`manifest.year_members`), counted from the
+    series the `latest` read served while the build held them, so no served table outlives
+    the build.
     """
 
     content_version: str
@@ -550,6 +559,7 @@ class BuiltVersion:
     default_scope: tuple[str, ...]
     probe_empty: bool
     latest_years: Mapping[str, LatestYear]
+    year_members: Mapping[str, object]
     read_series: Mapping[str, ReadSeries]
     year_totals: Mapping[tuple[str | None, str], YearTotals]
     held_runs: tuple[HeldRun, ...]
@@ -558,6 +568,7 @@ class BuiltVersion:
     frame_record: ArtifactRecord
     statistics_artifact: ArtifactEntryModel
     inventory: tuple[InventoryEntry, ...]
+    reporter_policy_key: str
 
 
 class LabelsIncomplete(StrEnum):
@@ -968,9 +979,11 @@ def build_version(
     component identity's pins, and compose into one frame (`_materialise_components`), and its
     rows carry the composite's provenance. `precomputed_probe` serves a plain identity alone.
 
-    The canonical frame streams into the store from every frame chunk, then the statistics are
-    stored, both through a `deferred` view of the artifact store, whose inventory rows the
-    caller writes once the reservation ends (`BuiltVersion.inventory`). A failed canonical
+    The canonical frame streams into the store from every frame chunk, which counts the
+    reporting organisations of an overlapping-accounts dataset it sets side by side
+    (`reporter_counts.FramedReporters`) and adds `reporters_combined` to the version's stored
+    warnings when it names two or more. Then the statistics are stored, both through a
+    `deferred` view of the artifact store, whose inventory rows the caller writes once the reservation ends (`BuiltVersion.inventory`). A failed canonical
     frame write logs `CANONICAL_FRAME_STORE_FAILED_MARKER` and propagates. `deps.work_deadline`
     is checked before either write.
     """
@@ -1014,8 +1027,12 @@ def build_version(
     _check_work_deadline(deps, "storing the canonical frame and the series statistics")
     batch = InventoryBatch()
     artifact_store = deps.artifact_store.deferred(batch)
+    reporters = FramedReporters(deps.code_index)
     frame_record = _store_canonical_frame(
-        result, subject_id=stored.spec_id, artifact_store=artifact_store
+        result,
+        frames=reporters.tap(result.frame_chunks()),
+        subject_id=stored.spec_id,
+        artifact_store=artifact_store,
     )
     statistics_artifact = render_and_store_series_statistics(
         data=result.series_statistics.data,
@@ -1028,7 +1045,7 @@ def build_version(
         frame_sha256=result.frame_sha256,
         trace=result.trace,
         coverage=result.coverage,
-        warnings=result.warnings,
+        warnings=(*result.warnings, *reporters.warnings()),
         series_statistics=SeriesStatisticsFacts(
             series_count=result.series_statistics.series_count,
             figures=result.series_statistics.figures,
@@ -1039,6 +1056,7 @@ def build_version(
         default_scope=result.default_scope,
         probe_empty=result.probe_empty,
         latest_years=result.latest_years,
+        year_members=year_members(result, requests=requests, index=coverage_index),
         read_series=result.read_series,
         year_totals=result.year_totals,
         held_runs=result.held_runs,
@@ -1047,18 +1065,23 @@ def build_version(
         frame_record=frame_record,
         statistics_artifact=statistics_artifact,
         inventory=tuple(batch.entries),
+        reporter_policy_key=reporters.policy_key,
     )
 
 
 def _store_canonical_frame(
-    result: MaterialisationResult, *, subject_id: str, artifact_store: ArtifactStore
+    result: MaterialisationResult,
+    *,
+    frames: Iterable[Frame],
+    subject_id: str,
+    artifact_store: ArtifactStore,
 ) -> ArtifactRecord:
-    """Store the canonical frame of `result` (`render.render_and_store_canonical_frame`). An
-    `ArtifactStoreError` from its write is logged as `CANONICAL_FRAME_STORE_FAILED_MARKER`
-    before it propagates."""
+    """Store `frames`, a pass over the canonical frame of `result`
+    (`render.render_and_store_canonical_frame`). An `ArtifactStoreError` from its write is
+    logged as `CANONICAL_FRAME_STORE_FAILED_MARKER` before it propagates."""
     try:
         return render_and_store_canonical_frame(
-            frame_chunks=result.frame_chunks(),
+            frame_chunks=frames,
             subject_id=subject_id,
             content_version=result.content_version,
             artifact_store=artifact_store,
@@ -1157,7 +1180,9 @@ def describe_version(
             ),
         )
         judged = judged_record(labelled, requests=requests)
-        years = year_coverage(labelled, requests=requests, index=coverage_index, judged=judged)
+        years = year_coverage(
+            labelled, requests=requests, members=labelled.year_members, judged=judged
+        )
         manifest = assemble_manifest(
             stored=stored,
             materialisation=labelled,
@@ -1325,6 +1350,7 @@ def _base_record(
         incomplete_after=None if judged is None else judged.entries,
         incomplete_after_built_at=None if judged is None else judged.built_at,
         labels_incomplete=described.built.labels_incomplete,
+        reporter_policy_key=described.built.reporter_policy_key,
     )
     record = replace(record, describer=describer)
     persisted = described.persisted
@@ -1354,7 +1380,10 @@ def _with_rebuilt_reads(stored: ManifestFacts, rebuilt: ManifestFacts) -> Manife
     profile over a stored one. A rebuild exists to replace what the stored record cannot serve,
     such as a trace written before traces carried the members, and the write stores the members
     and rows on the version (`version_store._refresh_rebuilt_reads`), and the profile it takes
-    here (`version_store._refresh_labelled_profile`).
+    here (`version_store._refresh_labelled_profile`). The reporter verdict is `rebuilt`'s, in
+    place of the stored one: the build counted the frame's reporters under the policy the
+    record is stamped with, and the write stores the two together
+    (`version_store._refresh_reporter_verdict`).
 
     A kept profile takes `rebuilt`'s word on whether every StatVar of the frame is among the
     members (`OutputProfile.stat_vars_within_trace`) with those members, since the stored
@@ -1366,7 +1395,12 @@ def _with_rebuilt_reads(stored: ManifestFacts, rebuilt: ManifestFacts) -> Manife
         profile = with_stat_vars_within_trace(profile, of=rebuilt.output_profile)
     if "rows" in rebuilt.coverage:
         coverage["rows"] = rebuilt.coverage["rows"]
-    stored = replace(stored, trace=trace, coverage=coverage, output_profile=profile)
+    warnings = with_verdict_in_place(
+        stored.warnings, [w for w in rebuilt.warnings if w.get("code") in REPORTER_CODES]
+    )
+    stored = replace(
+        stored, trace=trace, coverage=coverage, output_profile=profile, warnings=warnings
+    )
     if stored.labels_incomplete is None or rebuilt.labels_incomplete is not None:
         return stored
     return replace(stored, output_profile=rebuilt.output_profile, labels_incomplete=None)

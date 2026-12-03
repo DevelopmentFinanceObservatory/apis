@@ -606,7 +606,10 @@ def test_a_withheld_row_does_not_set_a_group_member_latest_period():
             strict=True,
         )
     )
-    assert served == {(f"dcid:{_VARIABLE}", _P2, "2023"), (f"dcid:{_OTHER}", _P1, "2024")}
+    # The index holds no place-keyed StatVar, so the group elects no year and serves the
+    # newest period its admitted rows hold, 2024. `_VARIABLE`'s withheld row at P1 sets no
+    # period, and its admitted rows end in 2023, so it serves nothing.
+    assert served == {(f"dcid:{_OTHER}", _P1, "2024")}
 
 
 # A row that names no place, or no facet, after rows that serve.
