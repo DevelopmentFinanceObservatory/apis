@@ -15,7 +15,7 @@ from code_index import IndexFormatError
 from code_index.declarations import CODE_SYSTEMS, CONCEPTS, QUANTITIES
 from code_index.loader import parse_index
 from code_index.query import CodeIndex
-from code_index.types import ConceptMember, MemberCodes
+from code_index.types import Concept, ConceptMember, MemberCodes
 from graph_release.declarations import DECLARATIONS, withhold_datasets
 from tests.code_index.support import INDEX_FIXTURE, PRODUCTION_CODES, load_index
 
@@ -92,6 +92,7 @@ def test_oda_loans_names_the_iati_loan_type_only_where_iati_is_held(
     holds IATI and leaves it out where IATI is withheld."""
     concepts = withhold_datasets(DECLARATIONS, withheld).concepts
     (loans,) = (concept for concept in concepts if concept.id == "oda_loans")
+    hash(loans)
 
     assert [member.bindings().get("crsTypeOfFinance") for member in loans.members] == [
         frozenset(finance),
@@ -311,6 +312,24 @@ def _two_concepts_bind_the_same_codes() -> dict:
     return {"concepts": (CONCEPTS[0], dataclasses.replace(CONCEPTS[0], id="oda_again"))}
 
 
+def _bindings_equal_once_stripped() -> dict:
+    """Two concepts whose bindings differ only by a code an absent dataset alone defines."""
+    entry = MemberCodes(
+        "crsTypeOfFinance",
+        ("CRSTypeOfFinance400", *_LOAN_FINANCE),
+        dataset_codes=(("dataset/NotHeld", ("CRSTypeOfFinance400",)),),
+    )
+    return {
+        "concepts": (
+            Concept(id="with_400", members=(ConceptMember((entry,)),)),
+            Concept(
+                id="without_400",
+                members=(ConceptMember((MemberCodes("crsTypeOfFinance", _LOAN_FINANCE),)),),
+            ),
+        )
+    }
+
+
 def _quantity_scoped_to_no_concept() -> dict:
     return {"quantities": (dataclasses.replace(QUANTITIES[0], scopes={_DAC2A: "no_such"}),)}
 
@@ -324,12 +343,14 @@ def _quantities_share_a_dataset() -> dict:
     [
         _concept_states_a_system_twice,
         _two_concepts_bind_the_same_codes,
+        _bindings_equal_once_stripped,
         _quantity_scoped_to_no_concept,
         _quantities_share_a_dataset,
     ],
     ids=[
         "system-stated-twice",
         "same-binding",
+        "same-binding-once-stripped",
         "unknown-scope",
         "shared-dataset",
     ],
@@ -396,7 +417,9 @@ def test_the_loader_serves_a_member_less_the_codes_only_an_absent_dataset_define
                 dataclasses.replace(
                     member,
                     codes=tuple(
-                        dataclasses.replace(entry, dataset_codes={absent: ("CRSTypeOfFinance400",)})
+                        dataclasses.replace(
+                            entry, dataset_codes=((absent, ("CRSTypeOfFinance400",)),)
+                        )
                         if entry.dataset_codes
                         else entry
                         for entry in member.codes

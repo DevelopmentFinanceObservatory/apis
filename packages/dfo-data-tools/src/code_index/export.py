@@ -866,13 +866,20 @@ def _synonym_groups(
 
 
 def _check_concepts(
-    codes: Sequence[dict], concepts: Sequence[Concept], exported_systems: Collection[str]
+    codes: Sequence[dict],
+    concepts: Sequence[Concept],
+    exported_systems: Collection[str],
+    *,
+    datasets: Collection[str],
 ) -> None:
     """Raise `ExportRefused` where `concepts` contradict themselves or the exported codes.
 
     A concept id is declared once. A concept states each code system once, by one member or
     in `absent`, and a member binds each code system once and at least one code of each,
-    and ties to a dataset (`MemberCodes.dataset_codes`) only codes it binds.
+    and ties only codes it binds to a dataset (`MemberCodes.dataset_codes`), each one of
+    `datasets`, the ids `code_index.declarations.DATASETS` declares. A release may hold fewer
+    datasets, and `code_index.loader.parse_index` strips the codes tied to one the index does
+    not hold, so a misspelt id would strip them from every index.
     Two members of different concepts may not bind the same codes, since a binding reads as
     one concept. A member naming a code of an exported system (`exported_systems`) must name
     a code row of that system; a member of a system the export does not enumerate is not
@@ -908,12 +915,16 @@ def _check_concepts(
                         f"concept {concept.id!r} binds {entry.code_system} to {entry.codes!r}"
                     )
                 if stray := sorted(
-                    {code for codes in entry.dataset_codes.values() for code in codes}
-                    - set(entry.codes)
+                    {code for _, codes in entry.dataset_codes for code in codes} - set(entry.codes)
                 ):
                     raise ExportRefused(
                         f"concept {concept.id!r} ties {entry.code_system} codes it does not "
                         f"bind to datasets: {stray}"
+                    )
+                if undeclared := sorted(entry.tied_datasets - set(datasets)):
+                    raise ExportRefused(
+                        f"concept {concept.id!r} ties {entry.code_system} codes to undeclared "
+                        f"datasets: {undeclared}"
                     )
                 if entry.code_system not in exported_systems:
                     continue
@@ -933,15 +944,18 @@ def _apply_concept_groups(
     codes: Sequence[dict],
     concepts: Sequence[Concept],
     exported_systems: Collection[str],
+    *,
+    datasets: Collection[str],
 ) -> None:
     """Give the code row each `exact` member of each of `concepts` reads as (`_synonym_groups`)
     the union of those rows' labels and synonyms as its synonyms, its own label left out. A
     member of a code system the export does not enumerate (`exported_systems`) is skipped.
+    `datasets` holds every declared dataset id (`_check_concepts`).
 
     Raises:
         ExportRefused: `_check_concepts` refuses `concepts`.
     """
-    _check_concepts(codes, concepts, exported_systems)
+    _check_concepts(codes, concepts, exported_systems, datasets=datasets)
     by_dcid = {row["dcid"]: row for row in codes}
     for group in _synonym_groups(concepts, codes):
         rows = [by_dcid[dcid] for system, dcid in group if system in exported_systems]
@@ -2887,7 +2901,12 @@ def export_graph_blocks(
         declarations.append(declaration)
         codes.extend(rows)
         code_rows_by_system[config.code_system] = rows
-    _apply_concept_groups(codes, concepts, code_rows_by_system.keys())
+    _apply_concept_groups(
+        codes,
+        concepts,
+        code_rows_by_system.keys(),
+        datasets={dataset.id for dataset in DATASETS},
+    )
     _check_quantities(quantities, concepts)
     declarations.sort(key=lambda d: d["code_system"])
     codes.sort(key=lambda row: row["dcid"])

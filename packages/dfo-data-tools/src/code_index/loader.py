@@ -301,19 +301,22 @@ def _served_concepts(
     codes: Sequence[CodeRow],
     datasets: Collection[str],
 ) -> tuple[tuple[Concept, ...], list[CodeSystemDeclaration]]:
-    """`concepts` and `declarations` as the index serves them: each concept's members less
-    the codes only a dataset outside `datasets`, the datasets the index holds, defines
-    (`MemberCodes.dataset_codes`), each concept less the members left binding no code of a
-    system or naming a code of a declared system that the index holds no row of, and each
-    declaration less the `nested_within` pairs naming a code of its system the index does not
-    hold. Each dropped member or pair is logged at WARNING, and a dropped member reads as undeclared for its
-    concept (`CodeIndex.counterpart`). The export refuses both
-    (`code_index.export._check_concepts`, `_check_nested_within`), so only a deploy whose
-    declarations name a code the served release predates drops any.
+    """`concepts` and `declarations` as the index serves them.
+
+    A dataset the index does not hold (outside `datasets`) defines none of the codes its
+    import alone defines (`MemberCodes.dataset_codes`), so each member is served less those
+    codes, and a member left with no code of a system is dropped, as
+    `graph_release.declarations.withhold_datasets` drops it from a release built without the
+    dataset. Each concept is also served less the members naming a code of a declared system
+    that the index holds no row of, and each declaration less the `nested_within` pairs naming
+    a code of its system the index does not hold. Those two are logged at WARNING, and a
+    dropped member reads as undeclared for its concept (`CodeIndex.counterpart`). The export
+    refuses both (`code_index.export._check_concepts`, `_check_nested_within`), so only a
+    deploy whose declarations name a code the served release predates drops any.
 
     Raises `IndexFormatError` where a concept id repeats, a concept states a code system
-    twice, two concepts bind the same codes, or a quantity scopes a dataset to a concept the
-    declarations do not hold."""
+    twice, two concepts bind the same codes as served, or a quantity scopes a dataset to a
+    concept the declarations do not hold."""
     system_of = {row.dcid: row.code_system for row in codes}
     declared = {declaration.code_system for declaration in declarations}
 
@@ -335,25 +338,21 @@ def _served_concepts(
             raise IndexFormatError(f"concept {concept.id!r} states a code system more than once")
         kept: list[ConceptMember] = []
         for declared_member in concept.members:
-            key = frozenset(declared_member.bindings().items())
+            member = dataclasses.replace(
+                declared_member,
+                codes=tuple(
+                    entry.without_datasets(entry.tied_datasets - set(datasets))
+                    for entry in declared_member.codes
+                ),
+            )
+            if not all(entry.codes for entry in member.codes):
+                continue
+            # Stripping can make two declared bindings equal, so the key is the served one.
+            key = frozenset(member.bindings().items())
             if owner.setdefault(key, concept.id) != concept.id:
                 raise IndexFormatError(
                     f"concepts {owner[key]!r} and {concept.id!r} bind the same codes"
                 )
-            member = dataclasses.replace(
-                declared_member,
-                codes=tuple(
-                    entry.without_datasets(entry.dataset_codes.keys() - datasets)
-                    for entry in declared_member.codes
-                ),
-            )
-            if emptied := [entry.code_system for entry in member.codes if not entry.codes]:
-                logger.warning(
-                    "concept %s drops a member whose %s codes only datasets the index lacks define",
-                    concept.id,
-                    emptied,
-                )
-                continue
             lacking = [
                 dcid for entry in member.codes for dcid in missing(entry.code_system, entry.codes)
             ]

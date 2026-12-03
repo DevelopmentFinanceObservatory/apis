@@ -1529,7 +1529,7 @@ CONCEPTS: tuple[Concept, ...] = (
                             "CRSTypeOfFinance430",
                             "CRSTypeOfFinance500",
                         ),
-                        dataset_codes={_IATI: ("CRSTypeOfFinance400",)},
+                        dataset_codes=((_IATI, ("CRSTypeOfFinance400",)),),
                     ),
                 ),
                 relation="narrower",
