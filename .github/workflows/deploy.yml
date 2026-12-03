@@ -457,14 +457,17 @@ jobs:
       # `python -m graph_release.verify` opens the release GRAPH_RELEASE_URI's
       # pointer names for the new image's format through
       # `graph_release.service.ReleaseService`, building the serving views and
-      # the origin view, and exits non-zero unless they build. It runs as an
+      # the origin view, and exits non-zero unless they build and the release
+      # was built from the new image's builder code hash and declarations hash
+      # (outcome `stale_inputs`, unless the pointer is held). It runs as an
       # execution of the graph release job with its args overridden, so it reads
-      # the job's GRAPH_RELEASE_URI.
+      # the job's GRAPH_RELEASE_URI and GRAPH_RELEASE_WITHHOLD_DATASETS.
       #
       # Every serving process fails startup without a release it can open, so
       # the step runs on every deploy. Verify runs first. A format bump
       # has no pointer in the new format, and a release the new view code
-      # refuses fails too, so the build job runs once on the new image and a
+      # refuses or built from other declarations or builder code fails too, so
+      # the build job runs once on the new image and a
       # second verify checks what it published. The build runs with
       # `--wait-for-lease`. While a scheduled tick holds the lease, it runs the
       # tick again every 30 seconds for up to 1830 seconds (one lease and one
