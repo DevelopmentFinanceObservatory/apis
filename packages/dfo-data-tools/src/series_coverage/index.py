@@ -654,6 +654,15 @@ class SeriesYears:
 
 
 @dataclass(frozen=True, slots=True)
+class FamilyLatest:
+    """The one year a `latest` read of several variables serves and the series holding it
+    (`CoverageIndex.family_latest`)."""
+
+    year: int
+    series: int
+
+
+@dataclass(frozen=True, slots=True)
 class _SeriesRead:
     """The one-chunk `rows` a series read keeps (`CoverageIndex._series_read`), and per
     `(variable, recipient, donor)` series, in key order, its `(series, mask_words)` year
@@ -2244,44 +2253,6 @@ class CoverageIndex:
             return {}
         return self._elected_runs(read).elected()
 
-    def elected_headline(
-        self,
-        *,
-        variables: Sequence[str],
-        bound: BoundRoles = _NO_BINDING,
-        served: Iterable[tuple[str, str, str | None, str | None]] | None = None,
-        include: frozenset[str] = frozenset(),
-    ) -> tuple[dict[str, int], int | None]:
-        """The years a `latest` read of `variables` under `bound` elects (`elected_years`)
-        and the series its headline counts in its year (`headline` given those years), from
-        one read. `({}, None)` when nothing survives `bound`.
-
-        Each variable heads the year it elected or, electing none, its latest year; the
-        headline's year is the newest any variable heads, counted over the series of the
-        variables heading it that hold it."""
-        read = self._series_read(
-            variables=variables,
-            bound=bound,
-            served=served,
-            excluded=(),
-            admits=None,
-            first_year=None,
-            last_year=None,
-            include=include,
-        )
-        if read is None:
-            return {}, None
-        runs = self._elected_runs(read)
-        heads = runs.years.copy()
-        if not runs.electing.any():
-            # With no variable heading a year up to `build_year`, each heads its own latest.
-            heads = _year_bounds(runs.held, self._horizon)[1]
-        year = int(heads.max())
-        serving = (heads == year)[runs.run_of]
-        word, bit = divmod(year - self._horizon.epoch_year, MASK_WORD_BITS)
-        holding = read.masks[:, word] & (np.uint64(1) << np.uint64(bit)) != 0
-        return runs.elected(), int(np.count_nonzero(serving & holding))
-
     def _elected_runs(self, read: _SeriesRead) -> _ElectedRuns:
         """`elected_year` of every variable of `read` at once (`_ElectedRuns`). A variable's
         series form one run of the read, so each variable's newest year and its series
@@ -2334,21 +2305,46 @@ class CoverageIndex:
         year serves nothing. The Datasets mint of a group (`materialise.generation
         .family_latest_year`) and its staleness recheck elect through this function, and a
         read of one variable elects the year `elected_years` gives it."""
+        found = self.family_latest(selections=selections, admits=admits, include=include)
+        return None if found is None else found.year
+
+    def family_latest(
+        self,
+        *,
+        selections: Iterable[SeriesSelection],
+        admits: Callable[[str, str], bool] | None = None,
+        include: frozenset[str] = frozenset(),
+    ) -> FamilyLatest | None:
+        """The year a `latest` read of `selections` serves (`elected_family_year`) and how
+        many of the pooled series hold it, from one series read of each selection. The
+        count is the one a headline of that read states (`headline` with every variable
+        electing the year): every selected series with a row in the year. None when no
+        selected series holds a year up to `build_year`.
+
+        Search's answer elects through `elected_family_year` (`retrieval.coverage
+        .plan_election`), and a sources row states the year and count its request answers
+        through this function (`search.engine.sources.mint`)."""
         pooled: list[np.ndarray] = []
         for selection in selections:
-            found = self.series_years(
+            read = self._series_read(
                 variables=selection.variables,
                 bound=selection.bound,
                 served=selection.served,
                 excluded=selection.excluded,
                 admits=admits,
+                first_year=None,
+                last_year=None,
                 include=include,
             )
-            if found is not None:
-                pooled.append(found.masks)
+            if read is not None:
+                pooled.append(read.masks)
         if not pooled:
             return None
-        return self._elected_over(np.concatenate(pooled))
+        masks = np.concatenate(pooled)
+        year = self._elected_over(masks)
+        if year is None:
+            return None
+        return FamilyLatest(year=year, series=_series_holding(masks, year, self._horizon))
 
     def _elected_over(self, masks: np.ndarray) -> int | None:
         """The year `elected_year` elects over the series of `(series, mask_words)` year
@@ -3515,6 +3511,7 @@ __all__ = [
     "CoverageIndex",
     "Estimate",
     "FacetCoverage",
+    "FamilyLatest",
     "Headline",
     "PairGroup",
     "PairRows",
