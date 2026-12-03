@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import Field
+
+from dfo_platform import WarningSeverity
 
 from .base import StrictModel
 from .identity import IdentityString
@@ -20,6 +24,19 @@ MAX_EXCLUSION_ORGANISATIONS = 8
 MAX_ORGANISATION_PARTIES = 32
 # The longest exclusion phrase a warning quotes (`config.max_dropped_qualifier_length`).
 MAX_EXCLUSION_PHRASE_CHARS = 200
+# A measure_id: "measure_" plus 32 hex digits (`engine.asked.measure_id`).
+MAX_MEASURE_ID_CHARS = 64
+# The reading warnings a part records, and the longest message one states.
+MAX_ASKED_WARNINGS = 8
+MAX_ASKED_WARNING_CHARS = 1000
+
+# The warning codes about how the question was read that no identity re-read raises, which
+# a part's `asked` carries so a rebuilt part states them again (`PartAsked.warnings`): the
+# part's own, and the response's query_qualifier_dropped for a phrase the question asked
+# that no part applied.
+type ReadingWarningCode = Literal[
+    "retrieval_score_weak", "slot_defaulted", "query_qualifier_dropped"
+]
 
 
 class AskedOrganisation(StrictModel):
@@ -62,13 +79,49 @@ class AskedExclusion(StrictModel):
             "nothing"
         ),
     )
-    idle_spec_id: str | None = Field(
+    idle_measure: str | None = Field(
         default=None,
+        max_length=MAX_MEASURE_ID_CHARS,
         description=(
-            "the spec_id of the answer from which this mention removed nothing, for a "
-            "mention that was not applied: a rebuilt part answering the same spec_id warns "
-            "again that it was not applied, and one answering another does not. None for an "
-            "exclusion naming organisations"
+            "the measure_id of the answer from which this mention removed nothing, for a "
+            "mention that was not applied: the hash of the answer identity's shape and "
+            "slots, its places, window, facets and breakdowns left out. A rebuilt part "
+            "whose answer has the same measure_id, after an edit of the date or a place "
+            "included, warns again that it was not applied, with params {exclusion}; one "
+            "reading another measure does not. None for an exclusion naming organisations"
+        ),
+    )
+
+
+class AskedWarning(StrictModel):
+    """A warning about how the question was read, which a rebuilt part states again while
+    it answers the measure the warning was raised on."""
+
+    code: ReadingWarningCode = Field(
+        description=(
+            "retrieval_score_weak, the chosen reading's match to the question's words is "
+            "weak; slot_defaulted, a declared default fixed a slot the question names; or "
+            "query_qualifier_dropped, a phrase of the question no part of the response "
+            "applied, which the response states"
+        )
+    )
+    on: Literal["part", "response"] = Field(
+        default="part",
+        description=(
+            "where the warning is stated: on the part, or in the response's "
+            "diagnostics.warnings, once however many parts carry it"
+        ),
+    )
+    severity: WarningSeverity = Field(description="the warning's severity")
+    message: str = Field(
+        min_length=1, max_length=MAX_ASKED_WARNING_CHARS, description="the warning's message"
+    )
+    measure: str = Field(
+        max_length=MAX_MEASURE_ID_CHARS,
+        description=(
+            "the measure_id of the answer the warning was raised on (AskedExclusion."
+            "idle_measure): a rebuilt part answering the same measure_id states the warning "
+            "again, and one reading another measure does not"
         ),
     )
 
@@ -143,5 +196,15 @@ class PartAsked(StrictModel):
             "only organisations the answer may count as parties, and mentions that removed "
             "nothing from it. A switch and an edit carry them, as excluded_datasets. [] "
             "when the question asked none"
+        ),
+    )
+    warnings: list[AskedWarning] = Field(
+        default_factory=list,
+        max_length=MAX_ASKED_WARNINGS,
+        description=(
+            "the warnings about how the question was read that the answer states, which a "
+            "rebuilt part states again while it answers the same measure (AskedWarning). A "
+            "switch and an edit carry them, as excluded_datasets. [] when the answer "
+            "states none"
         ),
     )

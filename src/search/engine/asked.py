@@ -12,23 +12,32 @@ part, outside the identity and its `spec_id`.
 from __future__ import annotations
 
 from collections.abc import Collection, Sequence
+from typing import cast, get_args
 
 from code_index.scope_conventions import NETTING_BASIS_SLOT, BasisMeasure
 from code_index.shared import get_index, get_measure_index
+from search.engine.region.source_choice import asked_exclusion_warnings
 from search.engine.retrieval.bound_values import MEASURE_AXIS_SHAPE_FIELDS
+from search.engine.spec_id import identity_spec_id
 from search.models import (
     MAX_ASKED_EXCLUSIONS,
+    MAX_ASKED_WARNING_CHARS,
+    MAX_ASKED_WARNINGS,
     MAX_EXCLUSION_PHRASE_CHARS,
     AskedExclusion,
     AskedMeasure,
+    AskedWarning,
     BaseIdentity,
     IdentityBindingValue,
     IdentityShapeSchema,
+    IdentityWindowAll,
     PartAsked,
     PartOrigin,
+    ReadingWarningCode,
     RequestedWindow,
     ResolvedFilter,
     Spec,
+    Warning,
     WindowAskedKind,
 )
 from search.scope.basis import entry_measure
@@ -36,6 +45,10 @@ from search.scope.state import ScopeState
 
 from .qualifier_match import QualifierMatch
 
+# The warning codes about how the question was read (`PartAsked.warnings`).
+READING_WARNING_CODES: frozenset[str] = frozenset(get_args(ReadingWarningCode.__value__))
+# Those a part states itself; the exclusions it records state its query_qualifier_dropped.
+_PART_READING_CODES = READING_WARNING_CODES - {"query_qualifier_dropped"}
 # Slot provenances that say the request's words bound the slot's value.
 _NAMED_PROVENANCES = frozenset({"text_recognized", "declared_grouping"})
 
@@ -75,6 +88,8 @@ def part_asked(
     carried: PartAsked | None = None,
     organisations: Sequence[AskedExclusion] = (),
     idle: Sequence[str] = (),
+    warnings: Sequence[Warning] = (),
+    stated: Sequence[Warning] = (),
 ) -> PartAsked:
     """What the request of a definite part answering with `spec` asked of its measure and
     window, and the datasets it excluded.
@@ -105,8 +120,11 @@ def part_asked(
     like the excluded datasets, the origin's or the carried echo's. A part a question
     answers records the exclusions that left ``organisations`` out as a source
     (`RegionResult.asked_exclusions`), then each ``idle`` mention, one that removed nothing
-    (`RegionResult.idle_exclusions`), under `spec`'s spec_id, at most
-    `MAX_ASKED_EXCLUSIONS`."""
+    (`RegionResult.idle_exclusions`), under `spec`'s measure_id (`measure_id`), at most
+    `MAX_ASKED_EXCLUSIONS`, and the warnings about how the question was read among
+    ``warnings``, the part's own (`PartAsked.warnings`, `reading_warnings`), and among
+    ``stated``, the response's that the part leaves unapplied, under the same measure_id; a
+    posted part carries its origin's or its echo's."""
     identity = spec.definition.identity
     if origin is None and carried is not None:
         kinds = {(item.axis, item.value): item.kind for item in carried.measure}
@@ -118,6 +136,7 @@ def part_asked(
             window=carried.window,
             excluded_datasets=carried.excluded_datasets,
             exclusions=carried.exclusions,
+            warnings=carried.warnings,
         )
     if origin is not None:
         named_values = {
@@ -149,15 +168,102 @@ def part_asked(
         else [
             *organisations,
             *(
-                AskedExclusion(phrase=words[:MAX_EXCLUSION_PHRASE_CHARS], idle_spec_id=spec.spec_id)
+                AskedExclusion(
+                    phrase=words[:MAX_EXCLUSION_PHRASE_CHARS], idle_measure=measure_id(identity)
+                )
                 for words in idle
                 if words
             ),
         ][:MAX_ASKED_EXCLUSIONS]
     )
-    return PartAsked(
-        measure=measure, window=window, excluded_datasets=excluded_datasets, exclusions=exclusions
+    read = (
+        origin.asked.warnings
+        if origin is not None
+        else reading_warnings(spec, warnings, stated=stated)
     )
+    return PartAsked(
+        measure=measure,
+        window=window,
+        excluded_datasets=excluded_datasets,
+        exclusions=exclusions,
+        warnings=read,
+    )
+
+
+def measure_id(identity: BaseIdentity) -> str:
+    """The measure an identity reads, hashed: "measure_" and the spec_id hash of its shape
+    and slots alone, its places, window, facets and breakdowns left out, so an edit of the
+    date or a place keeps it and an edit of the measure moves it."""
+    measure = identity.model_copy(
+        update={
+            "entities": {},
+            "requested_window": IdentityWindowAll(),
+            "facets": None,
+            "open_roles": None,
+        }
+    )
+    return "measure_" + identity_spec_id(measure).removeprefix("spec_")
+
+
+def reading_warnings(
+    spec: Spec, warnings: Sequence[Warning], *, stated: Sequence[Warning] = ()
+) -> list[AskedWarning]:
+    """`spec`'s `asked` record of the warnings about how its question was read, under its
+    measure_id, at most `MAX_ASKED_WARNINGS`: each of `warnings`, the part's own, unscoped
+    or under `spec`'s spec_id, whose code a part states (`retrieval_score_weak`,
+    `slot_defaulted`), then each of `stated`, the response's warnings whose phrase this
+    part leaves unapplied (`RegionResult.unapplied_qualifier_warnings`), on the response."""
+    measure = measure_id(spec.definition.identity)
+    own = [
+        AskedWarning(
+            code=cast("ReadingWarningCode", warning.code),
+            severity=warning.severity,
+            message=warning.message[:MAX_ASKED_WARNING_CHARS],
+            measure=measure,
+        )
+        for warning in warnings
+        if warning.code in _PART_READING_CODES and warning.spec_id in (None, spec.spec_id)
+    ]
+    response = [
+        AskedWarning(
+            code=cast("ReadingWarningCode", warning.code),
+            severity=warning.severity,
+            message=warning.message[:MAX_ASKED_WARNING_CHARS],
+            measure=measure,
+            on="response",
+        )
+        for warning in stated
+        if warning.code in READING_WARNING_CODES
+    ]
+    return [*own, *response][:MAX_ASKED_WARNINGS]
+
+
+def restated_warnings(spec: Spec, asked: PartAsked) -> list[Warning]:
+    """The warnings `spec`, a rebuilt part's answer, states again from `asked`, what its
+    entry echoed, with no model call: each reading warning raised on its measure
+    (`PartAsked.warnings`), each mention that removed nothing from its measure, and each
+    organisation an exclusion left out as a source that `spec` counts or may count as a
+    party (`source_choice.asked_exclusion_warnings`). A date or place edit keeps the
+    measure; a measure edit or a switch to another dataset's shape moves it."""
+    measure = measure_id(spec.definition.identity)
+    found = [
+        Warning(code=item.code, severity=item.severity, message=item.message)
+        for item in asked.warnings
+        if item.on == "part" and item.measure == measure
+    ]
+    return found + asked_exclusion_warnings(spec, asked.exclusions, measure=measure)
+
+
+def restated_response_warnings(spec: Spec, asked: PartAsked) -> list[Warning]:
+    """The response's warnings `spec`, a rebuilt part's answer, carries again from `asked`
+    while it reads the measure they were raised on: each phrase of the question no part
+    applied, which the response states once (`PartAsked.warnings` on "response")."""
+    measure = measure_id(spec.definition.identity)
+    return [
+        Warning(code=item.code, severity=item.severity, message=item.message)
+        for item in asked.warnings
+        if item.on == "response" and item.measure == measure
+    ]
 
 
 def carried_asked(echo: PartAsked, posted: BaseIdentity) -> PartAsked:

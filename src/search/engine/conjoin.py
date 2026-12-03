@@ -730,6 +730,11 @@ def _status_part(
             carried_asked=region.carried_asked,
             asked_exclusions=region.asked_exclusions,
             idle_exclusions=region.idle_exclusions,
+            stated_warnings=[
+                warning
+                for warning in region.unapplied_qualifier_warnings
+                if warning in envelope_warnings
+            ],
         )
     if region.status == "candidates":
         # Each reading states its own conversion offer, so a null one during a catalogue
