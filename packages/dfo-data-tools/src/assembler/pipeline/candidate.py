@@ -665,6 +665,21 @@ def _check_points(*, period_count: int, limit: Limit) -> None:
         )
 
 
+def table_rows(
+    *,
+    resolved_frame: ResolvedFrame,
+    series: Sequence[ResolvedSeries],
+    window: Mapping[str, object],
+    period_count: int,
+) -> int:
+    """The rows a table of `series` over `window` lists, which `period_count` periods span. A
+    table over a frame keeping a selection in each period counts the points the selection
+    kept. Any other counts series times periods."""
+    if selects_per_period(resolved_frame=resolved_frame):
+        return count_selected_points(resolved_frame=resolved_frame, series=series, window=window)
+    return len(series) * period_count
+
+
 def _check_table_rows(
     *,
     resolved_frame: ResolvedFrame,
@@ -674,24 +689,20 @@ def _check_table_rows(
     limit: Limit,
 ) -> None:
     """Refuses a table of `series` over `period_count` periods past `limit.cap`
-    (`table_rows_limit`). A table over a frame keeping a selection in each period counts the
-    points the selection kept. Any other counts series times periods, and its detail says how
-    many series or periods fit."""
+    (`table_rows_limit`), counting its rows as `table_rows` does. Its detail says how many
+    series or periods fit."""
     cap = limit.cap
+    row_count = table_rows(
+        resolved_frame=resolved_frame, series=series, window=window, period_count=period_count
+    )
+    if row_count <= cap:
+        return
     if selects_per_period(resolved_frame=resolved_frame):
-        row_count = count_selected_points(
-            resolved_frame=resolved_frame, series=series, window=window
-        )
-        if row_count <= cap:
-            return
         detail = (
             f"selection keeps {row_count} rows over {len(series)} series and {period_count} "
             f"periods, over the maximum of {cap}; bind fewer series or narrow the window"
         )
     else:
-        row_count = len(series) * period_count
-        if row_count <= cap:
-            return
         detail = (
             f"selection resolves to {len(series)} series x {period_count} periods = "
             f"{row_count} rows, over the maximum of {cap}; bind the select to at "
