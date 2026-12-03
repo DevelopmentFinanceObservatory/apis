@@ -762,16 +762,18 @@ def _ground_roles(
     the place keeps no role. A role whose cue the query does not hold (`cue_grounded`)
     stays, read off the measure: the model misquotes the cue of a role the query states
     ("to" for China in "how much does Kenya owe China"). The warning log carries the trace
-    id alone. Query-derived text appears only in the matching debug log.
+    id alone. Query-derived text appears only in the matching debug log. Each entity also
+    logs one INFO line of its own words and how its role settled (`_log_entity_role`).
     """
     normalized_query = _normalize(query)
+    folded_query = _grounding_form(query)
     grounded: list[ExtractedEntity] = []
     for entity in entities:
         if _lends_the_measure(normalized_query, entity, variables):
             cue = (entity.span or entity.text).strip()
-            grounded.append(entity.model_copy(update={"role": "source", "cue": cue}))
+            kept = entity.model_copy(update={"role": "source", "cue": cue})
         elif entity.role is None or (entity.cue or "").strip():
-            grounded.append(entity)
+            kept = entity
         else:
             trace_id = get_trace_id()
             logger.warning(
@@ -784,8 +786,45 @@ def _ground_roles(
                 entity.text,
                 entity.cue,
             )
-            grounded.append(entity.model_copy(update={"role": None, "cue": None}))
+            kept = entity.model_copy(update={"role": None, "cue": None})
+        _log_entity_role(entity, kept, folded_query=folded_query)
+        grounded.append(kept)
     return grounded
+
+
+def _log_entity_role(
+    returned: ExtractedEntity, kept: ExtractedEntity, *, folded_query: str
+) -> None:
+    """Log one INFO line for an entity `_ground_roles` settled, as `json_fields` an
+    operator reads in Cloud Logging (`event` is `extract_entity_role`).
+
+    The line holds the entity's own words (`text`), the role the model returned
+    (`model_role`, null when none), whether it cited a cue (`cue_present`) and the query
+    holds it (`cue_held`, `cue_grounded_in_form`), the positions of the measures it
+    scopes (`variables`) and the role it keeps (`final_role`, null when none). The three
+    ways a place loses its direction read off it: no `model_role`, a `model_role` with no
+    `cue_present`, and a `model_role` whose `final_role` is null for either. A
+    `cue_present` role with no `cue_held` keeps its role, read off the measure.
+    """
+    cue_present = bool((returned.cue or "").strip())
+    logger.info(
+        "extract: entity role text=%r model_role=%s cue_present=%s final_role=%s",
+        returned.text,
+        returned.role,
+        cue_present,
+        kept.role,
+        extra={
+            "json_fields": {
+                "event": "extract_entity_role",
+                "text": returned.text,
+                "model_role": returned.role,
+                "cue_present": cue_present,
+                "cue_held": cue_present and cue_grounded_in_form(returned, folded_query),
+                "variables": returned.variables,
+                "final_role": kept.role,
+            }
+        },
+    )
 
 
 def scoped_measures(entity: ExtractedEntity, variables: Sequence[str]) -> frozenset[str]:

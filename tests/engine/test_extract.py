@@ -485,6 +485,52 @@ def test_ground_roles_logs_query_text_only_at_debug_level(caplog):
 
 
 @pytest.mark.parametrize(
+    ("query", "entity", "expected"),
+    [
+        pytest.param(
+            "aid to Kenya",
+            _entity("Kenya", "Kenya", "recipient", "to", variables=[0]),
+            {"model_role": "recipient", "cue_present": True, "cue_held": True},
+            id="role-and-cue",
+        ),
+        pytest.param(
+            "ODA Kenya Norway",
+            _entity("Norway", "Norway", "source", variables=[0]),
+            {"model_role": "source", "cue_present": False, "cue_held": False},
+            id="role-without-cue",
+        ),
+        pytest.param(
+            "ODA Kenya Norway",
+            _entity("Norway", "Norway", variables=[0]),
+            {"model_role": None, "cue_present": False, "cue_held": False},
+            id="no-role",
+        ),
+        pytest.param(
+            "Togo aid",
+            _entity("Togo", "Togo", "recipient", "to", variables=[0]),
+            {"model_role": "recipient", "cue_present": True, "cue_held": False},
+            id="role-with-a-cue-the-query-does-not-hold",
+        ),
+    ],
+)
+def test_ground_roles_logs_how_each_entity_role_settled(caplog, query, entity, expected):
+    with caplog.at_level(logging.INFO, logger="search.engine.extract"):
+        (grounded,) = _ground_roles(query, [entity], ["aid"])
+    (fields,) = [
+        r.json_fields
+        for r in caplog.records
+        if getattr(r, "json_fields", {}).get("event") == "extract_entity_role"
+    ]
+    assert fields == {
+        "event": "extract_entity_role",
+        "text": entity.text,
+        "variables": [0],
+        "final_role": grounded.role,
+        **expected,
+    }
+
+
+@pytest.mark.parametrize(
     ("cue", "kept"),
     [
         pytest.param(None, (None, None), id="no-cue"),
