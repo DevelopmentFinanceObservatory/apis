@@ -637,7 +637,10 @@ def graph_surface(
 
     return Surface(
         name="graph",
-        description="Resolve names to graph nodes and read nodes, members, sources and documentation.",
+        description=(
+            "Read the DFO knowledge graph: resolve names to graph ids, describe nodes and "
+            "list their members, and read sources, their documentation and the graph's schema."
+        ),
         prefix="/api/graph",
         router=router,
         capability_version=GRAPH_CAPABILITY_VERSION,

@@ -318,7 +318,11 @@ def datasets_surface(
 
     return Surface(
         name="datasets",
-        description="Register and mint datasets, poll their operations, and read versions, observations and files.",
+        description=(
+            "Turn a dataset definition into versioned data: mint a version, poll a long "
+            "operation, and read its manifest, observations and files. Also computes "
+            "analysis frames from stored data and prepares exports."
+        ),
         prefix="/api/datasets",
         router=router,
         capability_version=DATASETS_CAPABILITY_VERSION,

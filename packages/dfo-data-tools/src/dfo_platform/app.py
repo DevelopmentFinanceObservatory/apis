@@ -19,10 +19,10 @@ from contextlib import (
     asynccontextmanager,
 )
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Annotated, Any
 
 from dfo_spec_kit.registry import REGISTRY
-from fastapi import APIRouter, FastAPI, Request, Response
+from fastapi import APIRouter, FastAPI, Path, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse
@@ -145,7 +145,8 @@ class Surface:
     included, and its preflights allow any origin and `If-None-Match` whatever `cors_origins`
     lists (`dfo_platform.cors`).
 
-    `description` is the one line the OpenAPI document gives the surface's tag. Every
+    `description` is the text the OpenAPI document gives the surface's tag: what the surface
+    is for, in one or two sentences (`docs/api-prose.md`). Every
     route the surface serves carries that one tag, `name` capitalised, and the operation
     id `{name}_{handler}`, so a new route leaves every other route's id as it was.
     """
@@ -173,6 +174,21 @@ class Surface:
 
 
 _CODES_TAG = "Codes"
+
+_CODES_TAG_DESCRIPTION = (
+    "Look up the codes every DFO API uses for refusals and warnings. Every error body names "
+    "its code in `code` and links its entry in `type`."
+)
+
+_CODES_ROUTE_DESCRIPTION = """\
+Return the registry entry for a code: whether it refuses a request or warns about a result, \
+what it means, its title and default detail, and the endpoints and channels it can appear on.
+
+The `type` member of every error body is the relative URL of this route for its code, so a \
+client can follow it to explain an error it does not handle. Codes are stable: a code keeps its \
+meaning, and a retired code's spelling stays reserved.
+
+An unknown code answers `404` with code `code_not_found`."""
 
 
 def _surface_operation_id(surface_name: str) -> Callable[[APIRoute], str]:
@@ -471,11 +487,14 @@ def _install_problem_details_openapi(app: FastAPI) -> None:
         for operation in _openapi_operations(schema):
             responses = operation.setdefault("responses", {})
             responses["default"] = _problem_details_response(
-                "any non-2xx response uses this envelope"
+                "An error. Every non-2xx response carries a problem body: branch on `code`, "
+                "and check `retryable` before sending the request again."
             )
             if "requestBody" in operation or operation.get("parameters"):
                 responses["400"] = _problem_details_response(
-                    "the request body or parameters failed validation (request_invalid)"
+                    "The request body or parameters failed validation, with code "
+                    "`request_invalid`. `pointer` names the first member at fault, where one can be "
+                    "named."
                 )
 
         app.openapi_schema = schema
@@ -1077,7 +1096,15 @@ def _code_registry_route(ctx: _AppContext) -> Callable[[str], Any]:
     render through the envelope and carry `PLATFORM_CAPABILITY_VERSION`.
     """
 
-    async def get_code(code: str) -> CodeRegistryEntry | JSONResponse:
+    async def get_code(
+        code: Annotated[
+            str,
+            Path(
+                description="the code to look up, as a problem body's `code` member or a "
+                "warning carries it, such as `request_invalid`",
+            ),
+        ],
+    ) -> CodeRegistryEntry | JSONResponse:
         catalogue_entry = ctx.registry.get(code)
         registry_entry = REGISTRY[code] if code in REGISTRY else None  # noqa: SIM401 -- CodeRegistry has no .get()
         if catalogue_entry is None and registry_entry is None:
@@ -1161,7 +1188,7 @@ def create_app(
         version=version,
         openapi_tags=[
             *({"name": surface.tag, "description": surface.description} for surface in surfaces),
-            {"name": _CODES_TAG, "description": "Look up a problem code's registry entry."},
+            {"name": _CODES_TAG, "description": _CODES_TAG_DESCRIPTION},
         ],
         lifespan=functools.partial(
             _lifespan, surfaces=surfaces, executor_max_workers=executor_max_workers
@@ -1230,6 +1257,9 @@ def create_app(
         _code_registry_route(ctx),
         methods=["GET"],
         response_model=CodeRegistryEntry,
+        summary="Look up a code",
+        description=_CODES_ROUTE_DESCRIPTION,
+        response_description="The code's registry entry.",
         tags=[_CODES_TAG],
         generate_unique_id_function=_surface_operation_id("codes"),
     )

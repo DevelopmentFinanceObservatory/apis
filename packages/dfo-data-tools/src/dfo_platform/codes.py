@@ -14,7 +14,7 @@ from functools import cache
 from typing import Literal
 
 from dfo_spec_kit.registry import REGISTRY, Classification, CodeEntry, Lifecycle
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 # code -> (title, default_detail).
 CodeCatalogue = Mapping[str, tuple[str, str]]
@@ -118,15 +118,28 @@ PLATFORM_CODE_CATALOGUE: dict[str, tuple[str, str]] = {
 
 
 class CodeMappingEntry(BaseModel):
-    """One endpoint/channel combination a registered code is permitted on.
-    Mirrors `dfo_spec_kit.registry.CodeMapping`'s fields. `doors` and
-    `http_status` are null when the registry entry omits them.
-    """
+    """One place a code may appear: an endpoint, the channel that carries the code there,
+    and the HTTP status of the response when the channel is a problem body."""
 
-    endpoint: str
-    channel: str
-    doors: tuple[str, ...] | None
-    http_status: int | None
+    # Mirrors `dfo_spec_kit.registry.CodeMapping`'s fields.
+    endpoint: str = Field(
+        description="the endpoint the code may appear on, as `<surface>.<endpoint>`, such as "
+        "`datasets.mint` or `search.resolve`. `mcp.tools` means the DFO MCP tools and "
+        "`platform.any` any route"
+    )
+    channel: str = Field(
+        description="where the code appears in the response: `problem_details` for an error "
+        "body, or a warning or reason list such as `manifest_warning`, "
+        "`diagnostics_warning` or `no_data_reason`"
+    )
+    doors: tuple[str, ...] | None = Field(
+        description="the request forms the mapping is limited to, such as `raw_text` or "
+        "`parsed` on Search; null when it applies to every form"
+    )
+    http_status: int | None = Field(
+        description="the HTTP status of a response carrying the code; null unless `channel` "
+        "is `problem_details`"
+    )
 
 
 # What a caller does with a refusal, stated on a problem body as `retry_mode`.
@@ -147,29 +160,40 @@ RegisteredLimitName = Literal[
 
 
 class CodeRegistryEntry(BaseModel):
-    """The wire shape of a successful `GET /codes/{code}` lookup, not the
-    `ProblemDetails`/`Envelope` shape that carries `capability_version`,
-    `trace_id`, and `type`. `dfo_platform.version` hashes this shape by
-    calling `registry_entry_body` through the `codes` module attribute, so
-    any change here moves `PLATFORM_CAPABILITY_VERSION`.
+    """A code's entry in the DFO code registry: what it means, whether it refuses a request
+    or warns about a result, and where it can appear. The registry and the refusal
+    catalogue each supply some members, and a code can be missing from either, so a member
+    whose source lacks the code is null (or an empty list for `mappings`)."""
 
-    `classification`, `definition`, `lifecycle` and `mappings` come from
-    `dfo_spec_kit.registry.REGISTRY`. `title` and `detail` come from the
-    merged refusal catalogue. Either source can lack the code. `title` and
-    `detail` are null for a code the merged catalogue does not carry (a
-    warning, or a no-data reason), while `classification`, `definition` and
-    `lifecycle` are null and `mappings` is empty for a code absent from the
-    registry. A client sees a missing source as null fields on a present
-    code, not as a vanished key set.
-    """
-
-    code: str
-    classification: Classification | None
-    definition: str | None
-    lifecycle: Lifecycle | None
-    mappings: list[CodeMappingEntry]
-    title: str | None
-    detail: str | None
+    # `dfo_platform.version` hashes the bodies `registry_entry_body` builds, so a change to
+    # this shape moves `PLATFORM_CAPABILITY_VERSION`. `classification`, `definition`,
+    # `lifecycle` and `mappings` come from `dfo_spec_kit.registry.REGISTRY`; `title` and
+    # `detail` from the merged refusal catalogue.
+    code: str = Field(description="the code, as a problem body's `code` member carries it")
+    classification: Classification | None = Field(
+        description="`refusal` for a code that fails a request, `warning` for one that flags "
+        "a result the API still serves; null when the registry lacks the code"
+    )
+    definition: str | None = Field(
+        description="what the code means and when the API sends it; null when the registry "
+        "lacks the code"
+    )
+    lifecycle: Lifecycle | None = Field(
+        description="`active` for a code the API sends, `retired` for one it does not send, "
+        "whose spelling stays reserved; null when the registry lacks the code"
+    )
+    mappings: list[CodeMappingEntry] = Field(
+        description="each endpoint and channel the code may appear on; empty when the "
+        "registry lacks the code"
+    )
+    title: str | None = Field(
+        description="the code's short readable name, as a problem body's `title` carries "
+        "it; null for a code that never heads a problem body, such as a warning"
+    )
+    detail: str | None = Field(
+        description="the default explanation a problem body with this code carries when the "
+        "refusal gives no more specific one; null for a code that never heads a problem body"
+    )
 
 
 def registry_entry_body(
