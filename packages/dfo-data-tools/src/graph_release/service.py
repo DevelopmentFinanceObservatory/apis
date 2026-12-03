@@ -40,7 +40,7 @@ swap guards, and live on the `Release`, so they die with it. A release whose vie
 is refused as an unreadable one is, and its files are unlinked. Construction raises, and a
 recheck keeps the served release. After each swap and its `on_swap` callbacks, that thread
 collects the replaced release's cycles and refreezes the heap
-(`dfo_platform.heap.refreeze_heap`), and each recheck runs a refreeze that is pending or due
+(`dfo_platform.heap.refreeze_heap`), and each recheck runs a refreeze that is due
 (`dfo_platform.heap.refreeze_if_due`). After the first load and after each swap, that thread
 hands the memory the load freed back to the OS (`_return_freed_memory`). The process's member enumerator drops the member groups of each
 release the service replaces (`statvar_members.MemberEnumerator.follow_swaps`).

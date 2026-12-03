@@ -14,7 +14,7 @@ import logging
 import threading
 import time
 import weakref
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -138,14 +138,6 @@ def _heap_frozen() -> bool:
     collector still walks. A collection moves immortal objects into the frozen generation on
     Python 3.12, so a count above zero does not tell."""
     return gc.get_freeze_count() > len(gc.get_objects())
-
-
-def _wait_until(predicate: Callable[[], bool]) -> None:
-    deadline = time.monotonic() + 5
-    while not predicate():
-        if time.monotonic() > deadline:
-            raise AssertionError("the condition did not hold within 5 s")
-        time.sleep(0.01)
 
 
 def _files(manifest: Manifest) -> set[str]:
@@ -422,7 +414,7 @@ class TestService:
     ):
         """With the startup freeze on, a request starts the recheck that swaps the release.
         The replaced release, frozen at startup and in a reference cycle, is collected, and
-        the heap is frozen again once no request is in flight."""
+        the heap is frozen again after the swap."""
         monkeypatch.setenv(FREEZE_HEAP_ENV, "true")
         build_test_release(root, tables=sample_tables())
         clock = _Clock()
@@ -456,7 +448,6 @@ class TestService:
             clock.now += _RECHECK
             assert client.get("/api/probe/release").status_code == 200
             service.close()
-            _wait_until(_heap_frozen)
             assert client.get("/api/probe/release").json() == {"release_id": second.release_id}
 
             assert replaced() is None

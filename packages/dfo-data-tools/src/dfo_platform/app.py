@@ -55,14 +55,7 @@ from dfo_platform.config import executor_max_workers as _default_executor_max_wo
 from dfo_platform.cors import PlatformCORSMiddleware
 from dfo_platform.doors import RouteKey, route_keys
 from dfo_platform.executor import SaturationTrackingExecutor, current_thread_is_owned_by
-from dfo_platform.heap import (
-    freeze_heap,
-    heap_freeze_enabled,
-    request_finished,
-    request_started,
-    requests_in_flight,
-    unfreeze_heap,
-)
+from dfo_platform.heap import freeze_heap, heap_freeze_enabled, unfreeze_heap
 from dfo_platform.problem import (
     PROBLEM_JSON,
     Envelope,
@@ -581,12 +574,16 @@ start, so the elapsed time would be time-to-headers on a stream, not the
 whole response)."""
 
 
+_in_flight = 0
+"""HTTP requests in this process that `InFlightMiddleware` has taken and whose ASGI call
+has not returned. Only the event loop updates it, so it takes no lock."""
+
+
 class InFlightMiddleware:
-    """Count each HTTP request in flight (`dfo_platform.heap.request_started`) from the
-    moment it enters the app until its ASGI call returns or raises, so the count covers a
-    streamed body's terminal send and a send that fails when the client has gone. The heap
-    is frozen only while the count is zero (`dfo_platform.heap`). It wraps the trace-ID
-    layer, which logs the count on arrival."""
+    """Count each HTTP request in `_in_flight` from the moment it enters the app until its
+    ASGI call returns or raises, so the count covers a streamed body's terminal send and
+    a send that fails when the client has gone. It wraps the trace-ID layer, which logs
+    the count on arrival."""
 
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
@@ -595,11 +592,12 @@ class InFlightMiddleware:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
-        request_started()
+        global _in_flight  # a process-wide count of requests in flight
+        _in_flight += 1
         try:
             await self.app(scope, receive, send)
         finally:
-            request_finished()
+            _in_flight -= 1
 
 
 async def _trace_id_dispatch(
@@ -641,7 +639,7 @@ async def _trace_id_dispatch(
                 trace_id=trace_id,
                 method=request.method,
                 path=request.url.path,
-                in_flight=requests_in_flight(),
+                in_flight=_in_flight,
             )
         except Exception as exc:
             logger.warning("request_received log line failed: %s", type(exc).__name__)
@@ -808,7 +806,7 @@ async def _lifespan(
     down the platform pool with `wait=False, cancel_futures=True` because
     running `to_thread` calls are uninterruptible. Once every surface lifespan has loaded,
     freeze the heap (`dfo_platform.heap.freeze_heap`) unless `heap_freeze_enabled` is false,
-    and unfreeze it after teardown when this lifespan froze it.
+    and release that freeze after teardown (`dfo_platform.heap.unfreeze_heap`).
     """
     loop = asyncio.get_running_loop()
     # Save the existing executor so the host loop can be restored after the app lifespan.
@@ -848,8 +846,7 @@ async def _lifespan(
                 yield
         finally:
             if froze_heap:
-                # Let the collector reclaim the frozen startup objects once the surfaces
-                # are gone.
+                # The last freezing lifespan out returns the frozen objects to the collector.
                 unfreeze_heap()
             # Probe after surface teardown so the check cannot delay resource cleanup.
             await _log_default_executor_ownership_at_shutdown(loop, platform_executor=executor)

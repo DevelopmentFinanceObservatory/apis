@@ -11,16 +11,14 @@ from collections.abc import AsyncIterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 
-import httpx
 import pytest
 from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
 
 import dfo_platform.app as platform_app
-import dfo_platform.heap as heap
 from dfo_platform.app import Surface, SurfaceConfigurationError, create_app
 from dfo_platform.executor import SaturationTrackingExecutor
-from dfo_platform.heap import FREEZE_HEAP_ENV, freeze_heap, refreeze_heap, unfreeze_heap
+from dfo_platform.heap import FREEZE_HEAP_ENV, freeze_heap, refreeze_heap
 
 
 def _thread_name_surface(prefix: str) -> Surface:
@@ -514,7 +512,7 @@ class _Node:
     cycle: object = None
 
 
-def _probe_surface(loaded: dict[str, object], *, router: APIRouter | None = None) -> Surface:
+def _probe_surface(loaded: dict[str, object]) -> Surface:
     """A surface whose lifespan loads a build in a reference cycle into `loaded`."""
 
     @asynccontextmanager
@@ -529,44 +527,11 @@ def _probe_surface(loaded: dict[str, object], *, router: APIRouter | None = None
     return Surface(
         name="probe",
         prefix="/api/probe",
-        router=router or APIRouter(),
+        router=APIRouter(),
         capability_version="v1",
         codes={},
         lifespan=lifespan,
     )
-
-
-class _Gate:
-    """Lets a test hold one request open: `entered` is set once the request holds its cycle,
-    and the request drops it and returns once `release` is set."""
-
-    def __init__(self) -> None:
-        self.entered = asyncio.Event()
-        self.release = asyncio.Event()
-        self.held: weakref.ref[_Node] | None = None
-
-
-def _holding_router(gates: dict[str, _Gate]) -> APIRouter:
-    """A route that holds a reference cycle of its own until its gate releases it, then
-    drops it and returns."""
-    router = APIRouter()
-
-    @router.get("/api/probe/hold/{name}")
-    async def hold(name: str) -> dict[str, str]:
-        gate = gates[name]
-        node = _Node()
-        node.cycle = node
-        gate.held = weakref.ref(node)
-        gate.entered.set()
-        await gate.release.wait()
-        del node
-        return {}
-
-    return router
-
-
-def _client(app: FastAPI) -> httpx.AsyncClient:
-    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test")
 
 
 def _heap_frozen() -> bool:
@@ -576,40 +541,9 @@ def _heap_frozen() -> bool:
     return gc.get_freeze_count() > len(gc.get_objects())
 
 
-async def _wait_until_frozen() -> None:
-    """Waits for the `heap-refreeze` thread that the last request out starts."""
-    for _ in range(500):
-        if _heap_frozen():
-            return
-        await asyncio.sleep(0.01)
-    raise AssertionError("the pending refreeze did not run")
-
-
 class TestStartupHeapFreeze:
-    """The app freezes the startup heap after the surface lifespans load, and releases it.
-    A swap refreezes only while no request is in flight."""
-
-    @pytest.fixture(autouse=True)
-    def _no_refreeze_waiting(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setattr(heap, "_pending", False)
-        monkeypatch.setattr(heap, "_retry_after", 0.0)
-
-    def test_a_lifespan_that_did_not_freeze_leaves_another_freeze_in_place(
-        self, monkeypatch: pytest.MonkeyPatch
-    ):
-        monkeypatch.setenv(FREEZE_HEAP_ENV, "false")
-        app = create_app([_probe_surface({})])
-
-        async def scenario() -> None:
-            async with app.router.lifespan_context(app):
-                pass
-
-        freeze_heap()
-        try:
-            asyncio.run(scenario())
-            assert _heap_frozen()
-        finally:
-            unfreeze_heap()
+    """The app freezes the startup heap after the surface lifespans load, and the last
+    freezing lifespan out releases it."""
 
     @pytest.mark.parametrize(("setting", "frozen"), [("true", True), ("false", False)])
     def test_objects_loaded_by_a_surface_lifespan_are_frozen_while_the_app_runs(
@@ -625,7 +559,40 @@ class TestStartupHeapFreeze:
 
         asyncio.run(scenario())
 
-    def test_a_swap_with_no_request_in_flight_collects_the_replaced_build_and_refreezes(
+    def test_a_lifespan_that_did_not_freeze_leaves_another_freeze_in_place(
+        self, monkeypatch: pytest.MonkeyPatch
+    ):
+        monkeypatch.setenv(FREEZE_HEAP_ENV, "false")
+        app = create_app([_probe_surface({})])
+
+        async def scenario() -> None:
+            async with app.router.lifespan_context(app):
+                pass
+
+        freeze_heap()
+        asyncio.run(scenario())
+        assert _heap_frozen()
+
+    def test_the_heap_stays_frozen_until_the_last_freezing_app_stops(
+        self, monkeypatch: pytest.MonkeyPatch
+    ):
+        monkeypatch.setenv(FREEZE_HEAP_ENV, "true")
+        outer, inner = create_app([_probe_surface({})]), create_app([_probe_surface({})])
+
+        async def run_inner() -> None:
+            async with inner.router.lifespan_context(inner):
+                pass
+
+        async def scenario() -> None:
+            async with outer.router.lifespan_context(outer):
+                # Each app owns its loop's default executor, so the inner one runs on its own.
+                await asyncio.to_thread(asyncio.run, run_inner())
+                assert _heap_frozen()
+            assert not _heap_frozen()
+
+        asyncio.run(scenario())
+
+    def test_a_swap_collects_the_replaced_builds_cycles_and_freezes_the_new_build(
         self, monkeypatch: pytest.MonkeyPatch
     ):
         """A service that swaps a loaded build calls `refreeze_heap`. A cycle of the replaced
@@ -647,60 +614,5 @@ class TestStartupHeapFreeze:
                 assert replaced() is None
                 # The new build's 1,001 lists join the frozen generation.
                 assert gc.get_freeze_count() > frozen + 900
-
-        asyncio.run(scenario())
-
-    def test_a_cycle_a_request_holds_during_a_swap_is_collected_once_the_request_drops_it(
-        self, monkeypatch: pytest.MonkeyPatch
-    ):
-        """A swap while a request holds a reference cycle leaves the heap unfrozen, so the
-        cycle never joins the frozen generation and a collection frees it once the request
-        drops it."""
-        monkeypatch.setenv(FREEZE_HEAP_ENV, "true")
-        gate = _Gate()
-        app = create_app([_probe_surface({}, router=_holding_router({"a": gate}))])
-
-        async def scenario() -> None:
-            async with app.router.lifespan_context(app), _client(app) as client:
-                request = asyncio.create_task(client.get("/api/probe/hold/a"))
-                await gate.entered.wait()
-                await asyncio.to_thread(refreeze_heap)
-                assert not _heap_frozen()
-
-                gate.release.set()
-                assert (await request).status_code == 200
-                await _wait_until_frozen()
-                gc.collect()
-
-                assert gate.held is not None
-                assert gate.held() is None
-
-        asyncio.run(scenario())
-
-    def test_a_pending_refreeze_runs_when_the_last_request_in_flight_ends(
-        self, monkeypatch: pytest.MonkeyPatch
-    ):
-        monkeypatch.setenv(FREEZE_HEAP_ENV, "true")
-        gates = {"first": _Gate(), "second": _Gate()}
-        app = create_app([_probe_surface({}, router=_holding_router(gates))])
-
-        async def scenario() -> None:
-            async with app.router.lifespan_context(app), _client(app) as client:
-                requests = {
-                    name: asyncio.create_task(client.get(f"/api/probe/hold/{name}"))
-                    for name in gates
-                }
-                for gate in gates.values():
-                    await gate.entered.wait()
-                await asyncio.to_thread(refreeze_heap)
-
-                gates["first"].release.set()
-                assert (await requests["first"]).status_code == 200
-                # The second request is still in flight, so the heap stays unfrozen.
-                assert not _heap_frozen()
-
-                gates["second"].release.set()
-                assert (await requests["second"]).status_code == 200
-                await _wait_until_frozen()
 
         asyncio.run(scenario())

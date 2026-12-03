@@ -11,11 +11,11 @@ the last good snapshot serving. Each swap runs the `on_swap` callbacks.
 
 The recheck thread collects the replaced build's cycles and refreezes the heap
 (`dfo_platform.heap.refreeze_heap`) after its own swap and the `on_swap`
-callbacks, and runs a refreeze that is pending or due on each tick
+callbacks, and runs a refreeze that is due on each tick
 (`dfo_platform.heap.refreeze_if_due`). A swap through `snapshot_current`,
-which a request awaits, leaves the collection pending
-(`dfo_platform.heap.defer_refreeze`), since it holds the GIL for a few hundred
-milliseconds.
+which a request awaits, marks the refreeze due for the next tick
+(`dfo_platform.heap.mark_refreeze_due`), since the collection holds the GIL for
+a few hundred milliseconds.
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ from dataclasses import dataclass
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from dfo_platform.heap import defer_refreeze, refreeze_heap, refreeze_if_due
+from dfo_platform.heap import mark_refreeze_due, refreeze_heap, refreeze_if_due
 from dfo_platform.singleton import RefCountedSingleton
 from origin_catalogue.artifact import load_catalogue, read_published_pointer
 from origin_catalogue.catalogue import Catalogue
@@ -194,8 +194,8 @@ class CatalogueService:
 
     def _load_if_moved(self, *, on_request_path: bool) -> Catalogue:
         """Loads the published build when it moved. On a change of build, runs the swap
-        callbacks, then collects the replaced build's cycles here (`refreeze_heap`), or leaves
-        the collection pending when `on_request_path`."""
+        callbacks, then collects the replaced build's cycles here (`refreeze_heap`), or marks
+        the refreeze due for the next tick when `on_request_path`."""
         with self._load_lock:
             old = self._loaded.snapshot
             published = read_published_pointer(self._artifact_uri)
@@ -218,7 +218,7 @@ class CatalogueService:
             self._run_swap_callbacks()
             # After the callbacks, so the caches they drop are collected rather than frozen.
             if on_request_path:
-                defer_refreeze()
+                mark_refreeze_due()
             else:
                 refreeze_heap()
         return loaded
