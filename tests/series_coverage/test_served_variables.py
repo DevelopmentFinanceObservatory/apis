@@ -213,15 +213,17 @@ def _ledger_code_index() -> CodeIndex:
     )
 
 
-def _ledger_catalogue(base: Path, index: CodeIndex) -> CatalogueSnapshot:
-    """The sample build with the Ledger's members under their graph Datasets and the plain
-    table under `_PLAIN_PARENT`, a Dataset the code index does not declare, all DFO's, and
-    every variable of `index` a DFO variable."""
+def _ledger_catalogue(
+    base: Path, index: CodeIndex, *, north: str = LEDGER, south: str = LEDGER
+) -> CatalogueSnapshot:
+    """The sample build with the Ledger's members under the Datasets `north` and `south`, the
+    graph Dataset by default, the plain table under `_PLAIN_PARENT`, a Dataset the code index
+    does not declare, all DFO's, and every variable of `index` a DFO variable."""
     snapshot = _snapshot(base)
     rows = [
         *(
             replace(provenance_row(member, DFO), dataset=DatasetRef(ref=dataset, label=dataset))
-            for member, dataset in ((NORTH, LEDGER), (SOUTH, LEDGER), (SOLO_MEMBER, SOLO))
+            for member, dataset in ((NORTH, north), (SOUTH, south), (SOLO_MEMBER, SOLO))
         ),
         replace(
             provenance_row(PLAIN, DFO), dataset=DatasetRef(ref=_PLAIN_PARENT, label=_PLAIN_PARENT)
@@ -272,3 +274,49 @@ def test_each_dataset_s_rows_hold_what_the_members_route_lists(tmp_path):
     assert rows["Unlisted_A"].datasets == (_UNLISTED,)
     for dataset, variables in listed.items():
         assert {v for v in variables if dataset not in rows[v].datasets} == set(), dataset
+
+
+@pytest.mark.parametrize(
+    ("source_of", "ledger_sources"),
+    [
+        pytest.param({"north": "dc/s/A", "south": "dc/s/A"}, ("dc/s/A",), id="one-source"),
+        pytest.param({"north": "dc/s/A", "south": "dc/s/B"}, (), id="two-sources"),
+    ],
+)
+def test_a_dataset_holding_some_members_of_a_declared_dataset_takes_none_of_its_variables(
+    tmp_path, source_of, ledger_sources
+):
+    """The catalogue splits the Ledger's members across two Datasets. The code index holds the
+    Ledger's variables and not which member holds each, so neither Dataset takes them, as
+    the members route refuses both. They are listed under the Ledger's own id, where the
+    members route lists them. The id takes the sources every member sits under."""
+    index = _ledger_code_index()
+    north, south = "dc/d/LedgerNorthOnly", "dc/d/LedgerSouthOnly"
+    catalogue = _ledger_catalogue(tmp_path, index, north=north, south=south)
+
+    out = variable_rows(
+        catalogue=catalogue,
+        coverage=build_test_index(),
+        index=index,
+        dataset_sources={north: [source_of["north"]], south: [source_of["south"]]},
+    )
+
+    rows = {row.ref: row for row in out.rows}
+    assert rows["Ledger_A"].datasets == rows["Ledger_B"].datasets == (LEDGER,)
+    assert rows["Ledger_A"].sources == rows["Ledger_B"].sources == ledger_sources
+    assert rows["Solo_A"].datasets == (SOLO,)
+
+
+def test_a_un_variable_also_in_the_base_tables_takes_its_agency_s_entries(tmp_path):
+    """`UN_VARIABLE` is a base variable of WDI and a WHO variable, and its sibling is WHO's only.
+    The agency's entries come from the UN provenance rows."""
+    out = variable_rows(
+        catalogue=_with_un_variable_as_base(_snapshot(tmp_path)),
+        coverage=build_test_index(),
+        index=get_index(),
+        dataset_sources={WDI_DATASET: [_SOURCE_B], UN_WHO: [_SOURCE_A]},
+    )
+
+    rows = {row.ref: (row.datasets, row.sources) for row in out.rows}
+    assert rows[UN_VARIABLE] == (tuple(sorted((UN_WHO, WDI_DATASET))), (_SOURCE_A, _SOURCE_B))
+    assert rows[UN_VARIABLE_FEMALE] == ((UN_WHO,), (_SOURCE_A,))

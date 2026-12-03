@@ -592,6 +592,21 @@ class TestRefusals:
                 "/limit",
                 id="limit-not-a-number",
             ),
+            pytest.param(
+                "groups/T", {"relation": "members", "limit": "1e2"}, "/limit", id="limit-exponent"
+            ),
+            pytest.param(
+                "groups/T", {"relation": "members", "limit": "-2"}, "/limit", id="limit-negative"
+            ),
+            pytest.param(
+                "groups/T",
+                {"relation": "members", "limit": "\uff12"},
+                "/limit",
+                id="limit-fullwidth",
+            ),
+            pytest.param(
+                "groups/T", {"relation": "members", "limit": ""}, "/limit", id="limit-empty"
+            ),
         ],
     )
     def test_a_request_the_list_cannot_take_is_refused_at_its_member(
@@ -599,6 +614,17 @@ class TestRefusals:
     ):
         with client:
             _assert_refused(_get(client, dcid, **params), pointer)
+
+
+@pytest.mark.parametrize("limit", [" 2", "2 ", "+2", "02", "2.0", "2.00", "0_2"])
+def test_a_limit_a_declared_int_parameter_took_is_accepted(client, limit):
+    """`limit` takes every spelling a declared `int` query parameter takes, so a client that
+    pages with one of them is accepted."""
+    with client:
+        page = _page(client, "DAC2bAidTypeEnum", relation="codes", limit=limit)
+
+    assert len(page["items"]) == 2
+    assert page["next_cursor"] is not None
 
 
 class TestUnheldNode:

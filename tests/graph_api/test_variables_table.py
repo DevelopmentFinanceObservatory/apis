@@ -1,0 +1,88 @@
+"""The bytes `graph_api.variables_table.encode_table` writes for a fixed set of rows."""
+
+from __future__ import annotations
+
+import hashlib
+import sys
+from pathlib import Path
+
+from graph_api.variables_table import encode_table
+from series_coverage.served_variables import VariableRow
+
+# The SDK's TypeScript tests read these bytes from `typescript/test/data/stat-var-table.parquet`
+# in the DevelopmentFinanceObservatory/sdk repository. The bytes also pin the pyarrow version
+# through the Parquet footer's `created_by`, so a pyarrow upgrade or a writer change fails here.
+# Regenerate the SDK fixture with
+#   uv run python -m tests.graph_api.test_variables_table <sdk>/typescript/test/data/stat-var-table.parquet
+# and update the digest.
+_SDK_FIXTURE_SHA256 = "191de5079e4398bd3fee385446e8e0c68fec7a3f91241544a38c12a4af7bbe7e"
+
+_ROWS = [
+    VariableRow(
+        ref="Amount_Disbursed_ODA",
+        label="ODA disbursed",
+        origins=("dfo",),
+        datasets=("dc/d/OECD_CRS",),
+        sources=("dc/s/OECD",),
+    ),
+    VariableRow(
+        ref="Count_Person",
+        label="Population",
+        origins=("dfo", "data_commons", "un"),
+        datasets=("dc/d/UN_WPP", "dc/d/WorldBank_WDI"),
+        sources=("dc/s/UnitedNations", "dc/s/WorldBank"),
+    ),
+    VariableRow(
+        ref="Debt_Service_Ratio",
+        label=None,
+        origins=("dfo",),
+        datasets=("ledger/LedgerDebt",),
+        sources=(),
+    ),
+    VariableRow(
+        ref="sdg/SI_POV_DAY1",
+        label="Poverty headcount at $2.15",
+        origins=("un",),
+        datasets=(),
+        sources=(),
+    ),
+]
+
+
+def sdk_fixture_bytes() -> bytes:
+    """The Parquet table of `_ROWS` that the SDK fixture holds."""
+    return encode_table(
+        _ROWS,
+        built_from={
+            "origin_catalogue": "cat-fixture",
+            "coverage_index": "cov-fixture",
+            "code_index": "idx-fixture",
+        },
+        gaps=["labels_not_held"],
+        origins_served=["dfo", "data_commons", "un"],
+        sources_held=["dc/s/OECD", "dc/s/UnitedNations", "dc/s/WorldBank", "dc/s/Empty"],
+        datasets_held=[
+            "dc/d/OECD_CRS",
+            "dc/d/UN_WPP",
+            "dc/d/WorldBank_WDI",
+            "ledger/LedgerDebt",
+            "dc/d/Empty",
+        ],
+    )
+
+
+def test_the_sdk_fixture_rows_encode_to_its_pinned_bytes():
+    digest = hashlib.sha256(sdk_fixture_bytes()).hexdigest()
+
+    assert digest == _SDK_FIXTURE_SHA256, (
+        "The bytes also pin the pyarrow version through the Parquet footer's `created_by`, so a "
+        "pyarrow upgrade or a writer change fails here. Regenerate the SDK fixture "
+        "`typescript/test/data/stat-var-table.parquet` in DevelopmentFinanceObservatory/sdk with "
+        "`uv run python -m tests.graph_api.test_variables_table <path>` and update the digest."
+    )
+
+
+if __name__ == "__main__":
+    data = sdk_fixture_bytes()
+    Path(sys.argv[1]).write_bytes(data)
+    print(hashlib.sha256(data).hexdigest())

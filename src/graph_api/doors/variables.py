@@ -4,7 +4,9 @@ The list is the set `GET /api/search/catalogue` counts as `indicators`
 (`series_coverage.served_variables.served_variables`): the variables the origin catalogue lists
 under the DFO, base Data Commons and UN System origins, and the coverage variables with an
 observation on a facet of an admitted provenance, less the withheld ones. Its unfiltered `total`
-is that count for the catalogue build and graph release the request binds.
+is that count for the catalogue build and graph release the request binds. `complete` speaks for
+that inventory under the builds `built_from` names: Search can also admit a base Data Commons
+indicator through a live lookup, and the inventory does not list such a variable.
 
 Each item, from `series_coverage.served_variables.variable_rows`, holds the StatVar's dcid
 (`ref`), its `label`, the origin groups serving it (`origins`: `dfo`, `data_commons`, `un`), the
@@ -34,38 +36,49 @@ Three filters narrow the list, and combine:
 The rows are built once per catalogue build, graph release, coverage build, code index and UN
 switch, on a worker thread, with the source index lists they read (`_catalogue_lists`).
 Concurrent requests under one key share one build, and only the build holds a thread
-(`_Latest`). The builds of the last two keys asked for are kept, so during a swap the requests
-still bound to the old builds and those bound to the new ones each find theirs. A third key
-drops the oldest finished build, so a running build survives. A failed build is dropped with
-the locals its traceback held. A live surface builds the rows of the stamp it binds at
-startup (`warm_variables`), and a later stamp builds on its first request.
+(`_Latest`). Running builds are held apart from the last two finished builds asked for, so a
+running build never evicts a finished one, and during a swap the requests still bound to the old
+builds and those bound to the new ones each find theirs. A failed build is dropped with the
+locals its traceback held. A live surface builds the rows of the stamp it binds at startup
+(`warm_variables`), and a later stamp builds on its first request. The server rebuilds when its
+bound catalogue, coverage or code index changes. The origin catalogue's background refresh, run
+on a request, checks for a new build at most once every 300 s
+(`ORIGIN_CATALOGUE_RECHECK_SECONDS`).
 
 The build also groups the rows by origin group, dataset and source. A filtered list starts
 from the smallest group a filter names, and the `_SELECTIONS_KEPT` lists asked for most
 recently are kept with their gaps. Each page is selected, assembled as plain JSON, hashed and
 gzip-encoded on a worker thread, so the event loop only sends it. A page holds
 `VARIABLES_PAGE_DEFAULT` items unless `limit` asks for up to `VARIABLES_PAGE_MAX`, in dcid
-order. The cursor
-(`graph_api.cursor`) is bound to the filters and continues after the last item's dcid, so a
-page read after a rebuild repeats no item and skips none present in both builds. `built_from`
-names the builds each page read and `origins_served` the origin groups its build served, the
-UN switch being part of the build key. A walk reads one listing when every page's `built_from`
-and `origins_served` match. `complete` is
-true when the page ends a whole list, and `total` is the list's length, `null` where the list
-is partial.
+order. `listing` names the listing each page read. It is the table digest of its build
+(`_Variables.digest`), the sha256 hex the table route's `ETag` names, which covers the rows and
+the table's `sources_held`, `datasets_held`, `origins_served` and `built_from`. Two instances
+naming the same builds can differ in their packaged source registries, and so in `sources` and
+the filters they accept, and their listings then differ. The cursor (`graph_api.cursor`) is
+bound to the filters and the listing and continues after the last item's dcid, so a cursor
+issued under another listing refuses at `/cursor`. A client restarts the walk when `/cursor`
+refuses or `listing` changes. During a rollout, or until every instance has refreshed after a
+build change (up to about six minutes), instances can serve different listings, so a walk can
+meet a refused cursor more than once, and a client waits and restarts. `built_from` names the
+builds each page read and `origins_served` the origin groups its build served, the UN switch
+being part of the build key. `complete` is true when the page ends a whole list, and `total` is
+the list's length, `null` where the list is partial.
 
 The door refuses 400 `request_invalid` at `/origin` for an origin outside the three groups, at
-`/limit` for a limit that is no whole number from 1 to `VARIABLES_PAGE_MAX`, at `/cursor` for a
-cursor that does not decode or was issued under other filters, and at `/dataset` for a member
+`/limit` for a limit that is no whole number from 1 to `VARIABLES_PAGE_MAX` (it accepts what a
+declared `int` query parameter accepts, `page_limit`), at `/cursor` for a cursor that does not
+decode or was issued under other filters or another listing, and at `/dataset` for a member
 provenance of a Dataset, naming the Dataset. It refuses 404 `node_not_held` at `/source` or
-`/dataset` for a source or entry the catalogue does not list. A deployment whose catalogue is not a loaded
-`CatalogueSnapshot` holds no tables to list from and refuses 404 `not_found` with the cause
-`origin_not_served`, as the schema door's origin usage routes do.
+`/dataset` for a source or entry the catalogue does not list. A deployment whose catalogue is
+not a loaded `CatalogueSnapshot` holds no tables to list from and refuses 404 `not_found` with
+the cause `origin_not_served`, as the schema door's origin usage routes do.
 
-Every page answers `public, max-age=300` with an `ETag`, since each of its gaps is permanent.
+Every page answers `public, no-cache` with an `ETag`, so a cache revalidates each page and a
+walk restarted after a build change never meets a cached page of the old listing.
 
-The whole unfiltered list is also one Parquet file (`graph_api.variables_table`), built with the
-rows and held in memory beside them, gzip-encoded where gzip saves bytes.
+The whole unfiltered list is also one Parquet file with Snappy compression
+(`graph_api.variables_table`), built with the rows and held in memory beside them,
+gzip-encoded where gzip saves bytes.
 `GET /api/graph/variables/table` answers the file as `application/vnd.apache.parquet` with
 `public, max-age=60`, so a client learns a new build within a minute, and the weak `ETag`
 `W/"<digest>"`, the sha256 hex of the identity Parquet bytes, on the gzip and identity encodings
@@ -139,7 +152,7 @@ _TABLE_PATH = "/api/graph/variables/table"
 _TABLE_CACHE = "public, max-age=60"
 _ORIGIN_NOT_SERVED = "origin_not_served"
 _LABELS_NOT_HELD = "labels_not_held"
-_PAGE_CACHE = "public, max-age=300"
+_PAGE_CACHE = "public, no-cache"
 _EXPOSED = "ETag"
 _SELECTIONS_KEPT = 64
 _BUILDS_KEPT = 2
@@ -180,6 +193,13 @@ class VariablesPage(ResponseModel):
     )
     origins_served: list[OriginGroup] = Field(
         description="the origin groups the deployment serves, as the Parquet table names them"
+    )
+    listing: str = Field(
+        description=(
+            "the sha256 hex digest of the table this page's rows come from, the digest the "
+            "Parquet table's `ETag` names for the same build. The cursor is bound to it, so a "
+            "walk reads one listing"
+        )
     )
 
 
@@ -404,40 +424,45 @@ def _build(bound: _Bound) -> _Variables:
 
 
 class _Latest:
-    """The builds of the last `_BUILDS_KEPT` keys asked for, finished or running, in the order
-    first asked. The first request under a key starts its build on a worker thread. Every
-    request under the key awaits the same future, so concurrent requests share one build and
-    only the build holds a thread.
+    """The builds running and the last `_BUILDS_KEPT` finished builds asked for. The first
+    request under a key starts its build on a worker thread. Every request under the key awaits
+    the same future, so concurrent requests share one build and only the build holds a thread.
 
-    A new key drops the oldest finished build past the limit and never a running one, so during
-    a swap a request still bound to the old builds cannot evict the new build while it runs. A
+    Running builds are held apart from finished ones and never count against the limit, so no
+    number of running builds evicts a finished one. A build that finishes joins the finished
+    builds, and the one asked for least recently drops past the limit, so during a swap the
+    requests still bound to the old builds and those bound to the new ones each find theirs. A
     failed build, or one whose thread does not start, fails its future and is dropped at once,
     with the locals of its traceback's frames cleared, so it pins no rows. The next request
     under its key builds again."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._entries: dict[_ListingKey, Future[_Variables]] = {}
+        self._running: dict[_ListingKey, Future[_Variables]] = {}
+        self._done: OrderedDict[_ListingKey, _Variables] = OrderedDict()
 
     def peek(self, key: _ListingKey) -> _Variables | None:
         """The rows built under `key`, where its build has finished."""
-        future = self._entries.get(key)
-        if future is None or not future.done() or future.exception() is not None:
-            return None
-        return future.result()
+        with self._lock:
+            found = self._done.get(key)
+            if found is not None:
+                self._done.move_to_end(key)
+            return found
 
     async def get(self, key: _ListingKey, build: Callable[[], _Variables]) -> _Variables:
         """The rows built under `key`, joining its build or starting one."""
         with self._lock:
-            future = self._entries.get(key)
+            if (found := self._done.get(key)) is not None:
+                self._done.move_to_end(key)
+                return found
+            future = self._running.get(key)
             started = future is None
             if future is None:
                 future = Future()
                 # A running future refuses `cancel`, so a request that goes away while it waits
                 # leaves the build to the others.
                 future.set_running_or_notify_cancel()
-                self._entries[key] = future
-                self._trim()
+                self._running[key] = future
         if started:
             context = contextvars.copy_context()
             # The thread completes the future whatever becomes of this request.
@@ -455,7 +480,8 @@ class _Latest:
 
     def clear(self) -> None:
         with self._lock:
-            self._entries.clear()
+            self._running.clear()
+            self._done.clear()
 
     def _run(
         self, key: _ListingKey, future: Future[_Variables], build: Callable[[], _Variables]
@@ -465,14 +491,19 @@ class _Latest:
         except BaseException as exc:
             self._fail(key, future, exc)
             return
-        future.set_result(result)
         with self._lock:
-            self._trim()
+            if self._running.get(key) is future:
+                del self._running[key]
+                self._done[key] = result
+                self._done.move_to_end(key)
+                while len(self._done) > _BUILDS_KEPT:
+                    self._done.popitem(last=False)
+        future.set_result(result)
 
     def _fail(self, key: _ListingKey, future: Future[_Variables], exc: BaseException) -> None:
         with self._lock:
-            if self._entries.get(key) is future:
-                del self._entries[key]
+            if self._running.get(key) is future:
+                del self._running[key]
         seen: set[int] = set()
         chained: BaseException | None = exc
         while chained is not None and id(chained) not in seen:
@@ -481,14 +512,6 @@ class _Latest:
                 traceback.clear_frames(chained.__traceback__)
             chained = chained.__cause__ or chained.__context__
         future.set_exception(exc)
-
-    def _trim(self) -> None:
-        """Drop the oldest finished builds past `_BUILDS_KEPT`. Holds `_lock`."""
-        while len(self._entries) > _BUILDS_KEPT:
-            oldest = next((key for key, f in self._entries.items() if f.done()), None)
-            if oldest is None:
-                return
-            del self._entries[oldest]
 
 
 _LATEST = _Latest()
@@ -601,6 +624,7 @@ def _page_json(
         "gaps": list(selection.gaps),
         "built_from": built_from,
         "origins_served": list(variables.origins_served),
+        "listing": variables.digest,
     }
     return encode_json(payload, accept_encoding=accept_encoding)
 
@@ -636,6 +660,9 @@ async def list_variables(
         as_of=None,
         order="dcid",
         filters=tuple((name, value) for name, value in named if value is not None),
+        # The table's digest covers the rows and every ref the filters accept, so a cursor from
+        # another build, even one naming the same builds, refuses.
+        listing=variables.digest,
     )
     encoded = await asyncio.to_thread(
         _page_json,

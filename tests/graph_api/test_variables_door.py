@@ -49,6 +49,7 @@ from series_coverage.index import CoverageIndex
 from series_coverage.schema import CoverageManifest
 from series_coverage.shared import CoverageSnapshot
 from tests.datasets_api._release_doubles import bound_index
+from tests.materialise._ledger import LEDGER
 from tests.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.origin_catalogue.support import (
     CRS,
@@ -305,6 +306,10 @@ def test_a_cursor_reused_under_other_filters_is_refused(client):
         pytest.param({"limit": 5001}, 400, "request_invalid", "/limit", id="limit-past-max"),
         pytest.param({"limit": "1.5"}, 400, "request_invalid", "/limit", id="limit-fraction"),
         pytest.param({"limit": "abc"}, 400, "request_invalid", "/limit", id="limit-not-a-number"),
+        pytest.param({"limit": "1e2"}, 400, "request_invalid", "/limit", id="limit-exponent"),
+        pytest.param(
+            {"limit": "5_001"}, 400, "request_invalid", "/limit", id="limit-spelt-past-max"
+        ),
         pytest.param({"source": "dc/s/Nothing"}, 404, "node_not_held", "/source", id="source"),
         pytest.param({"dataset": "dc/d/Nothing"}, 404, "node_not_held", "/dataset", id="dataset"),
         pytest.param({"cursor": "not-a-cursor"}, 400, "request_invalid", "/cursor", id="cursor"),
@@ -401,7 +406,7 @@ def test_a_build_with_every_variable_held_carries_no_gap_on_any_page(client, mon
 def test_a_page_is_public_with_an_etag_and_names_its_builds(client):
     response = _get(client)
 
-    assert response.headers["cache-control"] == "public, max-age=300"
+    assert response.headers["cache-control"] == "public, no-cache"
     assert "etag" in response.headers
     assert set(response.json()["built_from"]) == {
         "origin_catalogue",
@@ -425,6 +430,47 @@ def test_each_dataset_lists_what_the_members_route_lists_for_it(serve, tmp_path)
         walked = {dataset: set(_walk(client, dataset=dataset)[0]) for dataset in datasets}
 
     assert {d: set(v) - walked[d] for d, v in listed.items() if set(v) - walked[d]} == {}
+
+
+@pytest.mark.parametrize(
+    "split",
+    [
+        pytest.param({}, id="whole-ledger"),
+        pytest.param(
+            {"north": "dc/d/LedgerNorthOnly", "south": "dc/d/LedgerSouthOnly"}, id="split-ledger"
+        ),
+    ],
+)
+def test_no_dataset_lists_a_code_index_variable_the_members_route_does_not_list(
+    serve, tmp_path, split
+):
+    """The converse of the test above, over the variables the code index lists under a
+    dataset. A Dataset holding only some members of a declared dataset lists none of them, as
+    the members route refuses it. With no Dataset holding every member they are listed under
+    the declared dataset's own id, as the members route lists them."""
+    index = _ledger_code_index()
+    catalogue = _ledger_catalogue(tmp_path, index, **split)
+    indexed = {v for dcids in index.variables_by_provenance.values() for v in dcids}
+    members._catalogue_lists.cache_clear()
+    try:
+        with bound_catalogue(catalogue):
+            datasets = {
+                *members._catalogue_lists(catalogue.build_id).provenances_by_dataset,
+                *(d for d in index.variables_by_provenance if catalogue.provenance(d) is None),
+            }
+            listed: dict[str, set[str]] = {}
+            for dataset in datasets:
+                try:
+                    listed[dataset] = set(members._variables(dataset, index).rows)
+                except members.RelationLacked:
+                    listed[dataset] = set()
+        with bound_index(index), serve(catalogue) as client:
+            walked = {d: set(_walk(client, dataset=d)[0]) & indexed for d in datasets}
+    finally:
+        members._catalogue_lists.cache_clear()
+
+    assert walked[LEDGER] == {"Ledger_A", "Ledger_B"}
+    assert {d: v - listed[d] for d, v in walked.items() if v - listed[d]} == {}
 
 
 def test_the_rows_are_built_once_per_key(client, monkeypatch):
@@ -910,3 +956,75 @@ def test_a_failed_build_holds_none_of_its_locals():
     assert raised.value.__traceback__ is not None
     assert made[0]() is None
     assert latest.peek(_key("a")) is None
+
+
+@pytest.mark.parametrize("limit", [" 2", "2 ", "+2", "02", "2.0", "0_2"])
+def test_a_limit_a_declared_int_parameter_takes_is_accepted(client, limit):
+    page = _page(client, limit=limit)
+
+    assert len(page["items"]) == 2
+    assert page["next_cursor"] is not None
+
+
+def test_a_page_names_its_listing_by_the_table_s_digest(client):
+    digest, _ = _table(client)
+
+    assert {_page(client, limit=1)["listing"], _page(client, origin="dfo")["listing"]} == {digest}
+
+
+def test_a_cursor_issued_under_another_listing_is_refused(serve, snapshot, monkeypatch):
+    """Two listings naming the same builds and origins, as two instances whose packaged source
+    registries differ do, differ in `listing`, and a cursor from one refuses under the other."""
+    with serve(snapshot) as client:
+        first = _page(client, limit=1)
+    variables._LATEST.clear()
+    # Every variable now counts as labelled, so the rows change under the same builds.
+    monkeypatch.setattr(CatalogueSnapshot, "held_arcs", lambda self, ref: {})
+    with serve(snapshot) as client:
+        second = _page(client, limit=1)
+        response = _get(client, limit=1, cursor=first["next_cursor"])
+        resumed = _get(client, limit=1, cursor=second["next_cursor"])
+
+    assert (first["built_from"], first["origins_served"]) == (
+        second["built_from"],
+        second["origins_served"],
+    )
+    assert first["listing"] != second["listing"]
+    _assert_refused(response, 400, "request_invalid", "/cursor")
+    assert resumed.status_code == 200
+
+
+def test_running_builds_never_evict_the_newest_finished_build():
+    """With one build finished and two running, the finished build stays until two builds
+    finish after it, and the build finished first among them is kept with the newest."""
+    latest = variables._Latest()
+    first, second, third = _key("first"), _key("second"), _key("third")
+    gates = {name: threading.Event() for name in ("second", "third")}
+
+    def build(name: str) -> Callable[[], Any]:
+        def run() -> Any:
+            if name in gates:
+                gates[name].wait(5)
+            return name
+
+        return run
+
+    async def order() -> None:
+        assert await latest.get(first, build("first")) == "first"
+        second_build = asyncio.ensure_future(latest.get(second, build("second")))
+        third_build = asyncio.ensure_future(latest.get(third, build("third")))
+        await asyncio.sleep(0)
+        assert latest.peek(first) == "first"
+        gates["third"].set()
+        assert await third_build == "third"
+        assert (latest.peek(first), latest.peek(third)) == ("first", "third")
+        gates["second"].set()
+        assert await second_build == "second"
+
+    asyncio.run(order())
+
+    assert (latest.peek(first), latest.peek(third), latest.peek(second)) == (
+        None,
+        "third",
+        "second",
+    )

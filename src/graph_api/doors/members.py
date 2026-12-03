@@ -82,7 +82,7 @@ from datetime import date
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Query, Request, Response
-from pydantic import ConfigDict, Field
+from pydantic import ConfigDict, Field, TypeAdapter, ValidationError
 
 from code_index.query import CodeIndex, code_order
 from code_index.shared import get_index
@@ -233,16 +233,24 @@ class ListRequestInvalid(Exception):
         self.pointer = pointer
 
 
+_LIMIT_INT = TypeAdapter(int)
+
+
 def page_limit(request: Request, *, default: int, maximum: int) -> int:
-    """The `limit` query parameter, `default` where the request names none. The handler reads it
-    from the query string, so a value that is no whole number refuses `ListRequestInvalid` at
-    `/limit` as one outside 1 to `maximum` does. A declared `int` parameter would refuse
-    through the platform's query validation, which names no pointer."""
+    """The `limit` query parameter, `default` where the request names none. It accepts what a
+    declared `int` query parameter accepts, through pydantic's lax int coercion: surrounding
+    whitespace, a sign, leading zeros, `_` between digits and a zero fraction such as `1.0`.
+    The handler reads it from the query string, so a value that is no whole number refuses
+    `ListRequestInvalid` at `/limit` as one outside 1 to `maximum` does. A declared `int`
+    parameter would refuse through the platform's query validation, which names no pointer."""
     raw = request.query_params.get("limit")
     if raw is None:
         return default
-    # Nine digits bound the parse, and any value that long is past every route's maximum.
-    if raw.isascii() and raw.isdigit() and len(raw) <= 9 and 1 <= (value := int(raw)) <= maximum:
+    try:
+        value = _LIMIT_INT.validate_python(raw)
+    except ValidationError:
+        value = None
+    if value is not None and 1 <= value <= maximum:
         return value
     raise ListRequestInvalid("/limit", f"limit must be a whole number from 1 to {maximum}")
 
