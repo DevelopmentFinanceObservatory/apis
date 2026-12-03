@@ -20,6 +20,7 @@ than `value` or `set` names nothing.
 from __future__ import annotations
 
 import asyncio
+import copy
 import logging
 import re
 import threading
@@ -3421,7 +3422,7 @@ class RoleClassWalks:
             | RoleSignatureError
             | FamilyNotResolvableError
             | MembershipTooBroadError
-            | GraphInfraError,
+            | _FailedWalkRead,
         ] = {}
 
     def family(
@@ -3456,7 +3457,7 @@ class RoleClassWalks:
         cannot order, which the mint refuses `RoleSignatureIncompatible`, and
         `FamilyNotResolvableError` when a member is at fault, which the mint refuses
         `MemberNotResolvable`. A `GraphInfraError` is kept like those refusals, so a second
-        call for the query in the same request raises it again without walking."""
+        call for the query in the same request raises a fresh copy of it without walking."""
         if self._resubmit is not None:
             candidates = ()
         key = self._key(query, candidates)
@@ -3464,7 +3465,7 @@ class RoleClassWalks:
             try:
                 walked = self._walk(query, candidates, deadline=deadline)
             except GraphInfraError as exc:
-                walked = exc
+                walked = _FailedWalkRead(exc)
             self._walked[key] = walked
             # Every member of a settled family is a candidate the walk confirmed, so the
             # walk seeded with that family resolves it again, so a first answer that elects
@@ -3474,6 +3475,8 @@ class RoleClassWalks:
             ):
                 self._walked.setdefault(self._key(query, settled.group.family), walked)
         walked = self._walked[key]
+        if isinstance(walked, _FailedWalkRead):
+            raise walked.fresh()
         if isinstance(walked, Exception):
             raise walked
         return walked
@@ -3590,6 +3593,21 @@ class RoleClassWalks:
             WalkedFamily(group=group, bound=bound),
             authority,
         )
+
+
+class _FailedWalkRead(NamedTuple):
+    """A resubmit walk's failed graph read, kept by `RoleClassWalks` so each later call for
+    the query raises a fresh copy (`fresh`). One instance raised on each call would gather
+    every raise's frames in its traceback."""
+
+    error: GraphInfraError
+
+    def fresh(self) -> GraphInfraError:
+        """A copy of `error` of the same type and arguments, chained to its cause, with no
+        traceback yet."""
+        copied = copy.copy(self.error)
+        copied.__cause__ = self.error.__cause__
+        return copied
 
 
 def _log_failed_walk(

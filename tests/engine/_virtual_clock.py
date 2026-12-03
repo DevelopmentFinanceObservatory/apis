@@ -20,8 +20,9 @@ clock, so machine load cannot change the result. `install` puts three pieces in 
   (`materialise.place_scope`), so its availability and node reads run on the clock, beside
   the request that waits for them.
 - `dfo_platform.executor.map_in_threads` as `statvar_members.enumerate` calls it: each item
-  runs on the calling thread from the tick the call starts at, so the items overlap, and the
-  call returns at the tick the last of them ends. `install` always replaces it.
+  runs on the calling thread, on one of `max_workers` slots from the tick that slot's last
+  item ended, so up to `max_workers` items overlap, and the call returns at the tick the last
+  of them ends. `install` always replaces it.
 
 `VirtualRequests.run` runs a coroutine on `VirtualClockLoop`, whose time moves only when a
 timer is due or a request takes its tick. A request from a thread the loop is not waiting
@@ -32,6 +33,7 @@ virtual clock.
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import functools
 import inspect
 import selectors
@@ -224,19 +226,36 @@ class VirtualRequests:
         return max(chain, default=0)
 
     def _map_in_threads[T, R](
-        self, fn: Callable[[T], R], items: Sequence[T], **_options: Any
+        self, fn: Callable[[T], R], items: Sequence[T], *, max_workers: int, **_options: Any
     ) -> list[R]:
-        """`dfo_platform.executor.map_in_threads` on the clock: every item starts at the tick
-        the call does, and the clock ends at the latest end."""
+        """`dfo_platform.executor.map_in_threads` on the clock. Each of `max_workers` slots
+        takes the next item once its last one ends, every item runs under a copy of the
+        caller's context, and the clock ends at the latest end. Once an item fails, no item
+        starts at or after the tick it failed at, and the earliest failed item's error
+        raises."""
         start = self.clock
-        results: list[R] = []
+        context = contextvars.copy_context()
+        slots = [start] * max(1, min(max_workers, len(items)))
+        results: dict[int, R] = {}
+        errors: dict[int, BaseException] = {}
+        stopped: float | None = None
         end = start
-        for item in items:
-            self.clock = start
-            results.append(fn(item))
+        for index, item in enumerate(items):
+            slot = min(range(len(slots)), key=slots.__getitem__)
+            if stopped is not None and slots[slot] >= stopped:
+                break
+            self.clock = slots[slot]
+            try:
+                results[index] = context.copy().run(fn, item)
+            except BaseException as exc:
+                errors[index] = exc
+                stopped = self.clock if stopped is None else min(stopped, self.clock)
+            slots[slot] = self.clock
             end = max(end, self.clock)
         self.clock = end
-        return results
+        if errors:
+            raise errors[min(errors)]
+        return [results[index] for index in range(len(items))]
 
     def _request(self, name: str, method: Callable[..., Any]) -> Callable[..., Any]:
         @functools.wraps(method)

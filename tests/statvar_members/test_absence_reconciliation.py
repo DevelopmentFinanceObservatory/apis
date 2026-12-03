@@ -198,6 +198,32 @@ def test_reprobe_budget_is_respected():
     assert group.undismissed_rereadable
 
 
+@pytest.mark.parametrize(
+    ("budget", "undismissed"),
+    [(0, ("Amount_Scheme",)), (_REPROBE_BUDGET, ())],
+    ids=["past-the-budget", "re-read"],
+)
+def test_a_lone_candidate_past_the_reprobe_budget_stays_rereadable(
+    monkeypatch: pytest.MonkeyPatch, budget: int, undismissed: tuple[str, ...]
+):
+    """The walk's one candidate is read alone, and every read drops its constraint arc.
+    The re-probe settles its absence. Past the re-probe budget it is never re-read, so a
+    later walk, whose budget may reach it, can settle it."""
+    monkeypatch.setattr("statvar_members.enumerate._REPROBE_BUDGET", budget)
+    reader = FlakyMemberArcReader(
+        arcs={"Amount_Scheme": _arcs(constraintProperties=("scheme",), scheme=("ODAGrants",))},
+        drop_always={"Amount_Scheme": "constraintProperties"},
+    )
+
+    group = enumerate_members(
+        five_tuple=_NO_DENOMINATOR_ASK, slots={"scheme": ("set", ("ODAGrants",))}, graph=reader
+    )
+
+    assert group.members == ()
+    assert group.undismissed_candidates == undismissed
+    assert group.undismissed_rereadable is bool(undismissed)
+
+
 def test_concrete_denominator_ask_with_more_than_reprobe_budget_denominator_less_siblings():
     """The server-side filter excludes 40 denominator-less siblings before they
     count against the 32-candidate re-probe budget."""

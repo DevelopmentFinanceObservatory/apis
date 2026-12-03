@@ -492,38 +492,49 @@ def test_a_root_keyed_conflict_the_election_may_read_still_blocks(
     assert group.multi_valued_candidates == ()
 
 
-class _BatchDropsTypeAndRolesReader(FakeMemberArcReader):
-    """Drops `typeOf` and `observationProperties` of `dropped` from every batch read; a read
-    of it alone shows both."""
+class _BatchDropsReader(FakeMemberArcReader):
+    """Drops the arcs `properties` names of `dropped` from every batch read; a read of it
+    alone shows them. Records the dcids each read alone names."""
 
-    def __init__(self, *, dropped: str, **kwargs) -> None:
+    def __init__(self, *, dropped: str, properties: tuple[str, ...], **kwargs) -> None:
         super().__init__(**kwargs)
         self._dropped = dropped
+        self._properties = properties
+        self.alone: list[str] = []
 
     def node_arcs_many(self, dcids, **kwargs):
         read = super().node_arcs_many(dcids, **kwargs)
+        if len(dcids) == 1:
+            self.alone.append(dcids[0])
         arcs = read.get(self._dropped)
         if len(dcids) > 1 and arcs is not None:
-            read[self._dropped] = {**arcs, "typeOf": (), "observationProperties": ()}
+            read[self._dropped] = {**arcs, **dict.fromkeys(self._properties, ())}
         return read
 
 
 @pytest.mark.parametrize(
-    ("type_of", "outcome"),
+    ("type_of", "qualifier", "outcome"),
     [
-        (("StatisticalVariable",), MultiValuedConstraint),
-        (("Topic",), None),
-        ((), NotAStatisticalVariable),
+        (("StatisticalVariable",), (), MultiValuedConstraint),
+        (("Topic",), (), None),
+        ((), (), NotAStatisticalVariable),
+        (("StatisticalVariable",), ("Annual",), None),
     ],
-    ids=["a-stat-var-refuses", "no-stat-var-drops-out", "no-type-refuses-as-no-stat-var"],
+    ids=[
+        "a-stat-var-refuses",
+        "no-stat-var-drops-out",
+        "no-type-refuses-as-no-stat-var",
+        "no-member-drops-out",
+    ],
 )
 def test_a_root_keyed_conflict_read_alone_is_confirmed_with_its_type_trusted(
-    type_of: tuple[str, ...], outcome: type[Exception] | None
+    type_of: tuple[str, ...], qualifier: tuple[str, ...], outcome: type[Exception] | None
 ):
-    """Batch reads drop the conflict's `typeOf` and roles, so the walk reads it alone. Its
-    roles there place the destination, so as a StatVar it may be a twin of the root and
-    refuses. A read alone naming another type shows it is no StatVar, so it drops out, and
-    one naming no type refuses as no StatVar, as a trusted read of a winner does."""
+    """Batch reads drop the conflict's `typeOf`, roles and qualifier, so the walk reads it
+    alone. Its roles there place the destination, so as a StatVar it may be a twin of the
+    root and refuses. A read alone naming another type shows it is no StatVar, so it drops
+    out, and one naming no type refuses as no StatVar, as a trusted read of a winner does.
+    One whose qualifier the ask does not name is no member, so it drops out too."""
     arcs = {
         _DESTINATION_ROOT: {
             **_count_arcs(gender=("Female",)),
@@ -532,6 +543,7 @@ def test_a_root_keyed_conflict_read_alone_is_confirmed_with_its_type_trusted(
         _ORIGIN_CONFLICT: {
             **_count_arcs(gender=("Female", "Male")),
             "typeOf": type_of,
+            "measurementQualifier": qualifier,
             "observationProperties": ("destination",),
         },
     }
@@ -540,7 +552,11 @@ def test_a_root_keyed_conflict_read_alone_is_confirmed_with_its_type_trusted(
         return enumerate_members(
             five_tuple=_COUNT_FIVE_TUPLE,
             slots={"gender": ("value", "Female")},
-            graph=_BatchDropsTypeAndRolesReader(dropped=_ORIGIN_CONFLICT, arcs=arcs),
+            graph=_BatchDropsReader(
+                dropped=_ORIGIN_CONFLICT,
+                properties=("typeOf", "observationProperties", "measurementQualifier"),
+                arcs=arcs,
+            ),
             role_keys=("destination",),
         )
 
@@ -554,6 +570,90 @@ def test_a_root_keyed_conflict_read_alone_is_confirmed_with_its_type_trusted(
     assert group.undismissed_candidates == ()
     assert group.multi_valued_candidates == ()
     assert group.conflict_role_reads == 1
+
+
+_FEMALE_RACE = "Count_Person_Female_RaceA_ToDestination"
+
+
+@pytest.mark.parametrize(
+    ("root", "qualifier", "budget", "outcome"),
+    [
+        (_DESTINATION_ROOT, (), None, "refused"),
+        (_DESTINATION_ROOT, ("Annual",), None, "dropped"),
+        (_DESTINATION_ROOT, ("Annual",), 0, "undismissed"),
+        (_FEMALE_RACE, (), None, "refused"),
+        (_FEMALE_RACE, ("Annual",), None, "dropped"),
+        (_FEMALE_RACE, ("Annual",), 0, "undismissed"),
+    ],
+    ids=[
+        "root-conflict-refuses",
+        "root-no-member-drops-out",
+        "root-past-the-budget",
+        "rootless-conflict-refuses",
+        "rootless-no-member-drops-out",
+        "rootless-past-the-budget",
+    ],
+)
+def test_a_conflict_refuses_only_on_a_trusted_read(
+    monkeypatch: pytest.MonkeyPatch,
+    root: str,
+    qualifier: tuple[str, ...],
+    budget: int | None,
+    outcome: str,
+):
+    """Batch reads show the conflict's roles but drop its qualifier, so it looks a member
+    with two genders, under a confirmed root or with none. Before it refuses the walk, the
+    walk reads it alone: a conflict there refuses, settled; a qualifier the ask does not name
+    shows it is no member, and it drops out. Past the budget it rests on its batch reads, so
+    the walk leaves it undismissed for a later walk to read."""
+    if budget is not None:
+        monkeypatch.setattr("statvar_members.enumerate._CONFLICT_PROBE_BUDGET", budget)
+    arcs = {
+        _DESTINATION_ROOT: {
+            **_count_arcs(gender=("Female",)),
+            "observationProperties": ("destination",),
+        },
+        _FEMALE_RACE: {
+            **_count_arcs(gender=("Female",), race=("RaceA",)),
+            "observationProperties": ("destination",),
+        },
+        _ORIGIN_CONFLICT: {
+            **_count_arcs(gender=("Female", "Male")),
+            "measurementQualifier": qualifier,
+            "observationProperties": ("destination",),
+        },
+    }
+    reader = _BatchDropsReader(
+        dropped=_ORIGIN_CONFLICT,
+        properties=("measurementQualifier",),
+        arcs={dcid: arcs[dcid] for dcid in (root, _ORIGIN_CONFLICT)},
+    )
+
+    def walk():
+        return enumerate_members(
+            five_tuple=_COUNT_FIVE_TUPLE,
+            slots={"gender": ("value", "Female"), "race": _UNBOUND},
+            graph=reader,
+            role_keys=("destination",),
+        )
+
+    if outcome == "refused":
+        with pytest.raises(MultiValuedConstraint) as excinfo:
+            walk()
+        assert excinfo.value.stat_var == _ORIGIN_CONFLICT
+        assert reader.alone.count(_ORIGIN_CONFLICT) == 1
+        return
+    group = walk()
+    assert [member.stat_var for member in group.members] == [root]
+    assert group.root_confirmed is (root == _DESTINATION_ROOT)
+    assert group.multi_valued_candidates == ()
+    if outcome == "dropped":
+        assert group.undismissed_candidates == ()
+        assert reader.alone.count(_ORIGIN_CONFLICT) == 1
+        return
+    assert group.undismissed_candidates == (_ORIGIN_CONFLICT,)
+    assert group.undismissed_rereadable
+    assert _ORIGIN_CONFLICT not in reader.alone
 
 
 def test_a_conflict_past_the_role_budget_leaves_later_ones_to_their_held_reads(

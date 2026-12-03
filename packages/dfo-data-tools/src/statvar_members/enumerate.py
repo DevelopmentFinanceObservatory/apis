@@ -166,14 +166,24 @@ _ROLE_PROBE_BUDGET = 128
 """`_settle_role_absence` reads alone at most 128 members, 8 at a time
 (`_SINGLE_READ_CONCURRENCY`): those whose place in the role-class election rests on an
 `observationProperties` arc that two batch reads left empty. A single-dcid read of the dev
-graph took a median 0.19 s and a p90 0.22 s (twenty reads, 2 October 2026), so a spent budget
-adds about 3 s beside the 25 to 30 s a 4,000-candidate walk takes (`CANDIDATE_CAP`), inside
-Search's 45 s. A member that read alone earlier in the walk costs nothing. Members past the
-budget stay in `undismissed_candidates` on their batch reads, for a later walk to read
-(`_rereadable`). `_read_conflict_roles` reads alone, under a budget of its own of the same
-size, each root-keyed conflicted candidate whose roles a batch read left empty, and a conflict
-past it joins `undismissed_candidates` the same way. The walk's log line counts the conflicts
-that needed such a read (`MemberGroup.conflict_role_reads`)."""
+graph takes a median 0.19 s and a p90 0.22 s, so a spent budget adds about 3 s. A member that
+read alone earlier in the walk costs nothing. Members past the budget stay in
+`undismissed_candidates` on their batch reads, for a later walk to read (`_rereadable`).
+`_read_conflict_roles` reads alone, under a budget of its own of the same size, each
+root-keyed conflicted candidate whose roles a batch read left empty, and a conflict past it
+joins `undismissed_candidates` the same way. The two role budgets together send at most 256
+reads alone, about 6 s, beside the 25 to 30 s a 4,000-candidate walk takes
+(`CANDIDATE_CAP`), inside Search's 45 s. The walk's log line counts the conflicts that
+needed such a read (`MemberGroup.conflict_role_reads`)."""
+
+_CONFLICT_PROBE_BUDGET = 128
+"""Before a walk refuses on a conflicted candidate (`MultiValuedConstraint`),
+`_Confirmer.settle` reads alone at most 128 blocking conflicts no trusted read has shown, 8
+at a time (`_SINGLE_READ_CONCURRENCY`), about 3 s when spent. A conflict read alone earlier
+in the walk, or one the reader holds complete, costs nothing. One past the budget stays in
+`undismissed_candidates` on its batch reads, for a later walk to read (`_rereadable`), so a
+refusal rests on a trusted read. With the two role budgets (`_ROLE_PROBE_BUDGET`), a walk's
+passes over roles and conflicts send at most 384 reads alone, about 9 s."""
 
 _FIVE_TUPLE_PROPERTIES = (
     "populationType",
@@ -331,13 +341,15 @@ class MemberGroup:
     the same with it as a member holding the bound values as without it, as an origin-only
     candidate beside a destination root does. A batch read that left its roles empty is
     followed by a read alone (`_ROLE_PROBE_BUDGET`), and one that read shows is no
-    StatisticalVariable drops out. One whose read alone finds no node, or which the budget left
-    unread, joins `undismissed_candidates`. A `proven_complete` group raises
+    StatisticalVariable, or no member, drops out. A `proven_complete` group raises
     `MultiValuedConstraint` for the first of the others, a settled refusal. Without a confirmed
-    root, a
-    `proven_complete` group raises for the first conflicted candidate unless a later read may
-    confirm a root (`_root_rereadable`), when the group returns with the possible roots in
-    `undismissed_candidates`. A truncated unproven group returns as it would without them. On
+    root, a `proven_complete` group raises for the first conflicted candidate unless a later
+    read may confirm a root (`_root_rereadable`), when the group returns with the possible
+    roots in `undismissed_candidates`. A refusal rests on a trusted read: a conflict no such
+    read has shown is read alone first (`_CONFLICT_PROBE_BUDGET`), and one that read shows is
+    no StatisticalVariable, or no member, drops out. A conflict whose read alone finds no node
+    or a member, or which a budget left unread, joins `undismissed_candidates` in place of the
+    refusal. A truncated unproven group returns as it would without them. On
     a truncated group the list is the page's, a sample of unknown cover, and `stated_family`
     callers name none. Entries keep batch-read standing, like dominated `family` entries, so
     their `typeOf` is unchecked."""
@@ -356,9 +368,10 @@ class MemberGroup:
     there are none. With it, `_possible_root_twins` keeps those whose reads name no
     constraint outside the `value`-bound slot keys, since each may be a same-keyset
     duplicate of the root whose roles disagree, and `_read_root_twins` drops each one its
-    single-dcid read settles and each one `stub_candidates` names, and a root-keyed
-    conflicted candidate whose read alone finds no node, or whose roles `_ROLE_PROBE_BUDGET`
-    left unread, joins them. Role agreement among
+    single-dcid read settles and each one `stub_candidates` names. Under either, a conflicted
+    candidate that would refuse the walk joins them when its read alone finds no node or a
+    member, or a budget (`_ROLE_PROBE_BUDGET`, `_CONFLICT_PROBE_BUDGET`) left it unread
+    (`multi_valued_candidates`). Role agreement among
     `members` is then checked regardless, so a disagreement among confirmed members raises
     before any caller reads this. Without a confirmed root, a group whose conflicted
     candidates a later read may set aside (`_root_rereadable`) returns here in place of a
@@ -644,6 +657,11 @@ def group_of_arcs(
     )
 
 
+def _arcs_unproven(dcid: str) -> bool:
+    """`arcs_complete` for a reader that is not `CompleteArcReads`: no read is known whole."""
+    return False
+
+
 @dataclass
 class _Confirmer:
     """Confirm the candidates of one walk (`_confirm_member`), recording each candidate a
@@ -652,15 +670,26 @@ class _Confirmer:
     an arc whole and never adds a value, so the union holds what the fullest read names, and
     a read that dropped some keys cannot make a candidate look root-keyed. `complete_reads`
     says every read holds each candidate's arcs whole (`group_of_arcs`), so an empty
-    `observationProperties` arc shows the candidate declares the subject alone."""
+    `observationProperties` arc shows the candidate declares the subject alone.
+
+    A conflict a batch read alone showed rests on arcs that read may have dropped, so before
+    a conflict refuses the walk, `read_alone` settles it from a trusted read: the reader's
+    complete read (`arcs_complete`), or a read of it alone through `reads`."""
 
     five_tuple: FiveTuple
     slots: Mapping[str, SlotBinding]
     complete_reads: bool = False
+    reads: _SingleReads | None = None
+    """The walk's reads alone. Without it the confirmer sends none, and a conflict no
+    trusted read showed is left past the budget."""
+    arcs_complete: Callable[[str], bool] = _arcs_unproven
     conflicts: dict[str, _Conflict] = field(default_factory=dict)
     role_reads: int = 0
     """The root-keyed conflicts `_read_conflict_roles` needed to read alone
     (`MemberGroup.conflict_role_reads`)."""
+    refusal_budget: int = field(default_factory=lambda: _CONFLICT_PROBE_BUDGET)
+    """The reads alone `settle` may still send to settle a conflict that would refuse the
+    walk (`_CONFLICT_PROBE_BUDGET`)."""
 
     def confirm(
         self, dcid: str, arcs: Mapping[str, tuple[str, ...]], *, trust_type_of: bool = False
@@ -691,6 +720,59 @@ class _Confirmer:
         bound_keys = _value_bound_keys(self.slots)
         return [dcid for dcid, conflict in self.conflicts.items() if conflict.keys <= bound_keys]
 
+    def trusted(self, dcid: str) -> bool:
+        """Whether a trusted read showed the conflict of `dcid` (`_Conflict.trusted`)."""
+        return self.complete_reads or self.conflicts[dcid].trusted or self.arcs_complete(dcid)
+
+    def read_alone(self, dcids: Sequence[str], *, budget: int) -> int:
+        """Settle each conflict of `dcids` from a trusted read, and return how many needed a
+        read alone, those past `budget` included.
+
+        A conflict the reader holds complete is settled from that read. One read alone
+        earlier in the walk is settled from that read, and up to `budget` others are read
+        alone now, 8 at a time (`_read_alone`). The read confirms the candidate again with
+        its `typeOf` trusted, as `_read_root_twins` does: one whose read shows a `typeOf`
+        without `StatisticalVariable`, or no conflict and no member, is no conflict and drops
+        out. One whose read finds no node, or a member, contradicts the read that showed the
+        conflict and is marked `contradicted`. One past the budget rests on its batch reads:
+        it is marked `unread` and noted in `_SingleReads.budget_left`."""
+        reads = self.reads
+        pending: list[str] = []
+        for dcid in dcids:
+            if self.trusted(dcid):
+                self.conflicts[dcid].trusted = True
+            else:
+                pending.append(dcid)
+        unread = [dcid for dcid in pending if reads is None or dcid not in reads.arcs]
+        if reads is not None:
+            _read_alone(reads, unread[:budget], properties=reads.properties)
+        for dcid in pending:
+            conflict = self.conflicts[dcid]
+            if reads is None or dcid not in reads.arcs:
+                conflict.unread = True
+                if reads is not None:
+                    reads.budget_left.add(dcid)
+                continue
+            arcs = reads.arcs[dcid]
+            if arcs is None:
+                conflict.contradicted = True
+                continue
+            confirmation = (
+                None
+                if _type_of_names_a_non_stat_var(arcs)
+                else self.confirm(dcid, arcs, trust_type_of=True)
+            )
+            if confirmation is None or (
+                confirmation.conflict is None and confirmation.member is None
+            ):
+                del self.conflicts[dcid]
+                continue
+            if confirmation.conflict is None:
+                conflict.contradicted = True
+                continue
+            conflict.note_roles(arcs, trusted=True)
+        return len(unread)
+
     def settle(
         self,
         order: Sequence[str],
@@ -715,45 +797,64 @@ class _Confirmer:
         drops out.
 
         When the group is `proven_complete`, raise `MultiValuedConstraint` for the first
-        blocking conflict a later read cannot change, a settled refusal. Two cases leave a
-        later read room, and neither raises: without a confirmed root, `root_rereadable` says
-        a later read may confirm one, and the group's undismissed candidates already hold
-        it; under a confirmed root, a blocking conflict whose read alone found no node, or
-        whose roles `_ROLE_PROBE_BUDGET` left unread (`_Conflict.left_undismissed`), joins the
-        undismissed candidates. A truncated unproven group stands as it is, and the full read
-        meets the conflict again.
+        blocking conflict a later read cannot change, a settled refusal. A refusal rests on
+        a trusted read, so first each blocking conflict no trusted read showed is settled by
+        one (`read_alone`, under `refusal_budget`), and the conflicts are classified again.
+        Some cases leave a later read room, and none of them raises: without a confirmed
+        root, `root_rereadable` says a later read may confirm one, and the group's
+        undismissed candidates already hold it; and a blocking conflict whose read alone
+        contradicted the read that showed it, or that a budget left unread
+        (`_Conflict.left_undismissed`), joins the undismissed candidates. A truncated
+        unproven group stands as it is, and the full read meets the conflict again.
 
         Under a confirmed root, return the other conflicts, which the root dominates: those
         whose declared roles the elected role class covers (`role_class_covers` against the
-        final election's `role_keys`) as `multi_valued`, those resting on an unresolved value
-        whose roles the class covers or no read showed as `unresolved`, and the blocking
-        conflicts `_Conflict.left_undismissed` names as `undismissed`."""
+        final election's `role_keys`) as `multi_valued`, and those resting on an unresolved
+        value whose roles the class covers or no read showed as `unresolved`. Under either,
+        return the blocking conflicts `_Conflict.left_undismissed` names as `undismissed`."""
         position = {dcid: index for index, dcid in enumerate(order)}
-        recorded = sorted(self.conflicts, key=lambda dcid: position.get(dcid, len(position)))
-        root_keyed = frozenset(self.root_keyed())
         election = _Election(
             confirmed=confirmed,
             readings=readings,
             role_keys=bound_role_keys,
             open_role_keys=open_role_keys,
         )
-        blocking = [
-            dcid
-            for dcid in recorded
-            if not root_confirmed
-            or (
-                dcid in root_keyed
-                and self.conflicts[dcid].moves_election(dcid, election, self.slots)
-            )
-        ]
-        firm = [dcid for dcid in blocking if not self.conflicts[dcid].left_undismissed]
-        if firm and proven_complete and (root_confirmed or not root_rereadable):
-            error = self.conflicts[firm[0]].error
-            error.conflict_role_reads = self.role_reads
-            raise error
+
+        def recorded() -> list[str]:
+            return sorted(self.conflicts, key=lambda dcid: position.get(dcid, len(position)))
+
+        def blocking() -> list[str]:
+            root_keyed = frozenset(self.root_keyed())
+            return [
+                dcid
+                for dcid in recorded()
+                if not root_confirmed
+                or (
+                    dcid in root_keyed
+                    and self.conflicts[dcid].moves_election(dcid, election, self.slots)
+                )
+            ]
+
+        def firm() -> list[str]:
+            return [dcid for dcid in blocking() if not self.conflicts[dcid].left_undismissed]
+
+        if proven_complete and (root_confirmed or not root_rereadable):
+            # Each pass settles every conflict it reads or leaves it past the budget, so
+            # the loop ends.
+            while untrusted := [dcid for dcid in firm() if not self.trusted(dcid)]:
+                needed = self.read_alone(untrusted, budget=self.refusal_budget)
+                self.refusal_budget = max(0, self.refusal_budget - needed)
+            if refusing := firm():
+                error = self.conflicts[refusing[0]].error
+                error.conflict_role_reads = self.role_reads
+                raise error
+        undismissed = tuple(
+            dcid for dcid in blocking() if proven_complete and self.conflicts[dcid].left_undismissed
+        )
         if not root_confirmed:
-            return _Settlement()
-        dominated = {dcid: self.conflicts[dcid] for dcid in recorded if dcid not in root_keyed}
+            return _Settlement(undismissed=undismissed)
+        root_keyed = frozenset(self.root_keyed())
+        dominated = {dcid: self.conflicts[dcid] for dcid in recorded() if dcid not in root_keyed}
         return _Settlement(
             multi_valued=tuple(
                 dcid
@@ -766,11 +867,7 @@ class _Confirmer:
                 if conflict.error.rests_on_unresolved_value
                 and (not conflict.roles_known or conflict.declares_role_class(role_keys))
             ),
-            undismissed=tuple(
-                dcid
-                for dcid in blocking
-                if proven_complete and self.conflicts[dcid].left_undismissed
-            ),
+            undismissed=undismissed,
         )
 
 
@@ -786,42 +883,43 @@ class _Settlement(NamedTuple):
 
 @dataclass
 class _Conflict:
-    """A conflicted candidate as `_Confirmer` records it. `roles_read` is set once a read
-    that holds the candidate's `observationProperties` arc whole has been seen: a read alone,
-    or a read whose reader holds its arcs complete."""
+    """A conflicted candidate as `_Confirmer` records it."""
 
     error: MultiValuedConstraint
     keys: frozenset[str]
     observation_properties: tuple[str, ...] = ()
-    roles_read: bool = False
-    node_missing: bool = False
-    """Set when a read alone of the candidate found no node (`_read_conflict_roles`), though
-    an earlier read showed its conflicting arc."""
-    roles_unread: bool = False
-    """Set when `_read_conflict_roles` needed a read alone of the candidate and
-    `_ROLE_PROBE_BUDGET` left it unread, so its roles rest on a batch read."""
+    trusted: bool = False
+    """Set once a read that holds the candidate's arcs whole has shown the conflict: a read
+    alone, or a read whose reader holds its arcs complete. Such a read holds the
+    `observationProperties` arc whole too."""
+    contradicted: bool = False
+    """Set when a read alone of the candidate found no node, or found it a member
+    (`_Confirmer.read_alone`), though an earlier read showed its conflicting arc."""
+    unread: bool = False
+    """Set when a pass needed a read alone of the candidate and its budget left it unread
+    (`_Confirmer.read_alone`), so the conflict rests on a batch read."""
 
     @property
     def left_undismissed(self) -> bool:
-        """Whether the walk leaves the conflict to a later read: its read alone found no node,
-        or no read alone reached it."""
-        return self.node_missing or self.roles_unread
+        """Whether the walk leaves the conflict to a later read: its read alone contradicted
+        the read that showed it, or no read alone reached it."""
+        return self.contradicted or self.unread
 
     def note_roles(self, arcs: Mapping[str, tuple[str, ...]], *, trusted: bool) -> None:
-        """Join the `observationProperties` `arcs` name, marking the roles read when
-        `trusted` says the read holds that arc whole."""
+        """Join the `observationProperties` `arcs` name, marking the conflict `trusted` when
+        the read holds the candidate's arcs whole."""
         self.observation_properties += tuple(
             name
             for name in arcs.get("observationProperties", ())
             if name not in self.observation_properties
         )
-        self.roles_read = self.roles_read or trusted
+        self.trusted = self.trusted or trusted
 
     @property
     def roles_known(self) -> bool:
         """Whether a read showed the declared roles: a present arc, since a read never adds
         a value, or an empty one a trusted read returned."""
-        return self.roles_read or bool(self.observation_properties)
+        return self.trusted or bool(self.observation_properties)
 
     def declares_role_class(self, role_keys: Collection[str]) -> bool:
         """Whether the roles the candidate declares are ones the elected role class covers
@@ -879,49 +977,16 @@ def _value_bound_keys(slots: Mapping[str, SlotBinding]) -> frozenset[str]:
     return frozenset(name for name, binding in slots.items() if binding[0] == "value")
 
 
-def _read_conflict_roles(
-    confirmer: _Confirmer,
-    *,
-    single_reads: _SingleReads,
-    arcs_complete: Callable[[str], bool],
-) -> None:
+def _read_conflict_roles(confirmer: _Confirmer) -> None:
     """Show the roles of each root-keyed conflict (`_Confirmer.root_keyed`) no trusted read
     has shown, so `_Confirmer.settle` can tell whether the election would read it. A batch
-    read can drop the `observationProperties` arc, which leaves the roles unknown. A
-    candidate the reader holds complete, or one read alone earlier in the walk, is settled
-    from that read; up to `_ROLE_PROBE_BUDGET` others are read alone now, 8 at a time
-    (`_read_alone`). One past the budget is marked `roles_unread`, and the walk goes on to
-    settle later ones from a read it already holds. One whose read alone finds no node is
-    marked `node_missing`. One whose read alone shows a `typeOf` without
-    `StatisticalVariable` is no conflict and drops out, and any other read alone confirms the
-    candidate again with its `typeOf` trusted, as `_read_root_twins` does. Records in
-    `_Confirmer.role_reads` how many needed a read alone, those past the budget included."""
-    unknown: list[str] = []
-    for dcid in confirmer.root_keyed():
-        conflict = confirmer.conflicts[dcid]
-        if conflict.roles_known:
-            continue
-        if arcs_complete(dcid):
-            conflict.roles_read = True
-            continue
-        unknown.append(dcid)
-    unread = [dcid for dcid in unknown if dcid not in single_reads.arcs]
-    confirmer.role_reads += len(unread)
-    _read_alone(single_reads, unread[:_ROLE_PROBE_BUDGET], properties=single_reads.properties)
-    for dcid in unknown:
-        conflict = confirmer.conflicts[dcid]
-        if dcid not in single_reads.arcs:
-            conflict.roles_unread = True
-            continue
-        arcs = single_reads.arcs[dcid]
-        if arcs is None:
-            conflict.node_missing = True
-            continue
-        if _type_of_names_a_non_stat_var(arcs):
-            del confirmer.conflicts[dcid]
-            continue
-        confirmer.confirm(dcid, arcs, trust_type_of=True)
-        conflict.note_roles(arcs, trusted=True)
+    read can drop the `observationProperties` arc, which leaves the roles unknown. Each is
+    settled from a trusted read (`_Confirmer.read_alone`) under `_ROLE_PROBE_BUDGET`, and the
+    walk goes on past one the budget leaves unread to settle later ones from a read it
+    already holds. Records in `_Confirmer.role_reads` how many needed a read alone, those
+    past the budget included."""
+    unknown = [dcid for dcid in confirmer.root_keyed() if not confirmer.conflicts[dcid].roles_known]
+    confirmer.role_reads += confirmer.read_alone(unknown, budget=_ROLE_PROBE_BUDGET)
 
 
 def _rereadable(
@@ -986,11 +1051,6 @@ class _Window:
     cap: int
     deadline: float | None
     considered: int = 0
-
-
-def _arcs_unproven(dcid: str) -> bool:
-    """`arcs_complete` for a reader that is not `CompleteArcReads`: no read is known whole."""
-    return False
 
 
 def _enumerate_resolved(
@@ -1479,7 +1539,9 @@ def _confirm_group(
     arcs_by_dcid, inconsistent_candidates = _reconcile_filter_covered(
         five_tuple, candidate_dcids, arcs_by_dcid, slots=slots, properties=properties, graph=graph
     )
-    confirmer = _Confirmer(five_tuple=five_tuple, slots=slots)
+    confirmer = _Confirmer(
+        five_tuple=five_tuple, slots=slots, reads=single_reads, arcs_complete=arcs_complete
+    )
     consistent: list[Member] = []
     absence_suspects: list[str] = []
     for dcid in all_dcids:
@@ -1577,7 +1639,7 @@ def _confirm_group(
         rereadable=rereadable,
     )
     if root_confirmed and proven_complete:
-        _read_conflict_roles(confirmer, single_reads=single_reads, arcs_complete=arcs_complete)
+        _read_conflict_roles(confirmer)
     settlement = confirmer.settle(
         all_dcids,
         root_confirmed=root_confirmed,
@@ -1890,7 +1952,7 @@ def _reconcile_filter_covered(
     *,
     slots: Mapping[str, SlotBinding],
     properties: Sequence[str],
-    graph: MemberArcReader,
+    graph: _SingleReads,
 ) -> tuple[Mapping[str, Mapping[str, tuple[str, ...]] | None], tuple[str, ...]]:
     """Check that walked candidates' forward reads retain the facts established by
     `_reverse_query` filters. Batch reads can drop arcs, so probe up to `_REPROBE_BUDGET`
@@ -1930,7 +1992,9 @@ def _reconcile_filter_covered(
             reconciled[dcid] = reprobed
         else:
             inconsistent.append(dcid)
-    inconsistent.extend(suspects[_REPROBE_BUDGET:])
+    past_budget = suspects[_REPROBE_BUDGET:]
+    graph.budget_left.update(past_budget)
+    inconsistent.extend(past_budget)
     return reconciled, tuple(inconsistent)
 
 
@@ -2020,14 +2084,16 @@ def _reconcile_absence_rejected(
     *,
     confirmer: _Confirmer,
     properties: Sequence[str],
-    graph: MemberArcReader,
+    graph: _SingleReads,
 ) -> tuple[tuple[Member, ...], tuple[str, ...]]:
     """Re-probe candidates rejected because a required arc was absent. Batch reads may
     drop arcs. Probe up to `_REPROBE_BUDGET` together, then read each still rejected for an
     absent arc alone (`_read_alone`). Trusted absence is an ordinary non-match. Unprobed
-    excess is inconsistent. Return recovered members and inconsistent ids."""
+    excess is inconsistent and noted in `_SingleReads.budget_left`. Return recovered members
+    and inconsistent ids."""
     budgeted = suspects[:_REPROBE_BUDGET]
     inconsistent = tuple(suspects[_REPROBE_BUDGET:])
+    graph.budget_left.update(inconsistent)
     if not budgeted:
         return (), inconsistent
 
@@ -2201,18 +2267,24 @@ def _settle_role_absence(
 
     A batch read can drop the arc on every read, so a member that declares a role reads
     subject-only, and the election places it in the wrong class. A member read alone
-    earlier in the walk is settled from that read. Up to `_ROLE_PROBE_BUDGET` others are
-    read now: when the next suspect has no read, the walk reads it alone together with the
-    suspects after it that have none, 8 at a time (`_read_alone`), so a later election that
-    still suspects one settles it from that read. One that reads no node, like a winner
-    `_reverify_antichain` sees vanish, is unsettled, and so is every suspect with no read once
-    the budget is spent, which rests on its batch reads. An unsettled member leaves the
-    members, so the caller reports it among the candidates it could not dismiss. Returns the
-    members with each read one replaced, and the unsettled dcids."""
+    earlier in the walk is settled from that read. Others are read now: when the next
+    suspect has no read, the walk reads it alone together with the suspects after it that
+    have none, 8 at a time (`_read_alone`), so a later election that still suspects one
+    settles it from that read. `_ROLE_PROBE_BUDGET` is charged for each read a suspect then
+    uses, and holds room for the reads still among the suspects. A read a re-election clears
+    before any suspect uses it is not charged, and the pass sends at most 8 such reads past
+    the budget. One that reads no node, like a winner `_reverify_antichain` sees vanish, is
+    unsettled, and so is every suspect with no read once the budget is spent, which rests on
+    its batch reads. An unsettled member leaves the members, so the caller reports it among
+    the candidates it could not dismiss. Returns the members with each read one replaced, and
+    the unsettled dcids."""
     by_dcid = {member.stat_var: member for member in confirmed}
     settled: set[str] = set()
     unsettled: list[str] = []
     budget = _ROLE_PROBE_BUDGET
+    sendable = _ROLE_PROBE_BUDGET + _SINGLE_READ_CONCURRENCY
+    # Read by this pass and not yet used by a suspect, so not yet charged.
+    ahead: set[str] = set()
     while suspects := [
         dcid
         for dcid in _role_absence_suspects(
@@ -2227,15 +2299,22 @@ def _settle_role_absence(
         settled.add(dcid)
         if dcid not in single_reads.arcs:
             unread = [suspect for suspect in suspects if suspect not in single_reads.arcs]
-            if not budget:
+            room = min(
+                budget - len(ahead.intersection(suspects)), sendable, _SINGLE_READ_CONCURRENCY
+            )
+            if room <= 0:
                 settled.update(unread)
                 unsettled.extend(unread)
                 for suspect in unread:
                     del by_dcid[suspect]
                 continue
-            batch = unread[: min(budget, _SINGLE_READ_CONCURRENCY)]
-            budget -= len(batch)
+            batch = unread[:room]
+            sendable -= len(batch)
+            ahead.update(batch)
             _read_alone(single_reads, batch, properties=single_reads.properties)
+        if dcid in ahead:
+            ahead.discard(dcid)
+            budget -= 1
         arcs = single_reads.arcs[dcid]
         if arcs is None:
             unsettled.append(dcid)

@@ -628,8 +628,8 @@ class _FailingEnumerator:
 
 def test_a_resubmit_walk_whose_read_failed_raises_again_without_walking():
     """A request asks the same query more than once; the walk that failed its read raises
-    `GraphInfraError`, and a second ask in the same request raises it again from the walks
-    it kept, with no second walk."""
+    `GraphInfraError`, and a second ask in the same request raises a fresh copy of it from
+    the walks it kept, with no second walk."""
     enumerator = _FailingEnumerator()
     walks = RoleClassWalks(
         _walk_reader(_DEBT_NODES),
@@ -638,11 +638,16 @@ def test_a_resubmit_walk_whose_read_failed_raises_again_without_walking():
     )
     query = shape_query(_debt_shape(), [], ["destination"])
 
+    raised = []
     for _ in range(2):
-        with pytest.raises(GraphInfraError):
+        with pytest.raises(GraphInfraError) as excinfo:
             walks.family(query, (), deadline=None)
+        raised.append(excinfo.value)
 
     assert enumerator.calls == 1
+    first, second = raised
+    assert second is not first
+    assert (type(second), second.args) == (type(first), first.args)
 
 
 def test_a_resubmit_whose_walk_ran_the_full_read_moves_its_deadline_to_the_full_read_bound():
