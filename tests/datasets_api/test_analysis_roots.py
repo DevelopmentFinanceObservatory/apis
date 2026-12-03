@@ -56,7 +56,7 @@ from datasets_api.default_enrichment import coverage_roles, enrichment_columns
 from datasets_api.doors import analysis as analysis_door
 from datasets_api.doors.definition import JudgedHead
 from datasets_api.doors.refresh import RefreshRebuildFailed
-from datasets_api.manifest_models import CoverageModel
+from datasets_api.manifest_models import CoverageModel, WarningModel
 from datasets_api.mint_models import GroupbyOptions, MintOptions
 from datasets_api.move_facts import serving_facts_stamp
 from datasets_api.operations.submit import OperationSubmitted
@@ -70,6 +70,7 @@ from datasets_api.version_store import (
     rendering_key_under,
 )
 from datasets_api.versions import NO_PARTY_ROLE, RENDER_FORMAT, SUM_RULE
+from datasets_api.warnings import reporters_summed_message
 from dfo_analysis_engine.frame_ref import FrameRef
 from dfo_analysis_engine.op_spec import Verb
 from materialise.content_version import mint_version
@@ -755,6 +756,7 @@ def test_a_groupby_rendered_in_memory_names_the_stat_vars_it_summed(
             coverage=CoverageModel(rows=2, dimensions=[]),
             artifacts=[],
             trace=_TWO_COUNTED,
+            warnings=[],
         ),
     )
     monkeypatch.setattr(analysis_roots, "head_rendering", lambda **_: None)
@@ -789,6 +791,80 @@ def test_a_groupby_rendered_in_memory_names_the_stat_vars_it_summed(
 
     assert resolved.dataset.content_version == derived_cv
     assert (resolved.summed_count, resolved.stat_vars_summed) == (2, ("A", "B"))
+
+
+@pytest.mark.parametrize(
+    ("rendering", "answers", "warns"),
+    [
+        pytest.param(RootRendering(columns=()), _CV, True, id="no-groupby"),
+        pytest.param(
+            RootRendering(columns=(), groupby={"by": ["time_period"], "op": "sum"}),
+            _CV,
+            True,
+            id="groupby-of-the-same-version",
+        ),
+        pytest.param(
+            RootRendering(columns=(), groupby={"by": ["time_period"], "op": "sum"}),
+            "cv_" + "2" * 32,
+            False,
+            id="groupby-making-another-version",
+        ),
+    ],
+)
+def test_a_root_rendered_in_memory_keeps_its_version_s_stored_reporters_summed(
+    monkeypatch: pytest.MonkeyPatch, rendering: RootRendering, answers: str, warns: bool
+) -> None:
+    """A summed groupby version whose rendering aged out is rendered in memory, which raises
+    no warning of its own. Where the rendering answers the version read, the root carries the
+    version's stored `reporters_summed`, as a root read from its servable file does; a
+    rendering making another version carries only what its own render raised."""
+    summed = WarningModel(
+        code="reporters_summed", severity="warn", message=reporters_summed_message()
+    )
+    monkeypatch.setattr(
+        analysis_roots,
+        "load_stored",
+        lambda **_: SimpleNamespace(
+            content_version=_CV,
+            coverage=CoverageModel(rows=2, dimensions=[]),
+            artifacts=[],
+            trace=_TWO_COUNTED,
+            move_facts=None,
+            warnings=[summed],
+        ),
+    )
+    monkeypatch.setattr(analysis_roots, "head_rendering", lambda **_: None)
+    monkeypatch.setattr(analysis_roots, "plan_unstored", _planned)
+    monkeypatch.setattr(
+        analysis_roots,
+        "render_unstored",
+        lambda **_: SimpleNamespace(
+            content_version=answers, artifact=None, data=b"", rows=1, frame=None, warnings=()
+        ),
+    )
+    deps = SimpleNamespace(
+        snapshot_reader=SimpleNamespace(
+            read_version=lambda *_: SimpleNamespace(
+                base_content_version=None, frame_summed=None, facts=None
+            )
+        ),
+        coverage=SimpleNamespace(snapshot=lambda: None),
+        code_index=_hierarchical_code_index(),
+        version_lister=None,
+    )
+    roots = LiveRootSource(
+        deps=deps,  # ty: ignore[invalid-argument-type]
+        recipes=Unwired("recipes"),  # ty: ignore[invalid-argument-type]
+        render=False,
+    )
+
+    resolved = roots.resolve(
+        DatasetRoot(spec_id=_SPEC, content_version=_CV, rendering=rendering),
+        latest=False,
+        trace_id=None,
+    )
+
+    assert resolved.reporters_summed is warns
 
 
 def test_a_frame_of_columns_is_named_by_them_and_by_its_kinds_stamp() -> None:
@@ -1937,6 +2013,9 @@ _FOLD_FINGERPRINTS = {
     3: "4ecfd12c6ca3e9be09e632f19486f4ce92e59f047f70f848bef2dd10391e48d2",
     4: "73fa6edacaafceda7a1513eb10d0a173cdbb8f3fb78be7e3e6d285ce409ecdd2",
     5: "47760bdba7d24fb09b74383c8ce024342ef0ff1c497c021ce2757a44f6892f31",
+    6: "a4d92287a1936bf4af275423d3c69e4f9a4ade201f5fa196d62addb2e047b0ed",
+    7: "0d117ff38f3231356ca68af9edb9ca4dcee484e06abaffed608901bb36b79787",
+    8: "7359c4d08fb64007bf5998ab4fbe3e41e6f71ce82d94cd07c49bf03c425b482b",
 }
 
 # The checkout's root, whose source files outside `.venv` hold the repository's own modules.

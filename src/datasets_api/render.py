@@ -96,6 +96,7 @@ from code_index.labels import PRICES_BY_QUALIFIER, family_label
 from code_index.members import (
     absent_member_reads_zero,
     absent_reads_zero_in,
+    overlapping_reporters,
     reports_overlapping_accounts,
 )
 from code_index.query import CodeIndex
@@ -208,7 +209,12 @@ from datasets_api.versions import (
     enrichment_stamp,
     link_digest,
 )
-from datasets_api.warnings import REPORTERS_SUMMED, reporters_summed_message
+from datasets_api.warnings import (
+    REPORTERS_COMBINED,
+    REPORTERS_SUMMED,
+    reporters_combined_message,
+    reporters_summed_message,
+)
 from dc_graph import GraphReadError
 from dfo_platform import Alternative
 from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
@@ -352,9 +358,12 @@ class GroupbyCollapseRendering:
     `contributing_member_count` counts distinct StatVars with rows that a `groupby.codes`
     selection keeps, every one with no selection. Callers use it to warn about sums. `adds` says
     whether the collapse added those StatVars together (`groupby.adds_stat_vars`); a re-key
-    that keeps each StatVar in a tuple of its own adds none. `reporters_summed` says a total
-    adds the rows of two or more reporting organisations (`groupby.ReporterCheck`), the fact
-    the `reporters_summed` warning states."""
+    that keeps each StatVar in a tuple of its own adds none. `summed_reporters` counts the
+    reporting organisations of the totals adding the rows of two or more of them, 0 when none
+    does (`groupby.ReporterCheck.summed_reporters`), the count the `reporters_summed` warning
+    states. `framed_reporters` counts the reporting organisations whose rows the frame holds
+    (`groupby.ReporterCheck.framed_reporters`), the count the `reporters_combined` warning
+    states. Both are 0 for a frame of a dataset declaring no overlap."""
 
     frame: Frame
     role_columns: tuple[str, ...]
@@ -363,7 +372,13 @@ class GroupbyCollapseRendering:
     stat_var_ref: str
     contributing_member_count: int
     adds: bool = True
-    reporters_summed: bool = False
+    summed_reporters: int = 0
+    framed_reporters: int = 0
+
+    @property
+    def reporters_summed(self) -> bool:
+        """Whether a total adds the rows of two or more reporting organisations."""
+        return self.summed_reporters > 0
 
 
 _KEPT_AXIS_PREFIX = f"{_STAT_VAR_COLUMN}_"
@@ -769,7 +784,9 @@ def _reshape_groupby_collapse(
     reads it as zero only in the years the member provenance filing its series holds, as the
     release's coverage records both (`member_coverage`,
     `groupby.ReporterCheck.refuse_unknown_absence`), and a total of rows two or more of its
-    reporting organisations filed raises `reporters_summed` (`groupby.ReporterCheck`). Appends
+    reporting organisations filed raises `reporters_summed` (`groupby.ReporterCheck`), and a
+    frame holding rows two or more of them filed, with no such total, raises
+    `reporters_combined` (`reporter_warnings`). Appends
     decode, streaming and reporter warnings to `warnings` and returns any unconsumed decode
     plan. A grammar frame requires `subject_id` unless one member
     contributed and `kept` is empty."""
@@ -843,6 +860,7 @@ def _reshape_groupby_collapse(
             else None,
             coverage=member_coverage,
             member_provenances=code_index.provenances_of(dataset) if dataset is not None else (),
+            overlapping=overlapping_reporters(code_index),
         )
         if reports_overlapping_accounts(code_index, dataset)
         and REPORTING_ORGANISATION_COLUMN in table.columns
@@ -973,15 +991,9 @@ def _reshape_groupby_collapse(
                 decode_lookup.get(ref, {}).get(axis) in codes for axis, codes in selection.items()
             )
         }
-    reporters_summed = reporters is not None and reporters.summed_reporters() > 0
-    if reporters_summed:
-        warnings.append(
-            {
-                "code": REPORTERS_SUMMED,
-                "severity": "warn",
-                "message": reporters_summed_message(),
-            }
-        )
+    summed_reporters = 0 if reporters is None else reporters.summed_reporters()
+    framed_reporters = 0 if reporters is None else reporters.framed_reporters()
+    warnings.extend(reporter_warnings(summed=summed_reporters, framed=framed_reporters))
 
     adds = adds_stat_vars(
         contributors,
@@ -1029,9 +1041,37 @@ def _reshape_groupby_collapse(
         stat_var_ref=stat_var_ref,
         contributing_member_count=len(contributors),
         adds=adds,
-        reporters_summed=reporters_summed,
+        summed_reporters=summed_reporters,
+        framed_reporters=framed_reporters,
     )
     return _Collapsed(table=current, decode_plan=decode_plan, collapse=collapse_info)
+
+
+def reporter_warnings(*, summed: int, framed: int) -> list[MaterialisationWarning]:
+    """The reporter warning of a collapse whose totals adding two or more reporting
+    organisations name `summed` of them and whose frame holds the rows of `framed`:
+    `reporters_summed` when a total adds two or more, which already says the frame holds
+    several, else `reporters_combined` when the frame sets two or more side by side, else
+    none. Each states its count in `reporting_organisation_count`."""
+    if summed >= 2:
+        return [
+            {
+                "code": REPORTERS_SUMMED,
+                "severity": "warn",
+                "message": reporters_summed_message(),
+                "reporting_organisation_count": summed,
+            }
+        ]
+    if framed >= 2:
+        return [
+            {
+                "code": REPORTERS_COMBINED,
+                "severity": "warn",
+                "message": reporters_combined_message(framed),
+                "reporting_organisation_count": framed,
+            }
+        ]
+    return []
 
 
 def _note_splice_rows(splice: SpliceCheck, table: Table) -> None:

@@ -669,7 +669,10 @@ def test_a_record_is_of_the_lowest_version_that_describes_it_or_a_later_one(
 
     assert (
         lowest_schema_version(
-            variables=record.variables, series=record.series, steps=record.known_steps
+            variables=record.variables,
+            series=record.series,
+            steps=record.known_steps,
+            caveats=record.caveats,
         )
         == lowest
     )

@@ -223,7 +223,10 @@ class Step(Stored):
     that writes a new variable (sum, quotient, share, comparison), that variable's bare dcid in
     `stat_var`. `reporters_summed` is `True` when a value of the step adds rows two or more
     reporting organisations of a dataset whose members report overlapping accounts filed, and
-    is absent otherwise.
+    is absent otherwise. `reporters_combined`, on the step whose result is a computed version's
+    frame, counts the reporting organisations of such a dataset the frame's rows set side by
+    side, when two or more and no value of the version adds two of them, and is absent
+    otherwise.
 
     A step takes either `input` or `inputs`, or neither, never both. `stat_var` is the bare
     dcid of the variable a step that makes a new one (a sum, quotient, share or comparison)
@@ -259,6 +262,7 @@ class Step(Stored):
     choice: Choice | MISSING = MISSING
     summed: Summed | MISSING = MISSING
     reporters_summed: Literal[True] | MISSING = MISSING
+    reporters_combined: Annotated[int, Field(ge=2)] | MISSING = MISSING
     converted_from: Unit | MISSING = MISSING
     unit: Unit | MISSING = MISSING
     stat_var: Annotated[Text, AfterValidator(_bare_dcid)] | MISSING = MISSING

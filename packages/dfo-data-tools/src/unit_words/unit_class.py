@@ -29,7 +29,15 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Final, Literal
 
-from dfo_spec_kit.units import Money, Other, Percent, Rate, UnpricedMoney, parse_unit
+from dfo_spec_kit.units import (
+    Money,
+    Other,
+    Percent,
+    Rate,
+    RelativeChange,
+    UnpricedMoney,
+    parse_unit,
+)
 
 PER_CAPITA_DENOMINATOR: Final = "PerCapita"
 """The base Data Commons `measurementDenominator` that frames a measure as per capita. A
@@ -45,10 +53,17 @@ _PURCHASING_POWER_UNITS: Final = frozenset(
 )
 _PLAIN_CURRENCY: Final = "USD"
 
-type UnitKind = Literal["currency", "purchasing_power", "percent", "other", "none"]
+type UnitKind = Literal[
+    "currency", "purchasing_power", "percent", "relative_change", "other", "none"
+]
 """`currency`: an ISO 4217 currency. `purchasing_power`: PPP or international dollars.
-`percent`: a percentage. `other`: a unit outside these classes, a rate over a stated count
-among them. `none`: the series names no unit."""
+`percent`: a percentage. `relative_change`: a growth rate, a fraction of its start value
+(`RelativeChange`). `other`: a unit outside these classes, a rate over a stated count among
+them. `none`: the series names no unit."""
+
+RATIO_KINDS: Final[frozenset[UnitKind]] = frozenset({"percent", "relative_change"})
+"""The kinds of a unit whose values are a ratio of two amounts, so they add across no
+entities and a per-person denominator makes no per-head amount of them."""
 
 type Prices = Literal["current", "constant"]
 
@@ -107,7 +122,7 @@ class UnitClass:
         """
         if self.per_head or self.rate is not None or self.ratio_denominator is not None:
             return True
-        if self.kind in ("percent", "purchasing_power"):
+        if self.kind in RATIO_KINDS or self.kind == "purchasing_power":
             return True
         return self.kind == "currency" and self.currency != _PLAIN_CURRENCY
 
@@ -155,10 +170,12 @@ def classify_unit(
         kind = "purchasing_power"
     elif isinstance(value, Percent):
         kind = "percent"
+    elif isinstance(value, RelativeChange):
+        kind = "relative_change"
     else:
         kind = "other"
     rate = value if isinstance(value, Rate) else None
-    per_head = rate is None and kind != "percent" and is_per_head_denominator(denominator)
+    per_head = rate is None and kind not in RATIO_KINDS and is_per_head_denominator(denominator)
     money = value if isinstance(value, Money) else None
     return UnitClass(
         kind=kind,

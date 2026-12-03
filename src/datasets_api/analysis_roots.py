@@ -2227,6 +2227,7 @@ class LiveRootSource:
         rendering's plan located, so `locate` reads no record. A groupby names the StatVars it
         summed as a stored rendering does (`stat_vars_summed`)."""
         columns = bool(options.get("columns"))
+        answers_read = "groupby" not in options or unstored.content_version == content_version
         source: _Handle
         if columns:
             source = _UnstoredFrameLayout(unstored.data)
@@ -2246,11 +2247,14 @@ class LiveRootSource:
             move_facts=unstored.artifact.move_facts if unstored.artifact is not None else None,
             facts_unread=unstored.artifact is not None and refill_due(unstored.artifact),
             # A root rendered in memory is priced by its plan with no groups before it renders
-            # (`analysis._verification_ask`), so it bounds none.
-            reporters_summed=root_reporters_summed(unstored.warnings),
+            # (`analysis._verification_ask`), so it bounds none. A rendering answering the
+            # version read keeps the version's own `reporters_summed`, as its servable file's
+            # root does (`_resolved`).
+            reporters_summed=root_reporters_summed(unstored.warnings)
+            or (answers_read and root_reporters_summed(stored.warnings)),
             trace=stored.trace,
         )
-        if "groupby" not in options or unstored.content_version == content_version:
+        if answers_read:
             return root
         assert stat_vars is not None, "a groupby is resolved with its version's StatVars"
         contributors = self._selected(stat_vars, options["groupby"])
