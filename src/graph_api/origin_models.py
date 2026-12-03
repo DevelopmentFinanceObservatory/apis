@@ -30,8 +30,10 @@ class DataCommonsRef(ResponseModel):
 
 
 class SourceNodeRef(ResponseModel):
-    """A Data Commons `Source` node (`dc/s/*`). On the UN System Data Commons, where every
-    agency sits under one source, it is the agency provenance (`undata/p/*`)."""
+    """A Data Commons source node (`dc/s/*`).
+
+    On the UN System Data Commons, where every agency sits under one source, it is the agency provenance (`undata/p/*`).
+    """
 
     model_config = ConfigDict(title="GraphSourceNodeRef")
 

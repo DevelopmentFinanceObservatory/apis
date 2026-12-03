@@ -315,9 +315,11 @@ class DerivedSide(StrictModel):
 
 
 class DerivedWhole(StrictModel):
-    """A whole Search derived from a part (`scope.whole.derive_whole`): the part as its base
-    and entries compile, and the whole, every choice the part settled held and one axis
-    switched to the whole's option."""
+    """A whole Search derived from a part: the part as its base and entries compile, and the whole, with every choice the part settled held and one axis switched to the whole's option."""
+
+    # A whole Search derived from a part (`scope.whole.derive_whole`): the part as its base
+    # and entries compile, and the whole, every choice the part settled held and one axis
+    # switched to the whole's option.
 
     axis: ScopeAxis = Field(description="the axis the whole opens")
     kind: Literal["option", "published_total", "sum_of_members"] = Field(

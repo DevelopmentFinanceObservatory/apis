@@ -159,8 +159,8 @@ class Capabilities(BaseModel):
     )
     source_document_gaps: list[str] = Field(
         description=(
-            "member paths the sources door's own documentation document always "
-            "empties, whatever the source -- materialise.provenance_doc.UNCONDITIONAL_GAPS"
+            "the member paths that every source's documentation document leaves empty, "
+            "whatever the source"
         )
     )
     source_catalogue_curated: bool = Field(

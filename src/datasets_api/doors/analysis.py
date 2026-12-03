@@ -359,8 +359,10 @@ class ResolvedRootBody(BaseModel):
 
 
 class ExclusionCount(BaseModel):
-    """The rows a result leaves out for one reason on one side
-    (`dfo_client_contract.analysis_summary.exclusion_counts`)."""
+    """The rows a result leaves out for one reason on one side."""
+
+    # The rows a result leaves out for one reason on one side
+    # (`dfo_client_contract.analysis_summary.exclusion_counts`).
 
     model_config = ConfigDict(extra="forbid")
 
@@ -490,8 +492,10 @@ class UnavailableRootBody(BaseModel):
 
 
 class AnalysisVerified(BaseModel):
-    """A tree computed again at the versions it names, beside the frame stored under its pair
-    (`analysis.Verification`)."""
+    """A tree computed again at the versions it names, beside the frame stored under its pair."""
+
+    # A tree computed again at the versions it names, beside the frame stored under its pair
+    # (`analysis.Verification`).
 
     model_config = ConfigDict(extra="forbid")
 

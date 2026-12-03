@@ -684,8 +684,10 @@ class _AnswerBase(BaseModel):
 
 
 class Scope(StrictModel):
-    """What a catalogue or declined answer was scoped to. Titled apart from the
-    datasets API's own `Scope`, which the composed app's OpenAPI also publishes."""
+    """What a catalogue or declined answer was scoped to."""
+
+    # What a catalogue or declined answer was scoped to. Titled apart from the
+    # datasets API's own `Scope`, which the composed app's OpenAPI also publishes.
 
     model_config = ConfigDict(extra="forbid", title="AnswerScope")
 
@@ -700,28 +702,32 @@ class Scope(StrictModel):
 
 
 class Resolution(_AnswerBase):
-    """A resolve response that resolved the question into data: one part per
-    variable asked, in query order, each a complete outcome carrying its own
-    status and payload.
+    """A resolve response that resolved the question into data: one part per variable asked, in query order, each a complete outcome carrying its own status and payload.
 
-    A single-variable query is one part, so `status` reads that one part's
-    status directly. A query in which extraction found no variable is also
-    one part, whose `variable_text` is the whole query text.
-
-    `status` below is a computed field that rides in every serialised
-    response body without being a settable input, so this class stays a
-    plain `BaseModel`, which allows unknown fields. `StrictModel` forbids them,
-    which would make `Resolution.model_validate` reject its own `model_dump()`
-    output, breaking every round-trip a client or this codebase does on a
-    fetched response body. A posted `status` is ignored and recomputed.
-
-    Usage::
-
-        resp = RESOLVE_RESPONSE_ADAPTER.validate_python(obj)
-        if resp.kind == "resolution":
-            resp.status          # "definite" | "candidates" | "no_data" | "unsupported" | "mixed"
-            resp.parts[0].status  # this part's own status
+    A single-variable query is one part, so `status` reads that part's status. A query in which extraction found no variable is also one part, whose `variable_text` is the whole query text. A posted `status` is ignored and recomputed.
     """
+
+    # A resolve response that resolved the question into data: one part per
+    # variable asked, in query order, each a complete outcome carrying its own
+    # status and payload.
+    #
+    # A single-variable query is one part, so `status` reads that one part's
+    # status directly. A query in which extraction found no variable is also
+    # one part, whose `variable_text` is the whole query text.
+    #
+    # `status` below is a computed field that rides in every serialised
+    # response body without being a settable input, so this class stays a
+    # plain `BaseModel`, which allows unknown fields. `StrictModel` forbids them,
+    # which would make `Resolution.model_validate` reject its own `model_dump()`
+    # output, breaking every round-trip a client or this codebase does on a
+    # fetched response body. A posted `status` is ignored and recomputed.
+    #
+    # Usage::
+    #
+    #     resp = RESOLVE_RESPONSE_ADAPTER.validate_python(obj)
+    #     if resp.kind == "resolution":
+    #         resp.status          # "definite" | "candidates" | "no_data" | "unsupported" | "mixed"
+    #         resp.parts[0].status  # this part's own status
 
     model_config = ConfigDict(json_schema_extra=_kind_required)
 

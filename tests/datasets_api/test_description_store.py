@@ -306,13 +306,12 @@ def test_a_stored_record_reads_on_the_shape_of_the_version_it_is_stamped(
     assert _stored_row(dataset_store)[0] == stamp
 
 
-# The digest of `DescriptionRecord.model_json_schema()` under each `SCHEMA_VERSION`.
+# The digest of `DescriptionRecord.model_json_schema()` with its descriptions removed
+# (`_without_descriptions`), so a wording edit leaves it unchanged. Only the current
+# `SCHEMA_VERSION` is pinned: the digests of earlier versions were computed with descriptions
+# and cannot be recomputed from this model.
 _RECORD_SCHEMA_DIGESTS = {
-    1: "0bb8f26a863e0a7ed2a4a5500a078dcb45e96133bf78700fae694df77d640b42",
-    2: "d23afdaef1a2f273b0145014153dc85f16d96a9266b652f298b94f9827cf2148",
-    3: "af5d6e71ebe944ef6340910dc519b1db475424034eeda786015e792987844332",
-    4: "696ff47415a5c40fc63854e5a5340770729b2149511394c0d2354afc20e5cbef",
-    5: "b9a662c722ed5195af33845078218fa5a834eb21d1b6b34a4be53bb7f56cead1",
+    5: "e188fb1f238f684fd41e2fb8cc62de59119adb578b51d45680b19a7dad1e1fe2",
 }
 
 # The members each schema version added to the record's models, by model name.
@@ -382,7 +381,7 @@ def test_the_record_model_is_the_one_its_schema_version_names() -> None:
 
     assert get_args(annotation) == tuple(range(1, SCHEMA_VERSION + 1))
     assert _RECORD_SCHEMA_DIGESTS.get(SCHEMA_VERSION) == _digest(
-        DescriptionRecord.model_json_schema()
+        _without_descriptions(DescriptionRecord.model_json_schema())
     )
 
 

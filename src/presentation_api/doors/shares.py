@@ -499,8 +499,8 @@ class CreateShareBody(BaseModel):
     write_token: str | None = Field(
         default=None,
         description='a shw_ token this client minted for the new share: "shw_" + '
-        "secrets.token_urlsafe(16) or an equivalent CSPRNG, 22 url-safe base64 characters "
-        "after the prefix. It becomes the share's write token and keys the create. A retry "
+        "22 URL-safe base64 characters from a cryptographically secure random source (16 "
+        "random bytes). It becomes the share's write token and keys the create. A retry "
         "with the same write_token and body answers the first share, spending no allowance, "
         "and a different body with it is refused as request_invalid. Mint a new one for each "
         "create.",

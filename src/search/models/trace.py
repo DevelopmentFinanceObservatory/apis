@@ -29,61 +29,65 @@ class ResolvedFilter(StrictModel):
 class ResolvedQualifier(StrictModel):
     """One narrowing term the request's text named, and what became of it.
 
-    The term's text can come from the variable phrase, from the verbatim
-    `query_text`, or from an admitted qualifier tie (see
-    `_resolve_query_qualifiers`). `text` is the verbatim span of whichever
-    source named it. `named` is every code row -- any system -- that span
-    names in the packaged index, and every measure value it names that the
-    answer does not carry (a dcid of the index's measure values, such as
-    `amountMobilised`);
-    empty when the text names neither (a `no_vocabulary` term). `slot`
-    is the constraint property dcid of the `slot_filters` entry whose
-    binding consumed the term, or, on an `"unbound"` value the answer's shape
-    has a slot for but leaves unmet, that slot's property; `None` otherwise.
-    `disposition` is
-    `"bound"` when some final binding on a named row's code system covers
-    it (that row or a descendant), `"unbound"` when a code row was named but
-    no binding covers it or a measure value was named that the answer does not
-    carry, and `"no_vocabulary"` when the term names neither: an LLM-reported
-    phrase (`bind`'s own `unplaced` output) that no taxonomy in this
-    deployment's index can express, an exclusion or comparison phrase
-    (`"unsupported"`), or words beside no code the binder rated as not stated
-    on the elected shape (`"uncovered"`).
-
-    `start` and `end` locate the term in the part's variable phrase. `evidence` says what
-    read it, and `None` means a code's label or synonym matched the term as the query
-    spelled it, the reading every recognised span records:
-
-    - `"label"` and `"synonym"` name a match on a code's label or synonym; no record sets
-      them, since a recognised span records `None`.
-    - `"model"` marks a phrase the bind model read through a code it chose from the
-      phrase's candidate menu, a lexical hit of the menu or a descendant of one
-      (`phase_rank_bind._model_records`); `named` holds the chosen codes.
-    - `"uncovered"` marks words no reader covers on the elected shape
-      (`phase_rank_bind._coverage_records`). Beside a recognised code they are recorded
-      `"unbound"` with that code's rows as `named`. On a shape the measure index describes,
-      a word that every name of a measure value's reading holds names that value when no
-      span names it and the answer does not carry it, and its record adds the value to
-      `named`. Beside no code such a word is recorded `"unbound"` naming the value, whatever
-      the binder rates it; "mobilised" names `amountMobilised` on an amount series. Other
-      words beside no code are recorded `"no_vocabulary"` with `named` empty when the
-      binder rates them below `SearchSettings.stated_word_bar` as not stated by the shape's
-      series; a word it rates at the bar or above, or leaves unrated, reads as stated.
-    - `"unavailable"` marks a code term the elected shape cannot apply: one naming only
-      codes no shape can bind, or, on a part naming a dataset, one no row of that dataset
-      holds (`phase_rank_bind._unavailable_qualifiers`), recorded `"unbound"`.
-    - `"unsupported"` marks an exclusion or comparison phrase no binding expresses
-      (`phase_rank_bind._unsupported_records`), recorded `"no_vocabulary"`.
-
-    `operation` and `selected` describe how the term's codes combine with
-    another term's on one code system, and the codes it asked for before that
-    combination simplified.
-
-    `held_by` names, on an `"unavailable"` term the elected shape leaves unread, the
-    datasets serving another table family of the answer's five-tuple and role class that
-    records one of its codes (`phase_rank_bind._rival_held_qualifiers`). For "adaptation"
-    on a CRS answer it names ONE Data Climate Finance. The refusal names them.
+    `text` is the verbatim span that named it. `named` lists every code row that span names in the code index, and every measure value it names that the answer does not carry; it is empty when the text names neither. `slot` is the constraint property of the filter whose binding consumed the term, or, on an `unbound` term, the slot the answer's shape leaves unmet; it is null otherwise. `disposition` is `bound` when a final binding on a named row's code system covers it, `unbound` when a code row was named but no binding covers it or a measure value was named that the answer does not carry, and `no_vocabulary` when the term names neither. `start` and `end` locate the term in the part's variable phrase. `evidence` says what read the term, and null means a code's label or synonym matched it as the query spelled it. `operation` and `selected` describe how the term's codes combine with another term's on one code system, and the codes it asked for before that combination simplified. On an `unavailable` term, `held_by` names the datasets serving another table family that record one of its codes.
     """
+
+    # One narrowing term the request's text named, and what became of it.
+    #
+    # The term's text can come from the variable phrase, from the verbatim
+    # `query_text`, or from an admitted qualifier tie (see
+    # `_resolve_query_qualifiers`). `text` is the verbatim span of whichever
+    # source named it. `named` is every code row -- any system -- that span
+    # names in the packaged index, and every measure value it names that the
+    # answer does not carry (a dcid of the index's measure values, such as
+    # `amountMobilised`);
+    # empty when the text names neither (a `no_vocabulary` term). `slot`
+    # is the constraint property dcid of the `slot_filters` entry whose
+    # binding consumed the term, or, on an `"unbound"` value the answer's shape
+    # has a slot for but leaves unmet, that slot's property; `None` otherwise.
+    # `disposition` is
+    # `"bound"` when some final binding on a named row's code system covers
+    # it (that row or a descendant), `"unbound"` when a code row was named but
+    # no binding covers it or a measure value was named that the answer does not
+    # carry, and `"no_vocabulary"` when the term names neither: an LLM-reported
+    # phrase (`bind`'s own `unplaced` output) that no taxonomy in this
+    # deployment's index can express, an exclusion or comparison phrase
+    # (`"unsupported"`), or words beside no code the binder rated as not stated
+    # on the elected shape (`"uncovered"`).
+    #
+    # `start` and `end` locate the term in the part's variable phrase. `evidence` says what
+    # read it, and `None` means a code's label or synonym matched the term as the query
+    # spelled it, the reading every recognised span records:
+    #
+    # - `"label"` and `"synonym"` name a match on a code's label or synonym; no record sets
+    #   them, since a recognised span records `None`.
+    # - `"model"` marks a phrase the bind model read through a code it chose from the
+    #   phrase's candidate menu, a lexical hit of the menu or a descendant of one
+    #   (`phase_rank_bind._model_records`); `named` holds the chosen codes.
+    # - `"uncovered"` marks words no reader covers on the elected shape
+    #   (`phase_rank_bind._coverage_records`). Beside a recognised code they are recorded
+    #   `"unbound"` with that code's rows as `named`. On a shape the measure index describes,
+    #   a word that every name of a measure value's reading holds names that value when no
+    #   span names it and the answer does not carry it, and its record adds the value to
+    #   `named`. Beside no code such a word is recorded `"unbound"` naming the value, whatever
+    #   the binder rates it; "mobilised" names `amountMobilised` on an amount series. Other
+    #   words beside no code are recorded `"no_vocabulary"` with `named` empty when the
+    #   binder rates them below `SearchSettings.stated_word_bar` as not stated by the shape's
+    #   series; a word it rates at the bar or above, or leaves unrated, reads as stated.
+    # - `"unavailable"` marks a code term the elected shape cannot apply: one naming only
+    #   codes no shape can bind, or, on a part naming a dataset, one no row of that dataset
+    #   holds (`phase_rank_bind._unavailable_qualifiers`), recorded `"unbound"`.
+    # - `"unsupported"` marks an exclusion or comparison phrase no binding expresses
+    #   (`phase_rank_bind._unsupported_records`), recorded `"no_vocabulary"`.
+    #
+    # `operation` and `selected` describe how the term's codes combine with
+    # another term's on one code system, and the codes it asked for before that
+    # combination simplified.
+    #
+    # `held_by` names, on an `"unavailable"` term the elected shape leaves unread, the
+    # datasets serving another table family of the answer's five-tuple and role class that
+    # records one of its codes (`phase_rank_bind._rival_held_qualifiers`). For "adaptation"
+    # on a CRS answer it names ONE Data Climate Finance. The refusal names them.
 
     text: str = Field(
         description=(

@@ -494,8 +494,8 @@ class Recipe(BaseModel):
     schema_version: Literal[1, 2] = Field(
         description=(
             "recipe schema version: 2 for a recipe in the canonical form the analysis route "
-            "stores, which the store refuses for any other recipe "
-            "(`recipe_store.form_faults`), and 1 for a recipe in the form its writer sent"
+            "stores, which the store refuses for any other recipe, and 1 for a recipe in the "
+            "form its writer sent"
         )
     )
 
@@ -578,14 +578,21 @@ class Recipe(BaseModel):
 
 
 class PostedRecipe(Recipe):
-    """A recipe a client posts, with its frame (`PublishFrameRequest.recipe`) or alone (`PUT
-    /api/datasets/frames/{spec_id}/{content_version}/recipe`). `left_out` is the output of the
-    run that computes the frame (`analysis.left_out_of`). The seams that take a posted recipe
-    hold the frame and its recipe, which is all they can judge, so a posted recipe that states
-    `left_out` is refused at `left_out`. A recipe holds no `warnings`: the store keeps a run's
-    warnings apart from the recipe (`recipe_store.RunWarnings`), and `extra="forbid"` refuses a
-    posted `warnings` at `warnings`. Only `maintenance normalise-recipes --accept` writes
-    `frozen`, so a posted recipe stating it is refused there."""
+    """A recipe a client posts, with its frame or alone to `PUT /api/datasets/frames/{spec_id}/{content_version}/recipe`.
+
+    The recipe's `left_out` is computed by the server, so a posted recipe that states it is refused
+    at `left_out`. A recipe holds no `warnings`; a posted `warnings` is refused at `warnings`. A
+    posted recipe that states `frozen` is refused there.
+    """
+
+    # A recipe a client posts, with its frame (`PublishFrameRequest.recipe`) or alone (`PUT
+    # /api/datasets/frames/{spec_id}/{content_version}/recipe`). `left_out` is the output of the
+    # run that computes the frame (`analysis.left_out_of`). The seams that take a posted recipe
+    # hold the frame and its recipe, which is all they can judge, so a posted recipe that states
+    # `left_out` is refused at `left_out`. A recipe holds no `warnings`: the store keeps a run's
+    # warnings apart from the recipe (`recipe_store.RunWarnings`), and `extra="forbid"` refuses a
+    # posted `warnings` at `warnings`. Only `maintenance normalise-recipes --accept` writes
+    # `frozen`, so a posted recipe stating it is refused there.
 
     left_out: None = Field(
         default=None,
@@ -621,27 +628,20 @@ class PublishFrameRequest(BaseModel):
     role_keys: list[Annotated[str, Field(max_length=MAX_CELL_CHARS)]] = Field(
         max_length=MAX_ROLE_KEYS,
         description=(
-            "`dfo_frame_grammar.Frame.build`'s own `role_keys` argument; empty is a valid "
-            "subject-only frame with no role columns, `build_frame` accepts it, so no minimum "
-            f"is imposed here. Bounded at {MAX_ROLE_KEYS} entries, each at most "
-            f"{MAX_CELL_CHARS} characters, a schema fact rather than a deployment ceiling -- "
-            "see this module's own docstring"
+            "the role column keys of the frame; an empty list is a valid subject-only frame "
+            f"with no role columns. At most {MAX_ROLE_KEYS} entries, each at most "
+            f"{MAX_CELL_CHARS} characters"
         ),
     )
     rows: list[PublishRow] = Field(
         max_length=MAX_ROWS,
         description=(
-            "`dfo_frame_grammar.Frame.build`'s own `rows` argument; empty is a valid frame "
-            "(an analysis verb whose filter matches nothing produces exactly this), "
-            "`build_frame` accepts it, so no minimum is imposed here. Each row is bounded at "
-            f"{MAX_ROW_WIDTH} keys; the outer list is bounded at {MAX_ROWS} rows, a fixed "
-            "schema backstop, well above doors.publish's own fixed PUBLISH_MAX_ROWS that "
-            "actually governs `len(rows)` at publish time -- see this module's own docstring "
-            "for why the two are not the same kind of cap. A cell is a scalar, or under `unit` "
-            f"alone a mapping of scalars bounded at {MAX_UNIT_ENTRIES} entries or a composed "
-            "unit, `numerator` over `denominator`, each a unit ref, a mapping of scalars, or "
-            "`{stat_var}` -- see this module's own docstring for the shapes refused at parse "
-            "time"
+            "the frame's rows. An empty list is a valid frame, as an analysis whose filter "
+            f"matches nothing produces. Each row has at most {MAX_ROW_WIDTH} keys, and the "
+            f"list holds at most {MAX_ROWS} rows; publishing refuses a frame over 250,000 "
+            "rows with `over_ceiling`. A cell is a scalar, or under `unit` alone a mapping of "
+            f"scalars of at most {MAX_UNIT_ENTRIES} entries or a composed unit, `numerator` "
+            "over `denominator`, each a unit ref, a mapping of scalars, or `{stat_var}`"
         ),
     )
     input_content_versions: list[Annotated[str, Field(pattern=_INPUT_CONTENT_VERSION_PATTERN)]] = (
@@ -670,7 +670,7 @@ class PublishFrameRequest(BaseModel):
         default=None,
         description=(
             "the frame's step records, one per operation that computed it, in order, in the "
-            f"shape of dfo-spec-kit's step schema. `op` is any operation name. At most {MAX_STEPS} "
+            f"shape of the published step schema. `op` is any operation name. At most {MAX_STEPS} "
             f"steps and {MAX_STEPS_BYTES} bytes of canonical JSON; step ids are distinct, an "
             "input that names a step names an earlier one, and only a `retrieve` step's "
             "`input` names a version, which at least one does. The versions `retrieve` steps "

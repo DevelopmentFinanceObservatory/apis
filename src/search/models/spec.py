@@ -245,36 +245,40 @@ class MeasureAxisValue(StrictModel):
 
 
 class SpecAlternativeMeasure(StrictModel):
-    """One other measure this Spec could equally answer with (see
-    ResolvedSpec.alternative_measures): either another populated partition
-    from the same family as the one this Spec's own served rows exhibit, or
-    a genuinely distinct also_plausible candidate whose only difference from
-    this Spec is measured_property (measurement_denominator held equal),
-    folded in here instead of left as a second candidates entry. Carries its
-    own identity and a label that disambiguates it.
+    """One other measure this Spec could equally answer with, from `ResolvedSpec.alternative_measures`.
 
-    `definition` is minted by editing this Spec's own already-minted
-    identity onto this partition's measure axes (retrieval.bound_values.
-    mint_sibling_identity), an index-scan projection, not a resolution.
-    Carries identity and a label only: no stat_vars, no coverage, no trace.
-    ResolvedSpec's own required fields have no defaults, so producing one as
-    a Spec would mean fabricating a resolution that never ran.
-
-    Post `definition` back as `identity` on a dataset_resubmit identity entry to
-    switch onto this measure: the identity's own what/how slots (this
-    partition's per-partition-declared axes included, e.g. CRS cooperation
-    modality) name the family the packaged code index's own election
-    recovers members from, the same recovery a resubmit of this Spec's own
-    identity uses.
-
-    `axis` names the sentence token whose menu offers the entry. A partition
-    that differs from this Spec's only in price basis (`measurementQualifier`
-    `Nominal` or `RealValue`) is a unit option, axis "unit", offered by the
-    byline's unit token (binding_ref "unit:"). Every other entry is a measure
-    option, axis "what". The measure menu holds one entry per measure
-    whatever its price basis, so no two "what" entries differ only in price
-    basis.
+    It is either another populated partition from the same family as the one this Spec's own served rows exhibit, or a distinct candidate whose only difference from this Spec is `measured_property`, folded in here instead of left as a second `candidates` entry. It carries its own identity and a label that disambiguates it, and no `stat_vars`, coverage or trace. `definition` is this Spec's own identity edited onto this partition's measure axes, a projection and not a resolution.
     """
+
+    # One other measure this Spec could equally answer with (see
+    # ResolvedSpec.alternative_measures): either another populated partition
+    # from the same family as the one this Spec's own served rows exhibit, or
+    # a genuinely distinct also_plausible candidate whose only difference from
+    # this Spec is measured_property (measurement_denominator held equal),
+    # folded in here instead of left as a second candidates entry. Carries its
+    # own identity and a label that disambiguates it.
+    #
+    # `definition` is minted by editing this Spec's own already-minted
+    # identity onto this partition's measure axes (retrieval.bound_values.
+    # mint_sibling_identity), an index-scan projection, not a resolution.
+    # Carries identity and a label only: no stat_vars, no coverage, no trace.
+    # ResolvedSpec's own required fields have no defaults, so producing one as
+    # a Spec would mean fabricating a resolution that never ran.
+    #
+    # Post `definition` back as `identity` on a dataset_resubmit identity entry to
+    # switch onto this measure: the identity's own what/how slots (this
+    # partition's per-partition-declared axes included, e.g. CRS cooperation
+    # modality) name the family the packaged code index's own election
+    # recovers members from, the same recovery a resubmit of this Spec's own
+    # identity uses.
+    #
+    # `axis` names the sentence token whose menu offers the entry. A partition
+    # that differs from this Spec's only in price basis (`measurementQualifier`
+    # `Nominal` or `RealValue`) is a unit option, axis "unit", offered by the
+    # byline's unit token (binding_ref "unit:"). Every other entry is a measure
+    # option, axis "what". The measure menu holds one entry per measure
+    # whatever its price basis, so no two "what" entries differ only in price
+    # basis.
 
     definition: SpecDefinition = Field(
         description="the alternative measure's own {schema_version, spec_id, identity}"
@@ -837,7 +841,7 @@ class ResolvedSpec(StrictModel):
             "nothing about the request that produced it, so it reads the same after "
             "a dataset_resubmit and serves as the Spec's label. The part that "
             "carries this Spec states how it departs from the request "
-            "(_PartBase.departures)"
+            "in its `departures`"
         ),
     )
     sentence_plan: list[SentenceToken] | None = Field(
@@ -916,7 +920,7 @@ class ResolvedSpec(StrictModel):
         description=(
             "every other measure this Spec could equally answer with -- either another "
             "populated partition from the same family as the one this Spec's own "
-            "served rows exhibit (retrieval.bound_values.observed_measure_family), or "
+            "served rows exhibit, or "
             "a genuinely distinct also_plausible candidate whose only difference from "
             "this Spec is measured_property (measurement_denominator held equal), "
             "folded in here instead of left as a second candidates entry -- each with "

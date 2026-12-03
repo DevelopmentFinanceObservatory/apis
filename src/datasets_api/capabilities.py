@@ -73,8 +73,8 @@ class CapabilityCaps(BaseModel):
     sync_budget_rows: int = Field(
         description=(
             "sync budget: a mint/definition request whose own coverage estimate "
-            "(series_coverage.index.CoverageIndex.estimate) stays at or under this many "
-            "rows, and at or under sync_budget_requests SDMX requests, runs inline"
+            "stays at or under this many rows, and at or under `sync_budget_requests` SDMX "
+            "requests, runs inline"
         )
     )
     sync_budget_requests: int = Field(
@@ -83,8 +83,7 @@ class CapabilityCaps(BaseModel):
     async_max_rows: int = Field(
         description=(
             "async ceiling: an over-sync-budget mint/definition request whose own coverage "
-            "estimate (series_coverage.index.CoverageIndex.estimate) stays at or under this "
-            "many rows, and at or under async_max_requests SDMX requests, is recorded as an "
+            "estimate stays at or under this many rows, and at or under async_max_requests SDMX requests, is recorded as an "
             "operation and answered 202; over either, it is refused over_ceiling "
             "(ceiling_kind operation_rows) before any operation is recorded"
         )
@@ -111,8 +110,8 @@ class CapabilityCaps(BaseModel):
             "(contract, 'The operation envelope'). A done operation's own manifest is "
             "guaranteed servable for exactly this long, since it is bounded by the same "
             "working-tier artifact clock every other mint/definition response is "
-            "(dataset_store.snapshot.WORKING_TIER_RETENTION) -- pinning it extends that "
-            "the same way pinning any other snapshot does. A daily maintenance job deletes "
+            "bounded by; pinning it extends that the same way pinning any other snapshot "
+            "does. A daily maintenance job deletes "
             "done and failed operations last updated more than this many days ago, so a "
             "poll after that answers operation_not_found"
         )
@@ -185,10 +184,7 @@ class Capabilities(BaseModel):
         description="whether a mint/definition response can deliver a Frictionless Data Package"
     )
     recipe_classes: list[str] = Field(
-        description=(
-            "the conversion recipes this deployment can apply, the ConversionRecipe "
-            "members from materialise.recipe_bodies.RECIPE_CLASSES"
-        )
+        description=("the conversion recipes this deployment can apply")
     )
     programmatic_pinning: bool = Field(
         description="whether a caller other than the site's own share/publish flow may pin"

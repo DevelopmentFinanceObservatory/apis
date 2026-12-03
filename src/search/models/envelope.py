@@ -33,15 +33,19 @@ def _is_none(value: object) -> bool:
 
 
 class Warning(StrictModel):
-    """A run-health signal. Note: this name shadows the Python builtin Warning.
+    """A run-health signal: a code, a severity and a message, with `params` for the codes that carry structured detail.
 
-    Only `observations_series_truncated`, `elected_shape_no_data`, `un_system_unavailable`,
-    `whole_total_available`, `bilateral_reading_unavailable`, `currency_unmapped_omitted`,
-    `deflator_missing_omitted`, `deflator_projected`, `role_scope_defaulted` and a
-    `query_qualifier_dropped` warning naming an excluded organisation the answer counts as a
-    party set `params`. A `None` `params` is left out of every dump, so other codes' warnings stay
-    exactly `{code, severity, message}` plus `spec_id` where one applies.
+    Only `observations_series_truncated`, `elected_shape_no_data`, `un_system_unavailable`, `whole_total_available`, `bilateral_reading_unavailable`, `currency_unmapped_omitted`, `deflator_missing_omitted`, `deflator_projected`, `role_scope_defaulted` and a `query_qualifier_dropped` warning naming an excluded organisation the answer counts as a party set `params`. Other codes' warnings carry only `code`, `severity` and `message`, plus `spec_id` where one applies.
     """
+
+    # A run-health signal. Note: this name shadows the Python builtin Warning.
+    #
+    # Only `observations_series_truncated`, `elected_shape_no_data`, `un_system_unavailable`,
+    # `whole_total_available`, `bilateral_reading_unavailable`, `currency_unmapped_omitted`,
+    # `deflator_missing_omitted`, `deflator_projected`, `role_scope_defaulted` and a
+    # `query_qualifier_dropped` warning naming an excluded organisation the answer counts as a
+    # party set `params`. A `None` `params` is left out of every dump, so other codes' warnings stay
+    # exactly `{code, severity, message}` plus `spec_id` where one applies.
 
     code: str = Field(
         description=(
@@ -78,7 +82,7 @@ class Warning(StrictModel):
             "member by member, and the classes of party it covers, comma-joined (official, "
             "private, residual). bilateral_reading_unavailable: {why, slot}, why a DAC2a "
             "total ODA answer could not read its bilateral destinations alone, one of the "
-            "reasons dfo-spec-kit's registries/warning-reasons.json lists for the code "
+            "reasons the warning-reason registry lists for the code "
             "(destination_unclassified, option_not_covered, read_window_not_covered, "
             "scope_undecided, slot_not_served), and for slot_not_served alone the property "
             "of the slot the bilateral composite cannot serve. "

@@ -35,13 +35,17 @@ entry with axis `measurementMethod`."""
 
 
 class Departure(StrictModel):
-    """One way this part's answer differs from what its request asked, stated
-    for people in `text` and for code in `code`, `asked`, and `shown`.
+    """One way this part's answer differs from what its request asked, stated for people in `text` and for code in `code`, `asked` and `shown`.
 
-    Departures live on the part (`_PartBase.departures`).
-    `spec.resolved.rendered_sentence` states what the answer is, and a
-    departure states how that differs from the request that produced it.
+    Departures live on the part. The spec's rendered sentence states what the answer is, and a departure states how that differs from the request that produced it.
     """
+
+    # One way this part's answer differs from what its request asked, stated
+    # for people in `text` and for code in `code`, `asked`, and `shown`.
+    #
+    # Departures live on the part (`_PartBase.departures`).
+    # `spec.resolved.rendered_sentence` states what the answer is, and a
+    # departure states how that differs from the request that produced it.
 
     code: DepartureCode = Field(
         description=(

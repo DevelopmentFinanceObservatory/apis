@@ -2,7 +2,9 @@
 
 For each surface in `PROSE_ENFORCED`, every operation needs a summary and a description set on its
 route, every parameter a description, and every field of every schema those operations reach a
-description. `docs/api-prose.md` sets out how to write each.
+description. No description, summary or tag text names an internal: a Python module path, an
+environment variable, an internal package, or a backticked identifier or call that the document
+does not expose. `docs/api-prose.md` sets out how to write each.
 """
 
 from __future__ import annotations
@@ -10,16 +12,20 @@ from __future__ import annotations
 import inspect
 import os
 import re
+import sys
 from collections.abc import Iterator
+from functools import cache
 from typing import Any
 
 import pytest
+from dfo_spec_kit.registry import REGISTRY
 from fastapi import FastAPI
 from fastapi.routing import APIRoute
 from starlette.routing import BaseRoute
 
 from dfo_apis.app import all_surfaces
 from dfo_platform.app import create_app
+from dfo_platform.codes import PLATFORM_CODE_CATALOGUE, merge_catalogues
 
 # The surfaces held to the prose rules, by key in `PUBLISHED_SURFACES`. Add a surface here once
 # every operation, parameter and schema field it publishes carries its prose.
@@ -197,3 +203,213 @@ def test_published_schema_fields_carry_descriptions(document: dict[str, Any], su
         field for name in reached for field in _fields_without_description(schemas[name], name)
     )
     assert not faults, "fields without a description:\n" + "\n".join(faults)
+
+
+# Internal package and component names that mean nothing to an API reader.
+_INTERNAL_NAMES_RE = re.compile(
+    r"(?<![\w-])(?:dfo_spec_kit|dfo-spec-kit|spec-kit|dfo_platform|dfo_data_tools|"
+    r"dfo-data-tools|assembler|presentation_store)(?![\w-])"
+)
+_MODULE_PATH_RE = re.compile(r"(?<![\w./-])[a-z][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)+(?![\w-])")
+_ENV_VAR_RE = re.compile(r"(?<![\w-])[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+(?![\w-])")
+_BACKTICKED_RE = re.compile(r"`([^`\n]+)`")
+_CALL_RE = re.compile(r"^[A-Za-z_][\w.]*\(.*\)$")
+_IDENTIFIER_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+# File extensions and domain endings that follow a dot in prose and name no module.
+_NON_MODULE_SUFFIXES = frozenset(
+    {
+        "json",
+        "csv",
+        "xlsx",
+        "parquet",
+        "zip",
+        "md",
+        "txt",
+        "html",
+        "pdf",
+        "com",
+        "org",
+        "io",
+        "py",
+        "cff",
+    }
+)
+_PYTHON_LITERALS = frozenset({"None", "True", "False"})
+_PRIVATE_NAME_RE = re.compile(r"(?<![\w`>*<}])_[A-Za-z][\w.]*(?<!_)(?!\w)")
+_DOTTED_RE = re.compile(r"^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+$")
+_ABBREVIATIONS = frozenset({"e.g", "i.e"})
+_DESCRIPTION_KEYWORDS = frozenset({"description", "summary"})
+
+
+def _collect_strings(node: object, names: set[str]) -> None:
+    """Add every string in a literal (an enum, default or example), including object keys."""
+    if isinstance(node, str):
+        names.add(node)
+    elif isinstance(node, list):
+        for item in node:
+            _collect_strings(item, names)
+    elif isinstance(node, dict):
+        for key, item in node.items():
+            names.add(str(key))
+            _collect_strings(item, names)
+
+
+def _walk_names(node: object, names: set[str]) -> None:
+    """Collect every name the document exposes: fields, parameters, headers, enum values."""
+    if isinstance(node, list):
+        for item in node:
+            _walk_names(item, names)
+        return
+    if not isinstance(node, dict):
+        return
+    for keyword, value in node.items():
+        if keyword in {"properties", "headers", "schemas", "mapping"} and isinstance(value, dict):
+            names.update(str(key) for key in value)
+        if keyword == "name" and isinstance(value, str):
+            names.add(value)
+        if keyword in _LITERAL_KEYWORDS:
+            _collect_strings(value, names)
+        elif keyword == "properties" and isinstance(value, dict):
+            for field in value.values():
+                _walk_names(field, names)
+        else:
+            _walk_names(value, names)
+
+
+def _exposed_names(document: dict[str, Any]) -> set[str]:
+    """The names a reader sees in the document or in an error body, so descriptions may cite them."""
+    names: set[str] = set()
+    _walk_names(document, names)
+    for path in document["paths"]:
+        names.update(re.findall(r"[A-Za-z0-9_]+", path))
+    registry = merge_catalogues(PLATFORM_CODE_CATALOGUE, *(s.codes for s in all_surfaces()))
+    names.update(registry)
+    for entry in REGISTRY.entries:
+        for mapping in entry.mappings:
+            names.update((mapping.endpoint, mapping.channel))
+    return names
+
+
+def _described(
+    node: object, schemas: dict[str, Any], where: str, seen: set[str]
+) -> Iterator[tuple[str, str]]:
+    """Every description or summary string under `node`, with its location, through `$ref`s."""
+    if isinstance(node, list):
+        for index, item in enumerate(node):
+            yield from _described(item, schemas, f"{where}[{index}]", seen)
+        return
+    if not isinstance(node, dict):
+        return
+    ref = node.get("$ref")
+    if isinstance(ref, str) and ref.startswith(_SCHEMA_REF):
+        name = ref.removeprefix(_SCHEMA_REF)
+        if name not in seen:
+            seen.add(name)
+            yield from _described(schemas[name], schemas, f"schema {name}", seen)
+    for keyword, value in node.items():
+        if keyword in _LITERAL_KEYWORDS:
+            continue
+        if keyword in _DESCRIPTION_KEYWORDS and isinstance(value, str):
+            yield where, value
+        elif keyword == "properties" and isinstance(value, dict):
+            for name, field in value.items():
+                yield from _described(field, schemas, f"{where}.{name}", seen)
+        else:
+            yield from _described(value, schemas, f"{where}.{keyword}", seen)
+
+
+def _names_exposed(dotted: str, exposed: set[str]) -> bool:
+    """Whether a dotted token is an exposed value, or a path through exposed names."""
+    return dotted in exposed or all(part in exposed for part in dotted.split("."))
+
+
+def _is_dotted_literal(code: str, exposed: set[str]) -> bool:
+    """Whether a backticked dotted token is a file name, an upper-case code or an exposed name."""
+    return (
+        code.split(".")[-1] in _NON_MODULE_SUFFIXES
+        or code.isupper()
+        or _names_exposed(code, exposed)
+    )
+
+
+def _is_python_in_backticks(code: str, exposed: set[str]) -> bool:
+    """Whether backticked `code` is a call, a Python literal, a dotted path the document does
+    not expose, or a Python-looking identifier it does not expose."""
+    if _CALL_RE.match(code) or code in _PYTHON_LITERALS:
+        return True
+    if _DOTTED_RE.match(code):
+        return not _is_dotted_literal(code, exposed)
+    return bool(_IDENTIFIER_RE.match(code)) and code not in exposed and _looks_like_python(code)
+
+
+def _internal_tokens(text: str, exposed: set[str]) -> Iterator[str]:
+    """Tokens in `text` that name an internal: a module path, environment variable, internal
+    package, or a backticked call or identifier the document does not expose."""
+    for match in _INTERNAL_NAMES_RE.finditer(text):
+        yield match.group()
+    for match in _ENV_VAR_RE.finditer(text):
+        if match.group() not in exposed:
+            yield match.group()
+    for match in _PRIVATE_NAME_RE.finditer(text):
+        yield match.group()
+    for match in _MODULE_PATH_RE.finditer(text):
+        if match.group() in _ABBREVIATIONS or match.group().split(".")[-1] in _NON_MODULE_SUFFIXES:
+            continue
+        if not _names_exposed(match.group(), exposed):
+            yield match.group()
+    for match in _BACKTICKED_RE.finditer(text):
+        code = match.group(1).strip()
+        if _is_python_in_backticks(code, exposed):
+            yield f"`{code}`"
+
+
+def _looks_like_python(identifier: str) -> bool:
+    """A private name, an environment-variable-shaped constant, or the name of a loaded class.
+    The API's own wire values are snake_case codes, camelCase graph properties and graph class
+    names such as `Source`, so those pass."""
+    return (
+        identifier.startswith("_")
+        or (identifier.isupper() and "_" in identifier)
+        or identifier in _class_names()
+    )
+
+
+@cache
+def _class_names() -> frozenset[str]:
+    """Names of the classes in every loaded module outside the standard library."""
+    names: set[str] = set()
+    for module in list(sys.modules.values()):
+        if module is None or module.__name__.split(".")[0] in sys.stdlib_module_names:
+            continue
+        for value in list(vars(module).values()):
+            if inspect.isclass(value) and value.__name__[:1].isupper():
+                names.add(value.__name__)
+    return frozenset(names)
+
+
+@pytest.mark.parametrize("surface", PROSE_ENFORCED)
+def test_published_prose_names_no_internals(document: dict[str, Any], surface: str):
+    schemas = document["components"]["schemas"]
+    exposed = _exposed_names(document)
+    operations = list(_operations(document, PUBLISHED_SURFACES[surface]))
+    seen: set[str] = set()
+    strings: list[tuple[str, str]] = []
+    tags: set[str] = set()
+    for path, method, operation in operations:
+        strings.extend(_described(operation, schemas, f"{method.upper()} {path}", seen))
+        tags.update(operation.get("tags", []))
+    strings.extend(
+        (f"tag {tag['name']}", tag["description"])
+        for tag in document.get("tags", [])
+        if tag["name"] in tags and tag.get("description")
+    )
+    assert strings, f"{surface} carries no description, so the check would pass vacuously"
+
+    faults = sorted(
+        {
+            f"{surface}: {where}: {token}"
+            for where, text in strings
+            for token in _internal_tokens(text, exposed)
+        }
+    )
+    assert not faults, "descriptions that name an internal:\n" + "\n".join(faults)

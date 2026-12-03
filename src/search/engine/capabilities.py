@@ -153,14 +153,18 @@ class CapabilityCaps(BaseModel):
 
 
 class CodeIndexStamp(BaseModel):
-    """Provenance for the packaged code index this deployment's constraint
-    resolution reads: which export, and how many codes it carries per code
-    system. Not one of `capability_version`'s hash inputs (see
-    `search.engine.config.settings().capability_version`, computed from static
-    config constants alone) -- published here as its own field so a caller
-    can compare `content_hash` across two responses (e.g. a preview and a
-    later download) and tell whether they resolved against the same index.
+    """The code index this deployment resolves constraints against: which export, and how many codes it carries per code system.
+
+    A caller can compare `content_hash` across two responses, such as a preview and a later download, to tell whether they resolved against the same index.
     """
+
+    # Provenance for the packaged code index this deployment's constraint
+    # resolution reads: which export, and how many codes it carries per code
+    # system. Not one of `capability_version`'s hash inputs (see
+    # `search.engine.config.settings().capability_version`, computed from static
+    # config constants alone) -- published here as its own field so a caller
+    # can compare `content_hash` across two responses (e.g. a preview and a
+    # later download) and tell whether they resolved against the same index.
 
     model_config = ConfigDict(title="SearchCodeIndexStamp")
 
@@ -215,27 +219,21 @@ class Capabilities(BaseModel):
     )
     axes: list[str] = Field(
         description=(
-            "valid SlotKey.axis values. Contract-frozen (a schema_version-locked "
-            "enum, search.models.Axis), republished here for convenience so a "
-            "caller need not parse the full JSON Schema to enumerate them"
+            "valid `SlotKey.axis` values. They are fixed by `schema_version`, and are "
+            "republished here so a caller need not parse the full JSON Schema to enumerate them"
         )
     )
     facet_axes: list[str] = Field(
         description=(
-            "valid facet-axis names (BaseIdentity.facets / ResubmitIdentityPayload.identity.facets "
-            "keys), distinct from axes above -- search.models.FacetAxis, a separate "
-            "vocabulary from SlotKey.axis. Schema-locked like axes: this vocabulary "
-            "changes only with a schema_version bump, so unlike recipe_classes or the "
-            "caps below, it is NOT one of capability_version's hash inputs -- "
-            "schema_version already covers it"
+            "valid facet-axis names, the keys of an identity's `facets`. A separate vocabulary "
+            "from `axes`. Like `axes`, it changes only with a `schema_version` bump, so it is not "
+            "an input to `capability_version`"
         )
     )
     recipe_classes: list[str] = Field(
         description=(
-            "the conversion recipe members this deployment applies "
-            "(resolved.observations.series[].conversion.recipe_id), the sorted keys of "
-            "materialise.recipe_bodies.RECIPE_BODIES, so the list and the applied "
-            "recipes cannot drift apart"
+            "the conversion recipes this deployment applies, as sorted "
+            "`recipe_id` values of a series' `conversion`"
         )
     )
     doors: list[CapabilityDoor] = Field(description="per-door liveness")

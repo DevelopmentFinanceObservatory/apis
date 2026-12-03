@@ -26,10 +26,9 @@ def _require_schema_version_int(value: object) -> object:
 
 
 class CanonicalDefinition(BaseModel):
-    """One canonical definition, exactly as the contract shapes it: the wire
-    version it was written under, its own spec_id (required -- the register
-    door always verifies a supplied id, never mints one for a definition),
-    and its identity-core document.
+    """One canonical definition: the version it was written under, its own `spec_id` and its identity-core document.
+
+    The register route always verifies a supplied `spec_id` and never mints one.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -42,17 +41,22 @@ class CanonicalDefinition(BaseModel):
     )
     spec_id: str = Field(description="the caller-supplied spec_id this definition must hash to")
     identity: dict[str, Any] = Field(
-        description="the identity-core document, shaped as search.models.identity.BaseIdentity "
-        "and published at GET /api/search/json-schema"
+        description="the identity-core document, shaped as the JSON Schema published at "
+        "GET /api/search/json-schema"
     )
 
 
 class RegisterRequest(BaseModel):
-    """`POST /api/datasets/register`'s body: one canonical `definition`.
-    `unsupported_schema_version` (the top-level `schema_version` field's own
-    refusal) and any other shape failure surface through the platform's
-    generic `RequestValidationError` handling.
+    """The body of `POST /api/datasets/register`: one canonical `definition`.
+
+    A `schema_version` other than 1 answers with code `unsupported_schema_version`. Any other
+    shape failure answers as a validation error.
     """
+
+    # `POST /api/datasets/register`'s body: one canonical `definition`.
+    # `unsupported_schema_version` (the top-level `schema_version` field's own
+    # refusal) and any other shape failure surface through the platform's
+    # generic `RequestValidationError` handling.
 
     model_config = ConfigDict(extra="forbid")
 

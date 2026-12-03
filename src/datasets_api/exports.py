@@ -210,8 +210,13 @@ class ExportRequest(BaseModel):
 
 
 class ExportRequestBody(BaseModel):
-    """`POST /api/datasets/exports`'s body: an `ExportRequest` whose frame may name a dataset id
-    alone."""
+    """The body of `POST /api/datasets/exports`: a frame, a format and a bundle flag.
+
+    The frame may name a dataset id alone.
+    """
+
+    # `POST /api/datasets/exports`'s body: an `ExportRequest` whose frame may name a dataset id
+    # alone.
 
     model_config = ConfigDict(extra="forbid")
     frame: ExportFrame | BareExportFrame = Field(
