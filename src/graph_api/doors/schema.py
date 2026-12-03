@@ -1358,8 +1358,8 @@ The answer is cached for 300 seconds and carries an `ETag`.
 Errors worth knowing: a `dcid` over 512 characters answers `400` with code `request_invalid`. \
 A node no deployment holds answers `404` with code `not_found` and `cause.code` \
 `node_not_held`, and an id of the UN origin on a deployment that does not serve it answers \
-`404` with `cause.code` `origin_not_served`; neither is safe to retry. A node whose graph \
-answer passes 8 MiB, or whose paged answer does not advance, answers `500` with code \
+`404` with `cause.code` `origin_not_served`; neither is safe to retry. A node whose centre \
+answer passes 8 MiB, any other graph read of its view that passes 2 MiB, or whose paged answer does not advance, answers `500` with code \
 `internal_error` and `cause.code` `node_view_too_large` or `graph_not_advancing`. A read that \
 outlasts the deadline answers `504` with code `timeout`. A busy view pool, or a graph that is \
 limiting reads, answers `503` with code `service_unavailable` and is safe to retry."""

@@ -477,7 +477,7 @@ The answer has a `kind`: a `resolution` holds one `parts` entry for each variabl
 
 Send `Accept: text/event-stream` to receive the answer as Server-Sent Events: a `response` event, trailing events for the options, coverage and observations a request asked for, and a closing `done` event that carries the trace identifier. A buffered answer that skipped part of its work carries the response header `X-Search-Degraded-Leg: 1`.
 
-A request has a time budget of 45 s by default; at the deadline the answer returns the parts finished so far. A request that runs past the hard cap, 2 s later, answers `504` with code `timeout`. A query longer than the deployment limit (`max_query_chars` in the capabilities, 2,000 by default) answers `422` with code `query_too_long`. A kind the deployment does not serve answers `501` with code `door_not_implemented`.
+A request has a time budget of 45 s by default; at the deadline the answer returns the parts finished so far. A `raw_text` or `parsed` request that runs 2 s past the budget answers `504` with code `timeout`; a `dataset_resubmit` request has until 92 s. On a stream the same failure arrives as a closing `error` event with code `timeout`, since the status is already `200`. A query longer than the deployment limit (`max_query_chars` in the capabilities, 2,000 by default) answers `422` with code `query_too_long`. A kind the deployment does not serve answers `501` with code `door_not_implemented`.
 """
 
 _OPTIONS_DESCRIPTION = """\

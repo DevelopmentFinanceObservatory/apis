@@ -1816,8 +1816,7 @@ recipe to a frame published without one.
 Publishing the same frame again with the same `input_content_versions` answers `200` with `created` false, and \
 makes the stored file servable again if it has aged out. A frame is held for good once stored.
 
-A frame holds at most 250,000 rows. A body is at most about 123 MiB once decoded; send a large one gzipped, since the \
-hosting platform accepts at most 32 MiB in a request. The call needs a `Content-Length`, and a `Content-Encoding` \
+A frame holds at most 250,000 rows. A body is at most about 123 MiB once decoded; send a large one gzipped. The call needs a `Content-Length`, and a `Content-Encoding` \
 other than `identity` or `gzip` is refused. The caller needs the `publish` grant.
 
 A body or frame that fails validation answers `400` with code `request_invalid`, and a pointer to the fault. A frame \
