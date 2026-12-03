@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import pytest
 
-from materialise.place_scope import AWAITED_RESERVE
 from search.engine import config
 
 
@@ -121,14 +120,12 @@ class TestNumericBounds:
         with pytest.raises(ValueError, match="SEARCH_SDMX_TOTAL_CONCURRENCY"):
             config.SearchSettings()
 
-    def test_sdmx_total_concurrency_at_the_place_scope_reserve(
+    def test_sdmx_total_and_chunk_concurrency_of_four_validate(
         self, monkeypatch: pytest.MonkeyPatch
     ):
-        # SEARCH_SDMX_TOTAL_CONCURRENCY must leave slots past the reserve (`dc_sdmx.ClaimedSlots`).
-        monkeypatch.setenv("SEARCH_SDMX_CHUNK_CONCURRENCY", str(AWAITED_RESERVE))
-        monkeypatch.setenv("SEARCH_SDMX_TOTAL_CONCURRENCY", str(AWAITED_RESERVE))
-        with pytest.raises(ValueError, match="SEARCH_SDMX_TOTAL_CONCURRENCY"):
-            config.SearchSettings()
+        monkeypatch.setenv("SEARCH_SDMX_CHUNK_CONCURRENCY", "4")
+        monkeypatch.setenv("SEARCH_SDMX_TOTAL_CONCURRENCY", "4")
+        assert config.SearchSettings().sdmx_total_concurrency == 4
 
     @pytest.mark.parametrize("value", ["base", "custom"])
     def test_resolve_target_rejects_short_spellings(

@@ -77,7 +77,7 @@ Each pool's width is its own setting. The Datasets doors submit to a read execut
 - `SEARCH_MAX_VARIABLE_CONCURRENCY` (8), `SEARCH_OBS_PREVIEW_CONCURRENCY` (8), `SEARCH_OBS_PREVIEW_TOTAL_CONCURRENCY` (32): search's own per-query and process-wide caps.
 - `SEARCH_NODE_ARC_CALL_CONCURRENCY` (16), `SEARCH_NODE_ARC_TOTAL_CONCURRENCY` (32): the same per-call and process-wide split for the shared `dc_graph.GraphClient`'s chunked `node_arcs_batch`/`node_observation_properties_batch` reads.
 - `SEARCH_SDMX_CHUNK_CONCURRENCY` (8): how many chunk GETs one chunked `SdmxClient.data()` call runs at once.
-- `SEARCH_SDMX_TOTAL_CONCURRENCY` (16): how many SDMX GETs run at once across every concurrent call in the process, regardless of how many chunks any one of them submits.
+- `SEARCH_SDMX_TOTAL_CONCURRENCY` (16): how many SDMX GETs run at once across every concurrent call in the process, regardless of how many chunks any one of them submits. It is the effective maximum: 16 by default, of which the last 4 (`materialise.place_scope.AWAITED_RESERVE`, fewer for a total under 9) go only to default place scope GETs a caller waits on (`dc_sdmx.ClaimedSlots`), so other GETs see 12.
 - `GRAPH_NODE_POOL_SIZE` (4 by default, 16 in the deployed service): the graph door's own pool.
 - `PRESENTATION_COMPONENTS_MAX_CONCURRENCY` and `PRESENTATION_FRAMES_MAX_CONCURRENCY` (4 each), and `PRESENTATION_FRAMES_BARE_MAX_CONCURRENCY` (2), the bare frames route's own pool, since a read there can rebuild a dataset.
 

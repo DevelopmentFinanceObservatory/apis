@@ -481,3 +481,29 @@ class TestFacetProbeSemaphore:
             )
         elapsed = time.monotonic() - start
         assert elapsed < 0.05
+
+
+@pytest.mark.parametrize("total", [4, 16], ids=["small", "default"])
+def test_the_sdmx_slots_admit_the_configured_total_at_most(total: int) -> None:
+    """Reads whose callers left hold every ordinary slot, and GETs a caller waits on take the
+    reserve past them. The most in flight is the configured total, for the small setting and
+    the default alike, so the guide's cap of 16 holds."""
+    from dc_sdmx import GetClaim, claiming
+    from search.engine.clients.sdmx import total_slots
+
+    slots = total_slots(total)
+    left = [GetClaim(waited=True) for _ in range(total)]
+    taken = 0
+    for claim in left:
+        with claiming(claim):
+            if not slots.acquire(blocking=False):
+                break
+        taken += 1
+        claim.waited = False
+    while True:
+        with claiming(GetClaim(waited=True)):
+            if not slots.acquire(blocking=False):
+                break
+        taken += 1
+
+    assert taken == slots.held() == total
