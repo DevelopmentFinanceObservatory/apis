@@ -295,7 +295,10 @@ def fill_late_fields(
 def _at_lowest_version(record: DescriptionRecord) -> DescriptionRecord:
     """`record` stamped the lowest schema version that describes it, as the store writes it."""
     lowest = lowest_schema_version(
-        variables=record.variables, series=record.series, steps=record.known_steps
+        variables=record.variables,
+        series=record.series,
+        steps=record.known_steps,
+        caveats=record.caveats,
     )
     return record.model_copy(update={"schema_version": lowest})
 

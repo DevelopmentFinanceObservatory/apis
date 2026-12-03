@@ -619,11 +619,12 @@ def two_flow_bulk_plan(
     return plan, mat
 
 
-def test_a_bulk_latest_plan_confirms_each_member_at_its_own_year(search_settings):
+def test_a_bulk_latest_plan_confirms_the_members_holding_the_read_year(search_settings):
     """The first flow gives Kenya 2020 and a region 2019, the second Kenya 2021. A bulk
-    `latest` plan serves each flow its own latest year, 2020 and 2021, as a mint of each
-    does, so the gate confirms both with or without the region. The region's omitted rows
-    fall outside the first flow's year, so they confirm nothing."""
+    `latest` plan serves both flows the one year their pooled series elect, 2021, as a mint
+    of them does, so the gate confirms the second flow alone, with or without the region:
+    the first holds no row in 2021 and serves nothing. The region's omitted rows fall
+    outside the read's year, so they confirm nothing."""
     search_settings(obs_preview_max_pairs=1)
     obs = {"financingRecipient": [_KEN], "financingProvider": [_DONOR]}
     for years in (
@@ -641,10 +642,10 @@ def test_a_bulk_latest_plan_confirms_each_member_at_its_own_year(search_settings
             rate_cache=RateTableCache(),
         )
         narrowed = plan.omitting(coverage.omitted)
-        assert narrowed.member_years(_SV) == (2020, 2020)
+        assert narrowed.member_years(_SV) == (2021, 2021)
         assert narrowed.member_years(SECOND_FLOW) == (2021, 2021)
         assert narrowed.omitted_served == frozenset()
-        assert plan_unit_evidence(narrowed).confirmed == {_SV, SECOND_FLOW}
+        assert plan_unit_evidence(narrowed).confirmed == {SECOND_FLOW}
         assert bound_unit_gate_reason(narrowed, obs, [_SV, SECOND_FLOW]) is None
 
 

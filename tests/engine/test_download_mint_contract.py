@@ -39,6 +39,16 @@ from series_coverage.schema import RoleNames
 from tests.engine._fake_coverage import build_coverage_index
 
 _FIXTURES = Path(__file__).parent.parent / "fixtures" / "download_mints"
+# The recorded `latest` mint served each StatVar its own latest year, 308 rows from 1991 to
+# 2024. A `latest` read serves one year for the whole read, the year elected over the pooled
+# series of every member: 2024, which 77 of the 308 series hold and 73 hold 2023.
+_ONE_YEAR_MINTS: dict[str, dict[str, Any]] = {
+    "latest_france_to_kenya": {
+        "rows": 77,
+        "series_count": 77,
+        "window": {"start_year": 2024, "end_year": 2024},
+    }
+}
 _CRS_ROLES = RoleNames(donor="financingProvider", recipient="financingRecipient")
 _EPOCH_YEAR = 1960
 
@@ -93,7 +103,7 @@ def _coverage_index(name: str) -> CoverageIndex:
 
 
 def _assert_matches_mint(case: dict[str, Any], download: Any) -> None:
-    mint = case["mint"]
+    mint = {**case["mint"], **_ONE_YEAR_MINTS.get(case["name"], {})}
     assert download.rows == mint["rows"]
     assert download.window == TimeWindow(**mint["window"])
     if mint["series_count"] is not None:
@@ -139,8 +149,8 @@ def test_a_standard_answer_states_the_rows_its_mint_wrote(name: str) -> None:
 )
 def test_a_role_answer_states_the_rows_its_mint_wrote(name: str) -> None:
     """Germany's 1,626 members serve 152,601 rows across 32,490 series; the latest window
-    serves each series' own latest year (308 rows from 1991 to 2024), where a bulk preview
-    reads 2024 alone; the donor-currency answer leaves out the 27 donors no currency names."""
+    serves the 77 series holding 2024, the year elected over every member's series; the
+    donor-currency answer leaves out the 27 donors no currency names."""
     case = _cases()[name]
     bulk = case["bulk"]
     index = _coverage_index(name)

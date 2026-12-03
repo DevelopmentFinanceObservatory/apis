@@ -6,8 +6,8 @@ The recorded cases (`bounded_summary_cases`) are named with dashes for underscor
 rest hold ties at the cut, period axes past `PERIOD_CAP`, the reviewer's 20 keys by
 10,957 days, a rank leaving out 1,000 party totals, keys long enough to pass
 `SUMMARY_MAX_BYTES`, two-sided calls whose cells pair one StatVar with itself in
-every cell, in none, or in some (`same_stat_var_cell_count`), and a join whose matched keys
-tie at the cut.
+every cell, in none, or in some (`same_stat_var_cell_count`), a join whose matched keys
+tie at the cut, and a rank of donors whose sums pool three recipients (`pooled_parties`).
 """
 
 from __future__ import annotations
@@ -25,6 +25,7 @@ type Case = Callable[[], tuple[dict[str, Frame], dict[str, Any]]]
 _PROVIDER = "financingProvider"
 _RECIPIENT = "financingRecipient"
 _KIND = f"{_PROVIDER}_party_kind"
+_RECIPIENT_KIND = f"{_RECIPIENT}_party_kind"
 _KEYED = {"numerator_by": ["reporter"], "denominator_by": {"reporter": "reporter"}}
 
 
@@ -321,6 +322,31 @@ def _join_ties() -> tuple[dict[str, Frame], dict[str, Any]]:
     }
 
 
+def _rank_pooled_recipients() -> tuple[dict[str, Frame], dict[str, Any]]:
+    """A rank of three donors by their sum over a frame of three recipients, so each donor's
+    value pools its rows to Afghanistan, Somalia and Haiti."""
+    recipients = ("country/AFG", "country/SOM", "country/HTI")
+    rows = [
+        {
+            "stat_var": ODA,
+            _PROVIDER: f"country/P{donor}",
+            _KIND: "party",
+            _RECIPIENT: recipient,
+            _RECIPIENT_KIND: "party",
+            "time_period": year,
+            "value": float(10 * donor + place + 1),
+            "unit": USD,
+        }
+        for donor in range(3)
+        for place, recipient in enumerate(recipients)
+        for year in ("2022", "2023")
+    ]
+    return {"frame_ref": _frame(rows, _PROVIDER, _KIND, _RECIPIENT, _RECIPIENT_KIND)}, {
+        "rank_by": [_PROVIDER],
+        "aggregation": "sum",
+    }
+
+
 VECTOR_CASES: Mapping[str, tuple[str, Case]] = {
     **{name.replace("_", "-"): case for name, case in {**CASES, **PAIRED_CASES}.items()},
     "aggregate-ties": ("aggregate", _aggregate_ties),
@@ -347,6 +373,7 @@ VECTOR_CASES: Mapping[str, tuple[str, Case]] = {
     "compare-stat-var-changes": ("compare", _compare_stat_var_changes),
     "sum-of-two-donors": ("sum_of", _sum_of_two_donors),
     "join-ties": ("join", _join_ties),
+    "rank-pooled-recipients": ("rank", _rank_pooled_recipients),
 }
 
 

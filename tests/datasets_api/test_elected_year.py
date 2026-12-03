@@ -22,6 +22,7 @@ from types import SimpleNamespace
 from typing import cast
 
 import httpx
+import pyarrow as pa
 import pytest
 
 from artifact_store import LiveArtifactInventory
@@ -30,7 +31,7 @@ from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader, Manifest
 from datasets_api.adapter import build_identity_document, to_materialisation_request
 from datasets_api.current import DefinitionDeps, serve_current, serve_current_head
 from datasets_api.manifest import version_document, year_members
-from datasets_api.manifest_models import Manifest
+from datasets_api.manifest_models import Manifest, MissingYearCoverage
 from datasets_api.mint_models import MintOptions, Scope
 from datasets_api.shape import resolve_shape
 from datasets_api.version_store import LiveHeadStore, LiveVersionRecordWriter
@@ -316,13 +317,16 @@ class _Rig:
 
     def stored_coverage(self) -> dict[str, object]:
         """The `coverage` the store holds of the one version on record, which its
-        `immutable_body` must repeat."""
+        `immutable_body` must repeat, with the `missing_year` its own column holds."""
         with self.version_store.transaction() as tx:
-            row = tx.fetch_one("SELECT coverage, immutable_body FROM datasets.version_record")
+            row = tx.fetch_one(
+                "SELECT coverage, immutable_body, missing_year FROM datasets.version_record"
+            )
         assert row is not None
-        coverage, body = cast("tuple[dict[str, object], ...]", (*row.values(),))
+        coverage, body, missing = cast("tuple[dict[str, object], ...]", (*row.values(),))
         assert body["coverage"] == coverage
-        return coverage
+        assert "missing_year" not in coverage
+        return coverage if missing is None else {**coverage, "missing_year": missing}
 
     def uncount(self) -> dict[str, object]:
         """Store the one version on record as a mint did before versions held year coverage:
@@ -338,7 +342,8 @@ class _Rig:
             body = tx.fetch_one("SELECT immutable_body FROM datasets.version_record")
             assert body is not None
             tx.execute(
-                "UPDATE datasets.version_record SET coverage = %s, immutable_body = %s",
+                "UPDATE datasets.version_record "
+                "SET coverage = %s, immutable_body = %s, missing_year = NULL",
                 (
                     coverage,
                     {**cast("dict[str, object]", body["immutable_body"]), "coverage": coverage},
@@ -400,6 +405,7 @@ def test_a_latest_head_holds_while_the_index_elects_the_year_it_recorded(version
             "served": 2024,
             "facet_ids": ["usd"],
             "omitted": [],
+            "served_period": "2024",
         }
     ]
 
@@ -481,6 +487,66 @@ def test_a_latest_head_that_records_no_election_holds_when_the_index_elects_none
     assert minted.coverage.rows > 0
     assert again.trace["served_from"] == "head"
     assert "rebuild_reason" not in fields
+
+
+@pytest.mark.parametrize(
+    ("indexed", "missing"),
+    [
+        pytest.param(
+            _MALAWI,
+            {"series": 1, "start_year": 2023, "end_year": 2023},
+            id="a-donor-ending-before-the-year",
+        ),
+        pytest.param(_ALL_REPORT_2025, None, id="every-donor-holding-the-year"),
+    ],
+)
+def test_a_latest_version_states_the_series_without_its_year(
+    version_store, indexed, missing: dict[str, int] | None
+):
+    """Of the donors to Malawi, eight hold 2024, the year a `latest` frame serves, and the
+    ninth ends in 2023, so the frame's coverage states one series without the year, its
+    latest year 2023. When every donor reports 2025, the frame serves 2025 and states none."""
+    rig = _Rig(version_store, indexed={_AID: indexed})
+
+    minted, _ = rig.mint()
+
+    coverage = minted.model_dump(mode="json")["coverage"]
+    assert coverage.get("missing_year") == missing
+
+
+def test_a_version_stores_its_series_without_the_year_outside_its_coverage(version_store):
+    """The `coverage` column and the body's coverage hold no `missing_year`, so an image whose
+    `CoverageModel` does not name it still reads the version; its own column holds it, and a
+    read of the stored version states it again."""
+    rig = _Rig(version_store, indexed={_AID: _MALAWI})
+    minted, _ = rig.mint()
+    missing = {"series": 1, "start_year": 2023, "end_year": 2023}
+
+    with version_store.transaction() as tx:
+        row = tx.fetch_one(
+            "SELECT coverage, immutable_body, missing_year FROM datasets.version_record"
+        )
+    again, _ = rig.mint()
+
+    assert minted.model_dump(mode="json")["coverage"]["missing_year"] == missing
+    assert row is not None
+    assert "missing_year" not in row["coverage"]
+    assert "missing_year" not in row["immutable_body"]["coverage"]
+    assert row["missing_year"] == missing
+    assert again.trace["served_from"] == "head"
+    assert again.model_dump(mode="json")["coverage"]["missing_year"] == missing
+
+
+def test_a_named_year_version_states_no_series_without_its_year(version_store):
+    """A frame of the named year 2025 states the year members a `latest` frame would, but
+    serves 2025, so it states no series missing the year a `latest` frame serves."""
+    rig = _Rig(version_store, indexed={_AID: _MALAWI})
+
+    minted, _ = rig.mint(_YEAR_2025)
+
+    coverage = minted.model_dump(mode="json")["coverage"]
+    assert coverage["elected_year"] == 2024
+    assert "missing_year" not in coverage
 
 
 def test_a_head_states_the_year_coverage_its_run_recorded_when_the_index_moves(version_store):
@@ -756,10 +822,15 @@ def test_a_second_writer_of_a_version_leaves_the_year_coverage_the_first_stored(
 
 
 def _counted(
-    index: CoverageIndex, *, year: int, window: RequestedWindow | None = None
+    index: CoverageIndex,
+    *,
+    year: int,
+    window: RequestedWindow | None = None,
+    served: Sequence[str] = (),
 ) -> dict[str, object]:
     """The year coverage of a frame of aid to Malawi in `year` whose run read `usd`, under
-    a window naming that year unless `window` is given."""
+    a window naming that year unless `window` is given, serving the series of the donors
+    `served`."""
     request = MaterialisationRequest(
         stat_var=f"dcid:{_AID}",
         role_bindings={_RECIPIENT: [_MWI]},
@@ -771,6 +842,14 @@ def _counted(
         coverage=SimpleNamespace(window={"start_year": year, "end_year": year}),
         read_series={request.stat_var: ReadSeries(facet_ids=("usd",))},
         latest_years={request.stat_var: LatestYear(elected=None, served=year)},
+        latest_served={
+            request.stat_var: pa.table(
+                {
+                    _PROVIDER: pa.array(list(served), type=pa.string()),
+                    _RECIPIENT: pa.array([_MWI] * len(served), type=pa.string()),
+                }
+            )
+        },
     )
     return year_members(cast("MaterialisationResult", result), requests=[request], index=index)
 
@@ -795,8 +874,15 @@ def test_a_named_year_after_the_build_year_states_no_year_coverage(
     assert _counted(index, year=year).get("elected_year") == (year if stated else None)
 
 
-def test_a_latest_variable_that_elected_no_year_states_no_year_coverage():
-    assert _counted(_index({_AID: _MALAWI}), year=2025, window=_LATEST) == {}
+def test_a_latest_variable_that_elected_no_year_states_only_the_series_it_leaves_out():
+    """A frame of 2025 that elected no year states no year counts. Its two donors holding
+    2025 serve it, and it states the seven others at their newest years before it."""
+    assert _counted(
+        _index({_AID: _MALAWI}),
+        year=2025,
+        window=_LATEST,
+        served=[donor for donor, years in _MALAWI.items() if 2025 in years],
+    ) == {"missing_year": MissingYearCoverage(series=7, start_year=2023, end_year=2024)}
 
 
 @pytest.mark.parametrize(
@@ -827,38 +913,58 @@ def test_the_fullest_year_is_stated_when_the_served_year_holds_under_the_share_o
     assert _year_coverage(minted).get("fullest_year") == fullest
 
 
-def test_a_frame_of_two_years_states_no_year_coverage(version_store):
-    """Loans elect 2025 and aid 2024, so the frame holds both years."""
+def test_a_frame_of_two_variables_ending_in_different_years_serves_the_family_year(
+    version_store,
+):
+    """Loans alone elect 2025 and aid alone 2024. Pooled, 2025 holds eleven of eighteen
+    series, over half the fullest, so the family elects 2025 and the frame holds that year
+    alone, from loans' nine series and aid's two."""
     rig = _Rig(version_store, indexed={_AID: _MALAWI, _LOANS: _ALL_REPORT_2025})
 
     minted, _ = rig.mint()
 
-    assert _window(minted) == (2024, 2025)
-    assert _year_coverage(minted) == {}
+    assert _window(minted) == (2025, 2025)
+    assert minted.coverage.rows == 11
+    assert _year_coverage(minted) == {
+        "recent_years": [
+            {"year": year, "series": series, "role_counts": {_PROVIDER: 9, _RECIPIENT: 1}}
+            for year, series in ((2025, 11), (2024, 17), (2023, 18))
+        ],
+        "elected_year": 2025,
+    }
 
 
 @pytest.mark.parametrize(
-    ("aid", "loans", "year"),
+    ("aid", "loans", "year", "expected"),
     [
-        pytest.param(_MALAWI, _donors(9, years=range(2018, 2021)), 2024, id="at-the-newer"),
+        pytest.param(
+            _MALAWI,
+            _donors(9, years=range(2018, 2021)),
+            2024,
+            {"recent_years": _counts((2025, 2), (2024, 8), (2023, 9)), "elected_year": 2024},
+            id="at-the-family-year",
+        ),
         pytest.param(
             _donors(9, years=range(2019, 2023)),
             _donors(9, years=range(2019, 2022)),
             2021,
-            id="at-the-older",
+            {},
+            id="before-the-family-year",
         ),
     ],
 )
-def test_a_named_year_of_variables_electing_different_years_states_no_year_coverage(
-    version_store, aid: Held, loans: Held, year: int
+def test_a_named_year_of_variables_electing_different_years_states_the_family_year(
+    version_store, aid: Held, loans: Held, year: int, expected: dict[str, object]
 ):
-    """A `latest` frame of the two holds both their years and states nothing."""
+    """A named year states what a `latest` frame of the two would: the family's year, which
+    loans ending in 2020 leave at aid's 2024. A named year before the family's, 2021 where
+    the family elects 2022, states nothing."""
     rig = _Rig(version_store, indexed={_AID: aid, _LOANS: loans})
 
     minted, _ = rig.mint(RequestedWindow(kind="range", start_year=year, end_year=year))
 
     assert _window(minted) == (year, year)
-    assert _year_coverage(minted) == {}
+    assert _year_coverage(minted) == expected
 
 
 def test_a_frame_of_two_variables_at_one_year_counts_both(version_store):
@@ -874,3 +980,100 @@ def test_a_frame_of_two_variables_at_one_year_counts_both(version_store):
         ],
         "elected_year": 2024,
     }
+
+
+# One donor's loans to Malawi, reported for 2025 alone. Pooled with aid's series, 2025 holds
+# three of nine and the family elects aid's 2024, which loans hold no row of.
+_LOANS_2025_ONLY: Held = {"country/D01": (2025,)}
+
+
+def test_a_member_with_no_row_in_the_family_year_serves_nothing_and_the_frame_counts_it(
+    version_store,
+):
+    """Loans alone would elect 2025. In the family they serve nothing at 2024, the frame
+    holds one year, and its year coverage counts the loans series among 2025's three."""
+    rig = _Rig(version_store, indexed={_AID: _MALAWI, _LOANS: _LOANS_2025_ONLY})
+
+    minted, _ = rig.mint()
+
+    assert _window(minted) == (2024, 2024)
+    assert minted.coverage.rows == 8
+    assert _year_coverage(minted) == {
+        "recent_years": [
+            {"year": 2025, "series": 3, "role_counts": {_PROVIDER: 2, _RECIPIENT: 1}},
+            *_counts((2024, 8), (2023, 9)),
+        ],
+        "elected_year": 2024,
+    }
+    assert {
+        entry["stat_var"]: (entry["elected"], entry["served"])
+        for entry in cast("list[dict[str, object]]", rig.head_dependencies()["latest_years"])
+    } == {f"dcid:{_AID}": (2024, 2024), f"dcid:{_LOANS}": (2024, None)}
+
+
+@pytest.mark.parametrize(
+    "stored_loans",
+    [
+        pytest.param((2025, 2025), id="elected-its-own-year"),
+        pytest.param((2024, 2025), id="fell-back-to-its-newest-period"),
+    ],
+)
+def test_a_family_head_minted_with_a_member_at_its_own_year_rebuilds(
+    version_store, stored_loans: tuple[int, int]
+):
+    """A head a group minted before it elected one year for every member records loans at
+    2025 beside aid at 2024. The recheck elects the family's 2024 for both, and loans serve
+    2024 or nothing, so the head rebuilds once and then holds."""
+    rig = _Rig(version_store, indexed={_AID: _MALAWI, _LOANS: _LOANS_2025_ONLY})
+    minted, _ = rig.mint()
+    recorded = rig.head_dependencies()
+    rig.past_recheck()
+    held, held_fields = rig.mint()
+    elected, served = stored_loans
+    rig.set_head_dependencies(
+        {
+            **recorded,
+            "latest_years": [
+                {**entry, "elected": elected, "served": served}
+                if entry["stat_var"] == f"dcid:{_LOANS}"
+                else entry
+                for entry in cast("list[dict[str, object]]", recorded["latest_years"])
+            ],
+        }
+    )
+    rig.past_recheck()
+
+    rebuilt, fields = rig.mint()
+
+    assert held.trace["served_from"] == "head"
+    assert "rebuild_reason" not in held_fields
+    assert fields["rebuild_reason"] == "latest_years"
+    assert _window(rebuilt) == _window(minted) == (2024, 2024)
+    assert rig.head_dependencies() == recorded
+
+
+def test_a_family_whose_year_no_row_holds_serves_the_newest_period_and_its_head_holds(
+    version_store,
+):
+    """The index dates both StatVars' series to 2025, which the family elects, and SDMX ends
+    them in 2024. No row holds 2025, so the frame serves 2024, the newest period of the read,
+    records 2025 as elected, and the head holds on recheck while the index still elects it."""
+    to_2024 = _donors(9, years=range(2021, 2025))
+    rig = _Rig(
+        version_store,
+        indexed={_AID: _ALL_REPORT_2025, _LOANS: _ALL_REPORT_2025},
+        live={_AID: to_2024, _LOANS: to_2024},
+    )
+
+    minted, _ = rig.mint()
+    rig.past_recheck()
+    again, fields = rig.mint()
+
+    assert _window(minted) == (2024, 2024)
+    assert minted.coverage.rows == 18
+    assert {
+        entry["stat_var"]: (entry["elected"], entry["served"])
+        for entry in cast("list[dict[str, object]]", rig.head_dependencies()["latest_years"])
+    } == {f"dcid:{_AID}": (2025, 2024), f"dcid:{_LOANS}": (2025, 2024)}
+    assert again.trace["served_from"] == "head"
+    assert "rebuild_reason" not in fields

@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
+from dataclasses import dataclass
+
 from pydantic import (
     ConfigDict,
     Field,
@@ -9,6 +12,7 @@ from pydantic import (
 )
 
 from .base import StrictModel
+from .coverage import Headline
 from .grammar import DataCommonsRef, ProvenanceRef, SourceRef
 from .vocab import EntityRoleKey, ObservationsOmissionReason, PartyKind, PreviewOrder
 
@@ -367,6 +371,22 @@ class ObservationsOmission(StrictModel):
     )
 
 
+@dataclass(frozen=True)
+class ServedLatest:
+    """The year of the one period a `latest` preview served, with the series holding it and
+    each graph role's distinct dcids among them (`read_plan.served_latest`). `served` keys
+    every series the preview served by StatVar and role tuple, and `read` every series it
+    read and succeeded on, None for every series its plan selects. The headline's
+    `missing_year` counts the index's series against them
+    (`series_coverage.index.LatestRead`): a series outside `read` keeps the index's dating."""
+
+    year: int
+    series: int
+    role_counts: Mapping[str, int]
+    served: frozenset[tuple[str, tuple[tuple[str, str], ...]]] = frozenset()
+    read: frozenset[tuple[str, tuple[tuple[str, str], ...]]] | None = None
+
+
 class SpecObservations(StrictModel):
     """The observation values behind a Spec's coverage.
 
@@ -440,6 +460,39 @@ class SpecObservations(StrictModel):
     # departure in place of the Spec's own (`engine.departures`), so it reaches the wire
     # there alone. Equality compares the wire state (`__eq__`).
     _continued: bool | None = PrivateAttr(default=None)
+    # The period a role-bearing `latest` preview served and the series serving it
+    # (`ServedLatest`), None otherwise. The answer restates its headline from it
+    # (`fetch._restated_headline`) where the plan's no longer describes the read, as a mint
+    # of the Spec serves that period; it reaches the wire there alone.
+    _served_latest: ServedLatest | None = PrivateAttr(default=None)
+    # The headline the answer states once the read departs from its plan's
+    # (`fetch._restated_headline`):
+    # the buffered path replaces the Spec's with it (`dispatch._attach_observations`) and the
+    # streamed path sends it with the trailing event (`ObservationsEvent.headline`).
+    _headline: Headline | None = PrivateAttr(default=None)
+
+    @property
+    def served_latest(self) -> ServedLatest | None:
+        """The period a role-bearing `latest` preview served and its series, None for any
+        other preview."""
+        return self._served_latest
+
+    def stating_served_latest(self, served: ServedLatest | None) -> SpecObservations:
+        """A copy whose `served_latest` is `served`."""
+        stated = self.model_copy()
+        stated._served_latest = served
+        return stated
+
+    @property
+    def headline(self) -> Headline | None:
+        """The headline the read restates, None when the plan's describes it."""
+        return self._headline
+
+    def stating_headline(self, headline: Headline | None) -> SpecObservations:
+        """A copy whose `headline` is `headline`."""
+        stated = self.model_copy()
+        stated._headline = headline
+        return stated
 
     @property
     def continued(self) -> bool | None:

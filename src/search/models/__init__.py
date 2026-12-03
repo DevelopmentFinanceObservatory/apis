@@ -20,6 +20,7 @@ from .coverage import (
     Headline,
     HeadlineYear,
     HeldBack,
+    MissingYear,
     ReportedShare,
     coverage_is_empty,
 )
@@ -116,6 +117,7 @@ from .observations import (
     SeriesEntityRef,
     SeriesFacetRef,
     SeriesStatVarRef,
+    ServedLatest,  # noqa: F401
     SpecObservations,
     omitted_observations,
 )
@@ -429,6 +431,7 @@ __all__ = [
     "MeasureAskedKind",
     "MeasureAxisValue",
     "MembersNotStated",
+    "MissingYear",
     "NearestRealSpec",
     "NoData",
     "NoDataCategory",

@@ -3,8 +3,8 @@
 The read plan (`read_plan.PairPlan` with `scope`) names the facet every place serves. One
 `subject_observations` call reads it, or for UN System Data Commons variables one dated facet
 read through the origin graph client. The read fetches each place's latest point of the
-facet. Under `latest` each variable serves its one latest period
-(`materialise.window.latest_period`) at the places its plan serves (`PairPlan.served`) that
+facet. Under `latest` the read serves one period, the newest across every variable
+(`materialise.window.latest_period`), at the places its plan serves (`PairPlan.served`) that
 hold it, as a mint of the same scope does. A dateless read serves each place's latest point.
 Under a unit request the served points convert as a bulk role read's do (`bulk_conversion`).
 Coverage names the span the served points fall in (`retrieval.coverage`).
@@ -22,7 +22,7 @@ from code_index.shared import get_index
 from dc_graph import GraphCapExceededError
 from dc_sdmx import SdmxCapExceededError, SdmxObservation
 from materialise.place_scope import is_worldwide
-from materialise.window import latest_periods
+from materialise.window import latest_period
 from origin_catalogue.origins import UN_ID_PREFIX
 from search.engine.clients.graph import EngineGraphClient, Facet
 from search.engine.clients.sdmx import EngineSdmxClient
@@ -197,8 +197,8 @@ def _bulk_scope_series(
     entity, and `assemble_scope_bulk` sets `truncated` when that hides a point. A fetched row
     serves only when it carries the chosen facet and the probe admitted that facet for its
     StatVar at its entity; `total_obs` sums those pairs' probe counts. Under `latest` a place
-    whose point is not at its variable's latest period across the served pairs
-    (`materialise.window.latest_periods`) does not serve either. `conversion` converts the
+    whose point is not at the read's latest period across the served pairs
+    (`materialise.window.latest_period`) does not serve either. `conversion` converts the
     served points to its unit (`bulk_conversion.convert_pairs`); a StatVar it leaves out, and
     a place whose point it leaves out for a missing deflator or currency, is named in an
     `OBSERVATIONS_CONVERTED_SCOPE_UNSUPPORTED` warning, or in an omission with that reason
@@ -256,18 +256,15 @@ def _bulk_scope_series(
             Warning(code=OBSERVATIONS_BULK_FETCH_FAILED, severity="warn", message=_message),
         )
 
-    # Only pairs the plan serves set a variable's latest period, so a place the probe never
+    # Only pairs the plan serves set the read's latest period, so a place the probe never
     # admitted cannot push the period past every served place.
-    latest = (
-        latest_periods(
-            (sv, point.date)
-            for sv, by_entity in points_by_variable.items()
-            for entity, points in by_entity.items()
-            if (sv, entity) in obs_by_pair
-            for point in points
-        )
-        if plan.years == "latest"
-        else None
+    latest = plan.years == "latest"
+    period = latest_period(
+        point.date
+        for sv, by_entity in points_by_variable.items()
+        for entity, points in by_entity.items()
+        if (sv, entity) in obs_by_pair
+        for point in points
     )
 
     facets = candidate_facet_refs(best)
@@ -286,9 +283,9 @@ def _bulk_scope_series(
                 # this entity: the probe never admitted it there, or the graph
                 # and SDMX disagree. Either way the row does not serve.
                 continue
-            if latest is not None and all(p.date != latest.get(sv) for p in points):
-                # The served place's latest point is older than its variable's latest
-                # period: coverage and SDMX disagree. The scope-partial warning counts it.
+            if latest and all(p.date != period for p in points):
+                # The served place's latest point is older than the read's latest period:
+                # coverage and SDMX disagree. The scope-partial warning counts it.
                 short_of_latest.append((sv, entity))
                 continue
             key = (sv, (("observationAbout", entity),))
@@ -298,7 +295,7 @@ def _bulk_scope_series(
     if short_of_latest:
         logger.warning(
             "coverage index and the scope read disagree: %d served places held no point at "
-            "their variable's latest period and are not served: %r",
+            "the read's latest period and are not served: %r",
             len(short_of_latest),
             short_of_latest,
         )
@@ -363,7 +360,7 @@ def _bulk_scope_series(
                 f"resolved scope; {len(uncovered)} "
                 + ("place has" if len(uncovered) == 1 else "places have")
                 + " no data on the selected observation facet"
-                + (" in its latest period." if latest is not None else ".")
+                + (" in its latest period." if latest else ".")
             ),
         )
     return observations, left_out_warning(converted, also=warn)

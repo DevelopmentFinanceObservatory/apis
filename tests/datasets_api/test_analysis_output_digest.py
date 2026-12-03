@@ -75,18 +75,21 @@ def test_a_quotient_names_its_variable_as_the_contract_vector_does() -> None:
 
 
 def test_a_deep_chain_of_minting_steps_names_each_variable_in_35_characters() -> None:
-    # 32 steps fit the 64-node bound. A name that held its inputs' names as text would double
-    # with each step and pass gigabytes here.
+    # 31 steps over 32 roots fit the 64-node bound. A name that held its inputs' names as text
+    # would double with each step and pass gigabytes here. Each step adds a root, since a share
+    # of a share refuses (`quotient_of_side_unit_unsupported`).
     tree: object = dataset(AID, AID_V1)
-    for _ in range(32):
-        tree = step("share_of", tree)
+    for _ in range(31):
+        tree = step(
+            "sum_of", tree, dataset(AID, AID_V1), on={"financingRecipient": "financingRecipient"}
+        )
 
     computed = compute_analysis(
         AnalysisRequest.model_validate({"tree": tree}), source=source(Stores())
     )
     names = minted_variable_names(computed.evaluation.tree, computed.root_variables)
 
-    assert len(set(names.values())) == 32
+    assert len(set(names.values())) == 31
     assert all(re.fullmatch(r"mv_[0-9a-f]{32}", name) for name in names.values())
 
 

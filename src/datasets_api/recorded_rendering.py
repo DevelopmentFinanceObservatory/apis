@@ -35,6 +35,7 @@ from typing import cast
 from pydantic import ValidationError
 
 from dataset_store.snapshot import ManifestFacts, StoredVersion
+from datasets_api.groupby import latest_window_spans_years, refuse_mixed_latest_sum
 from datasets_api.mint_models import GroupbyOptions, MintOptions
 from datasets_api.party_totals import TRACE_KEY, PartyTotalsCut
 from datasets_api.render import (
@@ -157,6 +158,44 @@ def mintings_rendered_under(
         if link.rendered_under.get(head_content_version)
         == link_stamp(code_index_stamp, link.rendering)
     )
+
+
+def refuse_summed_version(
+    version: StoredVersion | None,
+    applied_window: Mapping[str, object] | None,
+    renderings: Iterable[Mapping[str, object]],
+) -> None:
+    """Refuse a read of `version`, a derived version that may hold a groupby's summed rows,
+    when its stored applied window `applied_window`, its base's, is `latest` and spans several
+    years (`groupby.refuse_mixed_latest_sum`), as a render of that groupby refuses
+    (`groupby.refuse_stored_mixed_latest_sum`).
+
+    A version recording `frame_summed` false is a party-totals cut and passes. One recording
+    no groupby file among the files linked under it, `renderings`, holds no sum and passes.
+    Otherwise a version recording `frame_summed` true holds a sum and refuses. One recorded
+    before versions stated it (`frame_summed` null) is told apart by its files: linking its
+    cut's own file, a cut with no groupby, names it the cut, which passes. Otherwise its
+    groupby files cannot say whether its frame is a sum or a cut whose files a later groupby
+    rendered, and it refuses.
+
+    Raises:
+        RollupNotSummableError: `version` may sum the StatVars of such a frame.
+    """
+    if (
+        version is None
+        or version.base_content_version is None
+        or version.frame_summed is False
+        or not latest_window_spans_years(applied_window)
+    ):
+        return
+    mintings = recorded_mintings(renderings)
+    if not any(minting.groupby is not None for minting in mintings):
+        return
+    if version.frame_summed is None and any(
+        minting.groupby is None and minting.without_party_totals for minting in mintings
+    ):
+        return
+    refuse_mixed_latest_sum(applied_window)
 
 
 def records_plain_file(renderings: Iterable[Mapping[str, object]]) -> bool:

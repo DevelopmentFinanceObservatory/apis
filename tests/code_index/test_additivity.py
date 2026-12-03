@@ -98,6 +98,10 @@ def _described(**shape: object) -> dict[str, object]:
         pytest.param(
             (_CRS_ODA,), _pinned(_CRS_ODA), ("Per1000Persons",), False, True, id="rate_unit"
         ),
+        # A growth of ODA is a fraction of its start value: no total adds over its entities.
+        pytest.param(
+            (_CRS_ODA,), _pinned(_CRS_ODA), ("RelativeChange",), False, True, id="growth_rate"
+        ),
         pytest.param((_CRS_ODA,), _pinned(_CRS_ODA), ("Year",), None, None, id="other_unit"),
         pytest.param((_CRS_ODA,), _pinned(_CRS_ODA), (), None, None, id="no_unit"),
     ],
