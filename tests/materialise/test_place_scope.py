@@ -891,32 +891,58 @@ def _one_settle_thread(monkeypatch) -> ThreadPoolExecutor:
     pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="place-scope-test")
     monkeypatch.setattr(place_scope, "_pool", pool)
     monkeypatch.setattr(place_scope, "AVAILABILITY_WORKERS", 1)
+    monkeypatch.setattr(place_scope, "AWAITED_RESERVE", 0)
     monkeypatch.setattr(place_scope, "EVERY_PLACE_SECONDS", 0.0)
     return pool
 
 
-def test_a_saturated_pool_gives_countries_for_the_request_and_queues_the_read(monkeypatch):
+def test_a_call_arriving_at_a_busy_pool_waits_its_window_for_its_read(monkeypatch):
+    """Every settle thread runs a read when `D` arrives. The call queues `D`, waits, and
+    takes its every-place scope once `A` frees the thread inside the window."""
     pool = _one_settle_thread(monkeypatch)
     release = threading.Event()
     availability = _Availability(data=[("D", _AFRICA)], blocked={"A": release})
     graph = _Graph(admitted=_ADMITTED)
     read_default_presence(graph=graph, availability=availability, stat_vars=["A"])
+    monkeypatch.setattr(place_scope, "EVERY_PLACE_SECONDS", SETTLE_DEADLINE_SECONDS)
+    threading.Timer(0.2, release.set).start()
 
     presence = read_default_presence(graph=graph, availability=availability, stat_vars=["D"])
 
-    assert presence.scope("D") == _countries_of_d()
-    assert presence.unsettled == {"D"}
-    assert presence.cold_reads == 0
-    # `D` waits behind `A` and has not been read.
-    assert availability.read_stat_vars() == ["A"]
-    assert memo_stats()["in_flight"] == 2
+    assert presence.scope("D") == DefaultPlaceScope(places=(_AFRICA,), every_place=True)
+    assert (presence.unsettled, presence.cold_reads) == (frozenset(), 1)
+    assert availability.read_stat_vars() == ["A", "D"]
+    pool.shutdown()
 
+
+def test_reads_no_call_waits_for_leave_threads_for_reads_a_call_waits_for(monkeypatch):
+    """`U1` and `U2` pass the per-request cap, so no call waits for them, and they may hold
+    one of the two settle threads. `U2` waits while `U1` runs, and a later call's `B` takes
+    the free thread at once."""
+    pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="place-scope-test")
+    monkeypatch.setattr(place_scope, "_pool", pool)
+    monkeypatch.setattr(place_scope, "AVAILABILITY_WORKERS", 2)
+    monkeypatch.setattr(place_scope, "AWAITED_RESERVE", 1)
+    monkeypatch.setattr(place_scope, "MAX_COLD_READS_PER_REQUEST", 1)
+    monkeypatch.setattr(place_scope, "EVERY_PLACE_SECONDS", 2.0)
+    release = threading.Event()
+    availability = _Availability(
+        data=[("A", _KEN), ("B", _AFRICA)], blocked={"U1": release, "U2": release}
+    )
+    graph = _Graph(admitted=_ADMITTED)
+    first = read_default_presence(
+        graph=graph, availability=availability, stat_vars=["A", "U1", "U2"]
+    )
+
+    second = read_default_presence(graph=graph, availability=availability, stat_vars=["B"])
+
+    assert first.unsettled == {"U1", "U2"}
+    assert second.scope("B") == DefaultPlaceScope(places=(_AFRICA,), every_place=True)
+    assert second.unsettled == frozenset()
+    assert "U2" not in availability.read_stat_vars()
     release.set()
     _drain()
-    settled = read_default_presence(graph=graph, availability=availability, stat_vars=["D"])
-
-    assert settled.scope("D") == DefaultPlaceScope(places=(_AFRICA,), every_place=True)
-    assert availability.read_stat_vars() == ["A", "D"]
+    assert sorted(availability.read_stat_vars()) == ["A", "B", "U1", "U2"]
     pool.shutdown()
 
 
@@ -981,13 +1007,14 @@ def test_a_read_two_lanes_hold_runs_once(monkeypatch):
     assert availability.read_stat_vars() == ["W0", "W1"]
 
 
-def test_a_read_arriving_at_a_full_queue_is_dropped(monkeypatch):
+def test_a_read_no_call_waits_for_arriving_at_a_full_queue_is_dropped(monkeypatch):
     pool = _one_settle_thread(monkeypatch)
     monkeypatch.setattr(place_scope, "MAX_QUEUED_SETTLES", 0)
     release = threading.Event()
     availability = _Availability(data=[("D", _AFRICA)], blocked={"A": release})
     graph = _Graph(admitted=_ADMITTED)
     read_default_presence(graph=graph, availability=availability, stat_vars=["A"])
+    monkeypatch.setattr(place_scope, "MAX_COLD_READS_PER_REQUEST", 0)
 
     presence = read_default_presence(graph=graph, availability=availability, stat_vars=["D"])
 
@@ -1000,8 +1027,8 @@ def test_a_read_arriving_at_a_full_queue_is_dropped(monkeypatch):
 
 
 def test_a_lone_request_reads_on_every_settle_thread(monkeypatch):
-    """A request queueing more reads than the pool has threads runs one on each thread, and
-    the rest as threads free."""
+    """A request queueing more reads than the pool has threads runs one on each thread, in
+    `stat_vars` order, and the rest as threads free. It waits for every one of them."""
     monkeypatch.setattr(place_scope, "EVERY_PLACE_SECONDS", 0.0)
     release = threading.Event()
     wide = [f"W{i:02}" for i in range(40)]
@@ -1014,7 +1041,7 @@ def test_a_lone_request_reads_on_every_settle_thread(monkeypatch):
     while len(availability.reads) < AVAILABILITY_WORKERS and time.monotonic() < deadline:
         time.sleep(0.01)
 
-    assert presence.cold_reads == AVAILABILITY_WORKERS
+    assert presence.cold_reads == len(wide)
     assert availability.read_stat_vars() == wide[:AVAILABILITY_WORKERS]
     release.set()
     _drain()

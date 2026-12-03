@@ -4,6 +4,7 @@ reaches the refusal Search answers it with."""
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Iterator, Mapping, Sequence
 from concurrent.futures import wait
 
@@ -20,6 +21,7 @@ from materialise.place_scope import (
 )
 from search.engine.app import classify_search_exception
 from search.engine.clients.graph_client import LiveGraphClient
+from search.engine.degraded_reads import recording_degraded_reads
 from search.engine.errors import GraphInfraError, GraphReadFailure
 from search.engine.place import default_place_scope_message, read_default_presence
 
@@ -37,11 +39,19 @@ def _fresh_memo() -> Iterator[None]:
 
 
 class _Availability:
-    """Answers each read with `places`, or raises `error`; records the StatVars read."""
+    """Answers each read with `places`, or raises `error`, once `release` is set; records the
+    StatVars read."""
 
-    def __init__(self, places: Sequence[str] = (), *, error: Exception | None = None) -> None:
+    def __init__(
+        self,
+        places: Sequence[str] = (),
+        *,
+        error: Exception | None = None,
+        release: threading.Event | None = None,
+    ) -> None:
         self._places = list(places)
         self._error = error
+        self._release = release
         self.reads: list[tuple[str, ...]] = []
 
     def source_key(self) -> str:
@@ -49,6 +59,8 @@ class _Availability:
 
     def availability_values(self, *, variables: Sequence[str], **_: object) -> list[str]:
         self.reads.append(tuple(variables))
+        if self._release is not None:
+            assert self._release.wait(timeout=10)
         if self._error is not None:
             raise self._error
         return self._places
@@ -144,6 +156,39 @@ def test_the_graph_client_reads_a_un_variables_availability():
 
     assert (sdmx.reads, un.reads) == ([], [(_UN_SV,)])
     assert presence.consulted_scope(_UN_SV).places == (_KEN,)
+
+
+@pytest.mark.parametrize(
+    ("places", "error", "degraded"),
+    [
+        pytest.param(
+            (),
+            SdmxCapExceededError("too many places", cap_kind="values", cap=5000, observed=5001),
+            False,
+            id="settles-to-its-countries",
+        ),
+        pytest.param([_AFRICA, _KEN], None, True, id="settles-to-every-place"),
+    ],
+)
+def test_a_read_that_settled_after_the_window_at_the_scope_used_notes_nothing(
+    monkeypatch, places, error, degraded
+):
+    """The read outlasts the request's window, so the request takes Kenya, its countries.
+    A decision consulting the scope after the read settled notes it unsettled only when the
+    settled scope differs."""
+    monkeypatch.setattr(place_scope, "EVERY_PLACE_SECONDS", 0.0)
+    release = threading.Event()
+    graph = _Graph(nodes=[_AFRICA, _KEN], countries=[_KEN])
+    presence = _read(graph, _Availability(places, error=error, release=release), [_SV])
+    release.set()
+    while flights := list(place_scope._flights.values()):
+        wait(flights)
+
+    with recording_degraded_reads() as lost:
+        scope = presence.consulted_scope(_SV)
+
+    assert scope == DefaultPlaceScope(places=(_KEN,), every_place=False)
+    assert lost.degraded is degraded
 
 
 _READ_FAILURES = pytest.mark.parametrize(

@@ -79,6 +79,7 @@ from search.engine.region.state import (
     EngineOptions,
     ResolveState,
     _elected_stat_vars,
+    presence_stat_vars,
 )
 from search.engine.retrieval import bound_values
 from search.engine.retrieval.bound_values import (
@@ -849,6 +850,13 @@ def _value_state(shape: ShapeDraft) -> ResolveState:
             lambda shape: list(_stand_in_members(shape, [_imf()])),
             [_IMF_GG],
             id="stand-in-members",
+        ),
+        # The members the answer serves lead the presence read, ahead of the recalled
+        # member the availability check probes, so the read waits for them first.
+        pytest.param(
+            lambda shape: presence_stat_vars(shape, [_imf()], RoleKeys()),
+            [_IMF_GG, _BONDS],
+            id="presence-read-served-first",
         ),
         pytest.param(_sibling_walk_seeds, [(_BONDS,)], id="sibling-walk-seeds-recalled"),
         pytest.param(

@@ -23,6 +23,7 @@ from materialise.place_scope import (
     DefaultScopeUnknownError,
     PlaceScopeReadError,
     is_worldwide,
+    union_of_scopes,
 )
 from search.engine.degraded_reads import note_unsettled_scope
 from search.engine.errors import GraphReadFailure
@@ -95,9 +96,11 @@ class ConsultedPresence:
     A decision reads a StatVar's scope only through `consulted_scope`, `consulted_union` and
     `consulted_any_places`, which note a scope that is a countries fallback this request
     alone took (`degraded_reads.note_unsettled_scope`), so the answer the decision shapes
-    stays out of the response cache. A cache warm reads through `warming_places`, which
-    notes nothing, and `covers` reads no scope. A presence no decision consults notes
-    nothing. The read itself stays private, so Search cannot read a scope around them."""
+    stays out of the response cache. They note nothing for a StatVar whose read has since
+    settled at the scope the request took (`DefaultPresence.current_scope`), as a read that
+    settles to its countries after the request's window does. A cache warm reads through
+    `warming_places`, which notes nothing, and `covers` reads no scope. A presence no
+    decision consults notes nothing. The read itself stays private, so Search cannot read a scope around them."""
 
     __slots__ = ("_presence",)
 
@@ -129,25 +132,23 @@ class ConsultedPresence:
         return self if presence is self._presence else ConsultedPresence(presence)
 
     def consulted_scope(self, stat_var: str) -> DefaultPlaceScope:
-        """The default scope of `stat_var`, for a decision that reads it."""
-        scope = self._presence.scope(stat_var)
+        """The default scope of `stat_var` (`DefaultPresence.current_scope`), for a decision
+        that reads it."""
+        scope = self._presence.current_scope(stat_var)
         if not scope.settled:
             note_unsettled_scope(stat_var)
         return scope
 
     def consulted_union(self, stat_vars: Iterable[str]) -> DefaultPlaceScope:
-        """The union of the default scopes of `stat_vars` (`DefaultPresence.union_scope`), each
-        read through `consulted_scope`."""
-        stat_vars = list(dict.fromkeys(stat_vars))
-        for stat_var in stat_vars:
-            self.consulted_scope(stat_var)
-        return self._presence.union_scope(stat_vars)
+        """The union of the default scopes of `stat_vars` (`place_scope.union_of_scopes`),
+        each read through `consulted_scope`."""
+        return union_of_scopes(self.consulted_scope(sv) for sv in dict.fromkeys(stat_vars))
 
     def consulted_any_places(self, stat_vars: Iterable[str]) -> bool:
         """Whether the default scope of any of `stat_vars` holds a place. A settled scope
         holding one answers alone; otherwise the answer rests on every unsettled scope, each
         consulted. Neither the answer nor the note depends on the order of `stat_vars`."""
-        scopes = {sv: self._presence.scope(sv) for sv in stat_vars}
+        scopes = {sv: self._presence.current_scope(sv) for sv in stat_vars}
         if any(scope.places for scope in scopes.values() if scope.settled):
             return True
         unsettled = [sv for sv, scope in scopes.items() if not scope.settled]
