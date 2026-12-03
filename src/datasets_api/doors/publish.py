@@ -865,6 +865,7 @@ def record_published_frame(
     run_warnings: RunWarnings | None = None,
     steps: Sequence[Step] | None = None,
     enrichment: EnrichmentLookup | None = None,
+    refuse_steps: Callable[[], None] | None = None,
 ) -> PublishResult:
     """Record the frame `stored` names and verify the stored version, holding no reservation.
 
@@ -895,6 +896,10 @@ def record_published_frame(
     (`RecipeStore.write_recipe`). The check can read records, so it runs here, holding
     nothing, and the stored bytes stay unlinked in the working tier.
 
+    `refuse_steps`, when given, runs once the inventory rows are written and the recipe is
+    accepted, and raises to refuse the posted `steps` (the door's `reporters_summed` check), so
+    that refusal leaves the stored objects inventoried too.
+
     `steps` go to the version's description record, written in the version row's transaction
     (`version_descriptions.publish_describer`), `None` when the publish carried none. A pair
     already recorded gets its record when it holds none, and a record holding `steps: null`
@@ -921,6 +926,8 @@ def record_published_frame(
             refused = recipe_store.write_refusal(recipe_record)
         if refused is not None:
             raise refused
+    if refuse_steps is not None:
+        refuse_steps()
 
     with phase("lineage"):
         inputs = lineage_inputs(
@@ -1562,7 +1569,6 @@ def _publish_job(
             assert rejected is not None
             raise PublishBodyRejected(rejected)
     request = published.request
-    _refuse_posted_reporters_summed(request, deps=deps, model=reader.body_model)
     return record_published_frame(
         published.stored,
         input_content_versions=request.input_content_versions,
@@ -1579,6 +1585,9 @@ def _publish_job(
         recipe_store=deps.recipe_store,
         steps=request.steps,
         enrichment=deps.enrichment,
+        refuse_steps=lambda: _refuse_posted_reporters_summed(
+            request, deps=deps, model=reader.body_model
+        ),
     )
 
 

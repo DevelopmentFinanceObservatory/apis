@@ -412,7 +412,7 @@ def test_a_publish_writing_a_posted_reporters_summed_is_refused(first: str | Non
     warning row: a client's flag names no overlap policy and no reporters, so no row can hold
     it. A publish whose posted steps would be written with the flag, a first publish or one
     filling a record published without steps, is refused at the flag, and the record is left
-    as it was."""
+    as it was. Its stored frame and frame file stay inventoried, as a refused recipe's do."""
     store = FakeVersionRecordDatasetStore()
     client = datasets_client(store, with_description_store=True)
     if first == "stepless":
@@ -427,6 +427,9 @@ def test_a_publish_writing_a_posted_reporters_summed_is_refused(first: str | Non
     assert body["code"] == "request_invalid"
     assert body["pointer"] == f"/steps/{len(steps) - 1}/reporters_summed"
     record = read_record(store, subject_id=OPS_ID, content_version=OCV)
+    with store.transaction() as tx:
+        inventoried = tx.fetch_one("SELECT COUNT(*) AS n FROM datasets.artifact_inventory", ())
+    assert inventoried is not None and inventoried["n"] == 2
     if first is None:
         assert version_rows(store, OPS_ID) == set()
     else:
