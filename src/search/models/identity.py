@@ -48,25 +48,27 @@ Empty strings remain valid because the core accepts them.
 class IdentityBindingValue(StrictModel):
     """A single bound dcid, in the identity core's own binding wire shape."""
 
-    state: Literal["value"] = "value"
+    state: Literal["value"] = Field(default="value", description="`value` for a single bound code")
     ref: IdentityString = Field(description="the bound dcid")
 
 
 class IdentityBindingSet(StrictModel):
     """A bound dcid set, in the identity core's own binding wire shape."""
 
-    state: Literal["set"] = "set"
+    state: Literal["set"] = Field(default="set", description="`set` for a set of bound codes")
     refs: list[IdentityString] = Field(
         min_length=1,
         max_length=1024,
-        description="the bound dcids (dfo_spec_kit sorts and de-duplicates)",
+        description="the bound dcids, sorted and without repeats",
     )
 
 
 class IdentityBindingUnbound(StrictModel):
     """An unbound slot/facet binding."""
 
-    state: Literal["unbound"] = "unbound"
+    state: Literal["unbound"] = Field(
+        default="unbound", description="`unbound` for a slot or facet left unbound"
+    )
 
 
 class IdentityBindingExact(StrictModel):
@@ -78,7 +80,9 @@ class IdentityBindingExact(StrictModel):
     No engine `Binding` arm maps onto this state and no minting site
     produces it -- see `IdentityBinding`'s own docstring."""
 
-    state: Literal["exact"] = "exact"
+    state: Literal["exact"] = Field(
+        default="exact", description="`exact` for a code denoted alone, without its subtree"
+    )
     ref: IdentityString = Field(description="the bound dcid, denoting that code alone")
 
 
@@ -183,7 +187,9 @@ class IdentityFacetValueRequest(StrictModel):
     distinguishes it from `IdentityBindingValue`'s `ref` form (see
     `_facet_binding_tag`, this union's discriminator)."""
 
-    state: Literal["value"] = "value"
+    state: Literal["value"] = Field(
+        default="value", description="`value` for a facet bound by a unit request"
+    )
     request: IdentityUnitRequest = Field(description="the completed unit-conversion request")
 
 
@@ -196,7 +202,9 @@ class IdentityFacetValueNationalCurrency(StrictModel):
     Mirrors the identity core's national-currency binding (`docs/identity-v1.md` in
     `spec-kit`)."""
 
-    state: Literal["value"] = "value"
+    state: Literal["value"] = Field(
+        default="value", description="`value` for a facet bound to each entity's own currency"
+    )
     national_currency: IdentityCurrencyRole = Field(
         description="the entity role whose bound entity's own currency the facets carry"
     )
@@ -216,7 +224,9 @@ class IdentityFacetValueAbsent(StrictModel):
     `spec-kit`). `ref` serialises as `null` even under `exclude_none`, since
     the identity core refuses a value binding with neither `ref` nor `request`."""
 
-    state: Literal["value"] = "value"
+    state: Literal["value"] = Field(
+        default="value", description="`value` for a facet bound to no declared value"
+    )
     ref: None = Field(description="null: the facet declares no value on this axis")
 
     @model_serializer(mode="wrap")
@@ -331,19 +341,21 @@ class _IdentityWindowOptIn(StrictModel):
 class IdentityWindowAll(_IdentityWindowOptIn):
     """No date signal was requested at all."""
 
-    kind: Literal["all"] = "all"
+    kind: Literal["all"] = Field(default="all", description="`all` when the request names no date")
 
 
 class IdentityWindowLatest(_IdentityWindowOptIn):
     """An explicit latest-ask: re-resolve to whatever year is CURRENTLY latest."""
 
-    kind: Literal["latest"] = "latest"
+    kind: Literal["latest"] = Field(
+        default="latest", description="`latest` when the request asks for the latest year"
+    )
 
 
 class IdentityWindowRange(_IdentityWindowOptIn):
     """A concrete requested date range; at least one bound is always present."""
 
-    kind: Literal["range"] = "range"
+    kind: Literal["range"] = Field(default="range", description="`range` for a date range")
     start_year: int | None = Field(
         default=None,
         ge=-_IDENTITY_MAX_SAFE_INTEGER,
@@ -433,7 +445,10 @@ class IdentityShapeSchema(StrictModel):
     describing nothing is invalid: at least one member must be present (see
     `_at_least_one_schema_member`)."""
 
-    kind: Literal["statvar_schema"] = "statvar_schema"
+    kind: Literal["statvar_schema"] = Field(
+        default="statvar_schema",
+        description="`statvar_schema` for a shape described by schema members",
+    )
     population_type: IdentityString | None = Field(
         default=None, description="the graph populationType dcid"
     )
@@ -477,7 +492,9 @@ class IdentityShapePin(StrictModel):
     statvar_set. See `BaseIdentity`'s cross-member validator -- when this arm
     is chosen, `slots` must be empty."""
 
-    kind: Literal["stat_var"] = "stat_var"
+    kind: Literal["stat_var"] = Field(
+        default="stat_var", description="`stat_var` for a shape pinned to one StatVar"
+    )
     id: IdentityString = Field(description="the pinned StatVar's dcid")
 
 

@@ -59,24 +59,14 @@ class OptionsFor(StrictModel):
 
 
 class OptionsRequest(StrictModel):
-    """Request body for the options door (POST /api/search/options): enumerate
-    the candidate set for one resolved entity role of a posted identity.
+    """The identity to read options for and the role to list them for."""
 
-    An identity block only. The door derives the identity's own StatVar
-    population server-side (engine.options.population.options_population)
-    rather than resolving a Spec through the resubmit path.
-
-    validate_by_name=False (with validate_by_alias=True, the pydantic default
-    pairing made explicit here): the published schema declares only the alias
-    `for`, and this model is otherwise extra="forbid", so a wire body must be
-    rejected for posting the internal Python attribute name `for_` instead --
-    accepting both would let a client bypass the declared schema through the
-    implementation-detail spelling. `for_` exists only because `for` is a
-    Python reserved word and cannot itself be an attribute name; every
-    constructor call (internal code, tests) builds this model through the
-    alias instead, e.g. ``OptionsRequest(identity=..., **{"for": OptionsFor(...)})``.
-    """
-
+    # validate_by_name=False with validate_by_alias=True: the published schema declares only the
+    # alias `for`, so a body that posts the Python attribute name `for_` is refused. `for_` exists
+    # because `for` is a reserved word; callers build this model through the alias, e.g.
+    # ``OptionsRequest(identity=..., **{"for": OptionsFor(...)})``. The identity block is read
+    # without a resubmit: the door derives the identity's own StatVar population server-side
+    # (engine.options.population.options_population).
     model_config = ConfigDict(validate_by_alias=True, validate_by_name=False)
 
     schema_version: Literal[1] = Field(

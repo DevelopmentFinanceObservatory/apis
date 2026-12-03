@@ -40,7 +40,7 @@ class TextOrigin(StrictModel):
     variable text on a request of several, with its whitespace collapsed. Words that text
     does not hold have an empty span at its start."""
 
-    kind: Literal["text"] = "text"
+    kind: Literal["text"] = Field(default="text", description="`text` for this origin")
     text: str = Field(min_length=1, max_length=256, description="the words, as written")
     start: int = Field(ge=0, description="the offset of the first character in the text read")
     end: int = Field(ge=0, description="the offset past the last character in the text read")
@@ -49,7 +49,7 @@ class TextOrigin(StrictModel):
 class ChoiceOrigin(StrictModel):
     """The scope choice an entry was switched on."""
 
-    kind: Literal["choice"] = "choice"
+    kind: Literal["choice"] = Field(default="choice", description="`choice` for this origin")
     choice_id: str = Field(
         min_length=1, max_length=256, description="the ScopeChoice.id the switch was made on"
     )
@@ -89,7 +89,7 @@ class Entry(StrictModel):
 class SlotBinding(StrictModel):
     """An option that binds one what/how slot of the identity."""
 
-    kind: Literal["slot"] = "slot"
+    kind: Literal["slot"] = Field(default="slot", description="`slot` for this binding")
     slot: str = Field(description="the slot's constraint property dcid")
     state: Literal["value", "set"] = Field(description="one code, or a set of codes")
     refs: list[str] = Field(min_length=1, description="the bound code dcids, sorted")
@@ -109,7 +109,7 @@ class SlotBinding(StrictModel):
 class EntitiesBinding(StrictModel):
     """An option that adds entities to one role of the identity, beside its members."""
 
-    kind: Literal["entities"] = "entities"
+    kind: Literal["entities"] = Field(default="entities", description="`entities` for this binding")
     role: RoleAxis = Field(description="the role the entities join")
     add: list[str] = Field(
         description="the entity dcids the option adds, sorted; [] for the members alone"
@@ -119,7 +119,7 @@ class EntitiesBinding(StrictModel):
 class ShapeBinding(StrictModel):
     """An option that sets the identity's measure and netting basis."""
 
-    kind: Literal["shape"] = "shape"
+    kind: Literal["shape"] = Field(default="shape", description="`shape` for this binding")
     measured_property: str = Field(description="the measured property dcid")
     netting_basis: str | None = Field(
         description="the netting basis code dcid; None when the measure carries none"
@@ -137,7 +137,7 @@ class ShapeBinding(StrictModel):
 class ProviderBinding(StrictModel):
     """An option that sets whose spending the answer counts."""
 
-    kind: Literal["provider"] = "provider"
+    kind: Literal["provider"] = Field(default="provider", description="`provider` for this binding")
     scope: ProviderScope = Field(
         description=(
             "bilateral flows alone, with imputed shares of multilateral spending, with core "
@@ -169,7 +169,7 @@ class SideBinding(StrictModel):
     """An option that sets what one flow side of the identity names: the parties as posted,
     or the side's whole, its published total or, with no total, the side left open."""
 
-    kind: Literal["side"] = "side"
+    kind: Literal["side"] = Field(default="side", description="`side` for this binding")
     role: str = Field(description="the identity's role key on the side")
     refs: list[str] = Field(
         description="the dcids the side names, sorted; [] for the side left open"
