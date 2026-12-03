@@ -16,6 +16,7 @@ from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar, copy_context
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta, timezone
+from types import SimpleNamespace
 from typing import Any, Never, cast
 
 import pyarrow as pa
@@ -23,6 +24,7 @@ import pyarrow.parquet as pq
 import pytest
 from dfo_frame_grammar import Frame, canonical_frame_bytes
 from dfo_frame_grammar.grammar import FrameError, derive_columns
+from pydantic.experimental.missing_sentinel import MISSING
 
 from artifact_store import ArtifactLocation, CopyBounds
 from artifact_store.errors import (
@@ -74,15 +76,18 @@ from datasets_api.allowance import (
     AllowanceKind,
     LiveAllowanceLedger,
 )
+from datasets_api.analysis import overlap_policy_key
 from datasets_api.config import DEFAULT_FRAME1_DECODE_MAX_BYTES
+from datasets_api.description_record import served_record
 from datasets_api.manifest import version_document
-from datasets_api.recipe_store import RecipeRecord
+from datasets_api.recipe_store import RecipeRecord, RunWarnings
 from datasets_api.reference_store import ReferenceWrite
 from datasets_api.retention_admission import OpenPinBudgetExhausted, PinBudgetExhausted
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from description.citation import citation_line
 from description.facts import (
     Builds,
+    CaveatFact,
     ComposedVariable,
     ComputedFacts,
     DescriptionRecord,
@@ -122,6 +127,7 @@ from spec_registry.errors import (
 from spec_registry.reader import StoredDefinition
 from tests.code_index.aid_identity import IMPUTED_PROVENANCE, imputed_education_aid_identity
 from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
+from tests.dc_graph.lone_name_mixer import lone_name_client
 from tests.fixtures.provenance import arc_targets
 from tests.graph_release.support import release_at_revision
 from tests.materialise._canonical_frame import (
@@ -337,6 +343,9 @@ class _FakeGraphReader:
 
     def generation_stamp(self) -> GenerationStamp:
         return self._generation.stamp()
+
+    def source_key(self) -> str:
+        return "frame-store-graph"
 
     def node_label(self, dcid: str) -> str | None:
         raise NotImplementedError("not exercised by LiveFrameStore")
@@ -1410,6 +1419,21 @@ def test_load_labels_a_node_of_several_names_as_the_node_door_does(bind_catalogu
     assert resolved.labels["country/ETH"] == "Federal Democratic Republic of Ethiopia"
 
 
+def test_load_labels_a_place_the_mixer_names_only_in_a_batch(bind_catalogue):
+    """The dev mixer answers a one-dcid `->name` read empty for some named places; a card still
+    labels each place by its name when the graph client reads every dcid alone."""
+    snapshots, artifacts, frame_ref, _digest = _happy_path_fixture()
+    names = {"country/ETH": "Ethiopia", "MalariaGrantDisbursements": "Malaria grants"}
+    graph = lone_name_client(names, node_arc_chunk_size=1)
+    store = _store(snapshots=snapshots, artifacts=artifacts, graph=graph)
+    bind_catalogue(FakeCatalogue(build_id="build-1"))
+
+    resolved = store.load(frame_ref=frame_ref)
+
+    assert resolved.labels["country/ETH"] == "Ethiopia"
+    assert resolved.labels["dcid:MalariaGrantDisbursements"] == "Malaria grants"
+
+
 def test_load_labels_the_entities_and_members_a_coverage_warning_counts():
     """An entity or member that served nothing holds no row, so the refs a
     `coverage_below_scope` warning carries join the frame's one label batch."""
@@ -1724,7 +1748,7 @@ def test_a_cached_frame_rereads_its_words_once_its_stamps_change_or_age(
         artifacts=artifacts,
         graph=graph,
         description_reader=_RecordReader(
-            DescriptionRecord.model_construct(computed=None, variables=None)
+            DescriptionRecord.model_construct(computed=None, variables=None, caveats=[], steps=[])
         ),
         now=clock,
     )
@@ -1781,7 +1805,7 @@ def test_a_failed_refresh_of_stale_words_keeps_the_cached_words_until_a_later_re
         artifacts=artifacts,
         graph=graph,
         description_reader=_RecordReader(
-            DescriptionRecord.model_construct(computed=None, variables=None)
+            DescriptionRecord.model_construct(computed=None, variables=None, caveats=[], steps=[])
         ),
         now=clock,
     )
@@ -1835,7 +1859,7 @@ def test_a_failed_refresh_keeps_its_retry_wait_through_a_citation_retry(
         artifacts=artifacts,
         graph=graph,
         description_reader=_RecordReader(
-            DescriptionRecord.model_construct(computed=None, variables=None)
+            DescriptionRecord.model_construct(computed=None, variables=None, caveats=[], steps=[])
         ),
         now=_Clock(),
     )
@@ -1874,7 +1898,7 @@ def _stale_words_store(
         artifacts=artifacts,
         graph=graph,
         description_reader=_RecordReader(
-            DescriptionRecord.model_construct(computed=None, variables=None)
+            DescriptionRecord.model_construct(computed=None, variables=None, caveats=[], steps=[])
         ),
         now=_Clock(),
     )
@@ -1979,7 +2003,7 @@ def test_a_load_caches_its_frame_only_over_the_entry_it_read():
         artifacts=artifacts,
         graph=graph,
         description_reader=_RecordReader(
-            DescriptionRecord.model_construct(computed=None, variables=None)
+            DescriptionRecord.model_construct(computed=None, variables=None, caveats=[], steps=[])
         ),
         now=_Clock(),
     )
@@ -2559,6 +2583,7 @@ def _computed_frame_store(
     clock: _Clock | None = None,
     stored_composed: list[object] | None = None,
     continuations: list[dict[str, object]] | None = None,
+    recipe_reader: _FakeRecipeReader | None = None,
 ) -> tuple[LiveFrameStore, FrameRef, _FakeGraphReader, _RecordReader]:
     """A store over one computed frame of `rows` under `columns`, whose version's record holds
     `composed` and `steps` and whose stored lineage holds `stored_composed` and
@@ -2623,6 +2648,7 @@ def _computed_frame_store(
         code_index=_code_index([_EDUCATION_ROW]),
         description_reader=reader,
         now=clock if clock is not None else _Clock(),
+        recipe_reader=recipe_reader,
     )
     return store, frame_ref, graph, reader
 
@@ -3925,11 +3951,340 @@ def _invalid_stored_record() -> None:
     DescriptionRecord.model_validate({"schema_version": 2})
 
 
+_LEDGER = "provenance/Ledger"
+# A code index whose one dataset, the ledger, declares overlapping accounts among its members.
+_LEDGER_INDEX = SimpleNamespace(
+    datasets={_LEDGER: SimpleNamespace(members_report_overlapping_accounts=True)},
+    provenances_of=lambda dataset: (
+        ("provenance/North", "provenance/South") if dataset == _LEDGER else ()
+    ),
+)
+
+
+_COMBINED_TWO = {
+    "code": "reporters_combined",
+    "severity": "warn",
+    "message": "x",
+    "reporting_organisation_count": 2,
+}
+
+
+@pytest.mark.parametrize(
+    ("warnings", "caveats"),
+    [
+        pytest.param(
+            [_COMBINED_TWO], [CaveatFact(kind="reporters_combined", count=2)], id="combined"
+        ),
+        pytest.param(
+            [{"code": "reporters_summed", "severity": "warn", "message": "x"}],
+            [],
+            id="summed",
+        ),
+        pytest.param([], [], id="none"),
+    ],
+)
+def test_a_dataset_record_s_combined_caveat_is_the_one_its_stored_warnings_give(
+    warnings: list[dict], caveats: list[CaveatFact]
+):
+    """The version record beside a card's frame states the `reporters_combined` caveat its
+    version's stored warnings give, as the description door does
+    (`description_record.served_record`), whatever the frame's cells name. A card counts its
+    drawn rows under the code index's overlap policy whatever the version's trace names
+    (`ResolvedFrame.overlapping_reporters`)."""
+    frame_ref = malaria_ethiopia_frame_ref()
+    rows = [
+        {**row, "reporting_organisation": reporter}
+        for row, reporter in zip(
+            malaria_ethiopia_rows(),
+            ["provenance/North", "provenance/South", "provenance/Elsewhere"] * 3,
+            strict=True,
+        )
+    ]
+    artifacts = _FakeArtifactStore()
+    data = json.dumps(build_frame_doc(role_keys=("recipient",), rows=rows)).encode("utf-8")
+    digest = artifacts.seed(tier=Tier.working, data=data)
+    version = _version(frame_ref)
+    version = replace(version, facts=replace(version.facts, trace={}, warnings=warnings))
+    snapshots = _FakeSnapshotReader(
+        versions={(frame_ref.spec_id, frame_ref.content_version): version},
+        locations={
+            (frame_ref.spec_id, frame_ref.content_version): [
+                _location(digest=digest, tier=Tier.working.value)
+            ]
+        },
+    )
+    stored = _computed_record(_published_ops_frame_ref()).model_copy(
+        update={
+            "id": frame_ref.spec_id,
+            "content_version": frame_ref.content_version,
+            "computed": None,
+            "basis": "mint",
+            "caveats": [],
+        }
+    )
+    store = _store(
+        snapshots=snapshots,
+        artifacts=artifacts,
+        graph=_FakeGraphReader(labels={}),
+        description_reader=_RecordReader(stored),
+        code_index=_LEDGER_INDEX,
+    )
+
+    resolved = store.load(frame_ref=frame_ref)
+
+    assert resolved.description_record is not None
+    assert resolved.description_record.caveats == caveats
+    assert resolved.overlapping_reporters == {"provenance/North", "provenance/South"}
+
+
+@pytest.mark.parametrize(
+    ("first", "then", "caveats"),
+    [
+        pytest.param(
+            [], [_COMBINED_TWO], [CaveatFact(kind="reporters_combined", count=2)], id="added"
+        ),
+        pytest.param([_COMBINED_TWO], [], [], id="removed"),
+    ],
+)
+def test_a_cached_frame_s_record_follows_its_version_s_stored_warnings(
+    first: list[dict], then: list[dict], caveats: list[CaveatFact]
+):
+    """A backfill writes a version's warnings after a card loaded and cached its frame. The
+    next load states the caveat the version's warnings give now, from the cached record and
+    with no frame fetched again."""
+    frame_ref = malaria_ethiopia_frame_ref()
+    artifacts = _FakeArtifactStore()
+    data = json.dumps(
+        build_frame_doc(role_keys=("recipient",), rows=malaria_ethiopia_rows())
+    ).encode("utf-8")
+    digest = artifacts.seed(tier=Tier.working, data=data)
+    key = (frame_ref.spec_id, frame_ref.content_version)
+    version = _version(frame_ref)
+    snapshots = _FakeSnapshotReader(
+        versions={key: replace(version, facts=replace(version.facts, warnings=first))},
+        locations={key: [_location(digest=digest, tier=Tier.working.value)]},
+    )
+    stored = _computed_record(_published_ops_frame_ref()).model_copy(
+        update={
+            "id": frame_ref.spec_id,
+            "content_version": frame_ref.content_version,
+            "computed": None,
+            "basis": "mint",
+            "caveats": [],
+        }
+    )
+    store = _store(
+        snapshots=snapshots,
+        artifacts=artifacts,
+        graph=_FakeGraphReader(labels={}),
+        description_reader=_RecordReader(stored),
+        code_index=_LEDGER_INDEX,
+    )
+    store.load(frame_ref=frame_ref)
+    snapshots.versions[key] = replace(version, facts=replace(version.facts, warnings=then))
+
+    resolved = store.load(frame_ref=frame_ref)
+
+    assert resolved.description_record is not None
+    assert resolved.description_record.caveats == caveats
+    assert artifacts.calls.count(("get", Tier.working, digest)) == 1
+
+
+def test_a_cached_computed_frame_s_record_follows_its_serving_run_row():
+    """A run writes a warning row for a computed frame after a card loaded and cached it. The
+    next load states the `reporters_combined` caveat and the last step's count the row gives,
+    from the cached record, with no frame fetched again. It reads the pair's run warning rows
+    alone, never the recipe body, which a cache hit holds no use for."""
+    recipes = _FakeRecipeReader()
+    store, frame_ref, _, _ = _computed_frame_store(
+        rows=_ZAMBIA_GROWTH_ROWS,
+        columns=[
+            "stat_var",
+            "observationAbout",
+            "time_period",
+            "value",
+            "unit",
+            "measurementMethod",
+            "provenance",
+        ],
+        steps=[
+            {"id": "s1", "op": "retrieve", "input": _version_input("Gross saving", "5")},
+            {"id": "s2", "op": "growth", "input": "s1", "stat_var": "ops_growth"},
+        ],
+        recipe_reader=recipes,
+    )
+    recipes.put(frame_ref, anchor=None)
+    first = store.load(frame_ref=frame_ref)
+    assert first.description_record is not None
+    assert first.description_record.caveats == []
+    recipes.run_warnings[(frame_ref.spec_id, frame_ref.content_version)] = [
+        RunWarnings(
+            policy_key=overlap_policy_key(frozenset()),
+            overlapping_reporters=frozenset(),
+            summed_reporters=frozenset(),
+            warnings=(_COMBINED_TWO,),
+        )
+    ]
+    recipe_reads, warning_reads = recipes.reads, recipes.warning_reads
+
+    resolved = store.load(frame_ref=frame_ref)
+
+    assert resolved.description_record is not None
+    assert resolved.description_record.caveats == [CaveatFact(kind="reporters_combined", count=2)]
+    assert [step.reporters_combined for step in resolved.description_record.steps or []] == [
+        MISSING,
+        2,
+    ]
+    assert (recipes.reads, recipes.warning_reads) == (recipe_reads, warning_reads + 1)
+
+
+def test_an_unsettled_card_with_a_reporter_warning_keeps_its_words_through_a_recheck():
+    """A computed frame whose record holds `steps: null` is read again once the recheck wait
+    passes. Its run row warns `reporters_combined`, which the load states on the way out; the
+    cache holds the stored record, so the record read again is unchanged and the load re-reads
+    no label, citation or anchor."""
+    clock = _Clock()
+    recipes = _FakeRecipeReader()
+    store, frame_ref, graph, _ = _computed_frame_store(
+        rows=_ZAMBIA_GROWTH_ROWS,
+        columns=[
+            "stat_var",
+            "observationAbout",
+            "time_period",
+            "value",
+            "unit",
+            "measurementMethod",
+            "provenance",
+        ],
+        steps=None,
+        clock=clock,
+        recipe_reader=recipes,
+    )
+    recipes.put(frame_ref, anchor=None)
+    recipes.run_warnings[(frame_ref.spec_id, frame_ref.content_version)] = [
+        RunWarnings(
+            policy_key=overlap_policy_key(frozenset()),
+            overlapping_reporters=frozenset(),
+            summed_reporters=frozenset(),
+            warnings=(_COMBINED_TWO,),
+        )
+    ]
+    first = store.load(frame_ref=frame_ref)
+    reads = (graph.calls, list(graph.node_arcs_many_calls), recipes.warning_reads)
+    clock.pass_recheck()
+
+    again = store.load(frame_ref=frame_ref)
+
+    assert first.description_record is not None and again.description_record is not None
+    assert again.description_record.caveats == [CaveatFact(kind="reporters_combined", count=2)]
+    assert (graph.calls, graph.node_arcs_many_calls) == reads[:2]
+    assert recipes.warning_reads > reads[2]
+
+
+_SUMMED_WARNING = {"code": "reporters_summed", "severity": "warn", "message": "summed"}
+
+
+def test_a_computed_record_keeps_the_step_its_run_flagged_summed():
+    """A share of a filter over a root whose version summed reporters: the run flagged the
+    retrieve step, and the warning names no step, so a read keeps that flag and its caveat
+    rather than moving them to the last step."""
+    record = _computed_record(_published_ops_frame_ref()).model_copy(
+        update={
+            "schema_version": 4,
+            "steps": _steps(
+                {
+                    "id": "s1",
+                    "op": "retrieve",
+                    "input": _version_input("Gross saving", "5"),
+                    "reporters_summed": True,
+                },
+                {"id": "s2", "op": "filter", "input": "s1"},
+                {"id": "s3", "op": "share_of", "input": "s2"},
+            ),
+            "caveats": [CaveatFact(kind="reporters_summed", step="s1")],
+        }
+    )
+
+    served = served_record(record, warnings=[_SUMMED_WARNING])
+
+    assert [step.reporters_summed for step in served.steps or []] == [True, MISSING, MISSING]
+    assert served.caveats == [CaveatFact(kind="reporters_summed", step="s1")]
+
+
+def _steps(*steps: dict[str, object]) -> list[Step]:
+    return [Step.model_validate(step) for step in steps]
+
+
+def _dataset_record(*, steps: list[dict[str, object]], caveats: list[CaveatFact]):
+    """A dataset version's record, of schema version 4, holding `steps` and `caveats`."""
+    return _computed_record(_published_ops_frame_ref()).model_copy(
+        update={
+            "computed": None,
+            "basis": "mint",
+            "schema_version": 4,
+            "steps": _steps(*steps),
+            "caveats": caveats,
+        }
+    )
+
+
+def test_a_record_whose_reporter_caveat_stands_is_served_as_stored():
+    """The stored `reporters_summed` caveat leads a projected one, and the warnings hold
+    `reporters_summed`, so the read changes nothing and keeps their order."""
+    caveats = [
+        CaveatFact(kind="reporters_summed", step="s2"),
+        CaveatFact(kind="estimated", periods=["2024"]),
+    ]
+    record = _dataset_record(
+        steps=[
+            {"id": "s1", "op": "retrieve", "input": _version_input("Gross saving", "5")},
+            {"id": "s2", "op": "sum_variables", "input": "s1", "reporters_summed": True},
+        ],
+        caveats=caveats,
+    )
+
+    served = served_record(record, warnings=[_SUMMED_WARNING])
+
+    assert served is record
+    assert [caveat.kind for caveat in served.caveats or []] == ["reporters_summed", "estimated"]
+
+
+def test_a_summed_dataset_record_with_no_sum_step_keeps_its_stored_caveat():
+    """No step of the record can carry the flag, so the `reporters_summed` caveat it stores
+    stands while the warnings hold that code."""
+    caveat = CaveatFact(kind="reporters_summed", step="s1")
+    record = _dataset_record(
+        steps=[{"id": "s1", "op": "retrieve", "input": _version_input("Gross saving", "5")}],
+        caveats=[caveat],
+    )
+
+    served = served_record(record, warnings=[_SUMMED_WARNING])
+
+    assert served.caveats == [caveat]
+
+
+def test_a_computed_record_whose_caveats_are_unknown_still_states_its_step_count():
+    """The record's caveats are unknown, so they stay unknown, and its last step states the
+    count the warnings give."""
+    record = _computed_record(
+        _published_ops_frame_ref(),
+        steps=[
+            {"id": "s1", "op": "retrieve", "input": _version_input("Gross saving", "5")},
+            {"id": "s2", "op": "growth", "input": "s1", "stat_var": "ops_growth"},
+        ],
+    ).model_copy(update={"caveats": None})
+
+    served = served_record(record, warnings=[_COMBINED_TWO])
+
+    assert served.caveats is None
+    assert [step.reporters_combined for step in served.steps or []] == [MISSING, 2]
+
+
 def test_a_failed_record_read_fails_the_load_before_the_frame_is_fetched():
     """A store outage on the record read raises, so no frame loads without the record its
     version holds; the next load reads the record and fetches the frame once."""
     snapshots, artifacts, frame_ref, digest = _happy_path_fixture()
-    record = DescriptionRecord.model_construct(computed=None, variables=None)
+    record = DescriptionRecord.model_construct(computed=None, variables=None, caveats=[], steps=[])
     reader = _FailingOnceDescriptionReader(record, raise_first=_store_unavailable)
     store = _store(snapshots=snapshots, artifacts=artifacts, description_reader=reader)
 
@@ -3946,7 +4301,7 @@ def test_load_caches_a_frame_with_no_record_when_its_stored_record_fails_validat
     """A stored record that fails validation is logged once as an error, and the frame loads
     and is cached with none, since reading it again returns the same record."""
     snapshots, artifacts, frame_ref, _ = _happy_path_fixture()
-    record = DescriptionRecord.model_construct(computed=None, variables=None)
+    record = DescriptionRecord.model_construct(computed=None, variables=None, caveats=[], steps=[])
     reader = _FailingOnceDescriptionReader(record, raise_first=_invalid_stored_record)
     store = _store(snapshots=snapshots, artifacts=artifacts, description_reader=reader)
 
@@ -4135,7 +4490,9 @@ def test_a_root_frame_s_full_citation_is_read_only_once_the_frame_holds_a_record
 
     undescribed = store.load(frame_ref=frame_ref)
     reads_undescribed = list(_citation_requests(graph))
-    reader.record = DescriptionRecord.model_construct(computed=None, variables=None)
+    reader.record = DescriptionRecord.model_construct(
+        computed=None, variables=None, caveats=[], steps=[]
+    )
     clock.pass_recheck()
     timings = PhaseTimings()
     with collecting(timings):
@@ -4629,11 +4986,14 @@ def test_cache_put_does_not_double_count_bytes_on_a_same_key_overwrite():
 
 
 class _FakeRecipeReader:
-    """Holds recipes by frame pair and counts reads."""
+    """Holds recipes by frame pair and counts reads, of a recipe in `reads` and of run warning
+    rows alone in `warning_reads`."""
 
     def __init__(self) -> None:
         self.recipes: dict[tuple[str, str], RecipeRecord] = {}
+        self.run_warnings: dict[tuple[str, str], list[RunWarnings]] = {}
         self.reads = 0
+        self.warning_reads = 0
 
     def put(
         self,
@@ -4653,6 +5013,18 @@ class _FakeRecipeReader:
     def read_recipe(self, *, spec_id: str, content_version: str) -> RecipeRecord | None:
         self.reads += 1
         return self.recipes.get((spec_id, content_version))
+
+    def read_recipe_with_warnings(
+        self, *, spec_id: str, content_version: str
+    ) -> tuple[RecipeRecord, list[RunWarnings]] | None:
+        recipe = self.read_recipe(spec_id=spec_id, content_version=content_version)
+        if recipe is None:
+            return None
+        return recipe, list(self.run_warnings.get((spec_id, content_version), []))
+
+    def read_run_warnings(self, *, spec_id: str, content_version: str) -> list[RunWarnings]:
+        self.warning_reads += 1
+        return list(self.run_warnings.get((spec_id, content_version), []))
 
 
 _CHAD = {"stat_var": "dcid:MalariaGrantDisbursements", "recipient": "country/TCD"}

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import logging
 import time
 from types import SimpleNamespace
 from typing import cast
@@ -282,12 +283,26 @@ def test_the_answer_and_its_emitted_identity_mint_the_same_members():
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("walk", list(_UNSETTLED_WALKS))
-def test_an_unsettled_walk_leaves_the_sample_and_says_so(walk):
+@pytest.mark.parametrize(
+    ("walk", "reason"),
+    [
+        ("timeout", "budget"),
+        ("graph_failure", "read_failure"),
+        ("incomplete_enumeration", "truncated"),
+        ("undismissed", "undismissed"),
+    ],
+)
+def test_an_unsettled_walk_leaves_the_sample_and_says_so(walk, reason, caplog):
     """A walk that fails a read or runs past its bound settles nothing and marks the
-    request's walks degraded; one that truncates without proof settles nothing, cleanly."""
+    request's walks degraded. One that truncates without proof or leaves a candidate
+    undismissed settles nothing, cleanly. Each logs one ``role_class_walk_failed`` WARNING
+    naming its reason."""
+    caplog.set_level(logging.WARNING, logger="search.engine.retrieval.bound_values")
     shape = _debt_shape(_BY_CREDITOR, _BY_CREDITOR_GUARANTEED)
-    walks = RoleClassWalks(_UNSETTLED_WALKS[walk]())
+    reader = (
+        _WithholdingWalkReader(_BY_CREDITOR) if walk == "undismissed" else _UNSETTLED_WALKS[walk]()
+    )
+    walks = RoleClassWalks(reader)
 
     with recording_degraded_reads() as lost:
         resolution = elected_role_class_shape(
@@ -296,7 +311,13 @@ def test_an_unsettled_walk_leaves_the_sample_and_says_so(walk):
 
     assert resolution.authority is MembershipAuthority.FAILED
     assert resolution.value is shape
-    assert lost.degraded is (walk != "incomplete_enumeration")
+    assert lost.degraded is (walk in ("timeout", "graph_failure"))
+    logged = [
+        (r.levelname, r.getMessage().split(" ")[1])
+        for r in caplog.records
+        if r.getMessage().startswith("role_class_walk_failed")
+    ]
+    assert logged == [("WARNING", f"reason={reason}")]
 
 
 @pytest.mark.parametrize(("walk", "noted"), [("timeout", False), ("graph_failure", True)])

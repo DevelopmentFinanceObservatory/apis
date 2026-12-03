@@ -13,12 +13,12 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, Final
+from typing import Any, Final, NamedTuple
 
 from artifact_publication import POINTER_FILE, VERSIONS_PREFIX
 from artifact_publication.jobs import Ingestion
 
-CATALOGUE_FORMAT_VERSION: Final[int] = 7
+CATALOGUE_FORMAT_VERSION: Final[int] = 8
 """The on-disk shape: file names, Parquet schemas and manifest fields. Every
 artifact lives under its format's own root, so a change to this number
 starts a new, empty root that the next job run fills, and the loader refuses
@@ -47,6 +47,8 @@ DFO_ARCS_FILE: Final[str] = "dfo_arcs.parquet"
 BASE_ARCS_FILE: Final[str] = "base_arcs.parquet"
 SCHEMA_ARCS_FILE: Final[str] = "schema_arcs.parquet"
 ARC_TARGETS_FILE: Final[str] = "arc_targets.parquet"
+WALK_ARCS_FILE: Final[str] = "walk_arcs.parquet"
+WALK_PAGES_FILE: Final[str] = "walk_pages.parquet"
 FAMILIES_FILE: Final[str] = "families.parquet"
 
 _BUILD_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
@@ -160,6 +162,46 @@ class ArcTablesManifest:
     index_presence: IndexPresence = field(default_factory=IndexPresence)
 
 
+class WalkRequest(NamedTuple):
+    """One reverse read of the member walk (`statvar_members.reverse.reverse_request`):
+    the subjects whose `property` arc names `dcid`, narrowed by `filters`, each pair a
+    property and the value it must name, sorted by property."""
+
+    dcid: str
+    property: str
+    filters: tuple[tuple[str, str], ...]
+
+    @classmethod
+    def of(cls, dcid: str, *, property: str, filters: Mapping[str, str] | None) -> WalkRequest:
+        """The request for `dcid` and `property` with `filters` in any order."""
+        return cls(dcid=dcid, property=property, filters=tuple(sorted((filters or {}).items())))
+
+
+@dataclass(frozen=True, slots=True)
+class WalkSelection:
+    """The walk requests whose pages a build reads (`origin_catalogue.walk_table`), and
+    whether they come from a sweep that read every base family's request
+    (`sweep_complete`), which the next build of the same base tables carries."""
+
+    requests: tuple[WalkRequest, ...] = ()
+    sweep_complete: bool = False
+
+
+NO_WALK_SELECTION: Final = WalkSelection()
+"""The selection of a build that reads no walk page."""
+
+
+@dataclass(frozen=True, slots=True)
+class WalkPagesManifest:
+    """The walk pages' part of a manifest: their row counts, their size in memory once
+    decoded (`origin_catalogue.artifact.decode_walk_pages`), and the selection they were
+    read for. The walk arc rows count in `ArcTablesManifest`."""
+
+    row_counts: Mapping[str, int] = field(default_factory=dict)
+    resident_bytes: int = 0
+    selection: WalkSelection = NO_WALK_SELECTION
+
+
 @dataclass(frozen=True, slots=True)
 class FamilyTablesManifest:
     """The family tables' part of a manifest: the number of family rows over the arc
@@ -185,7 +227,7 @@ class CatalogueManifest:
     `un_carried_forward` is set when the build carries its UN rows and their
     entries' facts, refused places and UN tables from an earlier build, and
     `None` when it read them from the UN. `un_mirror` describes the UN tables, `arc_tables` the arc
-    tables and `families` the family tables, which `row_counts` and
+    tables, `families` the family tables and `walk_pages` the walk pages, which `row_counts` and
     `resident_bytes` leave out. `ingestion`
     is the successful `IngestionHistory` row the build's import key names, which
     the coverage manifest records too, and `None` for a build made outside
@@ -206,6 +248,7 @@ class CatalogueManifest:
     un_mirror: UnMirrorManifest = field(default_factory=UnMirrorManifest)
     arc_tables: ArcTablesManifest = field(default_factory=ArcTablesManifest)
     families: FamilyTablesManifest = field(default_factory=FamilyTablesManifest)
+    walk_pages: WalkPagesManifest = field(default_factory=WalkPagesManifest)
     ingestion: Ingestion | None = None
     format_version: int = CATALOGUE_FORMAT_VERSION
 
@@ -258,6 +301,21 @@ class CatalogueManifest:
                 "families": {
                     "row_counts": dict(self.families.row_counts),
                     "resident_bytes": self.families.resident_bytes,
+                },
+                "walk_pages": {
+                    "row_counts": dict(self.walk_pages.row_counts),
+                    "resident_bytes": self.walk_pages.resident_bytes,
+                    "selection": {
+                        "requests": [
+                            {
+                                "dcid": request.dcid,
+                                "property": request.property,
+                                "filters": [list(pair) for pair in request.filters],
+                            }
+                            for request in self.walk_pages.selection.requests
+                        ],
+                        "sweep_complete": self.walk_pages.selection.sweep_complete,
+                    },
                 },
                 "ingestion": None if self.ingestion is None else self.ingestion.to_json(),
                 "format_version": self.format_version,
@@ -319,6 +377,7 @@ class CatalogueManifest:
                 },
                 resident_bytes=int(payload["families"]["resident_bytes"]),
             ),
+            walk_pages=_walk_pages_manifest(payload["walk_pages"]),
             ingestion=(
                 None
                 if (ingestion := payload["ingestion"]) is None
@@ -326,6 +385,25 @@ class CatalogueManifest:
             ),
             format_version=int(payload["format_version"]),
         )
+
+
+def _walk_pages_manifest(payload: Mapping[str, Any]) -> WalkPagesManifest:
+    selection = payload["selection"]
+    return WalkPagesManifest(
+        row_counts={str(k): int(v) for k, v in dict(payload["row_counts"]).items()},
+        resident_bytes=int(payload["resident_bytes"]),
+        selection=WalkSelection(
+            requests=tuple(
+                WalkRequest(
+                    dcid=str(request["dcid"]),
+                    property=str(request["property"]),
+                    filters=tuple((str(key), str(value)) for key, value in request["filters"]),
+                )
+                for request in selection["requests"]
+            ),
+            sweep_complete=bool(selection["sweep_complete"]),
+        ),
+    )
 
 
 def agency_counts_from_json(payload: Mapping[str, Any]) -> UnAgencyCounts:
@@ -350,6 +428,7 @@ __all__ = [
     "FORMAT_ROOT",
     "MANIFEST_FILE",
     "NO_INDEX_PRESENCE",
+    "NO_WALK_SELECTION",
     "POINTER_FILE",
     "PROVENANCES_FILE",
     "PROVENANCE_PLACES_FILE",
@@ -365,6 +444,8 @@ __all__ = [
     "UN_TOPICS_FILE",
     "UN_VARIABLES_FILE",
     "VERSIONS_PREFIX",
+    "WALK_ARCS_FILE",
+    "WALK_PAGES_FILE",
     "WITHHELD_VARIABLES_FILE",
     "ArcTablesManifest",
     "CatalogueManifest",
@@ -375,6 +456,9 @@ __all__ = [
     "UnAgencyCounts",
     "UnCarryForward",
     "UnMirrorManifest",
+    "WalkPagesManifest",
+    "WalkRequest",
+    "WalkSelection",
     "agency_counts_from_json",
     "identity_key",
 ]

@@ -751,7 +751,11 @@ def _flagged_refusal(
 def _role_candidate_facets(
     state: _PromoteState, mat_result: Materialised
 ) -> tuple[dict[str, list[Facet]], dict[str, list[Facet]]]:
-    """Return the windowed and lifetime role candidates for each materialised member."""
+    """Return the windowed and lifetime role candidates for each materialised member.
+
+    Only a method or unit pin is judged on the windowed candidates
+    (`facet_refusals.candidate_facet_refusal`), so an identity pinning neither, such as a
+    source pin alone, reads the index once and passes its lifetime candidates as both."""
     datasets = elected_datasets(mat_result.member_facts)
     years = mat_result.preview_years
     bounds = (years.start_year, years.end_year) if isinstance(years, TimeWindow) else None
@@ -764,7 +768,8 @@ def _role_candidate_facets(
             coverage=state.coverage.index,
         ).items()
     }
-    if bounds is None:
+    windowed_pins = {"measurementMethod", "unit"} & (state.inp.identity.facets or {}).keys()
+    if bounds is None or not windowed_pins:
         return dict(lifetime), lifetime
     in_years = role_bearing_facet_candidates_of(
         stat_vars=list(lifetime),

@@ -136,7 +136,8 @@ class EvaluatedStep:
     together (`calls.VerbCall.reporters_summed`), with the sets of them its values add
     (`calls.VerbCall.summed_reporters`). A value adding two or more rows counts the reporters
     those rows read in every step below it, so a sum over an earlier sum counts the reporters
-    both read (`calls.VerbCall.as_input`)."""
+    both read (`calls.VerbCall.as_input`). `framed_reporters` are the overlapping reporters its
+    result's rows set side by side (`calls.VerbCall.framed_reporters`)."""
 
     node: int
     verb: str
@@ -145,6 +146,7 @@ class EvaluatedStep:
     step: Step | None
     reporters_summed: int = 0
     summed_reporters: pa.Array = field(default_factory=no_sets, repr=False)
+    framed_reporters: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -450,6 +452,7 @@ class _Walk:
                 step=call.step,
                 reporters_summed=call.reporters_summed,
                 summed_reporters=call.summed_reporters,
+                framed_reporters=call.framed_reporters,
             )
         )
         rule = call.carry_rule

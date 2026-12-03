@@ -157,15 +157,23 @@ def _phase_where_places(state: _PromoteState) -> RegionResult | None:
 
         # A subject shape with no posted place probes the countries where its StatVars,
         # the resubmit's membership, have data. The shape holds its family exactly, so the
-        # read covers every member, whatever bindings unbinding leaves.
+        # read covers every member, whatever bindings unbinding leaves. It consults the
+        # members the identity serves, whose scopes the place context takes.
+        takes_presence = not standard_where_dcids and not is_role_bearing(state.shape_draft)
+        served = (
+            identity_served_stat_vars(state.inp.identity, state.shape_draft)
+            if takes_presence
+            else []
+        )
         presence = state.default_presence = (
             read_default_presence(
                 graph=state.graph,
                 sdmx=state.sdmx,
                 stat_vars=presence_stat_vars(state.shape_draft, state.bindings, RoleKeys()),
+                consulted=served,
                 deadline=state.deadline,
             )
-            if not standard_where_dcids and not is_role_bearing(state.shape_draft)
+            if takes_presence
             else None
         )
 
@@ -175,11 +183,7 @@ def _phase_where_places(state: _PromoteState) -> RegionResult | None:
         place = place_context(
             state.shape_draft,
             _posted_place_roles(state, resolved_entities or {}),
-            stat_vars=(
-                identity_served_stat_vars(state.inp.identity, state.shape_draft)
-                if presence is not None
-                else ()
-            ),
+            stat_vars=served,
             presence=presence,
         )
         state.warnings.extend(place.warnings)

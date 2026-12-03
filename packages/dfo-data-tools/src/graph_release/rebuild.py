@@ -31,7 +31,8 @@ declarations refuse the release.
 
 The eval gate copies this file outside its checkouts and runs it as a script in each tree's own
 environment (`scripts/stage_eval_data.py`), so it imports only the DFO layer's functions,
-`dc_graph` and `materialise.errors`, and each app serves the code index its own tree builds.
+`dc_graph`, `materialise.errors` and `origin_catalogue.graph`, reads every name a tree may lack
+with `getattr`, and each app serves the code index its own tree builds.
 """
 
 from __future__ import annotations
@@ -43,7 +44,7 @@ import sys
 import tempfile
 from collections.abc import Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, Final, Protocol
+from typing import TYPE_CHECKING, Final, Protocol, TypedDict
 
 from dc_graph import GraphClient, SubjectPage
 from dc_graph.errors import GraphCapExceededError, GraphReadError
@@ -71,6 +72,7 @@ from graph_release.format import (
 )
 from graph_release.platform import PlatformParts
 from materialise.errors import UpstreamResponseError
+from origin_catalogue import graph as origin_graph
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -209,6 +211,23 @@ def source_release_format(source: Path) -> int:
     raise ReleaseFormatError(f"{source} holds no release of {readable}; it holds {held}")
 
 
+class _GraphClientOptions(TypedDict, total=False):
+    duplicate_lone_node_reads: bool
+
+
+def _graph_client_options() -> _GraphClientOptions:
+    """The `GraphClient` options the running tree's builders set from the environment:
+    `duplicate_lone_node_reads` from `origin_catalogue.graph.DUPLICATE_LONE_NODE_READS_ENV`, read
+    where the tree has it, since a tree whose code predates the setting runs this file too and
+    its `GraphClient` takes no such argument."""
+    from_env = getattr(origin_graph, "duplicate_lone_node_reads_from_env", None)
+    if from_env is None:
+        return _GraphClientOptions()
+    return _GraphClientOptions(
+        duplicate_lone_node_reads=from_env(origin_graph.DUPLICATE_LONE_NODE_READS_ENV)
+    )
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m graph_release.rebuild")
     parser.add_argument("--source", type=Path, required=True, help="a local release root")
@@ -221,6 +240,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         token=os.environ.get(GRAPH_TOKEN_ENV) or None,
         timeout=_GRAPH_TIMEOUT_SECONDS,
         user_agent=_USER_AGENT,
+        **_graph_client_options(),
     ) as graph:
         try:
             manifest = rebuild_dfo_layer(

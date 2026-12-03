@@ -4,8 +4,9 @@ The gate runs when a non-draft PR is opened or reopened, when a draft is marked 
 and when eval-request.yml dispatches it for the `run-eval` label. A push or a label
 event never starts it: a run that skipped its jobs would replace the failed check on a
 commit with a skipped one, which GitHub counts as satisfied; ci.yml records the same
-hazard. The verdict job's shell step that combines the shards' exit codes runs here
-under bash, with `gh` stubbed.
+hazard. The eval is advisory: the verdict job fails only when the eval could not judge
+the PR, and the comment job posts the report as one sticky PR comment. The verdict's
+combining step and the comment job's shell steps run here under bash, with `gh` stubbed.
 """
 
 import json
@@ -171,13 +172,10 @@ def _steps(job: str) -> list[dict]:
     return _WORKFLOW["jobs"][job]["steps"]
 
 
-def test_the_reset_job_clears_the_override_without_running_pr_code():
-    reset = _WORKFLOW["jobs"]["reset"]
-
-    assert reset["permissions"] == {"pull-requests": "write"}
-    assert not any("uses" in step for step in reset["steps"])
-    assert _clauses(reset["if"]) == {_NOT_DRAFT, _NOT_FORK}
-    assert "reset" in _WORKFLOW["jobs"]["verdict"]["needs"]
+def test_no_job_reads_or_removes_an_override_label():
+    """The eval is advisory, so no label releases it and no job clears one."""
+    assert "reset" not in _WORKFLOW["jobs"]
+    assert "eval-override" not in _WORKFLOW_PATH.read_text()
 
 
 def test_each_side_has_its_own_resolvekit_cache_with_no_fallback_key():
@@ -220,7 +218,8 @@ def test_no_eval_workflow_persists_checkout_credentials():
         if str(step.get("uses", "")).startswith("actions/checkout")
     ]
 
-    assert len(workflows) == 4 and len(checkouts) == 4
+    # eval-gate.yml checks out in its changes, run and report jobs.
+    assert len(workflows) == 4 and len(checkouts) == 5
     assert all(step["with"]["persist-credentials"] is False for step in checkouts)
 
 
@@ -275,9 +274,11 @@ def test_each_shard_runs_its_own_slice_and_uploads_its_code_under_its_index():
     assert '--concurrency "$EVAL_CONCURRENCY"' in eval_step["run"]
     assert upload["with"]["name"] == "eval-gate-${{ matrix.shard.index }}"
     assert upload["if"] == "always()"
+    # A re-run of a failed shard uploads the same name again in the same run.
+    assert upload["with"]["overwrite"] is True
     # No deployed build, base migrations that did not apply, a base app that did not
-    # serve, and the driver's own code.
-    assert eval_step["run"].count('> "$out/code"') == 4
+    # serve, and the driver's own code (0 or 1, and 3).
+    assert eval_step["run"].count('> "$out/code"') == 5
     assert "GITHUB_OUTPUT" not in eval_step["run"]
 
 
@@ -285,41 +286,28 @@ def test_the_verdict_job_keeps_its_name_and_waits_for_every_job():
     verdict = _WORKFLOW["jobs"]["verdict"]
 
     assert verdict["name"] == "Eval gate"
-    assert set(verdict["needs"]) == {"reset", "changes", "run"}
-    assert _clauses(verdict["if"]) == {"always()", _NOT_DRAFT, _NOT_FORK}
-    assert verdict["permissions"] == {"pull-requests": "read"}
+    assert set(verdict["needs"]) == {"changes", "run"}
+    # Not always(): a run a newer one cancelled leaves no failed check behind.
+    assert _clauses(verdict["if"]) == {"!cancelled()", _NOT_DRAFT, _NOT_FORK}
+    assert verdict["permissions"] == {}
     download = next(
         step
         for step in verdict["steps"]
         if str(step.get("uses", "")).startswith("actions/download")
     )
-    assert download["with"]["pattern"] == "eval-gate-*"
+    assert download["with"]["pattern"] == "eval-gate-[0-9]*"
 
 
-def _combine(tmp_path: Path, codes: list[str | None], *, labels: str = "") -> tuple[int, str]:
+def _combine(tmp_path: Path, codes: list[str | None]) -> tuple[int, str]:
     """Run the verdict job's combining step on shard directories holding ``codes``; None
-    is a shard that wrote no code. ``gh`` prints ``labels``."""
-    step = next(
-        step for step in _WORKFLOW["jobs"]["verdict"]["steps"] if "combined" in step["name"]
-    )
+    is a shard that wrote no code."""
+    step = next(step for step in _steps("verdict") if "every shard judged" in step["name"])
     shards = tmp_path / "shards"
     for index, code in enumerate(codes, start=1):
         (shards / f"eval-gate-{index}").mkdir(parents=True)
         if code is not None:
             (shards / f"eval-gate-{index}" / "code").write_text(f"{code}\n")
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    gh = bin_dir / "gh"
-    gh.write_text(f"#!/bin/sh\nprintf '%s' '{labels}'\n")
-    gh.chmod(0o755)
-    env = {
-        **os.environ,
-        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
-        "EVAL_SHARDS": str(len(codes)),
-        "SHARDS_DIR": str(shards),
-        "LABELS": "repos/o/r/issues/1/labels",
-        "GITHUB_STEP_SUMMARY": str(tmp_path / "summary.md"),
-    }
+    env = {**os.environ, "EVAL_SHARDS": str(len(codes)), "SHARDS_DIR": str(shards)}
     done = subprocess.run(
         ["bash", "-c", step["run"]], env=env, capture_output=True, text=True, check=False
     )
@@ -330,14 +318,22 @@ def _combine(tmp_path: Path, codes: list[str | None], *, labels: str = "") -> tu
     ("codes", "message"),
     [
         (["0", "0", "0", "0"], None),
-        (["0", "3", "0", "0"], "Eval exited 3 (an infrastructure failure)"),
-        (["3", "1", "0", "3"], "Eval exited 1 (a blocking verdict)"),
+        (["0", "1", "0", "0"], None),
+        (["0", "3", "0", "0"], "Eval exited 3"),
+        (["3", "1", "0", "1"], "Eval exited 3"),
         (["0", None, "0", "0"], "Shard 2 wrote no exit code"),
         (["0", "2", "0", "0"], "Shard 2 wrote the code '2'"),
     ],
-    ids=["all pass", "any infra", "a block outranks infra", "missing code", "crash code"],
+    ids=[
+        "all pass",
+        "a regression",
+        "any infra",
+        "infra outranks a regression",
+        "missing code",
+        "crash code",
+    ],
 )
-def test_the_verdict_combines_the_shard_codes(tmp_path, codes, message):
+def test_the_verdict_fails_only_when_the_eval_could_not_judge(tmp_path, codes, message):
     returncode, out = _combine(tmp_path, codes)
 
     assert returncode == (0 if message is None else 1)
@@ -345,8 +341,219 @@ def test_the_verdict_combines_the_shard_codes(tmp_path, codes, message):
         assert f"::error::{message}" in out
 
 
-def test_the_override_label_releases_the_combined_code(tmp_path):
-    returncode, out = _combine(tmp_path, ["0", "1"], labels="eval-override")
+def test_a_regression_is_a_notice_that_does_not_block(tmp_path):
+    returncode, out = _combine(tmp_path, ["0", "1"])
 
     assert returncode == 0
-    assert "::warning::Eval exited 1" in out
+    assert "::notice::The eval found something to review; see the PR comment." in out
+    assert "regression" not in out
+
+
+def test_each_shard_that_could_not_judge_names_its_reason():
+    run = next(step["run"] for step in _steps("run") if step.get("id") == "eval")
+    reasons = re.findall(r'echo (\w+) > "\$out/reason"', run)
+
+    assert reasons == [
+        "infra",  # staging found no deployed build
+        "head_crash",  # head could not rebuild the DFO layer
+        "crash",  # staging failed otherwise
+        "head_crash",  # head migrations
+        "infra",  # base migrations
+        "head_crash",  # head app did not serve
+        "infra",  # base app did not serve
+        "head_crash",  # head app died during the run
+        "infra",  # driver exited 3
+        "crash",  # driver crashed
+    ]
+
+
+def test_the_report_job_runs_after_a_failed_shard_but_not_after_a_cancel():
+    report = _WORKFLOW["jobs"]["report"]
+
+    assert set(report["needs"]) == {"changes", "run"}
+    assert _clauses(report["if"]) == {
+        "!cancelled()",
+        "needs.changes.outputs.eval == 'true'",
+        _NOT_DRAFT,
+        _NOT_FORK,
+    }
+    assert report["permissions"] == {"contents": "read"}
+    assert report["steps"][0]["with"]["ref"] == "${{ needs.changes.outputs.merge }}"
+
+
+def test_the_report_job_renders_every_shard_and_uploads_one_comment():
+    steps = _steps("report")
+    download = next(s for s in steps if str(s.get("uses", "")).startswith("actions/download"))
+    upload = next(s for s in steps if str(s.get("uses", "")).startswith("actions/upload"))
+    render = next(s for s in steps if "search.eval.summary pr-comment" in s.get("run", ""))
+
+    assert download["with"]["pattern"] == "eval-gate-[0-9]*"
+    assert '--shards "$EVAL_SHARDS"' in render["run"]
+    assert '--run-url "$RUN_URL"' in render["run"]
+    assert '--head-sha "$RUN_HEAD_SHA"' in render["run"]
+    assert render["env"]["RUN_HEAD_SHA"] == (
+        "${{ github.event.pull_request.head.sha || github.sha }}"
+    )
+    assert "GITHUB_STEP_SUMMARY" in render["run"]
+    assert upload["with"]["name"] == "eval-comment"
+    assert upload["with"]["overwrite"] is True
+
+
+def test_the_comment_job_writes_comments_and_runs_no_pr_code():
+    comment = _WORKFLOW["jobs"]["comment"]
+
+    assert set(comment["needs"]) == {"changes", "report", "verdict"}
+    assert _clauses(comment["if"]) == {"!cancelled()", _NOT_DRAFT, _NOT_FORK}
+    assert comment["permissions"] == {"pull-requests": "write"}
+    uses = [str(step["uses"]) for step in comment["steps"] if "uses" in step]
+    assert uses and all(use.startswith("actions/download-artifact") for use in uses)
+    # Untrusted values reach the shell through env, never through an inline expression.
+    assert not any("${{" in step.get("run", "") for step in comment["steps"])
+
+
+def test_the_comment_job_sends_the_body_as_a_file_from_its_own_bot_comment():
+    post = next(s for s in _steps("comment") if s["name"].startswith("Post"))["run"]
+
+    assert 'user.login == "github-actions[bot]"' in post
+    assert 'startswith("<!-- eval-gate-report")' in post
+    assert "gh api --paginate" in post
+    assert post.count('-F "body=@$body"') == 2
+
+
+def _gh_stub(tmp_path: Path, *, head_sha: str = "abc", comments: str = "") -> Path:
+    """Write a ``gh`` that logs its arguments, prints ``head_sha`` for the pulls call
+    and ``comments`` (ids) for the comments listing."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    gh = bin_dir / "gh"
+    log = tmp_path / "gh.log"
+    gh.write_text(
+        "#!/bin/bash\n"
+        f'echo "$*" >> "{log}"\n'
+        'case "$*" in\n'
+        f'  *"/pulls/"*) echo "{head_sha}" ;;\n'
+        f'  *"--paginate"*) printf "%s" "{comments}" ;;\n'
+        "esac\n"
+    )
+    gh.chmod(0o755)
+    return bin_dir
+
+
+def _run_comment_step(
+    tmp_path: Path, name: str, bin_dir: Path, **env: str
+) -> subprocess.CompletedProcess:
+    step = next(s for s in _steps("comment") if s["name"].startswith(name))
+    full = {
+        **os.environ,
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        "PR_NUMBER": "7",
+        "REPO": "o/r",
+        "GITHUB_OUTPUT": str(tmp_path / "output"),
+        **env,
+    }
+    return subprocess.run(
+        ["bash", "-c", step["run"]], env=full, capture_output=True, text=True, check=False
+    )
+
+
+@pytest.mark.parametrize(("pr_head", "current"), [("abc", "true"), ("def", "false")])
+def test_the_sha_guard_skips_a_run_for_an_older_head(tmp_path, pr_head, current):
+    guard = next(s for s in _steps("comment") if s.get("id") == "guard")
+    assert guard["env"]["RUN_HEAD_SHA"] == "${{ github.event.pull_request.head.sha || github.sha }}"
+    assert all(s["if"] == "steps.guard.outputs.current == 'true'" for s in _steps("comment")[1:])
+
+    done = _run_comment_step(
+        tmp_path, "Check this run", _gh_stub(tmp_path, head_sha=pr_head), RUN_HEAD_SHA="abc"
+    )
+
+    assert done.returncode == 0
+    assert (tmp_path / "output").read_text() == f"current={current}\n"
+
+
+def _post(
+    tmp_path: Path, *, report: str | None, existing: str = "", **env: str
+) -> tuple[subprocess.CompletedProcess, list[str]]:
+    """Run the post step with an optional report file and existing comment id; return
+    the result and the ``gh`` calls."""
+    report_path = tmp_path / "comment.md"
+    if report is not None:
+        report_path.write_text(report)
+    defaults = {
+        "RUN_HEAD_SHA": "abc",
+        "REPORT": str(report_path),
+        "BODY": str(tmp_path / "body.md"),
+        "CHANGES": "success",
+        "EVAL": "true",
+        "REPORT_RESULT": "success",
+        "RUN_URL": "https://example.invalid/run",
+    }
+    done = _run_comment_step(
+        tmp_path, "Post", _gh_stub(tmp_path, comments=existing), **{**defaults, **env}
+    )
+    log = tmp_path / "gh.log"
+    return done, log.read_text().splitlines() if log.exists() else []
+
+
+def test_a_report_updates_the_existing_comment(tmp_path):
+    done, calls = _post(
+        tmp_path, report="<!-- eval-gate-report head=abc -->\nbody $(x)\n", existing="11"
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert (
+        calls[-1]
+        == f"api --method PATCH repos/o/r/issues/comments/11 -F body=@{tmp_path / 'comment.md'}"
+    )
+
+
+def test_a_report_deletes_every_later_marker_comment(tmp_path):
+    done, calls = _post(
+        tmp_path, report="<!-- eval-gate-report head=abc -->\nbody\n", existing="11\n12\n13"
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert calls[1:] == [
+        f"api --method PATCH repos/o/r/issues/comments/11 -F body=@{tmp_path / 'comment.md'}",
+        "api --method DELETE repos/o/r/issues/comments/12",
+        "api --method DELETE repos/o/r/issues/comments/13",
+    ]
+
+
+def test_a_report_without_the_marker_posts_the_fallback(tmp_path):
+    done, calls = _post(tmp_path, report="hello\n", REPORT_RESULT="success")
+
+    assert done.returncode == 0, done.stderr
+    assert (
+        calls[-1]
+        == f"api --method POST repos/o/r/issues/7/comments -F body=@{tmp_path / 'body.md'}"
+    )
+    body = (tmp_path / "body.md").read_text()
+    assert body.startswith("<!-- eval-gate-report head=abc -->\n")
+    assert "did not complete" in body and "https://example.invalid/run" in body
+
+
+def test_no_eval_needed_edits_an_existing_comment_but_never_creates_one(tmp_path):
+    fresh, edit = tmp_path / "fresh", tmp_path / "edit"
+    fresh.mkdir()
+    edit.mkdir()
+
+    done, calls = _post(fresh, report=None, EVAL="false")
+    assert done.returncode == 0, done.stderr
+    assert not any("PATCH" in call or "POST" in call for call in calls)
+
+    done, calls = _post(edit, report=None, existing="11", EVAL="false")
+    assert done.returncode == 0, done.stderr
+    assert "PATCH repos/o/r/issues/comments/11" in calls[-1]
+    assert "Skipped: no eval-relevant changes" in (edit / "body.md").read_text()
+
+
+def test_a_failed_change_check_posts_did_not_complete(tmp_path):
+    done, calls = _post(tmp_path, report=None, CHANGES="failure", EVAL="", REPORT_RESULT="skipped")
+
+    assert done.returncode == 0, done.stderr
+    assert "POST repos/o/r/issues/7/comments" in calls[-1]
+    body = (tmp_path / "body.md").read_text()
+    assert "did not complete" in body
+    assert "change detection failed, often a stale merge ref" in body
+    assert "add the run-eval label again" in body
+    assert "skipped" not in body

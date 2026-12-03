@@ -58,7 +58,7 @@ from origin_catalogue import (
 from origin_catalogue.catalogue import DatasetRef
 from search.engine import response_cache_flow
 from search.engine.bind import ShapeRating, SlotBindingDraft
-from search.engine.clients.graph import DetectedSV, with_rival_families
+from search.engine.clients.graph import DetectedSV, late_families_of, with_rival_families
 from search.engine.conjoin import assemble_region
 from search.engine.core import ResolveRecord
 from search.engine.degraded_reads import note_degraded_read, recording_degraded_reads
@@ -1531,6 +1531,20 @@ def test_an_opt_in_table_declaring_no_late_default_stays_out_after_the_default_y
 
     assert llm.bind_prompts
     assert not any(_IMPUTED_LABEL in prompt for prompt in llm.bind_prompts)
+
+
+def test_the_late_family_reads_no_quantity_declaration():
+    """IATI's gross disbursements answer after the CRS's years whether or not the index
+    declares a quantity holding both."""
+    index = get_index()
+    crs = index.family_by_dcid[_CRS_DISBURSEMENTS]
+    assert [family.datasets for family in late_families_of(crs, index=index)] == [(_IATI,)]
+
+    with gzip.open(_INDEX_FIXTURE) as handle:
+        undeclared = parse_index(json.load(handle), source="fixture", quantities=())
+    assert undeclared.quantities == ()
+    crs = undeclared.family_by_dcid[_CRS_DISBURSEMENTS]
+    assert [family.datasets for family in late_families_of(crs, index=undeclared)] == [(_IATI,)]
 
 
 def test_iatis_expenditure_answers_under_its_transaction_type(monkeypatch: pytest.MonkeyPatch):

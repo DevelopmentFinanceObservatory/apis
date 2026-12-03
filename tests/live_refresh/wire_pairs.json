@@ -15,7 +15,7 @@
         "body": {
           "component_id": "cmp_000000000000000000000001",
           "revision": 1,
-          "catalog_version": "2026.11.4",
+          "catalog_version": "2026.12.1",
           "composition_id": null,
           "composition_revision": null,
           "stored_intent": {
@@ -77,7 +77,7 @@
           },
           "resolved_payload": {
             "schema_version": 1,
-            "catalog_version": "2026.11.4",
+            "catalog_version": "2026.12.1",
             "component_id": "cmp_000000000000000000000001",
             "revision": 1,
             "provenance": {
@@ -272,12 +272,16 @@
                 "cite.title"
               ],
               "built_from": {
-                "facts_schema": 4,
+                "facts_schema": 5,
                 "vocabulary": "voc_00000000000000000000000000000001"
               }
             }
           },
           "period_mode": "rolling",
+          "period_start": "2022",
+          "period_end": "2024",
+          "latest_periods": null,
+          "period_grain": "year",
           "retention": {
             "pinned": false,
             "held_until": "<timestamp>"
@@ -693,7 +697,7 @@
         "body": {
           "component_id": "cmp_000000000000000000000001",
           "revision": 1,
-          "catalog_version": "2026.11.4",
+          "catalog_version": "2026.12.1",
           "composition_id": null,
           "composition_revision": null,
           "stored_intent": {
@@ -755,7 +759,7 @@
           },
           "resolved_payload": {
             "schema_version": 1,
-            "catalog_version": "2026.11.4",
+            "catalog_version": "2026.12.1",
             "component_id": "cmp_000000000000000000000001",
             "revision": 1,
             "provenance": {
@@ -958,7 +962,7 @@
                 "cite.title"
               ],
               "built_from": {
-                "facts_schema": 4,
+                "facts_schema": 5,
                 "vocabulary": "voc_00000000000000000000000000000001"
               },
               "rendering": "live",
@@ -969,6 +973,10 @@
             }
           },
           "period_mode": "rolling",
+          "period_start": "2022",
+          "period_end": "2025",
+          "latest_periods": null,
+          "period_grain": "year",
           "retention": {
             "pinned": false,
             "held_until": "<timestamp>"
@@ -1142,7 +1150,7 @@
         "body": {
           "component_id": "cmp_000000000000000000000002",
           "revision": 1,
-          "catalog_version": "2026.11.4",
+          "catalog_version": "2026.12.1",
           "composition_id": null,
           "composition_revision": null,
           "stored_intent": {
@@ -1229,7 +1237,7 @@
           },
           "resolved_payload": {
             "schema_version": 1,
-            "catalog_version": "2026.11.4",
+            "catalog_version": "2026.12.1",
             "component_id": "cmp_000000000000000000000002",
             "revision": 1,
             "provenance": {
@@ -1435,7 +1443,7 @@
                 "cite.inputs.0.label"
               ],
               "built_from": {
-                "facts_schema": 4,
+                "facts_schema": 5,
                 "vocabulary": "voc_00000000000000000000000000000001"
               },
               "rendering": "live",
@@ -1446,6 +1454,10 @@
             }
           },
           "period_mode": "rolling",
+          "period_start": "2024",
+          "period_end": "2025",
+          "latest_periods": 2,
+          "period_grain": "year",
           "retention": {
             "pinned": false,
             "held_until": "<timestamp>"

@@ -18,7 +18,6 @@ not import ``search.eval``.
 from __future__ import annotations
 
 import contextlib
-import threading
 from collections.abc import Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
@@ -29,6 +28,7 @@ import httpx
 import search.engine.config as config  # module-attribute access for runtime-resolved values
 from dc_sdmx import (
     Among,
+    ClaimedSlots,
     ContainedIn,
     EntityFilter,
     SdmxClient,
@@ -52,6 +52,7 @@ from dc_sdmx.client import (
     _pack_variable_chunks,
     _time_period_param,
 )
+from materialise.place_scope import AWAITED_RESERVE
 from origin_catalogue import DFO, current_catalogue
 from origin_catalogue.origins import UN_ID_PREFIX
 from search.engine.clients.graph import Facet
@@ -512,13 +513,20 @@ def _split_facet_ids_for_request(
 # ---------------------------------------------------------------------------
 
 
-SDMX_TOTAL_SEMAPHORE = threading.BoundedSemaphore(config.settings().sdmx_total_concurrency)
+SDMX_TOTAL_SEMAPHORE = ClaimedSlots(
+    config.settings().sdmx_total_concurrency, reserve=AWAITED_RESERVE
+)
 """Process-wide SDMX GET limit shared by Search's two ``SdmxClient`` instances.
 
 Both live and materialise clients receive this semaphore, sized by
 ``SEARCH_SDMX_TOTAL_CONCURRENCY``. Its module-level identity survives config
 reloads. Tests can replace this attribute. ``threading.BoundedSemaphore``
 has no resize method.
+
+Search's GETs take its ``SEARCH_SDMX_TOTAL_CONCURRENCY`` slots. A default place scope read
+(``materialise.place_scope``) runs its GET under a claim, so one its callers have left takes a
+slot only within ``AWAITED_RESERVE`` of the total, and one a caller waits on can take up to
+``AWAITED_RESERVE`` slots past the total (``dc_sdmx.ClaimedSlots``).
 """
 
 

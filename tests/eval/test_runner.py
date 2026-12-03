@@ -110,7 +110,14 @@ class _Script:
         return reply
 
 
-def _run(cases: list[Case], handler, *, samples: int = 1, concurrency: int = 4):
+def _run(
+    cases: list[Case],
+    handler,
+    *,
+    samples: int = 1,
+    concurrency: int = 4,
+    honour_repeat: bool = True,
+):
     async def go() -> dict[str, CaseRun]:
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
             return await run_cases(
@@ -120,6 +127,7 @@ def _run(cases: list[Case], handler, *, samples: int = 1, concurrency: int = 4):
                 concurrency=concurrency,
                 client=client,
                 backoff_s=0,
+                honour_repeat=honour_repeat,
             )
 
     return asyncio.run(go())
@@ -367,6 +375,17 @@ def test_a_repeated_case_takes_at_least_its_repeat_in_samples(samples: int, post
     runs = _run([_case("once"), _case("repeated", repeat=3)], handler, samples=samples)
 
     assert len(runs["once"].samples) + len(runs["repeated"].samples) == posted
+
+
+def test_a_run_that_does_not_honour_repeat_posts_exactly_the_asked_samples():
+    """An extension asks for the samples a run still needs, so `repeat` does not raise it."""
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=_definite())
+
+    runs = _run([_case("repeated", repeat=3)], handler, samples=1, honour_repeat=False)
+
+    assert len(runs["repeated"].samples) == 1
 
 
 def test_samples_below_one_are_refused():

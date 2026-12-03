@@ -210,6 +210,28 @@ class ArtifactRecord:
     move_facts: Mapping[str, object] | None = None
 
 
+@dataclass(frozen=True, kw_only=True)
+class RenderingName:
+    """The frame name of one linked data file (`frame_name.link_name`), as
+    `datasets.rendering_name` keeps it.
+
+    `frame_version` is the `content_version` a frame read from the artifact is held under in
+    dfo-ai's frame store (`frame_name.frame_version_for`), and `content_version` the dataset
+    version the file is linked under. `rendering` holds the members of the artifact's rendering the name
+    is computed from: `columns`, `groupby` and a true `without_party_totals`, each left out when
+    unset. `artifact_digest` and `enrichment_stamp` are the ones the name holds. Both are `None`
+    for a rendering named by the version's own pair, and a stamp is set only for columns that ask
+    for party kinds. `created_at` is when the row was first written, `None` before it is."""
+
+    spec_id: str
+    frame_version: str
+    content_version: str
+    rendering: Mapping[str, object]
+    artifact_digest: str | None
+    enrichment_stamp: str | None
+    created_at: datetime | None = None
+
+
 @dataclass(frozen=True)
 class VersionRecord:
     subject_id: str
@@ -235,6 +257,10 @@ class VersionRecord:
     # under (`rendering_stamp`), which each link records beside the head it names
     # (`datasets.version_artifact_head.code_index_stamp`). `None` records none.
     code_index_stamp: str | None = None
+    # The key of the overlap policy the version's reporter verdict was counted under
+    # (`reporter_counts.policy_key_of`), stored beside it
+    # (`datasets.version_record.reporter_policy_key`). `None` records none.
+    reporter_policy_key: str | None = None
     # Builds and settles the version's description record in the transaction that writes the
     # version row. `None` writes no record.
     describer: VersionDescriber | None = field(default=None, compare=False)
@@ -434,6 +460,14 @@ class VersionRecordWriter(Protocol):
         the version the response serves."""
         ...
 
+    def record_rendering_names(self, names: Sequence[RenderingName]) -> None:
+        """Insert `names` in one transaction (`datasets.rendering_name`), keeping a row already
+        stored under a name's `(spec_id, frame_version)`.
+
+        Raises:
+            DatasetsStoreUnavailable: The store failed. Nothing is written."""
+        ...
+
 
 class NullVersionRecordWriter:
     """Records nothing: the injection point / interface other `VersionRecordWriter`
@@ -485,6 +519,9 @@ class NullVersionRecordWriter:
     def write_version(self, write: VersionWrite, *, trace_id: str | None = None) -> WrittenVersion:
         # Every write creates, and nothing is linked for a response to list.
         return WrittenVersion(created=True, state=unlinked_state(write.record))
+
+    def record_rendering_names(self, names: Sequence[RenderingName]) -> None:
+        pass
 
 
 def unlinked_state(record: VersionRecord) -> VersionState:
@@ -681,6 +718,14 @@ class VersionLister(Protocol):
         already."""
         ...
 
+    def read_rendering_name(self, spec_id: str, frame_version: str) -> RenderingName | None:
+        """The row naming the frame `{spec_id, frame_version}`, written with the link of its file
+        or by a mint (`rendering_names`), or `None` when none was written.
+
+        Raises:
+            DatasetsStoreUnavailable: The store could not be read."""
+        ...
+
 
 @dataclass(frozen=True)
 class MaterialisationRecord:
@@ -733,8 +778,10 @@ class SubjectHead:
     `None` on a head no write has reached since the column was added.
 
     `labels_incomplete` says whether the head's version record holds an output profile whose
-    labels were not read (`ManifestFacts.labels_incomplete`). A head a write returns is read
-    back in the write's transaction, so it states what a later head read states.
+    labels were not read (`ManifestFacts.labels_incomplete`). `mixed_latest_window` says
+    whether that record stores a `latest` applied window (`coverage.window`) whose start and
+    end years differ. A head a write returns is read back in the write's transaction, so it
+    states what a later head read states.
     """
 
     subject_id: str
@@ -745,6 +792,7 @@ class SubjectHead:
     dependencies: Mapping[str, object] | None
     family: RecordedFamily | None = None
     labels_incomplete: bool | None = None
+    mixed_latest_window: bool = False
 
 
 @dataclass(frozen=True)

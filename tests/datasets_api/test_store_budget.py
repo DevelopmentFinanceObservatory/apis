@@ -52,13 +52,14 @@ from .test_pin_door import FakeArtifactReferenceWriter
 # read, the stored frame's and statistics' inventory rows, the version record and the head
 # advance, then the rendering made from the stored frame as a head hit makes it (the version
 # state, the version's links, the frame's location, the file's write and its link, and the links
-# read back) and the retention read.
+# read back), the retention read, and the frame names of the files the mint lists
+# (`rendering_names`).
 # The ledger's design adds the inventory and rendering steps: the build frees its bytes first.
-_MINT_TRANSACTIONS = 14
+_MINT_TRANSACTIONS = 15
 _HEAD_HIT_TRANSACTIONS = 4
 # A first mint under a non-canonical posted id adds the served definition's registration and
 # binding.
-_ALIAS_MINT_TRANSACTIONS = 15
+_ALIAS_MINT_TRANSACTIONS = 16
 # A head hit under a non-canonical posted id adds the served definition's read and binding.
 _ALIAS_HEAD_HIT_TRANSACTIONS = 5
 # Past the recheck window a head hit also records the head's check and its dispatch, and confirms
@@ -199,7 +200,7 @@ def _counted(budget: _Budget) -> str:
     return "\n".join(budget.transactions)
 
 
-def test_a_first_mint_makes_at_most_fourteen_transactions_one_borrow_at_a_time(surface):
+def test_a_first_mint_makes_at_most_fifteen_transactions_one_borrow_at_a_time(surface):
     budget = surface.budget
     budget.reset()
 
@@ -213,7 +214,7 @@ def test_a_first_mint_makes_at_most_fourteen_transactions_one_borrow_at_a_time(s
     assert budget.signings == 0
 
 
-def test_a_first_mint_of_a_spec_id_with_its_definition_makes_at_most_fourteen_transactions(
+def test_a_first_mint_of_a_spec_id_with_its_definition_makes_at_most_fifteen_transactions(
     surface,
 ):
     """The mint a Search answer hands over: an unregistered `spec_id` with its definition
@@ -308,10 +309,10 @@ def _alias_surface(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[_Surface, 
         yield built, {"schema_version": 1, "input": posted, "options": {"bundle": False}}
 
 
-def test_a_first_mint_under_a_non_canonical_posted_id_makes_at_most_fifteen_transactions(
+def test_a_first_mint_under_a_non_canonical_posted_id_makes_at_most_sixteen_transactions(
     monkeypatch,
 ):
-    """The fourteen of a first mint, and the transaction that registers the served definition and
+    """The fifteen of a first mint, and the transaction that registers the served definition and
     binds it to the posted id."""
     with _alias_surface(monkeypatch) as (built, mint):
         built.budget.reset()

@@ -426,6 +426,20 @@ def test_direction_corpus_collect_swallows_a_captured_missing_fixture(tmp_path, 
     assert extracted == queries
 
 
+@pytest.mark.unbound_release
+def test_direction_corpus_collect_binds_a_release_for_extraction(tmp_path, monkeypatch):
+    """The collector runs real extraction with no release bound by its caller, as the
+    harvest process has none; extraction reads the bound release's names."""
+    recorded = m._direction_corpus_queries()[:1]
+    monkeypatch.setattr(m, "_direction_corpus_queries", lambda: recorded)
+    harvest_path = tmp_path / "misses.jsonl"
+    harvest_path.write_text("")
+
+    m._direction_corpus_collect(harvest_path=harvest_path)
+
+    assert '"outcome": "hit"' in harvest_path.read_text()
+
+
 def test_direction_corpus_collect_propagates_an_unrelated_keyerror(tmp_path, monkeypatch):
     """An unrelated `KeyError` propagates instead of disappearing from the reached set.
 

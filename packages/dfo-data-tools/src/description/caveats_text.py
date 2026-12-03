@@ -14,6 +14,9 @@
 - `coverage_gap` without a step names who holds no data: "South Sudan and Somalia have no data
   in 2024."
 - `reporters_summed` reads as one fixed sentence, `REPORTERS_SUMMED_TEXT`.
+- `reporters_combined` counts the reporting organisations the frame sets side by side: "This
+  frame sets figures from 3 reporting organisations side by side; their accounts overlap, so
+  do not add them together."
 
 Every noun comes from data: series and entities by the labels the caveat is served with,
 periods by the version's grain, and parties by the role wording of the step's parameters, as
@@ -40,6 +43,15 @@ REPORTERS_SUMMED_TEXT: Final = (
 """The sentence of a `reporters_summed` caveat."""
 
 
+def reporters_combined_text(count: int) -> str:
+    """The sentence of a `reporters_combined` caveat counting `count` reporting
+    organisations."""
+    return (
+        f"This frame sets figures from {count} reporting organisations side by side; their "
+        "accounts overlap, so do not add them together."
+    )
+
+
 def caveat_text(
     caveat: Mapping[str, Any],
     *,
@@ -60,6 +72,8 @@ def caveat_text(
     kind = caveat["kind"]
     if kind == "reporters_summed":
         return REPORTERS_SUMMED_TEXT
+    if kind == "reporters_combined":
+        return reporters_combined_text(caveat["count"])
     series = [ref["label"] for ref in caveat.get("series", [])]
     entities = [ref["label"] for ref in caveat.get("entities", [])]
     periods = _periods(caveat.get("periods", []), grain)

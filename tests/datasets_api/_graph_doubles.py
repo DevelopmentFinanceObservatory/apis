@@ -82,7 +82,10 @@ class FakeMintGraphReader:
         with self._calls_lock:
             self.calls[method] += 1
 
-    def source_key(self) -> str:
+    # A `staticmethod`, so the request tapes (`tests/engine/_request_log.py` wraps plain
+    # functions) leave reader identity out of the recorded graph requests.
+    @staticmethod
+    def source_key() -> str:
         return "fake-graph"
 
     def generation_stamp(self) -> GenerationStamp:

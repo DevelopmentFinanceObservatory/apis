@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import dataclasses
+import threading
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -14,6 +16,7 @@ from search.engine.retrieval.member_facts import ArcsMemberFacts
 from search.engine.shape import ShapeDraft, SlotKeyDraft
 from search.engine.spec_id import compute_spec_id
 from search.models import BindingSet, BindingUnbound, BindingValue
+from tests.dc_graph.lone_name_mixer import lone_name_client
 from tests.engine._base_identity import PERSON_COUNT_SHAPE
 from tests.fixtures import FakeGraph
 
@@ -55,6 +58,47 @@ def test_label_miss_keeps_entity_with_dcid_echo_label():
     by_dcid = {er.ref: er for _rd, er, _etr in entity_objects_data}
     assert by_dcid["country/USA"].label == "United States"
     assert by_dcid["country/ZZZ"].label == "country/ZZZ"
+
+
+class _TypesBeforeLabelsGraph(FakeGraph):
+    """Holds the first label read until the types read arrives, so a label read that
+    starts before the types read is issued times out."""
+
+    def __init__(self, **kwargs) -> None:
+        super().__init__(**kwargs)
+        self.types_requested = threading.Event()
+        self.first_label_read_saw_types_requested: bool | None = None
+
+    def node_types_batch(self, dcids):
+        self.types_requested.set()
+        return super().node_types_batch(dcids)
+
+    def node_labels_batch(self, dcids):
+        if self.first_label_read_saw_types_requested is None:
+            self.first_label_read_saw_types_requested = self.types_requested.wait(timeout=2)
+        return super().node_labels_batch(dcids)
+
+
+def test_entity_types_are_read_beside_the_label_read(monkeypatch: pytest.MonkeyPatch):
+    """The types of the bound entities are requested while the label read is in flight."""
+    pool = ThreadPoolExecutor(max_workers=1)
+    monkeypatch.setattr(grounding_module, "_LABEL_POOL", pool)
+    graph = _TypesBeforeLabelsGraph(
+        nodes={"country/USA": {"label": "United States", "type": "Country"}}
+    )
+
+    result = _ground_answer(
+        SHAPE_DRAFT,
+        bindings=[],
+        sv_dcids=[],
+        roles={"country/USA": "observationAbout"},
+        graph=graph,
+        open_axes=frozenset(),
+    )
+    pool.shutdown()
+
+    assert graph.first_label_read_saw_types_requested is True
+    assert result[5][0][2].ref == "Country"
 
 
 def test_label_miss_keeps_every_served_stat_var_with_a_dcid_echo_label():
@@ -114,6 +158,30 @@ def test_no_warning_when_all_labels_resolve():
 
     assert len(entity_objects_data) == 2
     assert warnings == []
+
+
+@pytest.mark.parametrize("dcid", ["country/JPN", "country/UKR"])
+def test_a_place_the_mixer_names_only_in_a_batch_grounds_with_its_name(dcid):
+    """The dev mixer answers a one-dcid `->name` read empty for some named places. Grounding one
+    of them when the client reads every dcid alone still labels it by its name and warns of no
+    unresolved label."""
+    graph = lone_name_client(
+        {"country/JPN": "Japan", "country/UKR": "Ukraine"}, single_arc_batch_chunk_size=1
+    )
+
+    result = _ground_answer(
+        SHAPE_DRAFT,
+        bindings=[],
+        sv_dcids=[],
+        roles={dcid: "observationAbout"},
+        graph=graph,
+        open_axes=frozenset(),
+    )
+
+    assert [(er.ref, er.label) for _rd, er, _etr in result[5]] == [
+        (dcid, {"country/JPN": "Japan", "country/UKR": "Ukraine"}[dcid])
+    ]
+    assert result[9] == []
 
 
 def test_spec_id_distinguishes_two_different_missed_entities():

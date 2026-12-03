@@ -23,6 +23,7 @@ from graph_generation.config import (
 )
 from graph_generation.stamp import UNKNOWN_KEY
 from origin_catalogue.graph import OriginGraphClient, UnGeneration
+from tests.dc_graph.lone_name_mixer import wire_nodes
 from tests.origin_catalogue.fake_catalogue import restrictive_catalogue
 from tests.origin_catalogue.support import build_arc_tables
 
@@ -398,7 +399,7 @@ def test_admission_reads_a_held_role_and_its_class_chain_from_the_catalogue(bind
 
     def mixer(request: httpx.Request) -> httpx.Response:
         payload = json.loads(request.content)
-        sent.append(tuple(payload["nodes"]))
+        sent.append(tuple(wire_nodes(payload)))
         parents = {"State": [{"dcid": "AdministrativeArea"}]}
         data = {
             dcid: {"arcs": {"subClassOf": {"nodes": parents[dcid]}}} if dcid in parents else {}

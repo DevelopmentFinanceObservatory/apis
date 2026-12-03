@@ -32,7 +32,7 @@ from origin_catalogue import (
     node_reads,
 )
 from origin_catalogue import job as catalogue_job
-from origin_catalogue.artifact import load_catalogue, read_un_mirror
+from origin_catalogue.artifact import DEFAULT_MAX_RESIDENT_BYTES, load_catalogue, read_un_mirror
 from origin_catalogue.catalogue import Licence, SourceDocumentation, partial_period_of
 from origin_catalogue.enumerate import EnumerationError
 from origin_catalogue.graph import UN_BASE_URL
@@ -40,6 +40,7 @@ from origin_catalogue.registry import parse_registry
 from origin_catalogue.schema import FORMAT_ROOT, CataloguePointer, IndexPresence, UnAgencyCounts
 from origin_catalogue.successors import Successors
 from origin_catalogue.un_mirror import UnMirror
+from origin_catalogue.walk_table import SELECTED_UNLISTED
 from tests.artifact_publication.support import FakeBigQuery, history_row, import_key_responses
 from tests.origin_catalogue.fake_catalogue import provenance_row, spread_provenance_places
 from tests.origin_catalogue.support import held_wire_arcs
@@ -158,9 +159,23 @@ class FakeGraph:
         return self.un.post(path, payload, deadline=deadline)
 
     def node_subjects(self, dcid, *, property, filters=None, max_results, deadline=None):
-        assert property == "source"
         self.calls.append(("node_subjects", (dcid,)))
-        found = self.subjects.get(dcid, ())
+        if property == "source":
+            found = self.subjects.get(dcid, ())
+        else:
+            # The walk's reverse read: every node of `un` naming `dcid` and each filter.
+            assert property == "measuredProperty"
+            wanted = {property: dcid, **(filters or {})}
+            found = tuple(
+                sorted(
+                    node
+                    for node, arcs in self.un.nodes.items()
+                    if all(
+                        any(entry.get("dcid") == value for entry in arcs.get(prop, []))
+                        for prop, value in wanted.items()
+                    )
+                )
+            )
         return SubjectPage(dcids=tuple(found[:max_results]), truncated=len(found) > max_results)
 
     def observation_facets_batch(
@@ -459,11 +474,14 @@ class Clock:
         return time.time() + self.offset
 
 
-def settings(tmp_path: Path) -> catalogue_job.JobSettings:
+def settings(
+    tmp_path: Path, *, max_resident_bytes: int = DEFAULT_MAX_RESIDENT_BYTES
+) -> catalogue_job.JobSettings:
     return catalogue_job.JobSettings(
         artifact_uri=f"file://{tmp_path}",
         bq_connection=_CONNECTION,
         graph_base_url="https://mixer/core/api",
+        max_resident_bytes=max_resident_bytes,
     )
 
 
@@ -478,10 +496,11 @@ def run(
     clock: Clock | None = None,
     carry_un_from: str | None = None,
     base_index: Sequence[str] = (),
+    max_resident_bytes: int = DEFAULT_MAX_RESIDENT_BYTES,
 ) -> None:
     un_graph = un_graph or un_deployment()
     catalogue_job.run(
-        settings(tmp_path),
+        settings(tmp_path, max_resident_bytes=max_resident_bytes),
         bq=bq or FakeBigQuery(bq_responses()),
         # FakeGraph answers the node reads the provenance stage makes, and FakeBuilder reads none.
         graph=cast("GraphClient", graph or mixer()),
@@ -596,6 +615,7 @@ def test_run_publishes_a_build_the_loader_accepts(tmp_path, capsys):
         "enumeration_code",
         "base_arc_code",
         "un_mirror_code",
+        "walk_code",
         "registry",
         "dfo_fingerprint",
         "iso_week",
@@ -694,16 +714,27 @@ def test_a_registry_edit_changes_the_identity(tmp_path, capsys):
     assert len(builds(tmp_path)) == 2
 
 
-def _code(*, job: str, enumeration: str, un_mirror: str = "un-1", base_arc: str = "arc-1"):
+def _code(
+    *,
+    job: str,
+    enumeration: str,
+    un_mirror: str = "un-1",
+    base_arc: str = "arc-1",
+    walk: str = "walk-1",
+):
     """A `source_digest` answering `enumeration` for the enumeration modules,
-    `base_arc` for the base arc modules, `un_mirror` for the UN table modules
-    and `job` for the job's."""
+    `base_arc` for the base arc modules, `un_mirror` for the UN table modules,
+    `walk` for the walk modules and the walk's request module, and `job` for
+    the job's."""
 
-    def digest(modules: tuple[str, ...]) -> str:
+    def digest(modules: tuple[str, ...], package_name: str = "origin_catalogue") -> str:
+        if package_name != "origin_catalogue":
+            return walk
         return {
             catalogue_job.UN_MIRROR_MODULES: un_mirror,
             catalogue_job.ENUMERATION_MODULES: enumeration,
             catalogue_job.BASE_ARC_MODULES: base_arc,
+            catalogue_job.WALK_MODULES: walk,
         }.get(modules, job)
 
     return digest
@@ -1485,6 +1516,120 @@ def test_an_ingestion_carries_the_base_tables_into_a_new_build_directory(tmp_pat
     assert snapshot.tables.topics == base_tables().topics
     assert snapshot.admit_candidate(WITHHELD_VARIABLE) is None
     assert snapshot.arcs == first_arcs
+
+
+PERSON_LISTED = "Count_Person_Listed"
+
+
+def _walk_mixer() -> FakeGraph:
+    """`mixer()` whose nodes hold a base family, `PERSON_LISTED`'s, with one subject more
+    than `walk_table.SELECTED_UNLISTED` that the build does not list, the withheld variable
+    among them."""
+    graph = mixer()
+    person = {
+        "typeOf": [un_target("StatisticalVariable", "StatisticalVariable", "Class")],
+        "populationType": [un_target("Person", "Person", "Class")],
+        "measuredProperty": [un_target("count", "count", "Property")],
+    }
+    unlisted = [f"Count_Person_Unlisted_{i}" for i in range(SELECTED_UNLISTED)]
+    graph.un.nodes.update(dict.fromkeys([PERSON_LISTED, WITHHELD_VARIABLE, *unlisted], person))
+    return graph
+
+
+def _walk_builder() -> FakeBuilder:
+    return FakeBuilder(
+        base_tables(
+            base_variables={
+                **base_tables().base_variables,
+                PERSON_LISTED: BaseVariable(provenances=(WDI,), places=0b01),
+            }
+        )
+    )
+
+
+def test_the_build_tables_the_walk_of_a_selected_family_and_an_ingestion_carries_it(
+    tmp_path, capsys, monkeypatch
+):
+    monkeypatch.setattr(catalogue_job, "source_digest", _code(job="job-1", enumeration="enum-1"))
+    builder = _walk_builder()
+    run(tmp_path, graph=_walk_mixer(), builder=builder)
+    [first] = events(capsys)
+    snapshot = load_catalogue(f"file://{tmp_path}")
+
+    assert (first["walk_selected"], first["walk_pages"], first["walk_left_out"]) == (1, 1, 0)
+    assert first["walk_rows_read"] == SELECTED_UNLISTED + 1
+    [page] = snapshot.walk_pages.pages.values()
+    assert PERSON_LISTED in page.subjects
+    assert WITHHELD_VARIABLE in snapshot.arcs.walk
+    assert snapshot.held_arcs(WITHHELD_VARIABLE) is None
+    assert snapshot.walk_pages.ingestion == snapshot.manifest.ingestion
+    assert snapshot.manifest.walk_pages.selection.sweep_complete
+
+    graph = _walk_mixer()
+    run(tmp_path, bq=FakeBigQuery(bq_responses(execution="wf-4")), graph=graph, builder=builder)
+
+    [carried] = events(capsys)
+    assert carried["base_tables"] == "carried"
+    assert (carried["walk_swept"], carried["walk_reverse_reads"]) == (0, 1)
+    assert (carried["walk_rows_read"], carried["walk_rows_carried"]) == (0, SELECTED_UNLISTED + 1)
+    reloaded = load_catalogue(f"file://{tmp_path}")
+    assert reloaded.arcs.walk == snapshot.arcs.walk
+    assert reloaded.walk_pages.pages == snapshot.walk_pages.pages
+
+    monkeypatch.setattr(
+        catalogue_job, "source_digest", _code(job="job-1", enumeration="enum-1", walk="walk-2")
+    )
+    run(
+        tmp_path,
+        bq=FakeBigQuery(bq_responses(execution="wf-4")),
+        graph=_walk_mixer(),
+        builder=builder,
+    )
+
+    [swept] = events(capsys)
+    assert swept["walk_swept"] == swept["walk_families"] > 0
+    assert swept["walk_rows_read"] == SELECTED_UNLISTED + 1
+
+
+def test_a_build_over_the_budget_publishes_within_it_or_not_at_all(tmp_path, capsys, monkeypatch):
+    """A budget one byte under the build takes the walk family out and publishes a build
+    the loader accepts under that budget. A budget under the build with no walk table
+    publishes nothing."""
+    monkeypatch.setattr(catalogue_job, "source_digest", _code(job="job-1", enumeration="enum-1"))
+    run(tmp_path / "full", graph=_walk_mixer(), builder=_walk_builder())
+    [full] = events(capsys)
+    assert full["walk_resident_bytes"] is None
+    assert full["walk_pages_resident_bytes"] > 0
+    assert full["walk_arc_rows"] == full["arc_row_counts"]["walk_arcs"] > 0
+    # The fixture's walk rows name no node outside the walk table's own labels.
+    assert full["walk_labels"] == 0
+
+    budget = full["total_resident_bytes"] - 1
+    run(
+        tmp_path / "fitted", graph=_walk_mixer(), builder=_walk_builder(), max_resident_bytes=budget
+    )
+
+    trimmed, published = events(capsys)
+    assert trimmed["event"] == "origin_catalogue_job_walk_trimmed"
+    assert [request["filters"] for request in trimmed["walk_families_dropped"]] == [
+        {"populationType": "Person"}
+    ]
+    assert (published["walk_trimmed"], published["walk_pages"]) == (1, 0)
+    assert (published["walk_resident_bytes"], published["walk_arc_rows"]) == (0, 0)
+    assert published["walk_labels"] == 0
+    walk_bytes = full["total_resident_bytes"] - published["total_resident_bytes"]
+    assert walk_bytes > full["walk_pages_resident_bytes"]
+    snapshot = load_catalogue(f"file://{tmp_path / 'fitted'}", max_resident_bytes=budget)
+    assert snapshot.arcs.walk == {}
+
+    with pytest.raises(catalogue_job.CatalogueBuildError):
+        run(
+            tmp_path / "over",
+            graph=_walk_mixer(),
+            builder=_walk_builder(),
+            max_resident_bytes=full["total_resident_bytes"] - walk_bytes - 1,
+        )
+    assert builds(tmp_path / "over") == []
 
 
 def test_a_new_dfo_variable_carries_the_base_tables_forward(tmp_path, capsys):
@@ -2435,6 +2580,30 @@ def _main(
 
     assert catalogue_job.main(["--local-dir", str(tmp_path / "out"), *argv]) == expected_exit
     return options
+
+
+@pytest.mark.parametrize(
+    ("ours_env", "un_env", "ours", "un"),
+    [(None, None, False, False), ("true", None, True, False), (None, "true", False, True)],
+)
+def test_main_doubles_lone_reads_for_the_backends_its_settings_name(
+    tmp_path, monkeypatch, ours_env, un_env, ours, un
+):
+    """The job's mixer and UN clients each take `duplicate_lone_node_reads` from their own
+    environment variable, as `build_graph_client` does."""
+    for name, value in (
+        ("GRAPH_DUPLICATE_LONE_NODE_READS", ours_env),
+        ("UN_GRAPH_DUPLICATE_LONE_NODE_READS", un_env),
+    ):
+        if value is None:
+            monkeypatch.delenv(name, raising=False)
+        else:
+            monkeypatch.setenv(name, value)
+
+    options = _main(tmp_path, monkeypatch, builder=FakeBuilder(), expected_exit=0)
+
+    assert options["https://mixer/core/api"]["duplicate_lone_node_reads"] is ours
+    assert options["https://un/core/api"]["duplicate_lone_node_reads"] is un
 
 
 def test_main_publishes_under_the_local_dir(tmp_path, monkeypatch, capsys):

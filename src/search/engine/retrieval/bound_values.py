@@ -206,7 +206,10 @@ def _index_five_tuples(index: CodeIndex) -> frozenset[FiveTuple]:
 # rows plus a constant, whatever the query binds.
 # Each entry holds a tuple of references to rows the index owns, 8 bytes a row, so the row
 # bound caps the memo near 8 MiB: about 80 copies of the dev release's code index's largest family
-# (12,771 of its 22,208 rows), where the entry bound alone allowed 4,096 copies (400 MiB).
+# (12,771 of its 22,208 rows), where the entry bound alone allowed 4,096 copies (400 MiB). Each
+# family's served rows (`_family_served`) are kept beside it, as the family's own tuple where
+# the antichain keeps every row. Filled to the row bound with the dev release's families (796
+# families, 1,046,919 rows), the two memos hold 8.9 MiB under tracemalloc.
 _FAMILY_CACHE_SIZE = 4096
 _FAMILY_CACHE_ROWS = 1 << 20
 
@@ -255,15 +258,19 @@ def _resolved_family(index: CodeIndex, query: FamilyQuery) -> DatasetFamily | No
 
 
 def clear_family_memo() -> None:
-    """Forget every family `_resolved_family` keeps."""
+    """Forget every family `_resolved_family` keeps, with each family's served rows and the
+    held codes of every member set."""
+    global _held_codes_memo
     _index_family_cache.clear()
+    _served_cache.clear()
+    _held_codes_memo = _new_held_codes_memo()
 
 
-# Which StatVarRow field a `kind="shape"` measure axis reads -- the only
-# translation `_measure_axis_value` needs between a `MeasureAxis.axis`
-# string and the row itself, since a `kind="constraint"` axis is already
-# its own key into `StatVarRow.constraint_properties`.
-_MEASURE_AXIS_SHAPE_FIELDS = {
+# Which StatVarRow field, and the IdentityShapeSchema field of the same name, a
+# `kind="shape"` measure axis reads. It is the only translation `measure_axis_value` needs
+# between a `MeasureAxis.axis` string and the row itself, since a `kind="constraint"` axis
+# is already its own key into `StatVarRow.constraint_properties`.
+MEASURE_AXIS_SHAPE_FIELDS = {
     "populationType": "population_type",
     "measuredProperty": "measured_property",
     "measurementQualifier": "measurement_qualifier",
@@ -297,19 +304,50 @@ def label_for_partition(
 
     The largest match wins; a tie raises `ValueError`.
     """
-    index = get_index()
-    rows = [index.statvar_by_dcid(dcid) for dcid in partition.members]
+    return label_for_pairs(
+        partition.values, labels, held_codes=_members_held_codes(get_index(), partition.members)
+    )
+
+
+# Each index's held codes of the member sets labels read (`_members_held_codes`), the most
+# recently read `_HELD_CODES_SIZE` of them. A partition's members repeat across requests, and
+# a family's run to thousands of StatVars, about 30 KiB of references a key.
+_HELD_CODES_SIZE = 64
+
+
+def _new_held_codes_memo() -> Callable[
+    [CodeIndex], LruMemo[tuple[str, ...], frozenset[tuple[str, str]]]
+]:
+    return per_index(
+        lambda _index: LruMemo[tuple[str, ...], frozenset[tuple[str, str]]](_HELD_CODES_SIZE)
+    )
+
+
+_held_codes_memo = _new_held_codes_memo()
+
+
+def _members_held_codes(index: CodeIndex, members: tuple[str, ...]) -> frozenset[tuple[str, str]]:
+    """The codes `members` hold (`code_index.labels.rows_held_codes`) where `index` carries
+    every one of them, else none, read once per member set and index."""
+    memo = _held_codes_memo(index)
+    if (found := memo.get(members)) is not None:
+        return found
+    rows = [index.statvar_by_dcid(dcid) for dcid in members]
     held = (
         rows_held_codes(index, [row.constraint_properties for row in rows if row is not None])
         if rows and None not in rows
         else frozenset()
     )
-    return label_for_pairs(partition.values, labels, held_codes=held)
+    memo.put(members, held)
+    return held
 
 
-def _measure_axis_value(row: StatVarRow, axis: MeasureAxis) -> str | None:
+def measure_axis_value(row: StatVarRow, axis: MeasureAxis) -> str | None:
+    """`row`'s value on measure axis `axis`: its shape field for a shape axis
+    (`MEASURE_AXIS_SHAPE_FIELDS`), the code it binds for a constraint axis, None where it
+    binds none."""
     if axis.kind == "shape":
-        return getattr(row, _MEASURE_AXIS_SHAPE_FIELDS[axis.axis])
+        return getattr(row, MEASURE_AXIS_SHAPE_FIELDS[axis.axis])
     return row.constraint_properties.get(axis.axis)
 
 
@@ -353,7 +391,7 @@ def elect_default_partition(
     return MeasureElection(elected=elected, siblings=siblings)
 
 
-# ShapeDraft's counterpart to _MEASURE_AXIS_SHAPE_FIELDS above: the same
+# ShapeDraft's counterpart to MEASURE_AXIS_SHAPE_FIELDS above: the same
 # three axis names, read off ShapeDraft's own five-tuple fields instead of
 # StatVarRow's.
 _MEASURE_AXIS_DRAFT_FIELDS = {
@@ -362,7 +400,7 @@ _MEASURE_AXIS_DRAFT_FIELDS = {
     "measurementQualifier": "meas_qual_dcid",
 }
 
-# IdentityShapeSchema's counterpart to _MEASURE_AXIS_SHAPE_FIELDS and
+# IdentityShapeSchema's counterpart to MEASURE_AXIS_SHAPE_FIELDS and
 # _MEASURE_AXIS_DRAFT_FIELDS above: the same three axis names, read off
 # `mint_sibling_identity`'s own `elected.shape` five-tuple fields instead of
 # StatVarRow's or ShapeDraft's.
@@ -479,7 +517,7 @@ def _basis_values(
     """The values `basis` binds on the free axes among `axes`: its population type, its flow
     type and its netting basis where it binds one."""
     bound: dict[str, str | None] = {
-        axis: getattr(basis, field, None) for axis, field in _MEASURE_AXIS_SHAPE_FIELDS.items()
+        axis: getattr(basis, field, None) for axis, field in MEASURE_AXIS_SHAPE_FIELDS.items()
     }
     bound[basis.flow_type[0]] = basis.flow_type[1]
     bound[NETTING_BASIS_SLOT] = basis.netting_basis
@@ -499,7 +537,7 @@ def _rows_satisfy_all(
     passes when there is a row.
     """
     return any(
-        all(_measure_axis_value(row, axis) == value for axis, value in checks) for row in rows
+        all(measure_axis_value(row, axis) == value for axis, value in checks) for row in rows
     )
 
 
@@ -1033,7 +1071,7 @@ def _measure_family_partitions_uncached(
     axis_names = tuple(axis.axis for axis in axes)
     grouped: dict[tuple[str | None, ...], list[str]] = defaultdict(list)
     for row in rows:
-        grouped[tuple(_measure_axis_value(row, axis) for axis in axes)].append(row.dcid)
+        grouped[tuple(measure_axis_value(row, axis) for axis in axes)].append(row.dcid)
     return tuple(
         MeasurePartition(values=tuple(zip(axis_names, key, strict=True)), members=tuple(dcids))
         for key, dcids in grouped.items()
@@ -1459,7 +1497,7 @@ def mint_sibling_identity(
     )
 
     # Read through _MEASURE_AXIS_ELECTED_SHAPE_FIELDS for every declared
-    # `kind="shape"` axis, the same way `_measure_axis_value` and `_family_key`
+    # `kind="shape"` axis, the same way `measure_axis_value` and `_family_key`
     # read through their own two tables -- an axis the table does not name
     # raises KeyError here too, rather than being silently dropped. An axis
     # `axes` never declares at all keeps `elected_shape`'s own value, same as
@@ -2052,9 +2090,38 @@ def _index_served_rows(family: DatasetFamily) -> tuple[StatVarRow, ...] | None:
     """The rows the Datasets mint serves from `family`, the family the code index resolves
     for an identity it decides: its antichain-minimal rows. `None` when the family holds no
     row or its role election ties (`DatasetFamily.tied`), which the mint refuses."""
-    if family.tied:
-        return None
-    return antichain_minimal_rows(get_index(), family.rows) or None
+    return _family_served(family)[0]
+
+
+# Each family's served rows and whether one of them is an `observationAbout` member
+# (`_family_served`), by the family object's id, dropped with the family. `_resolved_family`
+# keeps one object per family it remembers, and the antichain reduction reads every row of
+# the family. An entry holds references to rows the index owns, 8 bytes a row, so the memo
+# stays within the family memo's own size; a set of their dcids would cost about 60 bytes a
+# row more, so `served_members` builds it per read.
+_served_cache: dict[int, tuple[tuple[StatVarRow, ...] | None, bool]] = {}
+
+
+def _family_served(family: DatasetFamily) -> tuple[tuple[StatVarRow, ...] | None, bool]:
+    """`family`'s served rows (`_index_served_rows`) and whether one of them declares an
+    `observationAbout` role, computed once per family object."""
+    key = id(family)
+    with _family_memo_lock:
+        found = _served_cache.get(key)
+    if found is not None:
+        return found
+    rows = None if family.tied else antichain_minimal_rows(get_index(), family.rows) or None
+    if rows is not None and len(rows) == len(family.rows):
+        # The antichain keeps the rows in their order, so a family it keeps whole is
+        # retained as the family's own tuple.
+        rows = family.rows
+    about = any("observationAbout" in (row.observation_properties or ()) for row in rows or ())
+    served = (rows, about)
+    with _family_memo_lock:
+        if key not in _served_cache:
+            _served_cache[key] = served
+            weakref.finalize(family, _served_cache.pop, key, None)
+    return served
 
 
 def served_members(identity: BaseIdentity) -> frozenset[str] | None:
@@ -2079,10 +2146,8 @@ def served_members(identity: BaseIdentity) -> frozenset[str] | None:
     except SourceNotInFamily:
         return None
     if family is not None:
-        rows = _index_served_rows(family)
-        if rows is None or any(
-            "observationAbout" in (row.observation_properties or ()) for row in rows
-        ):
+        rows, about = _family_served(family)
+        if rows is None or about:
             return None
         return frozenset(row.dcid for row in rows)
     group = listed_group(index, query, member_cap=shared_enumerator().member_cap)
@@ -3418,8 +3483,16 @@ class RoleClassWalks:
         | MembershipTooBroadError
     ):
         resubmit = self._resubmit
+        started = time.monotonic()
+
+        def failed(
+            reason: str, exc: Exception | None = None
+        ) -> MembershipResolution[WalkedFamily | None]:
+            _log_failed_walk(query, reason, started=started, exc=exc)
+            return _WALK_FAILED
+
         if resubmit is None:
-            bound = time.monotonic() + _ROLE_CLASS_WALK_BUDGET_S
+            bound = started + _ROLE_CLASS_WALK_BUDGET_S
             if deadline is not None:
                 bound = min(bound, deadline)
         else:
@@ -3455,15 +3528,16 @@ class RoleClassWalks:
                     f"{exc.count} StatVars are consistent with this identity, exceeding the "
                     f"{exc.member_cap}-member cap"
                 )
-            return _WALK_FAILED
+            return failed("too_large", exc)
         except MemberQueryUnanchored as exc:
             if resubmit is not None:
                 return FamilyNotResolvableError(str(exc))
-            return _WALK_FAILED
+            return failed("unanchored", exc)
         except (GraphReadError, GraphInfraError, TimeoutError) as exc:
             if resubmit is None:
                 note_lost_read("member walk", exc)
-                return _WALK_FAILED
+                timed_out = isinstance(exc, (GraphDeadlineExceededError, TimeoutError))
+                return failed("budget" if timed_out else "read_failure", exc)
             if isinstance(exc, GraphDeadlineExceededError):
                 raise TimeoutError(f"the member walk's graph read timed out: {exc}") from exc
             if isinstance(exc, GraphReadError):
@@ -3475,7 +3549,7 @@ class RoleClassWalks:
                     f"more than {group.candidate_cap} StatVars match this identity's "
                     "five-tuple and bound values"
                 )
-            return _WALK_FAILED
+            return failed("truncated")
         if not group.members and not group.candidates_considered and not group.truncated:
             # The reverse read under the query holds no candidate, and the mint walks that
             # read alone, with no seed, so it serves no member for the identity whatever a
@@ -3487,7 +3561,7 @@ class RoleClassWalks:
                 f"{list(group.undismissed_candidates)}"
             )
         if group.undismissed_candidates:
-            return _WALK_FAILED
+            return failed("undismissed")
         if not group.members:
             return _WALK_FOUND_NONE
         authority = (
@@ -3501,6 +3575,22 @@ class RoleClassWalks:
             WalkedFamily(group=group, bound=bound),
             authority,
         )
+
+
+def _log_failed_walk(
+    query: FamilyQuery, reason: str, *, started: float, exc: Exception | None
+) -> None:
+    """Log the WARNING line of a first answer's walk that settled nothing, which leaves the
+    answer `membership_unverified`. `reason` is ``budget`` (a read past the walk's bound),
+    ``read_failure``, ``undismissed`` (a candidate the reads left unsettled),
+    ``truncated`` (a cut without proof), ``too_large`` or ``unanchored``."""
+    logger.warning(
+        "role_class_walk_failed reason=%s elapsed_ms=%d error=%s five_tuple=%r",
+        reason,
+        round((time.monotonic() - started) * 1000),
+        "-" if exc is None else type(exc).__name__,
+        query.five_tuple,
+    )
 
 
 class _HeldRefusal(NamedTuple):

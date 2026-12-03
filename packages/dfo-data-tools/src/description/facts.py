@@ -44,16 +44,17 @@ from description.stored import (
 )
 from dfo_platform.roles import FlowFamily
 
-SchemaVersion = Literal[1, 2, 3, 4]
+SchemaVersion = Literal[1, 2, 3, 4, 5]
 """A record's schema version. Version 2 adds `DimensionFacts.within_set`, version 3
-`SimpleUnit.deflation_basis`, and version 4 `Step.reporters_summed` with the
-`reporters_summed` caveat it gives."""
+`SimpleUnit.deflation_basis`, version 4 `Step.reporters_summed` with the `reporters_summed`
+caveat it gives, and version 5 the `reporters_combined` caveat with
+`Step.reporters_combined` on the step whose result is the frame."""
 
-SCHEMA_VERSION: SchemaVersion = 4
+SCHEMA_VERSION: SchemaVersion = 5
 """The latest `schema_version` of the records this module defines. A record is stamped the
 lowest version that describes it (`lowest_schema_version`), so an image of an earlier version
 reads every record that holds nothing that version lacks. An earlier version's record reads
-here as version 4 with the members it lacks unset
+here as version 5 with the members it lacks unset
 (`datasets_api.description_store.upgraded_record`)."""
 
 Basis = Literal["mint", "publish", "backfill"]
@@ -162,13 +163,22 @@ class VariableFacts(Stored):
 
 
 def lowest_schema_version(
-    *, variables: VariableFacts | None, series: SeriesFacts, steps: Sequence[Step]
+    *,
+    variables: VariableFacts | None,
+    series: SeriesFacts,
+    steps: Sequence[Step],
+    caveats: Sequence[CaveatFact] | None,
 ) -> SchemaVersion:
-    """The lowest schema version that describes a record holding `variables`, `series` and
-    `steps`: 4 when a step sums the rows of several reporting organisations
-    (`Step.reporters_summed`), 3 when a unit names whose prices deflated it
+    """The lowest schema version that describes a record holding `variables`, `series`,
+    `steps` and `caveats`: 5 when a caveat or step counts the reporting organisations a frame
+    sets side by side (`reporters_combined`), 4 when a step sums the rows of several reporting
+    organisations (`Step.reporters_summed`), 3 when a unit names whose prices deflated it
     (`SimpleUnit.deflation_basis`), 2 when a dimension is narrowed to a set
     (`DimensionFacts.within_set`), else 1."""
+    if any(step.reporters_combined is not MISSING for step in steps) or any(
+        caveat.kind == "reporters_combined" for caveat in caveats or ()
+    ):
+        return 5
     if any(step.reporters_summed is not MISSING for step in steps):
         return 4
     units = [
@@ -282,13 +292,23 @@ class CaveatFact(Stored):
     """A fact about the data and what it applies to: series, entities, periods, or the step
     that left data out. `count` says how many values or entities it applies to when more
     than it names. A `reporters_summed` caveat names the step whose values add the rows of
-    several reporting organisations (`Step.reporters_summed`). `entities` holds every place a
+    several reporting organisations (`Step.reporters_summed`). A `reporters_combined` caveat
+    applies to the whole frame, whose rows set the figures of two or more such reporting
+    organisations side by side with no value adding two of them, so it names nothing; its
+    `count` counts those reporting organisations, at least 2. `entities` holds every place a
     coverage gap left without data, each one the request named, and the composer serves up to
     50 of them. A caveat naming entities
     names at most one series, so its entities and `count` are that series' own and a card that
     narrows the caveat to the series it draws keeps them whole."""
 
-    kind: Literal["estimated", "provisional", "break_in_series", "coverage_gap", "reporters_summed"]
+    kind: Literal[
+        "estimated",
+        "provisional",
+        "break_in_series",
+        "coverage_gap",
+        "reporters_summed",
+        "reporters_combined",
+    ]
     series: list[Text] = Field(default_factory=list, max_length=50)
     entities: list[Text] = Field(default_factory=list)
     periods: list[Period] = Field(default_factory=list, max_length=50)
@@ -297,8 +317,11 @@ class CaveatFact(Stored):
 
     @model_validator(mode="after")
     def _names_a_target(self) -> Self:
-        if not (self.series or self.entities or self.periods or self.step is not None):
+        named = self.series or self.entities or self.periods or self.step is not None
+        if not named and self.kind != "reporters_combined":
             raise ValueError("a caveat names series, entities, periods or a step")
+        if self.kind == "reporters_combined" and (self.count is None or self.count < 2):
+            raise ValueError("a reporters_combined caveat counts two or more reporters")
         if self.entities and len(self.series) > 1:
             raise ValueError("a caveat naming entities names at most one series")
         if self.kind == "reporters_summed" and self.step is None:
@@ -467,7 +490,10 @@ class DescriptionRecord(Stored):
         if len(late) != len(set(late)):
             raise ValueError("a late field is filled once")
         lowest = lowest_schema_version(
-            variables=self.variables, series=self.series, steps=self.known_steps
+            variables=self.variables,
+            series=self.series,
+            steps=self.known_steps,
+            caveats=self.caveats,
         )
         if self.schema_version < lowest:
             raise ValueError(f"this record is of schema version {lowest} or later")
@@ -529,8 +555,11 @@ class DrawnSeries(Stored):
 class SelectionFacts(Stored):
     """What a card draws: its window, each drawn series, and the frame's entity-role columns
     in frame order (`assembler.bind.role_columns`), whose values name a series as the card's
-    legend does."""
+    legend does. `reporting_organisations` counts the distinct reporting organisations the
+    rows of the drawn series name in their `reporting_organisation` column, `None` when the
+    frame holds no such column."""
 
     window: Span
     series: list[DrawnSeries]
     entity_columns: list[Text]
+    reporting_organisations: Count | None = None

@@ -9,11 +9,13 @@ as-is: IEEE-754 arithmetic on two already-finite floats is exact for that
 purpose.
 
 Declared policy: `change="relative"` (the default) computes
-`growth_rate = (value_end - value_start) / value_start`, the total
-percentage change across the window -- a plainer, directly
-sanity-checkable number, not a compound annual rate. `change="absolute"`
-computes `value_end - value_start` directly, the change in the input's own
-unit. Both read only the entity's rows in `window_start` and `window_end`.
+`growth_rate = (value_end - value_start) / value_start`, the total change
+across the window as a fraction of its start value -- a plainer, directly
+sanity-checkable number, not a compound annual rate. Each output row states
+it under `dfo_analysis_engine.unit_refs.RELATIVE_CHANGE_UNIT`, a unit of its
+own, so a growth rate never pairs with a share (`Percent`) in a two-sided
+verb. `change="absolute"` computes `value_end - value_start` directly, the
+change in the input's own unit. Both read only the entity's rows in `window_start` and `window_end`.
 An entity with a row in each is computed, whatever years between them it
 lacks; those interior gaps lower its `realised_coverage_fraction` and add a
 warning counting the entities that have them. An entity missing either
@@ -49,7 +51,7 @@ from itertools import pairwise
 from typing import Literal, cast
 
 import pyarrow as pa
-from dfo_frame_grammar import Frame, array_kernel
+from dfo_frame_grammar import Frame, array_kernel, unit_cell_array
 from dfo_frame_grammar.grammar import (
     STAT_VAR_COLUMN,
     TIME_PERIOD_COLUMN,
@@ -86,6 +88,7 @@ from dfo_analysis_engine.engine.common import (
     validate_entity_columns,
 )
 from dfo_analysis_engine.time_grain import span_label
+from dfo_analysis_engine.unit_refs import RELATIVE_CHANGE_UNIT
 
 
 class GrowthEndpointsMissingError(Exception):
@@ -172,7 +175,7 @@ class EntityGrowth:
     identity -- the same "never trust row position" discipline
     `dfo_analysis_engine.engine.aggregate.GroupSummary` follows.
 
-    `growth_rate` is a relative rate (a dimensionless fraction) under
+    `growth_rate` is a relative rate (a fraction of the start value) under
     `change="relative"`, and an absolute change in the input's own unit
     under `change="absolute"` -- the field keeps its established name across
     both, since which reading applies is `GrowthResult.change`'s own job to
@@ -461,15 +464,16 @@ def run_growth(
             )
         ),
     }
-    # A relative growth rate is a unit-less fraction, and a missing `unit`
-    # column builds as nulls. `resolved.unit` still selected which input rows
-    # this entity's `value_start`/`value_end` were read from; it just doesn't
-    # denominate the ratio those two values produced. An absolute change
-    # keeps the input's own unit -- it is that unit's own value, subtracted
-    # -- which is `None` too when the input itself was unitless (a prior
-    # relative-growth result), and `Percent` over a share_of result.
-    if change == "absolute":
-        columns[UNIT_COLUMN] = unit_column(computed_rows, count=count)
+    # A relative growth rate is a fraction of its start value, whatever unit the input held:
+    # `resolved.unit` selected which input rows this entity's `value_start`/`value_end` were
+    # read from, and the ratio of those two values cancels it. An absolute change keeps the
+    # input's own unit -- it is that unit's own value, subtracted -- which is `None` when the
+    # input itself was unitless, and `Percent` over a share_of result.
+    columns[UNIT_COLUMN] = (
+        unit_column(computed_rows, count=count)
+        if change == "absolute"
+        else unit_cell_array(RELATIVE_CHANGE_UNIT, count)
+    )
     output_frame, reporter_cells = reported(
         frame_keeping_role_types(columns, role_keys=entity_by, source=frame)
     )

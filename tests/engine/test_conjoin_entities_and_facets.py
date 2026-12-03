@@ -31,6 +31,7 @@ from search.engine.region.option_coverage import _facet_options, _maybe_build_fa
 from search.engine.region.relaunch import _relaunch_slot_options
 from search.engine.region.un_system import NO_LABELS
 from search.engine.same_shape import collapse_same_shape
+from search.engine.sources import wire
 from search.engine.spec_build import NamedGroup, build_spec
 from search.models import (
     BindingSet,
@@ -1093,9 +1094,21 @@ def test_a_failed_merged_facet_read_warns_on_the_merged_spec():
     ]
 
 
-def test_a_multi_variable_answer_offers_the_merged_facet_options():
+@pytest.mark.parametrize("timed_out", [False, True], ids=["in-time", "timed-out"])
+def test_a_multi_variable_answer_offers_the_merged_facet_options(
+    timed_out: bool, monkeypatch: pytest.MonkeyPatch
+):
     """The multi-variable entry merges the two members and reads the merged spec's facet
-    options, so the answer offers US dollars, the one currency both StatVars serve."""
+    options, so the answer offers US dollars, the one currency both StatVars serve. A
+    fan-out that timed out lists no sources, since its deadline is spent."""
+    listed: list[int] = []
+
+    def _listing(response: Any, regions: Any, **kwargs: Any) -> Any:
+        listed.append(len(response.parts))
+        return listing(response, regions, **kwargs)
+
+    listing = wire.response_with_sources
+    monkeypatch.setattr(wire, "response_with_sources", _listing)
     r_a = _member("ValA", "sv_a", ("unit/USDollar", "unit/Euro"), 0)
     r_b = _member("ValB", "sv_b", ("unit/USDollar", "unit/Yen"), 1)
     params = EntryParams(
@@ -1119,7 +1132,7 @@ def test_a_multi_variable_answer_offers_the_merged_facet_options():
             query="a and b",
             extra_warnings=[],
             echo=None,
-            timed_out=False,
+            timed_out=timed_out,
             graph=_MERGE_GRAPH,
             start_ms=0,
             params=params,
@@ -1148,6 +1161,7 @@ def test_a_multi_variable_answer_offers_the_merged_facet_options():
         if fo.axis == "unit"
     ]
     assert unit_options and all(refs == ["unit/USDollar"] for refs in unit_options)
+    assert listed == ([] if timed_out else [len(response.parts)])
 
 
 def test_collapse_same_shape_refuses_merge_on_differing_resolved_facets():

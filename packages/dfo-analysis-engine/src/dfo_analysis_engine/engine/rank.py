@@ -119,10 +119,12 @@ from dfo_analysis_engine.engine.columnar import (
     unit_column,
 )
 from dfo_analysis_engine.engine.common import (
+    FACT_WHEN_SET,
     NOT_A_FACT,
     Exclusions,
     FacetSelection,
     FloorGrid,
+    PooledParties,
     ResolvedUnitAndFacets,
     available_entity_columns,
     combine_exclusions,
@@ -131,6 +133,8 @@ from dfo_analysis_engine.engine.common import (
     frame_keeping_role_types,
     grid_columns,
     narrow_and_resolve,
+    pooled_parties,
+    pooled_roles,
     private_parties,
     record_counted_exclusion,
     record_exclusion,
@@ -141,6 +145,7 @@ from dfo_analysis_engine.engine.common import (
     validate_entity_columns,
     without_party_totals_within,
 )
+from dfo_analysis_engine.place_type import PARTY_ROLES
 from dfo_analysis_engine.time_grain import span_label
 
 # One entity's or one cell's member rows: their values and `GroupMembers`
@@ -310,6 +315,15 @@ class RankResult:
     unit-less rows are left out, the periods each entity's coverage is
     measured against. `private_parties` are the `(role, party)` pairs of the
     ranked roles whose party is of the private class, which the digest tags.
+    `pooled_parties` holds, under `sum`, for each flow party role the ranking
+    neither ranks nor partitions by, what the kept value summing the most of
+    its parties pooled (`engine.common.PooledParties` over that value's own
+    rows: within its partition, and within its period under `per_period`),
+    when that is two or more parties. A ranking of donors each giving to
+    Afghanistan, Somalia and Haiti states 3 recipients. Donors each giving to
+    one of them state none, and so does a value `limit` leaves out. It is
+    empty under any other aggregation, and a fact only when it holds an entry
+    (`FACT_WHEN_SET`).
     `reporters_summed` is, under `sum`, the most overlapping reporters
     (`run_rank`'s `overlapping_reporters`) one kept entity's value of two or
     more rows adds together, every one those rows read
@@ -340,6 +354,7 @@ class RankResult:
     exclusions: Exclusions = field(default_factory=Exclusions)
     window_period_count: int = 0
     private_parties: tuple[tuple[str, str], ...] = ()
+    pooled_parties: tuple[PooledParties, ...] = field(default=(), metadata={FACT_WHEN_SET: True})
     floor_grid: FloorGrid | None = field(default=None, metadata={NOT_A_FACT: True})
     reporters_summed: int = field(default=0, metadata={NOT_A_FACT: True})
     summed_reporters: pa.Array = field(
@@ -364,7 +379,7 @@ def _writespositions(*, per_period: bool, limit: int | None) -> bool:
     return per_period and limit is None
 
 
-def _kept_members(
+def _kept_groups(
     table: pa.Table,
     *,
     kept: Ranking,
@@ -373,23 +388,15 @@ def _kept_members(
     entity_keys: Sequence[tuple[str, ...]],
     entity_columns: Sequence[str],
     per_period: bool,
-    overlapping: frozenset[str],
-    adds: bool,
-) -> GroupCells | None:
-    """Each of `kept`'s reporter cell, read off the rows of `table`, the windowed rows, that
-    its entity holds, or that its entity holds in its period under `per_period`
-    (`columnar.group_cells`), with, when `adds`, how many of `overlapping` its value adds
-    together. `entities` groups `table` by `entity_columns`, and `entity_keys[e]` holds entity
-    `e`'s cells in `key_names` order (`RankWindow`). None when `table` carries no
-    `reporting_organisation` column."""
+) -> tuple[Groups, pa.Array]:
+    """The groups of `table`, the windowed rows, that `kept`'s values reduce, and each kept
+    value's group among them, which holds its entity's rows, or under `per_period` the rows
+    its entity holds in its period. `entities` groups `table` by `entity_columns`, and `entity_keys[e]`
+    holds entity `e`'s cells in `key_names` order (`RankWindow`)."""
     if not per_period:
-        cells = group_cells(table, entities, overlapping=overlapping, adds=adds)
-        return None if cells is None else cells.take(kept.entities)
+        return entities, kept.entities
     keys = (*entity_columns, TIME_PERIOD_COLUMN)
     groups = group_rows(table, keys)
-    cells = group_cells(table, groups, overlapping=overlapping, adds=adds)
-    if cells is None:
-        return None
     group_keys = zip(
         *(cast("list[str]", groups.keys.column(key).to_pylist()) for key in keys), strict=True
     )
@@ -403,7 +410,68 @@ def _kept_members(
             strict=True,
         )
     ]
-    return cells.take(pa.array(wanted, type=pa.int64()))
+    return groups, pa.array(wanted, type=pa.int64())
+
+
+def _kept_members(
+    table: pa.Table,
+    *,
+    groups: Groups,
+    kept_groups: pa.Array,
+    overlapping: frozenset[str],
+    adds: bool,
+) -> GroupCells | None:
+    """Each kept value's reporter cell, read off the rows of `table` in its group of `groups`,
+    `kept_groups` naming each one's (`_kept_groups`), with, when `adds`, how many of
+    `overlapping` its value adds together (`columnar.group_cells`). None when `table` carries
+    no `reporting_organisation` column."""
+    cells = group_cells(table, groups, overlapping=overlapping, adds=adds)
+    return None if cells is None else cells.take(kept_groups)
+
+
+def _pooled_by_value(
+    table: pa.Table, *, groups: Groups, kept_groups: pa.Array, roles: Iterable[str]
+) -> tuple[PooledParties, ...]:
+    """For each flow party role among `roles`, what the kept value summing the most of its
+    parties pooled (`engine.common.pooled_parties` over that value's rows), when that is two
+    or more parties. A value's rows are its group of `groups` in `table`, `kept_groups` naming
+    each kept value's (`_kept_groups`). Of values summing equally many parties, the first in
+    ranked order is stated, so entries for two roles can describe two values. Only the kept
+    values' rows are counted, every role in one pass."""
+    roles = [role for role in dict.fromkeys(roles) if role in PARTY_ROLES]
+    if not roles or not len(kept_groups):
+        return ()
+    owners = array_kernel(
+        "run_end_decode",
+        pa.RunEndEncodedArray.from_arrays(
+            pa.array(groups.offsets[1:], type=pa.int64()),
+            pa.array(range(groups.count), type=pa.int64()),
+        ),
+    )
+    kept_rows = array_kernel("is_in", owners, value_set=kept_groups)
+    rows = groups.indices.filter(kept_rows)
+    counted = (
+        pa.table(
+            {
+                "group": owners.filter(kept_rows),
+                **{role: table.column(role).take(rows) for role in roles},
+            }
+        )
+        .group_by("group")
+        .aggregate([(role, "count_distinct") for role in roles])  # ty: ignore[invalid-argument-type]  # pyarrow-stubs
+    )
+    # Each kept value's row in `counted`, in ranked order.
+    at = array_kernel("index_in", kept_groups, value_set=counted.column("group").combine_chunks())
+    pooled: list[PooledParties] = []
+    for role in roles:
+        per_value = cast("list[int]", counted.column(f"{role}_count_distinct").take(at).to_pylist())
+        most = max(per_value)
+        if most < 2:
+            continue
+        group = cast("int", kept_groups[per_value.index(most)].as_py())
+        start, end = groups.offsets[group], groups.offsets[group + 1]
+        pooled.extend(pooled_parties(table.take(groups.indices[start:end]), (role,)))
+    return tuple(pooled)
 
 
 def _beyond_limit_exclusion(
@@ -1153,7 +1221,7 @@ def reduce_rank(
     for position, column in enumerate(key_names):
         values = pa.array([key[position] for key in entity_keys], type=pa.string())
         columns[column] = values.take(kept.entities)
-    kept_cells = _kept_members(
+    value_groups, kept_groups = _kept_groups(
         table,
         kept=kept,
         entities=entities,
@@ -1161,6 +1229,11 @@ def reduce_rank(
         entity_keys=entity_keys,
         entity_columns=entity_columns,
         per_period=per_period,
+    )
+    kept_cells = _kept_members(
+        table,
+        groups=value_groups,
+        kept_groups=kept_groups,
         overlapping=overlapping_reporters,
         adds=aggregation == "sum",
     )
@@ -1187,6 +1260,14 @@ def reduce_rank(
         exclusions=exclusions,
         window_period_count=window.window_period_count,
         private_parties=private_parties(table, entity_columns),
+        pooled_parties=_pooled_by_value(
+            table,
+            groups=value_groups,
+            kept_groups=kept_groups,
+            roles=pooled_roles(frame, entity_columns),
+        )
+        if aggregation == "sum"
+        else (),
         floor_grid=window.floor_grid,
         reporters_summed=reporters_of(kept_cells),
         summed_reporters=summed_sets_of(kept_cells),

@@ -422,6 +422,7 @@ def _refusal_scopes(
             graph=graph,
             availability=availability,
             stat_vars=unbound,
+            consulted=unbound,
             deadline=deadline,
             settle=True,
         )

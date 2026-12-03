@@ -27,6 +27,7 @@ from dc_graph import (
     parse_arc_targets,
 )
 from dc_graph.client import GraphOmittedDcidsError, _arc_spec
+from tests.dc_graph.lone_name_mixer import wire_nodes
 
 from .conftest import read_fixture_text
 
@@ -748,8 +749,13 @@ def _sequenced(bodies: list[dict], *, slow: int | None = None, delay: float = 0.
     return httpx.MockTransport(handler), requests
 
 
+def _named(request: httpx.Request) -> list[str]:
+    """The dcids a `/v2/node` request names, by `wire_nodes`."""
+    return wire_nodes(json.loads(request.content))
+
+
 def _nodes_sent(requests: list[httpx.Request]) -> list[list[str]]:
-    return [json.loads(request.content)["nodes"] for request in requests]
+    return [_named(request) for request in requests]
 
 
 def _keyed(
@@ -766,7 +772,7 @@ def _keyed(
     lock = threading.Lock()
 
     def handler(request: httpx.Request) -> httpx.Response:
-        nodes = tuple(json.loads(request.content)["nodes"])
+        nodes = tuple(_named(request))
         with lock:
             requests.append(request)
         if nodes == slow:
@@ -866,6 +872,7 @@ def test_node_all_arc_targets_many_pages_a_capped_node_the_mixer_continues_alone
     )
 
     assert _sent_tokens(requests) == [None, "tok1", "tok2"]
+    assert [json.loads(request.content)["nodes"] for request in requests] == [["country/KEN"]] * 3
     targets = result["country/KEN"]
     assert targets is not None
     assert [target.value for target in targets["name"]] == ["Kenya"]
@@ -1124,7 +1131,7 @@ def _absent_handler(*, hold: float, failing: str | None = None):
     idle.set()
 
     def handler(request: httpx.Request) -> httpx.Response:
-        nodes = json.loads(request.content)["nodes"]
+        nodes = _named(request)
         if len(nodes) > 1:
             return httpx.Response(200, json={"data": {dcid: {} for dcid in nodes}})
         with lock:
@@ -1217,7 +1224,7 @@ def test_probes_end_at_the_callers_deadline(queued):
     held_in_flight = threading.Semaphore(0)
 
     def handler(request: httpx.Request) -> httpx.Response:
-        nodes = json.loads(request.content)["nodes"]
+        nodes = _named(request)
         if len(nodes) > 1:
             return httpx.Response(200, json={"data": {dcid: {} for dcid in nodes}})
         if nodes[0].startswith("held/"):

@@ -50,7 +50,7 @@ from search.engine.degraded_reads import DegradedReads
 from search.engine.entry import raw_text
 from search.engine.errors import EngineInfraError, EngineInputError, LLMInfraError
 from search.engine.events import DoneEvent, DoneTelemetry, Event, StepEvent
-from search.engine.exclusion_read import Exclusion, ExclusionRead
+from search.engine.exclusion_read import ExcludedItem, Exclusion, ExclusionRead
 from search.engine.extract import Extraction
 from search.engine.parser_replay import (
     ARM_MODELS,
@@ -579,7 +579,16 @@ def test_the_replay_record_reports_the_served_blanked_phase():
         async def generate_structured(self, *, prompt, system, schema):
             assert schema is ExclusionRead
             read = ExclusionRead(
-                exclusions=[Exclusion(phrase="excluding grants", left_out=["grants"])]
+                exclusions=[
+                    Exclusion(
+                        phrase="excluding grants",
+                        items=[
+                            ExcludedItem(
+                                span="grants", text="grants", kind="other", publisher=False
+                            )
+                        ],
+                    )
+                ]
             )
             return read, None
 

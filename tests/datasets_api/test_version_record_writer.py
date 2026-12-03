@@ -114,6 +114,9 @@ class RecordingVersionRecordWriter:
         self.record_version(write.record, trace_id=trace_id)
         return NullVersionRecordWriter().write_version(write, trace_id=trace_id)
 
+    def record_rendering_names(self, names) -> None:
+        pass
+
 
 class RaisingVersionRecordWriter:
     """Raise `DatasetsStoreUnavailable` to test mint-door error mapping."""
@@ -135,6 +138,9 @@ class RaisingVersionRecordWriter:
         raise DatasetsStoreUnavailable("exemplar diagnostics")
 
     def write_version(self, write: VersionWrite, *, trace_id: str | None = None) -> WrittenVersion:
+        raise DatasetsStoreUnavailable("exemplar diagnostics")
+
+    def record_rendering_names(self, names) -> None:
         raise DatasetsStoreUnavailable("exemplar diagnostics")
 
 
@@ -356,7 +362,8 @@ def test_live_writer_round_trips_base_content_version_and_frame_sha256_off_their
     version_store, frame_summed
 ):
     """`base_content_version`, `frame_sha256` and `frame_summed` persist in their own columns
-    and read back from them. The body holds no `frame_sha256`."""
+    and read back from them, as does `reporter_policy_key`, which the backfill selects on. The
+    body holds no `frame_sha256`."""
     writer = LiveVersionRecordWriter(
         store=version_store, now=lambda: datetime(2026, 1, 1, tzinfo=UTC)
     )
@@ -371,6 +378,7 @@ def test_live_writer_round_trips_base_content_version_and_frame_sha256_off_their
             base_content_version="cv_base",
             frame_sha256="a" * 64,
             frame_summed=frame_summed,
+            reporter_policy_key="b" * 64,
         )
     )
 
@@ -381,6 +389,7 @@ def test_live_writer_round_trips_base_content_version_and_frame_sha256_off_their
         )
     assert record_row["base_content_version"] == "cv_base"
     assert record_row["frame_sha256"] == "a" * 64
+    assert record_row["reporter_policy_key"] == "b" * 64
     assert "frame_sha256" not in record_row["immutable_body"]
 
     stored = LiveSnapshotReader(store=version_store, facts_stamp=EVERY_FACTS_ROW).read_version(

@@ -21,6 +21,14 @@ denominator, a role property's `rangeIncludes`, and the `subClassOf` chain
 of each type in that range (`origin_catalogue.arc_tables`). A node they
 hold empty reads as absent. The topic table holds our Topics' leaves.
 
+The walk table answers the two reads a member walk of one of the largest base families
+sends (`statvar_members.enumerate`): its reverse read, by the first page stored for that
+exact request (`Catalogue.walk_page`), and the `->*` arcs of that page's unlisted subjects
+(`Catalogue.walk_arcs`), which every reader of a node's arcs and existence serves as it
+serves the arc tables'. A release's or arc table's rows win over the walk table's, and a
+subject's names, label and types stay live. The walk table answers only while the bound
+release comes from the build's ingestion.
+
 A dcid the tables do not hold is out of their scope, not absent: it is read
 from its backend, as an unlisted base variable, an entity node or a UN unit
 is. So is a reverse read that names no series the UN tables hold: our
@@ -57,7 +65,9 @@ result on the caller's thread with the catalogue it read at entry.
 from __future__ import annotations
 
 import contextvars
+import logging
 import math
+import os
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
@@ -100,10 +110,12 @@ from origin_catalogue.context import (
     note_unit_emptied,
     record_un_read_failure,
 )
-from origin_catalogue.frozen_arcs import serves_arcs
+from origin_catalogue.frozen_arcs import served_arcs, serves_arcs
 from origin_catalogue.origins import DFO, UN_ID_PREFIX, UN_SYSTEM
 from origin_catalogue.un_mirror import UnArc, wire_arcs
 from origin_catalogue.unit_hold import UnitHold
+
+logger = logging.getLogger(__name__)
 
 UN_BASE_URL: Final[str] = "https://unsd-datacommons.gcp.un-icc.cloud/core/api"
 """The UN System Data Commons API root. It needs no token."""
@@ -113,6 +125,27 @@ UN_BASE_URL_ENV: Final[str] = "UN_GRAPH_BASE_URL"
 catalogue job and every serving surface. The job records UN rows and the
 places the UN front door refuses from the deployment it read, so serving
 must read the same one."""
+
+DUPLICATE_LONE_NODE_READS_ENV: Final[str] = "GRAPH_DUPLICATE_LONE_NODE_READS"
+"""Turns on `dc_graph.GraphClient`'s `duplicate_lone_node_reads` for our mixer when `true`."""
+
+UN_DUPLICATE_LONE_NODE_READS_ENV: Final[str] = "UN_GRAPH_DUPLICATE_LONE_NODE_READS"
+"""Turns on `dc_graph.GraphClient`'s `duplicate_lone_node_reads` for the UN deployment when
+`true`."""
+
+
+def duplicate_lone_node_reads_from_env(name: str) -> bool:
+    """The `GraphClient` setting `duplicate_lone_node_reads` that the environment variable
+    `name` (`DUPLICATE_LONE_NODE_READS_ENV` or `UN_DUPLICATE_LONE_NODE_READS_ENV`) holds:
+    unset, empty or `false` is off, `true` is on, and any other value raises. Every builder of
+    a client to that backend reads it here."""
+    value = os.environ.get(name, "").strip().lower()
+    if value in ("", "false"):
+        return False
+    if value == "true":
+        return True
+    raise ValueError(f"{name} must be true or false, got {value!r}")
+
 
 UN_OBSERVATION_GET_URL_BUDGET_BYTES: Final[int] = 7_000
 """Query-string budget for UN observation GETs. The UN front door answers
@@ -271,12 +304,14 @@ def _types(arcs: Iterable[UnArc]) -> list[str]:
 
 @dataclass(frozen=True, slots=True)
 class _HeldRows:
-    """The arc rows the tables hold for a dcid, whose `->*` answer is `served_arcs` of them
-    (`Catalogue.arc_answer`). With `absent_when_empty`, an answer holding no arc reads as
-    absent, `None`."""
+    """The arc rows the tables hold for a dcid, whose `->*` answer is `served_arcs` of them.
+    With `absent_when_empty`, an answer holding no arc reads as absent, `None`. With `shared`,
+    the answer comes from the catalogue's memo of answers (`Catalogue.arc_answer`); without
+    it, the answer is built on each read and never enters that memo."""
 
     rows: tuple[UnArc, ...]
     absent_when_empty: bool
+    shared: bool = True
 
 
 def _table_entry(
@@ -300,6 +335,9 @@ def _table_entry(
     held = catalogue.held_arcs(dcid)
     if held is not None:
         return _HeldRows(held, absent_when_empty=True)
+    walked = catalogue.walk_arcs(dcid)
+    if walked is not None:
+        return _HeldRows(walked, absent_when_empty=True, shared=False)
     leaves = catalogue.mixer_topic_leaves(dcid)
     if leaves is not None:
         return lambda: _topic_arcs(
@@ -309,20 +347,25 @@ def _table_entry(
 
 
 def _table_arcs(catalogue: Catalogue, dcid: str) -> dict | None | _Unmirrored:
-    """A dcid's `->*` arcs from the catalogue's tables, as
-    `GraphClient.node_arcs_batch` returns them, read-only and built once per catalogue build
-    (`Catalogue.arc_answer`).
+    """A dcid's `->*` arcs from the catalogue's tables, as `GraphClient.node_arcs_batch`
+    returns them, read-only.
 
     A UN variable's arcs are the ones the catalogue job copied, and a variable of an
     excluded series is absent, `None`. A node the arc tables hold has the arcs they hold, and
     one held empty is absent: every DFO variable, base variable and schema node, and every node
-    a resolver index names, among them our index's subjects the graph dropped. A topic, UN or ours,
-    has its type and its leaves as `relevantVariable` targets, and nothing else: a UN
+    a resolver index names, among them our index's subjects the graph dropped. Those answers
+    are built once per catalogue build (`Catalogue.arc_answer`). A node only the walk table
+    holds has its walk rows (`Catalogue.walk_arcs`), built on each read and kept out of that
+    memo: a member walk reads each subject once and the member caches
+    (`statvar_members.cache`) keep the walk's page and arcs, while the `Count_Person` walk
+    alone adds about 3,800 answers, enough to evict from the memo's 8,192
+    (`frozen_arcs.ARC_ANSWERS_HELD`) the held family members a bind decodes next. A topic, UN
+    or ours, has its type and its leaves as `relevantVariable` targets, and nothing else: a UN
     topic its admitted leaves, ours every leaf of the topic table. `_LIVE` for a dcid the
     tables do not hold."""
     entry = _table_entry(catalogue, dcid)
     if isinstance(entry, _HeldRows):
-        answer = catalogue.arc_answer(dcid, entry.rows)
+        answer = catalogue.arc_answer(dcid, entry.rows) if entry.shared else served_arcs(entry.rows)
         return None if entry.absent_when_empty and not answer else answer
     return entry() if callable(entry) else entry
 
@@ -472,6 +515,35 @@ def _table_subjects(
         and wanted <= {(arc.property, arc.dcid) for arc in variable.arcs}
     ]
     return SubjectPage(dcids=tuple(held[:max_results]), truncated=len(held) > max_results)
+
+
+def _walk_subjects(
+    catalogue: Catalogue,
+    dcid: str,
+    *,
+    property: str,
+    filters: Mapping[str, str] | None,
+    max_results: int,
+) -> SubjectPage | None:
+    """The reverse read the walk table stores for exactly `dcid`, `property` and `filters`,
+    as `GraphClient.node_subjects` pages it: the stored page's first `max_results` subjects,
+    truncated when the stored read was or when it holds more. `None` when the table stores no
+    such read or `max_results` passes the stored cap, since the subjects past the cap are
+    unknown, and that read goes to our mixer. One INFO line, `origin_catalogue.walk_page`, logs
+    each read served."""
+    page = catalogue.walk_page(dcid, property=property, filters=filters)
+    if page is None or max_results > page.cap:
+        return None
+    subjects = page.subjects[:max_results]
+    truncated = page.truncated or len(page.subjects) > max_results
+    logger.info(
+        "origin_catalogue.walk_page dcid=%s filters=%d subjects=%d truncated=%s",
+        dcid,
+        len(filters or {}),
+        len(subjects),
+        truncated,
+    )
+    return SubjectPage(dcids=subjects, truncated=truncated)
 
 
 class UnGeneration:
@@ -772,7 +844,10 @@ class OriginGraphClient:
     ) -> SubjectPage:
         """A read naming a series the catalogue's UN tables hold, as the lead under
         `populationType` or as that filter's value, is answered from the tables
-        (`_table_subjects`) and sends the UN deployment nothing.
+        (`_table_subjects`) and sends the UN deployment nothing. A read for our mixer that the
+        catalogue's walk table stores, the same `dcid`, `property` and exactly the same
+        `filters`, is answered from the stored page (`_walk_subjects`) while `max_results` is
+        at most the page's cap, and sends our mixer nothing.
 
         Any other read routes on every name it carries: the lead, the property, and each filter's
         property and value. A subject holding an arc to a UN node lives only on the UN
@@ -789,6 +864,12 @@ class OriginGraphClient:
         backend = self._subjects_backend(catalogue, arcs)
         if backend is None:
             return SubjectPage(dcids=(), truncated=False)
+        if backend is self._ours:
+            stored = _walk_subjects(
+                catalogue, dcid, property=property, filters=filters, max_results=max_results
+            )
+            if stored is not None:
+                return stored
         return backend.node_subjects(
             dcid, property=property, filters=filters, max_results=max_results, deadline=deadline
         )
@@ -1611,6 +1692,8 @@ def build_graph_client(
     un_base_url: str = UN_BASE_URL,
     un_observation_get_url_budget_bytes: int = UN_OBSERVATION_GET_URL_BUDGET_BYTES,
     un_availability: UnAvailabilityClient | None = None,
+    duplicate_lone_node_reads: bool | None = None,
+    un_duplicate_lone_node_reads: bool | None = None,
     **options: Unpack[GraphClientOptions],
 ) -> OriginGraphClient:
     """Build the origin client. `base_url` and `token` address our mixer,
@@ -1618,13 +1701,30 @@ def build_graph_client(
     observations by GET under `un_observation_get_url_budget_bytes`, and
     keys its caches on `UnGeneration`, the request's bound build and the UTC
     date. `un_availability` is the UN deployment's SDMX client, which the
-    client closes with its backends."""
-    ours = GraphClient(base_url=base_url, token=token, generation=generation, **options)
+    client closes with its backends. `duplicate_lone_node_reads` and
+    `un_duplicate_lone_node_reads` set each backend's `GraphClient` setting of that name, read
+    from `DUPLICATE_LONE_NODE_READS_ENV` and `UN_DUPLICATE_LONE_NODE_READS_ENV` when `None`."""
+    if duplicate_lone_node_reads is None:
+        duplicate_lone_node_reads = duplicate_lone_node_reads_from_env(
+            DUPLICATE_LONE_NODE_READS_ENV
+        )
+    if un_duplicate_lone_node_reads is None:
+        un_duplicate_lone_node_reads = duplicate_lone_node_reads_from_env(
+            UN_DUPLICATE_LONE_NODE_READS_ENV
+        )
+    ours = GraphClient(
+        base_url=base_url,
+        token=token,
+        generation=generation,
+        duplicate_lone_node_reads=duplicate_lone_node_reads,
+        **options,
+    )
     try:
         un = GraphClient(
             base_url=un_base_url,
             generation=UnGeneration(),
             observation_get_url_budget_bytes=un_observation_get_url_budget_bytes,
+            duplicate_lone_node_reads=un_duplicate_lone_node_reads,
             **options,
         )
     except BaseException:
@@ -1635,11 +1735,13 @@ def build_graph_client(
 
 __all__ = [
     "ARCS_CACHE_SIZE",
+    "DUPLICATE_LONE_NODE_READS_ENV",
     "LABEL_TYPE_CACHE_SIZE",
     "OBS_CACHE_SIZE",
     "OBS_PROPERTIES_CACHE_SIZE",
     "UN_BASE_URL",
     "UN_BASE_URL_ENV",
+    "UN_DUPLICATE_LONE_NODE_READS_ENV",
     "UN_OBSERVATION_GET_URL_BUDGET_BYTES",
     "GraphClientOptions",
     "OriginGraphClient",
@@ -1648,6 +1750,7 @@ __all__ = [
     "admit_facets",
     "arcs_mirrored",
     "build_graph_client",
+    "duplicate_lone_node_reads_from_env",
     "is_un_dcid",
     "mirrored_arcs",
 ]

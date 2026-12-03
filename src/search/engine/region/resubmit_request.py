@@ -45,7 +45,7 @@ from search.engine.region.grounding import (
 )
 from search.engine.region.refs import provenance_labels
 from search.engine.region.result import FacetAxisFilter
-from search.engine.region.whole_totals import containing_reading
+from search.engine.region.whole_totals import containing_reading, with_containing_total
 from search.engine.retrieval.bound_values import identity_dataset
 from search.engine.retrieval.facts import read_constraints
 from search.engine.retrieval.whole_reading import plain_whole_set, whole_groups_over_identity
@@ -60,6 +60,7 @@ from search.models import (
     BindingValue,
     EntityGroup,
     EntityRoleKey,
+    Entry,
     FacetBasis,
     GraphRef,
     IdentityBinding,
@@ -86,7 +87,10 @@ from search.models import (
     TimeWindow,
     ValueKind,
 )
+from search.scope.provider import without_uncounted_inclusive
 from search.scope.region import without_residuals
+from search.scope.tables import PartFacts, ScopeFacts
+from series_coverage.shared import CoverageSnapshot
 
 logger = logging.getLogger(__name__)
 
@@ -262,7 +266,7 @@ def _accounting_slots_with_translated_provenance(
 
 
 def _facet_filter_from_bindings(
-    graph: EngineGraphClient,
+    graph: EngineGraphClient | None,
     source_dcids: list[str],
     facets: dict[str, IdentityFacetBinding] | None,
     *,
@@ -280,7 +284,8 @@ def _facet_filter_from_bindings(
     filtered election applies, so a null ref admits the facets that declare no value on the
     axis. Elected units are supplied when per-StatVar narrowing replaces the unit axis, which
     then adds no unit filter here. A unit request reads the graph's currency units within
-    the absolute monotonic `deadline`. Return `None` when no axis is constrained.
+    the absolute monotonic `deadline`, and with no `graph` adds no unit filter
+    (`posted_facet_filter`). Return `None` when no axis is constrained.
     """
     result: dict[str, FacetAxisFilter] = {}
     if source_dcids:
@@ -302,7 +307,7 @@ def _facet_filter_from_bindings(
 
 
 def _facet_binding_admits(
-    graph: EngineGraphClient,
+    graph: EngineGraphClient | None,
     binding: IdentityFacetBinding | None,
     *,
     elected_units: Mapping[str, frozenset[str]] | None = None,
@@ -315,20 +320,33 @@ def _facet_binding_admits(
     has already narrowed the reads of the elected members (`identity_unit_held_reads`), so
     its predicate admits every facet they return. Request-form units use `satisfies`, and a
     facet without a unit fails them. With `elected_units`, unit admission is handled per
-    StatVar elsewhere, so return `None`.
+    StatVar elsewhere, so return `None`, and with no `graph` to read currency units from.
     Unbound bindings also return `None`, as does a national-currency unit, which the reads
     hold to each place's own currency (`identity_unit_held_reads`).
     """
     if isinstance(binding, IdentityBindingValue | IdentityBindingSet | IdentityFacetValueAbsent):
         return lambda value, binding=binding: binding_admits_value(binding, value)
     if isinstance(binding, IdentityFacetValueRequest):
-        if elected_units is not None:
+        if elected_units is not None or graph is None:
             return None
         request = binding.request
         return lambda value, request=request: (
             value is not None and _unit_request_satisfies(graph, request, value, deadline=deadline)
         )
     return None
+
+
+def posted_facet_filter(
+    facets: dict[str, IdentityFacetBinding] | None,
+) -> Mapping[str, FacetAxisFilter] | None:
+    """The facet filter a resubmit of an identity binding `facets` reads its coverage under
+    (`_facet_filter_from_bindings`), its provenance refs those `facets.provenance` pins, read
+    with no graph: a ref, set or null ref on the provenance, method or unit axis admits the
+    facets it matches, and a unit request, which needs the graph's currency units, filters
+    nothing. None when no axis is constrained."""
+    return _facet_filter_from_bindings(
+        None, _source_dcids_from_facets_provenance(facets), facets, deadline=None
+    )
 
 
 def _unit_request_basis_from_facets(
@@ -408,8 +426,34 @@ def _rebind_source_slot(
     ]
 
 
+def served_posted_identity(
+    identity: BaseIdentity,
+    entries: Sequence[Entry] | None,
+    *,
+    excluded: frozenset[str],
+    coverage: CoverageSnapshot,
+) -> tuple[BaseIdentity, Sequence[Entry] | None]:
+    """A posted `identity` and its scope `entries` as a fresh search of the identity would
+    serve them, read alike for identity and candidate entries: each flow side the identity
+    leaves open binds its dataset's containing total where a fresh search would
+    (`whole_totals.with_containing_total`), and an inclusive composite whose providers a
+    fresh search would not offer the inclusive scope, as where the entry echoes an exclusion
+    of one of its tables (`excluded`, `PartFacts.excluded`), serves its bilateral line, with
+    that scope a carried entry (`scope.provider.without_uncounted_inclusive`). Reads coverage
+    and scans families, so callers run it off the event loop."""
+    bound = with_containing_total(identity, coverage=coverage.index)
+    facts = ScopeFacts(index=get_index(), coverage=coverage, part=PartFacts(excluded=excluded))
+    return without_uncounted_inclusive(bound, entries, facts=facts)
+
+
 def _date_request_for_resubmit(inp: ResubmitIdentityPayload) -> DateRequest | None:
-    """Build the materialisation window from the identity's requested window.
+    """Build the materialisation window from the identity's requested window
+    (`posted_date_request`)."""
+    return posted_date_request(inp.identity.requested_window)
+
+
+def posted_date_request(window: IdentityWindow) -> DateRequest | None:
+    """The date request a posted identity's `window` reads, None for every year.
 
     An explicit `latest` sentinel resolves against the current latest year on
     each resubmit. A concrete range is applied directly, reading the held-back years its
@@ -417,7 +461,7 @@ def _date_request_for_resubmit(inp: ResubmitIdentityPayload) -> DateRequest | No
     (`DateRequest.posted_opt_in`), so Search answers under the spec_id posted, including
     once a partial year it names has completed; a window narrowed from it settles again.
     """
-    requested_window = _requested_window_from_identity(inp.identity.requested_window)
+    requested_window = _requested_window_from_identity(window)
     if requested_window == "latest":
         return DateRequest(window=None, latest=True)
     if requested_window is not None:
