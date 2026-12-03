@@ -206,7 +206,9 @@ def _index_five_tuples(index: CodeIndex) -> frozenset[FiveTuple]:
 # rows plus a constant, whatever the query binds.
 # Each entry holds a tuple of references to rows the index owns, 8 bytes a row, so the row
 # bound caps the memo near 8 MiB: about 80 copies of the dev release's code index's largest family
-# (12,771 of its 22,208 rows), where the entry bound alone allowed 4,096 copies (400 MiB).
+# (12,771 of its 22,208 rows), where the entry bound alone allowed 4,096 copies (400 MiB). Each
+# family's served rows and their dcids (`_family_served`) are kept beside it, so the two memos
+# together stay near 16 MiB.
 _FAMILY_CACHE_SIZE = 4096
 _FAMILY_CACHE_ROWS = 1 << 20
 
@@ -255,9 +257,12 @@ def _resolved_family(index: CodeIndex, query: FamilyQuery) -> DatasetFamily | No
 
 
 def clear_family_memo() -> None:
-    """Forget every family `_resolved_family` keeps."""
+    """Forget every family `_resolved_family` keeps, with each family's served rows and the
+    held codes of every member set."""
+    global _held_codes_memo
     _index_family_cache.clear()
     _served_cache.clear()
+    _held_codes_memo = _new_held_codes_memo()
 
 
 # Which StatVarRow field, and the IdentityShapeSchema field of the same name, a
@@ -307,9 +312,17 @@ def label_for_partition(
 # recently read `_HELD_CODES_SIZE` of them. A partition's members repeat across requests, and
 # a family's run to thousands of StatVars, about 30 KiB of references a key.
 _HELD_CODES_SIZE = 64
-_held_codes_memo = per_index(
-    lambda _index: LruMemo[tuple[str, ...], frozenset[tuple[str, str]]](_HELD_CODES_SIZE)
-)
+
+
+def _new_held_codes_memo() -> Callable[
+    [CodeIndex], LruMemo[tuple[str, ...], frozenset[tuple[str, str]]]
+]:
+    return per_index(
+        lambda _index: LruMemo[tuple[str, ...], frozenset[tuple[str, str]]](_HELD_CODES_SIZE)
+    )
+
+
+_held_codes_memo = _new_held_codes_memo()
 
 
 def _members_held_codes(index: CodeIndex, members: tuple[str, ...]) -> frozenset[tuple[str, str]]:

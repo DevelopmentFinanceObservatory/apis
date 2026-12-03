@@ -660,6 +660,9 @@ def test_a_second_mint_reads_what_the_release_holds_from_its_memos(
     built.clear()
     assert _menu(origin) == first
     assert built == []
+    bound_values.clear_family_memo()
+    assert _menu(origin) == first
+    assert "rows_held_codes" in built
 
 
 def test_a_row_that_fails_to_mint_leaves_the_others(
