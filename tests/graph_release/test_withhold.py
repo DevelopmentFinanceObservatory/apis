@@ -13,6 +13,7 @@ import dataclasses
 import gzip
 import json
 
+import pyarrow as pa
 import pytest
 
 from code_index.declarations import KindOverride, WholePopulationTotal, WholeWindow
@@ -30,11 +31,15 @@ from graph_release.declarations import (
     WithholdRefused,
     withhold_datasets,
 )
-from graph_release.dfo import build_dfo_parts, dfo_inputs
+from graph_release.dfo import WITHHELD_SYSTEM_COVERED, build_dfo_parts, dfo_inputs
+from graph_release.format import conform_part
 from graph_release.platform import PlatformRefusal
 from tests.graph_release.recorded import (
+    IATI_MEMBER,
+    IATI_VARIABLE,
     SLICE_BASE_PARTIES,
-    SLICE_DECLARATIONS,
+    iati_platform_parts,
+    slice_declarations_with_iati,
     slice_platform_parts,
 )
 
@@ -46,28 +51,8 @@ _WEO = "provenance/IMFWorldEconomicOutlook"
 _TRANSACTION_TYPE = "iatiTransactionType"
 
 
-def _with_iati() -> Declarations:
-    """`SLICE_DECLARATIONS` with IATI declared as `DECLARATIONS` declares it: its dataset, its
-    `iatiTransactionType` system and its place in `crsTypeOfFlow`'s listing."""
-    (iati,) = [dataset for dataset in DECLARATIONS.datasets if dataset.id == _IATI]
-    (transaction_type,) = [
-        config for config in DECLARATIONS.code_systems if config.code_system == _TRANSACTION_TYPE
-    ]
-    (flow,) = SLICE_DECLARATIONS.code_systems
-    return dataclasses.replace(
-        SLICE_DECLARATIONS,
-        code_systems=(
-            dataclasses.replace(
-                flow, declared_by_every_statvar_of=(*flow.declared_by_every_statvar_of, _IATI)
-            ),
-            transaction_type,
-        ),
-        datasets=(*SLICE_DECLARATIONS.datasets, iati),
-    )
-
-
 def test_a_graph_without_iati_builds_with_iati_withheld() -> None:
-    declarations = withhold_datasets(_with_iati(), ["IATI"])
+    declarations = withhold_datasets(slice_declarations_with_iati(), ["IATI"])
 
     built = build_dfo_parts(dfo_inputs(slice_platform_parts(), declarations), SLICE_BASE_PARTIES)
     document = json.loads(gzip.decompress(built.code_index_blocks))
@@ -78,9 +63,64 @@ def test_a_graph_without_iati_builds_with_iati_withheld() -> None:
     assert built.declarations == declarations.declarations_json()
 
 
+@pytest.mark.parametrize(
+    "observed",
+    [
+        pytest.param(True, id="covered-iati-series"),
+        pytest.param(False, id="unobserved-statvar-on-a-provisional-code"),
+    ],
+)
+def test_a_graph_holding_iati_builds_with_iati_wholly_withheld(observed: bool) -> None:
+    """IATI withheld leaves its members' series and every StatVar binding its transaction type
+    out of the build, whatever the graph holds: here a member publishing a copy of a CRS
+    StatVar that the CRS spine reaches through their shared flow code."""
+    declarations = withhold_datasets(slice_declarations_with_iati(), ["IATI"])
+
+    built = build_dfo_parts(
+        dfo_inputs(iati_platform_parts(observed=observed), declarations), SLICE_BASE_PARTIES
+    )
+    document = json.loads(gzip.decompress(built.code_index_blocks))
+
+    assert {row["id"]: row["members"] for row in document["datasets"]} == {
+        _CRS: [_CRS],
+        _IMPUTED: [_IMPUTED],
+    }
+    assert IATI_VARIABLE not in {row["dcid"] for row in document["statvars"]}
+    published = {entry["dataset"] for row in document["parties"] for entry in row["published"]}
+    assert IATI_MEMBER not in published
+
+
+def test_a_kept_dataset_covering_a_statvar_of_a_removed_system_refuses() -> None:
+    parts = iati_platform_parts(observed=True)
+    parts = dataclasses.replace(
+        parts,
+        facets=conform_part(
+            pa.Table.from_pylist(
+                [
+                    {**row, "provenance": _CRS} if row["facet_id"] == "iati-probe" else row
+                    for row in parts.facets.to_pylist()
+                ]
+            ),
+            name="facets",
+        ),
+    )
+    declarations = withhold_datasets(slice_declarations_with_iati(), ["IATI"])
+
+    with pytest.raises(PlatformRefusal) as refused:
+        dfo_inputs(parts, declarations)
+
+    assert (refused.value.code, refused.value.detail_code, refused.value.rows) == (
+        "code_index_export_refused",
+        WITHHELD_SYSTEM_COVERED,
+        ((IATI_VARIABLE, "iatiTransactionType", _CRS),),
+    )
+
+
 def test_a_graph_without_iati_refuses_while_iati_is_declared() -> None:
     with pytest.raises(PlatformRefusal) as refused:
-        build_dfo_parts(dfo_inputs(slice_platform_parts(), _with_iati()), SLICE_BASE_PARTIES)
+        build_dfo_parts(
+            dfo_inputs(slice_platform_parts(), slice_declarations_with_iati()), SLICE_BASE_PARTIES
+        )
 
     assert refused.value.code == "code_index_export_refused"
 
@@ -108,7 +148,7 @@ def test_withholding_iati_removes_what_iati_alone_declares() -> None:
 def test_withholding_prunes_each_declaration_scoped_to_the_withheld_dataset() -> None:
     window = WholeWindow(("official",), None)
     declarations = dataclasses.replace(
-        _with_iati(),
+        slice_declarations_with_iati(),
         party_kind_overrides={
             "IATIOnly": KindOverride("total", "r", datasets=frozenset({_IATI})),
             "Both": KindOverride(
@@ -215,7 +255,9 @@ def _scope_on_a_transaction_type_concept(declarations: Declarations) -> Declarat
     ],
 )
 def test_withholding_refuses_what_a_release_must_hold(names, change, named) -> None:
-    declarations = _with_iati() if change is None else change(_with_iati())
+    declarations = (
+        slice_declarations_with_iati() if change is None else change(slice_declarations_with_iati())
+    )
     declarations = dataclasses.replace(declarations, listed_datasets=(_WEO,))
 
     with pytest.raises(WithholdRefused, match=named):

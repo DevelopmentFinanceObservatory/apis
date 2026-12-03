@@ -100,10 +100,21 @@ unique across modules, since `declarations_json` keys each table by its name alo
 
 
 @dataclass(frozen=True)
+class Withheld:
+    """What `withhold_datasets` left out: the withheld datasets as the full declarations declare
+    them, and the code systems it removed with them. `graph_release.dfo.dfo_inputs` reads both,
+    so the build holds no series of a withheld dataset's members and no StatVar binding a
+    removed system's property."""
+
+    datasets: tuple[DatasetDeclaration, ...]
+    code_systems: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class Declarations:
     """The declarations one release is built with. `DECLARATIONS` holds the committed ones, and
-    `withhold_datasets` derives them less some opt-in datasets. A test may replace fields to
-    build from a smaller graph."""
+    `withhold_datasets` derives them less some opt-in datasets, recording those in `withheld`.
+    A test may replace fields to build from a smaller graph."""
 
     code_systems: Sequence[CodeSystemConfig]
     datasets: Sequence[DatasetDeclaration]
@@ -129,23 +140,28 @@ class Declarations:
     concepts: Sequence[Concept]
     role_axes: Mapping[str, RoleAxis]
     authored: Authored
+    withheld: Withheld | None = None
 
     def declarations_json(self) -> bytes:
         """Every declaration as JSON with sorted keys: the code-index declarations under
         `code_index`, keyed by their constant names in lower case, then `role_axes`,
-        `import_added_constraint_properties` and `authored`."""
+        `import_added_constraint_properties`, `authored` and, where datasets are withheld,
+        `withheld`. Declarations withholding nothing serialise as they did before `withheld`
+        existed, so their hash is unchanged."""
         code_index = {
             field.name: getattr(self, field.name)
             for field in dataclasses.fields(self)
-            if field.name not in {"role_axes", "authored"}
+            if field.name not in {"role_axes", "authored", "withheld"}
         }
         code_index.update({name.lower(): getattr(module, name) for module, name in _MODULE_TABLES})
-        document = {
+        document: dict[str, object] = {
             "code_index": code_index,
             "role_axes": self.role_axes,
             "import_added_constraint_properties": IMPORT_ADDED_CONSTRAINT_PROPERTIES,
             "authored": self.authored,
         }
+        if self.withheld is not None:
+            document["withheld"] = self.withheld
         text = json.dumps(_plain(document), sort_keys=True, ensure_ascii=False, indent=1)
         return (text + "\n").encode("utf-8")
 
@@ -248,7 +264,8 @@ def withhold_datasets(declarations: Declarations, names: Collection[str]) -> Dec
     of a withheld dataset, a quantity's datasets, caveats and scopes (the quantity going when
     fewer than two datasets remain, as `code_index.loader` serves it), and a concept's members
     binding a removed system and its `absent` entries naming one (the concept going when no
-    member remains).
+    member remains). `Declarations.withheld` records the withheld datasets as `declarations`
+    declares them and the code systems removed, added to any `declarations` already records.
 
     Raises `WithholdRefused` where a name matches no declared dataset, where it names a
     dataset that is not `opt_in`, so the core tables can never be withheld, where a declared
@@ -330,7 +347,26 @@ def withhold_datasets(declarations: Declarations, names: Collection[str]) -> Dec
             - {concept.id for concept in concepts},
         ),
         concepts=concepts,
+        withheld=Withheld(
+            datasets=(
+                *(declarations.withheld.datasets if declarations.withheld else ()),
+                *(dataset for dataset in declarations.datasets if dataset.id in withheld),
+            ),
+            code_systems=(
+                *(declarations.withheld.code_systems if declarations.withheld else ()),
+                *removed,
+            ),
+        ),
     )
+
+
+def withhold_setting(declarations: Declarations, setting: str) -> Declarations:
+    """`declarations` less the datasets `setting` names (`withhold_datasets`): the value of
+    `WITHHOLD_DATASETS_ENV`, comma-separated names, blanks ignored. The builder
+    (`graph_release.job`) and `graph_release.rebuild` resolve the setting through this one
+    function, so a rebuild with the builder's setting builds what the builder built."""
+    names = [name.strip() for name in setting.split(",") if name.strip()]
+    return withhold_datasets(declarations, names)
 
 
 def _refuse_removed_systems(
@@ -445,6 +481,8 @@ __all__ = [
     "DECLARATIONS",
     "WITHHOLD_DATASETS_ENV",
     "Declarations",
+    "Withheld",
     "WithholdRefused",
     "withhold_datasets",
+    "withhold_setting",
 ]

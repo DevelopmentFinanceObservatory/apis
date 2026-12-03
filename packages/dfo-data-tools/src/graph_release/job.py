@@ -99,7 +99,7 @@ from graph_release.declarations import (
     DECLARATIONS,
     WITHHOLD_DATASETS_ENV,
     Declarations,
-    withhold_datasets,
+    withhold_setting,
 )
 from graph_release.dfo import (
     MissingBaseParties,
@@ -265,12 +265,11 @@ class JobSettings(AliasOnlySettings):
 
 def release_declarations(settings: JobSettings) -> Declarations:
     """The declarations the build reads: `DECLARATIONS` less the datasets
-    `settings.withhold_datasets` names (`graph_release.declarations.withhold_datasets`). Raises
+    `settings.withhold_datasets` names (`graph_release.declarations.withhold_setting`). Raises
     `WithholdRefused` for a name that is not a declared opt-in dataset or that a declared
     composite reads, or whose withholding removes a code system a remaining declaration names,
     so `main` fails before any read."""
-    names = [name.strip() for name in settings.withhold_datasets.split(",") if name.strip()]
-    return withhold_datasets(DECLARATIONS, names)
+    return withhold_setting(DECLARATIONS, settings.withhold_datasets)
 
 
 @dataclass(frozen=True)

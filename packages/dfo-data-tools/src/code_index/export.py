@@ -2983,6 +2983,7 @@ def resolve_dataset_members(
     declared: Collection[str],
     listed: Collection[str],
     covered: Collection[str],
+    may_be_empty: bool = False,
 ) -> DatasetMembers:
     """The members of each of `declared`, resolved downward from the declarations.
 
@@ -2993,7 +2994,8 @@ def resolve_dataset_members(
     Raises `ExportRefused` with code `DATASET_MEMBER_CLAIMED_TWICE` for a covered provenance
     two of these claim, its `rows` each the provenance followed by its claimants, sorted, and
     with code `DATASET_WITHOUT_MEMBERS` for a declared Dataset that owns no covered provenance,
-    its `rows` each `(dataset,)`."""
+    its `rows` each `(dataset,)`, unless `may_be_empty`, where such a Dataset has no members:
+    the reading of datasets a build withholds, which the graph may not hold yet."""
     declared_ids = sorted(set(declared))
     typed = reader.node_arcs_many(declared_ids, properties=["typeOf"])
     dataset_nodes = {
@@ -3027,7 +3029,7 @@ def resolve_dataset_members(
     for provenance, dataset in dataset_of.items():
         owned[dataset].append(provenance)
     empty = [(dataset,) for dataset in sorted(dataset_nodes) if not owned.get(dataset)]
-    if empty:
+    if empty and not may_be_empty:
         raise ExportRefused(
             f"declared Datasets hold no covered provenance: {_capped(empty)}; a declared "
             "Dataset needs a provenance with series that is part of it",
