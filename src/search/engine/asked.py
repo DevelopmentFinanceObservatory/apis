@@ -69,6 +69,7 @@ def part_asked(
     posted: bool,
     origin: PartOrigin | None,
     excluded: Collection[str],
+    carried: PartAsked | None = None,
 ) -> PartAsked:
     """What the request of a definite part answering with `spec` asked of its measure and
     window, and the datasets it excluded.
@@ -88,8 +89,23 @@ def part_asked(
     The excluded datasets are the origin's where the entry carries one, since an entry
     echoes only the exclusions a composite reads. Otherwise they are the declared datasets
     of ``excluded``, the member provenances the part's source mentions remove
-    (`RegionResult.excluded_sources`)."""
+    (`RegionResult.excluded_sources`).
+
+    A posted part that is its own origin, its entry carrying none or its edit leaving the
+    origin's offers, reads what the door carried of its entry's echo, ``carried``
+    (`RegionResult.carried_asked`): its excluded datasets and window, and each measure value
+    the identity still holds on the same axis as the echo's kind, any other as named."""
     identity = spec.definition.identity
+    if origin is None and carried is not None:
+        kinds = {(item.axis, item.value): item.kind for item in carried.measure}
+        return PartAsked(
+            measure=[
+                AskedMeasure(axis=axis, value=value, kind=kinds.get((axis, value), "named"))
+                for axis, value in _measure_values(identity)
+            ],
+            window=carried.window,
+            excluded_datasets=carried.excluded_datasets,
+        )
     if origin is not None:
         named_values = {
             (item.axis, item.value) for item in origin.asked.measure if item.kind == "named"

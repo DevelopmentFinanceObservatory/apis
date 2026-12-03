@@ -50,6 +50,7 @@ from search.models import (
     Operation,
     Ordering,
     ParsedPart,
+    PartAsked,
     PartOrigin,
     PartScope,
     ResolvedQualifier,
@@ -311,9 +312,16 @@ class RegionResult:
     # (`posted_identity`).
     named_measure: frozenset[tuple[str, str]] = frozenset()
     # The first answer a dataset_resubmit identity entry switched this part from
-    # (`ResubmitIdentityEntry.origin`), echoed onto its part. None on every other door and
-    # on an entry that posts none.
+    # (`ResubmitIdentityEntry.origin`), echoed onto its part while its answer is one of that
+    # origin's offers (`sources.wire.origin_offers`). None on every other door, on an entry
+    # that posts none, and on one whose edit leaves the origin's offers.
     origin: PartOrigin | None = None
+    # What a dataset_resubmit identity entry's part that is its own origin keeps of the
+    # `asked` its entry echoes (`ResubmitIdentityEntry.asked`, else its origin's): the
+    # excluded datasets, each measure value's kind, and the window the door read
+    # (`dataset_resubmit._carried_asked`). Its part's `asked` reads them
+    # (`engine.asked.part_asked`). None on every other door and part.
+    carried_asked: PartAsked | None = None
     # The member provenances the part's source mentions exclude (`SourceScope.excluded`), or
     # those a dataset resubmit entry echoes (`ResubmitIdentityEntry.excluded_sources`), on
     # every result of the part. A scope rebuilt over its answer reads them

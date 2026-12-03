@@ -19,7 +19,15 @@ from search.engine.config import (
     SEARCH_MAX_VARIABLE_TEXT_CHARS,
     settings,
 )
-from search.models import _PARSED_MAX_PARTS, ParsedEntity, ParsedInput, ParsedPart
+from search.models import (
+    _PARSED_MAX_PARTS,
+    ParsedEntity,
+    ParsedInput,
+    ParsedPart,
+    ResubmitCandidatesEntry,
+    ResubmitIdentityEntry,
+    ResubmitPlaceholderEntry,
+)
 
 
 def _min_part(**overrides) -> dict:
@@ -91,6 +99,19 @@ class TestCapParity:
                 1,
                 settings().max_query_chars,
                 id="max_raw_query_chars_matches_config",
+            ),
+            *(
+                pytest.param(
+                    entry.model_fields["variable_text"],
+                    1,
+                    settings().max_query_chars,
+                    id=f"{entry.__name__}_variable_text_matches_config",
+                )
+                for entry in (
+                    ResubmitIdentityEntry,
+                    ResubmitCandidatesEntry,
+                    ResubmitPlaceholderEntry,
+                )
             ),
         ],
     )

@@ -6,9 +6,11 @@ other publishers of its own StatVars: those its origin's Spec listed in its prov
 part of the response, so the rows are built once every part is: the entry doors list them
 on the assembled response, off the event loop (`response_with_sources`), with this part as
 the row's identity entry, carrying the origin, and every other part as the entry that
-reproduces it as it stands, built once from the part and its own region before any
-same-shape merge (`PartReading.entry`). A part's offered equivalent rows are also listed in the deprecated
-`dataset_options` shape (`models.response.dataset_options`).
+reproduces it as it stands, built at assembly from the part and its own region before any
+same-shape merge and carried on the part (`Part.entry`, `with_entry`). A part's offered
+equivalent rows are also listed in the deprecated `dataset_options` shape
+(`models.response.dataset_options`). The dataset_resubmit door reads whether an edited
+entry's answer is still one of its origin's offers here too (`origin_offers`).
 """
 
 from __future__ import annotations
@@ -35,6 +37,7 @@ from search.models import (
     EntityRoleKey,
     IdentityBindingValue,
     NoDataPart,
+    Operation,
     OriginPublisher,
     Part,
     PartOrigin,
@@ -54,7 +57,7 @@ from search.models import (
 from search.scope.composite import composite_exclusions
 from series_coverage.shared import CoverageSnapshot
 
-from .mint import GreyedSource, MintedSource, mint_sources
+from .mint import GreyedSource, MintedSource, SourceOffer, mint_sources
 
 if TYPE_CHECKING:
     from search.engine.region import RegionResult
@@ -68,7 +71,10 @@ DEFAULT_KEY = "default"
 """The `key` of a part's default row (`_default_row`)."""
 
 DEFAULT_LABEL = "Default source"
-"""The `label` of a part's default row."""
+"""The `label` of a part's default row whose origin pins no provenance."""
+
+ORIGINAL_SOURCES_LABEL = "Original sources"
+"""The `label` of a part's default row whose origin pins a set of provenances."""
 
 
 def response_with_sources(
@@ -146,8 +152,9 @@ def part_readings(regions: Sequence[RegionResult], parts: Sequence[Part]) -> lis
 
 
 def part_reading(region: RegionResult, part: Part) -> PartReading:
-    """What `part`'s rows read (`PartReading`), from `part` and `region`, the part's own
-    region before any same-shape merge.
+    """What `part`'s rows read (`PartReading`), from `part`, carrying its entry
+    (`Part.entry`, `with_entry`), and `region`, the part's own region before any same-shape
+    merge.
 
     Its origin is the one a dataset_resubmit identity entry switched it from
     (`Part.origin`); else a definite part's own answer, its region's Spec, since a merge
@@ -157,22 +164,47 @@ def part_reading(region: RegionResult, part: Part) -> PartReading:
 
     An origin that fails to build, or that the request bounds refuse, such as more than 500
     publishers, is logged and left out, so the part lists no sources and its entry posts no
-    origin, which rebuilds the part as its own origin, as it is here. An entry that fails or
-    that the bounds refuse is logged and None."""
-    excluded = (
-        frozenset(part.excluded_sources)
-        if isinstance(part, DefinitePart)
-        else frozenset(composite_exclusions(region.excluded_sources, get_index()))
-    )
-    own = _guarded(lambda: _own_origin(region, part), what="origin", part=part)
-    origin = part.origin or own
+    origin, which rebuilds the part as its own origin, as it is here."""
+    excluded = _excluded(region, part)
+    origin = part.origin or _guarded(lambda: _own_origin(region, part), what="origin", part=part)
+    answered = region.spec.spec_id if isinstance(part, DefinitePart) else None
+    return PartReading(origin=origin, entry=part.entry, answered=answered, excluded=excluded)
+
+
+def with_entry[P: Part](part: P, region: RegionResult | None) -> P:
+    """`part` carrying the dataset_resubmit entry that reproduces it (`Part.entry`), built
+    from `part` and `region`, the part's own region before any same-shape merge, at
+    assembly, so no deadline on the sources a response lists leaves a part without one.
+    `region` is None only for a no_data or unsupported part a door builds with no region,
+    whose placeholder posts no origin and no exclusions.
+
+    A definite part posts the origin it carries and none where it is its own origin: the
+    door rebuilds a part posting none as its own origin, reading what it asked from the
+    entry's `asked`, and its rows build its origin again (`part_reading`). A no_data part
+    posts its own origin, a no_observations refusal's flagged series, since the restated
+    placeholder holds no series to list its rows from. A part with no variable_text, an
+    empty query's, has no entry, and one whose entry fails is logged and has none."""
+    if not part.variable_text:
+        return part.model_copy(update={"entry": None})
+    excluded = frozenset() if region is None else _excluded(region, part)
+    origin = part.origin
+    if origin is None and region is not None and isinstance(part, NoDataPart):
+        origin = _guarded(lambda: _own_origin(region, part), what="origin", part=part)
     entry = _guarded(
         lambda: _part_entry(region, part, origin=origin, excluded=excluded),
         what="entry",
         part=part,
     )
-    answered = region.spec.spec_id if isinstance(part, DefinitePart) else None
-    return PartReading(origin=origin, entry=entry, answered=answered, excluded=excluded)
+    return part.model_copy(update={"entry": entry})
+
+
+def _excluded(region: RegionResult, part: Part) -> frozenset[str]:
+    """The provenances `part`'s source mentions exclude that a composite reads as a
+    component table (`DefinitePart.excluded_sources`, `composite.composite_exclusions`),
+    which its entry and every request of its rows echo."""
+    if isinstance(part, DefinitePart):
+        return frozenset(part.excluded_sources)
+    return frozenset(composite_exclusions(region.excluded_sources, get_index()))
 
 
 def _guarded[T](build: Callable[[], T | None], *, what: str, part: Part) -> T | None:
@@ -221,20 +253,24 @@ def _own_origin(region: RegionResult, part: Part) -> PartOrigin | None:
 
 
 def _part_entry(
-    region: RegionResult, part: Part, *, origin: PartOrigin | None, excluded: frozenset[str]
+    region: RegionResult | None,
+    part: Part,
+    *,
+    origin: PartOrigin | None,
+    excluded: frozenset[str],
 ) -> ResubmitEntry:
     """The dataset_resubmit entry that reproduces `part` as it stands, each carrying its
     operations and `separate` flag. A definite part posts its region's Spec, its own answer
-    before any same-shape merge, with that Spec's groups, its assumptions, `origin` and
-    `excluded`, so the door merges it again as it merged it here. A candidates part posts
-    each reading it shows with its groups and `reading_assumptions`. A no_data or
-    unsupported part posts a placeholder of its reason or code, a no_data one carrying
-    `origin` and `excluded`, which the door restates with no read and no model call; a
-    parsed entry of its restatement would bind it again."""
+    before any same-shape merge, with that Spec's groups, its assumptions, its `asked`,
+    `origin` and `excluded`, so the door merges it again as it merged it here. A candidates
+    part posts each reading it shows with its groups and `reading_assumptions`, and
+    `excluded`. A no_data or unsupported part posts a placeholder of its reason or code, a
+    no_data one carrying `origin` and `excluded`, which the door restates with no read and
+    no model call; a parsed entry of its restatement would bind it again."""
     variable_text = part.variable_text or ""
     operations = list(part.operations)
     if isinstance(part, DefinitePart):
-        spec = region.spec
+        spec = part.spec if region is None else region.spec
         return ResubmitIdentityEntry(
             variable_text=variable_text,
             identity=spec.definition.identity,
@@ -243,6 +279,7 @@ def _part_entry(
             operations=operations,
             assumptions=list(part.assumptions),
             origin=origin,
+            asked=part.asked,
             excluded_sources=sorted(excluded),
         )
     if isinstance(part, CandidatesPart):
@@ -258,6 +295,7 @@ def _part_entry(
                 )
                 for spec in part.candidates.specs
             ],
+            excluded_sources=sorted(excluded),
             separate=part.separate,
             operations=operations,
         )
@@ -410,21 +448,16 @@ def _sources(
             )
         )
         default = _default_row(part, reading, own, request=request)
-        if default is not None and not any(
-            _posts_unpinned_origin(row, index, origin) for row in rows
-        ):
+        if default is not None and not any(_posts_origin(row, index, origin) for row in rows):
             rows.insert(0, default)
     return rows
 
 
-def _posts_unpinned_origin(row: PartSource, index: int, origin: PartOrigin) -> bool:
-    """Whether `row`'s request posts, for the part at `index`, `origin`'s identity with no
-    provenance pin, the request the part's default row posts (`_default_row`)."""
+def _posts_origin(row: PartSource, index: int, origin: PartOrigin) -> bool:
+    """Whether `row`'s request posts, for the part at `index`, `origin`'s identity exactly,
+    the request the part's default row posts (`_default_row`)."""
     entry = None if row.request is None else row.request.entries[index]
-    if not isinstance(entry, ResubmitIdentityEntry):
-        return False
-    pinned = (entry.identity.facets or {}).get("provenance")
-    return pinned is None and _unpinned(entry.identity) == _unpinned(origin.identity)
+    return isinstance(entry, ResubmitIdentityEntry) and entry.identity == origin.identity
 
 
 type _Request = Callable[[ResubmitIdentityEntry], DatasetResubmitInput]
@@ -434,22 +467,19 @@ type _Request = Callable[[ResubmitIdentityEntry], DatasetResubmitInput]
 def _default_row(
     part: DefinitePart, reading: PartReading, own: ResubmitIdentityEntry, *, request: _Request
 ) -> PartSource | None:
-    """The row returning `part` from a same_series switch to the publisher its origin's
-    election reads (`_same_series_pin`): the origin's identity with no provenance pin,
-    carrying the origin, so the publishers' election picks again. None for any other part,
-    and for an origin pinning a provenance: a part whose question named a dataset lists no
-    default row, since its equivalent rows offer every other dataset of its quantity, each
-    as a minted identity. The caller leaves it out
-    where another row posts the same identity, as the origin's own row does when the origin
-    pins no provenance (`_posts_unpinned_origin`)."""
+    """The row returning `part`, whose answer a switch moved off its origin's identity, to
+    that identity exactly, carrying the origin: with no provenance pin, the publishers'
+    election picks again; with a pin, the pin comes back, so a dataset the question named
+    stays named. None for a part that is its own origin or answers its origin's identity.
+    The caller leaves it out where another row posts the same identity, as the origin's own
+    minted row does and a same_series row on the one ref the origin pins does
+    (`_posts_origin`)."""
     origin = reading.origin
-    if part.origin is None or origin is None or not _same_series_pin(origin, own.identity):
-        return None
-    if (origin.identity.facets or {}).get("provenance") is not None:
+    if part.origin is None or origin is None or own.identity == origin.identity:
         return None
     entry = ResubmitIdentityEntry(
         variable_text=part.variable_text or "",
-        identity=_unpinned(origin.identity),
+        identity=origin.identity,
         entity_groups=dict(origin.entity_groups) if origin.entity_groups else None,
         operations=list(part.operations),
         assumptions=list(origin.assumptions),
@@ -458,7 +488,7 @@ def _default_row(
     )
     return PartSource(
         key=DEFAULT_KEY,
-        label=DEFAULT_LABEL,
+        label=_default_label(origin),
         kind="default",
         current=False,
         status="offered",
@@ -466,13 +496,57 @@ def _default_row(
     )
 
 
-def _same_series_pin(origin: PartOrigin, identity: BaseIdentity) -> bool:
-    """Whether `identity`, a part's own answer, is `origin`'s identity with a provenance
-    pinned that the origin's does not hold: a same_series row switched the part to it."""
-    pinned = (identity.facets or {}).get("provenance")
-    if pinned is None or pinned == (origin.identity.facets or {}).get("provenance"):
+def _default_label(origin: PartOrigin) -> str:
+    """The label of a part's default row: "Default source" for an origin pinning no
+    provenance, the publisher's name for one pinning one ref (its listed label, else its
+    declared dataset's, else the ref), and "Original sources" for one pinning a set."""
+    pinned = (origin.identity.facets or {}).get("provenance")
+    if pinned is None:
+        return DEFAULT_LABEL
+    if not isinstance(pinned, IdentityBindingValue):
+        return ORIGINAL_SOURCES_LABEL
+    listed = {publisher.ref: publisher.label for publisher in origin.publishers}
+    if pinned.ref in listed:
+        return listed[pinned.ref]
+    dataset = get_index().datasets.get(pinned.ref)
+    return pinned.ref if dataset is None else dataset.label
+
+
+def origin_offers(
+    origin: PartOrigin,
+    identity: BaseIdentity,
+    *,
+    variable_text: str,
+    operations: Sequence[Operation],
+    excluded: frozenset[str],
+    coverage: CoverageSnapshot,
+) -> bool:
+    """Whether `identity`, the served identity a dataset_resubmit identity entry answers, is
+    one of `origin`'s offers, so the part keeps `origin`: as it stands or with no provenance
+    pin, it is the origin's identity, as is or with no provenance pin, or the identity of
+    one of the origin's minted offers (`mint.mint_sources`), the row a part's own answer
+    marks current (`_minted_row`). A provider composite is a provenance pin a row itself
+    posts, and a same_series switch pins one on a row's identity. A
+    source click passes; an edit of the date, a place, the measure, a breakdown or the unit
+    leaves every offer. A mint that fails is logged and reads as no offer, so the part
+    becomes its own origin."""
+    answered = {identity_spec_id(identity), identity_spec_id(_unpinned(identity))}
+    if answered & {identity_spec_id(origin.identity), identity_spec_id(_unpinned(origin.identity))}:
+        return True
+    try:
+        minted = mint_sources(
+            origin,
+            variable_text=variable_text,
+            operations=operations,
+            excluded=excluded,
+            coverage=coverage,
+        )
+    except Exception:
+        logger.exception(
+            "the offers of origin %s failed to mint", identity_spec_id(origin.identity)
+        )
         return False
-    return _unpinned(identity) == _unpinned(origin.identity)
+    return any(isinstance(row, SourceOffer) and row.spec_id in answered for row in minted)
 
 
 def _unpinned(identity: BaseIdentity) -> BaseIdentity:
@@ -543,7 +617,8 @@ def _same_series(
     A switch to one publisher pins the provenance, which narrows the Spec's own options to
     it, so the origin's keep the others listed; after a switch to another dataset the
     origin's publishers publish other StatVars and are left out. Its request posts the
-    part's own entry (`PartReading.entry`) with that provenance pinned (`identity.facets`).
+    part's own entry (`PartReading.entry`) with that provenance pinned (`identity.facets`),
+    carrying the origin the rows read, which a part that is its own origin leaves off its entry.
     Where `mark_current`, no minted row being current, the row on the answer's own
     provenance is current and posts nothing."""
     origin = cast("PartOrigin", reading.origin)
@@ -558,7 +633,7 @@ def _same_series(
             continue
         named.add(ref)
         here = mark_current and shown is not None and shown.ref == ref
-        entry = own.model_copy(update={"identity": _pinned(own.identity, ref)})
+        entry = own.model_copy(update={"identity": _pinned(own.identity, ref), "origin": origin})
         rows.append(
             PartSource(
                 key=ref,

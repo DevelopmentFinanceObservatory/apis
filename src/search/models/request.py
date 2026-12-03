@@ -86,6 +86,9 @@ _PARSED_MAX_SOURCE_TEXT_CHARS = 200
 _PARSED_MAX_SOURCE_MENTION_CHARS = 120
 _PARSED_MAX_PART_SOURCES = 8
 _PARSED_MAX_SOURCE_CODE_CHARS = 64
+# The longest query a request holds (`config.max_query_chars`), and so the longest
+# variable text a raw-text part carries, which an identity, candidates or placeholder entry
+# echoes. A test pins the relation.
 _PARSED_MAX_RAW_QUERY_CHARS = 2000
 # At least extract's MAX_OPERATIONS, the most one query can carry, so every part
 # the engine echoes posts back unrefused. A test pins the relation.
@@ -782,7 +785,7 @@ class ResubmitIdentityEntry(StrictModel):
     )
     variable_text: str = Field(
         min_length=1,
-        max_length=_PARSED_MAX_VARIABLE_TEXT_CHARS,
+        max_length=_PARSED_MAX_RAW_QUERY_CHARS,
         description="this part's variable text, echoed back onto the rebuilt part",
     )
     identity: BaseIdentity = Field(
@@ -837,8 +840,24 @@ class ResubmitIdentityEntry(StrictModel):
         description=(
             "the first answer of the part this entry switches to another source, as the "
             "API wrote it into the ready request; post it as received. The rebuilt part "
-            "carries it back as its own origin, whatever its status. None, the default, "
-            "makes the rebuilt part its own origin"
+            "carries it back as its own origin, whatever its status, while its answer is "
+            "one of the origin's sources: the origin's identity or one of its rows', less a "
+            "provenance pin. An edit of the date, a place, the measure, a breakdown or the "
+            "unit makes the rebuilt part its own origin, keeping what `asked` echoes. None, "
+            "the default, makes the rebuilt part its own origin"
+        ),
+    )
+
+    asked: PartAsked | None = Field(
+        default=None,
+        exclude_if=_is_none,
+        description=(
+            "the asked of the part this entry rebuilds (DefinitePart.asked), echoed as the "
+            "response gave it in Part.entry. A part that becomes its own origin keeps "
+            "from it the datasets its request excluded, each measure value the echo reads "
+            "as named or elected where the identity still holds it, and a latest window "
+            "where the identity's window is still the latest one. None, the default, "
+            "echoes nothing"
         ),
     )
 
@@ -936,7 +955,7 @@ class ResubmitCandidatesEntry(StrictModel):
     )
     variable_text: str = Field(
         min_length=1,
-        max_length=_PARSED_MAX_VARIABLE_TEXT_CHARS,
+        max_length=_PARSED_MAX_RAW_QUERY_CHARS,
         description="this part's variable text, echoed back onto the rebuilt part",
     )
     ordering: Ordering = Field(
@@ -960,6 +979,17 @@ class ResubmitCandidatesEntry(StrictModel):
             "request_invalid, at the engine rather than here, when the posted "
             "count exceeds this deployment's own ceiling -- readable in advance as "
             "caps.max_candidates from GET /api/search/capabilities"
+        ),
+    )
+    excluded_sources: list[str] = Field(
+        default_factory=list,
+        exclude_if=_is_empty_list,
+        max_length=_MAX_EXCLUDED_SOURCES,
+        description=(
+            "the provenances the candidates part's sources exclude that a declared "
+            "composite reads as a component table, as its Part.entry gives them. Each "
+            "candidate binding such a composite is served the table it stacks on, and a "
+            "reading picked from the rebuilt set echoes them. [], the default, excludes none"
         ),
     )
     separate: bool = Field(
@@ -991,7 +1021,7 @@ class ResubmitPlaceholderEntry(StrictModel):
     )
     variable_text: str = Field(
         min_length=1,
-        max_length=_PARSED_MAX_VARIABLE_TEXT_CHARS,
+        max_length=_PARSED_MAX_RAW_QUERY_CHARS,
         description="this part's variable text, echoed back onto the rebuilt part",
     )
     status: Literal["no_data", "unsupported"] = Field(

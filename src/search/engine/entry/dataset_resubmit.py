@@ -41,7 +41,9 @@ to its own region's `reads_deadline` too, so a composite whose walk ran the full
 its components past the request deadline.
 
 An identity entry's part books the time `_served_entry` and `_as_composite` take under the
-`served_entry` and `as_composite` steps of its `timing_by_step`, a buffered composite
+`served_entry` and `as_composite` steps of its `timing_by_step`, the time an entry posting
+an origin takes to read whether its answer is one of the origin's offers, a mint of them
+where the answer is not the origin's identity (`_part_origin`), under `origin_offers`, a buffered composite
 preview's read under `composite_preview`, and the component-plan resolves that state every
 composite's continuation and held-back runs under `composite_plans`, beside the steps
 `resolve_spec_resubmit` books, so the part's total covers the scope compile and the
@@ -71,6 +73,12 @@ posted one asking for the latest year reads the year its tables elect, as a comp
 
 A part whose answer stands on less than a later request may read
 (`RegionResult.degraded`) marks the `DoneEvent` `degraded_leg`, as the parsed door does.
+
+An identity entry's part keeps the entry's origin while the identity it answers is one of
+that origin's offers (`sources.wire.origin_offers`), as after a source click. Any other
+edit makes the part its own origin, carrying the excluded datasets, measure kinds and
+latest window of the `asked` the entry echoes (`_part_origin`). The decision runs in the
+promote's worker thread, outside the part memo's key.
 
 Four task-creation sites register trailing handles with the request scope, whose
 `core.resolve_events` cleanup cancels and awaits unclaimed tasks on exit. Parsed
@@ -138,11 +146,14 @@ from search.engine.region.sentence_events import answer_events, response_sentenc
 from search.engine.region.state import EngineOptions
 from search.engine.response_cache_flow import PartMemoScope
 from search.engine.retrieval.bound_values import identity_dataset
-from search.engine.sources.wire import listed_sources
+from search.engine.sources.wire import listed_sources, origin_offers
 from search.models import (
     BaseIdentity,
     DatasetResubmitInput,
     EntityGroup,
+    IdentityWindowLatest,
+    PartAsked,
+    PartOrigin,
     PartScope,
     QueryEcho,
     ResubmitCandidatesEntry,
@@ -153,6 +164,7 @@ from search.models import (
     ScopeAxis,
     Unsupported,
     Warning,
+    WindowAskedKind,
 )
 from search.scope.basis import identity_basis_record
 from search.scope.build import build_part_scope, refusal_error
@@ -176,8 +188,9 @@ def full_read_deadline_for(deadline: float) -> float:
 class _Promoted:
     """An identity entry's promote: the scope its scope entries compiled to, the identity it
     answers, the table identity it read, the part memo key it stores
-    under, the region, which the part memo held when `stored`, and the ms `_served_entry`
-    took."""
+    under, the region, which the part memo held when `stored`, the ms `_served_entry`
+    took, and the origin and carried asked its part reads (`_part_origin`), with the ms that
+    decision took where the entry posts an origin, None where it posts none."""
 
     scope: PartScope | None
     identity: BaseIdentity
@@ -186,6 +199,9 @@ class _Promoted:
     region: RegionResult
     stored: bool
     served_entry_ms: int
+    origin: PartOrigin | None
+    carried: PartAsked | None
+    origin_ms: int | None
 
 
 def _served_entry(
@@ -206,6 +222,53 @@ def _served_entry(
     if entry.scope_entries is None and entry.whole is None:
         return entry, None
     return entry, _compiled_scope(entry, index=index, coverage=coverage)
+
+
+def _part_origin(
+    entry: ResubmitIdentityEntry, identity: BaseIdentity, facts: ScopeFacts
+) -> tuple[PartOrigin | None, PartAsked | None]:
+    """The origin `entry`'s part keeps and what it carries of its echoed `asked` when it
+    is its own origin, for `identity`, the identity the entry answers as served.
+
+    The part keeps the entry's origin while its answer is one of that origin's offers
+    (`sources.wire.origin_offers`), as after a source click. An edit of intent, the date, a
+    place, the measure, a breakdown or the unit, makes the part its own origin, and so does
+    an entry posting none. Such a part carries its entry's `asked`, else its origin's
+    (`_carried_asked`)."""
+    origin = entry.origin
+    if origin is not None and origin_offers(
+        origin,
+        identity,
+        variable_text=entry.variable_text,
+        operations=entry.operations,
+        excluded=frozenset(entry.excluded_sources),
+        coverage=facts.coverage,
+    ):
+        return origin, None
+    echo = entry.asked if entry.asked is not None or origin is None else origin.asked
+    return None, None if echo is None else _carried_asked(echo, identity, facts)
+
+
+def _carried_asked(echo: PartAsked, identity: BaseIdentity, facts: ScopeFacts) -> PartAsked:
+    """What a part that is its own origin keeps of `echo`, the `asked` its entry carries,
+    answering `identity` as served (`RegionResult.carried_asked`): the excluded datasets and
+    each measure value's kind, which `asked.part_asked` reads where the identity still
+    holds the value, and a latest window where `identity`'s is still the year the latest
+    election gives (`scope.provider.elect_latest_window`), else the window it holds."""
+    window = identity.requested_window
+    still_latest = window.kind == "latest" or (
+        echo.window == "latest"
+        and window.kind == "range"
+        and elect_latest_window(
+            identity.model_copy(
+                update={"requested_window": IdentityWindowLatest(include=window.include)}
+            ),
+            facts,
+        )
+        == identity
+    )
+    held: WindowAskedKind = "named" if window.kind == "range" else window.kind
+    return echo.model_copy(update={"window": "latest" if still_latest else held})
 
 
 def _compiled_scope(
@@ -529,6 +592,10 @@ async def handle(
                 composite=None if read is identity else identity,
             )
         )
+        # The memo keys the payload alone, so the origin is decided outside it.
+        started = now_ms()
+        origin, carried = _part_origin(entry, identity, facts)
+        origin_ms = None if entry.origin is None else now_ms() - started
         key = memo.key(payload, read_options) if memo is not None and memo.active else None
         stored = memo.lookup(key) if memo is not None and key is not None else None
         if stored is not None:
@@ -540,6 +607,9 @@ async def handle(
                 region=stored,
                 stored=True,
                 served_entry_ms=served_entry_ms,
+                origin=origin,
+                carried=carried,
+                origin_ms=origin_ms,
             )
         try:
             region = resolve_spec_resubmit(
@@ -560,6 +630,9 @@ async def handle(
             region=region,
             stored=False,
             served_entry_ms=served_entry_ms,
+            origin=origin,
+            carried=carried,
+            origin_ms=origin_ms,
         )
 
     async def _resolve_one(index: int, entry: ResubmitIdentityEntry) -> RegionResult:
@@ -578,6 +651,8 @@ async def handle(
                 memo.store(promoted.key, region)
         scope = promoted.scope
         steps = {"served_entry": promoted.served_entry_ms}
+        if promoted.origin_ms is not None:
+            steps["origin_offers"] = promoted.origin_ms
         if promoted.read is promoted.identity and region.status == "definite":
             # It reads coverage and scans families, so it runs off the event loop. The memo
             # stores the region without it, since the posted scope entries decide it.
@@ -600,7 +675,8 @@ async def handle(
             region,
             timing_by_step={**region.timing_by_step, **steps},
             assumption_echo=None if entry.assumptions is None else tuple(entry.assumptions),
-            origin=entry.origin,
+            origin=promoted.origin,
+            carried_asked=promoted.carried,
             variable_text=entry.variable_text,
             earliest_index=index,
             separate=entry.separate,

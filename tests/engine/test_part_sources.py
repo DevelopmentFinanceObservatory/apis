@@ -29,12 +29,15 @@ from search.engine.sources import mint as mint_module
 from search.engine.sources import wire as wire_module
 from search.engine.sources.mint import MintedSource, SourceOffer
 from search.engine.sources.wire import with_sources
+from search.engine.spec_id import identity_spec_id
 from search.models import (
     BaseIdentity,
     DatasetResubmitInput,
     DefinitePart,
     FacetOptions,
+    IdentityBindingSet,
     IdentityBindingValue,
+    IdentityWindowRange,
     NoDataPart,
     OriginPublisher,
     ParsedEntity,
@@ -47,6 +50,7 @@ from search.models import (
     Resolution,
     ResolveOptions,
     ResolveRequest,
+    ResubmitEntry,
     ResubmitIdentityEntry,
     ResubmitParsedEntry,
     SlotOption,
@@ -228,7 +232,8 @@ def test_every_offered_row_of_a_question_answers_its_spec_and_measure():
 
 def test_every_offered_row_of_a_two_part_answer_answers_its_spec_and_keeps_the_other():
     """Two parts, DAC2a's humanitarian aid and the CRS's: each part's rows post the other
-    part as the identity entry that keeps its answer."""
+    part as the identity entry that keeps its answer, echoing its asked and posting no
+    origin, since it is its own."""
     parts = _posted(_dac2a("DAC2aAidType216"), _crs_humanitarian())
 
     for at in (0, 1):
@@ -240,13 +245,7 @@ def test_every_offered_row_of_a_two_part_answer_answers_its_spec_and_keeps_the_o
         identity=parts[1].spec.definition.identity,
         entity_groups=parts[1].spec.resolved.entity_groups,
         assumptions=parts[1].assumptions,
-        origin=PartOrigin(
-            identity=parts[1].spec.definition.identity,
-            entity_groups=parts[1].spec.resolved.entity_groups,
-            assumptions=parts[1].assumptions,
-            asked=parts[1].asked,
-            publishers=_publishers(parts[1]),
-        ),
+        asked=parts[1].asked,
     )
 
 
@@ -274,6 +273,41 @@ def test_a_switch_on_one_part_of_a_question_keeps_every_parts_rows():
         _assert_every_request_answers_its_row(parts, at)
     timing = response.diagnostics.timing_ms
     assert timing is not None and timing.by_step is not None and "sources" in timing.by_step
+
+
+def test_every_part_carries_the_entry_that_reproduces_it_when_its_sources_time_out(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """ "ODA to Kenya and basic nutrition aid to Kenya in 2024" answers DAC2a's ODA, its
+    measure elected, and refuses basic nutrition aid. With the sources listing past the
+    deadline, neither part lists a row, yet each carries its entry, built at assembly.
+    Posting the entries unchanged answers the same parts, the measure still elected, and
+    each rebuilt part carries the same entry."""
+
+    def past_deadline(*_args: object, **_kwargs: object) -> Resolution:
+        raise TimeoutError
+
+    monkeypatch.setattr(wire_module, "response_with_sources", past_deadline)
+    llm = _DefaultSeatLLM("ODA", "basic nutrition aid", date=_IN_2024, entities=(_TO_KENYA,))
+    graph = _graph("ODA", _DAC2A_NET_ODA, _IATI_DISBURSEMENTS)
+    parts = _resolve("ODA to Kenya and basic nutrition aid to Kenya in 2024", llm, graph).parts
+    oda, refused = parts
+    assert isinstance(oda, DefinitePart) and isinstance(refused, NoDataPart)
+    assert (oda.sources, refused.sources) == ([], [])
+    assert isinstance(oda.entry, ResubmitIdentityEntry) and oda.entry.asked == oda.asked
+    assert oda.asked is not None and {m.kind for m in oda.asked.measure} == {"elected"}
+    assert refused.entry is not None and refused.entry.entry_kind == "placeholder"
+
+    replayed = _respond(
+        DatasetResubmitInput(entries=[cast("ResubmitEntry", part.entry) for part in parts])
+    )
+
+    again, restated = replayed
+    assert isinstance(again, DefinitePart) and isinstance(restated, NoDataPart)
+    assert again.spec.spec_id == oda.spec.spec_id
+    assert again.asked == oda.asked
+    assert restated.no_data.reason == refused.no_data.reason
+    assert [part.entry for part in replayed] == [part.entry for part in parts]
 
 
 def test_a_no_data_part_beside_a_clicked_part_comes_back_as_it_was():
@@ -435,11 +469,15 @@ def _region(part: Part, own: dict | None = None) -> RegionResult:
 
 
 def _with_sources(parts: list[Part], own: Sequence[dict | None]) -> list[Part]:
-    """`parts` with their sources, read as the doors read them (`wire.part_reading`), each
-    part's region holding its entry in `own`, its answer before any merge, else its Spec."""
+    """`parts` with their entries and sources, built as the doors build them
+    (`wire.with_entry`, `wire.part_reading`), each part's region holding its entry in `own`,
+    its answer before any merge, else its Spec."""
+    regions = [_region(part, spec) for part, spec in zip(parts, own, strict=True)]
+    parts = [
+        wire_module.with_entry(part, region) for part, region in zip(parts, regions, strict=True)
+    ]
     readings = [
-        wire_module.part_reading(_region(part, spec), part)
-        for part, spec in zip(parts, own, strict=True)
+        wire_module.part_reading(region, part) for part, region in zip(parts, regions, strict=True)
     ]
     return with_sources(
         parts,
@@ -453,7 +491,7 @@ def _with_sources(parts: list[Part], own: Sequence[dict | None]) -> list[Part]:
 def test_every_other_part_posts_the_entry_that_reproduces_it_with_no_model_call():
     """A definite part of another spec posts its identity with its groups, operations,
     assumptions and origin; a part folded into this one posts the identity it was asked for
-    before the merge with its origin; a no_data or unsupported part posts a placeholder of
+    before the merge with its asked and no origin, being its own; a no_data or unsupported part posts a placeholder of
     its reason or code with its operations, whether or not it has a restatement, so no row
     of any part posts a parsed entry that would bind it again."""
     carried = _own_origin(_parts(_definite_payload("debt", _spec("s-debt", "debt")))[0])
@@ -493,10 +531,6 @@ def test_every_other_part_posts_the_entry_that_reproduces_it_with_no_model_call(
             "restatement": _HEALTH,
         },
     )
-    folded_own = PartOrigin(
-        identity=BaseIdentity.model_validate(_identity("uganda")), entity_groups=None, asked=_ASKED
-    )
-
     built = _with_sources(parts, [None, None, _spec("s-uganda", "uganda"), None, None, None])
 
     request = _row(built[0], _IATI).request
@@ -514,13 +548,14 @@ def test_every_other_part_posts_the_entry_that_reproduces_it_with_no_model_call(
                     "operations": [_RANK],
                     "assumptions": [_ASSUMED],
                     "origin": carried.model_dump(mode="json"),
+                    "asked": {"window": "named"},
                 },
                 {
                     "entry_kind": "identity",
                     "variable_text": "ODA to Uganda",
                     "identity": _identity("uganda"),
                     "assumptions": [],
-                    "origin": folded_own.model_dump(mode="json"),
+                    "asked": {"window": "named"},
                 },
                 {
                     "entry_kind": "placeholder",
@@ -568,9 +603,10 @@ def test_every_other_part_posts_the_entry_that_reproduces_it_with_no_model_call(
 
 
 @pytest.mark.usefixtures("fixed_menu")
-@pytest.mark.parametrize("variable_text", [None, "x" * 201], ids=["none", "over-200"])
+@pytest.mark.parametrize("variable_text", [None, "x" * 2001], ids=["none", "over-query-cap"])
 def test_a_sibling_entry_breaking_the_doors_bounds_lists_nothing(variable_text: str | None):
-    """A part whose sibling's text an entry cannot post, none or over 200 characters, lists
+    """A part whose sibling's text an entry cannot post, none or over the 2,000 characters a
+    query holds, lists
     no sources, and the parts stand, the sibling included."""
     parts = _parts(
         _definite_payload("ODA", _spec("s-ODA")),
@@ -580,9 +616,10 @@ def test_a_sibling_entry_breaking_the_doors_bounds_lists_nothing(variable_text: 
     built = _with_sources(parts, [None, None])
 
     assert built[0].sources == []
-    assert [part.model_dump(exclude={"sources", "dataset_options"}) for part in built] == [
-        part.model_dump(exclude={"sources", "dataset_options"}) for part in parts
+    assert [part.model_dump(exclude={"sources", "dataset_options", "entry"}) for part in built] == [
+        part.model_dump(exclude={"sources", "dataset_options", "entry"}) for part in parts
     ]
+    assert built[1].entry is None
 
 
 def test_same_series_rows_project_the_provenance_facet_options(monkeypatch: pytest.MonkeyPatch):
@@ -651,9 +688,14 @@ def test_a_streamed_provenance_event_carries_each_answering_parts_complete_sourc
             ]
         )
     )
-    reading = wire_module.part_reading
-    monkeypatch.setattr(
-        wire_module, "part_reading", lambda _answered, part: reading(_region(part), part)
+    answered = [_region(part) for part in response.parts]
+    response = response.model_copy(
+        update={
+            "parts": [
+                wire_module.with_entry(part, region)
+                for part, region in zip(response.parts, answered, strict=True)
+            ]
+        }
     )
     monkeypatch.setattr(
         wire_module, "mint_sources", lambda origin, **_: (_offer(origin, _IATI, home=False),)
@@ -668,13 +710,22 @@ def test_a_streamed_provenance_event_carries_each_answering_parts_complete_sourc
     carried = enrichment._with_part_sources(
         event,
         response=response,
-        answered=[object(), object()],  # type: ignore[list-item]  # read only by part_reading
+        answered=answered,
         coverage=search_core.get_coverage_service().snapshot(),
     )
 
     assert carried.sources is not None
-    ((part_index, rows),) = [(entry.part_index, entry.sources) for entry in carried.sources]
+    ((part_index, rows),) = [(listed.part_index, listed.sources) for listed in carried.sources]
     assert part_index == 0
+    (entry,) = [
+        entry
+        for row in rows
+        if row.request is not None
+        for entry in row.request.entries[:1]
+        if row.kind == "same_series"
+    ]
+    assert isinstance(entry, ResubmitIdentityEntry) and entry.origin is not None
+    assert [publisher.ref for publisher in entry.origin.publishers] == [wdi["ref"], weo["ref"]]
     assert [(row.key, row.kind, row.current) for row in rows] == [
         (_IATI, "equivalent", False),
         (wdi["ref"], "same_series", True),
@@ -755,9 +806,9 @@ def test_a_switch_and_back_on_one_of_two_merged_parts_keeps_both_menus(
     monkeypatch: pytest.MonkeyPatch,
 ):
     """DAC2a's ODA from the UK to Kenya and to Uganda answer one merged Spec. Switching
-    Kenya to IATI and back merges the two again, and each part, both carrying an origin
-    then, posts its own answer before the merge beside the other's rows, so both list the
-    rows they listed first. Each list's deprecated `dataset_options` is its offered
+    Kenya to IATI and back merges the two again, Kenya carrying its origin and Uganda, its
+    own origin, posting none, and each part posts its own answer before the merge beside
+    the other's rows, so both list the rows they listed first. Each list's deprecated `dataset_options` is its offered
     equivalent rows."""
     patch_coverage(
         monkeypatch,
@@ -784,7 +835,7 @@ def test_a_switch_and_back_on_one_of_two_merged_parts_keeps_both_menus(
     returned = _definite(_respond(back))
 
     assert [part.spec.spec_id for part in returned] == [part.spec.spec_id for part in first]
-    assert all(part.origin is not None for part in returned)
+    assert [part.origin is not None for part in returned] == [True, False]
     assert [_menu(part) for part in returned] == [_menu(part) for part in first]
     assert [_rows(part) for part in returned] == [_rows(part) for part in first]
     for part in returned:
@@ -889,10 +940,13 @@ def _pinned_identity(identity: BaseIdentity, provenance: str) -> BaseIdentity:
 
 
 def _listed(part: Part) -> list[Part]:
-    """`part` with its sources, read as the doors read it (`wire.part_reading`)."""
+    """`part` with its entry and sources, built as the doors build them
+    (`wire.with_entry`, `wire.part_reading`)."""
+    region = _region(part)
+    part = wire_module.with_entry(part, region)
     return with_sources(
         [part],
-        [wire_module.part_reading(_region(part), part)],
+        [wire_module.part_reading(region, part)],
         echo=make_query_echo("population of Ethiopia", extract_skipped=False),
         coverage=search_core.get_coverage_service().snapshot(),
     )
@@ -999,7 +1053,8 @@ def test_a_part_switched_to_another_dataset_lists_only_its_own_publishers(
 ):
     """The origin's publishers publish the origin's StatVars, so a part whose answer is
     another identity, after an equivalent switch, lists only the publishers its own Spec
-    lists, each pinned on its own identity."""
+    lists, each pinned on its own identity, after the default row leading back to the
+    origin's identity, which no minted row posts."""
     monkeypatch.setattr(wire_module, "mint_sources", lambda origin, **_: ())
     origin = _switched_to_wikidata()
     other = BaseIdentity.model_validate(_identity("Household"))
@@ -1008,7 +1063,10 @@ def test_a_part_switched_to_another_dataset_lists_only_its_own_publishers(
         _population("s-other", _UN, [_UN], identity=other, origin=origin.model_dump(mode="json"))
     )
 
-    assert [(row.key, row.current) for row in switched.sources] == [(_UN["ref"], True)]
+    assert [(row.key, row.current) for row in switched.sources] == [
+        ("default", False),
+        (_UN["ref"], True),
+    ]
 
 
 @pytest.mark.usefixtures("fixed_menu")
@@ -1154,6 +1212,58 @@ def test_an_origin_pinning_a_named_dataset_lists_no_default_row(
     assert _row(switched, _WDI["ref"]).request is not None
 
 
+@pytest.mark.parametrize(
+    ("pin", "household", "label"),
+    [
+        (IdentityBindingSet(refs=[_WDI["ref"], _UN["ref"]]), False, "Original sources"),
+        (IdentityBindingValue(ref=_WDI["ref"]), True, _WDI["label"]),
+    ],
+    ids=["set", "ref"],
+)
+def test_a_pinned_origin_no_row_posts_lists_one_that_restores_its_pin(
+    pin: IdentityBindingSet | IdentityBindingValue,
+    household: bool,
+    label: str,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """An origin pinning the WDI and the UN, as a posted identity can, switched to
+    Wikidata by a same_series row: no publisher row pins the pair, so a default row comes
+    first, labelled "Original sources", posting the origin's identity exactly with its
+    origin. An origin pinning the WDI alone, switched to another identity the mint offers
+    no row for, lists one labelled by the WDI. The set case guards a state no door mints
+    today."""
+    monkeypatch.setattr(wire_module, "mint_sources", lambda origin, **_: ())
+    switched_from = _switched_to_wikidata()
+    origin = switched_from.model_copy(
+        update={
+            "identity": switched_from.identity.model_copy(update={"facets": {"provenance": pin}})
+        }
+    )
+    answer = (
+        BaseIdentity.model_validate(_identity("Household"))
+        if household
+        else _pinned_identity(origin.identity, _WIKIDATA["ref"])
+    )
+
+    (switched,) = _listed(
+        _population(
+            "s-pop-switched",
+            _WIKIDATA,
+            [_WIKIDATA],
+            identity=answer,
+            origin=origin.model_dump(mode="json"),
+        )
+    )
+
+    default = switched.sources[0]
+    assert (default.key, default.kind, default.label) == ("default", "default", label)
+    assert [row.key for row in switched.sources].count("default") == 1
+    (entry,) = cast("DatasetResubmitInput", default.request).entries
+    assert isinstance(entry, ResubmitIdentityEntry)
+    assert (entry.identity, entry.origin) == (origin.identity, origin)
+    assert identity_spec_id(entry.identity) == identity_spec_id(origin.identity)
+
+
 @pytest.mark.parametrize("excluded", [[], [_DAC2A]], ids=["none", "dac2a"])
 def test_a_part_restated_as_a_placeholder_lists_its_rows_beside_the_edited_part(
     excluded: list[str],
@@ -1266,3 +1376,111 @@ def test_a_question_excluding_a_table_offers_no_row_from_it_and_every_click_keep
         assert clicked.asked.excluded_datasets == [excluded], row.key
         assert _row(clicked, excluded).reason == "source_excluded", row.key
     _assert_every_request_answers_its_row([answer], 0)
+
+
+def _dated(entry: ResubmitEntry | None, year: int) -> ResubmitIdentityEntry:
+    """`entry`, an identity entry, with only its identity's window moved to `year`, the
+    edit a client makes to a part's date."""
+    assert isinstance(entry, ResubmitIdentityEntry)
+    window = IdentityWindowRange(start_year=year, end_year=year)
+    return entry.model_copy(
+        update={"identity": entry.identity.model_copy(update={"requested_window": window})}
+    )
+
+
+def _measure_kinds(part: DefinitePart) -> list[tuple[str, str, str]]:
+    assert part.asked is not None
+    return [(item.axis, item.value, item.kind) for item in part.asked.measure]
+
+
+@pytest.mark.parametrize(
+    ("named", "excluded"), [(None, _DAC2A), (_CRS, _IATI)], ids=["dac2a", "iati"]
+)
+def test_an_edit_of_intent_rebases_the_part_and_keeps_what_its_question_asked(
+    named: str | None, excluded: str
+):
+    """ "ODA to Kenya in 2024, excluding DAC2a, and basic nutrition aid to Kenya", and the
+    same naming the CRS and excluding IATI. A client edits the ODA part's date by changing
+    only its entry's identity: the part becomes its own origin, answers the same table in
+    2023, keeps the excluded dataset greyed and its measure kinds, elected ones included,
+    and lists its answer's row current. A click on the sibling posts the edited entry
+    verbatim, so the edited part comes back as it was. A switch of the edited part to
+    another row keeps its new origin, and a second date edit rebases it again, listing a
+    current row."""
+    mentions = [SourceMention(text=excluded, ref=excluded, polarity="exclude")]
+    if named is not None:
+        mentions.insert(0, SourceMention(text=named, ref=named, polarity="include"))
+    kenya = [ParsedEntity(text="Kenya", role_text="to")]
+    parts = [
+        ParsedPart(variable_text="ODA", entities=kenya, time_text="2024", sources=mentions),
+        ParsedPart(variable_text="basic nutrition aid", entities=kenya, time_text="2024"),
+    ]
+    response = offline_resolve(
+        ResolveRequest(input=ParsedInput(parts=parts), response_options=ResolveOptions()),
+        graph=_graph(
+            "ODA",
+            _DAC2A_NET_ODA,
+            _CRS_DISBURSEMENTS,
+            _IATI_DISBURSEMENTS,
+            also={"basic nutrition aid": (_CRS_DISBURSEMENTS, _IATI_DISBURSEMENTS)},
+        ),
+        llm=_DefaultSeatLLM("ODA", "basic nutrition aid", date=_IN_2024, entities=(_TO_KENYA,)),
+        sdmx=FakeSdmxClient(observations={}, availability={}),
+    )
+    first, nutrition = _definite(response.parts)
+    assert first.asked is not None and first.asked.excluded_datasets == [excluded]
+    assert "elected" in {kind for _, _, kind in _measure_kinds(first)}
+    answering = [row.key for row in first.sources if row.current]
+
+    edited, sibling = _definite(
+        _respond(
+            DatasetResubmitInput(
+                entries=[_dated(first.entry, 2023), cast("ResubmitEntry", nutrition.entry)]
+            )
+        )
+    )
+
+    assert edited.origin is None
+    assert edited.asked is not None and edited.asked.excluded_datasets == [excluded]
+    assert _row(edited, excluded).reason == "source_excluded"
+    identity = edited.spec.definition.identity
+    assert identity.facets == first.spec.definition.identity.facets
+    assert identity.requested_window == IdentityWindowRange(start_year=2023, end_year=2023)
+    assert _measure_kinds(edited) == _measure_kinds(first)
+    assert [row.key for row in edited.sources if row.current] == answering
+    assert sibling.spec.spec_id == nutrition.spec.spec_id
+
+    click = next(row.request for row in sibling.sources if row.request is not None)
+    assert click is not None and click.entries[0] == edited.entry
+    again, _ = _definite(_respond(click))
+    assert (again.spec.spec_id, again.asked, again.origin) == (
+        edited.spec.spec_id,
+        edited.asked,
+        edited.entry.origin,  # type: ignore[union-attr]  # an identity entry
+    )
+    assert _menu(again) == _menu(edited)
+
+    switch = next(
+        row for row in edited.sources if row.kind == "equivalent" and row.request is not None
+    )
+    switched, _ = _definite(_respond(cast("DatasetResubmitInput", switch.request)))
+    assert switched.origin is not None
+    assert switched.origin.identity == identity
+    assert [row.key for row in switched.sources if row.current] == [switch.key]
+
+    redated, _ = _definite(
+        _respond(
+            DatasetResubmitInput(
+                entries=[_dated(switched.entry, 2022), cast("ResubmitEntry", sibling.entry)]
+            )
+        )
+    )
+
+    assert redated.origin is None
+    for rebuilt in (switched, redated):
+        assert rebuilt.timing_ms is not None and rebuilt.timing_ms.by_step is not None
+        assert "origin_offers" in rebuilt.timing_ms.by_step
+    assert edited.timing_ms is not None and "origin_offers" not in (edited.timing_ms.by_step or {})
+    assert redated.asked is not None and redated.asked.excluded_datasets == [excluded]
+    assert [row.key for row in redated.sources if row.current] == [switch.key]
+    assert _row(redated, excluded).reason == "source_excluded"

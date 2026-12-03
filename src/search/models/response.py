@@ -27,6 +27,7 @@ from .request import (
     Operation,
     ParsedPart,
     PartOrigin,
+    ResubmitEntry,
     _is_false,
     _is_none,
 )
@@ -147,10 +148,11 @@ class PartSource(StrictModel):
     )
     kind: SourceKind = Field(
         description=(
-            "'default' for the publisher the origin's election reads, listed first and only "
-            "on a part a same_series switch pinned to another publisher; a part whose "
-            "question named a dataset lists none, since its equivalent rows offer every "
-            "other dataset of its quantity; 'equivalent' for a dataset the code index "
+            "'default' for the way back to the origin's identity exactly, listed first and "
+            "only on a part carrying an origin whose answer is not the origin's identity, "
+            "where no other row posts that identity; its label is 'Default source' for an "
+            "origin pinning no provenance, the publisher's name for one pinning one, and "
+            "'Original sources' for one pinning a set; 'equivalent' for a dataset the code index "
             "declares to publish the quantity of the part's first answer (its origin), whose "
             "StatVars can differ; 'same_series' for another publisher of the answer's own "
             "StatVars, from the Spec's facet_options entry with axis 'provenance'"
@@ -250,8 +252,8 @@ class PartSource(StrictModel):
             "or its own pre-merge identity where it shares this part's spec_id; a candidates "
             "part its candidate set; a no_data or unsupported part a parsed entry of its "
             "restatement, or a placeholder carrying its origin when it has none. The default "
-            "row posts the origin's identity with its provenance pin removed, carrying the "
-            "origin. Post it unchanged. Left out on "
+            "row posts the origin's identity exactly, carrying the origin. Post it unchanged. "
+            "Left out on "
             "the current row, on a greyed row, and on every row when a part sharing this "
             "part's spec_id has no entry of its own"
         ),
@@ -432,6 +434,25 @@ class _PartBase(StrictModel):
             "Spec.resolved.entity_groups, assumptions and asked"
         ),
     )
+    entry: ResubmitEntry | None = Field(
+        default=None,
+        description=(
+            "the dataset_resubmit entry that reproduces this part as it stands, built from "
+            "the part's own answer before any same-shape merge: an identity entry for a "
+            "definite part, carrying its identity, entity groups, operations, assumptions, "
+            "asked, origin and excluded_sources; a candidates entry of its shown readings "
+            "with their reading_assumptions and its excluded_sources; a placeholder of its "
+            "reason or code for a no_data or unsupported part, a no_data one carrying its "
+            "origin and excluded_sources. Posting every part's entry unchanged, in part "
+            "order, reproduces the response's parts. A client editing a part edits this "
+            "entry, replacing identity (and entity_groups, scope_entries or whole where the "
+            "edit sets them), and posts every other part's entry verbatim; the door decides "
+            "whether the edited part keeps its origin. Every row request in `sources` posts "
+            "the other parts' entries as given here. Every part the engine builds carries "
+            "the key; null only where the entry's own bounds refuse the part, as for a "
+            "part with no variable_text"
+        ),
+    )
 
     @field_validator("departures")
     @classmethod
@@ -462,10 +483,13 @@ class DefinitePart(_PartBase):
             "request named its years, asked for the latest year or named no date. Outside "
             "the identity and its spec_id, so two parts with one spec_id can differ here. "
             "Every definite part the engine builds carries it. A part rebuilt from a "
-            "dataset_resubmit identity entry reads every measure value as named, since the "
-            "entry posts each, unless the entry posts an origin: then a value reads as "
-            "named where the origin named the same value on the same axis, and the window "
-            "reads as latest where the origin's did"
+            "dataset_resubmit identity entry that keeps its origin reads a value as named "
+            "where the origin named the same value on the same axis, and the window as the "
+            "origin's. One that is its own origin reads from the asked its entry echoes, "
+            "else its origin's: the excluded datasets, each value the identity still holds "
+            "with the echo's kind and any other as named, and latest where the echo's "
+            "window is latest and the identity's is still the latest year. With no echo, "
+            "every value reads as named, since the entry posts each"
         ),
     )
     sources: list[PartSource] = Field(

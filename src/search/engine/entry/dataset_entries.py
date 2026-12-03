@@ -263,9 +263,11 @@ async def resolve_candidates_entry(
     with the populations its roles bind (`identity_edit.composite_table_identity`) and mints
     its Spec as the composite (`ResubmitIdentityPayload.composite`), over the one year it
     serves for a `latest` window (`scope.provider.elect_latest_window`), as an identity entry
-    posting it does.
+    posting it does. Each candidate is served with the entry's `excluded_sources`, as an
+    identity entry's identity is, and the part keeps them, so its entry posts them again.
     """
     facts = ScopeFacts(index=get_index(), coverage=coverage)
+    excluded = frozenset(entry.excluded_sources)
 
     def _promote(candidate: ResubmitCandidate) -> RegionResult:
         # A composite its components cannot serve refuses before it is served, as an
@@ -275,9 +277,8 @@ async def resolve_candidates_entry(
         )
         # A candidate carries no scope entries, so the carried entry a served bilateral line
         # would report has no scope to state it.
-        # A candidate echoes no exclusions (`ResubmitCandidate`).
         posted, _ = served_posted_identity(
-            candidate.identity, None, excluded=frozenset(), coverage=coverage
+            candidate.identity, None, excluded=excluded, coverage=coverage
         )
         identity = elect_latest_window(posted, facts)
         # The table identity of the posted one stands where the window election and the
@@ -318,7 +319,8 @@ async def resolve_candidates_entry(
     promoted = await _gather_cancelling_siblings(
         _promote_one(j, candidate) for j, candidate in enumerate(entry.candidates)
     )
-    return _build_candidates_region(entry, promoted, index=index)
+    region = _build_candidates_region(entry, promoted, index=index)
+    return dataclasses.replace(region, excluded_sources=excluded)
 
 
 async def resolve_parsed_entries(

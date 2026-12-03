@@ -80,6 +80,7 @@ from search.engine.response_cache_flow import CacheScope, PartMemoScope
 from search.engine.response_cache_keys import normalise_query
 from search.engine.response_cache_memo import PartMemo
 from search.engine.retrieval.bound_values import held_family_memo
+from search.engine.sources.wire import with_entry
 from search.engine.studio_router import RouteRecord, asks_for_routing, routing_for
 from search.models import (
     DatasetResubmitInput,
@@ -1089,12 +1090,15 @@ def _quick_no_data(
         if w is not None
     ]
     diag = make_diagnostics(engine_build, skills_warnings, {}, total_ms)
-    part = build_no_data_part(
-        reason,
-        variable_text=query.strip() or None,
-        warnings=[],
-        include_skills=include_skills,
-        skills_index=skills_index,
+    part = with_entry(
+        build_no_data_part(
+            reason,
+            variable_text=query.strip() or None,
+            warnings=[],
+            include_skills=include_skills,
+            skills_index=skills_index,
+        ),
+        None,
     )
     return make_response(
         echo, diag, [part], include_skills=include_skills, skills_index=skills_index

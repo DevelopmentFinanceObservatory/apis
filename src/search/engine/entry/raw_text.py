@@ -160,7 +160,7 @@ from search.engine.source_scope import (
     source_dictionary,
 )
 from search.engine.source_spans import read_sources, unclaimed_stretches, unclaimed_words
-from search.engine.sources.wire import listed_sources
+from search.engine.sources.wire import listed_sources, with_entry
 from search.engine.stated_scope import part_scope_intakes, without_scope_phrases
 from search.engine.studio_router import JevRead, RouteRecord, decide
 from search.engine.surface_resolution import corrected_surfaces, is_surface, named_dcids
@@ -629,12 +629,15 @@ async def _empty_query_response(
         if w is not None
     ]
     diag = make_diagnostics(build_commit(), skills_warnings, {}, now_ms() - start_ms)
-    part = build_no_data_part(
-        "variable_not_resolved",
-        variable_text=None,
-        warnings=[],
-        include_skills=params.include_skills,
-        skills_index=params.skills_index,
+    part = with_entry(
+        build_no_data_part(
+            "variable_not_resolved",
+            variable_text=None,
+            warnings=[],
+            include_skills=params.include_skills,
+            skills_index=params.skills_index,
+        ),
+        None,
     )
     response = make_response(
         echo,
@@ -812,12 +815,15 @@ async def _no_variables_response(
         now_ms() - start_ms,
         llm_usage=extract_usage,
     )
-    part = build_no_data_part(
-        "variable_not_resolved",
-        variable_text=query.strip(),
-        warnings=list(warnings),
-        include_skills=params.include_skills,
-        skills_index=params.skills_index,
+    part = with_entry(
+        build_no_data_part(
+            "variable_not_resolved",
+            variable_text=query.strip(),
+            warnings=list(warnings),
+            include_skills=params.include_skills,
+            skills_index=params.skills_index,
+        ),
+        None,
     )
     response = make_response(
         echo,
