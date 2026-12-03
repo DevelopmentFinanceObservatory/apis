@@ -77,9 +77,10 @@ problem code a response carries must stay registered on its route at its status.
 fails for a wire change you intend, commit the change, record the contract against your branch's
 local app with spec-kit's `tools/capture_client_contract.py`
 (`openapi --dfo-apis <checkout>`, then `record --base-url http://127.0.0.1:8083/api`), open the
-spec-kit PR, and cut a spec-kit release. Move all six spec-kit pins to that release's commit in
+spec-kit PR, and cut a spec-kit release. Move all ten spec-kit pins to that release's commit in
 the same dfo-apis PR as the change: `dfo-spec-kit` and `dfo-spec-kit-client-contract` in the root
-`pyproject.toml`, and the four in `packages/dfo-data-tools/pyproject.toml`. A change that keeps
+`pyproject.toml`, the three in `packages/dfo-analysis-engine/pyproject.toml`, and the five in
+`packages/dfo-data-tools/pyproject.toml`. A change that keeps
 the shape and alters behaviour passes this test, and the sdk's scheduled end-to-end run catches
 it after merge.
 

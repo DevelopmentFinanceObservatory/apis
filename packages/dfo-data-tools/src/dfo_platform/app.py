@@ -458,11 +458,6 @@ _CODE_MEANINGS: Mapping[str, str] = MappingProxyType(
             "The request body or parameters failed validation. `pointer` names the first "
             "member at fault, where one can be named."
         ),
-        "over_ceiling": (
-            "The request is over one of this deployment's size limits, such as the rows or "
-            "upstream requests a dataset may take, the members a definition may name, or the "
-            "rows an export may hold. `GET /api/datasets/capabilities` lists the limits."
-        ),
         "not_found": (
             "The path matches no route, or the resource it names does not exist or is not "
             "visible to this caller."
@@ -542,15 +537,13 @@ def _validates_input(operation: Mapping[str, Any]) -> bool:
 
 
 def _operation_refusals(
-    endpoint: str | None, *, validates: bool
+    endpoint: str | None, *, operation: str, validates: bool
 ) -> dict[int, dict[str, tuple[str, ...] | None]]:
-    """The codes an operation can refuse with, by status: those the code registry binds to its
-    `endpoint`, and `request_invalid` under `400` when it `validates` input and the registry
-    does not bind that code already."""
-    refusals = {
-        status: dict(by_code)
-        for status, by_code in (codes.endpoint_refusals(endpoint) if endpoint else {}).items()
-    }
+    """The codes an operation can refuse with, by status: those the code registry binds to
+    `operation` (`"METHOD path"`) on its `endpoint`, and `request_invalid` under `400` when it
+    `validates` input and the registry does not bind that code already."""
+    bound = codes.endpoint_refusals(endpoint, operation=operation) if endpoint else {}
+    refusals = {status: dict(by_code) for status, by_code in bound.items()}
     if validates and not any("request_invalid" in by_code for by_code in refusals.values()):
         refusals.setdefault(400, {})["request_invalid"] = None
     return refusals
@@ -593,7 +586,7 @@ def _default_response_description() -> str:
     route answer with, and their statuses."""
     any_route = [
         f"`{status}` with code `{code}`"
-        for status, by_code in codes.endpoint_refusals(codes.ANY_ENDPOINT).items()
+        for status, by_code in codes.endpoint_refusals(codes.ANY_ENDPOINT, operation=None).items()
         for code in by_code
     ]
     if len(any_route) > 1:
@@ -614,8 +607,9 @@ def _install_problem_details_openapi(
     """Document the responses this app emits in its OpenAPI schema.
 
     Every operation gets a default RFC 9457 `ProblemDetails` response, and one response per
-    status the code registry binds codes to on the operation's endpoint (`registry_endpoints`,
-    keyed as `Surface.registry_endpoints`), listing those codes with their meanings
+    status the code registry binds codes to on the operation (its method and path) on its
+    endpoint (`registry_endpoints`, keyed as `Surface.registry_endpoints`), listing those codes
+    with their meanings
     (`_code_meaning`, falling back to `catalogue`). Operations whose input validation can fail list `request_invalid` under
     `400`. The `default` response names the codes any route can answer with. FastAPI's stock
     `HTTPValidationError`/422 schema is removed.
@@ -669,7 +663,9 @@ def _install_problem_details_openapi(
         for path, method, operation in _openapi_path_operations(schema):
             responses = operation.setdefault("responses", {})
             refusals = _operation_refusals(
-                endpoints.get((path, method)), validates=_validates_input(operation)
+                endpoints.get((path, method)),
+                operation=f"{method.upper()} {path}",
+                validates=_validates_input(operation),
             )
             _document_refusals(responses, refusals, catalogue)
             responses["default"] = _problem_details_response(default_description)

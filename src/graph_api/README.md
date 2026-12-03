@@ -1275,7 +1275,7 @@ Failures:
 - `503 service_unavailable`, retryable, with `cause: {"code": "upstream_rate_limited"}`: a DCP read answered 429 after the view's waits. `Retry-After` is set as on `GET /api/graph/schema`.
 - `503 service_unavailable`, retryable: any other read failure, or every flight worker busy.
 
-Refusals answer `Cache-Control: no-store`. The route binds no code registry endpoint, so its refusals carry platform codes and name the reason in `cause.code`, where `GET /api/graph/node/{dcid}` answers the Graph code `node_not_held` at the top level with the pointer `/dcid`.
+Refusals answer `Cache-Control: no-store`. The route binds the code registry endpoint `graph.schema_node`, which maps platform codes only, so its refusals name the reason in `cause.code`, where `GET /api/graph/node/{dcid}` answers the Graph code `node_not_held` at the top level with the pointer `/dcid`.
 
 The example is the view of `GenderType` in the test graph of `tests/graph_api/test_node_view.py`, whose labels are the test graph's, abridged to two of its five neighbours, with `...` marking each cut: `Class` and `Enumeration` before `Female`, and `Male` between `Female` and `gender`.
 

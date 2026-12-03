@@ -9,6 +9,9 @@ endpoint bound as a request binds it, against the endpoint's registry mappings, 
 at an endpoint or status the registry does not map fails, and so does a mapping no exemplar
 serves. Every declared type has an exemplar of exactly that type. Shared Search observation
 warnings must list every resolve door.
+
+Every route a surface binds to a registry endpoint is one of the operations the code registry
+schema lists for that endpoint, so a code mapped on the route can name it.
 """
 
 from __future__ import annotations
@@ -35,7 +38,9 @@ from datasets_api.config import DatasetsBuildSettings
 from datasets_api.deps import DepsCell
 from datasets_api.door_executor import build_door_executor
 from datasets_api.doors.definition import ROUTE_EXCEPTION_TYPES
+from dfo_apis.app import all_surfaces
 from dfo_platform import ProblemSpec
+from dfo_platform.app import _CODES_PATH, _CODES_REGISTRY_ENDPOINT
 from dfo_platform.codes import bound_registry_endpoint
 from dfo_platform.doors import DoorContribution
 from dfo_platform.problem import Refusal
@@ -48,7 +53,12 @@ from search.engine.region.codes import BILATERAL_READING_UNAVAILABLE
 from search.engine.region.scope_decision import _withheld_warning
 from search.models import NoDataReason
 from search.scope.provider import WITHHELD_WHYS, Withheld, WithheldWhy
-from tests.code_registry import registered_endpoints, registered_status_codes
+from tests.code_registry import (
+    bound_operations,
+    registered_endpoints,
+    registered_status_codes,
+    schema_operations,
+)
 
 _REGISTRY = load_registry()
 
@@ -377,3 +387,26 @@ def test_the_bilateral_reading_warning_states_the_registered_reasons_and_no_othe
         warning = _withheld_warning("spec", Withheld(why=why, slot=slot))
         expected = {"why": why} if slot is None else {"why": why, "slot": slot}
         assert (warning.code, warning.params) == (BILATERAL_READING_UNAVAILABLE, expected)
+
+
+def _operations_outside_the_schema(bound: dict[str, set[str]]) -> list[str]:
+    """Each bound operation the registry schema does not list for its endpoint."""
+    listed = schema_operations()
+    return sorted(
+        f"{endpoint}: {operation}"
+        for endpoint, operations in bound.items()
+        for operation in operations - listed.get(endpoint, frozenset())
+    )
+
+
+@pytest.fixture(scope="module")
+def bound_by_every_surface() -> dict[str, set[str]]:
+    """The operations each registry endpoint is bound to across every surface and `/codes`."""
+    items = [item for surface in all_surfaces() for item in surface.registry_endpoints.items()]
+    items.append((("GET", _CODES_PATH), _CODES_REGISTRY_ENDPOINT))
+    return bound_operations(items)
+
+
+def test_every_bound_route_is_an_operation_its_endpoint_lists(bound_by_every_surface):
+    assert len(bound_by_every_surface) > 1
+    assert _operations_outside_the_schema(bound_by_every_surface) == []

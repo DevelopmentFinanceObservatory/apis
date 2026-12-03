@@ -187,24 +187,27 @@ def _refusal_app(
     catalogue: dict[str, tuple[str, str]] | None = None,
     responses: dict[int | str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """The `/probe` POST operation of a one-route app whose registry endpoint binds `refusals`."""
+    """The POST operation of a one-route app whose registry endpoint binds `refusals` to the
+    operation, named by its method and its path without the path's converter."""
     monkeypatch.setattr(
         dfo_platform_codes,
         "endpoint_refusals",
-        lambda endpoint: refusals if endpoint == "probe.write" else {},
+        lambda endpoint, *, operation: (
+            refusals if (endpoint, operation) == ("probe.write", "POST /probe/{key}") else {}
+        ),
     )
     probe_app = FastAPI()
 
-    @probe_app.post("/probe", responses=responses or {})
-    def _probe(body: _ProbeBody) -> dict[str, str]:
+    @probe_app.post("/probe/{key:path}", responses=responses or {})
+    def _probe(key: str, body: _ProbeBody) -> dict[str, str]:
         return {"note": body.note}
 
     _install_problem_details_openapi(
         probe_app,
-        registry_endpoints={("POST", "/probe"): "probe.write"},
+        registry_endpoints={("POST", "/probe/{key:path}"): "probe.write"},
         catalogue=catalogue or {},
     )
-    return probe_app.openapi()["paths"]["/probe"]["post"]
+    return probe_app.openapi()["paths"]["/probe/{key}"]["post"]
 
 
 def test_code_meaning_prefers_the_registry_definition_over_the_catalogue_detail(
@@ -224,7 +227,7 @@ def test_code_meaning_prefers_the_registry_definition_over_the_catalogue_detail(
     ]
 
 
-@pytest.mark.parametrize("code", ["over_ceiling", "not_found", "request_invalid"])
+@pytest.mark.parametrize("code", ["not_found", "request_invalid"])
 def test_codes_whose_registry_definition_misleads_on_a_route_use_their_own_meaning(
     monkeypatch: pytest.MonkeyPatch, code: str
 ):
@@ -308,7 +311,9 @@ def test_declared_response_keeps_its_content_and_gains_the_problem_body(
 
 
 def test_default_response_names_every_code_any_route_can_answer_with(app: FastAPI):
-    any_route = dfo_platform_codes.endpoint_refusals(dfo_platform_codes.ANY_ENDPOINT)
+    any_route = dfo_platform_codes.endpoint_refusals(
+        dfo_platform_codes.ANY_ENDPOINT, operation=None
+    )
     assert any_route, "the registry binds no code to every route, so the check is vacuous"
     for path, method, operation in _operations(app.openapi()):
         default = operation["responses"]["default"]["description"]

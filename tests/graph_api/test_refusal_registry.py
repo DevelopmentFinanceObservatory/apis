@@ -15,8 +15,14 @@ from graph_api.app import graph_surface
 from graph_api.doors.members import build_members_door
 from graph_api.doors.node import build_node_door
 from graph_api.doors.resolve import build_resolve_door
+from graph_api.doors.schema import build_schema_door
 from graph_api.doors.sources import build_sources_door
-from tests.code_registry import problem_statuses, registered_endpoints, unbound_routes
+from tests.code_registry import (
+    problem_statuses,
+    registered_endpoints,
+    registered_status_codes,
+    unbound_routes,
+)
 
 from .conftest import FakeGraphNodeReader
 
@@ -33,7 +39,6 @@ _UNBOUND_PATHS = frozenset(
         "/api/graph/schema/usage",
         "/api/graph/schema/usage/base",
         "/api/graph/schema/usage/un_system",
-        "/api/graph/schema/node/{dcid:dcid}",
         "/api/graph/schema/search",
         "/api/graph/schema/check",
     }
@@ -89,3 +94,20 @@ def test_every_graph_exemplar_goes_out_at_its_registered_status(doors):
                 unmapped.add((type(exemplar).__qualname__, ",".join(sorted(endpoints))))
     assert sorted(disagreements) == []
     assert sorted(unmapped) == []
+
+
+def test_the_schema_node_route_serves_every_code_its_endpoint_maps_and_no_other():
+    """Each exemplar the schema door declares for `graph.schema_node`, classified by the surface
+    with that endpoint bound as a request binds it, goes out at a code and status the registry
+    maps there, and every pair mapped there has an exemplar. The endpoint has one route,
+    `GET /api/graph/schema/node/{dcid}`."""
+    surface = graph_surface(graph=FakeGraphNodeReader())
+    door = build_schema_door()
+    (endpoint,) = door.endpoint_exemplars
+    served: set[tuple[str, int]] = set()
+    for exemplar in door.endpoint_exemplars[endpoint]:
+        with bound_registry_endpoint(endpoint):
+            spec = surface.classify(exemplar)
+        assert spec is not None, repr(exemplar)
+        served.add((spec.code, spec.status))
+    assert served == registered_status_codes(endpoint)
