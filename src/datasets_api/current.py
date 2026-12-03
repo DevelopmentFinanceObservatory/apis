@@ -685,6 +685,7 @@ def _record_head_hit_derived(
         capability_version=deps.capability_version,
         build=deps.materialiser_build,
         code_index_stamp=deps.code_index.stamp,
+        exported_at=current_release().exported_at,
         declarations=deps.code_index.declarations,
         settings=deps.settings,
     )

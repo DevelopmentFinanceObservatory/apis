@@ -27,8 +27,9 @@ rather than re-derived, since it is already the exact fact
 `_directional_options_set`'s own coverage lookup filters by.
 
 The caller passes one `CoverageSnapshot` to the cache key and response
-builder. Its stamp ensures a newer release's coverage view cannot reuse
-results built against earlier donor or recipient membership. The key also holds the
+builder. Its cache key (`CoverageSnapshot.cache_key`, the release's content key) ensures a
+release whose views differ cannot reuse results built against earlier donor or recipient
+membership, and a release serving the same views reuses them. The key also holds the
 build id and UN System setting of the origin catalogue the request bound, which decide
 what provenances the options admit and which places the UN front door refuses. A
 catalogue reload changes them and not the graph generation. The caller reads the bound
@@ -37,6 +38,10 @@ Under a unit bound to each place's national currency the key also holds the revi
 the conversion catalogue the request bound (`ConversionCatalogue.revision`), whose
 currency map decides which facets each place offers (`options.surface._in_national_currency`),
 so a reload that changes the map never serves options built under the old one.
+The key holds the read identity of the population's reader too
+(`origin_catalogue.read_identity.ReadIdentity`), as the options population memo's key does:
+a release serving the same views from another import keeps the coverage cache key and can
+turn the catalogue's walk table off, which changes the members a walk finds.
 
 The cache stores results whose reads all answered (`is_cacheable`), with their
 warnings. A coverage probe failure, a failed UN System Data Commons read and a UN
@@ -81,6 +86,7 @@ from dfo_platform.single_flight_cache import SingleFlightCache
 from graph_generation import UNKNOWN_GENERATION, GenerationProvider
 from materialise.roles import RoleAxis
 from origin_catalogue import Catalogue
+from origin_catalogue.read_identity import ReadIdentity
 from search.engine.degraded_reads import recording_degraded_reads
 from search.engine.options.population_memo import _population_key
 from search.engine.options.resolve import ResolvedOptionsTarget
@@ -164,6 +170,7 @@ def options_response_cache_key(
     build_commit: str,
     coverage: CoverageSnapshot,
     catalogue: Catalogue,
+    read: ReadIdentity,
 ) -> str:
     """The `OptionsResponseCache` key for `req`/`target`. See the module
     docstring for every ingredient and why each is there. `build_commit`,
@@ -172,7 +179,9 @@ def options_response_cache_key(
     one `current_catalogue()` read per request and threads them here and into
     `compute_options`, rather than this function reading either again on its own)
     rather than read here, keeping this function pure -- no I/O, no config import --
-    the same discipline `response_cache_keys.py`'s own key builders follow. The one
+    the same discipline `response_cache_keys.py`'s own key builders follow. `read` is the
+    read identity of the reader the population is derived through
+    (`read_identity.reader_identity`), which the caller builds once per request. The one
     ambient read is the conversion catalogue the request scope bound
     (`_national_currency_revision`), the same binding `compute_options` reads.
     """
@@ -200,12 +209,13 @@ def options_response_cache_key(
         "build_commit": build_commit,
         "schema_version": req.schema_version,
         "population_key": _population_key(target.identity),
+        "read": read.key,
         "role": req.for_.role,
         "include_coverage": bool(req.include_coverage),
         "axis": axis_component,
         "facets": facets_doc,
         "requested_window": window_doc,
-        "coverage_stamp": coverage.stamp,
+        "coverage_stamp": coverage.cache_key,
         "origin_catalogue": catalogue.build_id,
         "un_system_enabled": catalogue.un_system_enabled,
         "conversion_catalogue": _national_currency_revision(target),

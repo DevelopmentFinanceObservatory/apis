@@ -51,7 +51,8 @@ from statvar_members.enumerate import (
 from statvar_members.types import UNRESOLVED_NODE, FiveTuple
 from tests.graph_release.recorded import recorded_dfo_arcs
 from tests.graph_release.support import (
-    build_view_release,
+    SECOND_VIEW_RELEASES,
+    open_view_release,
     origin_release,
     release_at_revision,
 )
@@ -874,13 +875,6 @@ def recorded_slice() -> tuple[dict[str, dict[str, tuple[str, ...]]], CatalogueSn
     return graph, restrictive_catalogue(dfo_variables=read.variables, arcs=build_labelled(builder))
 
 
-def _origin_release(root: Path, *, revision: str = "rev-a") -> Release:
-    """The recorded slice's release, opened with its views and its origin view."""
-    uri = (root / "releases").as_uri()
-    build_view_release(uri, dc_serving_revision=revision)
-    return ReleaseService(uri=uri, local_dir=root / "local", recheck_seconds=0).snapshot()
-
-
 def _five_tuple(key: FamilyKey) -> FiveTuple:
     return FiveTuple(
         population_type=key.population_type or None,
@@ -899,7 +893,7 @@ def test_every_dfo_family_walks_the_release_to_the_group_the_graph_gives(
     values, members, family and order included, reads the graph for none of them. The graph's
     group is the one a walk finds under a release holding no DFO variable."""
     variables, catalogue = recorded_slice
-    release = _origin_release(tmp_path)
+    release = open_view_release(tmp_path)
     queries = []
     for key, summary in release.origin.families.items():
         if key.population_type == "FinancialPosition":
@@ -942,7 +936,7 @@ def test_every_dfo_family_walks_the_release_to_the_group_the_graph_gives(
 
 def test_a_family_with_a_base_member_walks_the_graph(recorded_slice, tmp_path: Path) -> None:
     variables, catalogue = recorded_slice
-    release = _origin_release(tmp_path)
+    release = open_view_release(tmp_path)
     graph = FakeMemberArcReader(arcs=variables)
 
     with bound_release(release), bound_catalogue(catalogue):
@@ -964,12 +958,18 @@ def test_a_walk_refuses_with_no_release_bound() -> None:
     assert reader.calls["node_subjects"] == 0
 
 
-def test_a_release_swap_keys_the_walk_afresh(recorded_slice, tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("second_release", "shared"), SECOND_VIEW_RELEASES.values(), ids=SECOND_VIEW_RELEASES
+)
+def test_a_release_swap_keys_the_walk_by_the_views_it_serves(
+    recorded_slice, tmp_path: Path, second_release: dict[str, str], shared: bool
+) -> None:
     """A family the release does not hold, read from the graph under one stamp key, walks
-    again under the next release and hits again under the first."""
+    again under a release whose views differ and hits again under the first, and hits under a
+    release serving the same views."""
     variables, catalogue = recorded_slice
-    first = _origin_release(tmp_path / "a", revision="rev-a")
-    second = _origin_release(tmp_path / "b", revision="rev-b")
+    first = open_view_release(tmp_path / "a", revision="rev-a")
+    second = open_view_release(tmp_path / "b", **second_release)
     assert first.release_id != second.release_id
     graph = FakeMemberArcReader(arcs=variables)
     enumerator = MemberEnumerator()
@@ -980,9 +980,9 @@ def test_a_release_swap_keys_the_walk_afresh(recorded_slice, tmp_path: Path) -> 
 
     walk(first)
     walk(second)
-    assert graph.calls["node_subjects"] == 2
+    assert graph.calls["node_subjects"] == (1 if shared else 2)
     walk(first)
-    assert graph.calls["node_subjects"] == 2
+    assert graph.calls["node_subjects"] == (1 if shared else 2)
 
 
 class _SwappingService:
@@ -1036,13 +1036,19 @@ def test_a_swap_drops_the_replaced_release_s_pages_and_refusals(
     assert walk(**later) == 2
 
 
-def test_a_swap_drops_the_replaced_release_s_groups(recorded_slice, tmp_path: Path) -> None:
-    """Following the service, a swap drops the groups keyed on the replaced release, a walk
-    still bound to it stores nothing, and the new release's groups are stored. `unfollow` stops
+@pytest.mark.parametrize(
+    ("second_release", "shared"), SECOND_VIEW_RELEASES.values(), ids=SECOND_VIEW_RELEASES
+)
+def test_a_swap_drops_the_replaced_release_s_groups(
+    recorded_slice, tmp_path: Path, second_release: dict[str, str], shared: bool
+) -> None:
+    """Following the service, a swap to a release whose views differ drops the groups keyed on
+    the replaced release, a walk still bound to it stores nothing, and the new release's groups
+    are stored. A swap to a release serving the same views keeps every group. `unfollow` stops
     following that service and no other."""
     variables, catalogue = recorded_slice
-    first = _origin_release(tmp_path / "a", revision="rev-a")
-    second = _origin_release(tmp_path / "b", revision="rev-b")
+    first = open_view_release(tmp_path / "a", revision="rev-a")
+    second = open_view_release(tmp_path / "b", **second_release)
     graph = FakeMemberArcReader(arcs=variables)
     service = _SwappingService(first)
     enumerator = MemberEnumerator()
@@ -1055,8 +1061,11 @@ def test_a_swap_drops_the_replaced_release_s_groups(recorded_slice, tmp_path: Pa
 
     assert [walks(first), walks(first)] == [1, 1]
     service.swap(second)
-    assert [walks(first), walks(first)] == [2, 3]
-    assert [walks(second), walks(second)] == [4, 4]
+    if shared:
+        assert [walks(first), walks(second)] == [1, 1]
+    else:
+        assert [walks(first), walks(first)] == [2, 3]
+        assert [walks(second), walks(second)] == [4, 4]
 
     enumerator.unfollow(cast("ReleaseService", _SwappingService(second)))
     assert service.callbacks == [enumerator._swapped]

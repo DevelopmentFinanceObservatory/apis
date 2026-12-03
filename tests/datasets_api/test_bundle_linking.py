@@ -105,7 +105,7 @@ class _UncachedEnrichment(EnrichmentLookup):
     hit's label read from what the mint cached, and the read under test never reaches the
     graph."""
 
-    def _store(self, resolved: Mapping[str, Mapping[str, str]]) -> None:
+    def _store(self, resolved: Mapping[str, Mapping[str, str]], scope: tuple[str, str]) -> None:
         pass
 
 

@@ -775,11 +775,9 @@ def _check_party_class(party: PartyRow) -> None:
 def _parse_stamp(payload: Mapping) -> IndexStamp:
     return IndexStamp(
         graph_endpoint=payload["graph_endpoint"],
-        exported_at=payload["exported_at"],
         code_counts=dict(payload["code_counts"]),
         statvar_shape_counts=dict(payload["statvar_shape_counts"]),
         content_hash=payload["content_hash"],
-        coverage_build=payload["coverage_build"],
         statvars_without_coverage=payload["statvars_without_coverage"],
     )
 

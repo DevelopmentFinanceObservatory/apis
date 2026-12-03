@@ -4,13 +4,17 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
+import dataclasses
 import threading
 import time
 
 import pytest
 
+from artifact_publication.jobs import Ingestion
 from graph_generation import FakeGeneration, GenerationStamp
-from graph_release.context import bound_release
+from graph_release.context import bound_release, current_release
+from origin_catalogue import CatalogueSnapshot, bound_catalogue
+from origin_catalogue.arc_tables import WalkPages
 from search.engine.errors import EngineInputError
 from search.engine.options import population as population_module
 from search.engine.options.population import OptionsPopulation
@@ -38,8 +42,17 @@ from tests.code_index.aid_identity import (
     imputed_education_aid_identity,
 )
 from tests.fixtures import FakeGraph
-from tests.graph_release.support import release_at_revision
-from tests.statvar_members.conftest import FakeMemberArcReader, kenya_reader
+from tests.graph_release.support import (
+    KEYED_ALIKE_CHANGES,
+    release_keyed_alike,
+    release_of_import,
+)
+from tests.origin_catalogue.fake_catalogue import restrictive_catalogue
+from tests.statvar_members.conftest import (
+    _KENYA_LIFE_EXPECTANCY_ARCS,
+    FakeMemberArcReader,
+    kenya_reader,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -351,19 +364,72 @@ def test_a_different_slot_binding_is_a_different_key():
     assert _population_key(unbound) != _population_key(bound)
 
 
-def test_the_bound_release_keys_the_population():
-    """A member walk reads the bound release's DFO variables, so two releases key apart and
-    one release keys alike."""
+@pytest.mark.parametrize(
+    ("changed", "shared"), KEYED_ALIKE_CHANGES.values(), ids=KEYED_ALIKE_CHANGES
+)
+def test_the_bound_release_keys_the_population(changed: tuple[str, ...], shared: bool):
+    """A member walk reads the bound release's DFO variables, so two releases whose views
+    differ key apart, and two releases serving the same views key alike."""
     identity = _identity()
-    first, second = release_at_revision("rev-1"), release_at_revision("rev-2")
+    first = release_keyed_alike("rev-1")
+    second = release_keyed_alike("rev-2", changed=changed)
     with bound_release(first):
         on_first = _population_key(identity)
         again = _population_key(identity)
     with bound_release(second):
         on_second = _population_key(identity)
 
-    assert on_first != on_second
+    assert (on_first == on_second) is shared
     assert on_first == again
+
+
+def _walk_table_catalogue(build_id: str) -> CatalogueSnapshot:
+    """A catalogue build `build_id` whose walk table, empty, was read for the bound release's
+    import, so it answers for that release alone (`Catalogue.walk_current`)."""
+    ingestion = Ingestion(
+        workflow_execution_id=current_release().manifest.import_execution_id,
+        creation_timestamp="2026-12-02",
+    )
+    return dataclasses.replace(
+        restrictive_catalogue(build_id=build_id),
+        walk_pages=WalkPages(pages={}, ingestion=ingestion),
+    )
+
+
+@pytest.mark.parametrize("change", ["none", "import", "generation", "catalogue", "source"])
+def test_a_population_serves_only_under_the_read_identity_it_was_derived_under(change: str):
+    """A stored population serves a later call under the same release views only while every
+    input of the read identity stays equal: a release of another import turns the catalogue's
+    walk table off, and a new generation, catalogue build or backend derives afresh. The memo
+    and the reader share one generation provider, as they do in a served surface."""
+    identity = _identity()
+    generation = FakeGeneration(token="gen-a")
+    memo = OptionsPopulationMemo(enabled=True, max_entries=10, generation=generation)
+    catalogue = _walk_table_catalogue("memo-walk")
+    first = release_keyed_alike("rev-1")
+    graph = _CountingReader(kenya_reader(), generation=generation)
+    with bound_release(first), bound_catalogue(catalogue):
+        memo.get_or_derive(identity, graph)
+
+    release = first
+    match change:
+        case "import":
+            release = release_of_import("import-next")
+            assert release.content_key == first.content_key
+        case "generation":
+            generation.advance("gen-b")
+        case "catalogue":
+            catalogue = _walk_table_catalogue("memo-walk-next")
+        case "source":
+            graph = _CountingReader(
+                FakeMemberArcReader(arcs=_KENYA_LIFE_EXPECTANCY_ARCS, source_key="other"),
+                generation=generation,
+            )
+    before = graph.node_subjects_calls
+    with bound_release(release), bound_catalogue(catalogue):
+        memo.get_or_derive(identity, graph)
+
+    assert (graph.node_subjects_calls > before) is (change != "none")
 
 
 def test_disabled_memo_derives_every_time_with_no_bookkeeping():
@@ -448,6 +514,13 @@ def test_two_memos_over_different_readers_never_share_a_population():
 
         def node_arcs_many(self, *args, **kwargs):
             raise AssertionError("must not be called again: this key is already cached")
+
+        # The memo keys on the reader's backends and stamp, so it names the fake readers'.
+        def source_key(self) -> str:
+            return "fake"
+
+        def generation_stamp(self) -> GenerationStamp:
+            return GenerationStamp(token=None)
 
     repeat_a = resolve_options_target(
         req, graph=graph, materialise_graph=_PoisonedReader(), population_memo=memo_a

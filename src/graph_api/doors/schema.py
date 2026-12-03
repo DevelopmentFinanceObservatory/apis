@@ -121,14 +121,14 @@ kept.
 `DatasetUsage` body of one outside origin, with its `terms`, built by
 `graph_api.origin_usage.build_origin_usage` from the bound origin catalogue and graph release,
 whatever the request's source scope, with no graph read. `GraphDeps.origin_usage`, a
-single-flight LRU cache of two entries keyed by the origin and the release id
+single-flight LRU cache of two entries keyed by the origin and the release's content key
 (`graph_api.origin_usage.OriginUsageKey`) under the catalogue build's stamp
 (`graph_api.origin_usage.CatalogueGeneration`), holds each frozen body, built on its own
-one-worker executor. A request bound to another build or release builds its own entry, which
-evicts the least recently used one. A request's wait and a build past its flight deadline
-answer as on the usage route, and each build logs one line with its origin, catalogue build,
-release, time and encoded size. With the UN origin off, `GET /api/graph/schema/usage/un_system`
-answers 404 `not_found`, not retryable, with `cause: {"code": "origin_not_served"}`, and builds
+one-worker executor. A request bound to another build, or to a release serving other views,
+builds its own entry, which evicts the least recently used one. A request's wait and a build past
+its flight deadline answer as on the usage route, and each build logs one line with its origin,
+catalogue build, release content key, time and encoded size. With the UN origin off,
+`GET /api/graph/schema/usage/un_system` answers 404 `not_found`, not retryable, with `cause: {"code": "origin_not_served"}`, and builds
 nothing. A bound catalogue that is not a loaded `CatalogueSnapshot` holds no tables to build
 from, and both routes answer it the same way.
 
@@ -245,7 +245,7 @@ from graph_api.un_terms import (
 )
 from graph_generation import GenerationProvider, GenerationStamp
 from graph_generation.stamp import UNKNOWN_KEY
-from graph_release.context import served_origin_key
+from graph_release.context import served_content_key
 from materialise.graph import GraphDeadlineExceededError, GraphReadError
 from origin_catalogue import Catalogue, CatalogueSnapshot, current_catalogue
 from origin_catalogue.graph import is_un_dcid
@@ -920,7 +920,7 @@ def _freeze_origin_usage(
     frozen = _freeze(usage)
     ended = time.monotonic()
     logger.info(
-        "origin usage %s under catalogue %s and release %s took %d ms: build %d ms; "
+        "origin usage %s under catalogue %s and content key %s took %d ms: build %d ms; "
         "encode %d ms %d bytes",
         key.origin,
         catalogue.build_id,
@@ -936,8 +936,9 @@ def _freeze_origin_usage(
 async def _frozen_origin_usage(deps: GraphDeps, origin: UsageOrigin) -> FrozenJSON:
     """The usage body of `origin` from `deps.origin_usage`, building it on the cache's executor
     on a miss, with concurrent misses sharing that one build. The cache keys on `origin` and the
-    bound release's id under the bound catalogue's build (`CatalogueGeneration`), and the build
-    runs under the context of the request that starts it, so it reads that release. The build
+    bound release's content key (`served_content_key`) under the bound catalogue's build
+    (`CatalogueGeneration`), and the build runs under the context of the request that starts
+    it, so it reads that release. The build
     ignores the request's source scope. A request waits until `GRAPH_NODE_TIMEOUT_SECONDS` from
     its start.
 
@@ -954,7 +955,7 @@ async def _frozen_origin_usage(deps: GraphDeps, origin: UsageOrigin) -> FrozenJS
         raise UnOriginNotServed()
     if not isinstance(catalogue, CatalogueSnapshot):
         raise OriginUsageNotServed(origin)
-    key = OriginUsageKey(origin=origin, release=served_origin_key())
+    key = OriginUsageKey(origin=origin, release=served_content_key())
 
     def build(
         _keys: list[OriginUsageKey], flight_deadline: float

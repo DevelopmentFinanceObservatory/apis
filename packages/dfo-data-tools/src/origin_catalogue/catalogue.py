@@ -676,6 +676,12 @@ class Catalogue(Protocol):
         from this catalogue's build for every later one (`frozen_arcs.ArcAnswers`)."""
         ...
 
+    def walk_current(self) -> bool:
+        """Whether the build's walk table answers for the bound graph release: the release
+        comes from the ingestion the build read (`release_walk_current`). `walk_arcs` and
+        `walk_page` answer only while it does."""
+        ...
+
     def walk_arcs(self, dcid: str) -> tuple[UnArc, ...] | None:
         """The `->*` arcs the walk table holds for `dcid`, a subject of a stored walk page no
         other arc table holds or a denominator one of them names (`ArcTables.walk_arcs`), while
@@ -900,9 +906,12 @@ class CatalogueSnapshot:
     def arc_answer(self, dcid: str, rows: tuple[UnArc, ...]) -> FrozenArcs:
         return self.arc_answers.answer(dcid, rows)
 
+    def walk_current(self) -> bool:
+        return release_walk_current(self.walk_pages, build_id=self.build_id)
+
     def walk_arcs(self, dcid: str) -> tuple[UnArc, ...] | None:
         rows = self.arcs.walk_arcs(dcid)
-        if rows is None or not release_walk_current(self.walk_pages, build_id=self.build_id):
+        if rows is None or not self.walk_current():
             return None
         return rows
 
@@ -910,7 +919,7 @@ class CatalogueSnapshot:
         self, dcid: str, *, property: str, filters: Mapping[str, str] | None = None
     ) -> WalkPage | None:
         page = self.walk_pages.page(dcid, property=property, filters=filters)
-        if page is None or not release_walk_current(self.walk_pages, build_id=self.build_id):
+        if page is None or not self.walk_current():
             return None
         return page
 

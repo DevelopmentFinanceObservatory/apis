@@ -42,7 +42,6 @@ from ._render_inputs import PREPARED_AT, SITE
 
 _STAMP = IndexStamp(
     graph_endpoint="https://example.test/core/api",
-    exported_at="2026-09-09T00:00:00Z",
     code_counts={},
     statvar_shape_counts={},
     content_hash="deadbeef",

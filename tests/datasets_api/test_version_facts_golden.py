@@ -38,6 +38,8 @@ from datasets_api.manifest import (
 from datasets_api.manifest_models import ArtifactEntryModel, Manifest, WarningModel
 from datasets_api.render import DerivedVersion
 from datasets_api.versions import VersionRecord
+from graph_release.context import bound_release, current_release
+from graph_release.service import Release
 from materialise.series_conversion import encode_series_conversions
 from tests.datasets_api._legacy_conversion_trace import MIGRATED_CONVERSION
 
@@ -68,11 +70,11 @@ _STATS = _ARTIFACT.model_copy(
     update={"artifact_digest": "sha256:" + "cd" * 32, "rendering": {"statistics": "series"}}
 )
 # The stamp the golden bodies carry in `trace.code_index_stamp`. The cases mint against an index
-# that holds it, so a re-export of the fixture code index cannot move a body.
+# that holds it, bound in a release read at `_GOLDEN_READ_AT` (`_golden_release`), so a re-export
+# of the fixture code index cannot move a body.
 _GOLDEN_CODE_INDEX = CodeIndex(
     stamp=IndexStamp(
         graph_endpoint="https://dfo-dev-dc-datacommons-service-zms5lj4zhq-nn.a.run.app",
-        exported_at="2026-10-09T13:55:13Z",
         code_counts={},
         statvar_shape_counts={},
         content_hash="6db7833665fc20424b76038fc7d741079f0a9d055373532a59ce62a6267a7226",
@@ -184,9 +186,24 @@ def _definition_record(result, manifest: Manifest) -> VersionRecord:
     )
 
 
+_GOLDEN_READ_AT = "2026-10-09T13:55:13+00:00"
+
+
+def _golden_release() -> Release:
+    """The bound release read at the time the golden bodies' `trace.code_index_stamp` names."""
+    release = current_release()
+    manifest = replace(release.manifest, read_timestamp=_GOLDEN_READ_AT)
+    return replace(release, loaded=replace(release.loaded, manifest=manifest), service=None)
+
+
 def _written_records() -> dict[str, VersionRecord]:
     """The records today's writers store for the golden versions, built as the golden bodies
-    were."""
+    were, under `_golden_release`."""
+    with bound_release(_golden_release()):
+        return _golden_records()
+
+
+def _golden_records() -> dict[str, VersionRecord]:
     frame = _statistics_fixture_frame()
     result = replace(
         _statistics_fixture_result(frame), default_scope=("country/KEN", "country/GHA")

@@ -43,7 +43,6 @@ _BOTH_SIDES: tuple[tuple[str, RoleAxis], ...] = (("p1", "origin"), ("p1", "desti
 _INDEX = CodeIndex(
     stamp=IndexStamp(
         graph_endpoint="test",
-        exported_at="2026-01-01T00:00:00Z",
         code_counts={},
         statvar_shape_counts={},
         content_hash="test",

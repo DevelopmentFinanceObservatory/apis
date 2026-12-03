@@ -62,6 +62,7 @@ from description.facts import (
 from description.steps import ComposedUnit, LeftOut, SimpleUnit, Step, VariableSide
 from description.vocabulary import Vocabulary, build_vocabulary
 from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
+from graph_release.context import current_release
 from materialise.continued_series import continued_series_of_entries
 from materialise.frame_build import build_frame
 from materialise.statistics import (
@@ -99,6 +100,14 @@ _FIXTURE_STAMP = CodeIndexStamp(
     exported_at="2026-09-15T00:00:00Z",
     graph_endpoint="https://fixture.example.org",
 )
+
+
+def _bound_stamp() -> CodeIndexStamp:
+    """`_FIXTURE_STAMP` as a mint under the bound release stores it: the code index's lineage
+    is the release's read time."""
+    return _FIXTURE_STAMP.model_copy(update={"exported_at": current_release().exported_at})
+
+
 _TITLE = "Amount of development finance to Kenya by test axis"
 
 
@@ -207,7 +216,7 @@ def test_a_mint_record_holds_the_versions_variables_series_and_evidence() -> Non
         2,
     )
     assert record.computed is None
-    assert record.index_stamp == _FIXTURE_STAMP
+    assert record.index_stamp == _bound_stamp()
     variables = record.variables
     assert variables is not None
     assert [(item.property, item.value) for item in variables.fixed] == [
@@ -255,7 +264,7 @@ def test_a_mint_record_holds_the_versions_variables_series_and_evidence() -> Non
     ]
     assert (evidence.source_release, evidence.membership, evidence.labels) == (None, None, [])
     assert evidence.builds.origin_catalogue == "fake-catalogue"
-    assert evidence.builds.code_index == _FIXTURE_STAMP
+    assert evidence.builds.code_index == _bound_stamp()
     assert evidence.builds.method_status == method_status_build()
     assert method_status_build().startswith("sha256:")
 

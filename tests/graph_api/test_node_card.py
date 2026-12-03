@@ -26,7 +26,7 @@ from graph_api.card_reads import (
 from graph_api.doors import members as members_door
 from graph_api.doors import node as node_door
 from graph_generation import UNKNOWN_GENERATION
-from graph_release.context import bound_release, current_release, served_origin_key
+from graph_release.context import bound_release, current_release, served_content_key
 from materialise import MaterialisationRequest, materialise_spec, place_scope
 from materialise.facet_profile import FacetProfile, read_facet_profiles
 from materialise.graph import Facet, GraphReadError, SubjectPage
@@ -35,7 +35,7 @@ from materialise.window import RequestedWindow
 from origin_catalogue import DFO, Catalogue, bound_catalogue, current_catalogue
 from series_coverage.schema import FacetMetadata, RoleNames
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
-from tests.graph_release.support import release_at_revision
+from tests.graph_release.support import KEYED_ALIKE_CHANGES, release_keyed_alike
 from tests.materialise.conftest import FakeGraphReader
 from tests.origin_catalogue.fake_catalogue import provenance_row, restrictive_catalogue
 
@@ -701,8 +701,16 @@ class _ReleaseNames(_Reads):
         return {dcid: {"name": (f"{dcid} at {release}",), "typeOf": ("Thing",)} for dcid in dcids}
 
 
-def test_facts_read_under_one_release_are_read_again_under_the_next():
-    first, second = release_at_revision("rev-1"), release_at_revision("rev-2")
+@pytest.mark.parametrize(
+    ("changed", "shared"), KEYED_ALIKE_CHANGES.values(), ids=KEYED_ALIKE_CHANGES
+)
+def test_facts_read_under_one_release_are_read_again_under_the_next(
+    changed: tuple[str, ...], shared: bool
+):
+    """A release serving other views is read afresh, and one serving the same views reads the
+    facts the first read."""
+    first = release_keyed_alike("rev-1")
+    second = release_keyed_alike("rev-2", changed=changed)
     graph = _ReleaseNames()
 
     async def read(caches: CardReadCaches) -> list[str | None]:
@@ -716,8 +724,9 @@ def test_facts_read_under_one_release_are_read_again_under_the_next():
     with ThreadPoolExecutor(max_workers=2) as dcp, _caches(graph, dcp, chunk_size=2) as caches:
         names = asyncio.run(read(caches))
 
-    assert names == [f"{_FRANCE} at {release.release_id}" for release in (first, second, first)]
-    assert len(graph.fact_reads) == 2
+    read_under = (first, first, first) if shared else (first, second, first)
+    assert names == [f"{_FRANCE} at {release.release_id}" for release in read_under]
+    assert len(graph.fact_reads) == (1 if shared else 2)
 
 
 def test_the_driver_reads_every_chunk_after_its_caller_stops_waiting():
@@ -788,7 +797,7 @@ def test_the_driver_reads_under_the_callers_bound_catalogue():
 
     with ThreadPoolExecutor(max_workers=2) as dcp, _caches(graph, dcp, chunk_size=1) as caches:
         read_facts = asyncio.run(read(caches))
-        key = (_FRANCE, served_origin_key())
+        key = (_FRANCE, served_content_key())
         cached = caches._facts.cached_many([key])
 
     assert read_facts.complete

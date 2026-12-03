@@ -25,7 +25,11 @@ from origin_catalogue import service as catalogue_service_module
 from origin_catalogue.arc_tables import ArcTables
 from origin_catalogue.service import CatalogueService
 from origin_catalogue.un_mirror import UnArc
-from tests.graph_release.support import origin_release, release_at_revision
+from tests.graph_release.support import (
+    KEYED_ALIKE_CHANGES,
+    origin_release,
+    release_keyed_alike,
+)
 from tests.origin_catalogue.fake_catalogue import (
     FakeCatalogue,
     provenance_row,
@@ -509,24 +513,31 @@ def _serving_releases(releases: _SwappableReleases) -> Iterator[None]:
         yield
 
 
+@pytest.mark.parametrize(
+    ("changed", "shared"), KEYED_ALIKE_CHANGES.values(), ids=KEYED_ALIKE_CHANGES
+)
 def test_a_request_bound_to_another_release_builds_the_body_again(
-    serve_catalogue: Callable[[Catalogue], None], monkeypatch: pytest.MonkeyPatch
+    serve_catalogue: Callable[[Catalogue], None],
+    monkeypatch: pytest.MonkeyPatch,
+    changed: tuple[str, ...],
+    shared: bool,
 ) -> None:
-    """The body reads the release's arcs, so the cache keys on the release under one
-    catalogue build."""
+    """The body reads the release's arcs, so the cache keys on the views the release serves
+    under one catalogue build: a release serving other views builds it again, and one serving
+    the same views hits."""
     builds = _Counted()
     builds.install(monkeypatch)
     serve_catalogue(_catalogue(build_id="build-a"))
-    releases = _SwappableReleases(release_at_revision("rev-1"))
+    releases = _SwappableReleases(release_keyed_alike("rev-1"))
 
     with _serving_releases(releases), make_client() as client:
         first = client.get("/api/graph/schema/usage/base", headers=_IDENTITY)
-        releases.release = release_at_revision("rev-2")
+        releases.release = release_keyed_alike("rev-2", changed=changed)
         swapped = client.get("/api/graph/schema/usage/base", headers=_IDENTITY)
         repeat = client.get("/api/graph/schema/usage/base", headers=_IDENTITY)
 
     assert [first.status_code, swapped.status_code, repeat.status_code] == [200, 200, 200]
-    assert builds.origins == ["base", "base"]
+    assert builds.origins == (["base"] if shared else ["base", "base"])
 
 
 @pytest.mark.parametrize("origin", ["base", "un_system"])

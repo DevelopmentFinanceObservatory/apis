@@ -48,6 +48,7 @@ ENTITIES_FIXTURE = Path(__file__).parents[1] / "fixtures" / "entity_resolution" 
 
 TEST_EXECUTION = "test-import-execution"
 TEST_REVISION = "test-dc-revision"
+TEST_READ_AT = "2026-10-19T00:00:00+00:00"
 
 
 def sample_tables() -> dict[str, pa.Table]:
@@ -143,7 +144,7 @@ def build_test_release(
     blobs: Mapping[str, bytes] | None = None,
     import_execution_id: str = TEST_EXECUTION,
     dc_serving_revision: str = TEST_REVISION,
-    read_timestamp: str = "2026-10-19T00:00:00+00:00",
+    read_timestamp: str = TEST_READ_AT,
     hold: bool = False,
 ) -> Manifest:
     """Stages `tables` and the serialised `blobs` as parts, publishes them under `root_uri`
@@ -222,12 +223,16 @@ def view_release_parts() -> tuple[dict[str, pa.Table], dict[str, bytes]]:
 
 
 def build_view_release(
-    root_uri: str, *, dc_serving_revision: str = TEST_REVISION, facet_scaling: str | None = None
+    root_uri: str,
+    *,
+    dc_serving_revision: str = TEST_REVISION,
+    facet_scaling: str | None = None,
+    read_timestamp: str = TEST_READ_AT,
 ) -> Manifest:
-    """Publishes the release `view_release_parts` gives under `root_uri`. `facet_scaling`, when
-    given, is every facet's `scaling_factor`, which no view reads, so the coverage view's inputs
-    differ from another view release's and a swap builds it again
-    (`graph_release.service.ViewReuse`)."""
+    """Publishes the release `view_release_parts` gives under `root_uri`, read at
+    `read_timestamp`. `facet_scaling`, when given, is every facet's
+    `scaling_factor`, which no view reads, so the coverage view's inputs differ from another
+    view release's and a swap builds it again (`graph_release.service.ViewReuse`)."""
     tables, blobs = view_release_parts()
     if facet_scaling is not None:
         facets = tables["facets"]
@@ -237,8 +242,43 @@ def build_view_release(
             pa.array([facet_scaling] * facets.num_rows, pa.string()),
         )
     return build_test_release(
-        root_uri, tables=tables, blobs=blobs, dc_serving_revision=dc_serving_revision
+        root_uri,
+        tables=tables,
+        blobs=blobs,
+        dc_serving_revision=dc_serving_revision,
+        read_timestamp=read_timestamp,
     )
+
+
+def open_view_release(
+    root: Path,
+    *,
+    revision: str = "rev-a",
+    facet_scaling: str | None = None,
+    read_timestamp: str = TEST_READ_AT,
+) -> Release:
+    """The release `build_view_release` publishes under `root` with these arguments, opened
+    with its views and its origin view by a service of its own."""
+    uri = (root / "releases").as_uri()
+    build_view_release(
+        uri,
+        dc_serving_revision=revision,
+        facet_scaling=facet_scaling,
+        read_timestamp=read_timestamp,
+    )
+    return ReleaseService(uri=uri, local_dir=root / "local", recheck_seconds=0).snapshot()
+
+
+SECOND_VIEW_RELEASES: dict[str, tuple[dict[str, str], bool]] = {
+    "same-views": ({"revision": "rev-b"}, True),
+    "facets-changed": ({"revision": "rev-b", "facet_scaling": "1000"}, False),
+    "read-year": ({"revision": "rev-b", "read_timestamp": "2027-01-04T00:00:00+00:00"}, False),
+}
+"""The `open_view_release` arguments of a second release beside a first opened with none, each
+with whether the two serve the same views (`Release.content_key`), so a cache keeps what it
+computed under the first. `same-views` changes no view input, `facets-changed` changes a
+`facets` part the coverage view reads, and `read-year` reads the release in another year, which
+the coverage view reads. The second release has another id in each."""
 
 
 COVERAGE_SLICE = Path(__file__).parents[1] / "fixtures" / "coverage_slice" / "format-3"
@@ -423,14 +463,48 @@ def release_with(
 ) -> Release:
     """The bound release with its manifest changed by `manifest_changes` and the blobs in
     `blobs` replacing its own, its views unchanged, served by no service, for a test of what
-    keys on the release id or its import key."""
+    keys on the release id or its import key. It carries no view keys, so its content key is
+    its release id (`Release.content_key`)."""
     release = current_release()
     loaded = dataclasses.replace(
         release.loaded,
         manifest=dataclasses.replace(release.loaded.manifest, **manifest_changes),
         blobs={**release.loaded.blobs, **(blobs or {})},
     )
-    return dataclasses.replace(release, loaded=loaded, service=None)
+    return dataclasses.replace(release, loaded=loaded, service=None, inputs={})
+
+
+def release_of_import(execution: str) -> Release:
+    """The bound release keyed alike (`release_keyed_alike`) under another id, read from the
+    import `execution`: it serves the same views, so its content key is equal, and a catalogue
+    build's walk table read for the bound release's import stops answering for it
+    (`origin_catalogue.catalogue.release_walk_current`)."""
+    release = release_keyed_alike(f"import-{execution}")
+    manifest = dataclasses.replace(release.manifest, import_execution_id=execution)
+    return dataclasses.replace(
+        release, loaded=dataclasses.replace(release.loaded, manifest=manifest)
+    )
+
+
+KEYED_ALIKE_CHANGES: dict[str, tuple[tuple[str, ...], bool]] = {
+    "same-views": ((), True),
+    "origin-changed": (("origin",), False),
+}
+"""The `changed` argument of `release_keyed_alike` for a second release, each with whether the
+two releases serve the same views (`Release.content_key`), so a cache keeps what it computed
+under the first."""
+
+
+def release_keyed_alike(revision: str, *, changed: tuple[str, ...] = ()) -> Release:
+    """The bound release under the id DC serving revision `revision` gives it, carrying the
+    bound release's view keys (`Release.inputs`) with each view `changed` names keyed afresh,
+    served by no service. It is the release a swap opens when it takes over every view of the
+    bound release, or builds the views `changed` names because a part they read changed."""
+    inputs = dict(current_release().inputs)
+    assert set(changed) <= set(inputs), changed
+    for name in changed:
+        inputs[name] = f"{inputs[name]}+changed"
+    return dataclasses.replace(release_at_revision(revision), inputs=inputs)
 
 
 _NODE_ROWS = pa.schema(

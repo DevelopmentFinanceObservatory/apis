@@ -42,7 +42,6 @@ _IATI = "dataset/InternationalAidTransparencyInitiative"
 _EVIDENCE_PATH = FIXTURE_PATH.parent / "absent_observation_evidence.json"
 _EMPTY_STAMP = IndexStamp(
     graph_endpoint="https://fake.example",
-    exported_at="2026-09-15T00:00:00Z",
     code_counts={},
     statvar_shape_counts={},
     content_hash="",
@@ -90,9 +89,8 @@ def test_loader_parses_a_dataset_declaration(code_index: CodeIndex):
     }
 
 
-def test_loader_reads_each_rows_provenances_and_the_coverage_stamp(code_index: CodeIndex):
+def test_loader_reads_each_rows_provenances_and_the_uncovered_count(code_index: CodeIndex):
     assert {row.datasets for row in code_index.statvars} == {(_CRS_PROVENANCE,)}
-    assert code_index.stamp.coverage_build == "fixture-coverage-build"
     assert code_index.stamp.statvars_without_coverage == 0
 
 
@@ -495,12 +493,11 @@ def test_loader_rejects_a_row_missing_its_datasets():
         parse_index(payload)
 
 
-@pytest.mark.parametrize("field", ["coverage_build", "statvars_without_coverage"])
-def test_loader_rejects_a_stamp_missing_a_coverage_field(field: str):
+def test_loader_rejects_a_stamp_missing_its_uncovered_count():
     payload = _fixture()
-    del payload["stamp"][field]
+    del payload["stamp"]["statvars_without_coverage"]
 
-    with pytest.raises(IndexFormatError, match=field):
+    with pytest.raises(IndexFormatError, match="statvars_without_coverage"):
         parse_index(payload)
 
 
@@ -616,7 +613,6 @@ def test_a_codeindex_built_with_no_datasets_at_all_reads_unknown():
     # Direct construction defaults to unknown, so an undeclared source needs no special case.
     index = CodeIndex(stamp=_EMPTY_STAMP, declarations=(), codes=(), statvars=())
     assert index.absent_observation(_CRS_PROVENANCE) == "unknown"
-    assert index.stamp.coverage_build is None
 
 
 def test_every_constraint_property_of_the_fixture_index_has_a_plain_name():
@@ -719,7 +715,6 @@ def test_every_fixture_row_belongs_to_the_family_its_own_keys_select():
     than the imputed rows, so each such five-tuple holds one family per dataset."""
     index = load_index(INDEX_FIXTURE)
 
-    assert index.stamp.coverage_build
     uncovered = [row for row in index.statvars if not row.datasets]
     assert len(uncovered) == index.stamp.statvars_without_coverage
     for row in index.statvars:

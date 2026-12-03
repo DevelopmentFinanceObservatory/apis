@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 
 from code_index.shared import get_index
 from dfo_platform.build import build_commit
+from graph_release.context import current_release
 from search.engine import config, schema
 from search.engine.capabilities import build_capabilities
 from search.engine.codes import CODE_CATALOG
@@ -113,7 +114,7 @@ class TestCodeIndexStamp:
         stamp = get_index().stamp
         code_index = capabilities_body["code_index"]
         assert code_index["content_hash"] == stamp.content_hash
-        assert code_index["exported_at"] == stamp.exported_at
+        assert code_index["exported_at"] == current_release().exported_at
         assert code_index["code_counts"] == dict(stamp.code_counts)
 
 

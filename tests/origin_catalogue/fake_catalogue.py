@@ -214,6 +214,9 @@ class FakeCatalogue:
     def arc_answer(self, dcid: str, rows: tuple[UnArc, ...]) -> FrozenArcs:
         return served_arcs(rows)
 
+    def walk_current(self) -> bool:
+        return False
+
     def walk_arcs(self, dcid: str) -> tuple[UnArc, ...] | None:
         return None
 

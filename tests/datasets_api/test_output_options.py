@@ -11,6 +11,7 @@ from datasets_api.capabilities import CapabilityFormat, build_capabilities
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.manifest import frame_code_systems
 from datasets_api.output_options import derive_output_options
+from graph_release.context import current_release
 from materialise.profile import ColumnProfile, EnrichmentCoverage, OutputProfile, PivotFeasibility
 
 _CAPABILITY_VERSION = "cap-v1"
@@ -48,6 +49,7 @@ def _capabilities(**overrides):
         capability_version=_CAPABILITY_VERSION,
         build=_BUILD,
         code_index_stamp=get_index().stamp,
+        exported_at=current_release().exported_at,
         declarations=get_index().declarations,
         settings=DatasetsBuildSettings(),
     )

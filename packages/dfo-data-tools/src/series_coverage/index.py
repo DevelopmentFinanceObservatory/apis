@@ -1093,10 +1093,13 @@ class CoverageIndex:
         self._admitted_facet_sets: LruMemo[tuple[bool, frozenset[str]], pa.Array] = LruMemo(
             _ADMITTED_FACET_SETS
         )
-        # `_held_facets` per code index, by `id`, each entry dropped when its index is
-        # collected. A release swap can hand this index to a release with another code index
-        # (`graph_release.service.ViewReuse`), so the mapping is the bound index's.
-        self._held_facets_by_index: dict[int, _HeldFacets] = {}
+        # `_held_facets` per code index, held weakly by index, so an entry goes when its
+        # index or this view is collected. A release swap can hand this index to a release
+        # with another code index (`graph_release.service.ViewReuse`), so the mapping is the
+        # bound index's.
+        self._held_facets_by_index: weakref.WeakKeyDictionary[CodeIndex, _HeldFacets] = (
+            weakref.WeakKeyDictionary()
+        )
 
     @property
     def build_year(self) -> int | None:
@@ -1156,12 +1159,10 @@ class CoverageIndex:
         release's code index (`code_index.shared.get_index`), built once per code index.
         Raises `graph_release.context.ReleaseNotBound` when no release is bound."""
         index = get_index()
-        key = id(index)
-        found = self._held_facets_by_index.get(key)
+        found = self._held_facets_by_index.get(index)
         if found is None:
             found = self._held_facets_under(index)
-            self._held_facets_by_index[key] = found
-            weakref.finalize(index, self._held_facets_by_index.pop, key, None)
+            self._held_facets_by_index[index] = found
         return found
 
     def _held_facets_under(self, index: CodeIndex) -> _HeldFacets:
