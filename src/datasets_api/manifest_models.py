@@ -43,8 +43,8 @@ class DimensionNoun(BaseModel):
     """What one member of a flow dimension is called, and several of them."""
 
     model_config = ConfigDict(extra="forbid")
-    singular: str
-    plural: str
+    singular: str = Field(description="the name of one member, such as `provider`")
+    plural: str = Field(description="the name of several members, such as `providers`")
 
 
 class CoverageDimension(BaseModel):
@@ -56,9 +56,14 @@ class CoverageDimension(BaseModel):
     `None` noun is left out of every dump."""
 
     model_config = ConfigDict(extra="forbid")
-    label: str
-    count: int
-    axis: RoleAxis | None = None
+    label: str = Field(
+        description="the dimension's name: a role such as `financingRecipient`, or `years`"
+    )
+    count: int = Field(description="how many distinct members the dimension holds")
+    axis: RoleAxis | None = Field(
+        default=None,
+        description="the flow axis the dimension's role sits on. Null for `years` and for a role on no flow axis",
+    )
     noun: DimensionNoun | None = Field(
         default=None,
         exclude_if=_is_none,
@@ -101,9 +106,11 @@ class YearCoverage(BaseModel):
     entry in the frame's `coverage.dimensions`."""
 
     model_config = ConfigDict(extra="forbid")
-    year: int
-    series: int
-    role_counts: dict[str, int]
+    year: int = Field(description="the calendar year, such as 2023")
+    series: int = Field(description="how many series hold an observation in the year")
+    role_counts: dict[str, int] = Field(
+        description="role label to the number of distinct members of that role these series carry"
+    )
 
 
 class MissingYearCoverage(BaseModel):
@@ -114,9 +121,15 @@ class MissingYearCoverage(BaseModel):
     after it is left out."""
 
     model_config = ConfigDict(extra="forbid", title="DatasetsMissingYear")
-    series: int
-    start_year: int
-    end_year: int
+    series: int = Field(
+        description="how many series the frame's rows leave out of the year it serves"
+    )
+    start_year: int = Field(
+        description="the oldest of the left-out series' latest years before the served year"
+    )
+    end_year: int = Field(
+        description="the newest of the left-out series' latest years before the served year"
+    )
 
 
 class ReportedShare(BaseModel):
@@ -128,9 +141,13 @@ class ReportedShare(BaseModel):
     measure. `share` is a fraction, 0.001 for 0.1%."""
 
     model_config = ConfigDict(extra="forbid", title="DatasetsReportedShare")
-    basis: Literal["value", "series"]
-    share: float
-    against: int
+    basis: Literal["value", "series"] = Field(
+        description="what the share compares: `value` for summed values, `series` for counts of series"
+    )
+    share: float = Field(
+        description="the reported part as a fraction of the year before, 0.001 for 0.1%. It exceeds 1 when the partial period already passes that year"
+    )
+    against: int = Field(description="the calendar year the share is measured against")
 
 
 class IncompleteAfter(BaseModel):
@@ -167,13 +184,25 @@ class HeldBack(BaseModel):
     holds these years. `reported_share` is set on a partial run alone, when known."""
 
     model_config = ConfigDict(extra="forbid", title="DatasetsHeldBack")
-    kind: Literal["partial", "projected"]
-    served: bool
-    source: str
-    source_name: str | None = Field(default=None, exclude_if=_is_none)
-    start_year: int
-    end_year: int
-    reported_share: ReportedShare | None = Field(default=None, exclude_if=_is_none)
+    kind: Literal["partial", "projected"] = Field(
+        description="`partial` for a source's partly reported years, `projected` for years after its newest actual year"
+    )
+    served: bool = Field(
+        description="true when the request's window opted in to these years and the frame holds them"
+    )
+    source: str = Field(description="the provenance ref of the source that holds the run")
+    source_name: str | None = Field(
+        description="the source's display name. Absent when the source has none",
+        default=None,
+        exclude_if=_is_none,
+    )
+    start_year: int = Field(description="the first year of the run")
+    end_year: int = Field(description="the last year of the run")
+    reported_share: ReportedShare | None = Field(
+        description="how much of a partial run its source has reported. Absent on a projected run and when unknown",
+        default=None,
+        exclude_if=_is_none,
+    )
 
 
 class CoverageModel(BaseModel):
@@ -185,9 +214,14 @@ class CoverageModel(BaseModel):
     version states the same ones. A `None` member is left out of every dump."""
 
     model_config = ConfigDict(extra="forbid")
-    rows: int
-    dimensions: list[CoverageDimension]
-    window: dict[str, object] | None = None
+    rows: int = Field(description="how many rows the frame holds")
+    dimensions: list[CoverageDimension] = Field(
+        description="one entry for each dimension of the frame, with the number of distinct members it holds"
+    )
+    window: dict[str, object] | None = Field(
+        default=None,
+        description="the window the frame applies, as the request stated it. Null when the request named none",
+    )
     recent_years: list[YearCoverage] | None = Field(
         default=None,
         exclude_if=_is_none,
@@ -247,16 +281,18 @@ class CitedSourceNode(BaseModel):
     System Data Commons it is the agency provenance itself."""
 
     model_config = ConfigDict(extra="forbid")
-    ref: str
-    label: str
+    ref: str = Field(description="the source node's `dcid:` ref")
+    label: str = Field(description="the source's display name")
 
 
 class CitedDataCommons(BaseModel):
     """The Data Commons that serves a cited provenance."""
 
     model_config = ConfigDict(extra="forbid")
-    id: Literal["dfo", "base", "un_system"]
-    label: str
+    id: Literal["dfo", "base", "un_system"] = Field(
+        description="the Data Commons that serves the provenance: `dfo`, `base` or `un_system`"
+    )
+    label: str = Field(description="the Data Commons' display name")
 
 
 class TransformationStepModel(BaseModel):
@@ -284,7 +320,9 @@ class ReleaseModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
     date: str = Field(description="the release date, YYYY-MM-DD")
     title: str = Field(description="the release title, plain text")
-    changes: list[ChangeModel] = Field(default_factory=list)
+    changes: list[ChangeModel] = Field(
+        default_factory=list, description="the changes in the release, grouped by `kind`"
+    )
 
 
 class CitedDocumentation(BaseModel):
@@ -317,7 +355,10 @@ class CitedDocumentation(BaseModel):
     currencies: list[str] = Field(
         default_factory=list, description="sorted ISO 4217 codes of the source's currencies"
     )
-    transformation_log: list[TransformationStepModel] = Field(default_factory=list)
+    transformation_log: list[TransformationStepModel] = Field(
+        default_factory=list,
+        description="the steps the DFO pipeline applies to the source, in pipeline order",
+    )
     version_history: list[ReleaseModel] = Field(
         default_factory=list, description="the DFO pipeline's releases, newest first"
     )
@@ -354,9 +395,12 @@ class CitationSource(BaseModel):
     model_config = ConfigDict(
         extra="forbid", json_schema_extra=optional_in_schema(*LICENCE_SPELLINGS)
     )
-    ref: str
-    label: str
-    processing_level: str | None = None
+    ref: str = Field(description="the provenance's `dcid:` ref")
+    label: str = Field(description="the source's display name")
+    processing_level: str | None = Field(
+        default=None,
+        description="how far the DFO processed the source's data. Null when none is declared",
+    )
     license: str | None = Field(
         default=None,
         description="deprecated: the same value as `licence`, kept for clients that read it",
@@ -372,10 +416,22 @@ class CitationSource(BaseModel):
         description="deprecated: the same value as `licence_url`, kept for clients that read it",
         json_schema_extra={"deprecated": True},
     )
-    url: str | None = None
-    source: CitedSourceNode | None = None
-    data_commons: CitedDataCommons | None = None
-    documentation: CitedDocumentation | None = None
+    url: str | None = Field(
+        default=None,
+        description="the source's web page. Null when neither the catalogue nor the graph declares one",
+    )
+    source: CitedSourceNode | None = Field(
+        default=None,
+        description="the Data Commons source node behind the provenance. Null for a ref the origin catalogue does not list",
+    )
+    data_commons: CitedDataCommons | None = Field(
+        default=None,
+        description="the Data Commons that serves the provenance. Null for a ref the origin catalogue does not list",
+    )
+    documentation: CitedDocumentation | None = Field(
+        default=None,
+        description="the source's documentation when the version was first minted. Null when nothing documents the source or reading it failed",
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -418,8 +474,10 @@ class CitationSource(BaseModel):
 
 class CitationModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    text: str
-    sources: list[CitationSource]
+    text: str = Field(description="the citation to print beside the data, in plain text")
+    sources: list[CitationSource] = Field(
+        description="one entry for each cited provenance and processing level"
+    )
 
     def stored_json(self) -> dict[str, Any]:
         """The citation as a version stores it: its JSON without the `licence*` members a
@@ -511,9 +569,11 @@ class WarningModel(BaseModel):
     """
 
     model_config = ConfigDict(extra="forbid")
-    code: str
-    severity: str
-    message: str
+    code: str = Field(
+        description="a machine-readable code for the warning, such as `coverage_below_scope`"
+    )
+    severity: str = Field(description="how serious the warning is, as a lowercase word")
+    message: str = Field(description="the warning in a sentence for a reader")
     contributing_member_count: int | None = Field(
         default=None,
         exclude_if=_is_none,
@@ -658,9 +718,11 @@ class DiagnosticModel(BaseModel):
     `processing_level_undeclared` and `origin_catalogue_stale` are the codes it carries."""
 
     model_config = ConfigDict(extra="forbid")
-    code: str
-    severity: str
-    message: str
+    code: str = Field(
+        description="a machine-readable code for the diagnostic, such as `origin_catalogue_stale`"
+    )
+    severity: str = Field(description="how serious the diagnostic is, as a lowercase word")
+    message: str = Field(description="the diagnostic in a sentence for a developer")
 
 
 # The move facts models. A null states a fact, so every member is sent and the published
@@ -837,17 +899,19 @@ FILE_FACTS_CONTEXT = "file_move_facts"
 
 class ArtifactEntryModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    artifact_digest: str
+    artifact_digest: str = Field(
+        description="the digest that names the artifact's bytes, and the last segment of its download link"
+    )
     rendering: dict[str, object] = Field(
         description="the rendering that produced the bytes: the request options of a "
         'requested file, {"statistics": "series"} for the series statistics, or '
         '{"format": "frame"} for the version\'s canonical frame, a Parquet file of the frame '
         "as minted"
     )
-    bytes: int
-    media_type: str
-    created_at: str
-    tier: str
+    bytes: int = Field(description="the artifact's size in bytes")
+    media_type: str = Field(description="the artifact's MIME type, such as `text/csv`")
+    created_at: str = Field(description="when the artifact was stored, as an ISO 8601 timestamp")
+    tier: str = Field(description="the storage tier that holds the artifact: `working` or `pinned`")
     url: str = Field(
         description="the artifact's stable download link, "
         "`/api/datasets/{id}/{content_version}/files/{artifact_digest}`, relative to the API "
@@ -1069,35 +1133,47 @@ class ColumnOptionModel(BaseModel):
     """One frame column, verbatim from `materialise.profile.ColumnProfile`."""
 
     model_config = ConfigDict(extra="forbid")
-    name: str
-    kind: str
-    droppable: bool
-    distinct: int | None = Field(default=None, exclude_if=_is_none)
+    name: str = Field(description="the column's name in the frame")
+    kind: str = Field(
+        description="what the column holds: `grain`, `role`, `value`, `unit`, `facet` or `status`"
+    )
+    droppable: bool = Field(description="true when a `columns` selection may leave the column out")
+    distinct: int | None = Field(
+        description="how many distinct values the column holds. Absent when not counted",
+        default=None,
+        exclude_if=_is_none,
+    )
 
 
 class FormatOptionModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    name: str
-    state: str
-    reason: str | None = None
+    name: str = Field(description="the file format: `csv`, `xlsx` or `parquet`")
+    state: str = Field(description="`available` or `unavailable`")
+    reason: str | None = Field(
+        default=None, description="why the format is unavailable. Null when it is available"
+    )
 
 
 class BundleOptionModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    state: str
-    reason: str | None = None
+    state: str = Field(description="`available` or `unavailable`")
+    reason: str | None = Field(
+        default=None, description="why a bundle is unavailable. Null when it is available"
+    )
 
 
 class EnrichmentCoverageCountsModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    entities: int
-    covered: int
+    entities: int = Field(description="how many entities the column holds")
+    covered: int = Field(
+        description="how many of those entities the enrichment field has a value for"
+    )
 
 
 class MissingEntityModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    ref: str
-    label: str
+    ref: str = Field(description="the entity's `dcid:` ref")
+    label: str = Field(description="the entity's display name")
 
 
 class EnrichmentOptionModel(BaseModel):
@@ -1107,14 +1183,28 @@ class EnrichmentOptionModel(BaseModel):
     """
 
     model_config = ConfigDict(extra="forbid")
-    column: str
-    field: str
-    token: str
-    state: str
-    reason: str | None = None
-    coverage: EnrichmentCoverageCountsModel
-    missing: list[MissingEntityModel] = Field(default_factory=list)
-    truncated: bool = False
+    column: str = Field(description="the entity column the enrichment reads")
+    field: str = Field(description="the enrichment field, such as a type or a label")
+    token: str = Field(
+        description="the `{column}_{field}` name the `columns` option accepts to request the enrichment"
+    )
+    state: str = Field(
+        description="`available` when every entity has a value, or `partial` when some lack one"
+    )
+    reason: str | None = Field(
+        default=None, description="why the enrichment is unavailable. Null when it is available"
+    )
+    coverage: EnrichmentCoverageCountsModel = Field(
+        description="how many of the column's entities the field covers"
+    )
+    missing: list[MissingEntityModel] = Field(
+        description="the entities the field has no value for, a sample when `truncated` is true",
+        default_factory=list,
+    )
+    truncated: bool = Field(
+        default=False,
+        description="true when `missing` lists only some of the entities without a value",
+    )
     in_long_layout: bool = Field(
         default=False,
         description=(
@@ -1128,14 +1218,16 @@ class EnrichmentOptionModel(BaseModel):
 
 class VaryingColumnModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    column: str
-    distinct: int
+    column: str = Field(description="a column whose values differ within one key group")
+    distinct: int = Field(
+        description="how many distinct values the column holds within the worst key group"
+    )
 
 
 class UnavailableFormatModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    format: str
-    reason: str
+    format: str = Field(description="the file format that cannot hold the pivot")
+    reason: str = Field(description="why the format cannot hold it")
 
 
 class PivotOptionModel(BaseModel):
@@ -1148,14 +1240,31 @@ class PivotOptionModel(BaseModel):
     """
 
     model_config = ConfigDict(extra="forbid")
-    index: str
-    columns: str
-    state: str
-    reason: str | None = None
-    varying: list[VaryingColumnModel] | None = None
-    width: int | None = None
-    cells: int | None = None
-    unavailable_formats: list[UnavailableFormatModel] | None = None
+    index: str = Field(description="the column whose values become the rows")
+    columns: str = Field(description="the column whose values become the column headings")
+    state: str = Field(
+        description="`available`, `partial` when some formats cannot hold the table, or `unavailable`"
+    )
+    reason: str | None = Field(
+        default=None,
+        description="why the pivot is unavailable, such as `pivot_not_unique`. Null when it is available",
+    )
+    varying: list[VaryingColumnModel] | None = Field(
+        default=None,
+        description="the columns that differ within a duplicate key group. Present for a `pivot_not_unique` refusal caused by one",
+    )
+    width: int | None = Field(
+        default=None,
+        description="how many columns the pivoted table holds. Present when the pivot is available",
+    )
+    cells: int | None = Field(
+        default=None,
+        description="how many cells the pivoted table holds. Present when the pivot is available",
+    )
+    unavailable_formats: list[UnavailableFormatModel] | None = Field(
+        default=None,
+        description="formats that cannot hold the pivoted table, with the reason for each. Null when none",
+    )
 
 
 class GroupbyOptionsModel(BaseModel):
@@ -1165,9 +1274,14 @@ class GroupbyOptionsModel(BaseModel):
     """
 
     model_config = ConfigDict(extra="forbid")
-    state: str
-    reason: str | None = None
-    axes: list[dict[str, object]] = Field(default_factory=list)
+    state: str = Field(description="`available` or `unavailable`")
+    reason: str | None = Field(
+        default=None, description="why a roll-up is unavailable. Null when it is available"
+    )
+    axes: list[dict[str, object]] = Field(
+        description="the axes a `groupby.by` request may keep. Empty when `state` is `unavailable`",
+        default_factory=list,
+    )
 
 
 class OutputOptionsModel(BaseModel):
@@ -1177,11 +1291,19 @@ class OutputOptionsModel(BaseModel):
     """
 
     model_config = ConfigDict(extra="forbid")
-    capability_version: str
-    columns: list[ColumnOptionModel]
-    formats: list[FormatOptionModel]
-    bundle: BundleOptionModel
-    enrichments: list[EnrichmentOptionModel]
+    capability_version: str = Field(
+        description="the capability version the options were joined under"
+    )
+    columns: list[ColumnOptionModel] = Field(
+        description="the frame's columns, which a `columns` selection may keep"
+    )
+    formats: list[FormatOptionModel] = Field(
+        description="the file formats, each with whether it is available"
+    )
+    bundle: BundleOptionModel = Field(description="whether a bundle is available")
+    enrichments: list[EnrichmentOptionModel] = Field(
+        description="the enrichment columns the `columns` option accepts"
+    )
     long_layout_defaults: list[str] = Field(
         description=(
             "the enrichment tokens a long-layout download writes with no columns option, in "
@@ -1207,14 +1329,18 @@ class OutputOptionsModel(BaseModel):
             "row. Empty when no role can hold a total row"
         )
     )
-    pivots: list[PivotOptionModel]
-    groupby: GroupbyOptionsModel
+    pivots: list[PivotOptionModel] = Field(
+        description="the `index` and `columns` pairs a pivot may use, each with whether it is available"
+    )
+    groupby: GroupbyOptionsModel = Field(
+        description="whether a roll-up is available and which axes it may keep"
+    )
 
 
 class DefinitionModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    schema_version: int
-    spec_id: str
+    schema_version: int = Field(description="the definition schema version, `1`")
+    spec_id: str = Field(description="the dataset id the identity hashes to")
     identity: Mapping[str, object] = Field(
         description="the identity-core document, shaped as search.models.identity.BaseIdentity "
         "and published at GET /api/search/json-schema"
@@ -1361,14 +1487,27 @@ class Manifest(BaseModel):
     # `move_facts` is computed and left out when None, so the serialization schema keeps it
     # out of `required`.
     model_config = ConfigDict(extra="forbid", json_schema_extra=optional_in_schema("move_facts"))
-    schema_version: int = 1
-    definition: DefinitionModel
-    content_version: str
-    prepared_at: AwareDatetime
-    coverage: CoverageModel
-    citation: CitationModel
-    trace: Trace
-    warnings: list[WarningModel] = Field(default_factory=list)
+    schema_version: int = Field(default=1, description="the manifest schema version, `1`")
+    definition: DefinitionModel = Field(
+        description="the canonical definition the version was minted from"
+    )
+    content_version: str = Field(
+        description="the version id, which changes whenever the frame's data changes"
+    )
+    prepared_at: AwareDatetime = Field(
+        description="when the version was first prepared, as an ISO 8601 timestamp. Re-mints keep the same instant"
+    )
+    coverage: CoverageModel = Field(
+        description="the frame's row and dimension counts and its window"
+    )
+    citation: CitationModel = Field(description="the citation for the sources the frame draws on")
+    trace: Trace = Field(
+        description="what the build did to the data, such as the party totals a rendering left out. Other keys may appear"
+    )
+    warnings: list[WarningModel] = Field(
+        description="facts a reader should weigh before using the data, such as coverage below the requested scope",
+        default_factory=list,
+    )
     diagnostics: list[DiagnosticModel] = Field(
         default_factory=list,
         description="facts about how this response was produced, for developers: a citation "
@@ -1382,8 +1521,14 @@ class Manifest(BaseModel):
         "rendering rather than take the first entry, but the order itself is a stable "
         "contract, not an accident of storage"
     )
-    series_count: int | None = None
-    output_options: OutputOptionsModel | None = None
+    series_count: int | None = Field(
+        default=None,
+        description="how many distinct series the definition resolves. Null on a version minted before the count was kept",
+    )
+    output_options: OutputOptionsModel | None = Field(
+        default=None,
+        description="the reshape options the frame supports. Null on a version minted before they were kept",
+    )
     series_coverage_stamp: str | None = Field(
         default=None,
         description=(
@@ -1431,10 +1576,20 @@ class OptionsEnvelope(BaseModel):
     """
 
     model_config = ConfigDict(extra="forbid")
-    schema_version: int = 1
-    definition: DefinitionModel
-    content_version: str
-    coverage: CoverageModel
-    output_options: OutputOptionsModel | None = None
-    warnings: list[WarningModel] = Field(default_factory=list)
-    trace: Trace
+    schema_version: int = Field(default=1, description="the response schema version, `1`")
+    definition: DefinitionModel = Field(
+        description="the canonical definition the options were read for"
+    )
+    content_version: str = Field(description="the version id the options describe")
+    coverage: CoverageModel = Field(
+        description="the frame's row and dimension counts and its window"
+    )
+    output_options: OutputOptionsModel | None = Field(
+        default=None,
+        description="the reshape options the frame supports. Null on a version minted before they were kept",
+    )
+    warnings: list[WarningModel] = Field(
+        description="facts a reader should weigh before using the data, excluding warnings a reshape adds",
+        default_factory=list,
+    )
+    trace: Trace = Field(description="what the build did to the data. Other keys may appear")

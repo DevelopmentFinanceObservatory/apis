@@ -78,8 +78,9 @@ import functools
 import logging
 from collections.abc import Sequence
 from datetime import UTC, datetime
+from typing import Annotated
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Path, Request
 from fastapi.responses import JSONResponse
 
 from artifact_store import ArtifactNotFoundError, ArtifactStore, Tier
@@ -326,6 +327,26 @@ def record_pin_reference(
         raise
 
 
+_PIN_DESCRIPTION = """\
+Pin one file of a version so it stays fetchable with no expiry. Without a pin, a stored file is held for 30 days. \
+The call also pins the frame the version's other files render from, when that frame's bytes survive, so every \
+format stays fetchable and the version reports `retention.pinned`. Pinning cannot be undone.
+
+Pin the `artifact_digest` of a file listed by `GET /api/datasets/{id}/{content_version}`. A file that is already \
+pinned is accepted again and spends nothing.
+
+A new copy spends one unit of a daily budget shared by every caller, 2,500 a day by default. A caller without the pin \
+grant also spends one unit of its own daily allowance, 100 a day by default, and one unit of a budget shared by all such \
+callers, 2,000 a day by default. A deployment may set each limit. The frame copy spends nothing.
+
+An unknown id answers `404` with code `spec_not_found`, an unknown version `404` with code `snapshot_not_found`, \
+and a digest the version does not list `404` with code `artifact_not_found`. A version taken down answers `410` \
+with code `snapshot_revoked`, and a file whose working copy has aged out `410` with code `artifact_expired`. A \
+caller who has spent its allowance answers `429` with code `allowance_exhausted`. A spent daily budget, or a copy \
+already under way, answers `503` with code `service_unavailable`; retry after the `Retry-After` delay.
+"""
+
+
 def build_pin_door(
     *,
     deps: DepsCell,
@@ -350,20 +371,17 @@ def build_pin_door(
     @router.post(
         "/api/datasets/{id:dfo_spec_id}/{content_version}/pin",
         response_model=PinResponse,
-        description=(
-            "Pin an artifact of a version, and the first frame its files can render from that "
-            "survives, servable or aged: the version's own frame, else, for a derived version, "
-            "its base version's frame. Every format then stays fetchable and the version "
-            "reports `retention.pinned`. When no such frame's bytes survive, the named artifact "
-            "still pins, and `retention` keeps the frames' `held_until`. Only the named "
-            "artifact's copy spends the daily pin budget, and the frame copy spends none. A caller "
-            "without the pin grant also spends one unit of its daily pin allowance on a new "
-            "copy, within a daily budget shared by every such caller; a repeat pin of an "
-            "artifact already pinned spends nothing."
-        ),
+        summary="Pin a version's artifact",
+        description=_PIN_DESCRIPTION,
+        response_description="The coordinates of the pinned artifact and when it was pinned.",
     )
     async def post_pin(
-        id: str, content_version: str, body: PinRequest, request: Request
+        id: Annotated[str, Path(description="the dataset id, a `spec_` id")],
+        content_version: Annotated[
+            str, Path(description="the content version that holds the artifact")
+        ],
+        body: PinRequest,
+        request: Request,
     ) -> JSONResponse:
         current = deps.get()
         granted: Principal = request.state.principal

@@ -49,9 +49,9 @@ import math
 from collections.abc import Iterable, Mapping, Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass
-from typing import cast
+from typing import Annotated, cast
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Path
 from fastapi.responses import JSONResponse
 
 from artifact_store import Tier
@@ -574,6 +574,24 @@ def observations_body(observations: SpecObservations) -> dict[str, object]:
     return observations.model_dump(mode="json", exclude_none=True, context={"surface": "sse"})
 
 
+_OBSERVATIONS_DESCRIPTION = """\
+Return a preview of the observations a stored version holds, built from its stored frame as the live preview of a \
+search result is: the same labels, sources, unit conversion and ranking, with the same caps on how many series and \
+points it shows. Use it to see what a version contains before downloading a file with \
+`GET /api/datasets/{id}/{content_version}/file`. The response is not cached.
+
+A version that was collapsed by a roll-up or a party-totals cut, a converted version that lacks the record of a \
+series' conversion, and a version with no stored frame cannot be previewed. A preview that is too large answers \
+with the same omissions the live preview gives.
+
+An unknown id answers `404` with code `spec_not_found`, and an unknown version `404` with code `snapshot_not_found`. A \
+version that cannot be previewed answers `404` with code `observations_unavailable`. A version taken down answers \
+`410` with code `snapshot_revoked`, and one whose stored copy has aged out `410` with code `artifact_expired`. A \
+version too large to preview answers `422` with code `over_ceiling`. A failed graph read answers `503` with code \
+`service_unavailable`; retry it.
+"""
+
+
 def build_observations_door(*, deps: DepsCell) -> DoorContribution:
     """Build the observations door over the surface's dependency cell. Reads run on the read
     executor."""
@@ -582,8 +600,19 @@ def build_observations_door(*, deps: DepsCell) -> DoorContribution:
     @router.get(
         "/api/datasets/{id:dfo_spec_id}/{content_version}/observations",
         response_model=SpecObservations,
+        summary="Preview a version's observations",
+        description=_OBSERVATIONS_DESCRIPTION,
+        response_description="The preview of the version's observations, series by series.",
     )
-    async def get_observations(id: str, content_version: str) -> JSONResponse:
+    async def get_observations(
+        id: Annotated[str, Path(description="the dataset id, a `spec_` id")],
+        content_version: Annotated[
+            str,
+            Path(
+                description="the content version to preview, as `GET /api/datasets/{id}/versions` lists it"
+            ),
+        ],
+    ) -> JSONResponse:
         current = deps.get()
         with door_call("observations", logger=logger, delivers=True) as call:
             observations = await current.read_executor.run(

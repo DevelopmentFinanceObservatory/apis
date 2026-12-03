@@ -105,8 +105,10 @@ def classify_recipe_exception(exc: BaseException) -> ProblemSpec | None:
 class RecipeWriteResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    spec_id: str
-    content_version: str
+    spec_id: str = Field(description="the id of the frame the recipe belongs to")
+    content_version: str = Field(
+        description="the content version of the frame the recipe belongs to"
+    )
     created: bool = Field(
         description=(
             "true when this call stored the recipe; false when the frame already held a "
@@ -123,8 +125,43 @@ class RecipeWriteResponse(BaseModel):
 class ReplayedFrameResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    spec_id: str
-    content_version: str
+    spec_id: str = Field(description="the id of the frame the replay key names")
+    content_version: str = Field(
+        description="the content version of the frame the replay key names"
+    )
+
+
+_PUT_RECIPE_DESCRIPTION = """\
+Store the recipe of a published frame and index its replay key. Use it to give a frame published without a recipe one; \
+`POST /api/datasets/frames/publish` stores the recipe of a frame as it publishes it.
+
+The store keeps recipes in one canonical form. A body that states `schema_version` 1 is brought to that form when the \
+rewrite can do so. A body that states 2 must already be in that form and give its own hashes. Writing the same \
+recipe again answers `200` with `created` false.
+
+The caller needs the `publish` grant.
+
+An unknown frame answers `404` with code `snapshot_not_found`. A body outside the canonical form, naming each fault, \
+answers `400` with code `request_invalid`. A recipe that differs from the one stored, or a replay key another frame \
+holds, answers `409` with code `publish_conflict`. A caller without the grant answers `403` with code \
+`publish_not_permitted`.
+"""
+
+_GET_RECIPE_DESCRIPTION = """\
+Return the recipe stored for a published frame, as stored: `schema_version` 2 for a canonical recipe and 1 for one kept in \
+its writer's form. The response is not cached.
+
+The caller needs the `publish` grant. A frame with no recipe answers `404` with code `recipe_not_found`, and a caller \
+without the grant answers `403` with code `publish_not_permitted`.
+"""
+
+_GET_REPLAY_DESCRIPTION = """\
+Return the spec id and content version of the frame stored under a replay key. Use it to reach the frame a recipe \
+replays to; `GET /api/datasets/frames/{spec_id}/{content_version}/recipe` goes the other way. The response is not cached.
+
+The caller needs the `publish` grant. A key no recipe carries answers `404` with code `recipe_not_found`, and a \
+caller without the grant answers `403` with code `publish_not_permitted`.
+"""
 
 
 def _read_recipe(
@@ -174,10 +211,18 @@ def build_recipe_door(
     @router.put(
         "/api/datasets/frames/{spec_id}/{content_version}/recipe",
         response_model=RecipeWriteResponse,
+        summary="Store a published frame's recipe",
+        description=_PUT_RECIPE_DESCRIPTION,
+        response_description="Whether this call stored the recipe, and the hashes that name it.",
     )
     async def put_recipe(
-        spec_id: Annotated[OpsSpecId, Path()],
-        content_version: Annotated[OcvContentVersion, Path()],
+        spec_id: Annotated[
+            OpsSpecId, Path(description="the id of the published frame, an `ops_` id")
+        ],
+        content_version: Annotated[
+            OcvContentVersion,
+            Path(description="the content version of the published frame, an `ocv_` id"),
+        ],
         body: PostedRecipe,
     ) -> JSONResponse:
         written, server_timing = await run(
@@ -201,10 +246,18 @@ def build_recipe_door(
     @router.get(
         "/api/datasets/frames/{spec_id}/{content_version}/recipe",
         response_model=Recipe,
+        summary="Read a published frame's recipe",
+        description=_GET_RECIPE_DESCRIPTION,
+        response_description="The recipe as stored.",
     )
     async def get_recipe(
-        spec_id: Annotated[OpsSpecId, Path()],
-        content_version: Annotated[OcvContentVersion, Path()],
+        spec_id: Annotated[
+            OpsSpecId, Path(description="the id of the published frame, an `ops_` id")
+        ],
+        content_version: Annotated[
+            OcvContentVersion,
+            Path(description="the content version of the published frame, an `ocv_` id"),
+        ],
     ) -> JSONResponse:
         recipe, server_timing = await run(
             _read_recipe,
@@ -217,8 +270,16 @@ def build_recipe_door(
     @router.get(
         "/api/datasets/recipes/replays/{replay_key}",
         response_model=ReplayedFrameResponse,
+        summary="Find a frame by its replay key",
+        description=_GET_REPLAY_DESCRIPTION,
+        response_description="The frame stored under the replay key.",
     )
-    async def get_replay(replay_key: Annotated[ReplayKey, Path()]) -> JSONResponse:
+    async def get_replay(
+        replay_key: Annotated[
+            ReplayKey,
+            Path(description="the replay key a frame's recipe holds, an `rpk_` key"),
+        ],
+    ) -> JSONResponse:
         frame, server_timing = await run(
             _read_replay, replay_key=replay_key, recipe_store=deps.get().recipe_store
         )

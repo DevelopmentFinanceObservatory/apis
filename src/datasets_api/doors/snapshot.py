@@ -29,9 +29,9 @@ import functools
 import logging
 from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
-from typing import cast
+from typing import Annotated, cast
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Path
 from fastapi.responses import JSONResponse
 
 from artifact_store import Tier
@@ -483,13 +483,41 @@ def read_snapshot_currency(
     return _stored_snapshot_manifest(stored.version, settings=settings, code_index=code_index)
 
 
+_SNAPSHOT_DESCRIPTION = """\
+Return the manifest of a stored version: its definition, coverage, citation, warnings, the options it can be reshaped \
+with, and every stored file under a stable download link. Nothing is built or signed. Use \
+`GET /api/datasets/{id}/versions` to find a content version, `POST /api/datasets` to mint a new one, and a file's \
+link to download it. The response is not cached.
+
+A file stays available for 30 days after it was stored, and for good once it is pinned with \
+`POST /api/datasets/{id}/{content_version}/pin`. The `retention` member states which applies.
+
+An unknown id answers `404` with code `spec_not_found`, an unknown version `404` with code `snapshot_not_found`, and a \
+quarantined id `500` with code `identity_quarantined`. A version taken down answers `410` with code \
+`snapshot_revoked`. A version with no file left answers `410` with code `artifact_expired`. A busy read pool answers \
+`503` with code `service_unavailable`; retry it.
+"""
+
+
 def build_snapshot_door(*, deps: DepsCell) -> DoorContribution:
     """Build the snapshot door over the surface's dependency cell. Reads run on the read
     executor."""
     router = APIRouter()
 
-    @router.get("/api/datasets/{id:dfo_spec_id}/{content_version}", response_model=Manifest)
-    async def get_snapshot(id: str, content_version: str) -> JSONResponse:
+    @router.get(
+        "/api/datasets/{id:dfo_spec_id}/{content_version}",
+        response_model=Manifest,
+        summary="Get a version's manifest",
+        description=_SNAPSHOT_DESCRIPTION,
+        response_description="The version's manifest, with a download link for each stored file.",
+    )
+    async def get_snapshot(
+        id: Annotated[str, Path(description="the dataset id, a `spec_` id")],
+        content_version: Annotated[
+            str,
+            Path(description="the version to read, as `GET /api/datasets/{id}/versions` lists it"),
+        ],
+    ) -> JSONResponse:
         current = deps.get()
 
         def _read(subject_id: str, subject_ids: tuple[str, ...]) -> Manifest:

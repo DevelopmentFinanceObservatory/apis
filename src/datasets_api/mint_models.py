@@ -63,22 +63,35 @@ _INCLUDE_DESCRIPTION = (
 
 class WindowAll(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    kind: Literal["all"] = "all"
+    kind: Literal["all"] = Field(default="all", description="`all` serves every year")
     include: list[WindowInclude] | None = Field(default=None, description=_INCLUDE_DESCRIPTION)
 
 
 class WindowLatest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    kind: Literal["latest"] = "latest"
+    kind: Literal["latest"] = Field(
+        default="latest", description="`latest` serves each series' most recent year"
+    )
     include: list[WindowInclude] | None = Field(default=None, description=_INCLUDE_DESCRIPTION)
 
 
 class WindowRange(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    kind: Literal["range"] = "range"
+    kind: Literal["range"] = Field(
+        default="range", description="`range` serves the years from `start_year` to `end_year`"
+    )
     include: list[WindowInclude] | None = Field(default=None, description=_INCLUDE_DESCRIPTION)
-    start_year: int | None = None
-    end_year: int | None = None
+    start_year: int | None = Field(
+        default=None,
+        description="the first year served. Null leaves the range open at the start",
+    )
+    end_year: int | None = Field(
+        default=None,
+        description=(
+            "the last year served, at least `start_year` when both are given. Null leaves the "
+            "range open at the end. A range sets at least one of the two"
+        ),
+    )
 
     @model_validator(mode="after")
     def _at_least_one_bound(self) -> WindowRange:
@@ -105,7 +118,12 @@ class FacetRefBinding(BaseModel):
     """
 
     model_config = ConfigDict(extra="forbid")
-    ref: str | None
+    ref: str | None = Field(
+        description=(
+            "the ref the axis is bound to. Null binds the facets that declare no value on the "
+            "axis, and only the `measurementMethod` and `unit` axes accept it"
+        )
+    )
 
 
 class UnitCurrencyRole(BaseModel):
@@ -115,7 +133,12 @@ class UnitCurrencyRole(BaseModel):
     """
 
     model_config = ConfigDict(extra="forbid")
-    role: Literal["origin", "destination", "observationAbout"]
+    role: Literal["origin", "destination", "observationAbout"] = Field(
+        description=(
+            "the entity role whose currency is meant: `origin`, `destination` or "
+            "`observationAbout`. The dataset must declare the role"
+        )
+    )
 
 
 class UnitRequestBindingBase(BaseModel):
@@ -126,8 +149,15 @@ class UnitRequestBindingBase(BaseModel):
     """
 
     model_config = ConfigDict(extra="forbid")
-    currency: Annotated[str, Field(pattern=r"^[A-Z]{3}$")] | UnitCurrencyRole
-    prices: Literal["current", "constant"]
+    currency: Annotated[str, Field(pattern=r"^[A-Z]{3}$")] | UnitCurrencyRole = Field(
+        description=(
+            "the currency to convert into: an upper-case ISO 4217 code, or a `role` object "
+            "naming the entity role whose current currency is meant"
+        )
+    )
+    prices: Literal["current", "constant"] = Field(
+        description="`current` for prices of each year, `constant` for prices of one base year"
+    )
 
 
 class UnitCurrentPricesRequestBinding(UnitRequestBindingBase):
@@ -135,7 +165,9 @@ class UnitCurrentPricesRequestBinding(UnitRequestBindingBase):
     no `base_year` member.
     """
 
-    prices: Literal["current"] = "current"
+    prices: Literal["current"] = Field(
+        default="current", description="`current` converts at each year's own prices"
+    )
 
 
 class UnitConstantPricesRequestBinding(UnitRequestBindingBase):
@@ -143,8 +175,10 @@ class UnitConstantPricesRequestBinding(UnitRequestBindingBase):
     `base_year` is a required member.
     """
 
-    prices: Literal["constant"] = "constant"
-    base_year: int
+    prices: Literal["constant"] = Field(
+        default="constant", description="`constant` converts at the prices of `base_year`"
+    )
+    base_year: int = Field(description="the year whose prices the values are restated in")
 
 
 FacetUnitRequestBinding = Annotated[
@@ -162,7 +196,9 @@ class FacetNationalCurrencyBinding(BaseModel):
     """
 
     model_config = ConfigDict(extra="forbid")
-    national_currency: UnitCurrencyRole
+    national_currency: UnitCurrencyRole = Field(
+        description="the entity role whose national currency is kept, with no conversion"
+    )
 
 
 def _facet_binding_discriminator(value: object) -> str:
@@ -341,9 +377,15 @@ class GroupbyOptions(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     by: list[Annotated[str, Field(min_length=1)]] = Field(
-        min_length=1, json_schema_extra={"uniqueItems": True}
+        min_length=1,
+        description=(
+            "the axes to keep, each named once: a code system, a role column, `stat_var`, or "
+            "a column every frame carries. One row remains per distinct combination of their "
+            "values, and every other summable axis is summed away"
+        ),
+        json_schema_extra={"uniqueItems": True},
     )
-    op: Literal["sum"]
+    op: Literal["sum"] = Field(description="the roll-up applied, always `sum`")
     levels: (
         dict[str, Annotated[int, Field(strict=True, ge=0, le=MAX_GROUPBY_LEVEL_DEPTH)]] | None
     ) = Field(
@@ -426,8 +468,10 @@ class PivotOptions(BaseModel):
     """
 
     model_config = ConfigDict(extra="forbid")
-    index: str = Field(min_length=1)
-    columns: str = Field(min_length=1)
+    index: str = Field(min_length=1, description="the column whose values become the rows")
+    columns: str = Field(
+        min_length=1, description="the column whose values become the new column headings"
+    )
 
 
 PARTY_TOTALS = "party_totals"
@@ -571,12 +615,30 @@ class MintOptions(BaseModel):
 
     # Disabled enrichment names refuse only when the frame lacks a real column with that name.
     model_config = ConfigDict(extra="forbid")
-    format: Literal["csv", "xlsx", "parquet"] = "csv"
-    bundle: bool = True
-    groupby: GroupbyOptions | None = None
-    pivot: PivotOptions | None = None
+    format: Literal["csv", "xlsx", "parquet"] = Field(
+        default="csv", description="the file format of the rendering: `csv`, `xlsx` or `parquet`"
+    )
+    bundle: bool = Field(
+        default=True,
+        description=(
+            "true packs the data file with its citation and metadata into one archive; false "
+            "serves the bare data file"
+        ),
+    )
+    groupby: GroupbyOptions | None = Field(
+        default=None,
+        description="a roll-up that sums away the axes it leaves out. Null keeps every row",
+    )
+    pivot: PivotOptions | None = Field(
+        default=None, description="a long-to-wide reshape. Null leaves the data long"
+    )
     columns: list[Annotated[str, Field(min_length=1)]] | None = Field(
-        default=None, json_schema_extra={"uniqueItems": True}
+        default=None,
+        description=(
+            "the columns to keep, each named once. Null keeps every default column. A list "
+            "naming only enrichment columns keeps the defaults and adds those"
+        ),
+        json_schema_extra={"uniqueItems": True},
     )
     without_party_totals: bool = without_party_totals_field()
     # Input only: folded into `without_party_totals` and left out of every dump.
@@ -605,7 +667,13 @@ class MintOptions(BaseModel):
         return value
 
     # Declared last, so the validator sees every other field.
-    layout: Literal["frame"] | None = None
+    layout: Literal["frame"] | None = Field(
+        default=None,
+        description=(
+            "`frame` serves a bare parquet file in the frame layout, which needs `bundle` false, "
+            "`format` `parquet` and no `pivot`. Null serves the long layout"
+        ),
+    )
 
     @field_validator("layout")
     @classmethod
@@ -630,9 +698,18 @@ class StatVarSetInput(BaseModel):
     """
 
     model_config = ConfigDict(extra="forbid")
-    kind: Literal["statvar_set"] = "statvar_set"
-    statvars: list[Annotated[str, Field(pattern=r"^dcid:")]] = Field(min_length=1, max_length=1)
-    scope: Scope | None = None
+    kind: Literal["statvar_set"] = Field(
+        default="statvar_set", description="`statvar_set` mints from one statistical variable"
+    )
+    statvars: list[Annotated[str, Field(pattern=r"^dcid:")]] = Field(
+        min_length=1,
+        max_length=1,
+        description="the one statistical variable, as a dcid prefixed `dcid:`",
+    )
+    scope: Scope | None = Field(
+        default=None,
+        description="the entities, facets and years to serve. Null leaves every one unbound",
+    )
 
 
 class SpecIdInput(BaseModel):
@@ -645,10 +722,21 @@ class SpecIdInput(BaseModel):
     # The mint door handles this kind. A supplied identity must hash to `spec_id` on hits and
     # misses.
     model_config = ConfigDict(extra="forbid")
-    kind: Literal["spec_id"] = "spec_id"
-    spec_id: str = Field(pattern=r"^spec_")
-    definition: CanonicalDefinition | None = None
-    scope: Scope | None = None
+    kind: Literal["spec_id"] = Field(
+        default="spec_id", description="`spec_id` mints a dataset the registry holds"
+    )
+    spec_id: str = Field(pattern=r"^spec_", description="the dataset id, as `search` returns it")
+    definition: CanonicalDefinition | None = Field(
+        default=None,
+        description=(
+            "the canonical definition for `spec_id`. Required when the registry does not hold "
+            "the id yet, and its `spec_id` must equal the one above"
+        ),
+    )
+    scope: Scope | None = Field(
+        default=None,
+        description="members that replace the stored dataset's values. Null keeps them all",
+    )
 
     @model_validator(mode="after")
     def _sidecar_spec_id_matches_outer(self) -> SpecIdInput:
@@ -673,11 +761,13 @@ class DefinitionOptionsRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    schema_version: Literal[1] = 1
+    schema_version: Literal[1] = Field(default=1, description="the request schema version, `1`")
     _validate_schema_version = field_validator("schema_version", mode="before")(
         _require_schema_version_int
     )
-    definition: CanonicalDefinition
+    definition: CanonicalDefinition = Field(
+        description="the canonical definition a search response gives for the path id"
+    )
 
 
 class DefinitionMembersRequest(BaseModel):
@@ -691,11 +781,17 @@ class DefinitionMembersRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    schema_version: Literal[1] = 1
+    schema_version: Literal[1] = Field(default=1, description="the request schema version, `1`")
     _validate_schema_version = field_validator("schema_version", mode="before")(
         _require_schema_version_int
     )
-    definition: CanonicalDefinition | None = None
+    definition: CanonicalDefinition | None = Field(
+        default=None,
+        description=(
+            "the canonical definition a search response gives for the path id. Needed only "
+            "when the registry does not hold the id"
+        ),
+    )
 
 
 class MintRequest(BaseModel):
@@ -703,9 +799,14 @@ class MintRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    schema_version: Literal[1] = 1
+    schema_version: Literal[1] = Field(default=1, description="the request schema version, `1`")
     _validate_schema_version = field_validator("schema_version", mode="before")(
         _require_schema_version_int
     )
-    input: MintInput
-    options: MintOptions = Field(default_factory=MintOptions)
+    input: MintInput = Field(
+        description="what to mint: a registered dataset (`spec_id`) or one statistical variable"
+    )
+    options: MintOptions = Field(
+        default_factory=MintOptions,
+        description="how to render the dataset. Omitted members take their defaults",
+    )

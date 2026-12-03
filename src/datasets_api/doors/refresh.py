@@ -198,8 +198,8 @@ def classify_refresh_exception(exc: BaseException) -> ProblemSpec | None:
 class FramePair(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    spec_id: str
-    content_version: str
+    spec_id: str = Field(description="the dataset id of the frame")
+    content_version: str = Field(description="the content version of the frame")
 
 
 class RefreshFrameRequest(BaseModel):
@@ -208,28 +208,43 @@ class RefreshFrameRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    spec_id: str = Field(pattern=r"^(?:spec|ops)_[^/\s]+$", max_length=200)
-    content_version: str = Field(pattern=r"^(?:cv|ocv)_[^/\s]+$", max_length=200)
+    spec_id: str = Field(
+        description="the dataset id of the frame, a `spec_` id. An `ops_` id is refused",
+        pattern=r"^(?:spec|ops)_[^/\s]+$",
+        max_length=200,
+    )
+    content_version: str = Field(
+        description="the content version of the frame, a `cv_` id",
+        pattern=r"^(?:cv|ocv)_[^/\s]+$",
+        max_length=200,
+    )
 
 
 class FrameCurrent(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    status: Literal["current"] = "current"
+    status: Literal["current"] = Field(
+        default="current",
+        description="`current` when the named frame is the current frame of its rendering",
+    )
     frame: FramePair = Field(description="the named frame, which is its rendering's current one")
 
 
 class FrameMoved(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    status: Literal["moved"] = "moved"
+    status: Literal["moved"] = Field(
+        default="moved", description="`moved` when another frame is now current for the rendering"
+    )
     frame: FramePair = Field(description="the current frame of the named frame's rendering")
 
 
 class FramePending(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    status: Literal["pending"] = "pending"
+    status: Literal["pending"] = Field(
+        default="pending", description="`pending` when the rebuild runs as a queued operation"
+    )
     operation_id: str = Field(description="the queued rebuild, pollable on the operations route")
     retry_after_s: float = Field(description="seconds to wait before calling again")
 
@@ -720,6 +735,25 @@ def answer_frame_refresh(
     )
 
 
+_REFRESH_DESCRIPTION = """\
+Say whether a named frame is still the current frame of its dataset, rebuilding the dataset when its data has moved or \
+its stored head is too old. The answer has one of three `status` values: `current` when the named frame is current, \
+`moved` with the current frame of the same rendering when its content version differs, and `pending` when the rebuild \
+is too large to finish inside the request. A `pending` answer names a queued operation; call again after \
+`retry_after_s`, or poll the operation with `GET /api/datasets/operations/{operation_id}`. A call made while that \
+operation is queued or running names the same operation and queues nothing. The response is not cached.
+
+The call is open to the site's own live refresh only. It names a frame by its `spec_` id, because a frame an analysis \
+produced (an `ops_` id) cannot be refreshed. A frame taken down still refreshes to the current frame.
+
+A caller without the refresh grant answers `403` with code `refresh_not_permitted`. An unknown id answers `404` with \
+code `spec_not_found`, and an unknown version `404` with code `snapshot_not_found`. An `ops_` id answers `422` with \
+code `frame_not_refreshable`. A derived frame whose options were not recorded, or whose renderings no longer make one \
+frame, answers `422` with code `rendering_not_recorded`. A busy work pool answers `503` with code \
+`service_unavailable`; retry it.
+"""
+
+
 def build_refresh_door(
     *,
     deps: DepsCell,
@@ -738,7 +772,13 @@ def build_refresh_door(
     ).require(Grant.refresh)
     router = APIRouter(route_class=granted_route_class(require_refresh))
 
-    @router.post("/api/datasets/frames/refresh", response_model=FrameRefreshResponse)
+    @router.post(
+        "/api/datasets/frames/refresh",
+        response_model=FrameRefreshResponse,
+        summary="Refresh a dataset frame",
+        description=_REFRESH_DESCRIPTION,
+        response_description="Whether the frame is current, has moved, or awaits a rebuild.",
+    )
     async def refresh_frame(body: RefreshFrameRequest) -> JSONResponse:
         """Whether the named dataset frame is still its rendering's current frame. Answers
         `current`, `moved` with the current frame, or `pending` with the queued rebuild."""
