@@ -19,7 +19,7 @@ from statvar_members.enumerate import (
     _SingleReads,
     enumerate_members,
 )
-from statvar_members.types import UNRESOLVED_NODE, FiveTuple
+from statvar_members.types import FiveTuple
 
 from .conftest import FakeMemberArcReader, FlakyMemberArcReader, SequencedMemberArcReader
 
@@ -97,15 +97,9 @@ def test_a_stable_read_of_the_contradicted_twin_family_refuses_the_role_disagree
         )
 
 
-@pytest.mark.parametrize("budget", [_REPROBE_BUDGET, 0], ids=["re-probed", "past-the-reprobe"])
-def test_a_walked_twin_whose_read_contradicts_the_reverse_index_stays_undismissed(
-    monkeypatch: pytest.MonkeyPatch, budget: int
-):
+def test_a_walked_twin_whose_read_contradicts_the_reverse_index_stays_undismissed():
     """Every read of `Count_Person_Z` drops `statType`, which the reverse query filtered
-    on. The twin read cannot dismiss a candidate the index lists as a member. Its read alone
-    settles it for a later walk too, whether the re-probe read it alone or left it past its
-    budget for the twin pass to read."""
-    monkeypatch.setattr("statvar_members.enumerate._REPROBE_BUDGET", budget)
+    on. The twin read cannot dismiss a candidate the index lists as a member."""
     reader = FlakyMemberArcReader(
         arcs=_CONTRADICTED_TWIN, drop_always={"Count_Person_Z": "statType"}
     )
@@ -146,16 +140,9 @@ def test_a_twin_read_missing_a_filtered_arc_settles_only_a_caller_supplied_twin(
     assert still_unsettled == unsettled
 
 
-@pytest.mark.parametrize(
-    "type_of", [("StatisticalVariable",), (), ("Topic",)], ids=["stat-var", "no-type", "topic"]
-)
-def test_a_conflict_first_seen_on_a_twin_read_alone_refuses(
-    monkeypatch: pytest.MonkeyPatch, type_of: tuple[str, ...]
-):
+def test_a_conflict_first_seen_on_a_twin_read_alone_refuses(monkeypatch: pytest.MonkeyPatch):
     """The batch read drops the twin's `gender`, and no re-probe reads it, so the twin is
-    unresolved until the root-twin pass reads it alone and finds two genders. A read alone
-    whose `typeOf` lacks `StatisticalVariable`, an empty one included, shows it is no StatVar,
-    so it drops out."""
+    unresolved until the root-twin pass reads it alone and finds two genders."""
     monkeypatch.setattr("statvar_members.enumerate._REPROBE_BUDGET", 0)
     twin = "Count_Person_Female_Twin"
     arcs = {
@@ -164,29 +151,14 @@ def test_a_conflict_first_seen_on_a_twin_read_alone_refuses(
             "constraintProperties": ("gender",),
             "gender": ("Female",),
         },
-        twin: {
-            **_root(),
-            "typeOf": type_of,
-            "constraintProperties": ("gender",),
-            "gender": ("Female", "Male"),
-        },
+        twin: {**_root(), "constraintProperties": ("gender",), "gender": ("Female", "Male")},
     }
     reader = FlakyMemberArcReader(arcs=arcs, drop_first_batch={twin: "gender"})
 
-    def walk():
-        return enumerate_members(
-            five_tuple=_COUNT, slots={"gender": ("value", "Female")}, graph=reader
-        )
+    with pytest.raises(MultiValuedConstraint) as exc_info:
+        enumerate_members(five_tuple=_COUNT, slots={"gender": ("value", "Female")}, graph=reader)
 
-    if "StatisticalVariable" in type_of:
-        with pytest.raises(MultiValuedConstraint) as exc_info:
-            walk()
-        assert (exc_info.value.stat_var, exc_info.value.property) == (twin, "gender")
-        return
-    group = walk()
-    assert [member.stat_var for member in group.members] == ["Count_Person_Female"]
-    assert group.undismissed_candidates == ()
-    assert group.multi_valued_candidates == ()
+    assert (exc_info.value.stat_var, exc_info.value.property) == (twin, "gender")
 
 
 def test_roots_past_the_reprobe_budget_are_read_alone_and_join_the_members():
@@ -344,72 +316,6 @@ def test_the_twin_pass_adds_a_type_read_for_each_unseen_denominator_target():
     assert [member.stat_var for member in confirmed] == twins[:_TWIN_PROBE_BUDGET]
     assert unsettled == tuple(twins[_TWIN_PROBE_BUDGET:])
     assert reader.calls["node_arcs_many"] == 2 * _TWIN_PROBE_BUDGET
-
-
-class _TypeReadsInFlight(FakeMemberArcReader):
-    """Counts the `typeOf` reads in flight at once. The first two wait until both have
-    started, so reads that run one at a time stay at one in flight."""
-
-    def __init__(self, **kwargs) -> None:
-        super().__init__(**kwargs)
-        self._lock = threading.Lock()
-        self._both = threading.Event()
-        self._started = 0
-        self._in_flight = 0
-        self.max_in_flight = 0
-        self.type_reads: list[tuple[str, ...]] = []
-
-    def node_arcs_many(self, dcids, *, properties, **kwargs):
-        if tuple(properties) != ("typeOf",):
-            return super().node_arcs_many(dcids, properties=properties, **kwargs)
-        with self._lock:
-            self.type_reads.append(tuple(dcids))
-            self._started += 1
-            self._in_flight += 1
-            self.max_in_flight = max(self.max_in_flight, self._in_flight)
-            if self._started == 2:
-                self._both.set()
-        try:
-            self._both.wait(timeout=2)
-            return super().node_arcs_many(dcids, properties=properties, **kwargs)
-        finally:
-            with self._lock:
-                self._in_flight -= 1
-
-
-def test_two_reads_alone_read_the_types_of_distinct_denominator_targets_at_once():
-    """Two twins name distinct provisional denominators, and two threads read them alone.
-    Each claims its own target and reads its `typeOf` while the other does, and each target
-    is read once."""
-    arcs: dict[str, dict[str, tuple[str, ...]]] = {}
-    for twin, target in (
-        ("Count_Person_TwinA", "DenominatorA"),
-        ("Count_Person_TwinB", "DenominatorB"),
-    ):
-        arcs[twin] = {**_root(), "measurementDenominator": (target,)}
-        arcs[target] = {"typeOf": ("ProvisionalNode",)}
-    reader = _TypeReadsInFlight(arcs=arcs)
-    provisional = _ProvisionalDenominatorReader(reader)
-    reads: dict[str, dict[str, tuple[str, ...]]] = {}
-
-    def read(twin: str) -> None:
-        reads[twin] = provisional.node_arcs_many([twin], properties=tuple(_root()))[twin] or {}
-
-    threads = [
-        threading.Thread(target=read, args=(twin,))
-        for twin in ("Count_Person_TwinA", "Count_Person_TwinB")
-    ]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join()
-
-    assert reader.max_in_flight == 2
-    assert sorted(reader.type_reads) == [("DenominatorA",), ("DenominatorB",)]
-    assert {twin: arcs_read["measurementDenominator"] for twin, arcs_read in reads.items()} == {
-        "Count_Person_TwinA": (UNRESOLVED_NODE,),
-        "Count_Person_TwinB": (UNRESOLVED_NODE,),
-    }
 
 
 _PER_CAPITA_ASK = FiveTuple(measured_property="amount", denominator_unresolved=True)

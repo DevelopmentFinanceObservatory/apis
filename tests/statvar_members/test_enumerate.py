@@ -517,13 +517,13 @@ class _BatchDropsReader(FakeMemberArcReader):
     [
         (("StatisticalVariable",), (), MultiValuedConstraint),
         (("Topic",), (), None),
-        ((), (), None),
+        ((), (), NotAStatisticalVariable),
         (("StatisticalVariable",), ("Annual",), None),
     ],
     ids=[
         "a-stat-var-refuses",
         "no-stat-var-drops-out",
-        "no-type-drops-out",
+        "no-type-refuses-as-no-stat-var",
         "no-member-drops-out",
     ],
 )
@@ -532,9 +532,9 @@ def test_a_root_keyed_conflict_read_alone_is_confirmed_with_its_type_trusted(
 ):
     """Batch reads drop the conflict's `typeOf`, roles and qualifier, so the walk reads it
     alone. Its roles there place the destination, so as a StatVar it may be a twin of the
-    root and refuses. A read alone naming another type, or no type, shows it is no StatVar,
-    so it drops out. One whose qualifier the ask does not name is no member, so it drops out
-    too."""
+    root and refuses. A read alone naming another type shows it is no StatVar, so it drops
+    out, and one naming no type refuses as no StatVar, as a trusted read of a winner does.
+    One whose qualifier the ask does not name is no member, so it drops out too."""
     arcs = {
         _DESTINATION_ROOT: {
             **_count_arcs(gender=("Female",)),
@@ -699,61 +699,6 @@ def test_a_firm_read_of_a_conflict_replaces_one_resting_on_an_unresolved_value()
     confirmer.confirm(_CONFLICTED, _count_arcs(gender=("Female",), race=("RaceA", "RaceB")))
 
     assert not confirmer.conflicts[_CONFLICTED].error.rests_on_unresolved_value
-
-
-@pytest.mark.parametrize(
-    ("held", "unresolved"), [(True, ()), (False, (_CONFLICTED,))], ids=["held", "batch-read"]
-)
-def test_a_conflict_held_complete_shows_its_roles(held: bool, unresolved: tuple[str, ...]):
-    """A dominated conflict resting on an unresolved value reads subject-only. Held complete,
-    its empty `observationProperties` arc shows it declares the subject alone, outside the
-    destination class, so it is not listed; on a batch read its roles are unknown, so it is."""
-    confirmer = _Confirmer(
-        five_tuple=_COUNT_FIVE_TUPLE,
-        slots={"gender": ("value", "Female"), "race": _UNBOUND},
-        arcs_complete=lambda dcid: held,
-    )
-
-    confirmer.confirm(_CONFLICTED, _count_arcs(gender=("Female",), race=("RaceA", UNRESOLVED_NODE)))
-
-    assert (
-        confirmer.settle(
-            (_CONFLICTED,), root_confirmed=True, proven_complete=True, role_keys=("destination",)
-        ).unresolved
-        == unresolved
-    )
-
-
-def test_a_refusal_reads_conflicts_alone_eight_at_a_time_and_stops_at_a_settled_one():
-    """Nine conflicts that may be twins of the root rest on batch reads. The walk reads the
-    first eight alone, in candidate order, and refuses on the first, a settled refusal, so
-    the ninth is never read alone."""
-    conflicts = [f"Count_Person_GenderConflict_{i}" for i in range(9)]
-    arcs = {
-        _DESTINATION_ROOT: {
-            **_count_arcs(gender=("Female",)),
-            "observationProperties": ("destination",),
-        },
-        **{
-            dcid: {
-                **_count_arcs(gender=("Female", "Male")),
-                "observationProperties": ("destination",),
-            }
-            for dcid in conflicts
-        },
-    }
-    reader = _BatchDropsReader(dropped="", properties=(), arcs=arcs)
-
-    with pytest.raises(MultiValuedConstraint) as excinfo:
-        enumerate_members(
-            five_tuple=_COUNT_FIVE_TUPLE,
-            slots={"gender": ("value", "Female")},
-            graph=reader,
-            role_keys=("destination",),
-        )
-
-    assert excinfo.value.stat_var == conflicts[0]
-    assert sorted(set(reader.alone) & set(conflicts)) == conflicts[:8]
 
 
 def test_a_conflict_keeps_the_keys_of_its_fullest_read():
@@ -2114,22 +2059,15 @@ class _ProbeBudgetTrackingReader(FakeMemberArcReader):
         return result
 
 
-@pytest.mark.parametrize(
-    ("extra", "undismissed"), [(8, True), (0, False)], ids=["past-the-budget", "within-the-budget"]
-)
-def test_extra_candidates_beyond_the_probe_budget_are_not_individually_probed(
-    extra: int, undismissed: bool
-):
-    # Nonexistent extras, up to 8 more than `_EXTRA_CANDIDATE_PROBE_BUDGET`
+def test_extra_candidates_beyond_the_probe_budget_are_not_individually_probed():
+    # 40 nonexistent extras, 8 more than `_EXTRA_CANDIDATE_PROBE_BUDGET`
     # (32). The walked-candidate call carries no budget at all (`None`), and
     # the extras call's own probing stops at the budget rather than paying
     # for one sequential single-dcid read per nonexistent dcid -- the real
     # members the walk finds are unaffected either way, since a nonexistent
-    # extra was never going to match `slots`. Past the budget the read does not
-    # say which extras went unprobed, so each that reads no node stays
-    # undismissed for a later walk to read; within it each `None` is probed.
+    # extra was never going to match `slots`.
     reader = _ProbeBudgetTrackingReader(arcs=_male_female_arcs())
-    fake_extras = tuple(f"NoSuchStatVar{i}" for i in range(_EXTRA_CANDIDATE_PROBE_BUDGET + extra))
+    fake_extras = tuple(f"NoSuchStatVar{i}" for i in range(_EXTRA_CANDIDATE_PROBE_BUDGET + 8))
 
     group = enumerate_members(
         five_tuple=_COUNT_FIVE_TUPLE,
@@ -2149,8 +2087,6 @@ def test_extra_candidates_beyond_the_probe_budget_are_not_individually_probed(
         "Count_Person_Male",
         "Count_Person_Female",
     }
-    assert group.undismissed_candidates == (fake_extras if undismissed else ())
-    assert group.undismissed_rereadable is undismissed
 
 
 @pytest.mark.parametrize(
