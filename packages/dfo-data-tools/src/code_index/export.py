@@ -1201,6 +1201,10 @@ def _stat_type_word_to_dict(declaration: StatTypeWordDeclaration) -> dict:
     return {"pattern": declaration.pattern.pattern, "stat_type": declaration.stat_type}
 
 
+CODE_SYSTEM_WITHOUT_CODES = "code_system_without_codes"
+"""`ExportRefused.code` for a code system whose enum the graph gives no code while a dataset
+whose every StatVar declares it is present. Each row is `(code_system, dataset)`."""
+
 DECLARED_PARENT_IN_GRAPH = "declared_parent_in_graph"
 """`ExportRefused.code` for a parent code DFO declares (`CodeSystemConfig.declared_parents`)
 once the graph holds a node of its dcid with other children or a parent of one of its
@@ -1290,10 +1294,19 @@ def _reject_shared_declared_children(config: CodeSystemConfig) -> None:
 
 
 def export_code_system(
-    reader: ExportReader, config: CodeSystemConfig, *, max_results: int = _DEFAULT_MAX_RESULTS
+    reader: ExportReader,
+    config: CodeSystemConfig,
+    *,
+    absent_datasets: Collection[str] = (),
+    max_results: int = _DEFAULT_MAX_RESULTS,
 ) -> tuple[dict, list[dict]] | None:
-    """Return a declaration and rows for `config`'s code system, or `None` for an `opt_in`
-    system whose enum the graph gives no code (`CodeSystemConfig.opt_in`).
+    """Return a declaration and rows for `config`'s code system, or `None` where the graph
+    gives its enum no code and every dataset in its `declared_by_every_statvar_of` is among
+    `absent_datasets`, the opt-in datasets the graph holds no series of
+    (`DatasetMembers.absent`). Such a system can describe no StatVar, so the index leaves it
+    out. An enum with no code raises `ExportRefused` with code `CODE_SYSTEM_WITHOUT_CODES`
+    where a dataset it lists is present, since every StatVar of that dataset declares one of
+    its codes.
 
     Add the parent codes DFO declares (`_declared_parent_row`). Derive `hierarchical` from
     parent arcs and reject disagreement with the configured value or parents outside the
@@ -1314,8 +1327,21 @@ def export_code_system(
             "code system"
         )
     dcids = sorted(set(page.dcids))
-    if not dcids and config.opt_in:
-        return None
+    if not dcids:
+        present = [
+            dataset
+            for dataset in config.declared_by_every_statvar_of
+            if dataset not in absent_datasets
+        ]
+        if config.declared_by_every_statvar_of and not present:
+            return None
+        if present:
+            raise ExportRefused(
+                f"{config.code_system}: {config.enum_dcid} enumerates no code, but every "
+                f"StatVar of {present} declares one and the graph holds their series",
+                code=CODE_SYSTEM_WITHOUT_CODES,
+                rows=[(config.code_system, dataset) for dataset in present],
+            )
 
     arcs_by_dcid = _fetch_arcs_many(reader, dcids, properties=_CODE_ARC_PROPERTIES)
     rows = []
@@ -2853,6 +2879,7 @@ def export_graph_blocks(
     whole_total_sets: Sequence[WholeTotalSet] = WHOLE_TOTAL_SETS,
     quantities: Sequence[Quantity] = QUANTITIES,
     concepts: Sequence[Concept] = CONCEPTS,
+    absent_datasets: Collection[str] = (),
     source_code_units: Mapping[tuple[str, str], UnitPin] = MappingProxyType({}),
     units: Mapping[str, Mapping[str, Collection[str | None]]] = MappingProxyType({}),
     place_units: Mapping[str, Mapping[str, Collection[tuple[str, str | None]]]] = MappingProxyType(
@@ -2868,10 +2895,11 @@ def export_graph_blocks(
     `units` and `place_units` of each variable by provenance, and `national_currencies`),
     and the parents of their constraint values into `value_parents`
     (`export_value_parents`). Each of `broad_readings` is checked against the rows of both
-    blocks (`_verify_broad_readings`). An `opt_in` system the graph gives no code is left out
-    of every block and every later check (`export_code_system`), as is each of `datasets` it
-    lists in `declared_by_every_statvar_of`, since such a dataset holds no StatVar. The index
-    loads without the dataset (`code_index.loader.parse_index`).
+    blocks (`_verify_broad_readings`). Each of `absent_datasets`, opt-in datasets the graph
+    holds no series of (`DatasetMembers.absent`), is left out of every block and check, and so
+    is each code system `export_code_system` leaves out for them. The index loads without
+    them (`code_index.loader.parse_index`). An absent dataset that is not a declared opt-in
+    dataset raises `ExportRefused`.
 
     StatVar rows carry no `datasets`, dataset rows no `members`, and the result has no stamp,
     so it does not load as an index. `export_index` completes it.
@@ -2879,9 +2907,16 @@ def export_graph_blocks(
     declarations = []
     codes = []
     code_rows_by_system: dict[str, list[dict]] = {}
+    opt_in = {dataset.id for dataset in datasets if dataset.opt_in}
+    if stray := sorted(set(absent_datasets) - opt_in):
+        raise ExportRefused(
+            f"absent datasets {stray} are not declared opt-in datasets; only an opt-in "
+            "dataset may be left out of the index"
+        )
+    datasets = [dataset for dataset in datasets if dataset.id not in absent_datasets]
     exported_systems: list[CodeSystemConfig] = []
     for config in code_systems:
-        exported = export_code_system(reader, config)
+        exported = export_code_system(reader, config, absent_datasets=absent_datasets)
         if exported is None:
             continue
         declaration, rows = exported
@@ -2889,16 +2924,6 @@ def export_graph_blocks(
         codes.extend(rows)
         code_rows_by_system[config.code_system] = rows
         exported_systems.append(config)
-    # Every StatVar of a dataset declares a code of each system listing it, so a dataset an
-    # absent system lists holds no StatVar.
-    absent = {config.code_system for config in code_systems} - code_rows_by_system.keys()
-    datasets = [
-        dataset
-        for dataset in datasets
-        if not any(
-            config.code_system in absent for config in _complete_systems(dataset, code_systems)
-        )
-    ]
     code_systems = exported_systems
     _apply_concept_groups(codes, concepts, code_rows_by_system.keys())
     _check_quantities(quantities, concepts)
@@ -2997,6 +3022,9 @@ class DatasetMembers:
 
     members: Mapping[str, tuple[str, ...]]
     dataset_of: Mapping[str, str]
+    absent: frozenset[str] = frozenset()
+    """The opt-in datasets the graph holds no series of, which `members` leaves out and the
+    index leaves out (`export_index`)."""
 
 
 def resolve_dataset_members(
@@ -3005,6 +3033,7 @@ def resolve_dataset_members(
     declared: Collection[str],
     listed: Collection[str],
     covered: Collection[str],
+    opt_in: Collection[str] = (),
 ) -> DatasetMembers:
     """The members of each of `declared`, resolved downward from the declarations.
 
@@ -3012,10 +3041,14 @@ def resolve_dataset_members(
     names it. Any other declared id, each of `listed` and each covered provenance no declared
     Dataset owns is its own sole member.
 
+    A declared id in `opt_in` (`DatasetDeclaration.opt_in`) whose members hold no covered
+    provenance is absent (`DatasetMembers.absent`), whether or not the graph holds its
+    `Dataset` node: a graph need not import an opt-in dataset.
+
     Raises `ExportRefused` with code `DATASET_MEMBER_CLAIMED_TWICE` for a covered provenance
     two of these claim, its `rows` each the provenance followed by its claimants, sorted, and
-    with code `DATASET_WITHOUT_MEMBERS` for a declared Dataset that owns no covered provenance,
-    its `rows` each `(dataset,)`."""
+    with code `DATASET_WITHOUT_MEMBERS` for a declared Dataset that is not opt-in and owns no
+    covered provenance, its `rows` each `(dataset,)`."""
     declared_ids = sorted(set(declared))
     typed = reader.node_arcs_many(declared_ids, properties=["typeOf"])
     dataset_nodes = {
@@ -3048,7 +3081,10 @@ def resolve_dataset_members(
     owned: dict[str, list[str]] = defaultdict(list)
     for provenance, dataset in dataset_of.items():
         owned[dataset].append(provenance)
-    empty = [(dataset,) for dataset in sorted(dataset_nodes) if not owned.get(dataset)]
+    absent = frozenset(
+        dataset for dataset in set(opt_in).intersection(declared_ids) if not owned.get(dataset)
+    )
+    empty = [(dataset,) for dataset in sorted(dataset_nodes - absent) if not owned.get(dataset)]
     if empty:
         raise ExportRefused(
             f"declared Datasets hold no covered provenance: {_capped(empty)}; a declared "
@@ -3059,8 +3095,9 @@ def resolve_dataset_members(
     members = {
         dataset: tuple(sorted(owned[dataset])) if dataset in dataset_nodes else (dataset,)
         for dataset in declared_ids
+        if dataset not in absent
     }
-    return DatasetMembers(members=members, dataset_of=dataset_of)
+    return DatasetMembers(members=members, dataset_of=dataset_of, absent=absent)
 
 
 def check_member_series(
@@ -3148,13 +3185,15 @@ def export_index(
     whole_totals: Mapping[str, WholePopulationTotal] = WHOLE_POPULATION_TOTALS,
     whole_total_sets: Sequence[WholeTotalSet] = WHOLE_TOTAL_SETS,
     listed_datasets: Collection[str] = (),
+    absent_datasets: Collection[str] = (),
     source_code_units: Mapping[tuple[str, str], UnitPin] = MappingProxyType({}),
 ) -> dict:
     """Build the index document: the graph blocks (`export_graph_blocks`), with the StatVars
     `coverage` assigns to `listed_datasets` as listed rows (`listed_dcids`), each row's
     provenances from `coverage`, every party of `coverage` with its kind, class, group and
     whole markers (`export_parties`, read through `party_reader`), each dataset row's members
-    from `coverage`, and the stamp.
+    from `coverage`, and the stamp. `absent_datasets` are the opt-in datasets the graph holds
+    no series of, which the index leaves out (`export_graph_blocks`).
 
     The stamp holds only what the blocks determine and `graph_endpoint`: an empty
     `exported_at` and no `coverage_build`, which `graph_release.views` fills from the release
@@ -3182,6 +3221,7 @@ def export_index(
         variable_aliases=variable_aliases,
         stat_type_words=stat_type_words,
         whole_total_sets=whole_total_sets,
+        absent_datasets=absent_datasets,
         source_code_units=source_code_units,
         units=coverage.units,
         place_units=coverage.place_units,

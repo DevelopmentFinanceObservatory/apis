@@ -41,6 +41,7 @@ from code_index.declarations import (
     WholeWindow,
 )
 from code_index.export import (
+    CODE_SYSTEM_WITHOUT_CODES,
     DECLARED_PARENT_IN_GRAPH,
     PARTY_KIND_UNRESOLVED,
     PARTY_PARENT_CYCLE,
@@ -702,68 +703,33 @@ def _graph_without_flat_codes(*kept: str) -> _FakeGraph:
 
 
 @pytest.mark.parametrize(
-    ("opt_in", "kept", "absent"),
+    ("kept", "absent_datasets", "refusal"),
     [
-        pytest.param(True, (), True, id="opt-in-no-codes"),
-        pytest.param(True, ("SysFlatA",), False, id="opt-in-partial-children"),
-        pytest.param(False, (), False, id="not-opt-in-no-codes"),
+        pytest.param((), (_TEST_PROVENANCE,), None, id="no-codes-dataset-absent"),
+        pytest.param(("SysFlatA",), (_TEST_PROVENANCE,), None, id="partial-children-absent"),
+        pytest.param((), (), CODE_SYSTEM_WITHOUT_CODES, id="no-codes-dataset-present"),
     ],
 )
-def test_only_an_opt_in_system_the_graph_gives_no_code_exports_as_absent(opt_in, kept, absent):
-    """An opt-in system's dataset may not be imported, so its declared parent then has no
-    children to hold. A graph holding any of its codes, or a system that is not opt-in, keeps
-    the refusal of a declared parent's missing children."""
+def test_only_a_system_with_no_codes_and_only_absent_datasets_exports_as_absent(
+    kept, absent_datasets, refusal
+):
+    """A system whose datasets the graph does not hold, and which it gives no code, can
+    describe no StatVar. One with codes keeps every check, so a declared parent's missing
+    child refuses, and one with no codes refuses where its dataset is present."""
     graph = _graph_without_flat_codes(*kept)
-    config = dataclasses.replace(_FLAT_WITH_PARENT, opt_in=opt_in)
 
-    if absent:
-        assert export_code_system(graph, config) is None
+    if not kept and absent_datasets:
+        assert export_code_system(graph, _FLAT_WITH_PARENT, absent_datasets=absent_datasets) is None
+        return
+    with pytest.raises(ExportRefused) as refused:
+        export_code_system(graph, _FLAT_WITH_PARENT, absent_datasets=absent_datasets)
+    if refusal is None:
+        assert "does not enumerate" in str(refused.value)
     else:
-        with pytest.raises(ExportRefused, match="does not enumerate"):
-            export_code_system(graph, config)
-
-
-def test_the_index_leaves_out_an_opt_in_system_and_dataset_the_graph_does_not_hold():
-    """No declaration, code or default of the absent system reaches the index, nor the
-    dataset whose every StatVar would declare it, and the index loads without both."""
-    opt_in_provenance = "provenance/OptInDataset"
-    graph = _graph_without_flat_codes()
-    for row in graph.forward_arcs.values():
-        if "sysFlat" in row.get("constraintProperties", ()):
-            row["constraintProperties"] = tuple(
-                prop for prop in row["constraintProperties"] if prop != "sysFlat"
-            )
-            del row["sysFlat"]
-    opt_in_system = dataclasses.replace(
-        _FLAT_WITH_PARENT,
-        opt_in=True,
-        declared_by_every_statvar_of=(opt_in_provenance,),
-        defaults=(DeclaredDefault(code="SysFlatBoth", when_bound_under=(), when_named=("both",)),),
-    )
-    opt_in_dataset = dataclasses.replace(
-        _TEST_DATASETS[0], id=opt_in_provenance, label="Opt-in dataset", opt_in=True, rank=1
-    )
-
-    document = export_index(
-        graph,
-        party_reader=graph,
-        coverage=_covered(graph),
-        datasets=(*_TEST_DATASETS, opt_in_dataset),
-        partly_stated_values=(),
-        graph_endpoint="https://fake.example",
-        code_systems=(_HIERARCHICAL, opt_in_system),
-        measure_axes=(),
-        total_groups={},
-        whole_totals={},
-        whole_total_sets=(),
-        party_kind_overrides={},
-    )
-
-    assert [row["code_system"] for row in document["declarations"]] == ["sysHier"]
-    assert {row["code_system"] for row in document["codes"]} == {"sysHier"}
-    assert [row["id"] for row in document["datasets"]] == [_TEST_PROVENANCE]
-    index = parse_index(document)
-    assert index.code_by_dcid("SysFlatBoth") is None
+        assert (refused.value.code, refused.value.rows) == (
+            refusal,
+            (("sysFlat", _TEST_PROVENANCE),),
+        )
 
 
 def test_the_export_refuses_an_open_slot_default_listed_before_a_named_one():

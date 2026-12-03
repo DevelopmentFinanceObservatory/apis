@@ -109,15 +109,14 @@ class CodeSystemConfig:
     the system must carry one. `declared_parents` lists the parent codes DFO declares where the
     graph holds none (`DeclaredParent`). Each exports uncoded.
 
-    `opt_in` marks a system only opt-in datasets declare (`DatasetDeclaration.opt_in`), which a
-    graph holds only once it imports one of them. Where the graph enumerates none of its codes,
-    the export leaves the system out: no declaration, no code rows, no declared parents, and no
-    check of `expected_hierarchical` or `defaults` (`code_index.export.export_code_system`). It
-    also leaves out each dataset in `declared_by_every_statvar_of`, which can hold no StatVar
-    without one of the system's codes (`code_index.export.export_graph_blocks`). Search then
-    reads the system as holding no codes. Where the graph enumerates any of its
-    codes, the system exports and is checked as any other, so a partly imported system still
-    refuses. A system that is not `opt_in` is exported and checked whatever the graph holds.
+    A graph need not import an opt-in dataset (`DatasetDeclaration.opt_in`), and one it holds
+    no series of is absent (`code_index.export.resolve_dataset_members`). A system whose enum
+    the graph gives no code is left out of the index when every dataset in
+    `declared_by_every_statvar_of` is absent: no declaration, no code rows, no declared
+    parents, and no check of `expected_hierarchical` or `defaults`. Search then reads the
+    system as holding no codes. The export refuses an enum with no code where one of those
+    datasets is present, and exports and checks a system with codes whatever its datasets
+    (`code_index.export.export_code_system`).
 
     `table_local` and `nested_within` reach the declaration when the index loads
     (`code_index.loader.parse_index`, `CodeSystemDeclaration.table_local`,
@@ -143,7 +142,6 @@ class CodeSystemConfig:
     declared_parents: tuple[DeclaredParent, ...] = ()
     table_local: bool = False
     nested_within: tuple[tuple[str, str], ...] = ()
-    opt_in: bool = False
 
 
 CRS = "provenance/OECDCreditorReportingSystem"
@@ -404,8 +402,6 @@ CODE_SYSTEMS: tuple[CodeSystemConfig, ...] = (
         absent_reading="not_declared",
         declared_by_every_statvar_of=(_IATI,),
         plain_name="transaction type",
-        # IATI is opt-in, and a graph that has not imported it enumerates no transaction type.
-        opt_in=True,
         # A transaction type is IATI's record of the step a flow took, and only IATI codes it.
         table_local=True,
         # The types share the CRS measure partitions, so the partition label would call

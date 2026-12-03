@@ -24,8 +24,10 @@ from code_index import scope_conventions
 from code_index.composites import provenance_datasets
 from code_index.declarations import CRS_INCLUSIVE, WholePopulationTotal, WholeWindow
 from code_index.export import (
+    CODE_SYSTEM_WITHOUT_CODES,
     DATASET_MEMBER_CLAIMED_TWICE,
     DATASET_MEMBERS_SHARE_SERIES,
+    DATASET_WITHOUT_MEMBERS,
     SOURCE_CODE_UNIT_DRIFT,
     WHOLE_MARKER_IN_COMPOSITE,
     DatasetMembers,
@@ -736,6 +738,14 @@ def test_dfo_parts_key_a_declared_dataset_by_the_provenances_part_of_it() -> Non
             None,
             id="members-share-a-place-keyed-series",
         ),
+        pytest.param(
+            (),
+            False,
+            False,
+            DATASET_WITHOUT_MEMBERS,
+            ((_LEDGER,),),
+            id="dataset-that-is-not-opt-in-without-members",
+        ),
     ],
 )
 def test_dfo_inputs_refuse_dataset_members_that_do_not_partition_the_dataset(
@@ -757,6 +767,107 @@ def test_dfo_inputs_refuse_dataset_members_that_do_not_partition_the_dataset(
     else:
         ((dataset, *_key, first, second),) = refused.value.rows
         assert (dataset, first, second) == (_LEDGER, _NORTH, _SOUTH)
+
+
+_IATI = "dataset/InternationalAidTransparencyInitiative"
+_IATI_PUBLISHER = "provenance/IATIPublisher"
+_IATI_FACET = "iati-publisher"
+
+
+def _iati_release(*, node: bool, covered: bool) -> tuple[PlatformParts, Declarations]:
+    """The slice under its declarations plus IATI's own and its `iatiTransactionType` system,
+    whose enum the slice gives no code. `node` adds IATI's `Dataset` node. `covered` moves the
+    series of one CRS variable to `_IATI_PUBLISHER`, a provenance part of that node."""
+    parts = slice_platform_parts()
+    nodes: list[tuple[str, str, str]] = []
+    part_of: list[tuple[str, str]] = []
+    facets = parts.facets.to_pylist()
+    series = parts.series.to_pylist()
+    if node:
+        nodes.append((_IATI, "IATI", "Dataset"))
+    if covered:
+        nodes.append((_IATI_PUBLISHER, "IATI publisher", "Provenance"))
+        part_of.append((_IATI_PUBLISHER, _IATI))
+        (crs_facet,) = [row for row in facets if row["provenance"] == _CRS]
+        facets.append({**crs_facet, "facet_id": _IATI_FACET, "provenance": _IATI_PUBLISHER})
+        moved = min(
+            row["variable_measured"] for row in series if row["facet_id"] == crs_facet["facet_id"]
+        )
+        for row in series:
+            if row["variable_measured"] == moved:
+                row["facet_id"] = _IATI_FACET
+    node_rows = pa.table(
+        {
+            "subject_id": pa.array([dcid for dcid, _, _ in nodes], pa.string()),
+            "name": pa.array([name for _, name, _ in nodes], pa.string()),
+            "types": pa.array([[kind] for _, _, kind in nodes], pa.list_(pa.string())),
+            "value": pa.array([None] * len(nodes), pa.string()),
+            "authored": pa.array([False] * len(nodes), pa.bool_()),
+        }
+    )
+    edges = pa.table(
+        {
+            "subject_id": pa.array([subject for subject, _ in part_of], pa.string()),
+            "predicate": pa.array(["isPartOf"] * len(part_of), pa.string()),
+            "object_id": pa.array([parent for _, parent in part_of], pa.string()),
+            "provenance": pa.array(["provenance/DFOOntology"] * len(part_of), pa.string()),
+        }
+    )
+    iati_parts = dataclasses.replace(
+        parts,
+        facets=conform_part(pa.Table.from_pylist(facets), name="facets"),
+        series=conform_part(pa.Table.from_pylist(series), name="series"),
+        nodes=conform_part(
+            pa.concat_tables([parts.nodes.cast(node_rows.schema), node_rows]), name="nodes"
+        ),
+        edges=conform_part(pa.concat_tables([parts.edges.cast(edges.schema), edges]), name="edges"),
+    )
+    (iati,) = [dataset for dataset in DECLARATIONS.datasets if dataset.id == _IATI]
+    (transaction_type,) = [
+        config
+        for config in DECLARATIONS.code_systems
+        if config.code_system == "iatiTransactionType"
+    ]
+    declarations = dataclasses.replace(
+        SLICE_DECLARATIONS,
+        datasets=(*SLICE_DECLARATIONS.datasets, iati),
+        code_systems=(*SLICE_DECLARATIONS.code_systems, transaction_type),
+    )
+    return iati_parts, declarations
+
+
+@pytest.mark.parametrize(
+    "node", [pytest.param(False, id="no-dataset-node"), pytest.param(True, id="dataset-node")]
+)
+def test_dfo_parts_leave_out_an_opt_in_dataset_the_release_holds_no_series_of(node: bool) -> None:
+    """A release need not import an opt-in dataset. Without its series the index leaves out the
+    dataset and the code system its enum gives no code, with that system's declared parent and
+    defaults, and loads."""
+    parts, declarations = _iati_release(node=node, covered=False)
+
+    inputs = dfo_inputs(parts, declarations)
+    built = build_dfo_parts(inputs, SLICE_BASE_PARTIES)
+    document = json.loads(gzip.decompress(built.code_index_blocks))
+
+    assert _IATI not in {row["id"] for row in document["datasets"]}
+    assert "iatiTransactionType" not in {row["code_system"] for row in document["declarations"]}
+    assert parse_index(document).code_by_dcid("IATITransactionTypeDisbursements") is None
+    assert inputs.datasets.absent == {_IATI}
+
+
+def test_dfo_parts_refuse_an_opt_in_dataset_with_series_and_no_codes_of_its_system() -> None:
+    """Every StatVar of a present IATI declares a transaction type, so an enum with no code
+    refuses rather than dropping IATI's StatVars."""
+    parts, declarations = _iati_release(node=True, covered=True)
+
+    with pytest.raises(PlatformRefusal) as refused:
+        build_dfo_parts(dfo_inputs(parts, declarations), SLICE_BASE_PARTIES)
+
+    assert (refused.value.code, refused.value.detail_code, refused.value.rows) == (
+        "code_index_export_refused",
+        CODE_SYSTEM_WITHOUT_CODES,
+        (("iatiTransactionType", _IATI),),
+    )
 
 
 _KEYS = 50_000

@@ -199,7 +199,8 @@ def dfo_inputs(platform: PlatformParts, declarations: Declarations) -> DfoInputs
     where an edge names a node the `nodes` part lacks, or with code `code_index_export_refused`
     where the declared datasets' members do not resolve (`resolve_dataset_members`) or two
     members of one dataset hold the same series (`check_member_series`), carrying the
-    export's code, rows and count of rows left out.
+    export's code, rows and count of rows left out. An opt-in dataset with no covered series
+    is absent (`DatasetMembers.absent`), and the code index leaves it out (`export_index`).
     """
     empty = [
         name
@@ -220,6 +221,7 @@ def dfo_inputs(platform: PlatformParts, declarations: Declarations) -> DfoInputs
             declared=[dataset.id for dataset in declarations.datasets],
             listed=declarations.listed_datasets,
             covered=set(facet_provenances.values()),
+            opt_in=[dataset.id for dataset in declarations.datasets if dataset.opt_in],
         )
         witnesses, conflicts = _member_series(platform.series, facet_provenances, datasets)
         check_member_series(witnesses, datasets.dataset_of, conflicts=conflicts)
@@ -401,6 +403,7 @@ def _code_index_document(
         ),
         party_reader=party_reader,
         code_systems=declarations.code_systems,
+        absent_datasets=inputs.datasets.absent,
         measure_axes=declarations.measure_axes,
         measure_partition_labels=declarations.measure_partition_labels,
         measure_nouns=declarations.measure_nouns,
