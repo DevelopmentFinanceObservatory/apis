@@ -343,7 +343,7 @@ An unknown id answers `404` with code `spec_not_found`, an unknown version `404`
 and a digest the version does not list `404` with code `artifact_not_found`. A version taken down answers `410` \
 with code `snapshot_revoked`, and a file whose working copy has aged out `410` with code `artifact_expired`. A \
 caller who has spent its allowance answers `429` with code `allowance_exhausted`. A spent daily budget, or a copy \
-already under way, answers `503` with code `service_unavailable`; retry after the `Retry-After` delay.
+already under way, answers `503` with code `service_unavailable`. Retry after the `Retry-After` delay.
 """
 
 

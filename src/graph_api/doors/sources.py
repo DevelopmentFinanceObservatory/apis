@@ -322,7 +322,7 @@ async def get_documentation(
         Path(
             description=(
                 "the identifier of a Dataset or Provenance node, such as "
-                "`provenance/OECDCreditorReportingSystem`, without a `dcid:` prefix; at most "
+                "`provenance/OECDCreditorReportingSystem`, without a `dcid:` prefix, at most "
                 "512 characters"
             )
         ),
@@ -455,7 +455,7 @@ tell "unknown" from "none". `document_errors` lists a Markdown document the sour
 that the API could not serve.
 
 Use `GET /api/graph/sources` to find the `ref` of a dataset or provenance, and `GET /api/graph/node/{dcid}` \
-for the node itself. `license` and `licence` hold the same block; `licence` is the preferred \
+for the node itself. `license` and `licence` hold the same block, and `licence` is the preferred \
 spelling.
 
 The answer is cached for 300 seconds and carries an `ETag`, or answers `no-store` when the \
@@ -479,7 +479,8 @@ admits, with their provenances and card facts (description, licence type, update
 years covered and URL), and the provenances it excludes because another Data Commons \
 supersedes them. UN agencies are left out when the deployment does not serve the UN origin.
 
-The list is complete: it has no count and no pagination. Pass the `ref` of a dataset entry, or of one of its provenances, to \
+The list is complete, with no count and no pagination. Pass the `ref` of a dataset entry, or \
+of one of its provenances, to \
 `GET /api/graph/documentation/{dcid}` to read its documentation, and \
 `GET /api/graph/node/{dcid}/members` with `relation=datasets` to list one source's datasets.
 

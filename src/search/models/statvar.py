@@ -139,18 +139,13 @@ class SentenceFacts(StrictModel):
 class ResolvedStatVars(StrictModel):
     """`resolved.stat_vars`: how many StatVars the answer holds, how many a Datasets mint of the answer's definition serves, and the dates the answer serves over them.
 
-    The members stay off the wire; `POST /api/datasets/{id}/members` lists the ones a mint serves.
+    The members stay off the wire. `POST /api/datasets/{id}/members` lists the ones a mint serves.
 
     `member_count` is the population confirmed to carry observations at the resolve's probe entities, among the members the shape's bindings admit. It can fall below the admitted count: a member can carry no observation at the resolved place, and a role-bearing shape reads one role class of the members, folding breakdowns into totals. On a standard shape it can be a floor, because the code index does not source members for every shape family. An answer naming one member of a family too large for one read stops once that member is confirmed. A merge across places publishes the largest of its members' counts, a lower bound of the union. `member_count_exact` records which of these applies.
 
     `served_count` is the number of StatVars a Datasets mint of the definition serves. It is set whenever Search settled the membership the mint resolves, and null when Search answers from members it could not settle, which the part flags with a `membership_unverified` warning.
     """
 
-    # `resolved.stat_vars` on the wire: how many StatVars the answer holds, how many a
-    # Datasets mint of the Spec's definition serves, and the dates the answer serves over
-    # them. The members themselves stay off the wire; `POST /api/datasets/{id}/members`
-    # lists the ones a mint serves.
-    #
     # member_count is the population confirmed to carry observations at this
     # resolve's own probe entities, among the members the shape's bindings admit.
     # resolved.shape.member_count states that admitted population only where no
@@ -171,15 +166,12 @@ class ResolvedStatVars(StrictModel):
     # of Kenya and Uganda") publishes max() of its members' own member_count
     # rather than the sum, since the same StatVar is typically confirmed at
     # every member's own place and summing would double-count the
-    # intersection -- max() is a true lower bound of the union. member_count_exact
-    # records which of these applies.
+    # intersection. max() is a true lower bound of the union. member_count_exact records
+    # which of these applies.
     #
-    # served_count is the mint's own count, a function of the definition alone: the
-    # StatVars a Datasets mint of `definition` serves, the length of its
-    # `trace.resolved_stat_vars`. It is stated whenever Search settled the membership the
-    # mint resolves: a family the code index decides, or a family the mint's member walk
-    # settled for this definition. Null when Search answers from members it could not
-    # settle, which the part flags with a `membership_unverified` warning.
+    # served_count is a function of the definition alone: the length of its
+    # `trace.resolved_stat_vars`. Search settles the membership either from a family the code
+    # index decides or from a family the mint's member walk settled for this definition.
 
     member_count: int = Field(
         description=(

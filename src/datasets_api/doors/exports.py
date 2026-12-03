@@ -219,10 +219,10 @@ def build_exports_door(
             "columns, or have not built the dataset yet.\n\n"
             "A repeat request for the same frame, format and bundle returns the same facts and "
             "spends nothing. A new export spends one unit of the daily pin budget, and a caller without the pin "
-            "grant also one unit of its own daily allowance; a spent allowance answers `429` "
+            "grant also spends one unit of its own daily allowance. A spent allowance answers `429` "
             "with code `allowance_exhausted` and a `Retry-After` header naming the reset, and a "
             "spent budget answers `503` with code `service_unavailable`. A CSV or Excel export is limited to "
-            "250,000 rows and answers `422` with code `over_ceiling` beyond that; a Parquet "
+            "250,000 rows and answers `422` with code `over_ceiling` beyond that. A Parquet "
             "export has no row limit. A frame whose sources do not allow redistribution "
             "answers `403` with code `licence_not_redistributable`. A request that waits "
             "too long for another request preparing the same export answers `503` with code "
@@ -356,8 +356,8 @@ def build_export_link_door(*, deps: DepsCell) -> DoorContribution:
         summary="Download an export",
         description=(
             "Redirect to the file of an export that `POST /api/datasets/exports` prepared. The "
-            "`302` answer carries a storage URL signed for five minutes and is never cached; "
-            "follow the redirect to get the bytes. The link needs no key and does not expire, "
+            "`302` answer carries a storage URL signed for five minutes and is never cached. "
+            "Follow the redirect to get the bytes. The link needs no key and does not expire, "
             "and the route never renders a file.\n\n"
             "An unknown export id answers `404` with code `not_found`. A version taken down "
             "since the export was prepared answers `410` with code `snapshot_revoked`, and a "
@@ -371,7 +371,7 @@ def build_export_link_door(*, deps: DepsCell) -> DoorContribution:
         export_id: Annotated[
             str,
             Path(
-                description="the `export_id` of the prepare response: `exp_` and 32 lowercase "
+                description="the `export_id` of the prepare response, `exp_` and 32 lowercase "
                 "hexadecimal digits"
             ),
         ],

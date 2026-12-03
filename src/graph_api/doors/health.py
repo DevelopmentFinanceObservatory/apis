@@ -66,7 +66,7 @@ async def get_capabilities(request: Request) -> Response:
 _HEALTH_DESCRIPTION = """\
 Return `200` with `status` `ok`, the commit the service was built from and its capability \
 version while the service is running. Use it as a liveness probe. It reads no data, so it \
-says nothing about whether the graph itself answers; `GET /api/graph/capabilities` reports \
+says nothing about whether the graph itself answers. `GET /api/graph/capabilities` reports \
 the data builds the service has loaded."""
 
 _CAPABILITIES_DESCRIPTION = """\
@@ -79,7 +79,7 @@ a deployment sets the timeouts and pool size.
 can cache its understanding of the API against it. `data_builds` moves whenever the data is \
 refreshed and leaves `capability_version` alone.
 
-The answer is cached for 300 seconds and carries an `ETag`; send it back in `If-None-Match` \
+The answer is cached for 300 seconds and carries an `ETag`. Send it back in `If-None-Match` \
 to receive `304`. While the service is still starting, or the graph generation is unknown, the \
 `data_builds` members it cannot yet name are `null` and the answer is not cached."""
 

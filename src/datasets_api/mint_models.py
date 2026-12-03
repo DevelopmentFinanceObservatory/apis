@@ -152,7 +152,7 @@ class UnitRequestBindingBase(BaseModel):
     model_config = ConfigDict(extra="forbid")
     currency: Annotated[str, Field(pattern=r"^[A-Z]{3}$")] | UnitCurrencyRole = Field(
         description=(
-            "the currency to convert into: an upper-case ISO 4217 code, or a `role` object "
+            "the currency to convert into, either an upper-case ISO 4217 code or a `role` object "
             "naming the entity role whose current currency is meant"
         )
     )
@@ -339,7 +339,7 @@ class GroupbyOptions(BaseModel):
 
     Every other summable axis the frame decodes is summed away, `stat_var` included. `by` names what
     a caller wants to see. Each entry names a code system, a role column, `stat_var`, or a column
-    every frame carries; any other name refuses with `rollup_not_summable`. `sum` is the only
+    every frame carries. Any other name refuses with `rollup_not_summable`. `sum` is the only
     operation.
 
     `levels` rolls a kept hierarchical axis up to one depth of its parent chain before the sum: each
@@ -584,13 +584,13 @@ def party_totals_field() -> Any:
 
 
 class MintOptions(BaseModel):
-    """Options that shape the rendered file. They change the rendering and never the dataset's identity.
+    """Options that shape the rendered file. The dataset's identity does not depend on them.
 
     `format`, `bundle`, `pivot`, `columns`, `groupby` and `without_party_totals` are the live
     options. A `groupby.by` entry that names no summable axis, or a roll-up that would double count,
     refuses with `rollup_not_summable`, naming the axis and the precondition. A `columns` entry
     naming an enrichment field the deployment has disabled refuses with `capability_unavailable`.
-    A list that names only enrichment fields keeps every default column and adds those; a list that
+    A list that names only enrichment fields keeps every default column and adds those. A list that
     mixes a table column with an enrichment selects only what it names. Without a pivot, a list that
     names no decoded column keeps all of them, and the written order follows the long layout
     whatever order the list names.
@@ -667,7 +667,7 @@ class MintOptions(BaseModel):
     bundle: bool = Field(
         default=True,
         description=(
-            "true packs the data file with its citation and metadata into one archive; false "
+            "true packs the data file with its citation and metadata into one archive, and false "
             "serves the bare data file"
         ),
     )

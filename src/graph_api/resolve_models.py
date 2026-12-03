@@ -68,17 +68,17 @@ class ResolveRequest(BaseModel):
     kinds: list[EntityKind] = Field(
         default=list(DEFAULT_RESOLVE_KINDS),
         min_length=1,
-        description="the kinds of entity to admit, from `country`, `continent`, `subregion`, `continental_union`, `place_other`, `organisation`, `aggregate`, `group`, `code` and `other`; every kind but `code` and `other` when left out. Add `code` to search the code index",
+        description="the kinds of entity to admit, from `country`, `continent`, `subregion`, `continental_union`, `place_other`, `organisation`, `aggregate`, `group`, `code` and `other`. Left out, every kind but `code` and `other` is admitted. Add `code` to search the code index",
     )
     code_system: str | None = Field(
         default=None,
         min_length=1,
         max_length=RESOLVE_TEXT_MAX_LENGTH,
-        description="the dcid of one code system, such as `CRSPurposeCodeEnum`, to which a `code` search is narrowed; needs `code` in `kinds`, and every system when left out",
+        description="the dcid of one code system, such as `CRSPurposeCodeEnum`, to which a `code` search is narrowed. It needs `code` in `kinds`, and every system is searched when left out",
     )
     expand: list[Literal["members"]] = Field(
         default=[],
-        description="`[\"members\"]` to put a group's or region's members inline in place of the link to the members list; nothing is expanded when left out",
+        description="`[\"members\"]` to put a group's or region's members inline in place of the link to the members list. Nothing is expanded when left out",
     )
 
     @field_validator("code_system")
@@ -116,7 +116,7 @@ class EntityRef(ResponseModel):
     ref: str = Field(description="the entity's dcid")
     label: str = Field(description="the entity's name")
     kind: Kind | None = Field(
-        description="the entity's kind; null for a `not_held` entity, which the graph holds no node to classify"
+        description="the entity's kind, null for a `not_held` entity, which the graph holds no node to classify"
     )
 
 
@@ -150,34 +150,34 @@ class ResolveResult(ResponseModel):
     )
     entity: EntityRef | None = Field(
         default=None,
-        description="the entity for `resolved`; the id the resolver named for `not_held`; null otherwise",
+        description="the entity for `resolved`, the id the resolver named for `not_held`, null otherwise",
     )
     matched: Matched | None = Field(
-        default=None, description="the listed text the input matched; null unless `resolved`"
+        default=None, description="the listed text the input matched, null unless `resolved`"
     )
     reading: Reading | None = Field(
         default=None,
-        description='`members` when the text names a group\'s members, such as "EU countries", else `entity`; null unless `resolved`',
+        description='`members` when the text names a group\'s members, such as "EU countries", else `entity`, null unless `resolved`',
     )
     projection: Projection | None = Field(
         default=None,
-        description="the cut of members `member_count` counts, for a group or region; null otherwise",
+        description="the cut of members `member_count` counts, for a group or region, null otherwise",
     )
     member_count: int | None = Field(
         default=None,
-        description="how many members the group or region has under `projection`; null for anything else, and for a region the membership policy does not hold",
+        description="how many members the group or region has under `projection`, null for anything else and for a region the membership policy does not hold",
     )
     members: str | list[NodeRef] | None = Field(
         default=None,
-        description='the path of the members list, or the members themselves (at most 256) when the request sent `expand: ["members"]`; null for anything else',
+        description='the path of the members list, or the members themselves (at most 256) when the request sent `expand: ["members"]`, null for anything else',
     )
     candidates: list[EntityRef] | None = Field(
         default=None,
-        description="the entities the text could mean, in the resolver's order; null unless `ambiguous`",
+        description="the entities the text could mean, in the resolver's order, null unless `ambiguous`",
     )
     near_matches: list[EntityRef] | None = Field(
         default=None,
-        description="up to 3 other entities of the requested kinds that share the name, or hints for a person when `not_found`; null when there are none",
+        description="up to 3 other entities of the requested kinds that share the name, or hints for a person when `not_found`, null when there are none",
     )
 
 

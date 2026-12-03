@@ -3,9 +3,10 @@
 For each surface in `PROSE_ENFORCED`, every operation needs a summary and a description set on its
 route, every parameter a description, every field of every schema those operations reach a
 description, and a response for each status the code registry binds codes to on its endpoint,
-listing those codes. No description, summary or tag text names an internal: a Python module, class or function, an
-environment variable, an internal package, a repository file path, a deployment host, bucket or
-service, or a route outside the published API. `docs/api-prose.md` sets out how to write each.
+listing those codes. No description, summary or tag text names an internal: a Python module,
+class or function, an environment variable, an internal package, a repository file path, a
+deployment host, bucket or service, or a route outside the published API. `docs/api-prose.md`
+sets out how to write each.
 """
 
 from __future__ import annotations

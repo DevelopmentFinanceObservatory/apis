@@ -581,7 +581,7 @@ class PostedRecipe(Recipe):
     """A recipe a client posts, with its frame or alone to `PUT /api/datasets/frames/{spec_id}/{content_version}/recipe`.
 
     The recipe's `left_out` is computed by the server, so a posted recipe that states it is refused
-    at `left_out`. A recipe holds no `warnings`; a posted `warnings` is refused at `warnings`. A
+    at `left_out`. A recipe holds no `warnings`, and a posted `warnings` is refused at `warnings`. A
     posted recipe that states `frozen` is refused there.
     """
 
@@ -628,7 +628,7 @@ class PublishFrameRequest(BaseModel):
     role_keys: list[Annotated[str, Field(max_length=MAX_CELL_CHARS)]] = Field(
         max_length=MAX_ROLE_KEYS,
         description=(
-            "the role column keys of the frame; an empty list is a valid subject-only frame "
+            "the role column keys of the frame. An empty list is a valid subject-only frame "
             f"with no role columns. At most {MAX_ROLE_KEYS} entries, each at most "
             f"{MAX_CELL_CHARS} characters"
         ),
@@ -825,9 +825,7 @@ class PublishFrameResponse(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    schema_version: Literal[1] = Field(
-        default=1, description="contract schema version; exactly 1 for v1"
-    )
+    schema_version: Literal[1] = Field(default=1, description="the contract schema version, `1`")
     published: PublishedFrameCoordinates = Field(description="where the frame is recorded")
     recipe: PublishedRecipeHashes | None = Field(
         default=None,

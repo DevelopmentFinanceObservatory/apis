@@ -74,7 +74,7 @@ class ArtifactEntry(ResponseModel):
         default=None,
         exclude_if=is_none,
         description="the facts that guard analysis calls over the frame this frame-layout file "
-        "holds stored with its link. Stated on each entry "
+        "holds, stored with its link. Stated on each entry "
         "of `GET /api/datasets/{id}/{content_version}` whose file states them, and absent on "
         "every entry of the other doors",
     )
@@ -117,9 +117,7 @@ class Manifest(ResponseModel):
         extra="forbid", json_schema_extra={"$id": f"{_SCHEMA_BASE}/manifest.json"}
     )
 
-    schema_version: Literal[1] = Field(
-        default=1, description="contract schema version; exactly 1 for v1"
-    )
+    schema_version: Literal[1] = Field(default=1, description="the contract schema version, `1`")
     definition: dict[str, object] = Field(
         description="the definition this version was built from, as registered"
     )
@@ -129,7 +127,7 @@ class Manifest(ResponseModel):
         "same content always has the same identifier",
     )
     prepared_at: AwareDatetime = Field(
-        description="an RFC 3339 instant: when the version was first built. Every later "
+        description="the RFC 3339 instant the version was first built. Every later "
         "build or re-render of the version reports the same instant"
     )
     coverage: dict[str, object] = Field(
@@ -146,12 +144,12 @@ class Manifest(ResponseModel):
     )
     warnings: list[dict[str, object]] = Field(
         default_factory=list,
-        description="notes on the data that the API still serves; an empty list when there are "
+        description="notes on the data that the API still serves. An empty list when there are "
         "none",
     )
     diagnostics: list[dict[str, object]] = Field(
         default_factory=list,
-        description="notes on this response alone, such as a shortcut taken to answer; an empty "
+        description="notes on this response alone, such as a shortcut taken to answer. An empty "
         "list when there are none",
     )
     artifacts: list[ArtifactEntry] = Field(
@@ -186,7 +184,7 @@ class Manifest(ResponseModel):
         default=None,
         exclude_if=is_none,
         description="the facts that guard analysis calls over the frame the listed "
-        "frame-layout file holds stored with the file's "
+        "frame-layout file holds, stored with the file's "
         "link. Absent when no listed file states them and when two listed files state "
         "different ones; each artifact entry the snapshot route lists then states its own",
     )
@@ -208,9 +206,7 @@ class OptionsEnvelope(ResponseModel):
         extra="forbid", json_schema_extra={"$id": f"{_SCHEMA_BASE}/options-envelope.json"}
     )
 
-    schema_version: Literal[1] = Field(
-        default=1, description="contract schema version; exactly 1 for v1"
-    )
+    schema_version: Literal[1] = Field(default=1, description="the contract schema version, `1`")
     definition: dict[str, object] = Field(
         description="the definition the options belong to, as registered"
     )
@@ -231,7 +227,7 @@ class OptionsEnvelope(ResponseModel):
     )
     warnings: list[dict[str, object]] = Field(
         default_factory=list,
-        description="notes on the data that the API still serves; an empty list when there are "
+        description="notes on the data that the API still serves. An empty list when there are "
         "none",
     )
     trace: dict[str, object] = Field(
@@ -250,12 +246,12 @@ class ServedMember(ResponseModel):
         pattern=r"^dcid:",
         description="the variable's identifier, prefixed `dcid:`, as the manifest trace lists it",
     )
-    label: str | None = Field(description="the variable's name; null when the graph holds none")
+    label: str | None = Field(description="the variable's name. Null when the graph holds none")
     roles: list[str] = Field(
-        description="the roles the variable declares; an empty list when it declares none"
+        description="the roles the variable declares. An empty list when it declares none"
     )
     constraints: dict[str, str | None] = Field(
-        description="each property that narrows the variable, with its value; null when the "
+        description="each property that narrows the variable, with its value. Null when the "
         "variable leaves the property unbound"
     )
 
@@ -276,9 +272,7 @@ class MembersEnvelope(ResponseModel):
         extra="forbid", json_schema_extra={"$id": f"{_SCHEMA_BASE}/members-envelope.json"}
     )
 
-    schema_version: Literal[1] = Field(
-        default=1, description="contract schema version; exactly 1 for v1"
-    )
+    schema_version: Literal[1] = Field(default=1, description="the contract schema version, `1`")
     spec_id: str = Field(pattern=r"^spec_", description="the spec the members were resolved for")
     members: list[ServedMember] = Field(
         description="the variables a build would serve, sorted by `ref`"
@@ -329,7 +323,7 @@ class DescribedProperty(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     ref: str = Field(description="the dimension's identifier")
-    label: str | None = Field(description="the dimension's name; null when none is known")
+    label: str | None = Field(description="the dimension's name. Null when none is known")
 
 
 class DescribedValue(BaseModel):
@@ -338,7 +332,7 @@ class DescribedValue(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     ref: str = Field(description="the value's identifier")
-    label: str | None = Field(description="the value's name; null when none is known")
+    label: str | None = Field(description="the value's name. Null when none is known")
     variables: int = Field(
         ge=0, description="the number of the version's variables with data that hold the value"
     )
@@ -378,7 +372,7 @@ class PinRequest(BaseModel):
 
 
 class PinnedArtifact(ResponseModel):
-    """A file now held without expiry."""
+    """A file held without expiry."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -389,11 +383,11 @@ class PinnedArtifact(ResponseModel):
     artifact_digest: str = Field(
         pattern=r"^sha256:", description="the file's digest, prefixed `sha256:`"
     )
-    pinned_at: str = Field(description="an RFC 3339 instant: when the file was pinned")
+    pinned_at: str = Field(description="the RFC 3339 instant the file was pinned")
 
 
 class PinResponse(ResponseModel):
-    """The file a pin request now holds without expiry."""
+    """The file a pin request holds without expiry."""
 
     model_config = ConfigDict(
         extra="forbid", json_schema_extra={"$id": f"{_SCHEMA_BASE}/pin-response.json"}
@@ -466,27 +460,19 @@ class OperationEnvelope(ResponseModel):
 
 class OperationResource(ResponseModel):
     # Maintainer notes (not published):
-    # `GET /api/datasets/operations/{operation_id}`'s poll response. The
-    # capability document reports `operation_envelope_active: true`, and this
-    # is the shape the route returns for a known operation id in `pending`,
-    # `running`, or `done` state. A `failed` operation raises the platform's
-    # ordinary refusal path instead (`operation_failed`), and an unknown or
-    # unauthorized-`done` id answers 404 `operation_not_found` -- neither
-    # returns this shape.
+    # `GET /api/datasets/operations/{operation_id}` returns this shape for a known operation id
+    # in `pending`, `running` or `done` state, and the capability document reports
+    # `operation_envelope_active: true`. A `failed` operation takes the platform's ordinary
+    # refusal path (`operation_failed`, a bare RFC 9457 body, as `operation_not_found` does on
+    # this route, per the registry's `datasets.operations` mapping). An unknown or unauthorized
+    # `done` id answers 404 `operation_not_found`. Neither returns this shape.
     #
-    # `manifest` is set only once `operation.status == "done"`: the same
-    # manifest a synchronous mint returns, read at poll time
-    # (`datasets_api.doors.meta`'s operations route reuses `datasets_api
-    # .doors.snapshot.read_snapshot_manifest` against the operation's own
-    # stored `subject_id`/`content_version`). `error` models a `failed`
-    # operation's outcome inline with this resource's own shape, but the
-    # door never populates it: a `failed` operation raises the platform's
-    # ordinary refusal path instead (`operation_failed`, a bare RFC 9457
-    # body, the same pattern `operation_not_found` already uses on this
-    # route -- see the registry's own `datasets.operations` mapping), so a
-    # poll never reaches this model at all once the underlying operation
-    # has failed. `error` stays declared for schema completeness -- this is
-    # a contract-stable, immutable-`$id` shape -- but no code path fills it.
+    # `manifest` is set once `operation.status == "done"`. It is the manifest a synchronous
+    # mint returns, read at poll time (`datasets_api.doors.meta`'s operations route reuses
+    # `datasets_api.doors.snapshot.read_snapshot_manifest` against the operation's stored
+    # `subject_id` and `content_version`). `error` would model a `failed` operation's outcome
+    # inline, but no code path fills it, because a failed operation never reaches this model.
+    # It stays declared because the shape is contract-stable under an immutable `$id`.
     """The answer to a poll of a background build: its state and, once it is `done`, the manifest."""
 
     model_config = ConfigDict(

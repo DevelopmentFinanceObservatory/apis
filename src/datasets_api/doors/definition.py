@@ -1228,7 +1228,7 @@ SERVING_EXCEPTION_EXEMPLARS: tuple[BaseException, ...] = tuple(
 door does."""
 
 
-_ID_PATH = Path(description="the dataset id: `spec_` followed by 32 lowercase hexadecimal digits")
+_ID_PATH = Path(description="the dataset id, `spec_` followed by 32 lowercase hexadecimal digits")
 
 
 def build_definition_door(*, deps: DepsCell) -> DoorContribution:
@@ -1262,7 +1262,7 @@ def build_definition_door(*, deps: DepsCell) -> DoorContribution:
             "strong `ETag`, and a repeat request with `If-None-Match` answers `304`. A build "
             "over the inline budget answers `202` with an operation to poll at "
             "`GET /api/datasets/operations/{operation_id}`, and one beyond the background "
-            "ceilings answers `422` with code `over_ceiling`; "
+            "ceilings answers `422` with code `over_ceiling`. "
             "`GET /api/datasets/capabilities` publishes both. An unregistered id answers "
             "`404` with code `spec_not_found`. A full service answers `503` with code "
             "`service_unavailable`, which a client can retry."
@@ -1282,7 +1282,7 @@ def build_definition_door(*, deps: DepsCell) -> DoorContribution:
             "with its state and, when unavailable, the reason. Read it before you ask for a "
             "rendering with `GET /api/datasets/{id}` or `POST /api/datasets`. The response "
             "also carries the coverage and warnings of the version.\n\n"
-            "The route takes no query parameters; any query key answers `400` with code "
+            "The route takes no query parameters. Any query key answers `400` with code "
             "`request_invalid`. Use `POST /api/datasets/{id}/options` for an id that is not "
             "registered. Reading the options records the version and advances the dataset's "
             "head, as `GET /api/datasets/{id}` does, so the call can run a build. An "
@@ -1339,7 +1339,7 @@ def build_definition_door(*, deps: DepsCell) -> DoorContribution:
             "members served, and the count and digest of the whole family. Use it to inspect "
             "what a definition covers before you mint it.\n\n"
             "The body is optional. Send the canonical `definition` when the id is not "
-            "registered; the service reads it as `POST /api/datasets` does and registers "
+            "registered. The service reads it as `POST /api/datasets` does and registers "
             "nothing. A `definition` that does not hash to the id in the path answers `422` "
             "with code `spec_id_mismatch`, and an unregistered id sent with no `definition` answers "
             "`404` with code `spec_not_found`. Members that cannot be resolved answer `422` "

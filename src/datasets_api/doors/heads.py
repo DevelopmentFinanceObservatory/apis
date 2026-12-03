@@ -221,7 +221,7 @@ def build_heads_door(*, deps: DepsCell) -> DoorContribution:
             f"Return, for each `spec_id` asked, the content version that a stored read "
             f"would serve now, or null. Use it to find out cheaply whether a dataset has a "
             f"current stored version before you fetch it with `GET /api/datasets/{{id}}`. "
-            f"The check reads and writes nothing else: it starts no rebuild and renews no "
+            f"The check starts no rebuild and renews no "
             f"file.\n\n"
             f"Ask for 1 to {HEADS_MAX} distinct ids, as repeated `spec_id` query parameters, "
             f"in the order you want the answers. Any other query parameter, a repeated id, "
@@ -240,7 +240,7 @@ def build_heads_door(*, deps: DepsCell) -> DoorContribution:
             Query(
                 description=(
                     "a dataset id (`spec_` and 32 lowercase hexadecimal digits). Repeat the "
-                    f"parameter for each dataset, up to {HEADS_MAX} distinct ids; at least one "
+                    f"parameter for each dataset, up to {HEADS_MAX} distinct ids. At least one "
                     "is required"
                 ),
                 json_schema_extra={

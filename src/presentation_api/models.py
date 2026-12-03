@@ -235,8 +235,9 @@ _RESOLVED_PAYLOAD_DESCRIPTION = (
     "the revision's stored resolved payload, verbatim: the catalogue envelope "
     "{schema_version, catalog_version, component_id, revision, provenance, component}, "
     "validated against the catalogue release's envelope schema when minted. "
-    "GET /api/presentation/release serves the pinned release's envelope_schema and the component_schemas its component field $refs by $id; "
-    "every payload this door serves carries that pinned catalog_version."
+    "GET /api/presentation/release serves the pinned release's envelope_schema and the "
+    "component_schemas its component field $refs by $id. Every payload this door serves "
+    "carries that pinned catalog_version."
 )
 
 

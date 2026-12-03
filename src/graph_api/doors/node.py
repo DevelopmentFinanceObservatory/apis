@@ -833,10 +833,10 @@ async def get_nodes(body: NodesRequest, deps: GraphDepsDep, request: Request) ->
 
 _DCID_PARAMETER = (
     "the node's identifier, such as `country/NGA` or `CRSPurposeCode12220`, without a "
-    "`dcid:` prefix; at most 512 characters"
+    "`dcid:` prefix, and at most 512 characters"
 )
 _AS_OF_PARAMETER = (
-    "an ISO 8601 date at which to read a group's or region's membership; today when left out. "
+    "an ISO 8601 date at which to read a group's or region's membership, and today when left out. "
     "A membership that records no dates refuses a date with `400`, and other kinds of node "
     "ignore it"
 )
@@ -851,9 +851,9 @@ its member path is listed in `gaps`.
 Use `POST /api/graph/nodes` to read several nodes in one request, and \
 `GET /api/graph/schema/node/{dcid}` to read the raw arcs of a node and its neighbours in the \
 model. A group or region takes `as_of` to date its membership. Take `dcid` from a resolve \
-result or a dataset; a `dcid:` prefix does not match.
+result or a dataset. A `dcid:` prefix does not match.
 
-A node with no failed read is cached for 300 seconds and carries an `ETag`; a node with a gap \
+A node with no failed read is cached for 300 seconds and carries an `ETag`. A node with a gap \
 from a failed read answers `no-store`. `GET /api/graph/capabilities` reports the timeout and \
 the 512-character limit on `dcid`.
 

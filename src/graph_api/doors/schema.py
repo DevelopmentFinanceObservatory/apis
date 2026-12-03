@@ -1233,7 +1233,7 @@ async def get_schema_node(
         Path(
             description=(
                 "the identifier of any node the graph holds, such as `age`, `crsPurpose` or "
-                "`country/USA`, without a `dcid:` prefix; at most 512 characters"
+                "`country/USA`, without a `dcid:` prefix, at most 512 characters"
             )
         ),
     ],
@@ -1256,7 +1256,7 @@ async def get_schema_usage_un_system(deps: GraphDepsDep, request: Request) -> Re
 
 
 _BUILD_ERRORS = """\
-While the first build after a graph release is still running the route answers `503` with \
+While the first build after a graph release is running the route answers `503` with \
 code `service_unavailable`, `cause.code` `schema_building` and a `Retry-After` of 5 seconds. \
 A build that passes its deadline answers `504` with code `timeout`. A graph that is limiting \
 reads answers `503` with `cause.code` `upstream_rate_limited` and its `Retry-After`. All of \
@@ -1274,7 +1274,7 @@ members (`sub_class_of`, `range_includes` and so on), the other properties it ho
 
 Use `GET /api/graph/schema/terms` for the list of terms without their arcs, and \
 `GET /api/graph/schema/node/{{dcid}}` for a node the document does not hold. The document is \
-large; the first request after a graph release builds it and takes longer than later ones.
+large. The first request after a graph release builds it and takes longer than later ones.
 
 The answer is cached for 300 seconds, carries an `ETag` and is served gzip-compressed to \
 clients that accept it.
@@ -1342,11 +1342,11 @@ Errors worth knowing: a deployment that does not serve the UN origin answers `40
 `not_found` and `cause.code` `origin_not_served`, and retrying does not help."""
 
 _SCHEMA_NODE_DESCRIPTION = """\
-Return one node of the graph, base, UN or DFO, with its schema neighbours: `centre` is the \
+Return one node of the graph, base, UN or DFO, with its schema neighbours. `centre` is the \
 node with every outgoing arc, and `nodes` holds the nodes it points at, the subclasses and \
 properties that point at it, the members of a value list, and for a Class every class below \
 it. Use it for a term `GET /api/graph/schema` does not hold, such as the base property `age` \
-or a UN series, and `GET /api/graph/node/{dcid}` for the node's envelope instead.
+or a UN series, and `GET /api/graph/node/{dcid}` for the node's envelope.
 
 Lists are cut at 1,000 entries, and `capped` names each listing the view cut and the property \
 it was listed through. A centre property with more than 100 values, or a literal over 2,000 \
@@ -1358,9 +1358,10 @@ The answer is cached for 300 seconds and carries an `ETag`.
 Errors worth knowing: a `dcid` over 512 characters answers `400` with code `request_invalid`. \
 A node no deployment holds answers `404` with code `not_found` and `cause.code` \
 `node_not_held`, and an id of the UN origin on a deployment that does not serve it answers \
-`404` with `cause.code` `origin_not_served`; neither is safe to retry. A node whose centre \
-answer passes 8 MiB, any other graph read of its view that passes 2 MiB, or whose paged answer does not advance, answers `500` with code \
-`internal_error` and `cause.code` `node_view_too_large` or `graph_not_advancing`. A read that \
+`404` with `cause.code` `origin_not_served`. Neither is safe to retry. A centre answer over \
+8 MiB, any other graph read of the view over 2 MiB, or a paged answer that does not advance \
+answers `500` with code `internal_error` and `cause.code` `node_view_too_large` or \
+`graph_not_advancing`. A read that \
 outlasts the deadline answers `504` with code `timeout`. A busy view pool, or a graph that is \
 limiting reads, answers `503` with code `service_unavailable` and is safe to retry."""
 
@@ -1371,11 +1372,11 @@ as `findings`. Each finding names its `row`, the `field` it is about, a machine-
 `dcid` the code index serves with the definition it serves. Use `GET /api/graph/schema/search` \
 to look up a term to put in a row.
 
-The check takes rows in order from the first and may stop before the end: `rows_checked` says \
+The check takes rows in order from the first and may stop before the end. `rows_checked` says \
 how many it checked, counted from the first row, and at least one row is always checked. When \
 it is less than the rows sent, send the remaining rows again from that index. A row names at \
 most 16 constraint properties and 4 observation properties, and each string is at most 512 \
-characters; an empty string counts as absent. `GET /api/graph/capabilities` reports these \
+characters, and an empty string counts as absent. `GET /api/graph/capabilities` reports these \
 limits.
 
 Each process runs two checks at once. A third answers `503` with code `service_unavailable`, \

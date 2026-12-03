@@ -58,7 +58,7 @@ class CoverageDimension(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     label: str = Field(
-        description="the dimension's name: a role such as `financingRecipient`, or `years`"
+        description="the dimension's name, a role such as `financingRecipient`, or `years`"
     )
     count: int = Field(description="how many distinct members the dimension holds")
     axis: RoleAxis | None = Field(
@@ -606,7 +606,7 @@ class WarningModel(BaseModel):
         exclude_if=_is_none,
         description=(
             "stat_vars_summed only: the family's label, the string a chart shows for "
-            "`stat_var_ref`: the measure partition's label, then its bound slots' labels. "
+            "`stat_var_ref`, made of the measure partition's label and then its bound slots' labels. "
             "Absent when neither has a label"
         ),
     )

@@ -53,7 +53,6 @@ class RegisterRequest(BaseModel):
     shape failure answers as a validation error.
     """
 
-    # `POST /api/datasets/register`'s body: one canonical `definition`.
     # `unsupported_schema_version` (the top-level `schema_version` field's own
     # refusal) and any other shape failure surface through the platform's
     # generic `RequestValidationError` handling.
@@ -73,7 +72,7 @@ class DefinitionResponse(ResponseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    schema_version: Literal[1] = Field(default=1, description="the contract schema version; 1")
+    schema_version: Literal[1] = Field(default=1, description="the contract schema version, `1`")
     definition: CanonicalDefinition = Field(
         description="the registered definition, as the request sent it"
     )

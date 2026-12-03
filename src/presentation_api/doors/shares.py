@@ -1049,14 +1049,14 @@ async def read_share_history(
         Query(
             ge=1,
             le=HISTORY_PAGE_MAX,
-            description=f"the most entries the page holds, 1 to {HISTORY_PAGE_MAX}; "
+            description=f"the most entries the page holds, 1 to {HISTORY_PAGE_MAX}, "
             f"{HISTORY_PAGE_DEFAULT} when left out",
         ),
     ] = HISTORY_PAGE_DEFAULT,
     before: Annotated[
         str | None,
         Query(
-            description="the `next` cursor of the previous page; the page continues after "
+            description="the `next` cursor of the previous page. The page continues after "
             "that page's last entry. The newest entries when left out"
         ),
     ] = None,
@@ -1092,7 +1092,7 @@ async def read_share_sample(
         Query(
             ge=1,
             le=SHARE_SAMPLE_MAX,
-            description=f"the most shares the sample draws, 1 to {SHARE_SAMPLE_MAX}; "
+            description=f"the most shares the sample draws, 1 to {SHARE_SAMPLE_MAX}, "
             f"{SHARE_SAMPLE_DEFAULT} when left out",
         ),
     ] = SHARE_SAMPLE_DEFAULT,
@@ -1810,7 +1810,7 @@ def build_shares_door(
             "Turn a live share into a snapshot under the same URLs. Each slot keeps the frame "
             "it serves now, pinned. Needs the share's write token in `x-dfo-write-token`. A "
             "snapshot answers as it is, and no route turns a snapshot live.\n\n"
-            "Use `PUT /api/presentation/shares/{share_id}` to change a live share instead. "
+            "Use `PUT /api/presentation/shares/{share_id}` to change a live share. "
             "Each new pinned frame spends one unit of the caller's daily pin allowance and of "
             "the shared pin budgets.\n\n"
             "Errors to handle:\n\n"
@@ -1843,7 +1843,7 @@ def build_shares_door(
             "allowance. A `card` share with several slots is stored as a `canvas` share.\n\n"
             "Use `POST /api/presentation/shares` to publish a new share. This route admits "
             "the share import principal alone, in the principal header. The first import of an "
-            "id wins: repeating it answers `200` and leaves the stored share as it is.\n\n"
+            "id wins. Repeating it answers `200` and leaves the stored share as it is.\n\n"
             "Errors to handle:\n\n"
             "- Any other caller answers `403` with code `share_import_not_permitted`.\n"
             "- An id that holds another share, or a digest another share holds, answers `409` "
@@ -1979,8 +1979,8 @@ def build_shares_door(
             "- `bundle=true` with `format=json`, or half of a named pair, answers `400` with "
             "code `request_invalid`.\n"
             "- An Excel file cannot hold some control characters, and a card whose values "
-            "carry one answers `400` with code `request_invalid`; ask for CSV or Parquet "
-            "instead."
+            "carry one answers `400` with code `request_invalid`. Ask for CSV or "
+            "Parquet."
         ),
         response_description="The slot's rows, as JSON or a data file.",
     )

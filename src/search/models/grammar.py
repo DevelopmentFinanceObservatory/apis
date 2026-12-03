@@ -89,12 +89,9 @@ class TimeWindow(StrictModel):
     `include` lists the years a read holds back by default that this window opts into, sorted and without repeats. It is absent when empty.
     """
 
-    # A date window. Absence of a bound means open-ended in that direction.
-    #
-    # `include` is the window's opt-in to years a read holds back otherwise
-    # (`materialise.held_back`), sorted and without repeats, absent when empty, so a window
-    # without it serialises with no `include` key. A window Search reads or derives
-    # for coverage carries the opt-in of the request it serves.
+    # `include` opts into the years `materialise.held_back` holds back. A window without it
+    # serialises with no `include` key. A window Search reads or derives for coverage carries
+    # the opt-in of the request it serves.
 
     start_year: int | None = Field(default=None, description="absent means open-ended start")
     end_year: int | None = Field(

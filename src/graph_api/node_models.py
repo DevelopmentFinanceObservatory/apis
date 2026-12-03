@@ -63,13 +63,13 @@ class Freshness(ResponseModel):
     member is `null`."""
 
     release_frequency: str | None = Field(
-        description="the source's release frequency as an ISO 8601 duration, such as `P1M`; null when the graph states none"
+        description="the source's release frequency as an ISO 8601 duration, such as `P1M`, null when the graph states none"
     )
     release_frequency_label: str | None = Field(
-        description="a display label for `release_frequency`, such as `Monthly`, or the duration itself when it has no label; null when `release_frequency` is null"
+        description="a display label for `release_frequency`, such as `Monthly`, or the duration itself when it has no label, null when `release_frequency` is null"
     )
     refresh_type: str | None = Field(
-        description="how this deployment refreshes the source, such as `GCPCloudRunAutomaticRefresh`, or `NoAutomaticRefresh`; null when the graph states none"
+        description="how this deployment refreshes the source, such as `GCPCloudRunAutomaticRefresh`, or `NoAutomaticRefresh`, null when the graph states none"
     )
 
 
@@ -329,7 +329,7 @@ class _Envelope(ResponseModel):
 class StatVarNode(_Envelope):
     kind: Literal["stat_var"] = Field(
         default="stat_var",
-        description="the node's kind, always `stat_var`; the detail block of this kind is `stat_var`",
+        description="the node's kind, always `stat_var`. The detail block of this kind is `stat_var`",
     )
     stat_var: StatVarBlock = Field(
         description="the variable's detail block: what it measures and where DFO holds observations of it"
@@ -339,7 +339,7 @@ class StatVarNode(_Envelope):
 class CodeSystemNode(_Envelope):
     kind: Literal["code_system"] = Field(
         default="code_system",
-        description="the node's kind, always `code_system`; the detail block of this kind is `code_system`",
+        description="the node's kind, always `code_system`. The detail block of this kind is `code_system`",
     )
     code_system: CodeSystemBlock = Field(description="the code system's detail block")
 
@@ -347,7 +347,7 @@ class CodeSystemNode(_Envelope):
 class CodeNode(_Envelope):
     kind: Literal["code"] = Field(
         default="code",
-        description="the node's kind, always `code`; the detail block of this kind is `code`",
+        description="the node's kind, always `code`. The detail block of this kind is `code`",
     )
     code: CodeBlock = Field(description="the code's detail block")
 
@@ -355,7 +355,7 @@ class CodeNode(_Envelope):
 class GroupNode(_Envelope):
     kind: Literal["group"] = Field(
         default="group",
-        description="the node's kind, always `group`; the detail block of this kind is `group`",
+        description="the node's kind, always `group`. The detail block of this kind is `group`",
     )
     group: MembershipBlock = Field(
         description="the group's membership under its declared authority"
@@ -365,7 +365,7 @@ class GroupNode(_Envelope):
 class CountryNode(_Envelope):
     kind: Literal["country"] = Field(
         default="country",
-        description="the node's kind, always `country`; the detail block of this kind is `country`",
+        description="the node's kind, always `country`. The detail block of this kind is `country`",
     )
     country: PlaceBlock = Field(description="the country's detail block")
 
@@ -373,7 +373,7 @@ class CountryNode(_Envelope):
 class ContinentNode(_Envelope):
     kind: Literal["continent"] = Field(
         default="continent",
-        description="the node's kind, always `continent`; the detail block of this kind is `continent`",
+        description="the node's kind, always `continent`. The detail block of this kind is `continent`",
     )
     continent: PlaceBlock = Field(description="the continent's detail block")
 
@@ -381,7 +381,7 @@ class ContinentNode(_Envelope):
 class SubregionNode(_Envelope):
     kind: Literal["subregion"] = Field(
         default="subregion",
-        description="the node's kind, always `subregion`; the detail block of this kind is `subregion`",
+        description="the node's kind, always `subregion`. The detail block of this kind is `subregion`",
     )
     subregion: PlaceBlock = Field(description="the subregion's detail block")
 
@@ -389,7 +389,7 @@ class SubregionNode(_Envelope):
 class ContinentalUnionNode(_Envelope):
     kind: Literal["continental_union"] = Field(
         default="continental_union",
-        description="the node's kind, always `continental_union`; the detail block of this kind is `continental_union`",
+        description="the node's kind, always `continental_union`. The detail block of this kind is `continental_union`",
     )
     continental_union: PlaceBlock = Field(description="the continental union's detail block")
 
@@ -397,7 +397,7 @@ class ContinentalUnionNode(_Envelope):
 class PlaceOtherNode(_Envelope):
     kind: Literal["place_other"] = Field(
         default="place_other",
-        description="the node's kind, always `place_other`; the detail block of this kind is `place_other`",
+        description="the node's kind, always `place_other`. The detail block of this kind is `place_other`",
     )
     place_other: PlaceBlock = Field(description="the place's detail block")
 
@@ -405,7 +405,7 @@ class PlaceOtherNode(_Envelope):
 class OrganisationNode(_Envelope):
     kind: Literal["organisation"] = Field(
         default="organisation",
-        description="the node's kind, always `organisation`; the detail block of this kind is `organisation`",
+        description="the node's kind, always `organisation`. The detail block of this kind is `organisation`",
     )
     organisation: PartyBlock = Field(description="the organisation's detail block")
 
@@ -413,7 +413,7 @@ class OrganisationNode(_Envelope):
 class AggregateNode(_Envelope):
     kind: Literal["aggregate"] = Field(
         default="aggregate",
-        description="the node's kind, always `aggregate`; the detail block of this kind is `aggregate`",
+        description="the node's kind, always `aggregate`. The detail block of this kind is `aggregate`",
     )
     aggregate: PartyBlock = Field(description="the aggregate's detail block")
 
@@ -421,7 +421,7 @@ class AggregateNode(_Envelope):
 class UnitNode(_Envelope):
     kind: Literal["unit"] = Field(
         default="unit",
-        description="the node's kind, always `unit`; the detail block of this kind is `unit`",
+        description="the node's kind, always `unit`. The detail block of this kind is `unit`",
     )
     unit: UnitBlock = Field(description="the unit's detail block")
 
@@ -429,7 +429,7 @@ class UnitNode(_Envelope):
 class SourceNode(_Envelope):
     kind: Literal["source"] = Field(
         default="source",
-        description="the node's kind, always `source`; the detail block of this kind is `source`",
+        description="the node's kind, always `source`. The detail block of this kind is `source`",
     )
     source: SourceBlock = Field(description="the source's detail block")
 
@@ -437,7 +437,7 @@ class SourceNode(_Envelope):
 class DatasetNode(_Envelope):
     kind: Literal["dataset"] = Field(
         default="dataset",
-        description="the node's kind, always `dataset`; the detail block of this kind is `dataset`",
+        description="the node's kind, always `dataset`. The detail block of this kind is `dataset`",
     )
     dataset: SourceBlock = Field(description="the dataset's detail block")
 
@@ -445,7 +445,7 @@ class DatasetNode(_Envelope):
 class ProvenanceNode(_Envelope):
     kind: Literal["provenance"] = Field(
         default="provenance",
-        description="the node's kind, always `provenance`; the detail block of this kind is `provenance`",
+        description="the node's kind, always `provenance`. The detail block of this kind is `provenance`",
     )
     provenance: SourceBlock = Field(description="the provenance's detail block")
 
@@ -455,7 +455,7 @@ class OtherNode(_Envelope):
 
     kind: Literal["other"] = Field(
         default="other",
-        description="the node's kind, always `other`; a node of this kind has no detail block",
+        description="the node's kind, always `other`. A node of this kind has no detail block",
     )
 
 
@@ -513,7 +513,7 @@ class NodesRequest(BaseModel):
     dcids: list[Dcid] = Field(
         min_length=1,
         max_length=NODES_MAX_DCIDS,
-        description="the dcids of the nodes to read, 1 to 50, each at most 512 characters; repeats are allowed",
+        description="the dcids of the nodes to read, 1 to 50, each at most 512 characters, with repeats allowed",
     )
 
 

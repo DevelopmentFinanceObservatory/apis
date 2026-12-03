@@ -320,7 +320,7 @@ def build_render_router(
         description=(
             "Draw a stored card revision on the frame the body names, and return it as a read "
             "does, with `retention` stating how long that frame can be fetched. Nothing is "
-            "stored: the card gains no revision and its stored intent is unchanged. The frame "
+            "stored, so the card gains no revision and its intent is unchanged. The frame "
             "must be the card's own, another version of the same dataset in the same "
             "rendering, or, for a derived dataset, a frame of the same recipe.\n\n"
             "Use `GET /api/presentation/components/{component_id}` to read the card on its own "

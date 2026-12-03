@@ -38,14 +38,8 @@ class Warning(StrictModel):
     Only `observations_series_truncated`, `elected_shape_no_data`, `un_system_unavailable`, `whole_total_available`, `bilateral_reading_unavailable`, `currency_unmapped_omitted`, `deflator_missing_omitted`, `deflator_projected`, `role_scope_defaulted` and a `query_qualifier_dropped` warning naming an excluded organisation the answer counts as a party set `params`. Other codes' warnings carry only `code`, `severity` and `message`, plus `spec_id` where one applies.
     """
 
-    # A run-health signal. Note: this name shadows the Python builtin Warning.
-    #
-    # Only `observations_series_truncated`, `elected_shape_no_data`, `un_system_unavailable`,
-    # `whole_total_available`, `bilateral_reading_unavailable`, `currency_unmapped_omitted`,
-    # `deflator_missing_omitted`, `deflator_projected`, `role_scope_defaulted` and a
-    # `query_qualifier_dropped` warning naming an excluded organisation the answer counts as a
-    # party set `params`. A `None` `params` is left out of every dump, so other codes' warnings stay
-    # exactly `{code, severity, message}` plus `spec_id` where one applies.
+    # This name shadows the Python builtin `Warning`. A `None` `params` is left out of every
+    # dump.
 
     code: str = Field(
         description=(

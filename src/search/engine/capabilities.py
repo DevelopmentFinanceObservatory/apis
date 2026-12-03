@@ -158,13 +158,9 @@ class CodeIndexStamp(BaseModel):
     A caller can compare `content_hash` across two responses, such as a preview and a later download, to tell whether they resolved against the same index.
     """
 
-    # Provenance for the packaged code index this deployment's constraint
-    # resolution reads: which export, and how many codes it carries per code
-    # system. Not one of `capability_version`'s hash inputs (see
-    # `search.engine.config.settings().capability_version`, computed from static
-    # config constants alone) -- published here as its own field so a caller
-    # can compare `content_hash` across two responses (e.g. a preview and a
-    # later download) and tell whether they resolved against the same index.
+    # Not one of `capability_version`'s hash inputs, which
+    # `search.engine.config.settings().capability_version` computes from static config
+    # constants alone.
 
     model_config = ConfigDict(title="SearchCodeIndexStamp")
 

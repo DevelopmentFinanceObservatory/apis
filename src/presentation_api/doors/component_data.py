@@ -113,8 +113,8 @@ def add_component_data_route(
             "that shows no data, such as a note.\n"
             "- A frame DFO no longer holds answers `404` with code `frame_unavailable`.\n"
             "- An Excel file cannot hold some control characters, and a card whose values "
-            "carry one answers `400` with code `request_invalid`; ask for CSV or Parquet "
-            "instead."
+            "carry one answers `400` with code `request_invalid`. Ask for CSV or "
+            "Parquet."
         ),
         response_description="The card's data file, zipped unless `bundle=false`.",
         responses={

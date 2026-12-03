@@ -234,7 +234,7 @@ class FrameMoved(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     status: Literal["moved"] = Field(
-        default="moved", description="`moved` when another frame is now current for the rendering"
+        default="moved", description="`moved` when another frame is current for the rendering"
     )
     frame: FramePair = Field(description="the current frame of the named frame's rendering")
 
@@ -739,7 +739,7 @@ _REFRESH_DESCRIPTION = """\
 Say whether a named frame is still the current frame of its dataset, rebuilding the dataset when its data has moved or \
 its stored head is too old. The answer has one of three `status` values: `current` when the named frame is current, \
 `moved` with the current frame of the same rendering when its content version differs, and `pending` when the rebuild \
-is too large to finish inside the request. A `pending` answer names a queued operation; call again after \
+is too large to finish inside the request. A `pending` answer names a queued operation. Call again after \
 `retry_after_s`, or poll the operation with `GET /api/datasets/operations/{operation_id}`. A call made while that \
 operation is queued or running names the same operation and queues nothing. The response is not cached.
 
@@ -750,7 +750,7 @@ A caller without the refresh grant answers `403` with code `refresh_not_permitte
 code `spec_not_found`, and an unknown version `404` with code `snapshot_not_found`. An `ops_` id answers `422` with \
 code `frame_not_refreshable`. A derived frame whose options were not recorded, or whose renderings no longer make one \
 frame, answers `422` with code `rendering_not_recorded`. A busy work pool answers `503` with code \
-`service_unavailable`; retry it.
+`service_unavailable`, which a client can retry.
 """
 
 

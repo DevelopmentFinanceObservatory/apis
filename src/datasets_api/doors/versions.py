@@ -502,7 +502,7 @@ A page holds at most 500 versions, 100 when `limit` is left out. Follow `next_cu
 
 An unknown id answers `404` with code `spec_not_found`, and a quarantined id `500` with code `identity_quarantined`. A \
 `limit` outside 1 to 500, or a `cursor` that does not decode or came from another dataset, answers `400` with code \
-`request_invalid`. A busy read pool answers `503` with code `service_unavailable`; retry it.
+`request_invalid`. A busy read pool answers `503` with code `service_unavailable`, which a client can retry.
 """
 
 _RENDERING_NAME_DESCRIPTION = """\
@@ -515,7 +515,7 @@ The route answers only while the name is current, meaning its file is stored and
 An unknown id answers `404` with code `spec_not_found`. A frame no mint named, or one whose dataset version is not \
 stored, answers `404` with code `snapshot_not_found`. A version taken down answers `410` with code \
 `snapshot_revoked`, and a file that aged out or was replaced `410` with code `artifact_expired`. A busy read pool \
-answers `503` with code `service_unavailable`; retry it.
+answers `503` with code `service_unavailable`, which a client can retry.
 """
 
 
@@ -538,7 +538,7 @@ def build_versions_door(*, deps: DepsCell) -> DoorContribution:
             # Declared for the OpenAPI document only. `read_versions_page` enforces the range,
             # so an out-of-range value keeps its `request_invalid` refusal and `/limit` pointer.
             Query(
-                description=("the most versions the page holds, 1 to 500; 100 when left out"),
+                description=("the most versions the page holds, 1 to 500, or 100 when left out"),
                 json_schema_extra={"minimum": 1, "maximum": VERSIONS_PAGE_MAX},
             ),
         ] = VERSIONS_PAGE_DEFAULT,
@@ -587,7 +587,7 @@ def build_versions_door(*, deps: DepsCell) -> DoorContribution:
             str,
             Path(
                 description=(
-                    "the frame's `frame_version`: the dataset's own content version, or a "
+                    "the frame's `frame_version`, which is the dataset's own content version or a "
                     "`cv_` name for a file's rendering"
                 )
             ),

@@ -91,7 +91,7 @@ class ProblemIssue(BaseModel):
     )
     truncated: bool | None = Field(
         default=None,
-        description="present with `alternatives`: true when the list was cut at its cap",
+        description="present with `alternatives`, and true when the list was cut at its cap",
     )
     code: str | None = Field(
         default=None,
@@ -137,7 +137,7 @@ class ProblemDetails(BaseModel):
     )
     truncated: bool | None = Field(
         default=None,
-        description="present with `alternatives`: true when the list was cut at its cap",
+        description="present with `alternatives`, and true when the list was cut at its cap",
     )
     issues: list[ProblemIssue] | None = Field(
         default=None,
@@ -154,14 +154,14 @@ class ProblemDetails(BaseModel):
     ceiling_kind: str | None = Field(
         default=None,
         description=(
-            "for `over_ceiling`: which ceiling the request crossed, one of "
+            "on an `over_ceiling` refusal, which ceiling the request crossed, one of "
             "`member_cardinality`, `candidate_window`, `rows` or `bytes`"
         ),
     )
     count: int | None = Field(
         default=None,
         description=(
-            "for `over_ceiling`: how many the request needed, in the unit `ceiling_kind` "
+            "on an `over_ceiling` refusal, how many the request needed, in the unit `ceiling_kind` "
             "names. Under `candidate_window` it counts the candidates the read returned, at "
             "most `cap`. Left out only when the count was not measured"
         ),
@@ -169,14 +169,14 @@ class ProblemDetails(BaseModel):
     cap: int | None = Field(
         default=None,
         description=(
-            "for `over_ceiling`: the ceiling `count` crossed, in the same unit. Under "
+            "on an `over_ceiling` refusal, the ceiling `count` crossed, in the same unit. Under "
             "`candidate_window` it is the number of candidates the read was allowed"
         ),
     )
     limit_name: RegisteredLimitName | None = Field(
         default=None,
         description=(
-            "for `resource_exhausted`: the limit the request crossed, such as "
+            "on a `resource_exhausted` refusal, the limit the request crossed, such as "
             "`MAX_LINE_CHART_SERIES`"
         ),
     )
@@ -186,7 +186,7 @@ class ProblemDetails(BaseModel):
             "what to do next: `correct_and_retry` (change the request and send it again), "
             "`refresh_then_retry` (read the resource again, then retry), `retry_after_delay` "
             "(send the same request later, after any `Retry-After`) or `do_not_retry`. The "
-            "Presentation API states it on every refusal; other APIs leave it out"
+            "Presentation API states it on every refusal. Other APIs leave it out"
         ),
     )
     trace_id: str = Field(
@@ -200,7 +200,7 @@ class ProblemDetails(BaseModel):
     )
     retryable: bool = Field(
         description="true when the same request may succeed if sent again, as after a "
-        "timeout or an unavailable upstream; false when it fails again as sent, unless a "
+        "timeout or an unavailable upstream. False when it fails again as sent, unless a "
         "`Retry-After` header names a time after which it can succeed"
     )
 

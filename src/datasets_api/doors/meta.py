@@ -464,7 +464,7 @@ def build_meta_door(
                 "Return the JSON Schema of each Datasets request and response body (mint, "
                 "register, options, members, pin, operation, description values and problem "
                 "details), with the path of the capabilities document under `capabilities`. "
-                "The schemas change only when the contract changes; use "
+                "The schemas change only when the contract changes. Use "
                 "`GET /api/datasets/capabilities` for the limits and options a deployment "
                 "sets. Clients can cache the response for five minutes."
             ),
@@ -526,7 +526,7 @@ def build_meta_door(
             "`GET /api/datasets/capabilities` publishes as `operation_retention_days`. An "
             "unknown or expired id answers `404` with code `operation_not_found`. A failed "
             "operation answers `500` with code `operation_failed`, and `cause.code` holds "
-            "the reason; a retryable failure can be fixed by posting the request again, "
+            "the reason. A retryable failure can be fixed by posting the request again, "
             "which restarts the build."
         ),
         response_description="The operation's progress, or the manifest of a finished build.",

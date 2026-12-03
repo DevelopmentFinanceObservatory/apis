@@ -588,7 +588,7 @@ An unknown id answers `404` with code `spec_not_found`, and an unknown version `
 version that cannot be previewed answers `404` with code `observations_unavailable`. A version taken down answers \
 `410` with code `snapshot_revoked`, and one whose stored copy has aged out `410` with code `artifact_expired`. A \
 version too large to preview answers `422` with code `over_ceiling`. A failed graph read answers `503` with code \
-`service_unavailable`; retry it.
+`service_unavailable`, which a client can retry.
 """
 
 

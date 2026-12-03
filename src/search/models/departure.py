@@ -40,12 +40,8 @@ class Departure(StrictModel):
     Departures live on the part. The spec's rendered sentence states what the answer is, and a departure states how that differs from the request that produced it.
     """
 
-    # One way this part's answer differs from what its request asked, stated
-    # for people in `text` and for code in `code`, `asked`, and `shown`.
-    #
-    # Departures live on the part (`_PartBase.departures`).
-    # `spec.resolved.rendered_sentence` states what the answer is, and a
-    # departure states how that differs from the request that produced it.
+    # The list lives in `_PartBase.departures`. The sentence a departure is set against is
+    # `spec.resolved.rendered_sentence`.
 
     code: DepartureCode = Field(
         description=(

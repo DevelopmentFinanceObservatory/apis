@@ -710,7 +710,7 @@ class ResubmitIdentityPayload(StrictModel):
 class WholeRequest(StrictModel):
     """A request for a part's whole on one axis."""
 
-    # A request for a part's whole on one axis (`scope.whole.derive_whole`).
+    # Answered by `scope.whole.derive_whole`.
 
     axis: Literal["provider", "donor", "recipient"] = Field(
         description="the axis the whole widens: whose spending, the donor side or the recipient side"
@@ -749,12 +749,8 @@ class PartOrigin(StrictModel):
     The API writes it into each ready request that switches a part, and the part that request rebuilds carries it back, so every later switch, the way back included, starts from the same first answer. A client posts it as received.
     """
 
-    # The answer a part was first given, before a switch to another source rebuilt it:
-    # the first answer's identity, the groups its roles were asked for as, its assumptions
-    # and what its request asked of its measure and window. The API writes it into each
-    # ready request that switches a part (`ResubmitIdentityEntry.origin`), and the part that
-    # request rebuilds carries it back (`_PartBase.origin`), so every later switch, the way
-    # back included, starts from the same first answer. A client posts it as received.
+    # The API writes it into `ResubmitIdentityEntry.origin`, and the rebuilt part carries it
+    # back in `_PartBase.origin`.
 
     identity: BaseIdentity = Field(description="the first answer's Spec.definition.identity")
     entity_groups: ResubmitEntityGroups
@@ -780,9 +776,7 @@ class PartOrigin(StrictModel):
 class ResubmitIdentityEntry(StrictModel):
     """One part re-resolved from a single identity, with the text echo and operations every resubmit entry carries."""
 
-    # One part re-resolved from a single identity -- the payload
-    # `ResubmitIdentityPayload` carries, plus the text echo and operations every
-    # dataset_resubmit entry needs.
+    # The identity payload is `ResubmitIdentityPayload`.
 
     entry_kind: Literal["identity"] = Field(
         default="identity",
@@ -933,14 +927,9 @@ class ResubmitCandidatesEntry(StrictModel):
     `ordering` names the display rule this set already used, restated rather than recomputed. This entry carries no `max_candidates` field: the response's `max_candidates` is always computed by the server and is not posted back.
     """
 
-    # One part re-materialised from a posted set of competing candidate
-    # identities, through the promote path, in posted order, always. `ordering`
-    # names the display rule this set already used, restated rather than
-    # recomputed: the order rests on the bind model's election and the availability
-    # reads of the first answer, which do not round-trip -- see `Ordering` and
-    # `outcomes.CandidateSet`. This entry carries no
-    # `max_candidates` field: `CandidateSet.max_candidates` on the response is
-    # not posted back and is always server-computed, never client-supplied.
+    # The part is re-materialised through the promote path. `ordering` is restated because the
+    # order rests on the bind model's election and the availability reads of the first answer,
+    # which do not round-trip (see `Ordering` and `outcomes.CandidateSet`).
 
     entry_kind: Literal["candidates"] = Field(
         default="candidates",
@@ -1080,13 +1069,9 @@ class ResubmitParsedEntry(StrictModel):
     The text is parsed again, where a placeholder entry only restates a stub. `part` carries a required `variable_text` and its own `operations`, so this entry needs no separate top-level echo fields. Each edit costs one language-model call.
     """
 
-    # One part genuinely re-resolved through the parsed door's own per-part
-    # path, from a client-edited restatement of a sibling's own resolution
-    # inputs (`Part.restatement`) -- re-parsed, where `placeholder` only
-    # restates a stub. `part` already carries a required `variable_text` and
-    # its own `operations`, so this entry needs no separate top-level echo
-    # fields the way the other three kinds do. Costs one LLM bind per edit, the
-    # door's one entry kind that touches the LLM client at all.
+    # The restatement is `Part.restatement` of a sibling part, and the part resolves through the
+    # parsed door's per-part path. Of the four entry kinds, this is the only one that calls the
+    # LLM client, and it makes one bind per edit.
 
     entry_kind: Literal["parsed"] = Field(
         default="parsed",
@@ -1094,7 +1079,7 @@ class ResubmitParsedEntry(StrictModel):
     )
     part: ParsedPart = Field(
         description=(
-            "this part's resolution inputs -- normally a prior response part's "
+            "this part's resolution inputs, normally a prior response part's "
             "own `restatement`, posted back verbatim or edited, and resolved "
             "through the same per-part machinery the parsed door uses"
         )
@@ -1116,15 +1101,9 @@ class DatasetResubmitInput(StrictModel):
     `entries` supplies one entry per response part, in response part order, and each entry edits against its own base. The route keeps no server-side state, so every entry carries its full identity.
     """
 
-    # Re-resolve every part of a multi-variable result in one request, so an
-    # edit to one part cannot leave the other parts' composed sentence or fold
-    # stale (see `envelope.make_response` / `conjoin.combine_regions`, the
-    # combiner every entry kind here is routed through).
-    #
-    # `entries` supplies one entry per response part, in response part order;
-    # each entry edits against its own base, never a dataset-level one. There
-    # is no spec registry, so every entry carries its full identity and this
-    # door reads no server-side state.
+    # Every entry kind routes through `envelope.make_response` and `conjoin.combine_regions`,
+    # which compose the sentence and fold. There is no spec registry, so the door reads no
+    # server-side state.
 
     kind: Literal["dataset_resubmit"] = Field(
         default="dataset_resubmit",

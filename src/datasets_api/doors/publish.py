@@ -1816,7 +1816,7 @@ recipe to a frame published without one.
 Publishing the same frame again with the same `input_content_versions` answers `200` with `created` false, and \
 makes the stored file servable again if it has aged out. A frame is held for good once stored.
 
-A frame holds at most 250,000 rows. A body is at most about 123 MiB once decoded; send a large one gzipped. The call needs a `Content-Length`, and a `Content-Encoding` \
+A frame holds at most 250,000 rows. A body is at most about 123 MiB once decoded. Send a large one gzipped. The call needs a `Content-Length`, and a `Content-Encoding` \
 other than `identity` or `gzip` is refused. The caller needs the `publish` grant.
 
 A body or frame that fails validation answers `400` with code `request_invalid`, and a pointer to the fault. A frame \
@@ -1824,7 +1824,7 @@ that differs from the one stored under the same id, or lineage that differs, ans
 `publish_conflict`. A frame whose version was taken down answers `410` with code `snapshot_revoked`. A frame or body \
 past its limits answers `422` with code `over_ceiling`. A caller without the grant answers `403` with code \
 `publish_not_permitted`. A busy work pool, or a body that arrives too slowly, answers `503` with code \
-`service_unavailable`; retry it.
+`service_unavailable`, which a client can retry.
 """
 
 

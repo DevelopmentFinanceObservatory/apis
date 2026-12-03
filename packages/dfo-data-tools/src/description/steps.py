@@ -105,7 +105,7 @@ class SimpleUnit(Stored):
     # `ref` is the unit's dcid. `currency` is an ISO 4217 code, which a converted unit
     # `{currency, prices, base_year}` names in place of a dcid. `prices` says whether money is
     # in `current` or `constant` prices, and `base_year` names the year constant prices are
-    # expressed in; it is present exactly when prices are constant. `deflation_basis` says whose
+    # expressed in, and is present exactly when prices are constant. `deflation_basis` says whose
     # prices deflated a constant-price amount, the frame grammar's `DeflationBasis`. It is
     # optional and present only when prices are constant. A record holding one is of schema
     # version 3 (`description.facts.lowest_schema_version`).
@@ -185,10 +185,10 @@ class ComposedUnit(Stored):
     """A quotient's unit: the numerator's unit per the denominator's. Either side may be a variable."""
 
     numerator: SimpleUnit | VariableSide = Field(
-        description="the unit of the dividend: a unit or a variable"
+        description="the unit of the dividend, either a unit or a variable"
     )
     denominator: SimpleUnit | VariableSide = Field(
-        description="the unit of the divisor: a unit or a variable"
+        description="the unit of the divisor, either a unit or a variable"
     )
 
 
@@ -203,12 +203,12 @@ as `financingProvider`."""
 
 class LeftOut(Stored):
     # One data gap: why some data was left out, how many, and of what. The caller's own
-    # selection is a parameter and never appears here.
+    # selection is a parameter and does not appear here.
     #
     # A `pooled_entities` count is of the distinct parties of one pooled role, named in `role`,
-    # across all the step's inputs. Those parties are never among the entities the step kept.
+    # across all the step's inputs. Those parties are outside the entities the step kept.
     # Only that `of` takes a `role`, and it requires one.
-    """One data gap: why some data was left out, how many, and of what. The caller's own selection never appears here."""
+    """One data gap: why some data was left out, how many, and of what. The caller's own selection is a parameter and does not appear here."""
 
     reason: Name = Field(description="why the data was left out, as a lower-snake-case name")
     count: Count = Field(description="how many were left out")

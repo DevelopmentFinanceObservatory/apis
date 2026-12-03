@@ -132,7 +132,7 @@ class ReplayedFrameResponse(BaseModel):
 
 
 _PUT_RECIPE_DESCRIPTION = """\
-Store the recipe of a published frame and index its replay key. Use it to give a frame published without a recipe one; \
+Store the recipe of a published frame and index its replay key. Use it to give a frame published without a recipe one. \
 `POST /api/datasets/frames/publish` stores the recipe of a frame as it publishes it.
 
 The store keeps recipes in one canonical form. A body that states `schema_version` 1 is brought to that form when the \
@@ -157,7 +157,7 @@ without the grant answers `403` with code `publish_not_permitted`.
 
 _GET_REPLAY_DESCRIPTION = """\
 Return the spec id and content version of the frame stored under a replay key. Use it to reach the frame a recipe \
-replays to; `GET /api/datasets/frames/{spec_id}/{content_version}/recipe` goes the other way. The response is not cached.
+replays to. `GET /api/datasets/frames/{spec_id}/{content_version}/recipe` goes the other way. The response is not cached.
 
 The caller needs the `publish` grant. A key no recipe carries answers `404` with code `recipe_not_found`, and a \
 caller without the grant answers `403` with code `publish_not_permitted`.

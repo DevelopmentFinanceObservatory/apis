@@ -43,7 +43,7 @@ Keep module, function and environment variable names out. Refer to other routes 
 
 ## Parameters
 
-Every path, query and header parameter needs a description. Say what the value identifies or limits, its format, and what leaving it out does: "the most entries the page holds, 1 to 500; 100 when left out".
+Every path, query and header parameter needs a description. Say what the value identifies or limits, its format, and what leaving it out does: "the most entries the page holds, 1 to 500, or 100 when left out".
 
 ## Field descriptions
 

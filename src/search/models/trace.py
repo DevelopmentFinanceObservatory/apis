@@ -29,15 +29,13 @@ class ResolvedFilter(StrictModel):
 class ResolvedQualifier(StrictModel):
     """One narrowing term the request's text named, and what became of it.
 
-    `text` is the verbatim span that named it. `named` lists every code row that span names in the code index, and every measure value it names that the answer does not carry; it is empty when the text names neither. `slot` is the constraint property of the filter whose binding consumed the term, or, on an `unbound` term, the slot the answer's shape leaves unmet; it is null otherwise. `disposition` is `bound` when a final binding on a named row's code system covers it, `unbound` when a code row was named but no binding covers it or a measure value was named that the answer does not carry, and `no_vocabulary` when the term names neither. `start` and `end` locate the term in the part's variable phrase. `evidence` says what read the term, and null means a code's label or synonym matched it as the query spelled it. `operation` and `selected` describe how the term's codes combine with another term's on one code system, and the codes it asked for before that combination simplified. On an `unavailable` term, `held_by` names the datasets serving another table family that record one of its codes.
+    `text` is the verbatim span that named it. `named` lists every code row that span names in the code index, and every measure value it names that the answer does not carry. It is empty when the text names neither. `slot` is the constraint property of the filter whose binding consumed the term, or, on an `unbound` term, the slot the answer's shape leaves unmet. It is null otherwise. `disposition` is `bound` when a final binding on a named row's code system covers it, `unbound` when a code row was named but no binding covers it or a measure value was named that the answer does not carry, and `no_vocabulary` when the term names neither. `start` and `end` locate the term in the part's variable phrase. `evidence` says what read the term, and null means a code's label or synonym matched it as the query spelled it. `operation` and `selected` describe how the term's codes combine with another term's on one code system, and the codes it asked for before that combination simplified. On an `unavailable` term, `held_by` names the datasets serving another table family that record one of its codes.
     """
 
-    # One narrowing term the request's text named, and what became of it.
-    #
     # The term's text can come from the variable phrase, from the verbatim
     # `query_text`, or from an admitted qualifier tie (see
     # `_resolve_query_qualifiers`). `text` is the verbatim span of whichever
-    # source named it. `named` is every code row -- any system -- that span
+    # source named it. `named` is every code row, in any system, that span
     # names in the packaged index, and every measure value it names that the
     # answer does not carry (a dcid of the index's measure values, such as
     # `amountMobilised`);

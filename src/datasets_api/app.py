@@ -320,8 +320,8 @@ def datasets_surface(
         name="datasets",
         description=(
             "Turn a dataset definition into versioned data: mint a version, poll a long "
-            "operation, and read its manifest, observations and files. Also computes "
-            "analysis frames from stored data and prepares exports."
+            "operation, and read its manifest, observations and files. Compute "
+            "analysis frames from stored data and prepare exports."
         ),
         prefix="/api/datasets",
         router=router,

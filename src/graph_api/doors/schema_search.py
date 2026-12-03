@@ -663,7 +663,7 @@ async def get_schema_search(
         bool,
         Query(
             description=(
-                "whether to search the base Data Commons indicators too; `false` when left out, "
+                "whether to search the base Data Commons indicators too. `false` when left out, "
                 "which searches DFO's alone"
             )
         ),
@@ -672,7 +672,7 @@ async def get_schema_search(
         bool,
         Query(
             description=(
-                "whether to search the UN System Data Commons indicators too; `false` when left "
+                "whether to search the UN System Data Commons indicators too. `false` when left "
                 "out. A deployment that does not serve the UN origin ignores it"
             )
         ),
@@ -741,7 +741,7 @@ description matches, by descending `score` (at least 0.60). Each node appears on
 matched.
 
 Use it to find a term or indicator to look at or to put in a row of \
-`POST /api/graph/schema/check`; use `POST /api/graph/resolve` to turn a name into an entity \
+`POST /api/graph/schema/check`. Use `POST /api/graph/resolve` to turn a name into an entity \
 for a data request. `base` and `un` widen the indicator search to the base and UN System Data \
 Commons.
 
@@ -751,7 +751,7 @@ and types. An answer with a part unavailable is not cached.
 
 Errors worth knowing: a blank query, or one over 256 characters, answers `400` with code \
 `request_invalid`. When every part of the search fails, the route answers `503` with code \
-`service_unavailable`; if the graph is limiting reads, `cause.code` is `upstream_rate_limited` \
+`service_unavailable`. If the graph is limiting reads, `cause.code` is `upstream_rate_limited` \
 and a `Retry-After` header says when to retry. Both are safe to retry."""
 
 

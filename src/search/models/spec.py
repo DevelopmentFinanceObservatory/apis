@@ -250,35 +250,18 @@ class SpecAlternativeMeasure(StrictModel):
     It is either another populated partition from the same family as the one this Spec's own served rows exhibit, or a distinct candidate whose only difference from this Spec is `measured_property`, folded in here instead of left as a second `candidates` entry. It carries its own identity and a label that disambiguates it, and no `stat_vars`, coverage or trace. `definition` is this Spec's own identity edited onto this partition's measure axes, a projection and not a resolution.
     """
 
-    # One other measure this Spec could equally answer with (see
-    # ResolvedSpec.alternative_measures): either another populated partition
-    # from the same family as the one this Spec's own served rows exhibit, or
-    # a genuinely distinct also_plausible candidate whose only difference from
-    # this Spec is measured_property (measurement_denominator held equal),
-    # folded in here instead of left as a second candidates entry. Carries its
-    # own identity and a label that disambiguates it.
-    #
-    # `definition` is minted by editing this Spec's own already-minted
-    # identity onto this partition's measure axes (retrieval.bound_values.
-    # mint_sibling_identity), an index-scan projection, not a resolution.
-    # Carries identity and a label only: no stat_vars, no coverage, no trace.
-    # ResolvedSpec's own required fields have no defaults, so producing one as
-    # a Spec would mean fabricating a resolution that never ran.
-    #
-    # Post `definition` back as `identity` on a dataset_resubmit identity entry to
-    # switch onto this measure: the identity's own what/how slots (this
-    # partition's per-partition-declared axes included, e.g. CRS cooperation
-    # modality) name the family the packaged code index's own election
-    # recovers members from, the same recovery a resubmit of this Spec's own
-    # identity uses.
-    #
-    # `axis` names the sentence token whose menu offers the entry. A partition
-    # that differs from this Spec's only in price basis (`measurementQualifier`
-    # `Nominal` or `RealValue`) is a unit option, axis "unit", offered by the
-    # byline's unit token (binding_ref "unit:"). Every other entry is a measure
-    # option, axis "what". The measure menu holds one entry per measure
-    # whatever its price basis, so no two "what" entries differ only in price
-    # basis.
+    # The distinct candidate is an also_plausible one, with `measurement_denominator` held equal.
+    # `definition` is minted by `retrieval.bound_values.mint_sibling_identity`. `ResolvedSpec`'s
+    # required fields have no defaults, so producing a Spec here would fabricate a resolution
+    # that never ran. Posted back as `identity` on a `dataset_resubmit` identity entry,
+    # `definition` switches onto this measure: the identity's what/how slots, including a
+    # partition's own declared axes such as CRS cooperation modality, name the family the
+    # packaged code index's election recovers members from, as a resubmit of this Spec's own
+    # identity does. `axis` names the sentence token whose menu offers the entry. A partition
+    # that differs from this Spec only in price basis (`measurementQualifier` `Nominal` or
+    # `RealValue`) is a unit option, axis "unit", offered by the byline's unit token
+    # (binding_ref "unit:"). Every other entry is a measure option, axis "what", and the measure
+    # menu holds one entry per measure whatever its price basis.
 
     definition: SpecDefinition = Field(
         description="the alternative measure's own {schema_version, spec_id, identity}"
@@ -757,7 +740,8 @@ class ResolvedSpec(StrictModel):
         default=None,
         description=(
             "the coverage artifact's own data-version stamp this Spec's role-bearing "
-            "population and headline were confirmed against; None for a non-role-bearing Spec, which never consults coverage. "
+            "population and headline were confirmed against, None for a "
+            "non-role-bearing Spec, which never consults coverage. "
             "The graph-derived analogue of this stamp (graph_generation) is not itself a "
             "wire field; this is coverage's own, published because coverage is a second, "
             "independently-versioned data source an answer can be stale against"

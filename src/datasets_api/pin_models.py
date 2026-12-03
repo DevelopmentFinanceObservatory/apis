@@ -26,7 +26,7 @@ class PinRequest(BaseModel):
 
 
 class PinnedCoordinates(BaseModel):
-    """A file now held without expiry."""
+    """A file held without expiry."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -35,15 +35,13 @@ class PinnedCoordinates(BaseModel):
         description="the identifier of the version in the path, `cv_` plus a digest of its content"
     )
     artifact_digest: str = Field(description="the file's digest, prefixed `sha256:`")
-    pinned_at: str = Field(description="an RFC 3339 instant: when the file was pinned")
+    pinned_at: str = Field(description="the RFC 3339 instant the file was pinned")
 
 
 class PinResponse(BaseModel):
-    """The file a pin request now holds without expiry."""
+    """The file a pin request holds without expiry."""
 
     model_config = ConfigDict(extra="forbid")
 
-    schema_version: Literal[1] = Field(
-        default=1, description="contract schema version; exactly 1 for v1"
-    )
+    schema_version: Literal[1] = Field(default=1, description="the contract schema version, `1`")
     pinned: PinnedCoordinates = Field(description="the file that was pinned")

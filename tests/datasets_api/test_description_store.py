@@ -308,9 +308,9 @@ def test_a_stored_record_reads_on_the_shape_of_the_version_it_is_stamped(
 
 
 # The digest of `DescriptionRecord.model_json_schema()` without its annotations
-# (`strip_schema_annotations`), so a wording edit leaves it unchanged while a stored field
-# named `description` still counts. Only the current `SCHEMA_VERSION` is pinned: the digests
-# of earlier versions were computed with annotations and cannot be recomputed from this model.
+# (`strip_schema_annotations`), so a wording edit leaves it unchanged and a stored field
+# named `description` counts. Only the current `SCHEMA_VERSION` is pinned, because the digests
+# of earlier versions include annotations and this model cannot recompute them.
 _RECORD_SCHEMA_DIGESTS = {
     5: "41338e7486e9faedf9e2db806a17d873daf8b0d51af16eb19a7b89a068a71cc4",
 }

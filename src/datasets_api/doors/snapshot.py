@@ -495,7 +495,7 @@ A file stays available for 30 days after it was stored, and for good once it is 
 An unknown id answers `404` with code `spec_not_found`, an unknown version `404` with code `snapshot_not_found`, and a \
 quarantined id `500` with code `identity_quarantined`. A version taken down answers `410` with code \
 `snapshot_revoked`. A version with no file left answers `410` with code `artifact_expired`. A busy read pool answers \
-`503` with code `service_unavailable`; retry it.
+`503` with code `service_unavailable`, which a client can retry.
 """
 
 

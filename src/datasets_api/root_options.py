@@ -91,7 +91,7 @@ class RootRendering(BaseModel):
         default=None,
         max_length=32,
         description="the extra columns to read with the frame, at most 32. Left out, the frame "
-        "gets the columns its dataset's roles need; an empty list reads the stored frame alone",
+        "gets the columns its dataset's roles need. An empty list reads the stored frame alone",
     )
     groupby: GroupbyOptions | None = Field(
         default=None,

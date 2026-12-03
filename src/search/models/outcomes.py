@@ -76,12 +76,10 @@ class CandidateSet(StrictModel):
 class AmbiguousEntityCandidate(StrictModel):
     """One graph node an ambiguous query wording could name, an entry of an entity group's `candidates`."""
 
-    # One graph node an ambiguous query wording could name -- one entry of
-    # an AmbiguousEntityGroup's own `candidates`. Mirrors engine.region.result.
-    # AmbiguousEntityCandidate field-for-field, with `label` in place of that
-    # dataclass's `name` (this contract's own vocabulary for a display
-    # string, matching ResolvedEntity.label), except that it omits `group_node`
-    # and `group_name`, which only NoData.options read.
+    # Mirrors `engine.region.result.AmbiguousEntityCandidate` field for field, with `label` in
+    # place of that dataclass's `name` (this contract's word for a display string, as in
+    # `ResolvedEntity.label`). It omits `group_node` and `group_name`, which only
+    # `NoData.options` read.
 
     ref: str = Field(description="the candidate's own dcid")
     label: str = Field(description="the candidate's display name")
@@ -105,7 +103,7 @@ class AmbiguousEntityGroup(StrictModel):
     )
     candidates: list[AmbiguousEntityCandidate] = Field(
         description=(
-            "the graph candidates this wording could name -- 2+ from a real "
+            "the graph candidates this wording could name, 2+ from a real "
             "Ambiguous resolution, by construction of the resolver's own "
             "Ambiguous outcome (2+ candidates graph-confirm and none can be "
             "preferred). The schema sets no minimum, since the resolver's ambiguous "

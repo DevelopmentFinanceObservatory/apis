@@ -224,7 +224,7 @@ class ComponentBody(BaseModel):
     # `extra="forbid"` refuses an undeclared field, such as `session` or `caller`, as
     # `request_invalid` through `presentation_api.refusals.request_validation_spec`. A revise's
     # `composition_id` passes straight to `write_component`, which refuses it as `binding_invalid`,
-    # since composition membership is create-only; this model does not tell the two routes apart.
+    # since composition membership is create-only. This model does not tell the two routes apart.
     model_config = ConfigDict(extra="forbid")
 
     intent: dict[str, object] = Field(
@@ -651,7 +651,7 @@ def build_components_door(
             "`Retry-After` header.\n"
             "- A catalogue release this deployment lacks answers `503` with code "
             "`release_mismatch`, and a frame still being prepared `503` with "
-            "`service_unavailable`; both can succeed on retry."
+            "`service_unavailable`. Both can succeed on retry."
         ),
         response_description="The new card's first revision and its write token.",
         responses={201: {"model": CreateReplyResponse}},

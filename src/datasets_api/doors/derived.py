@@ -173,10 +173,10 @@ class DerivedRecipe(BaseModel):
         )
     )
     normal_form_hash: str = Field(
-        description="the hash of the recipe in its canonical form; equal recipes share it"
+        description="the hash of the recipe in its canonical form. Equal recipes share it"
     )
     replay_key: str = Field(
-        description="the key under which the computed frame is stored; the same recipe over "
+        description="the key under which the computed frame is stored. The same recipe over "
         "the same versions gives the same key"
     )
     execution_identity: str = Field(
@@ -230,7 +230,7 @@ class DerivedManifest(BaseModel):
         description="the frame's content version, `ocv_` and 32 lowercase hexadecimal digits",
     )
     retention: RetentionModel = Field(
-        description="how long the frame can still be fetched: whether it is pinned and, when "
+        description="how long the frame can still be fetched, as whether it is pinned and, when "
         "it is not, when its working-tier hold ends"
     )
     citation: CitationModel = Field(description="the sources of every root, each once")
@@ -609,10 +609,10 @@ def renew_derived_link(
 
 
 _ID_PATH = Path(
-    description="the id of the derived frame: `ops_` and 32 lowercase hexadecimal digits"
+    description="the id of the derived frame, `ops_` and 32 lowercase hexadecimal digits"
 )
 _CONTENT_VERSION_PATH = Path(
-    description="the frame's content version: `ocv_` and 32 lowercase hexadecimal digits"
+    description="the frame's content version, `ocv_` and 32 lowercase hexadecimal digits"
 )
 _DIGEST_PATH = Path(
     description="the digest of the frame's file, as the `artifact.digest` of the frame's ref "
@@ -1041,7 +1041,7 @@ def build_derived_files_door(*, deps: DepsCell) -> DoorContribution:
         description=(
             "Return the rows of a derived frame as a file, in the format, bundle and layout "
             "the query names. The query keys are `format`, `bundle` and `layout`, with the "
-            "defaults a CSV bundle; a derived frame has one layout, so `layout` takes only "
+            "defaults a CSV bundle. A derived frame has one layout, so `layout` takes only "
             "`frame`. The answer is `200` with the bytes and a `Content-Disposition` header "
             "that names the download. A CSV of 1,024 bytes or more is gzip-encoded for a "
             "client that accepts gzip.\n\n"

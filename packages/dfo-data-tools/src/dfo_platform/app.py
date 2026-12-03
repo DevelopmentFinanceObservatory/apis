@@ -146,8 +146,8 @@ class Surface:
     included, and its preflights allow any origin and `If-None-Match` whatever `cors_origins`
     lists (`dfo_platform.cors`).
 
-    `description` is the text the OpenAPI document gives the surface's tag: what the surface
-    is for, in one or two sentences (`docs/api-prose.md`). Every
+    `description` is the text the OpenAPI document gives the surface's tag. It says what the
+    surface is for, in one or two sentences (`docs/api-prose.md`). Every
     route the surface serves carries that one tag, `name` capitalised, and the operation
     id `{name}_{handler}`, so a new route leaves every other route's id as it was.
     """
@@ -191,7 +191,7 @@ Return the registry entry for a code: whether it refuses a request or warns abou
 what it means, its title and default detail, and the endpoints and channels it can appear on.
 
 The `type` member of every error body is the relative URL of this route for its code, so a \
-client can follow it to explain an error it does not handle. Codes are stable: a code keeps its \
+client can follow it to explain an error it does not handle. Codes are stable. A code keeps its \
 meaning, and a retired code's spelling stays reserved.
 
 An unknown code answers `404` with code `code_not_found`."""
@@ -449,7 +449,7 @@ def _problem_details_response(description: str) -> dict[str, Any]:
 
 
 # A code's meaning in a generated response list, where the registry definition misleads a
-# reader of the routes the code is bound to: it describes one route's use of a shared code,
+# reader of the routes the code is bound to. It describes one route's use of a shared code,
 # names internal functions, or carries maintainer rationale.
 _CODE_MEANINGS: Mapping[str, str] = MappingProxyType(
     {
@@ -471,9 +471,9 @@ _CODE_MEANINGS: Mapping[str, str] = MappingProxyType(
             "not serve. `GET /api/search/capabilities` lists the kinds it serves."
         ),
         "edit_conflict": (
-            "The component's current revision is not the one the request reads or targets: "
-            "the request names a revision that is no longer current, or the component has no "
-            "current revision."
+            "The component's current revision is not the one the request reads or targets. "
+            "Either the request names a revision that is no longer current, or the component "
+            "has no current revision."
         ),
         "members_not_held": (
             "One or more StatVars a definition names have no node in the knowledge graph, so "
@@ -599,7 +599,7 @@ def _default_response_description() -> str:
         any_route[-1] = f"or {any_route[-1]}"
     named = f" Any route can answer {', '.join(any_route)}." if any_route else ""
     return (
-        f"An error.{named} Every non-2xx response carries a problem body: branch on `code`, "
+        f"An error.{named} Every non-2xx response carries a problem body. Branch on `code`, "
         "and check `retryable` before sending the request again."
     )
 

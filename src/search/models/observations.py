@@ -147,16 +147,12 @@ class SeriesConversionFallbackExample(StrictModel):
 class ObservationSeriesConversion(StrictModel):
     """What produced a converted series' points: the recipe and table versions, and the fallback and projected markers.
 
-    The currency the points started in is omitted; `facet.unit` names the currency they are in.
+    The currency the points started in is omitted, and `facet.unit` names the currency they are in.
     """
 
-    # What produced a converted series' points: the recipe and table
-    # versions, and the fallback/projected markers a caller reads off them.
-    # Modelled on materialise.convert.ConversionRecord, whose own docstring
-    # this field's members mirror. Omits ConversionRecord.native_currency:
-    # a caller trusting or reproducing the number needs what recipe and
-    # tables produced it, not what currency it started from -- facet.unit
-    # already names the currency the points are actually in.
+    # Modelled on `materialise.convert.ConversionRecord`, whose docstring this model's members
+    # mirror. It omits `ConversionRecord.native_currency`: a caller reproducing the number needs
+    # the recipe and tables that produced it, and `facet.unit` names the currency of the points.
 
     recipe_id: str = Field(description="the id of the conversion recipe that produced these points")
     table_provenance: SeriesFacetRef = Field(
@@ -287,63 +283,22 @@ class ObservationsOmission(StrictModel):
     `pairs` and `cap` are set only for `observations_preview_too_large`: the number of series the selection holds and the ceiling it crossed. `dispatched` counts the series reads attempted, and is set for every reason reached after reads began. `empty` counts reads that carried no data, and is set only for `observations_no_points`. `hard_failed` counts reads that failed, and `facet_rejected` counts reads a bound facet filter or currency conversion rejected. Each count is null where the branch that produced the omission has no meaningful value for it.
     """
 
-    # Why a SpecObservations payload carries no series, made unconditional:
-    # every _fetch_observations call that reaches a "nothing to show" outcome
-    # sets this field instead of leaving the whole payload absent, so a client
-    # is never left guessing which of at least a dozen distinct causes
-    # produced an empty preview.
-    #
-    # reason is a warning code from search.engine.region.codes (see
-    # ObservationsOmissionReason's own docstring for the closed vocabulary and
-    # why it is duplicated here rather than imported) -- the SAME code the
-    # accompanying Warning carries when one is also emitted, so a client reads
-    # one vocabulary rather than two. Not every reason accompanies a Warning:
-    # a genuinely uninteresting omission (nothing was ever there to probe)
-    # carries no diagnostic Warning of its own, but always carries this field.
-    #
-    # The converse also holds, and the pairing is not exhaustive: a reason
-    # arriving as a bare Warning with `omitted` absent means partial coverage,
-    # not absence -- a fetch that delivered some series would never set this
-    # field, but can warn (`observations_probe_failed` on a partially hard-
-    # failed fetch, and `observations_timed_out` on one some of whose pairs
-    # crossed the deadline).
-    #
-    # Whenever `omitted` is set, SpecObservations.series is `[]`, total_obs is
-    # `0`, and truncated is `false`, so a client reading `series ?? []` and
-    # ignoring `omitted` sees an ordinary empty result, with no schema_version
-    # bump needed to stay compatible.
-    #
-    # pairs/cap: populated only for reason=="observations_preview_too_large" --
-    # the (stat_var, role_tuple) pair (or pair x elected-combination
-    # dispatch-item, or distinct-stat_var) count that was compared against the
-    # ceiling it crossed, and that ceiling itself. Lets a client render "this
-    # selection has {pairs} series, above the {cap} the preview fetches"
-    # without re-deriving either number.
-    #
-    # dispatched: how many (stat_var, role_tuple) pairs this call actually
-    # dispatched. Populated for reason=="observations_no_points",
-    # "observations_probe_failed", "observations_no_matching_source", and
-    # "observations_timed_out" -- every reason a dispatch actually happened
-    # for; None for a reason reached before dispatch (e.g.
-    # "observations_nothing_to_probe").
-    #
-    # empty: dispatched pairs that carried no data on their own facet.
-    # Populated only for reason=="observations_no_points".
-    #
-    # hard_failed: dispatched pairs whose fetch itself failed. Populated for
-    # reason=="observations_no_points" (always 0 there -- a nonzero count
-    # means reason is "observations_probe_failed" instead) and for
-    # "observations_probe_failed" itself (the nonzero count that produced
-    # that reason); None elsewhere.
-    #
-    # facet_rejected: dispatched pairs a bound facet_filter (or currency
-    # conversion) rejected. Populated for reason=="observations_no_points"
-    # (always 0 there -- a nonzero count means reason is
-    # "observations_no_matching_source" instead) and for
-    # "observations_no_matching_source" itself; None elsewhere.
-    #
-    # Every field left None where the branch that produced this omission has
-    # no meaningful count for it.
+    # Every `_fetch_observations` call that reaches a "nothing to show" outcome sets this field
+    # instead of leaving the payload absent, so a client never has to guess which of at least a
+    # dozen causes produced an empty preview. `reason` comes from `search.engine.region.codes`;
+    # `ObservationsOmissionReason` explains why the vocabulary is duplicated here rather than
+    # imported. A fetch that delivered some series never sets this field but can warn
+    # (`observations_probe_failed` on a partly failed fetch, `observations_timed_out` when some
+    # pairs crossed the deadline). An empty `series` with `omitted` set keeps older clients
+    # compatible without a `schema_version` bump. `pairs` counts (stat_var, role_tuple) pairs,
+    # pairs times elected-combination dispatch items, or distinct stat_vars, against the ceiling
+    # it crossed, so a client can render "this selection has {pairs} series, above the {cap} the
+    # preview fetches". `dispatched` is set for `observations_no_points`,
+    # `observations_probe_failed`, `observations_no_matching_source` and
+    # `observations_timed_out`, and is None for a reason reached before dispatch, such as
+    # `observations_nothing_to_probe`. `hard_failed` and `facet_rejected` are always 0 under
+    # `observations_no_points`, since a nonzero count makes the reason
+    # `observations_probe_failed` or `observations_no_matching_source`.
 
     reason: ObservationsOmissionReason = Field(
         description="machine-readable cause, equal to the accompanying Warning's code when one fires"

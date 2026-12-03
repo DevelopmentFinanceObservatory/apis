@@ -137,10 +137,10 @@ class CodeMappingEntry(BaseModel):
     )
     doors: tuple[str, ...] | None = Field(
         description="the request forms the mapping is limited to, such as `raw_text` or "
-        "`parsed` on Search; null when it applies to every form"
+        "`parsed` on Search. Null when it applies to every form"
     )
     http_status: int | None = Field(
-        description="the HTTP status of a response carrying the code; null unless `channel` "
+        description="the HTTP status of a response carrying the code. Null unless `channel` "
         "is `problem_details`"
     )
 
@@ -170,32 +170,32 @@ class CodeRegistryEntry(BaseModel):
 
     # `dfo_platform.version` hashes the bodies `registry_entry_body` builds, so a change to
     # this shape moves `PLATFORM_CAPABILITY_VERSION`. `classification`, `definition`,
-    # `lifecycle` and `mappings` come from `dfo_spec_kit.registry.REGISTRY`; `title` and
-    # `detail` from the merged refusal catalogue.
+    # `lifecycle` and `mappings` come from `dfo_spec_kit.registry.REGISTRY`. `title` and
+    # `detail` come from the merged refusal catalogue.
     code: str = Field(description="the code, as a problem body's `code` member carries it")
     classification: Classification | None = Field(
         description="`refusal` for a code that fails a request, `warning` for one that flags "
-        "a result the API still serves; null when the registry lacks the code"
+        "a result the API still serves. Null when the registry lacks the code"
     )
     definition: str | None = Field(
-        description="what the code means and when the API sends it; null when the registry "
+        description="what the code means and when the API sends it. Null when the registry "
         "lacks the code"
     )
     lifecycle: Lifecycle | None = Field(
         description="`active` for a code the API sends, `retired` for one it does not send, "
-        "whose spelling stays reserved; null when the registry lacks the code"
+        "whose spelling stays reserved. Null when the registry lacks the code"
     )
     mappings: list[CodeMappingEntry] = Field(
-        description="each endpoint and channel the code may appear on; empty when the "
+        description="each endpoint and channel the code may appear on. Empty when the "
         "registry lacks the code"
     )
     title: str | None = Field(
         description="the code's short readable name, as a problem body's `title` carries "
-        "it; null for a code that never heads a problem body, such as a warning"
+        "it. Null for a code that never heads a problem body, such as a warning"
     )
     detail: str | None = Field(
         description="the default explanation a problem body with this code carries when the "
-        "refusal gives no more specific one; null for a code that never heads a problem body"
+        "refusal gives no more specific one. Null for a code that never heads a problem body"
     )
 
 

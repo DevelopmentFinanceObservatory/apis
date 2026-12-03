@@ -215,9 +215,6 @@ class ExportRequestBody(BaseModel):
     The frame may name a dataset id alone.
     """
 
-    # `POST /api/datasets/exports`'s body: an `ExportRequest` whose frame may name a dataset id
-    # alone.
-
     model_config = ConfigDict(extra="forbid")
     frame: ExportFrame | BareExportFrame = Field(
         description="the frame version to export, or `{spec_id}` alone for a dataset's newest "

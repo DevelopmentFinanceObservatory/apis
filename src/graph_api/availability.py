@@ -80,7 +80,7 @@ class AvailabilitySource(ResponseModel):
 
     ref: str = Field(description="the provenance's dcid")
     label: str | None = Field(
-        description="the provenance's name from the origin catalogue; null when the catalogue has none"
+        description="the provenance's name from the origin catalogue. Null when the catalogue has none"
     )
     documentation: str = Field(description="the path of the provenance's source document")
 
@@ -102,8 +102,8 @@ class UnitCount(ResponseModel):
 
     model_config = ConfigDict(title="GraphAvailabilityUnit")
 
-    ref: str | None = Field(description="the unit's dcid; null for facets that state no unit")
-    label: str | None = Field(description="the unit's name; null when the graph gives none")
+    ref: str | None = Field(description="the unit's dcid. Null for facets that state no unit")
+    label: str | None = Field(description="the unit's name. Null when the graph gives none")
     places: int | None = Field(
         description="the places its facets cover; null for a role-bearing variable"
     )
@@ -143,10 +143,10 @@ class Binding(ResponseModel):
     )
     # The `scope.facets` axis name, so a binding posts as it reads.
     measurementMethod: str | None = Field(
-        description="the dcid of the series' measurement method, as the `scope.facets` axis of that name takes it; null when the series states none"
+        description="the dcid of the series' measurement method, as the `scope.facets` axis of that name takes it. Null when the series states none"
     )
     unit: str | None = Field(
-        description="the dcid of the series' leading unit, as the `scope.facets` axis of that name takes it; null when the series states none"
+        description="the dcid of the series' leading unit, as the `scope.facets` axis of that name takes it. Null when the series states none"
     )
 
 
@@ -159,16 +159,16 @@ class Series(ResponseModel):
         description="null when no facet states a method: no stated method"
     )
     observation_period: str | None = Field(
-        description="an ISO 8601 duration such as `P1Y`; null when the facets state none"
+        description="an ISO 8601 duration such as `P1Y`. Null when the facets state none"
     )
     scaling: str | None = Field(
-        description="the scaling factor the facets state; null when they state none"
+        description="the scaling factor the facets state. Null when they state none"
     )
     first_year: str | None = Field(
-        description="the first year the data covers, as `YYYY`; the span is the union over places and claims no continuity at any one place"
+        description="the first year the data covers, as `YYYY`. The span is the union over places and claims no continuity at any one place"
     )
     last_year: str | None = Field(
-        description="the last year the data covers, as `YYYY`; the span is the union over places and claims no continuity at any one place"
+        description="the last year the data covers, as `YYYY`. The span is the union over places and claims no continuity at any one place"
     )
     places: int | None = Field(description="null for a role-bearing variable")
     observations: int = Field(description="how many observations the series holds")
@@ -192,10 +192,10 @@ class SourceAvailability(ResponseModel):
         description="the entities covered per graph role; null for any other variable"
     )
     first_year: str | None = Field(
-        description="the first year the data covers, as `YYYY`; the span is the union over places and claims no continuity at any one place"
+        description="the first year the data covers, as `YYYY`. The span is the union over places and claims no continuity at any one place"
     )
     last_year: str | None = Field(
-        description="the last year the data covers, as `YYYY`; the span is the union over places and claims no continuity at any one place"
+        description="the last year the data covers, as `YYYY`. The span is the union over places and claims no continuity at any one place"
     )
     facets: int = Field(description="how many facets the source holds for the variable")
     series: list[Series] = Field(
@@ -210,22 +210,22 @@ class AvailabilityDefault(ResponseModel):
 
     facets: list[str] = Field(description="the facet ids the request is served, in order")
     source: AvailabilitySource | None = Field(
-        description="the provenance that serves the request; null when none is named"
+        description="the provenance that serves the request. Null when none is named"
     )
     unit: NodeRef | None = Field(
-        description="the unit the request is served in; null when none applies"
+        description="the unit the request is served in. Null when none applies"
     )
     measurement_method: NodeRef | None = Field(
-        description="the measurement method the request is served with; null when none applies"
+        description="the measurement method the request is served with. Null when none applies"
     )
     observation_period: str | None = Field(
-        description="an ISO 8601 duration such as `P1Y`; null when the facets state none"
+        description="an ISO 8601 duration such as `P1Y`. Null when the facets state none"
     )
     first_year: str | None = Field(
-        description="the first year the data covers, as `YYYY`; the span is the union over places and claims no continuity at any one place"
+        description="the first year the data covers, as `YYYY`. The span is the union over places and claims no continuity at any one place"
     )
     last_year: str | None = Field(
-        description="the last year the data covers, as `YYYY`; the span is the union over places and claims no continuity at any one place"
+        description="the last year the data covers, as `YYYY`. The span is the union over places and claims no continuity at any one place"
     )
     places: int | None = Field(description="null for a role-bearing variable")
     without_data: int = Field(
@@ -247,10 +247,10 @@ class AvailabilitySummary(ResponseModel):
         description="the entities covered per graph role; null for any other variable"
     )
     first_year: str | None = Field(
-        description="the first year the data covers, as `YYYY`; the span is the union over places and claims no continuity at any one place"
+        description="the first year the data covers, as `YYYY`. The span is the union over places and claims no continuity at any one place"
     )
     last_year: str | None = Field(
-        description="the last year the data covers, as `YYYY`; the span is the union over places and claims no continuity at any one place"
+        description="the last year the data covers, as `YYYY`. The span is the union over places and claims no continuity at any one place"
     )
     sources: int = Field(description="how many sources hold the variable")
     facets: int = Field(description="how many facets hold the variable across all sources")
@@ -263,7 +263,7 @@ class Availability(ResponseModel):
     model_config = ConfigDict(title="GraphAvailability")
 
     scope: Literal["dfo"] = Field(
-        default="dfo", description="always `dfo`: the observations DFO itself holds"
+        default="dfo", description="always `dfo`, the observations DFO itself holds"
     )
     summary: AvailabilitySummary = Field(description="the variable across every source")
     default: AvailabilityDefault | None = Field(
@@ -282,17 +282,17 @@ class FacetItem(ResponseModel):
     model_config = ConfigDict(title="GraphFacetItem")
 
     ref: str = Field(description="the facet id, which hashes the facet's metadata")
-    label: None = Field(default=None, description="always null: a facet has no name")
+    label: None = Field(default=None, description="always null, because a facet has no name")
     source: AvailabilitySource = Field(description="the provenance that holds the facet")
-    unit: NodeRef | None = Field(description="the facet's unit; null when it states none")
+    unit: NodeRef | None = Field(description="the facet's unit. Null when it states none")
     measurement_method: NodeRef | None = Field(
-        description="the facet's measurement method; null when it states none"
+        description="the facet's measurement method. Null when it states none"
     )
     observation_period: str | None = Field(
-        description="an ISO 8601 duration such as `P1Y`; null when the facet states none"
+        description="an ISO 8601 duration such as `P1Y`. Null when the facet states none"
     )
     scaling: str | None = Field(
-        description="the scaling factor the facet states; null when it states none"
+        description="the scaling factor the facet states. Null when it states none"
     )
     first_year: str | None = Field(description="the first year the facet covers, as `YYYY`")
     last_year: str | None = Field(description="the last year the facet covers, as `YYYY`")

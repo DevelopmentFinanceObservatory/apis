@@ -73,15 +73,15 @@ def classify_register_exception(exc: BaseException) -> ProblemSpec | None:
 
 _REGISTER_DESCRIPTION = """\
 Store a dataset definition in the registry and return it with its dataset id. Registering the same definition again \
-returns the same id. The call writes the definition only; `POST /api/datasets` builds the data.
+returns the same id. The call writes the definition only. `POST /api/datasets` builds the data.
 
 The body carries the identity document and, optionally, the `spec_id` the caller expects. When `spec_id` is given, it \
 must equal the id the identity hashes to.
 
 An identity document that fails validation answers `400` with code `request_invalid`. An id that does not match the \
 identity answers `422` with code `spec_id_mismatch`. A collision answers `500` with code `identity_collision`, and a \
-quarantined identity `500` with code `identity_quarantined`; a retry changes neither. A busy write gate or an \
-unavailable registry answers `503`; retry it.
+quarantined identity `500` with code `identity_quarantined`. A retry changes neither. A busy write gate or an \
+unavailable registry answers `503`, which a client can retry.
 """
 
 

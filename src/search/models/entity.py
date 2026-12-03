@@ -63,11 +63,10 @@ def _is_none(value: object) -> bool:
 class ResolvedEntity(StrictModel):
     """One resolved entity under `resolved.entities`: its dcid and label, its type and the role key it fills."""
 
-    # One resolved entity on the wire, under `resolved.entities`: the flat
-    # projection of the engine's own `Entity` -- `ref`/`entity_type` collapse from
-    # a `GraphRef` to a bare dcid/label pair, and `role` collapses from the
-    # engine's richer role model to the role-key string it already derives from
-    # (the identity core's own vocabulary, so this never adds a second mapping).
+    # The flat projection of the engine's own `Entity`. `ref` and `entity_type` collapse from a
+    # `GraphRef` to a dcid and label, and `role` collapses from the engine's richer role model to
+    # the role-key string it derives from, which is the identity core's own vocabulary, so no
+    # second mapping exists.
 
     ref: str = Field(description="the resolved entity's dcid")
     label: str | None = Field(default=None, description="plain-language display name")
@@ -134,30 +133,16 @@ class EntityGroup(StrictModel):
     A role read as the whole population of its side, such as "Official Donors, Total", states the classes of party it covers in `whole_of` and the classes the answer's dataset publishes on that side in `side_classes`. A role read as the group's members states the residuals the group's total counts that the members leave out in `left_out`, and whether the source publishes its own figure for the group in `sum_differs`.
     """
 
-    # A named group whose members fill one entity role, as the request named it
-    # ("EU member states"). The members themselves are the role's dcids in
-    # `BaseIdentity.entities`. This records only that they were asked for as one
-    # group, so the heading can say "the 27 EU member states" after any edit that
-    # keeps the role's members. A group the graph holds no node for, read from the
-    # membership registry ("Asia (DAC)"), names the registry's id for it in
-    # `group_id`, so a resubmit restores it and the total its dataset publishes for it.
-    # A group whose `ref` is a continent or subregion
-    # that the membership policy holds or omits (`MembershipPolicy.holds_region`)
-    # reads as its countries ("the 54 countries in Africa"), whatever its graph
-    # type. `entity_type` is informational, and the reading keys on `ref`. When
-    # the role binds the total its dataset publishes
-    # for the group ("Africa (DAC)") in place of the members, `total` names that
-    # party and the role's one dcid is it, and `members` lists the group's members as the
-    # membership registry holds them, so a caller can tell whether a party sits inside the
-    # total. A role read as the whole population of
-    # its side, the source's total of every party there ("Official Donors, Total")
-    # or a union of such totals ("all donors including private"), states the
-    # classes of party that population covers in `whole_of`, and the classes the answer's
-    # dataset publishes on that side in `side_classes`; a resubmit derives both from the
-    # identity and the code index, whatever it posts. A role read as the group's members states
-    # the residuals the group's total counts that the members leave out in `left_out`, and
-    # whether the source publishes its own figure for the group in `sum_differs`
-    # (`spec_build.with_members_left_out`). A Spec serves its groups on
+    # The members are the role's dcids in `BaseIdentity.entities`. A resubmit restores
+    # `group_id` and the total the dataset publishes for the group. Whether `ref` is a
+    # continent or subregion that the membership policy holds or omits is decided by
+    # `MembershipPolicy.holds_region`, whatever the node's graph type, so `entity_type` is
+    # informational and the reading keys on `ref`. When the role binds the group's total, the
+    # role's one dcid is that party, and `members` lists the group's members as the membership
+    # registry holds them. A role read as the whole population of its side may be a union of
+    # totals ("all donors including private"). A resubmit derives `whole_of` and `side_classes`
+    # from the identity and the code index, whatever it posts. `left_out` and `sum_differs` come
+    # from `spec_build.with_members_left_out`. A Spec serves its groups on
     # `ResolvedSpec.entity_groups`, and a resubmit posts them beside the identity
     # (`ResubmitIdentityEntry.entity_groups`, `ResubmitCandidate.entity_groups`).
 

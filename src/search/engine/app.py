@@ -477,7 +477,7 @@ The answer has a `kind`: a `resolution` holds one `parts` entry for each variabl
 
 Send `Accept: text/event-stream` to receive the answer as Server-Sent Events: a `response` event, trailing events for the options, coverage and observations a request asked for, and a closing `done` event that carries the trace identifier. A buffered answer that skipped part of its work carries the response header `X-Search-Degraded-Leg: 1`.
 
-A request has a time budget of 45 s by default; at the deadline the answer returns the parts finished so far. A `raw_text` or `parsed` request that runs 2 s past the budget answers `504` with code `timeout`; a `dataset_resubmit` request has until 92 s. On a stream the same failure arrives as a closing `error` event with code `timeout`, since the status is already `200`. A query longer than the deployment limit (`max_query_chars` in the capabilities, 2,000 by default) answers `422` with code `query_too_long`. A kind the deployment does not serve answers `501` with code `door_not_implemented`.
+A request has a time budget of 45 s by default, and at the deadline the answer returns the parts finished so far. A `raw_text` or `parsed` request that runs 2 s past the budget answers `504` with code `timeout`. A `dataset_resubmit` request has until 92 s. On a stream the same failure arrives as a closing `error` event with code `timeout`, since the status is already `200`. A query longer than the deployment limit (`max_query_chars` in the capabilities, 2,000 by default) answers `422` with code `query_too_long`. A kind the deployment does not serve answers `501` with code `door_not_implemented`.
 """
 
 _OPTIONS_DESCRIPTION = """\
@@ -491,7 +491,7 @@ A role the identity does not expose answers `422` with code `option_target_inval
 _STATED_SCOPE_DESCRIPTION = """\
 Return the scope each posted text states: the options it names, whether it asks for a total, the providers it mentions and the years it names. A client uses the reading to confirm, before it asks `POST /api/search/resolve`, which options a person has already chosen in their words.
 
-The request holds at most 64 texts, each at most the deployment's `max_query_chars` characters (2,000 by default; see `GET /api/search/capabilities`). Offsets in each reading's `origin` index the text after its whitespace is collapsed. A text over the limit answers `400` with code `request_invalid` and a pointer to the text.
+The request holds at most 64 texts, each at most the deployment's `max_query_chars` characters (2,000 by default, as `GET /api/search/capabilities` reports). Offsets in each reading's `origin` index the text after its whitespace is collapsed. A text over the limit answers `400` with code `request_invalid` and a pointer to the text.
 """
 
 _HEALTH_DESCRIPTION = """\

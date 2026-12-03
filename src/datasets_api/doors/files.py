@@ -771,7 +771,7 @@ REDIRECT_RESPONSE = {
 }
 
 
-_ID_PATH = Path(description="the dataset id: `spec_` followed by 32 lowercase hexadecimal digits")
+_ID_PATH = Path(description="the dataset id, `spec_` followed by 32 lowercase hexadecimal digits")
 _CONTENT_VERSION_PATH = Path(
     description="the version's content version, `cv_` and 32 lowercase hexadecimal digits, as "
     "a manifest names it"
@@ -796,7 +796,7 @@ def build_files_door(*, deps: DepsCell) -> DoorContribution:
         description=(
             "Redirect to a file of a dataset version, by the stable link a manifest lists for "
             "each artifact. The `302` answer carries a storage URL signed for at most five "
-            "minutes, so follow the redirect (`curl -L`) to get the bytes; "
+            "minutes, so follow the redirect (`curl -L`) to get the bytes. "
             "`x-dfo-artifact-tier` says whether the file is `pinned` or in the `working` "
             "tier. The address of the link does not change.\n\n"
             "Use `GET /api/datasets/{id}/{content_version}/file` to ask for a format you do "
@@ -866,7 +866,7 @@ def build_files_door(*, deps: DepsCell) -> DoorContribution:
             "apply wherever the query is silent, and the version renders from its stored "
             "frame when it holds no file of that rendering. The `302` answer carries a "
             "storage URL signed for at most five minutes.\n\n"
-            "Use this route to fetch a version in a format you did not mint; use "
+            "Use this route to fetch a version in a format you did not mint. Use "
             "`GET /api/datasets/{id}/{content_version}/files/{digest}` to follow the link a "
             "manifest already lists. A rendering that needs more than the stored copy can "
             "give answers `410` with code `artifact_expired`, and a spreadsheet over its "

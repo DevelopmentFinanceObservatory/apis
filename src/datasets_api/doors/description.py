@@ -487,7 +487,7 @@ _ID_PATH = Path(
     "derived frame (`ops_` and 32 lowercase hexadecimal digits)"
 )
 _CONTENT_VERSION_PATH = Path(
-    description="the version's content version: `cv_` for a dataset, `ocv_` for a derived "
+    description="the version's content version, `cv_` for a dataset, `ocv_` for a derived "
     "frame, each followed by 32 lowercase hexadecimal digits"
 )
 
@@ -520,8 +520,8 @@ def build_description_door(*, deps: DepsCell) -> DoorContribution:
             "cannot be read in time, the description falls back to the labels stored when the "
             "version was built and the response is not cached.\n\n"
             "An unknown version, or one that holds no description record, answers `404` with "
-            "code `snapshot_not_found`; an unregistered `spec_` id answers `404` with code "
-            "`spec_not_found`; a taken-down version answers `410` with code "
+            "code `snapshot_not_found`. An unregistered `spec_` id answers `404` with code "
+            "`spec_not_found`. A taken-down version answers `410` with code "
             "`snapshot_revoked`. A full service answers `503` with code "
             "`service_unavailable`, which a client can retry."
         ),
@@ -563,7 +563,7 @@ def build_description_door(*, deps: DepsCell) -> DoorContribution:
             "dimension.\n\n"
             f"A page holds {VALUES_PAGE_DEFAULT} values unless `limit` says otherwise, up to "
             f"{VALUES_PAGE_MAX}. Pass the `next_cursor` of a page as `cursor` to read the next "
-            "one; the last page has a null `next_cursor` and `complete` true. A cursor is "
+            "one. The last page has a null `next_cursor` and `complete` true. A cursor is "
             "bound to its version and property, and one that does not decode or was issued for "
             "another answers `400` with code `request_invalid`, as does a `limit` outside "
             "its range and a `property` the record does not hold open or holds with unknown "
@@ -588,14 +588,14 @@ def build_description_door(*, deps: DepsCell) -> DoorContribution:
         limit: Annotated[
             int,
             Query(
-                description=f"the most values the page holds, 1 to {VALUES_PAGE_MAX}; "
-                f"{VALUES_PAGE_DEFAULT} when left out"
+                description=f"the most values the page holds, 1 to {VALUES_PAGE_MAX}, "
+                f"or {VALUES_PAGE_DEFAULT} when left out"
             ),
         ] = VALUES_PAGE_DEFAULT,
         cursor: Annotated[
             str | None,
             Query(
-                description="the `next_cursor` of the previous page; leave it out to start "
+                description="the `next_cursor` of the previous page. Leave it out to start "
                 "at the first value"
             ),
         ] = None,

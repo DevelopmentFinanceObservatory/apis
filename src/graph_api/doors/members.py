@@ -155,7 +155,7 @@ class MemberItem(ResponseModel):
 
     ref: str = Field(description="the item's dcid")
     label: str | None = Field(
-        description="the owner's name for the item; null where the owner holds none"
+        description="the owner's name for the item. Null where the owner holds none"
     )
 
 
@@ -182,7 +182,7 @@ class MembersPage(ResponseModel):
     )
     as_of: date | None = Field(description="the date membership was read at; null for today")
     items: list[CodeItem | FacetItem | MemberItem] = Field(
-        description="the page's items, in the relation's order; a facet for `facets`, a code for `codes` and `children`, otherwise a reference"
+        description="the page's items, in the relation's order. Each is a facet for `facets`, a code for `codes` and `children`, otherwise a reference"
     )
     next_cursor: str | None = Field(
         description="the cursor for the next page; null when this page ends the list"
@@ -203,7 +203,7 @@ class RootEntry(ResponseModel):
     model_config = ConfigDict(title="GraphRootEntry")
 
     ref: str = Field(description="the node's dcid")
-    label: str | None = Field(description="the node's name; null when it has none")
+    label: str | None = Field(description="the node's name. Null when it has none")
     count: int = Field(
         description=(
             "codes for a code system, members under the default projection for a group or "
@@ -621,7 +621,7 @@ async def list_members(
         Path(
             description=(
                 "the identifier of the node whose list to read, such as `CRSPurposeCodeEnum` "
-                "or `africa`, without a `dcid:` prefix; at most 512 characters"
+                "or `africa`, without a `dcid:` prefix, and at most 512 characters"
             )
         ),
     ],
@@ -642,7 +642,7 @@ async def list_members(
         int,
         Query(
             description=(
-                "the most items the page holds, 1 to 1,000; 200 when left out. A value outside "
+                "the most items the page holds, 1 to 1,000, or 200 when left out. A value outside "
                 "the range answers `400`"
             )
         ),
@@ -653,7 +653,7 @@ async def list_members(
             alias="cursor",
             description=(
                 "the `next_cursor` of the previous page, sent back with every other parameter "
-                "unchanged; the first page when left out"
+                "unchanged. Leave it out for the first page"
             ),
         ),
     ] = None,
@@ -661,9 +661,9 @@ async def list_members(
         Projection | None,
         Query(
             description=(
-                "for `members` and `countries` only: the cut of members to list, one of "
-                "`countries`, `other_states`, `territories`, `former_states` or `institutions`; "
-                "`countries` when left out. Any other relation refuses it with `400`"
+                "for `members` and `countries` only, the cut of members to list, one of "
+                "`countries`, `other_states`, `territories`, `former_states` or `institutions`, "
+                "and `countries` when left out. Any other relation refuses it with `400`"
             )
         ),
     ] = None,
@@ -671,8 +671,8 @@ async def list_members(
         date | None,
         Query(
             description=(
-                "for `members` and `countries` only: an ISO 8601 date at which to read the "
-                "membership; today when left out. A membership that records no dates refuses it "
+                "for `members` and `countries` only, an ISO 8601 date at which to read the "
+                "membership, and today when left out. A membership that records no dates refuses it "
                 "with `400`"
             )
         ),
@@ -681,8 +681,8 @@ async def list_members(
         str | None,
         Query(
             description=(
-                "for `facets` only: keep the facets from this provenance, by its identifier; "
-                "every source when left out"
+                "for `facets` only, keep the facets from this provenance, by its identifier. "
+                "Every source when left out"
             )
         ),
     ] = None,
@@ -690,7 +690,7 @@ async def list_members(
         str | None,
         Query(
             description=(
-                "for `facets` only: keep the facets in this unit, by its identifier; every "
+                "for `facets` only, keep the facets in this unit, by its identifier. Every "
                 "unit when left out"
             )
         ),
@@ -699,8 +699,8 @@ async def list_members(
         str | None,
         Query(
             description=(
-                "for `facets` only: keep the facets with this measurement method, by its "
-                "identifier; an empty value keeps the facets that state no method, and every "
+                "for `facets` only, keep the facets with this measurement method, by its "
+                "identifier. An empty value keeps the facets that state no method, and every "
                 "method when left out"
             )
         ),
@@ -842,7 +842,7 @@ Read a node's `links` from `GET /api/graph/node/{dcid}` to see which relations i
 - `datasets`: a source's datasets, ordered by identifier. A provenance with no dataset is its \
 own entry.
 - `variables`: the variables DFO indexes under a Dataset or Provenance, ordered by identifier. \
-A provenance that belongs to a declared dataset has no list of its own; the `400` names the \
+A provenance that belongs to a declared dataset has no list of its own. The `400` names the \
 dataset whose list holds its variables.
 - `members` and `countries`: a group's members or a region's countries under a `projection` \
 and an `as_of` date, ordered by identifier.
@@ -850,7 +850,7 @@ and an `as_of` date, ordered by identifier.
 `measurement_method` filter.
 
 A page holds 200 items unless `limit` asks for up to 1,000. While `next_cursor` is not `null`, \
-send it back as `cursor` with the same other parameters to read the next page; a cursor from a \
+send it back as `cursor` with the same other parameters to read the next page. A cursor from a \
 different node, relation, projection, date, filter or order is refused. `complete` is true when \
 the walk reaches the end of a list the owner holds in full, and `total` is the list's length, \
 or `null` where the list is partial. `gaps` names each way a list is partial, such as \
@@ -860,7 +860,7 @@ and `facets_not_read`.
 The answer is cached for 300 seconds and carries an `ETag`, except a page whose labels, facets \
 or profile could not be read, which answers `no-store`.
 
-Errors worth knowing: `400` with code `request_invalid` carries a JSON Pointer to the fault: \
+A `400` with code `request_invalid` carries a JSON Pointer to the fault: \
 `/cursor` for a cursor that does not decode or belongs to another walk, `/limit` for a limit \
 out of range, `/relation` for a relation the node lacks, `/projection`, `/as_of`, `/source`, \
 `/unit` or `/measurement_method` for a parameter the relation does not take, and `/as_of` for \
