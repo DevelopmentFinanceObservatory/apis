@@ -2,26 +2,73 @@
 
 from __future__ import annotations
 
-MAX_SERIES_PER_COMPONENT = 24
-"""Resolved series one component may carry. `resolve.py` checks an estimate
-of this against a selector's declared shape before it ever groups a frame's
-rows into series, ahead of the cross-product expansion.
+from typing import TYPE_CHECKING, NamedTuple
+
+from dfo_platform.codes import RegisteredLimitName
+
+if TYPE_CHECKING:
+    from assembler.catalogue import CatalogueRelease
+
+
+class Limit(NamedTuple):
+    """A cap the assembler checks, and the `limit_name` a refusal of it names."""
+
+    name: RegisteredLimitName
+    cap: int
+
+
+COMPONENT_SERIES_LIMIT = Limit(name="MAX_SERIES_PER_COMPONENT", cap=24)
+"""Series one component may resolve, the assembler's own policy and no looser than the series
+the catalogue's chart schemas can hold (`CatalogueRelease.chart_max_series`, which a release
+must hold at least this many of to build). `resolve.py` checks an upper-bound estimate
+of it from a selector's declared shape before it ever groups a frame's rows into series,
+ahead of the cross-product expansion.
 
 A line chart draws fewer. Its cap is `CatalogueRelease.line_chart_max_series`, the catalogue's
 limit on its select array, which the write path checks against the resolved series and
 reports as `MAX_LINE_CHART_SERIES`."""
 
-MAX_POINTS_PER_SERIES = 500
-"""Maximum periods per series at the frame's grain. Checked before binding.
 
-The cap matches the catalogue's 500-point `line_chart` schema limit."""
+def line_chart_limit(release: CatalogueRelease) -> Limit:
+    """The line chart's series cap, the `maxItems` of the catalogue's `line_chart` select
+    array (`CatalogueRelease.line_chart_max_series`)."""
+    return Limit(name="MAX_LINE_CHART_SERIES", cap=release.line_chart_max_series)
 
-MAX_TABLE_ROWS = 2_000
-"""Maximum table rows, checked as `series_count * period_count` before binding.
 
-The 2,000-row cap is below the theoretical 12,000 (24 series x 500 periods)
-and matches the catalogue schema. Oversized tables are refused.
-Accepted tables include every resolved row."""
+def table_rows_limit(release: CatalogueRelease) -> Limit:
+    """A table's row cap, the `maxItems` of the catalogue's `table` component rows
+    (`CatalogueRelease.table_max_rows`), checked before binding."""
+    return Limit(name="MAX_TABLE_ROWS", cap=release.table_max_rows)
+
+
+def points_per_series_limit(release: CatalogueRelease) -> Limit:
+    """The periods a window may span at the frame's grain, for every member, tables
+    included: the `maxItems` of the line and bar chart series points
+    (`CatalogueRelease.max_points_per_series`), which a release must state alike to build.
+    Checked on the window before binding."""
+    return Limit(name="MAX_POINTS_PER_SERIES", cap=release.max_points_per_series)
+
+
+def chart_limits(release: CatalogueRelease) -> dict[RegisteredLimitName, int]:
+    """The cap of each limit a chart's select and window can reach under `release`, keyed by
+    the `limit_name` a refusal of it states: the same `Limit` objects the write path checks.
+
+    The catalogue's schemas own three caps (`MAX_LINE_CHART_SERIES`, `MAX_TABLE_ROWS`,
+    `MAX_POINTS_PER_SERIES`). The assembler's policy owns `MAX_SERIES_PER_COMPONENT`
+    (`COMPONENT_SERIES_LIMIT`), no looser than the chart schemas' `series` cap
+    (`CatalogueRelease.chart_max_series`).
+
+    The other registered names are left out. `MAX_ENVELOPE_BYTES` depends on label bytes a
+    client cannot count. `MAX_SELECTORS` bounds the selectors one select normalises to, and
+    `MAX_INTENT_BYTES` the raw bytes of the posted intent."""
+    limits = (
+        line_chart_limit(release),
+        COMPONENT_SERIES_LIMIT,
+        table_rows_limit(release),
+        points_per_series_limit(release),
+    )
+    return {limit.name: limit.cap for limit in limits}
+
 
 MAX_SELECTORS = 16
 """Maximum selector count, checked before matching frame rows.

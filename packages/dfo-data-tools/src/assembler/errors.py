@@ -91,7 +91,7 @@ class BindingInvalid(AssemblerRefusal):
 
 
 class ResourceExhausted(AssemblerRefusal):
-    """A pre-resolution or resolved quantity exceeds a `limits.py` maximum.
+    """A pre-resolution or resolved quantity exceeds a maximum `assembler.limits` names.
     `resolve.py` raises this for the selector-count cap and the series-count
     estimate, checked before any selector is matched against frame rows,
     ahead of the cross-product expansion. `limit_name` is a name the spec-kit limit registry
