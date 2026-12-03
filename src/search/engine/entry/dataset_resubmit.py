@@ -103,7 +103,7 @@ from materialise import GraphReader
 from materialise.member_conversion import request_conversion_reader
 from materialise.rate_tables import RateTableCache
 from origin_catalogue import current_catalogue
-from search.engine.asked import carried_asked
+from search.engine.asked import carried_asked, restated_response_warnings, restated_warnings
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.llm import SupportsLLM
 from search.engine.clients.sdmx import EngineSdmxClient
@@ -144,7 +144,6 @@ from search.engine.region.result import (
 )
 from search.engine.region.scope_decision import bilateral_withheld_warning, scope_facts
 from search.engine.region.sentence_events import answer_events, response_sentence_events
-from search.engine.region.source_choice import asked_exclusion_warnings
 from search.engine.region.state import EngineOptions
 from search.engine.response_cache_flow import PartMemoScope
 from search.engine.retrieval.bound_values import identity_dataset
@@ -240,20 +239,41 @@ def _part_origin(
     return None, None if echo is None else carried_asked(echo, entry.identity)
 
 
-def _with_asked_exclusions(
+def _with_asked_warnings(
     region: RegionResult, *, origin: PartOrigin | None, carried: PartAsked | None
 ) -> RegionResult:
-    """`region`, a rebuilt part, warning for the exclusions its question asked
-    (`PartAsked.exclusions`), its origin's, else those it carries of its entry's echo, as
-    the raw-text door warned for them, with no model call
-    (`source_choice.asked_exclusion_warnings`). Only a definite answer warns: one counting
-    an organisation its question left out as a source, under the roles of the dataset it
-    now reads, and one whose spec_id is the answer an idle mention removed nothing from."""
+    """`region`, a rebuilt part, stating again the warnings its question's reading raised,
+    recorded in its origin's `asked`, else in what it carries of its entry's echo, with no
+    model call (`asked.restated_warnings`). Only a definite answer states them: a reading
+    warning or an idle mention while it reads the measure they were raised on, and an
+    organisation its question left out as a source under the roles of the dataset it now
+    reads. A phrase of its question no part applied joins the region's unapplied warnings,
+    which the response states once (`_response_warnings`)."""
     asked = origin.asked if origin is not None else carried
-    if region.status != "definite" or asked is None or not asked.exclusions:
+    if region.status != "definite" or asked is None:
         return region
-    warned = asked_exclusion_warnings(region.specs[0], asked.exclusions)
-    return dataclasses.replace(region, warnings=(*region.warnings, *warned)) if warned else region
+    spec = region.specs[0]
+    # A warning the door raised again on its own is stated once.
+    warned = [w for w in restated_warnings(spec, asked) if w not in region.warnings]
+    return dataclasses.replace(
+        region,
+        warnings=(*region.warnings, *warned),
+        unapplied_qualifier_warnings=(
+            *region.unapplied_qualifier_warnings,
+            *restated_response_warnings(spec, asked),
+        ),
+    )
+
+
+def _response_warnings(regions: list[RegionResult]) -> list[Warning]:
+    """The response's warnings the rebuilt parts state again: each phrase of the question no
+    part applied, which a part carries while it reads the measure it was raised on
+    (`asked.restated_response_warnings`), once."""
+    found: list[Warning] = []
+    for warning in (w for r in regions for w in r.unapplied_qualifier_warnings):
+        if warning not in found:
+            found.append(warning)
+    return found
 
 
 def _compiled_scope(
@@ -438,20 +458,10 @@ def _check_variable_text(entry: ResubmitEntry, *, index: int) -> None:
         )
 
 
-def _part_restated_warning(entry: ResubmitPlaceholderEntry) -> Warning:
-    return Warning(
-        code="part_restated",
-        severity="info",
-        message=(
-            f"'{entry.variable_text}' was restated from a posted {entry.status} "
-            "outcome; not re-resolved."
-        ),
-    )
-
-
 def _placeholder_region(entry: ResubmitPlaceholderEntry, index: int) -> RegionResult:
-    """Build a no-data or unsupported region inline with zero graph and LLM calls."""
-    warning = _part_restated_warning(entry)
+    """Build a no-data or unsupported region inline with zero graph and LLM calls, stating
+    the warnings the entry carries, the restated part's own."""
+    warnings = tuple(entry.warnings)
     if entry.status == "no_data":
         assert entry.reason is not None, (
             "ResubmitPlaceholderEntry's own validator requires reason when status is no_data"
@@ -461,7 +471,7 @@ def _placeholder_region(entry: ResubmitPlaceholderEntry, index: int) -> RegionRe
             status="no_data",
             specs=(),
             no_data_reason=entry.reason,
-            warnings=(warning,),
+            warnings=warnings,
             timing_by_step={},
             earliest_index=index,
             separate=entry.separate,
@@ -476,7 +486,7 @@ def _placeholder_region(entry: ResubmitPlaceholderEntry, index: int) -> RegionRe
         status="unsupported",
         specs=(),
         no_data_reason=None,
-        warnings=(warning,),
+        warnings=warnings,
         timing_by_step={},
         earliest_index=index,
         separate=entry.separate,
@@ -677,7 +687,7 @@ async def handle(
             posted_identity=True,
         )
         # After the memo lookup, since the memo keys the payload, which holds no exclusion.
-        answered = _with_asked_exclusions(answered, origin=origin, carried=carried)
+        answered = _with_asked_warnings(answered, origin=origin, carried=carried)
         # Refused before a composite's components are read.
         if (refused := unserved_scope_refusal(answered)) is not None:
             await _cancel_trailing_tasks([answered])
@@ -843,7 +853,7 @@ async def handle(
         response = assemble_region(
             region,
             query="",
-            extra_warnings=[],
+            extra_warnings=_response_warnings(regions),
             start_ms=start_ms,
             engine_build=build_commit(),
             max_candidates=params.max_candidates,
@@ -899,7 +909,7 @@ async def handle(
             regions,
             initial_llm_usage=None,
             query="",
-            extra_warnings=[],
+            extra_warnings=_response_warnings(regions),
             echo=echo,
             timed_out=False,
             graph=graph,

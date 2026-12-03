@@ -55,6 +55,7 @@ from search.models import (
     SlotBinding,
     TimeWindow,
     Unsupported,
+    Warning,
     WholeRequest,
 )
 from search.models import Entry as ScopeEntry
@@ -657,12 +658,23 @@ def test_collapsed_candidates_entry_carries_the_warning_on_the_wire():
     )
 
 
+_RESTATED_WARNING = Warning(
+    code="query_qualifier_dropped",
+    severity="degraded",
+    message='The requested exclusion "the World Bank" was not applied.',
+    params={"exclusion": "the World Bank"},
+)
+
+
 def test_placeholder_entry_no_data_restates_stub_with_warning_and_reason():
+    """A restated placeholder states the warnings its entry carries, the part's own, and
+    adds none, so a verbatim replay reproduces the part."""
     entry = ResubmitPlaceholderEntry(
         variable_text="unemployment rate",
         status="no_data",
         reason="no_observations",
         separate=True,
+        warnings=[_RESTATED_WARNING],
     )
     result = offline_resolve(ResolveRequest(input=DatasetResubmitInput(entries=[entry])))
     assert result.status == "no_data"
@@ -671,10 +683,7 @@ def test_placeholder_entry_no_data_restates_stub_with_warning_and_reason():
     assert part.no_data.reason == "no_observations"
     assert part.separate is True
     assert part.model_dump(mode="json")["separate"] is True
-    warning = next(w for w in part.warnings if w.code == "part_restated")
-    assert warning.severity == "info"
-    assert "unemployment rate" in warning.message
-    assert "no_data" in warning.message
+    assert part.warnings == entry.warnings
 
 
 def test_placeholder_entry_unsupported_restates_stub_with_warning_and_code():
@@ -683,6 +692,7 @@ def test_placeholder_entry_unsupported_restates_stub_with_warning_and_code():
         status="unsupported",
         code="unit_request_unsupported",
         separate=True,
+        warnings=[_RESTATED_WARNING],
     )
     result = offline_resolve(ResolveRequest(input=DatasetResubmitInput(entries=[entry])))
     assert result.status == "unsupported"
@@ -691,10 +701,7 @@ def test_placeholder_entry_unsupported_restates_stub_with_warning_and_code():
     assert part.unsupported.code == "unit_request_unsupported"
     assert part.separate is True
     assert part.model_dump(mode="json")["separate"] is True
-    warning = next(w for w in part.warnings if w.code == "part_restated")
-    assert warning.severity == "info"
-    assert "GDP in PPP dollars" in warning.message
-    assert "unsupported" in warning.message
+    assert part.warnings == entry.warnings
 
 
 def test_placeholder_entry_unrecognised_code_names_the_code_on_the_wire():

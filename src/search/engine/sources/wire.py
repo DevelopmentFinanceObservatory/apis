@@ -32,6 +32,7 @@ from search.engine.envelope import now_ms, with_step_timing
 from search.engine.spec_id import identity_spec_id
 from search.models import (
     _PARSED_MAX_RAW_QUERY_CHARS,
+    MAX_PLACEHOLDER_WARNINGS,
     BaseIdentity,
     CandidatesPart,
     DatasetResubmitInput,
@@ -228,6 +229,7 @@ def _reading_asked(region: RegionResult | None, spec: Spec) -> PartAsked | None:
         carried=region.reading_carried_asked.get(spec.spec_id),
         organisations=region.asked_exclusions,
         idle=region.idle_exclusions,
+        warnings=region.warnings,
     )
 
 
@@ -380,6 +382,7 @@ def _part_entry(
             operations=operations,
             origin=origin,
             excluded_sources=sorted(excluded),
+            warnings=list(part.warnings)[:MAX_PLACEHOLDER_WARNINGS],
         )
     unsupported = cast("UnsupportedPart", part)
     return ResubmitPlaceholderEntry(
@@ -388,6 +391,7 @@ def _part_entry(
         code=unsupported.unsupported.code,
         separate=part.separate,
         operations=operations,
+        warnings=list(part.warnings)[:MAX_PLACEHOLDER_WARNINGS],
     )
 
 

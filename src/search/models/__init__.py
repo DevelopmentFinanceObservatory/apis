@@ -11,13 +11,17 @@ from dfo_platform import WarningSeverity
 
 from .asked import (
     MAX_ASKED_EXCLUSIONS,
+    MAX_ASKED_WARNING_CHARS,
+    MAX_ASKED_WARNINGS,
     MAX_EXCLUSION_ORGANISATIONS,
     MAX_EXCLUSION_PHRASE_CHARS,
     MAX_ORGANISATION_PARTIES,
     AskedExclusion,
     AskedMeasure,
     AskedOrganisation,
+    AskedWarning,
     PartAsked,
+    ReadingWarningCode,
 )
 from .assumption import MAX_ASSUMPTION_TEXT_CHARS, Assumption
 from .coverage import (
@@ -161,6 +165,7 @@ from .request import (
     _RESUBMIT_MAX_CANDIDATES,  # noqa: F401
     MAX_FORECAST_TARGET_YEAR,
     MAX_ORIGIN_OFFERS,
+    MAX_PLACEHOLDER_WARNINGS,
     DatasetResubmitInput,
     Operation,
     OriginPublisher,
@@ -334,12 +339,15 @@ from .vocab import (
 __all__ = [
     "DEPARTURE_ORDER",
     "MAX_ASKED_EXCLUSIONS",
+    "MAX_ASKED_WARNINGS",
+    "MAX_ASKED_WARNING_CHARS",
     "MAX_ASSUMPTION_TEXT_CHARS",
     "MAX_EXCLUSION_ORGANISATIONS",
     "MAX_EXCLUSION_PHRASE_CHARS",
     "MAX_FORECAST_TARGET_YEAR",
     "MAX_ORGANISATION_PARTIES",
     "MAX_ORIGIN_OFFERS",
+    "MAX_PLACEHOLDER_WARNINGS",
     "METHOD_REF",
     "NO_DATA_RESOLUTION_ORDER",
     "NULL_REF_FACET_AXES",
@@ -359,6 +367,7 @@ __all__ = [
     "AskedExclusion",
     "AskedMeasure",
     "AskedOrganisation",
+    "AskedWarning",
     "Assumption",
     "AssumptionKind",
     "Axis",
@@ -502,6 +511,7 @@ __all__ = [
     "QuantityForm",
     "QueryEcho",
     "RawTextInput",
+    "ReadingWarningCode",
     "RelatedMeasure",
     "Relaxation",
     "ReportedShare",

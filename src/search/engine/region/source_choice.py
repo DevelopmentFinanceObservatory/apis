@@ -171,28 +171,37 @@ def idle_exclusion_warnings(scope: SourceScope | None) -> list[Warning]:
 
 def idle_exclusion_words(scope: SourceScope | None) -> list[str]:
     """The words of each excluding mention of `scope` marked idle, in posted order, which a
-    part's `asked.exclusions` records (`models.AskedExclusion.idle_spec_id`)."""
+    part's `asked.exclusions` records (`models.AskedExclusion.idle_measure`)."""
     return _idle_words(scope, "exclude")
 
 
 def idle_exclusion_warning(words: str) -> Warning:
-    """The `query_qualifier_dropped` warning that the exclusion `words` removed nothing."""
-    return _dropped_warning(
-        f'The requested exclusion "{words}" was not applied: no data this question reads '
-        "comes from it."
+    """The `query_qualifier_dropped` warning that the exclusion `words` removed nothing, its
+    `params` the quoted words (`{exclusion}`), as an organisation warning's quote them."""
+    return Warning(
+        code=QUERY_QUALIFIER_DROPPED,
+        severity="degraded",
+        message=(
+            f'The requested exclusion "{words}" was not applied: no data this question reads '
+            "comes from it."
+        ),
+        params={"exclusion": words},
     )
 
 
-def asked_exclusion_warnings(spec: Spec, exclusions: Sequence[AskedExclusion]) -> list[Warning]:
-    """The warnings `spec`, a rebuilt part's answer, states for the exclusions its question
-    asked (`PartAsked.exclusions`), with no model call: one per mention that removed nothing
-    from an answer of the same spec_id (`idle_exclusion_warning`), then one for the
+def asked_exclusion_warnings(
+    spec: Spec, exclusions: Sequence[AskedExclusion], *, measure: str
+) -> list[Warning]:
+    """The warnings `spec`, a rebuilt part's answer reading `measure`, its measure_id
+    (`engine.asked.measure_id`), states for the exclusions its question asked
+    (`PartAsked.exclusions`), with no model call: one per mention that removed nothing from
+    an answer of the same measure (`idle_exclusion_warning`), then one for the
     organisations the exclusions left out as a source that `spec` counts or may count as
     parties (`organisation_exclusion_warning`)."""
     found = [
         idle_exclusion_warning(exclusion.phrase)
         for exclusion in exclusions
-        if exclusion.idle_spec_id == spec.spec_id
+        if exclusion.idle_measure == measure
     ]
     found += [
         warning
