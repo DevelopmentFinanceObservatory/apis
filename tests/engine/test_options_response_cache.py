@@ -10,12 +10,14 @@ import logging
 import threading
 import time
 from collections.abc import Callable
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
 import origin_catalogue.service as catalogue_service_module
 from graph_generation import FakeGeneration, GenerationStamp
+from graph_release.context import bound_release
 from materialise.facets import bound_variable_breadth
 from materialise.graph import Facet as MaterialiseFacet
 from materialise.graph import GraphReadError
@@ -39,6 +41,7 @@ from search.models import (
     OptionsSet,
     Warning,
 )
+from series_coverage.shared import get_coverage_service
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._options_fixtures import (
@@ -50,6 +53,7 @@ from tests.engine._options_fixtures import (
 )
 from tests.engine._search_app import search_app
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
+from tests.graph_release.support import SECOND_VIEW_RELEASES, open_view_release
 from tests.materialise.conftest import FakeGraphReader
 from tests.origin_catalogue.fake_catalogue import FakeCatalogue, fake_catalogue_service
 
@@ -205,6 +209,34 @@ class TestCacheKeyMovesWithTheCoverageStamp:
         )
 
         assert key_a != key_b
+
+    @pytest.mark.parametrize(
+        ("second_release", "shared"), SECOND_VIEW_RELEASES.values(), ids=SECOND_VIEW_RELEASES
+    )
+    def test_a_release_serving_the_same_views_keeps_the_key(
+        self, tmp_path: Path, second_release: dict[str, str], shared: bool
+    ):
+        """The options read the release's coverage view, so a release whose coverage view reads
+        another part or build year keys apart, and one serving the same views keys alike."""
+        req = _peers_request(_KENYA_DCID)
+        target = _peers_target()
+        keys = []
+        for release in (
+            open_view_release(tmp_path / "a"),
+            open_view_release(tmp_path / "b", **second_release),
+        ):
+            with bound_release(release):
+                keys.append(
+                    options_response_cache_key(
+                        req,
+                        target,
+                        build_commit="commit-x",
+                        coverage=get_coverage_service().snapshot(),
+                        catalogue=FakeCatalogue(),
+                    )
+                )
+
+        assert (keys[0] == keys[1]) is shared
 
     def test_the_same_coverage_stamp_reproduces_the_same_key(self):
         req = _peers_request(_KENYA_DCID)

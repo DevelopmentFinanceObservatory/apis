@@ -36,7 +36,7 @@ from materialise.enrichment import (
     read_party_kinds,
     row_party_cell,
 )
-from tests.graph_release.support import release_at_revision
+from tests.graph_release.support import KEYED_ALIKE_CHANGES, release_keyed_alike
 
 from .conftest import FakeGraphReader
 
@@ -871,10 +871,14 @@ def test_a_rows_cells_give_its_party_whole_cell(ref, period, provenance, expecte
     )
 
 
-def test_a_name_read_under_one_release_is_read_again_under_the_next(monkeypatch):
+@pytest.mark.parametrize(
+    ("changed", "shared"), KEYED_ALIKE_CHANGES.values(), ids=KEYED_ALIKE_CHANGES
+)
+def test_a_name_read_under_one_release_is_read_again_under_the_next(monkeypatch, changed, shared):
     """The bound release answers a DFO variable's name, so a name cached under one release is
-    not served under another."""
-    first, second = release_at_revision("rev-1"), release_at_revision("rev-2")
+    served under a release serving the same views, and read again under one serving others."""
+    first = release_keyed_alike("rev-1")
+    second = release_keyed_alike("rev-2", changed=changed)
     names = {first.release_id: "Debt flows", second.release_id: "Debt flows, renamed"}
     graph = FakeGraphReader(arcs={})
 
@@ -888,4 +892,6 @@ def test_a_name_read_under_one_release_is_read_again_under_the_next(monkeypatch)
         with bound_release(release):
             read.append(lookup.lookup([_DEBT])[_DEBT]["label"])
 
-    assert read == ["Debt flows", "Debt flows, renamed", "Debt flows"]
+    assert read == (
+        ["Debt flows"] * 3 if shared else ["Debt flows", "Debt flows, renamed", "Debt flows"]
+    )

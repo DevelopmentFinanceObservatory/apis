@@ -12,11 +12,13 @@ lifetime.
 A call reads the request's graph release (`graph_release.context.current_release`), and
 raises when none is bound. A family the release holds
 (`graph_release.origin.ReleaseOrigin.holds_family`) walks the release's graph reader in place
-of the caller's, and every entry's key also holds the release id, so a swap walks afresh.
-An enumerator following the process's release service (`MemberEnumerator.follow_swaps`, which
-`graph_release.service` sets up for `shared_enumerator` and ends when the service's last
-lease is given back) drops the entries of every other release once a swap serves a new one,
-and stores none for a replaced release after it.
+of the caller's, and every entry's key also holds the release's content key
+(`graph_release.service.Release.content_key`), so a swap that changes a view walks afresh and a
+swap whose every view the new release takes over keeps every group. An enumerator following the
+process's release service (`MemberEnumerator.follow_swaps`, which `graph_release.service` sets
+up for `shared_enumerator` and ends when the service's last lease is given back) drops the
+entries of every other content key once a swap serves a new one, and stores none for a replaced
+content key after it.
 
 Each entry weighs one plus its family size, the dcids of every confirmed candidate
 before antichain reduction, since a deep root's family runs to about 14,000 dcids.
@@ -115,18 +117,20 @@ class MemberEnumerator:
             maxsize=max_weight, ttu=_ttu, timer=timer, getsizeof=_weight
         )
         self._flights: dict[_CacheKey, _Flight] = {}
-        # The release the followed service serves, `None` while following none.
-        self._served_release: str | None = None
+        # The content key of the release the followed service serves, `None` while following
+        # none.
+        self._served_content: str | None = None
         # The followed service and the function that unregisters its swap callback.
         self._following: tuple[ReleaseService, Callable[[], None]] | None = None
 
     def follow_swaps(self, service: ReleaseService) -> None:
-        """Drop every group keyed on a release `service` no longer serves once it swaps, and
-        store none for such a release after, in place of any service followed before.
+        """Drop every group keyed on a content key other than the one of the release `service`
+        serves once it swaps, and store none under such a key after, in place of any service
+        followed before.
         `unfollow` and `close` stop following, and drop the enumerator's reference to it."""
         self.close()
         with self._lock:
-            self._served_release = service.snapshot().release_id
+            self._served_content = service.snapshot().content_key
         self._following = (service, service.on_swap(self._swapped))
 
     def unfollow(self, service: ReleaseService) -> None:
@@ -141,18 +145,18 @@ class MemberEnumerator:
             self._following = None
             unregister()
         with self._lock:
-            self._served_release = None
+            self._served_content = None
 
     def _swapped(self, release: Release) -> None:
         with self._lock:
-            self._served_release = release.release_id
+            self._served_content = release.content_key
             for key in [key for key in self._groups if not self._storable(key)]:
                 del self._groups[key]
 
     def _storable(self, key: _CacheKey) -> bool:
-        """Whether `key` names the release the followed service serves, or no service is
-        followed. Called under `_lock`."""
-        return self._served_release in (None, key[1])
+        """Whether `key` names the content key of the release the followed service serves, or
+        no service is followed. Called under `_lock`."""
+        return self._served_content in (None, key[1])
 
     def enumerate(
         self,
@@ -174,7 +178,7 @@ class MemberEnumerator:
         reading `graph` on a miss.
 
         `stamp_key` is the `GenerationStamp.key` of `graph`'s reads. The cache key holds it, the
-        bound release's id (`_served_walk`), the five-tuple, slots, readings,
+        bound release's content key (`_served_walk`), the five-tuple, slots, readings,
         `subject_ceiling`, extra candidates, and bound and open role keys. `deadline`
         bounds the walk's first page and `full_read_deadline`, which defaults to `deadline` and
         stays out of the key, its full read. The later of the two, narrowed by the bound
@@ -186,10 +190,10 @@ class MemberEnumerator:
         inconsistent candidates a confirmed root dismisses is settled and stored: its members
         cannot change, and a fresh walk leaves the same candidates past the same re-probe
         budget."""
-        graph, release = _served_walk(graph, five_tuple=five_tuple)
+        graph, content_key = _served_walk(graph, five_tuple=five_tuple)
         key: _CacheKey = (
             stamp_key,
-            release,
+            content_key,
             five_tuple,
             frozenset(slots.items()),
             frozenset(readings.items()),
@@ -328,8 +332,9 @@ class MemberEnumerator:
 
 
 def _served_walk(graph: MemberArcReader, *, five_tuple: FiveTuple) -> tuple[MemberArcReader, str]:
-    """The reader `five_tuple`'s walk reads and the release its group keys on: the bound
-    release's id, and the release's graph reader for a family the release holds, else `graph`.
+    """The reader `five_tuple`'s walk reads and the content key its group keys on: the bound
+    release's content key (`graph_release.service.Release.content_key`), and the release's graph
+    reader for a family the release holds, else `graph`.
     Raises `graph_release.context.ReleaseNotBound` when no release is bound."""
     # Imported here, as `_ttu` imports `graph_generation`, so `statvar_members` imports
     # without the release and catalogue packages.
@@ -338,8 +343,8 @@ def _served_walk(graph: MemberArcReader, *, five_tuple: FiveTuple) -> tuple[Memb
 
     release = current_release()
     if release.origin.holds_family(five_tuple, catalogue=current_catalogue()):
-        return release.origin.reader, release.release_id
-    return graph, release.release_id
+        return release.origin.reader, release.content_key
+    return graph, release.content_key
 
 
 def _later(deadline: float | None, full_read_deadline: float | None) -> float | None:

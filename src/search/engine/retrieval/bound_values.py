@@ -94,7 +94,7 @@ from dc_graph import GraphDeadlineExceededError, GraphReadError, parse_arcs
 from dfo_platform.lru_memo import LruMemo
 from dfo_platform.named import cut, named_capped
 from dfo_platform.request_deadline import bounded_deadline
-from graph_release.context import served_origin_key
+from graph_release.context import served_content_key
 from materialise.roles import DegenerateObservationProperties, axis_for_role, declared_role_for
 from origin_catalogue import current_catalogue
 from origin_catalogue.context import current_source_scope
@@ -2851,8 +2851,8 @@ class _HeldMembers:
 
 
 type _HeldKey = tuple[str, str, FamilyKey]
-"""A held family's key: the catalogue build, the release whose DFO members the catalogue
-joins (`served_origin_key`), and the family."""
+"""A held family's key: the catalogue build, the content key of the release whose DFO members
+the catalogue joins (`served_content_key`), and the family."""
 
 # One request's held-family members (`_held_members`), keyed by `_HeldKey`, bound by
 # `held_family_memo` for the request's life. A plain answer reads its population three times,
@@ -3016,7 +3016,7 @@ async def read_held_families(shapes: Iterable[ShapeDraft]) -> None:
     if memo is None:
         return
     build_id = current_catalogue().build_id
-    origin = served_origin_key()
+    origin = served_content_key()
     keys = list(
         dict.fromkeys(
             key
@@ -3037,7 +3037,7 @@ def _held_members(key: FamilyKey) -> _HeldMembers:
     member."""
     catalogue = current_catalogue()
     memo = _held_family_memo.get()
-    memo_key = (catalogue.build_id, served_origin_key(), key)
+    memo_key = (catalogue.build_id, served_content_key(), key)
     if memo is not None and (cached := memo.get(memo_key)) is not None:
         return cached
     held = _shared_held_members(memo_key, catalogue)

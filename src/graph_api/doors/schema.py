@@ -245,7 +245,7 @@ from graph_api.un_terms import (
 )
 from graph_generation import GenerationProvider, GenerationStamp
 from graph_generation.stamp import UNKNOWN_KEY
-from graph_release.context import served_origin_key
+from graph_release.context import served_content_key
 from materialise.graph import GraphDeadlineExceededError, GraphReadError
 from origin_catalogue import Catalogue, CatalogueSnapshot, current_catalogue
 from origin_catalogue.graph import is_un_dcid
@@ -954,7 +954,7 @@ async def _frozen_origin_usage(deps: GraphDeps, origin: UsageOrigin) -> FrozenJS
         raise UnOriginNotServed()
     if not isinstance(catalogue, CatalogueSnapshot):
         raise OriginUsageNotServed(origin)
-    key = OriginUsageKey(origin=origin, release=served_origin_key())
+    key = OriginUsageKey(origin=origin, release=served_content_key())
 
     def build(
         _keys: list[OriginUsageKey], flight_deadline: float

@@ -38,7 +38,7 @@ from tests.code_index.aid_identity import (
     imputed_education_aid_identity,
 )
 from tests.fixtures import FakeGraph
-from tests.graph_release.support import release_at_revision
+from tests.graph_release.support import KEYED_ALIKE_CHANGES, release_keyed_alike
 from tests.statvar_members.conftest import FakeMemberArcReader, kenya_reader
 
 
@@ -342,18 +342,22 @@ def test_a_different_slot_binding_is_a_different_key():
     assert _population_key(unbound) != _population_key(bound)
 
 
-def test_the_bound_release_keys_the_population():
-    """A member walk reads the bound release's DFO variables, so two releases key apart and
-    one release keys alike."""
+@pytest.mark.parametrize(
+    ("changed", "shared"), KEYED_ALIKE_CHANGES.values(), ids=KEYED_ALIKE_CHANGES
+)
+def test_the_bound_release_keys_the_population(changed: tuple[str, ...], shared: bool):
+    """A member walk reads the bound release's DFO variables, so two releases whose views
+    differ key apart, and two releases serving the same views key alike."""
     identity = _identity()
-    first, second = release_at_revision("rev-1"), release_at_revision("rev-2")
+    first = release_keyed_alike("rev-1")
+    second = release_keyed_alike("rev-2", changed=changed)
     with bound_release(first):
         on_first = _population_key(identity)
         again = _population_key(identity)
     with bound_release(second):
         on_second = _population_key(identity)
 
-    assert on_first != on_second
+    assert (on_first == on_second) is shared
     assert on_first == again
 
 

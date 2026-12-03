@@ -46,10 +46,12 @@ unlinked. Construction raises, and a recheck keeps the served release. A swap gi
 release each view of the served release whose inputs it holds unchanged (`ViewReuse`): the
 coverage view when its `series`, `edges` and `facets` parts, role axes and build year match,
 the origin view when its `series`, `edges` and `nodes` parts match, and the entity records
-when its `entities` part matches. The code index carries the release id in its stamp, so every
-release builds its own. After the first load and after each swap, that thread hands the memory
-the load freed back to the OS (`_return_freed_memory`). The process's member enumerator drops
-the member groups of each release the service replaces
+when its `entities` part matches, and the code and measure indexes when the code index's
+blocks match. After the first load and after each swap, that thread hands the memory the load
+freed back to the OS (`_return_freed_memory`). A cache whose values a request computes from the
+release's views keys on the release's content key (`Release.content_key`), which a swap whose
+every view the new release takes over leaves equal. The process's member enumerator drops the
+member groups of every other content key once the service swaps
 (`statvar_members.MemberEnumerator.follow_swaps`).
 
 Callbacks registered with `before_serve` run with each new release after its views build and
@@ -67,6 +69,8 @@ from __future__ import annotations
 import concurrent.futures
 import contextvars
 import ctypes
+import hashlib
+import json
 import logging
 import os
 import resource
@@ -287,6 +291,11 @@ class ViewReuse:
             return build()
 
 
+RELEASE_VIEWS = ("code_and_measure_index", "coverage", "entities", "origin")
+"""The name each view of a release takes in `ViewReuse` and `Release.inputs`: every view a
+request reads the release's parts through."""
+
+
 def build_release_views(loaded: LoadedRelease, *, reuse: ViewReuse | None = None) -> ReleaseViews:
     """The serving views of `loaded`, each taken from the served release where `reuse` holds one
     built from the same inputs. Raises `graph_release.views.ViewRefused` when one does not
@@ -363,6 +372,18 @@ class Release:
         index serves every release whose blocks are equal; `release_id` names the coverage its
         export joined."""
         return release_exported_at(self.loaded.manifest)
+
+    @cached_property
+    def content_key(self) -> str:
+        """What the release serves: a digest of the key of every view
+        (`RELEASE_VIEWS`, `Release.inputs`), or the release id when a view has no key. A request
+        reads the release's parts only through its views, so two releases with the same content
+        key answer every request alike, and a value a request computes from one serves the
+        other. A changed part a view reads, or a coverage build year, changes it."""
+        if any(name not in self.inputs for name in RELEASE_VIEWS):
+            return self.release_id
+        keys = {name: self.inputs[name] for name in RELEASE_VIEWS}
+        return hashlib.sha256(json.dumps(keys, sort_keys=True).encode()).hexdigest()
 
     @cached_property
     def imported_data(self) -> str:
@@ -498,6 +519,7 @@ class ReleaseService:
             logging.INFO,
             "graph_release_opened",
             release_id=release.release_id,
+            content_key=release.content_key,
             build_seconds=round(build_seconds, 3),
             build_cpu_seconds=round(build_cpu_seconds, 3),
             build_thread_cpu_seconds=round(build_thread_cpu_seconds, 3),
@@ -686,6 +708,7 @@ class ReleaseService:
                     "graph_release_swapped",
                     from_release_id=replaced,
                     to_release_id=release.release_id,
+                    content_key=release.content_key,
                     drain_seconds=round(build_started - drain_started, 3),
                     build_seconds=round(build_seconds, 3),
                     build_cpu_seconds=round(build_cpu_seconds, 3),
@@ -808,6 +831,7 @@ def reset_release_service() -> None:
 
 __all__ = [
     "DEFAULT_RECHECK_SECONDS",
+    "RELEASE_VIEWS",
     "Release",
     "ReleaseLoader",
     "ReleaseService",

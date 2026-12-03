@@ -15,7 +15,7 @@ from graph_api.doors import schema_search
 from graph_api.resolve_models import ResolveResponse, ResolveResult
 from graph_generation import FakeGeneration
 from materialise.graph import GraphReadError
-from tests.graph_release.support import release_at_revision
+from tests.graph_release.support import KEYED_ALIKE_CHANGES, release_keyed_alike
 from tests.origin_catalogue.fake_catalogue import FakeCatalogue
 
 from .conftest import FakeGraphNodeReader, make_client, make_resolver
@@ -395,22 +395,26 @@ def test_indicator_hits_the_graph_does_not_hold_as_statvars_are_dropped(
     assert len(indicators.calls) == 1
 
 
-def test_a_new_graph_release_misses_the_cache(serve_catalogue, shared_resolver):
+@pytest.mark.parametrize(
+    ("changed", "shared"), KEYED_ALIKE_CHANGES.values(), ids=KEYED_ALIKE_CHANGES
+)
+def test_a_new_graph_release_misses_the_cache(serve_catalogue, shared_resolver, changed, shared):
     """The entity resolver admits by the bound release's code index, so an answer is kept per
-    release."""
+    set of views a release serves: a release serving other views misses, and one serving the
+    same views hits."""
     serve_catalogue(FakeCatalogue())
     indicators = _Indicators(_ANSWERS)
-    releases = _SwappableReleases(release_at_revision("rev-1"))
+    releases = _SwappableReleases(release_keyed_alike("rev-1"))
 
     with _serving_releases(releases), _client(shared_resolver, indicators) as client:
         client.get(_ROUTE, params={"q": "out of pocket"})
         client.get(_ROUTE, params={"q": "out of pocket"})
         cached = len(indicators.calls)
-        releases.release = release_at_revision("rev-2")
+        releases.release = release_keyed_alike("rev-2", changed=changed)
         client.get(_ROUTE, params={"q": "out of pocket"})
 
     assert cached == 1
-    assert len(indicators.calls) == 2
+    assert len(indicators.calls) == (1 if shared else 2)
 
 
 async def _no_names(deps, body, **kwargs):

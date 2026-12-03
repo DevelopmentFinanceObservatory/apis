@@ -574,6 +574,8 @@ class TestRefusal:
             f"before_serve:{_prepare_pack.__module__}.{_prepare_pack.__qualname__}",
         }
         assert swapped["unkeyed_views"] == ["origin"]
+        # A release with an unkeyed view keys its caches on its own id.
+        assert swapped["content_key"] == second.release_id
         assert isinstance(swapped["build_cpu_seconds"], float)
         assert isinstance(swapped["build_thread_cpu_seconds"], float)
         assert swapped["from_release_id"] == first.release_id
@@ -846,7 +848,8 @@ class TestViewReuse:
     ):
         """A view taken over answers as the view built for the new release does. The code index
         is the served index object while the `code_index_blocks` part is unchanged, so the
-        memos held per index survive the swap."""
+        memos held per index survive the swap. The two releases' content keys are equal
+        exactly when every view is taken over."""
         build_view_release(root)
         clock = _Clock()
         service = _service(root, local_dir, clock=clock)
@@ -868,6 +871,8 @@ class TestViewReuse:
         [line] = _events(caplog, "graph_release_swapped")
         assert line["reused_views"] == reused
         assert line["unkeyed_views"] == []
+        assert line["content_key"] == swapped.content_key
+        assert (swapped.content_key == served.content_key) == (len(reused) == 4)
         build_ms = line["build_ms_by_view"]
         assert isinstance(build_ms, dict)
         assert set(build_ms) == {

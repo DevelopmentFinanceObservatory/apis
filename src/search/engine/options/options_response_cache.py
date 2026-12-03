@@ -27,8 +27,9 @@ rather than re-derived, since it is already the exact fact
 `_directional_options_set`'s own coverage lookup filters by.
 
 The caller passes one `CoverageSnapshot` to the cache key and response
-builder. Its stamp ensures a newer release's coverage view cannot reuse
-results built against earlier donor or recipient membership. The key also holds the
+builder. Its cache key (`CoverageSnapshot.cache_key`, the release's content key) ensures a
+release whose views differ cannot reuse results built against earlier donor or recipient
+membership, and a release serving the same views reuses them. The key also holds the
 build id and UN System setting of the origin catalogue the request bound, which decide
 what provenances the options admit and which places the UN front door refuses. A
 catalogue reload changes them and not the graph generation. The caller reads the bound
@@ -205,7 +206,7 @@ def options_response_cache_key(
         "axis": axis_component,
         "facets": facets_doc,
         "requested_window": window_doc,
-        "coverage_stamp": coverage.stamp,
+        "coverage_stamp": coverage.cache_key,
         "origin_catalogue": catalogue.build_id,
         "un_system_enabled": catalogue.un_system_enabled,
         "conversion_catalogue": _national_currency_revision(target),

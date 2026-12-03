@@ -640,27 +640,35 @@ def test_a_read_refuses_with_no_release_bound() -> None:
 
 def test_a_held_decode_keys_on_the_bound_release(tmp_path: Path, bind_catalogue) -> None:
     """A request bound to a release whose family holds other DFO members decodes that family
-    afresh while a request bound to the first still holds its decode."""
+    afresh while a request bound to the first still holds its decode, and a request bound to a
+    release serving the first's views shares the first's decode."""
     bind_catalogue(_recorded_catalogue(with_dfo=False))
     first = _origin_release(tmp_path / "a", revision="rev-a")
+    alike = _origin_release(tmp_path / "c", revision="rev-c")
     origin = first.origin
     dropped = origin.families[_FLOWS].members[0]
     arcs = {dcid: rows for dcid, rows in origin.arcs.items() if dcid != dropped}
+    second = _origin_release(tmp_path / "b", revision="rev-b")
+    # The origin view a release whose `edges` part drops the member would build and key.
     second = dataclasses.replace(
-        _origin_release(tmp_path / "b", revision="rev-b"),
+        second,
         origin=dataclasses.replace(origin, arcs=arcs, families=summarise_table(arcs)),
+        inputs={**second.inputs, "origin": "without-the-member"},
     )
-    assert first.release_id != second.release_id
+    assert len({first.release_id, alike.release_id, second.release_id}) == 3
 
     with bound_release(first), held_family_memo():
         held = _held_members(_FLOWS)
     # `held` keeps the first request's decode alive, so `_held_decodes` still holds it.
     with bound_release(second), held_family_memo():
         swapped = list(_held_members(_FLOWS).arcs)
+    with bound_release(alike), held_family_memo():
+        shared = _held_members(_FLOWS)
 
     assert dropped in held.arcs
     assert dropped not in swapped
     assert swapped == [dcid for dcid in held.arcs if dcid != dropped]
+    assert shared is held
 
 
 def _held_debt_shape(

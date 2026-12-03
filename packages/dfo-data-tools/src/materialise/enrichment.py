@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from code_index.types import ANY_AXIS, AnyAxis, PartyKind, PartyRow, WholeMarker
 from dc_graph import label_or_self_name
 from dfo_platform.roles import RoleAxis, role_key_axis
-from graph_release.context import served_origin_key
+from graph_release.context import served_content_key
 from materialise.graph import GraphReader
 
 ENRICHMENT_PROPERTIES: Mapping[str, str] = {
@@ -73,8 +73,8 @@ its group retry."""
 class EnrichmentLookup:
     """Resolves refs to their available graph fields: `iso3`, `iso2`, `label` and `type`. The
     fields are cached per ref in an LRU capped at `_CACHE_CEILING`, and lookups promote refs to
-    most-recently used. An entry also keys on the bound release (`served_origin_key`), which
-    answers a DFO variable's `name` and `typeOf`.
+    most-recently used. An entry also keys on the bound release's content key
+    (`served_content_key`), as the release answers a DFO variable's `name` and `typeOf`.
 
     The lock guards cache access only. Graph calls run unlocked, so concurrent misses may
     duplicate requests. Results use each call's own hits and fetches, even if another call
@@ -115,7 +115,7 @@ class EnrichmentLookup:
     def _hits_and_missing(
         self, requested: list[str]
     ) -> tuple[dict[str, Mapping[str, str]], list[str]]:
-        release = served_origin_key()
+        release = served_content_key()
         with self._lock:
             hits: dict[str, Mapping[str, str]] = {}
             missing: list[str] = []
@@ -128,7 +128,7 @@ class EnrichmentLookup:
             return hits, missing
 
     def _store(self, resolved: Mapping[str, Mapping[str, str]]) -> None:
-        release = served_origin_key()
+        release = served_content_key()
         with self._lock:
             for ref, fields in resolved.items():
                 self._cache[ref, release] = fields
