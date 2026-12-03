@@ -18,7 +18,7 @@ from fastapi.testclient import TestClient
 import dfo_platform.app as platform_app
 from dfo_platform.app import Surface, SurfaceConfigurationError, create_app
 from dfo_platform.executor import SaturationTrackingExecutor
-from dfo_platform.heap import refreeze_heap
+from dfo_platform.heap import FREEZE_HEAP_ENV, refreeze_heap
 
 
 def _thread_name_surface(prefix: str) -> Surface:
@@ -509,7 +509,11 @@ class TestOuterFinallyGuardsAgainstAttributeError:
 class TestStartupHeapFreeze:
     """The app freezes the startup heap after the surface lifespans load, and releases it."""
 
-    def test_objects_loaded_by_a_surface_lifespan_are_frozen_while_the_app_runs(self):
+    @pytest.mark.parametrize(("setting", "frozen"), [("true", True), ("false", False)])
+    def test_objects_loaded_by_a_surface_lifespan_are_frozen_while_the_app_runs(
+        self, monkeypatch: pytest.MonkeyPatch, setting: str, frozen: bool
+    ):
+        monkeypatch.setenv(FREEZE_HEAP_ENV, setting)
         loaded: dict[str, object] = {}
 
         @asynccontextmanager
@@ -532,14 +536,17 @@ class TestStartupHeapFreeze:
 
         async def scenario() -> None:
             async with app.router.lifespan_context(app):
-                assert gc.get_freeze_count() > 0
+                assert (gc.get_freeze_count() > 0) is frozen
             assert gc.get_freeze_count() == 0
 
         asyncio.run(scenario())
 
-    def test_a_swap_collects_the_replaced_builds_cycles_and_freezes_the_new_build(self):
+    def test_a_swap_collects_the_replaced_builds_cycles_and_freezes_the_new_build(
+        self, monkeypatch: pytest.MonkeyPatch
+    ):
         """A service that swaps a loaded build calls `refreeze_heap`. A cycle of the replaced
         build, frozen at startup, is collected, and the new build is frozen."""
+        monkeypatch.setenv(FREEZE_HEAP_ENV, "true")
 
         class _Node:
             pass
