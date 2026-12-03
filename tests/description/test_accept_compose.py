@@ -1428,6 +1428,58 @@ def test_a_computation_at_the_publish_ceiling_serves_a_card_within_the_kits_boun
     assert len({step["id"] for step in served["steps"]}) == len(served["steps"])
 
 
+@pytest.mark.parametrize(
+    ("drawn_reporters", "with_change", "stated"),
+    [
+        pytest.param(None, False, 3, id="rows-showing-no-reporter-keep-the-versions-count"),
+        pytest.param(2, False, 2, id="the-card-states-the-count-it-draws"),
+        pytest.param(2, True, 2, id="on-the-change-step-of-a-stat-card"),
+        pytest.param(1, False, None, id="one-drawn-reporter-states-none"),
+    ],
+)
+def test_a_card_on_a_combined_computed_version_states_its_own_count_on_its_last_step(
+    drawn_reporters: int | None, with_change: bool, stated: int | None
+) -> None:
+    """A computed version whose frame sets three reporters side by side states the count on its
+    own last step (`datasets_api.description_record.served_record`). A card drawn from it
+    serves its own steps after the version's, so the count moves to the card's last step,
+    narrowed to the reporters the card draws as its caveat is, and no version step keeps it:
+    the kit allows the member on the last step alone."""
+    from datasets_api.description_record import served_record
+    from description.compose import change_step
+
+    record = served_record(
+        _quotient_record(),
+        warnings=[
+            {
+                "code": "reporters_combined",
+                "severity": "warn",
+                "message": "m",
+                "reporting_organisation_count": 3,
+            }
+        ],
+    )
+    selection = _selection(_drawn("s", {STAT_VAR_COLUMN: "x"})).model_copy(
+        update={"reporting_organisations": drawn_reporters}
+    )
+
+    served = _describe_card(
+        record,
+        selection,
+        steps=[change_step(derivation="difference", basis=["2015", "2024"])]
+        if with_change
+        else None,
+    )
+
+    counted = [(step["op"], step.get("reporters_combined")) for step in served["steps"]]
+    assert counted[-1] == ("change" if with_change else "select", stated)
+    assert all(count is None for _, count in counted[:-1])
+    assert [
+        caveat["count"] for caveat in served["caveats"] if caveat["kind"] == "reporters_combined"
+    ] == ([] if stated is None else [stated])
+    assert _describe_version(record)["steps"][-1]["reporters_combined"] == 3
+
+
 # A card's measure, fixed values and drawn values
 
 

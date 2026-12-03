@@ -1660,3 +1660,60 @@ def test_a_preview_with_series_roles_requires_a_series_limit(series_limit: int |
             series_roles=("financingProvider",),
             series_limit=series_limit,
         )
+
+
+def test_a_latest_group_electing_no_year_converts_only_the_rows_at_the_period_it_serves():
+    """The index is built before every year it holds, so the group elects no year and serves
+    the newest period across the read, A's 2023. B's one row, of 2022, serves nothing, so it
+    is not converted: the rate table holds no 2022 rate, which a conversion of B would
+    refuse, and the result records A's conversion alone."""
+    arcs = _base_arcs(bare_stat_vars=(_BARE_STAT_VAR, _BARE_STAT_VAR_B))
+    sdmx, _requests = _router_sdmx(
+        role_bodies={
+            _BARE_STAT_VAR: _ROLE_HEADER + _role_row(year="2023", value="100"),
+            _BARE_STAT_VAR_B: (
+                _ROLE_HEADER + _role_row(stat_var=_BARE_STAT_VAR_B, year="2022", value="200")
+            ),
+        },
+        subject_bodies={_EXCHANGE_VAR: _eur_exchange_rate_body(year="2023")},
+    )
+    eur_request = FacetBinding(state="request", request=UnitRequest("EUR", "current"))
+    members = [
+        _request(stat_var=_STAT_VAR, unit=eur_request, window=RequestedWindow(kind="latest")),
+        _request(stat_var=_STAT_VAR_B, unit=eur_request, window=RequestedWindow(kind="latest")),
+    ]
+    coverage = build_coverage_index(
+        [
+            (_BARE_STAT_VAR, "f1", "country/FRA", "country/KEN", [2023]),
+            (_BARE_STAT_VAR_B, "f1", "country/FRA", "country/KEN", [2022]),
+        ],
+        role_names={
+            bare: RoleNames(donor="financingProvider", recipient="financingRecipient")
+            for bare in (_BARE_STAT_VAR, _BARE_STAT_VAR_B)
+        },
+        facet_metadata={
+            "f1": FacetMetadata(
+                provenance_id=_MEMBER_PROVENANCE,
+                measurement_method="GrantEquivalent",
+                unit="CurrencyUSD",
+            )
+        },
+        build_year=2014,
+    )
+
+    result = materialise_group(
+        members,
+        sdmx=sdmx,
+        graph=_graph(arcs),
+        materialiser_build="test-build",
+        capability_version="v1",
+        parties={},
+        rate_cache=RateTableCache(),
+        coverage=coverage,
+    )
+
+    frame = only_chunk(result)
+    assert list(
+        zip(frame.table["stat_var"].to_pylist(), frame.table["value"].to_pylist(), strict=True)
+    ) == [(_STAT_VAR, pytest.approx(100.0 * 0.9))]
+    assert {bare for bare, _roles in result.series_conversions} == {_BARE_STAT_VAR}

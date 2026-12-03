@@ -47,8 +47,11 @@ release each view of the served release whose inputs it holds unchanged (`ViewRe
 coverage view when its `series`, `edges` and `facets` parts, role axes and build year match,
 the origin view when its `series`, `edges` and `nodes` parts match, and the entity records
 when its `entities` part matches, and the code and measure indexes when the code index's
-blocks match. After the first load and after each swap, that thread hands the memory the load
-freed back to the OS (`_return_freed_memory`). A cache whose values a request computes from the
+blocks match. After each swap and its `on_swap` callbacks, that thread collects the replaced
+release's cycles and refreezes the heap (`dfo_platform.heap.refreeze_heap`), and each recheck
+runs a refreeze that is due (`dfo_platform.heap.refreeze_if_due`). After the first load and
+after each swap, that thread hands the memory the load freed back to the OS
+(`_return_freed_memory`). A cache whose values a request computes from the
 release's views keys on the release's content key (`Release.content_key`), which a swap whose
 every view the new release takes over leaves equal. The process's member enumerator drops the
 member groups of every other content key once the service swaps
@@ -93,6 +96,7 @@ from code_index.composites import population_check
 from code_index.query import CodeIndex
 from code_index.types import MeasureIndex
 from dfo_platform.cloud_logging import log_event
+from dfo_platform.heap import refreeze_heap, refreeze_if_due
 from dfo_platform.singleton import RefCountedSingleton
 from graph_release.context import URI_ENV_VAR, release_uri
 from graph_release.entities import ReleaseEntities
@@ -163,8 +167,8 @@ def _peak_rss_bytes() -> int:
     return peak if sys.platform == "darwin" else peak * 1024
 
 
-# The view build records its steps in this variable while `_release` collects them.
-# Elsewhere `_timed` records nothing.
+# The view build records its steps in this variable while `_release` collects them; elsewhere
+# `_timed` records nothing.
 _build_ms: contextvars.ContextVar[dict[str, float] | None] = contextvars.ContextVar(
     "graph_release_build_ms", default=None
 )
@@ -185,7 +189,7 @@ def _timed(name: str, into: dict[str, float] | None = None) -> Iterator[None]:
 
 
 def _callback_names(callbacks: Sequence[Callable[[Release], None]]) -> list[str]:
-    """One key per callback, `module.qualname`, with `#2`, `#3` after a key that repeats."""
+    """One key per callback: `module.qualname`, with `#2`, `#3` after a key that repeats."""
     seen: dict[str, int] = {}
     names: list[str] = []
     for callback in callbacks:
@@ -657,6 +661,7 @@ class ReleaseService:
     def _run_recheck(self, future: concurrent.futures.Future[None]) -> None:
         try:
             self._swap_if_moved()
+            refreeze_if_due()
         finally:
             with self._refresh_lock:
                 self._in_flight = None
@@ -716,6 +721,19 @@ class ReleaseService:
                     build_thread_cpu_seconds = time.thread_time() - thread_cpu_started
                     self._served = _Served(release=release, checked_at=self._clock())
                     self._refused = None
+                for callback in callbacks:
+                    try:
+                        callback(release)
+                    except Exception:
+                        logger.exception(
+                            "graph release: swap callback %r failed for release %r",
+                            callback,
+                            release.release_id,
+                        )
+                # The service holds no reference to the replaced release here, and the
+                # callbacks have dropped what they kept for it, so the cycles of both are
+                # collectable.
+                refreeze_heap()
                 _return_freed_memory()
                 log_event(
                     logger,
@@ -734,15 +752,6 @@ class ReleaseService:
                     rss_bytes=_rss_bytes(),
                     peak_rss_bytes=_peak_rss_bytes(),
                 )
-                for callback in callbacks:
-                    try:
-                        callback(release)
-                    except Exception:
-                        logger.exception(
-                            "graph release: swap callback %r failed for release %r",
-                            callback,
-                            release.release_id,
-                        )
         except Exception as exc:
             self._record_recheck_failure(exc, pointer_id=pointer_id)
 

@@ -614,6 +614,8 @@ class TestRecordedFoldGroups:
 _NORTH = "provenance/LedgerNorth"
 _SOUTH = "provenance/LedgerSouth"
 _EAST = "provenance/LedgerEast"
+# The overlap policy the checks below count under: a reporter outside it counts as none.
+_OVERLAPPING = frozenset({_NORTH, _SOUTH, _EAST})
 
 
 def _reporter_check(
@@ -631,6 +633,7 @@ def _reporter_check(
         lookup={},
         kept_code_systems=(),
         reads_zero=lambda provenance, year: reads_zero,
+        overlapping=_OVERLAPPING,
     )
     stat_vars, recipients, years, reporters = (list(column) for column in zip(*rows, strict=True))
     check.note(
@@ -643,7 +646,7 @@ def _reporter_check(
 
 class TestReporterCheck:
     @pytest.mark.parametrize(
-        ("rows", "summed"),
+        ("rows", "summed", "framed"),
         [
             pytest.param(
                 [
@@ -651,6 +654,7 @@ class TestReporterCheck:
                     ("dcid:B", "country/KEN", "2022", None),
                 ],
                 0,
+                1,
                 id="null-reporter-mixes-with-none",
             ),
             pytest.param(
@@ -660,14 +664,35 @@ class TestReporterCheck:
                     ("dcid:A", "country/UGA", "2022", _EAST),
                 ],
                 2,
+                3,
                 id="non-mixing-reporter-uncounted",
+            ),
+            pytest.param(
+                [
+                    ("dcid:A", "country/KEN", "2022", _NORTH),
+                    ("dcid:A", "country/UGA", "2022", _SOUTH),
+                ],
+                0,
+                2,
+                id="one-reporter-per-total",
+            ),
+            pytest.param(
+                [
+                    ("dcid:A", "country/KEN", "2022", _NORTH),
+                    ("dcid:A", "country/UGA", "2022", "provenance/Elsewhere"),
+                ],
+                0,
+                1,
+                id="a-reporter-outside-the-policy-counts-as-none",
             ),
         ],
     )
-    def test_summed_reporters_counts_the_reporters_of_mixing_totals(self, rows, summed):
-        check = _reporter_check(rows, members=("dcid:A", "dcid:B"))
+    def test_summed_reporters_counts_the_reporters_of_mixing_totals(self, rows, summed, framed):
+        """`framed_reporters` counts the overlap policy's members the noted rows name, by the
+        rule every count reads (`named_reporters`), whether or not a total mixes them."""
+        check = _reporter_check(rows, members=("dcid:A", "dcid:B"), reads_zero=True)
 
-        assert check.summed_reporters() == summed
+        assert (check.summed_reporters(), check.framed_reporters()) == (summed, framed)
 
     @pytest.mark.parametrize("reads_zero", [True, False], ids=["reads-zero", "reads-unknown"])
     def test_only_a_refused_total_is_read_into_python(self, monkeypatch, reads_zero):
@@ -786,6 +811,7 @@ def _covered_check(
         reads_zero=reads_zero,
         coverage=MemberCoverage(index=lambda: index),
         member_provenances=(_NORTH, _SOUTH),
+        overlapping=_OVERLAPPING,
     )
     check.note(
         pa.array([row["stat_var"] for row in rows], pa.string()),

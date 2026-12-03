@@ -135,7 +135,9 @@ class BindResult:
     the shape's series states what the word names, for a binder that asks it in the bind;
     empty for one that does not. `redraft` drafts another menu shape, by index, from
     the answers the bind already holds, with the engine's rules applied, for a binder whose
-    answers cover every menu shape (Jev); None for one whose do not.
+    answers cover every menu shape (Jev); None for one whose do not. `jev_ms` is the time
+    the call's Jev requests took, both rounds of a Jev bind and a failed request a fallback
+    answered after, None when the call sent none.
     """
 
     output: _UniversalBindOutput
@@ -146,6 +148,7 @@ class BindResult:
     none_first: bool = False
     stated_words: Mapping[tuple[int, str], float] = field(default_factory=dict)
     redraft: Callable[[int], Sequence[SlotBindingDraft]] | None = field(default=None, compare=False)
+    jev_ms: int | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

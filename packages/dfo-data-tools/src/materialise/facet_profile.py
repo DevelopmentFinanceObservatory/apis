@@ -227,6 +227,7 @@ def read_facet_profiles(
         graph=graph,
         availability=availability,
         stat_vars=subject_only,
+        consulted=subject_only,
         deadline=deadline,
         settle=True,
     )

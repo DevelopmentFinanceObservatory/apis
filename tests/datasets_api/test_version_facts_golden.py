@@ -270,6 +270,7 @@ def _golden_records() -> dict[str, VersionRecord]:
             frame_sha256=result.frame_sha256,
             frame_summed=True,
             code_index_stamp="sha256:index",
+            reporter_policy_key="policy",
         ),
         "warnings": _definition_record(warned_result, warned),
         "conversions": _definition_record(converted_result, converted),

@@ -42,7 +42,9 @@ from datasets_api.analysis import (
     AnalysisRequest,
     DatasetRoot,
     PlannedRoot,
+    ResolvedRoot,
     SpecRoot,
+    merged_roots,
     plan_roots,
 )
 from datasets_api.config import DatasetsBuildSettings
@@ -58,6 +60,7 @@ from datasets_api.operations.task_client import FakeTaskClient
 from datasets_api.pricing import Price, PriceKind
 from datasets_api.recipe_store import LiveRecipeStore
 from datasets_api.version_store import LiveVersionLister
+from dfo_analysis_engine.frame_ref import FrameRef as EngineFrameRef
 from dfo_analysis_engine.op_spec import Verb
 from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
 from materialise import method_status
@@ -364,16 +367,16 @@ def test_a_root_of_one_stat_var_keeps_its_recipe_ids() -> None:
     assert (member["spec"], member["content_version"]) == _SOLE_IDS
 
 
-# The ids of this tree's frame, minted from a read that states no groupby.
+# The ids of this tree's frame at engine 0.9.2, minted from a read that states no groupby.
 _SOLE_IDS = (
     {
-        "spec_id": "ops_e5e7cb6ede26da9a0b592e903e5fe2b2",
+        "spec_id": "ops_a85bf40200a5a7b1c77938e1358680fb",
         "recipe": {
             "normal_form_hash": "rnf_c7a657e19e68385b52e938965d1deee6",
-            "replay_key": "rpk_bc9c6e02f0107f1ea1357bce614ff265",
+            "replay_key": "rpk_867699e966f9b1270f7491b66c8b0ac0",
         },
     },
-    "ocv_de41a1c3596d7a29101d90ff6626e351",
+    "ocv_055b7520ce5695437ec816f87a96505e",
 )
 
 
@@ -539,6 +542,30 @@ def test_a_root_merged_under_two_word_sets_keeps_the_refused_sum() -> None:
     problem = response.json()
     assert problem["code"] == "stat_var_unresolved"
     assert [one["axis"] for one in problem["fix"]["groupby_refused"]] == ["stat_var"]
+
+
+def test_a_merged_root_keeps_the_by_its_refused_sum_is_logged_with() -> None:
+    """A root read unsummed and the same root read after the door refused its sum, merged into
+    one, keep the refusal with the `by` its `datasets_analysis_root_sum_refused` line names
+    (conformance C121a)."""
+    root = DatasetRoot(spec_id=f"spec_{'a' * 32}", content_version=f"cv_{'b' * 32}")
+    pair = EngineFrameRef(spec_id=root.spec_id, content_version=root.content_version)
+    unsummed = ResolvedRoot(frame=pair, dataset=pair, record={}, rendering={})
+    refused = replace(
+        unsummed,
+        sum_refused={"axis": "stat_var", "precondition": "no_summable_axis"},
+        sum_refused_by=("time_period",),
+    )
+    working = {"verb": "share_of", "inputs": {"data": {"root": 0}, "other": {"root": 1}}}
+
+    _, (merged,) = merged_roots(
+        working, [unsummed, refused], [PlannedRoot(root=root), PlannedRoot(root=root)]
+    )
+
+    assert (merged.sum_refused, merged.sum_refused_by) == (
+        refused.sum_refused,
+        refused.sum_refused_by,
+    )
 
 
 def test_a_spec_root_under_two_word_sets_reads_one_version(

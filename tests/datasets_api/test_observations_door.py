@@ -956,14 +956,15 @@ _WINDOWED_FLOW_POINTS = (
     (_EDU_SV, "country/KEN", "2020", 1.0),
 )
 
-# Under `latest` each StatVar keeps its own latest year: health's two 2021 series and
-# education's 2020 Kenya series, three rows of the five. A gate of three ranks them.
+# Under `latest` the read keeps one year, 2021, which three of its four series hold:
+# health's two 2021 series and education's 2021 Kenya series, three rows of the five. A
+# gate of three ranks them.
 _LATEST_FLOW_POINTS = (
     (_HEALTH_SV, "country/GHA", "2021", 9.0),
     (_HEALTH_SV, "country/KEN", "2020", 1.0),
     (_HEALTH_SV, "country/KEN", "2021", 3.0),
     (_EDU_SV, "country/GHA", "2019", 2.0),
-    (_EDU_SV, "country/KEN", "2020", 1.0),
+    (_EDU_SV, "country/KEN", "2021", 1.0),
 )
 
 _PARITY_CASES = [
@@ -991,15 +992,13 @@ _PARITY_CASES = [
 def _kept_rows(
     flow_points: Sequence[tuple[str, str, str, float]], window: TimeWindow | str | None
 ) -> list[tuple]:
-    """The frame rows a mint under `window` keeps: the rows inside a range, each StatVar's
-    own latest year under `latest`."""
+    """The frame rows a mint under `window` keeps: the rows inside a range, the newest year
+    of the read under `latest`, which every fixture here also elects."""
     if isinstance(window, TimeWindow):
         kept = [p for p in flow_points if window.start_year <= int(p[2]) <= window.end_year]
     elif window == "latest":
-        latest = {}
-        for sv, _recipient, year, _value in flow_points:
-            latest[sv] = max(latest.get(sv, year), year)
-        kept = [p for p in flow_points if p[2] == latest[p[0]]]
+        latest = max(year for _sv, _recipient, year, _value in flow_points)
+        kept = [p for p in flow_points if p[2] == latest]
     else:
         kept = list(flow_points)
     return [_flow_row(*point) for point in kept]

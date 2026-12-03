@@ -220,6 +220,7 @@ def _render(
     resolved_without_rows: tuple[str, ...] = (),
     sum_priced: bool = True,
     groupby_fold_max_rows: int = 2_000_000,
+    applied_window: dict[str, object] | None = None,
 ) -> RenderedDefinition:
     rows = _rows(stat_vars) if rows is None else rows
     return render_and_store(
@@ -246,6 +247,7 @@ def _render(
         partial_years=partial_years,
         deadline=deadline,
         facts_sum_priced=sum_priced,
+        applied_window=applied_window,
     )
 
 
@@ -281,6 +283,7 @@ def _summed_read(
     stat_vars: tuple[str, ...],
     provenance_refs: tuple[str, ...],
     rows: list[tuple[object, ...]],
+    applied_window: dict[str, object] | None = None,
 ) -> object:
     """`render.check_summed_read` of the frame of `rows`, in two chunks."""
     return render.check_summed_read(
@@ -293,6 +296,7 @@ def _summed_read(
         fold_max_rows=2_000_000,
         frame_rows=None,
         deadline=None,
+        applied_window=applied_window,
     )
 
 
@@ -550,6 +554,44 @@ def test_summed_read_states_the_refusal_the_summed_read_makes(case: str) -> None
     if expected != "index_gap":
         assert facts is not None and facts.summed_read is not None
         assert facts.summed_read.refusal == expected
+
+
+@pytest.mark.parametrize(
+    ("window", "expected"),
+    [
+        pytest.param(("latest", 2021, 2023), "latest_mixed_years", id="latest-of-three-years"),
+        pytest.param(("latest", 2023, 2023), None, id="latest-of-one-year"),
+        pytest.param(("range", 2021, 2023), None, id="range"),
+    ],
+)
+def test_a_sum_across_the_stat_vars_of_a_latest_frame_of_several_years_refuses(
+    window: tuple[str, int, int], expected: str | None
+) -> None:
+    """A `latest` frame a group minted before it elected one year for every member stores a
+    window of several years. A render's sum, the summed read and a frame file's facts all
+    refuse it."""
+    kind, start, end = window
+    applied = {"kind": kind, "start_year": start, "end_year": end, "origin": "query"}
+    index, stat_vars, provenance_refs, _refusal = _CASES["passes"]
+    rows = _rows(stat_vars)
+
+    try:
+        _render(index, stat_vars, provenance_refs, options=_SUMMED, applied_window=applied)
+        made = None
+    except RollupNotSummableError as exc:
+        made = exc.precondition
+    try:
+        _summed_read(index, stat_vars, provenance_refs, rows, applied_window=applied)
+        stated = None
+    except RollupNotSummableError as exc:
+        stated = exc.precondition
+    facts = _render(
+        index, stat_vars, provenance_refs, options=_FRAME_FILE, applied_window=applied
+    ).artifact.move_facts
+
+    assert made == stated == expected
+    assert facts is not None and facts.summed_read is not None
+    assert facts.summed_read.refusal == expected
 
 
 @pytest.mark.parametrize("counted", [False, True], ids=["frame_counts", "tap_counts"])

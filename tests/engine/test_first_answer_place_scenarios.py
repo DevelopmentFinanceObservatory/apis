@@ -74,6 +74,7 @@ from search.engine.extract import DateRequest
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region import (
     candidate_grounding,
+    grounding,
     phase_answer,
     phase_place_materialise,
     resubmit_request,
@@ -127,6 +128,7 @@ _POOL_MODULES = (observation_fetch, materialise_bridge, candidate_grounding, res
 _EXECUTORS = (
     (phase_place_materialise, "_ALTERNATES_POOL"),
     (phase_place_materialise, "_WALK_POOL"),
+    (grounding, "_LABEL_POOL"),
 )
 # The doubles' methods the live graph client answers without a request
 # (`dc_graph.GraphClient.default_facet_policy`, `default_facet_policies`, `generation_stamp`,
@@ -1286,16 +1288,18 @@ _SERIAL_STEPS_ADDED: dict[str, int] = {}
 _SERIAL_STEPS_ADDED_FOR_A_SHAPE_THE_BASELINE_DROPS: dict[str, int] = {}
 
 # The serial steps a scenario saves against its baseline depth, each with the reason its
-# group gives. A saving needs no changed answer.
+# group gives. A saving needs no changed answer. A scenario whose answer binds a place
+# saves one step more than its group gives: it reads the place's types beside the labels it
+# reads (`grounding._ground_answer_lookup`), where the baseline reads them after.
 _SERIAL_STEPS_SAVED: dict[str, int] = {
     # The baseline clamps the probe union of two named places to one place and reads it.
     # Here the two places exceed the bound of one, so the answer refuses and reads no place.
     "named-over-bound": 6,
     # A sibling is walked before it is materialised, so an adopted sibling is materialised
     # once, where the baseline materialises it, walks it, and materialises it again.
-    "named-directed-reelect": 5,
-    "named-reelect-adopt": 5,
-    "named-reelect-adopt-observations": 5,
+    "named-directed-reelect": 6,
+    "named-reelect-adopt": 6,
+    "named-reelect-adopt-observations": 6,
     # As above, and the default scopes of the elected shape and its siblings come from one
     # presence read beside the elected walk, where the baseline reads availability for each
     # shape's StatVars in turn. A candidate answer also grounds its candidates side by side.
@@ -1312,7 +1316,7 @@ _SERIAL_STEPS_SAVED: dict[str, int] = {
     # each as re-election materialised it, where the baseline materialises each a second
     # time, and the candidates are grounded side by side. Named or not, a sibling's facet
     # reads are made once.
-    "named-reelect-menu": 6,
+    "named-reelect-menu": 7,
     "placeless-reelect-earth-sibling-and-country-sibling": 9,
     "placeless-reelect-two-siblings-apart": 9,
     "placeless-reelect-two-siblings-together": 6,
@@ -1346,13 +1350,13 @@ _SERIAL_STEPS_SAVED: dict[str, int] = {
     "placeless-reelect-index-sourced-sibling": 12,
     # An alternate derive reads no data for at the named place has a confirmed absence, so
     # the status rule offers it nothing and admission neither walks nor materialises it.
-    "income-discovered-recipients-subject-alternate-at-recipient": 5,
+    "income-discovered-recipients-subject-alternate-at-recipient": 6,
     # Status rule 1 tries no sibling of another role class in the elected shape's place, so
     # no such sibling is walked, materialised or grounded. Where the baseline adopts one or
     # offers several, the part answers no data.
-    "income-reelect-directed-two-places": 9,
-    "income-reelect-siblings-in-separate-scopes": 13,
-    "income-reelect-subject-from-role-bearing": 7,
+    "income-reelect-directed-two-places": 10,
+    "income-reelect-siblings-in-separate-scopes": 14,
+    "income-reelect-subject-from-role-bearing": 8,
     "placeless-reelect-role-bearing-sibling-only": 1,
     "placeless-role-bearing-elected-subject-siblings": 5,
     # Several qualifier siblings with data are offered without the elected shape and its
@@ -1362,25 +1366,25 @@ _SERIAL_STEPS_SAVED: dict[str, int] = {
     # A part naming a set reads its menu's availability at the set's node and members before
     # bind (`availability.read_menu_availability`): one step in series, which leaves four of
     # the five steps an adopted sibling saves above.
-    "named-region-reelect": 4,
+    "named-region-reelect": 5,
     # The candidates of an answer are grounded side by side, where the baseline grounds them
     # one after another, and the alternates' walks start beside the elected shape's.
-    "income-role-bearing-elected-subject-alternate": 3,
-    "named-flagged-alternate": 3,
+    "income-role-bearing-elected-subject-alternate": 4,
+    "named-flagged-alternate": 4,
     # As above, and its role-bearing alternate resolves from coverage, so the facet read that
     # warmed the alternate's cache before admission, one step in series, is not made.
-    "income-subject-elected-role-bearing-alternate": 7,
+    "income-subject-elected-role-bearing-alternate": 8,
     # An answer that binds several places reads their types in one request and the labels
     # of those types in one more, where the baseline reads each place's type and its label
     # in turn, which saves two steps for a second place. Three of these also save the steps their
     # groups above give: an adopted sibling's (5), re-election's offered siblings' (8) and
     # candidates grounded side by side (5).
-    "named-two-places": 2,
+    "named-two-places": 3,
     # It also asks role admission about the region's node and member types in one batch,
     # where the baseline asks of the region and then of the country in turn, which saves
     # the country's two-step class walk.
-    "named-region-and-country": 4,
-    "income-role-bearing-elected-subject-alternate-at-both": 7,
+    "named-region-and-country": 5,
+    "income-role-bearing-elected-subject-alternate-at-both": 8,
     # With no place named, the elected one-role shape stays in the election, and its subject
     # siblings take fewer reads in series than the baseline's subject-only answer, or join
     # it as candidates grounded side by side. The PPP sibling settles the reply on its own
@@ -1389,6 +1393,14 @@ _SERIAL_STEPS_SAVED: dict[str, int] = {
     "placeless-reelect-role-bearing-sibling-widens-scope": 7,
     "placeless-reelect-subject-and-role-bearing-siblings": 7,
     "placeless-subject-elected-role-bearing-alternate": 1,
+    # An answer that binds a place reads the place's types beside the labels it reads
+    # (`grounding._ground_answer_lookup`), where the baseline reads them after.
+    "named-region": 1,
+    "income-alternate-role-cannot-take-the-place": 1,
+    "income-discovered-recipients-subject-alternate-at-origin": 1,
+    "named-definite": 1,
+    "named-no-data": 1,
+    "named-withheld-unlisted-source": 1,
 }
 
 
@@ -1656,3 +1668,35 @@ def test_an_index_sourced_shape_the_answer_does_not_rest_on_leaves_the_answer_st
 
     assert answer == _stored(scenario_id, "baseline_answer", _RECORD_BASELINE_ENV)
     assert any("takes no default scope" in record.getMessage() for record in caplog.records)
+
+
+def test_a_slow_consulted_scope_costs_the_request_one_window(monkeypatch) -> None:
+    """The re-elected sibling's availability read runs past every window. Its presence is read
+    at the election and topped up by each later read of the request, and the request waits
+    its window for that read once, taking its countries thereafter."""
+    monkeypatch.setattr(place_scope, "EVERY_PLACE_SECONDS", 0.05)
+    release = threading.Event()
+    every_place = place_scope._every_place
+
+    def slow(stat_var, reader, *, deadline):
+        if stat_var == _MORT_EST:
+            assert release.wait(timeout=30)
+        return every_place(stat_var, reader, deadline=deadline)
+
+    windows: list[str] = []
+    wait_for = place_scope._await
+
+    def counting(waiting, **kwargs):
+        outcomes = wait_for(waiting, **kwargs)
+        windows.extend(sv for sv, flight in waiting.items() if not flight.done())
+        return outcomes
+
+    monkeypatch.setattr(place_scope, "_every_place", slow)
+    monkeypatch.setattr(place_scope, "_await", counting)
+    try:
+        result = _resolve(_SCENARIOS["placeless-reelect-one-of-two-siblings"])
+    finally:
+        release.set()
+
+    assert result.status == "definite"
+    assert windows == [_MORT_EST]

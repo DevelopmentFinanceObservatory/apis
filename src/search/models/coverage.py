@@ -184,6 +184,22 @@ class HeadlineYear(StrictModel):
     )
 
 
+class MissingYear(StrictModel):
+    """The series a `latest` answer reads that its cross-section leaves out of the year its
+    headline counts: how many, and the oldest and newest of their own latest years before
+    that year (`series_coverage.index.missing_year`). A series with a gap at that year
+    counts at its newest year before it, and one whose only values are after it is left
+    out, so `end_year` is always before the headline's year."""
+
+    series: int = Field(description="how many series hold no value in the headline's year")
+    start_year: int = Field(
+        description="the oldest of those series' own latest years before the headline's year"
+    )
+    end_year: int = Field(
+        description="the newest of those series' own latest years before the headline's year"
+    )
+
+
 class Headline(StrictModel):
     """The exact, one-year summary of a role-bearing answer's own served
     population: the year `CoverageIndex.headline` (series_coverage) heads the
@@ -194,7 +210,8 @@ class Headline(StrictModel):
     under this schema.
 
     The counts are those of the year the answer's read plan serves. Under a `latest`
-    window that is the year its variables elect (`CoverageIndex.elected_years`), which
+    window that is the one year its variables elect together
+    (`CoverageIndex.elected_family_year`), which
     the preview and a mint of the Spec serve too. Under a named window it is the latest
     year with data in that window, so a question naming 2015 to 2020 counts the latest
     of those years with data. `named_window` carries the years it named.
@@ -214,7 +231,13 @@ class Headline(StrictModel):
             "the three calendar years ending at the newest year a variable's series hold, "
             "at or before the year the coverage artifact was built, the newest one that at "
             "least half as many series hold as the fullest of the three, and with several "
-            "variables the newest year any of them elects. For a named window it is the "
+            "variables the newest year any of them elects. When the preview finds no row in "
+            "that year and serves the newest period across the read, it is that period's "
+            "year, the counts are its series' and `recent_years` end at it; a streamed "
+            "answer states that headline in its trailing observations event. A bulk preview "
+            "in the `fixed` order reads no other period, so there the elected year stays "
+            "unconfirmed: the preview serves nothing and coverage `evidence` is not "
+            "`observed`. For a named window it is the "
             "latest year any served series has an observation inside the window"
         )
     )
@@ -259,6 +282,19 @@ class Headline(StrictModel):
             "the earlier years count whether or not `named_window` reaches them. A year with "
             "no data is kept with zero counts. The list stops at the first year the coverage "
             "artifact represents, so it can hold fewer than three entries"
+        ),
+    )
+
+    missing_year: MissingYear | None = Field(
+        default=None,
+        exclude_if=_is_none,
+        description=(
+            "for a latest window, the series the answer reads with no value in `year` and "
+            "the span of their own latest years before it, so '2023 is the latest year with "
+            "data for 294 of 535 series; 241 others end between 2015 and 2022' can be "
+            "stated. A series the preview did not serve in `year` counts, dated by the "
+            "coverage index; one with values only after `year` does not. Absent when every "
+            "series holds `year` and for a named window"
         ),
     )
 

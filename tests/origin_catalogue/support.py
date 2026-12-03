@@ -10,7 +10,7 @@ from typing import Any
 
 from artifact_publication.uri import join_uri, read_uri_bytes_and_generation
 from origin_catalogue import BASE, DFO, UN_SYSTEM, CatalogueTables, ScanLevel
-from origin_catalogue.arc_tables import ArcTables, ArcTablesBuilder, WireArcs
+from origin_catalogue.arc_tables import ArcTableName, ArcTables, ArcTablesBuilder, WireArcs
 from origin_catalogue.artifact import EncodedBuild, encode_build, publish_build
 from origin_catalogue.catalogue import (
     BaseVariable,
@@ -44,7 +44,7 @@ def build_labelled(
 ) -> ArcTables:
     """`builder`'s tables, each target labelled from `labels` or else with the name its arc
     carries."""
-    named = named_labels(*(builder.table(name) for name in ("dfo", "base", "schema")))
+    named = named_labels(*(builder.table(name) for name in ("dfo", "base", "schema", "walk")))
     return builder.build(labels={**named, **(labels or {})})
 
 
@@ -53,12 +53,19 @@ def build_arc_tables(
     dfo: Mapping[str, WireArcs | None],
     base: Mapping[str, WireArcs | None],
     schema: Mapping[str, WireArcs | None],
+    walk: Mapping[str, WireArcs | None] | None = None,
     labels: Mapping[str, str | None] | None = None,
 ) -> ArcTables:
     """The arc tables of `->*` answers keyed by node, through `ArcTablesBuilder`, labelled
     as `build_labelled` labels them."""
     builder = ArcTablesBuilder()
-    for name, answers in (("dfo", dfo), ("base", base), ("schema", schema)):
+    tables: tuple[tuple[ArcTableName, Mapping[str, WireArcs | None]], ...] = (
+        ("dfo", dfo),
+        ("base", base),
+        ("schema", schema),
+        ("walk", walk or {}),
+    )
+    for name, answers in tables:
         for node, arcs in answers.items():
             builder.add(name, node, arcs)
     return build_labelled(builder, labels=labels)

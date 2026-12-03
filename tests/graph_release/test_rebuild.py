@@ -6,6 +6,7 @@ from __future__ import annotations
 import dataclasses
 import gzip
 import json
+import types
 from pathlib import Path
 
 import pytest
@@ -265,3 +266,43 @@ def test_a_graph_that_cannot_answer_the_base_parties_exits_unavailable(
 
     assert code == rebuild.GRAPH_UNAVAILABLE_EXIT
     assert not (dest / pointer_path()).exists()
+
+
+@pytest.mark.parametrize(
+    ("tree_has_setting", "expected"),
+    [(True, {"duplicate_lone_node_reads": True}), (False, {})],
+    ids=["tree_with_setting", "tree_predating_setting"],
+)
+def test_the_graph_client_takes_the_lone_node_setting_only_from_a_tree_that_has_it(
+    source: Path, tmp_path: Path, monkeypatch, tree_has_setting, expected
+):
+    built: list[dict] = []
+
+    class Graph(NoEntityPopulation):
+        def __init__(self, **kwargs):
+            built.append(kwargs)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc):
+            return None
+
+        def node_arcs_many(self, dcids, *, properties, deadline=None):
+            raise GraphReadError("stop after the client is built")
+
+    tree_graph = types.SimpleNamespace()
+    if tree_has_setting:
+        tree_graph.DUPLICATE_LONE_NODE_READS_ENV = "GRAPH_DUPLICATE_LONE_NODE_READS"
+        tree_graph.duplicate_lone_node_reads_from_env = lambda name: (
+            name == "GRAPH_DUPLICATE_LONE_NODE_READS"
+        )
+    monkeypatch.setattr(rebuild, "origin_graph", tree_graph)
+    monkeypatch.setattr(rebuild, "GraphClient", Graph)
+    monkeypatch.setattr(rebuild, "DECLARATIONS", SLICE_DECLARATIONS)
+    monkeypatch.setenv(rebuild.GRAPH_BASE_URL_ENV, "https://graph.invalid/core/api")
+
+    code = rebuild.main(["--source", str(source), "--dest", str(tmp_path / "rebuilt")])
+
+    assert code == rebuild.GRAPH_UNAVAILABLE_EXIT
+    assert {k: v for k, v in built[0].items() if k == "duplicate_lone_node_reads"} == expected

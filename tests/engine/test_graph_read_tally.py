@@ -1,0 +1,73 @@
+"""A resolve's graph read tally (`dc_graph.read_tally`) sees every request a member walk sends,
+though the walk runs on `_WALK_POOL` and its read fans out on the graph client's chunk pool and
+the process-wide probe pool, none of which a context variable crosses by itself."""
+
+from __future__ import annotations
+
+import contextvars
+import json
+import threading
+from types import SimpleNamespace
+
+import httpx
+
+from dc_graph import GraphClient
+from dc_graph.read_tally import set_read_phase, tallying_reads
+from search.engine.region import phase_place_materialise
+
+_CHUNK = 5
+# Three chunks of five, two of whose StatVars the graph answers empty, so the client reads
+# each again alone on the probe pool.
+_DCIDS = [f"sv/{i}" for i in range(3 * _CHUNK)]
+_EMPTY = frozenset({"sv/2", "sv/7"})
+
+
+def test_a_walk_on_the_walk_pool_tallies_every_request_its_transport_sees(monkeypatch) -> None:
+    sent: list[httpx.Request] = []
+    lock = threading.Lock()
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        with lock:
+            sent.append(request)
+        nodes = json.loads(request.content)["nodes"]
+        data = {
+            dcid: {} if dcid in _EMPTY else {"arcs": {"p": {"nodes": [{"dcid": f"v/{dcid}"}]}}}
+            for dcid in nodes
+        }
+        return httpx.Response(200, json={"data": data})
+
+    graph = GraphClient(
+        base_url="http://graph.test",
+        transport=httpx.MockTransport(answer),
+        node_arc_chunk_size=_CHUNK,
+        node_arc_call_concurrency=3,
+        max_attempts=1,
+    )
+
+    def walk(*, graph: GraphClient, **_: object) -> object:
+        return graph.node_arcs_many(_DCIDS, properties=["p"])
+
+    monkeypatch.setattr(phase_place_materialise, "walk_alternate", walk)
+    state = SimpleNamespace(graph=graph, deadline=None, role_class_walks=None, scope=None)
+    plan = SimpleNamespace(
+        shape=None,
+        roles=SimpleNamespace(role_keys=()),
+        bindings=(),
+        text_recognized=False,
+        grouped=False,
+        measure_elected=False,
+        defaulted=False,
+    )
+
+    def resolve() -> dict[str, int]:
+        with tallying_reads() as tally:
+            set_read_phase("place_bindings")
+            walked = phase_place_materialise._submit_walk(state, plan).result()  # ty: ignore[invalid-argument-type]  # stand-in state and plan
+        assert {dcid for dcid, arcs in walked.items() if arcs is None} == _EMPTY
+        return {phase: reads.requests for phase, reads in tally.by_phase().items()}
+
+    counted = contextvars.copy_context().run(resolve)
+
+    # Three chunk reads and two probes.
+    assert len(sent) == 5
+    assert counted == {"place_bindings": len(sent)}

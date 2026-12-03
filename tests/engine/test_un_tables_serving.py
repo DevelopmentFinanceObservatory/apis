@@ -1497,16 +1497,14 @@ def _settle_queued_presence_reads() -> None:
         wait(flights, timeout=10)
 
 
-def test_a_held_family_past_the_cold_read_cap_answers_unsettled_then_settles(
+def test_a_held_family_s_served_members_settle_on_a_cold_request_past_the_cold_read_cap(
     bind_catalogue, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A series with no total serves both by-sex members to a question naming no place, and
-    recall scores both, the female one first, so neither sex binds. With room for one cold
-    presence read, the first request reads the female member's places and gives the male
-    member its countries for this request. The answer shows both members; its scope is
-    unsettled and its leg degraded, so no cache stores it. The male member's read settles
-    behind it, and a second request reads both scopes from the memo, settled, starting no
-    availability read."""
+    recall scores both, the female one first, so neither sex binds. The answer consults both
+    members' scopes, so with room for one cold probe read the first request still reads and
+    waits for both, outside the cap, and answers settled and undegraded. A second request
+    reads both scopes from the memo, starting no availability read, and answers the same."""
     monkeypatch.setattr(place_scope, "MAX_COLD_READS_PER_REQUEST", 1)
     bind_catalogue(
         restrictive_catalogue(
@@ -1578,7 +1576,7 @@ def test_a_held_family_past_the_cold_read_cap_answers_unsettled_then_settles(
         assert [sv.ref.ref for sv in answer.resolved.members] == [_FEMALE, _MALE]
     for result in (first, second):
         assert PLACE_SCOPE_DEFAULTED in {warning.code for warning in result.warnings}
-    assert first.degraded is True
+    assert first.degraded is False
     assert reads_first == 2
     assert second.degraded is False
     assert len(submitted) == reads_first

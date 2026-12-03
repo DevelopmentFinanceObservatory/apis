@@ -14,7 +14,7 @@ import logging
 import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
-from contextlib import nullcontext
+from contextlib import nullcontext, suppress
 from pathlib import Path
 from typing import Any, cast
 
@@ -50,7 +50,12 @@ from statvar_members.enumerate import (
 )
 from statvar_members.types import UNRESOLVED_NODE, FiveTuple
 from tests.graph_release.recorded import recorded_dfo_arcs
-from tests.graph_release.support import SECOND_VIEW_RELEASES, open_view_release, origin_release
+from tests.graph_release.support import (
+    SECOND_VIEW_RELEASES,
+    open_view_release,
+    origin_release,
+    release_at_revision,
+)
 from tests.origin_catalogue.fake_catalogue import restrictive_catalogue
 from tests.origin_catalogue.support import build_labelled
 
@@ -179,12 +184,93 @@ def test_an_entry_lives_for_its_stamp_keys_lifetime(stamp_key: str, lifetime: in
 )
 def test_each_query_field_keys_its_own_entry(second: dict[str, Any]):
     reader = kenya_reader()
-    enumerator = MemberEnumerator()
+    enumerator = MemberEnumerator(max_page_weight=0)
     _kenya(enumerator, reader)
 
     _kenya(enumerator, reader, **second)
 
     assert reader.calls["node_subjects"] == 2
+
+
+class _PageCountingReader(FakeMemberArcReader):
+    """A Kenya reader that keeps the dcids of each forward read, to count page reads."""
+
+    def __init__(
+        self,
+        arcs: Mapping[str, Mapping[str, tuple[str, ...]]] | None = None,
+        *,
+        source_key: str = "fake",
+    ) -> None:
+        super().__init__(
+            arcs=arcs if arcs is not None else _KENYA_LIFE_EXPECTANCY_ARCS, source_key=source_key
+        )
+        self.forward_reads: list[tuple[str, ...]] = []
+
+    def node_arcs_many(
+        self,
+        dcids: Sequence[str],
+        *,
+        properties: Sequence[str],
+        individual_probe_budget: int | None = None,
+        deadline: float | None = None,
+    ) -> dict[str, dict[str, tuple[str, ...]] | None]:
+        self.forward_reads.append(tuple(dcids))
+        return super().node_arcs_many(dcids, properties=properties)
+
+    def page_reads(self) -> int:
+        """Reverse reads, and forward reads of all five Kenya subjects at once."""
+        return self.calls["node_subjects"] + sum(len(read) == 5 for read in self.forward_reads)
+
+
+@pytest.mark.parametrize(
+    ("second", "page_reads"),
+    [
+        ({"readings": {"gender": "not_declared"}}, 2),
+        ({"extra_candidates": ("LifeExpectancy_Person_Male",)}, 2),
+        ({"extra_candidates": ("LifeExpectancy_Person_Female_Off_Page",)}, 2),
+        ({"role_keys": ("observationAbout",)}, 2),
+        ({"open_role_keys": ("origin",)}, 2),
+        ({"subject_ceiling": 20_000}, 2),
+        ({"slots": {"gender": ("set", ("Male", "Female"))}}, 2),
+        ({"slots": {"gender": ("value", "Male")}}, 3),
+        ({"slots": {"gender": ("unbound",), "age": ("unbound",)}}, 4),
+        ({"stamp_key": "rev2"}, 4),
+        ({"source_key": "other"}, 2),
+    ],
+    ids=[
+        "readings",
+        "seed-on-page",
+        "seed-off-page",
+        "role_keys",
+        "open_role_keys",
+        "subject_ceiling",
+        "set-binding",
+        "value-binding",
+        "slot-properties",
+        "stamp_key",
+        "source_key",
+    ],
+)
+def test_a_stored_page_serves_its_family_s_other_queries_without_a_page_read(
+    second: dict[str, Any], page_reads: int
+):
+    """A page read depends on the five-tuple, the `value` filters, the properties read, the
+    generation and the reader's backends, so a query differing in anything else walks over the
+    stored page: its reverse read and page batch read are not repeated, and its group is the one
+    a live walk finds. A reader of other backends (`source_key`) shares neither the page nor
+    the group, so it reads its own page."""
+    reader = _PageCountingReader()
+    enumerator = MemberEnumerator()
+    _kenya(enumerator, reader)
+    assert reader.page_reads() == 2
+
+    query = dict(second)
+    if "source_key" in query:
+        reader = _PageCountingReader(source_key=query.pop("source_key"))
+    served = _kenya(enumerator, reader, **query)
+
+    assert reader.page_reads() == page_reads
+    assert served == _kenya(MemberEnumerator(), kenya_reader(), **query)
 
 
 def test_the_full_read_deadline_stays_out_of_the_key():
@@ -219,6 +305,67 @@ def test_a_deadline_refusal_is_not_cached():
 
     assert [member.stat_var for member in group.members] == ["LifeExpectancy_Person"]
     assert reader.calls["node_subjects"] == 1
+
+
+def _with(dcid: str, **arcs: tuple[str, ...]) -> dict[str, dict[str, tuple[str, ...]]]:
+    return {**_KENYA_LIFE_EXPECTANCY_ARCS, dcid: {**_KENYA_LIFE_EXPECTANCY_ARCS[dcid], **arcs}}
+
+
+_TWO_GENDERS = _with("LifeExpectancy_Person_Male", gender=("Male", "Female"))
+
+
+@pytest.mark.parametrize(
+    ("arcs", "slots", "refusal", "cached"),
+    [
+        (_TWO_GENDERS, _UNBOUND, MultiValuedConstraint, True),
+        (_TWO_GENDERS, {"gender": ("set", ("Female", "Male"))}, MultiValuedConstraint, True),
+        (_TWO_GENDERS, {"gender": ("set", ("Male",))}, MultiValuedConstraint, False),
+        (
+            _with(
+                "LifeExpectancy_Person_Male",
+                observationProperties=("observationAbout", "observationDate"),
+            ),
+            _UNBOUND,
+            DegenerateObservationProperties,
+            True,
+        ),
+        (
+            _with("LifeExpectancy_Person_Male", gender=("Male", UNRESOLVED_NODE)),
+            _UNBOUND,
+            MultiValuedConstraint,
+            False,
+        ),
+    ],
+    ids=[
+        "multi-valued",
+        "multi-valued-each-value-bound",
+        "multi-valued-one-value-bound",
+        "degenerate-roles",
+        "unresolved-value",
+    ],
+)
+def test_a_refusal_resting_on_present_arcs_is_cached(
+    arcs: dict[str, dict[str, tuple[str, ...]]],
+    slots: dict[str, SlotBinding],
+    refusal: type[Exception],
+    cached: bool,
+):
+    """A read can drop an arc but never add one, so a refusal that rests on arcs a read
+    showed is a fact of the generation: the next call raises it again without a read. A
+    value the graph could not resolve is no such fact, and neither is two values under a
+    binding admitting one, since the read's value order decides whether the walk refuses or
+    reads a non-member. Neither stores its page."""
+    reader = FakeMemberArcReader(arcs=arcs)
+    enumerator = MemberEnumerator()
+
+    with pytest.raises(refusal) as first:
+        _kenya(enumerator, reader, slots=slots)
+    with pytest.raises(refusal) as second:
+        _kenya(enumerator, reader, slots=slots)
+
+    assert reader.calls["node_subjects"] == (1 if cached else 2)
+    assert str(second.value) == str(first.value)
+    assert second.value is not first.value
 
 
 def test_a_group_whose_reads_left_a_candidate_undismissed_is_not_cached():
@@ -307,7 +454,7 @@ def test_a_settled_group_with_inconsistent_candidates_its_root_dismisses_is_cach
 def test_the_weight_bound_evicts_the_least_recently_used_group():
     reader = _thirty_bucket_reader()
     # Each group weighs 31, one plus its 30-dcid family, so the bound holds one.
-    enumerator = MemberEnumerator(max_weight=40)
+    enumerator = MemberEnumerator(max_weight=40, max_page_weight=0)
 
     def walk(stamp_key: str) -> None:
         enumerator.enumerate(
@@ -325,12 +472,20 @@ def test_the_weight_bound_evicts_the_least_recently_used_group():
 
 class _GatedReader(FlakyMemberArcReader):
     """A reader of the Kenya arcs whose reverse reads wait for `release`, so a walk can be
-    held in flight. `empty_always` empties those dcids' forward reads."""
+    held in flight. `empty_always` empties those dcids' forward reads, and `fail_first` fails
+    the first reverse read once released."""
 
-    def __init__(self, *, empty_always: Sequence[str] = ()) -> None:
-        super().__init__(arcs=_KENYA_LIFE_EXPECTANCY_ARCS, empty_always=empty_always)
+    def __init__(
+        self,
+        *,
+        empty_always: Sequence[str] = (),
+        arcs: Mapping[str, Mapping[str, tuple[str, ...]]] = _KENYA_LIFE_EXPECTANCY_ARCS,
+        fail_first: bool = False,
+    ) -> None:
+        super().__init__(arcs=arcs, empty_always=empty_always)
         self.entered = threading.Event()
         self.release = threading.Event()
+        self._fail_next = fail_first
 
     def node_subjects(
         self,
@@ -346,6 +501,9 @@ class _GatedReader(FlakyMemberArcReader):
         )
         self.entered.set()
         assert self.release.wait(timeout=5)
+        if self._fail_next:
+            self._fail_next = False
+            raise ConnectionError("graph read failed")
         return page
 
 
@@ -377,9 +535,11 @@ def test_two_concurrent_misses_on_one_key_run_one_enumeration():
     assert results[0] is results[1]
 
 
-def test_a_call_waiting_on_an_uncached_walk_takes_its_group():
+def test_a_call_waiting_on_an_uncached_walk_takes_its_group(caplog: pytest.LogCaptureFixture):
     """A group with an undismissed candidate is not stored, yet the call that waited on its
-    walk takes it rather than walking in turn behind the flight lock."""
+    walk takes it rather than walking in turn behind the flight lock, and logs it taken from
+    the flight."""
+    caplog.set_level(logging.INFO, logger="statvar_members.cache")
     reader = _GatedReader(empty_always=["LifeExpectancy_Person_Male"])
     enumerator = MemberEnumerator()
     male = {"gender": ("value", "Male")}
@@ -402,19 +562,141 @@ def test_a_call_waiting_on_an_uncached_walk_takes_its_group():
     assert len(results) == 2
     assert results[0] is results[1]
     assert results[0].undismissed_candidates == ("LifeExpectancy_Person_Male",)
+    assert [walk["cache"] for walk in _logged_walks(caplog)] == ["miss", "flight"]
+
+
+def _concurrently(first: Callable[[], object], second: Callable[[], object], reader) -> list:
+    """Run `first` until its reverse read is held, start `second`, give it 0.2 s to reach the
+    reader, then let both finish. Returns each call's group or exception, in order."""
+    results: list[object] = [None, None]
+
+    def call(index: int, walk: Callable[[], object]) -> None:
+        try:
+            results[index] = walk()
+        except Exception as exc:
+            results[index] = exc
+
+    # Each thread runs in a copy of the test's context, as a request pool's do, so a walk
+    # reads the bound release.
+    threads = [
+        threading.Thread(target=contextvars.copy_context().run, args=(call, index, walk))
+        for index, walk in enumerate((first, second))
+    ]
+    threads[0].start()
+    assert reader.entered.wait(timeout=5)
+    threads[1].start()
+    time.sleep(0.2)
+    reader.release.set()
+    for thread in threads:
+        thread.join(timeout=5)
+    return results
+
+
+def test_a_call_waiting_on_a_refusing_walk_raises_its_refusal_without_walking():
+    reader = _GatedReader(arcs=_TWO_GENDERS)
+    enumerator = MemberEnumerator()
+
+    first, second = _concurrently(
+        lambda: _kenya(enumerator, reader), lambda: _kenya(enumerator, reader), reader
+    )
+
+    assert reader.calls["node_subjects"] == 1
+    assert isinstance(first, MultiValuedConstraint)
+    assert isinstance(second, MultiValuedConstraint)
+    assert str(second) == str(first)
 
 
 @pytest.mark.parametrize(
-    ("deadline_in_s", "request_in_s"),
-    [(0.05, None), (8.0, 0.05), (None, 0.05)],
-    ids=["own-deadline", "request-nearer", "request-only"],
+    ("fail_first", "page_reads"), [(False, 1), (True, 2)], ids=["recorded", "read-failed"]
+)
+def test_a_call_waiting_on_a_page_read_walks_over_that_page(fail_first: bool, page_reads: int):
+    """A query of the same family with other seeds waits on the walk reading the page it
+    needs, then walks over that page without reading it again. When that walk fails before
+    recording the page, the waiting call reads the page itself."""
+    reader = _GatedReader(fail_first=fail_first)
+    enumerator = MemberEnumerator()
+    seeds = ("LifeExpectancy_Person_Male",)
+
+    first, second = _concurrently(
+        lambda: _kenya(enumerator, reader),
+        lambda: _kenya(enumerator, reader, extra_candidates=seeds),
+        reader,
+    )
+
+    assert reader.calls["node_subjects"] == page_reads
+    if fail_first:
+        assert isinstance(first, ConnectionError)
+    else:
+        assert first == _kenya(MemberEnumerator(), kenya_reader())
+    assert second == _kenya(MemberEnumerator(), kenya_reader(), extra_candidates=seeds)
+
+
+class _GatedAfterPageReader(FakeMemberArcReader):
+    """A Kenya reader whose first single-dcid forward read, which the walk makes after its
+    page read, waits for `release`, so a walk can be held in flight past its page read."""
+
+    def __init__(self) -> None:
+        super().__init__(arcs=_KENYA_LIFE_EXPECTANCY_ARCS)
+        self.entered = threading.Event()
+        self.release = threading.Event()
+
+    def node_arcs_many(
+        self,
+        dcids: Sequence[str],
+        *,
+        properties: Sequence[str],
+        individual_probe_budget: int | None = None,
+        deadline: float | None = None,
+    ) -> dict[str, dict[str, tuple[str, ...]] | None]:
+        if len(dcids) == 1 and not self.entered.is_set():
+            self.entered.set()
+            assert self.release.wait(timeout=5)
+        return super().node_arcs_many(dcids, properties=properties)
+
+
+def test_a_call_waiting_on_a_page_read_returns_while_the_reading_walk_runs_on():
+    """The waiting call needs only the page, so it walks over it once recorded, within its
+    own deadline, while the walk that read it is still held after its page read."""
+    reader = _GatedAfterPageReader()
+    enumerator = MemberEnumerator()
+    seeds = ("LifeExpectancy_Person_Male",)
+    first = threading.Thread(
+        target=contextvars.copy_context().run, args=(lambda: _kenya(enumerator, reader),)
+    )
+    first.start()
+    assert reader.entered.wait(timeout=5)
+
+    try:
+        second = _kenya(enumerator, reader, extra_candidates=seeds, deadline=time.monotonic() + 0.5)
+        assert first.is_alive()
+    finally:
+        reader.release.set()
+        first.join(timeout=5)
+    assert reader.calls["node_subjects"] == 1
+    assert second == _kenya(MemberEnumerator(), kenya_reader(), extra_candidates=seeds)
+
+
+@pytest.mark.parametrize(
+    ("deadline_in_s", "request_in_s", "full_read_in_s", "seeds"),
+    [
+        (0.05, None, None, ()),
+        (8.0, 0.05, None, ()),
+        (None, 0.05, None, ()),
+        (0.05, None, 8.0, ("LifeExpectancy_Person_Male",)),
+    ],
+    ids=["own-deadline", "request-nearer", "request-only", "page-read-past-the-first-page"],
 )
 def test_a_waiting_call_refuses_at_the_nearer_of_its_deadline_and_the_request_s(
-    deadline_in_s: float | None, request_in_s: float | None
+    deadline_in_s: float | None,
+    request_in_s: float | None,
+    full_read_in_s: float | None,
+    seeds: tuple[str, ...],
 ):
     """A call joining a walk in flight stops waiting at its own deadline or the bound request
     deadline (`bounded_deadline`), whichever comes first, so a fail-open budget bounds it
-    whatever deadline it passes."""
+    whatever deadline it passes. A call with other seeds waits on the page read alone, and
+    stops at its first-page deadline however late its full read may run, since its walk over
+    a page recorded past that deadline would refuse at its first read."""
     reader = _GatedReader()
     enumerator = MemberEnumerator()
     first = threading.Thread(
@@ -425,10 +707,17 @@ def test_a_waiting_call_refuses_at_the_nearer_of_its_deadline_and_the_request_s(
 
     started = time.monotonic()
     deadline = None if deadline_in_s is None else started + deadline_in_s
+    full_read_deadline = None if full_read_in_s is None else started + full_read_in_s
     bound = nullcontext() if request_in_s is None else request_deadline(started + request_in_s)
     try:
         with bound, pytest.raises(MemberReadDeadline) as exc_info:
-            _kenya(enumerator, reader, deadline=deadline)
+            _kenya(
+                enumerator,
+                reader,
+                deadline=deadline,
+                full_read_deadline=full_read_deadline,
+                extra_candidates=seeds,
+            )
         waited = time.monotonic() - started
     finally:
         reader.release.set()
@@ -466,26 +755,58 @@ def test_a_call_joining_a_walk_in_a_fail_open_scope_returns_within_its_budget():
     assert lost.reads == []
 
 
-def test_each_walk_logs_one_info_line(caplog: pytest.LogCaptureFixture):
+def _logged_walks(caplog: pytest.LogCaptureFixture) -> list[dict[str, str]]:
+    """The fields of each `statvar_members.walk` line, by name."""
+    return _logged(caplog, "statvar_members.walk")
+
+
+def _logged(caplog: pytest.LogCaptureFixture, event: str) -> list[dict[str, str]]:
+    """The fields of each INFO line of `statvar_members.cache` that opens with `event`."""
+    return [
+        dict(field.split("=", 1) for field in words[1:])
+        for record in caplog.records
+        if record.name == "statvar_members.cache"
+        and record.levelno == logging.INFO
+        and (words := record.getMessage().split())[0] == event
+    ]
+
+
+def test_each_walk_logs_one_info_line_naming_how_the_cache_served_it(
+    caplog: pytest.LogCaptureFixture,
+):
     caplog.set_level(logging.INFO, logger="statvar_members.cache")
     enumerator = MemberEnumerator()
     reader = kenya_reader()
+    refusing = FakeMemberArcReader(arcs=_TWO_GENDERS)
+    seeds = ("LifeExpectancy_Person_Male",)
 
     _kenya(enumerator, reader, spec_id="sp_kenya")
     _kenya(enumerator, reader, spec_id="sp_kenya")
+    _kenya(enumerator, reader, spec_id="sp_kenya", extra_candidates=seeds)
+    for _ in range(2):
+        with pytest.raises(MultiValuedConstraint):
+            _kenya(enumerator, refusing, stamp_key="rev2")
+    _kenya(MemberEnumerator(max_page_weight=1), reader, spec_id="sp_kenya")
 
-    [record] = [r for r in caplog.records if r.name == "statvar_members.cache"]
-    assert record.levelno == logging.INFO
-    assert isinstance(record.args, tuple)
-    spec_id, five_tuple, truncated, proven, *_, full_read, _, _, outcome, _ = record.args
-    assert (spec_id, five_tuple, truncated, proven, full_read, outcome) == (
-        "sp_kenya",
-        "Person/lifeExpectancy/measuredValue/-/-",
-        False,
-        True,
-        False,
-        "settled",
-    )
+    assert [
+        (page["action"], page["reason"]) for page in _logged(caplog, "statvar_members.page")
+    ] == [("skipped", "over-cap")]
+    walks = _logged_walks(caplog)[:5]
+    assert [walk["cache"] for walk in walks] == ["miss", "hit", "page-hit", "miss", "refusal-hit"]
+    assert {
+        name: walks[0][name]
+        for name in ("spec_id", "five_tuple", "truncated", "proven_complete", "full_read")
+    } == {
+        "spec_id": "sp_kenya",
+        "five_tuple": "Person/lifeExpectancy/measuredValue/-/-",
+        "truncated": "False",
+        "proven_complete": "True",
+        "full_read": "False",
+    }
+    assert {walk["outcome"] for walk in walks[:3]} == {"settled"}
+    assert [(walk["outcome"], walk["stat_var"], walk["property"]) for walk in walks[3:]] == [
+        ("MultiValuedConstraint", "LifeExpectancy_Person_Male", "gender")
+    ] * 2
 
 
 _POSITIONS = FiveTuple(
@@ -683,6 +1004,36 @@ class _SwappingService:
         self.release = release
         for callback in self.callbacks:
             callback(release)
+
+
+@pytest.mark.parametrize(
+    ("arcs", "later"),
+    [
+        (_KENYA_LIFE_EXPECTANCY_ARCS, {}),
+        (_KENYA_LIFE_EXPECTANCY_ARCS, {"extra_candidates": ("LifeExpectancy_Person_Male",)}),
+        (_TWO_GENDERS, {}),
+    ],
+    ids=["group", "page", "refusal"],
+)
+def test_a_swap_drops_the_replaced_release_s_pages_and_refusals(
+    arcs: dict[str, dict[str, tuple[str, ...]]], later: dict[str, Any]
+) -> None:
+    """A group, a page and a refusal stored under one release serve that release's next query
+    until a swap replaces it, and none after."""
+    first, second = release_at_revision("rev-a"), release_at_revision("rev-b")
+    reader = FakeMemberArcReader(arcs=arcs)
+    service = _SwappingService(first)
+    enumerator = MemberEnumerator()
+    enumerator.follow_swaps(cast("ReleaseService", service))
+
+    def walk(**query: Any) -> int:
+        with bound_release(first), suppress(MultiValuedConstraint):
+            _kenya(enumerator, reader, **query)
+        return reader.calls["node_subjects"]
+
+    assert [walk(), walk(**later)] == [1, 1]
+    service.swap(second)
+    assert walk(**later) == 2
 
 
 @pytest.mark.parametrize(

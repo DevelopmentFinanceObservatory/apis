@@ -808,7 +808,7 @@ def test_an_elected_year_sdmx_holds_no_row_in_reads_the_newest_period(
     SDMX ends both in 2023 no row holds 2024, and the same read serves each creditor's
     2023 point with no second request. Where one creditor ends in 2025 its `LATEST` row
     is past the elected year, so one more read names 2024 and both serve it. The headline
-    stays the index's."""
+    states the year served, the elected one or, where no row holds it, 2023."""
     indexed: _OpenOriginHoldings = {
         (creditor, _AAA): [("f1", range(2012, 2025))] for creditor in (_CRA, _CRB)
     }
@@ -836,7 +836,7 @@ def test_an_elected_year_sdmx_holds_no_row_in_reads_the_newest_period(
     ] == [(_AAA, None, "f1", period) for period in periods]
     assert _served_by_pair(spec) == {pair: [str(served_year)] for pair in indexed}
     headline = spec.resolved.headline
-    assert headline is not None and (headline.year, headline.series) == (2024, 2)
+    assert headline is not None and (headline.year, headline.series) == (served_year, 2)
 
 
 @pytest.mark.parametrize("discovered", [False, True], ids=["named", "discovered"])

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import dataclasses
 import itertools
+import threading
 
 import httpx
 import pytest
@@ -387,15 +388,11 @@ def _wide_mint(graph: FakeGraphReader) -> tuple[str, dict[str, int]]:
     }
 
 
-def test_a_cold_mint_past_a_busy_settle_pool_mints_what_a_warm_re_mint_mints(monkeypatch):
-    # Four settle threads for twenty cold StatVars. Search, which does not settle, takes the
-    # countries fallback for the sixteen the pool cannot start; the mint waits for every read.
-    monkeypatch.setattr(place_scope, "AVAILABILITY_WORKERS", 4)
+def test_a_cold_mint_past_the_cold_read_cap_mints_what_a_warm_re_mint_mints(monkeypatch):
+    # Twenty cold StatVars past a cap of four probe reads. The mint settles every read
+    # whatever the cap.
+    monkeypatch.setattr(place_scope, "MAX_COLD_READS_PER_REQUEST", 4)
     requests = [_subject_only(bare) for bare in _WIDE]
-    searched = probe_collection_candidates(
-        requests, settle=False, graph=_wide_graph(), availability=ScopeAvailability(data=_WIDE_DATA)
-    )
-    assert sum(not member.every_place for member in searched) == 16
 
     graph = _wide_graph()
     cold = _wide_mint(graph)
@@ -411,3 +408,40 @@ def test_a_cold_mint_past_a_busy_settle_pool_mints_what_a_warm_re_mint_mints(mon
     assert {(member.places, member.every_place) for member in probed} == {
         ((_KEN, _TGO, "Earth"), True)
     }
+
+
+def test_a_probe_that_does_not_settle_reads_its_members_under_the_cold_read_cap(monkeypatch):
+    """A cap of one probe read. The second member's read is past it and still running, so a
+    group probe that does not settle takes its countries without waiting for it, and holds no
+    settle thread or GET slot reserved for a read a call waits on."""
+    monkeypatch.setattr(place_scope, "MAX_COLD_READS_PER_REQUEST", 1)
+    monkeypatch.setattr(place_scope, "EVERY_PLACE_SECONDS", 30.0)
+    held, other = _WIDE[:2]
+    graph = _wide_graph()
+    scopes = ScopeAvailability(data=_WIDE_DATA)
+    release = threading.Event()
+
+    class _HeldAvailability:
+        def source_key(self) -> str:
+            return scopes.source_key()
+
+        def availability_values(self, **kwargs):
+            if list(kwargs["variables"]) == [held]:
+                assert release.wait(timeout=30)
+            return scopes.availability_values(**kwargs)
+
+    timer = threading.Timer(5.0, release.set)
+    timer.start()
+    try:
+        probe_collection_facets(
+            [_subject_only(other), _subject_only(held)],
+            settle=False,
+            graph=graph,
+            availability=_HeldAvailability(),
+        )
+        waited_for_c = release.is_set()
+    finally:
+        release.set()
+        timer.cancel()
+
+    assert not waited_for_c
