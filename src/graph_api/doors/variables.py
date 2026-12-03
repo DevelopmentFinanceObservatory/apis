@@ -14,7 +14,8 @@ source-index entries holding it (`datasets`), each a ref `GET /api/graph/sources
 variable, else the bound release's or the arc tables' (`Catalogue.held_arcs`). A label is
 `null` where its owner holds no name, and where no in-memory table holds the variable, such as
 a coverage variable no arc table names. The second kind adds the permanent gap
-`labels_not_held` to the page.
+`labels_not_held` to every page, filtered or not: it describes the build, as the Parquet
+table's `gaps` metadata does, so a filtered page carries it exactly when the unfiltered list does.
 
 Three filters narrow the list, and combine:
 
@@ -229,7 +230,7 @@ class _Selection(NamedTuple):
 @dataclass(slots=True)
 class _Variables:
     """Every served StatVar's row in dcid order, the rows of each origin group, dataset and
-    source, the dcids whose label no in-memory table holds, the sources and entries the source
+    source, the gaps of the unfiltered list (every filtered page carries them), the sources and entries the source
     index lists, the Parquet table of every row and the sha256 hex of its identity bytes, and
     the filtered lists asked for most recently."""
 
@@ -237,7 +238,7 @@ class _Variables:
     by_group: dict[OriginGroup, tuple[VariableRow, ...]]
     by_dataset: dict[str, tuple[VariableRow, ...]]
     by_source: dict[str, tuple[VariableRow, ...]]
-    unlabelled: frozenset[str]
+    gaps: tuple[str, ...]
     sources: frozenset[str]
     entries: frozenset[str]
     table: FrozenBody
@@ -282,8 +283,7 @@ class _Variables:
             rows = tuple(row for row in rows if source in row.sources)
         if dataset is not None and start != "dataset":
             rows = tuple(row for row in rows if dataset in row.datasets)
-        unlabelled = bool(self.unlabelled) and any(row.ref in self.unlabelled for row in rows)
-        return _Selection(rows=rows, gaps=(_LABELS_NOT_HELD,) if unlabelled else ())
+        return _Selection(rows=rows, gaps=self.gaps)
 
 
 @dataclass(frozen=True, slots=True)
@@ -360,12 +360,13 @@ def _build(bound: _Bound) -> _Variables:
         ):
             unlabelled.add(row.ref)
     rows_built = time.monotonic()
+    gaps = (_LABELS_NOT_HELD,) if unlabelled else ()
     sources = frozenset(lists.datasets_by_source)
     entries = frozenset(lists.provenances_by_dataset)
     body = encode_table(
         built.rows,
         built_from=bound.built_from,
-        gaps=(_LABELS_NOT_HELD,) if unlabelled else (),
+        gaps=gaps,
         origins_served=tuple(
             group for group in ORIGIN_GROUPS if group != "un" or catalogue.un_system_enabled
         ),
@@ -391,7 +392,7 @@ def _build(bound: _Bound) -> _Variables:
         by_group={group: tuple(rows) for group, rows in by_group.items()},
         by_dataset={dataset: tuple(rows) for dataset, rows in by_dataset.items()},
         by_source={source: tuple(rows) for source, rows in by_source.items()},
-        unlabelled=frozenset(unlabelled),
+        gaps=gaps,
         sources=sources,
         entries=entries,
         table=table,

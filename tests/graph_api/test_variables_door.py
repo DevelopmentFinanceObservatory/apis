@@ -348,15 +348,26 @@ def test_the_un_origin_off_answers_a_partial_list(serve, snapshot):
     [
         # The CRS variable and the coverage variables have no table naming them.
         pytest.param({}, ["labels_not_held"], id="unlabelled"),
-        # A held variable with no name is no gap.
-        pytest.param({"dataset": WDI_DATASET}, [], id="labelled"),
+        # The gap describes the build: a filter keeping only labelled rows still carries it.
+        pytest.param({"dataset": WDI_DATASET}, ["labels_not_held"], id="labelled-selection"),
     ],
 )
-def test_a_list_holding_a_variable_no_table_names_carries_a_gap(client, params, gaps):
+def test_a_build_holding_a_variable_no_table_names_carries_a_gap_on_every_page(
+    client, params, gaps
+):
     page = _page(client, **params)
 
     assert page["gaps"] == gaps
     assert page["complete"] is True
+
+
+def test_a_build_with_every_variable_held_carries_no_gap_on_any_page(client, monkeypatch):
+    # Every variable counts as held by an arc table, so no row is one no table holds.
+    monkeypatch.setattr(CatalogueSnapshot, "held_arcs", lambda self, ref: {})
+    unfiltered = _page(client)
+    filtered = _page(client, origin="dfo")
+
+    assert unfiltered["gaps"] == filtered["gaps"] == []
 
 
 def test_a_page_is_public_with_an_etag_and_names_its_builds(client):

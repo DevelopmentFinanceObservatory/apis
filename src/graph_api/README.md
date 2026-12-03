@@ -680,7 +680,7 @@ The filters combine.
 
 Gaps:
 
-- `labels_not_held`: the list holds a StatVar no in-memory table names, such as a coverage variable no arc table holds, so its label is `null`. The list stays complete.
+- `labels_not_held`: the list holds a StatVar no in-memory table names, such as a coverage variable no arc table holds, so its label is `null`. The list stays complete. It describes the build, so every filtered page carries it exactly when the unfiltered list does, whether or not a kept row is unlabelled.
 - `origin_not_served`: `origin=un` on a deployment with the UN origin off. The page has no items, `complete: false` and `total: null`.
 
 Each gap is permanent, so every page answers `public, max-age=300` with an `ETag`.
