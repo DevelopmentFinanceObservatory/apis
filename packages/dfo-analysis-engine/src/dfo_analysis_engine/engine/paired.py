@@ -42,7 +42,7 @@ from dataclasses import dataclass, field
 from typing import Literal, cast
 
 import pyarrow as pa
-from dfo_frame_grammar import Frame, FrameError, unit_cell_array
+from dfo_frame_grammar import Frame, FrameError
 from dfo_frame_grammar.grammar import (
     STAT_VAR_COLUMN,
     TIME_PERIOD_COLUMN,
@@ -99,7 +99,6 @@ from dfo_analysis_engine.engine.two_sided import (
     pair_periods,
     split_keys,
 )
-from dfo_analysis_engine.unit_refs import difference_unit
 
 type PairedVerb = Literal["compare", "sum_of"]
 type SliceSide = Literal["left", "right"]
@@ -514,9 +513,6 @@ def _run_paired(
         adds=verb == "sum_of",
         carried=None if verb == "sum_of" else (0,),
     )
-    # A difference of two per-cent values is in percentage points (`unit_refs.difference_unit`).
-    data_unit = (left_slice if data_side == "left" else right_slice).unit
-    unit = difference_unit(data_unit) if verb == "compare" else data_unit
     output_frame, reporter_cells = reported(
         frame_keeping_role_types(
             {
@@ -525,9 +521,7 @@ def _run_paired(
                     [cell.time_period for cell in cells], type=pa.string()
                 ),
                 VALUE_COLUMN: pa.array([cell.value for cell in cells], type=pa.float64()),
-                UNIT_COLUMN: data_rows.column(UNIT_COLUMN)
-                if unit == data_unit
-                else unit_cell_array(unit, count),
+                UNIT_COLUMN: data_rows.column(UNIT_COLUMN),
                 **facet_columns(facets, count=count),
                 **{column: data_rows.column(column) for column in data_columns},
                 **attribute_column(cells_of(members)),
@@ -546,7 +540,7 @@ def _run_paired(
         same_stat_var_cell_count=equal_rows(left_rows, right_rows, STAT_VAR_COLUMN),
         left_entities=held_entities(left_frame, left_slice.table, entity=left_entity),
         right_entities=held_entities(right_frame, right_slice.table, entity=right_entity),
-        unit=unit,
+        unit=left_slice.unit,
         left_resolved_unit=left_slice.unit,
         right_resolved_unit=right_slice.unit,
         facet_selections=facets,

@@ -530,7 +530,7 @@ def test_a_rank_over_a_frame_of_two_reporters_side_by_side_inherits_reporters_co
 def test_an_answer_stored_before_answers_warned_reporters_combined_is_not_served(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """An answer stored under format 11 by an image that raised no `reporters_combined` states
+    """An answer stored under format 12 by an image that raised no `reporters_combined` states
     no warning. The request keys of the current format (`analysis.ANSWER_FORMAT`) never name
     it, so the same tree is computed again and warns."""
     store = FakeVersionRecordDatasetStore()
@@ -550,7 +550,7 @@ def test_an_answer_stored_before_answers_warned_reporters_combined_is_not_served
         "inputs": {"data": {**root, "rendering": {"columns": []}}},
     }
     with monkeypatch.context() as earlier:
-        earlier.setattr(analysis, "ANSWER_FORMAT", "analysis_answer/11")
+        earlier.setattr(analysis, "ANSWER_FORMAT", "analysis_answer/12")
         earlier.setattr(analysis, "analysis_warnings", lambda *_args, **_kwargs: [])
         stored = client.post("/api/datasets/analysis", json={"tree": tree})
 

@@ -102,7 +102,6 @@ from datasets_api.recipe_store import LiveRecipeStore
 from datasets_api.reference_store import LiveArtifactReferenceWriter
 from datasets_api.version_store import LiveHeadStore, LiveVersionLister, LiveVersionRecordWriter
 from dc_sdmx import SdmxClient
-from dfo_analysis_engine.execution_identity import current_execution_identity
 from dfo_platform.app import create_app
 from graph_release.context import URI_ENV_VAR, bound_served_release
 from graph_release.service import get_release_service, reset_release_service
@@ -192,6 +191,7 @@ _PAST_RECHECK = timedelta(minutes=20)
 # The source's `lastDataRefreshDate` before the first move. Each move advances it a day.
 _FIRST_REFRESH = datetime(2026, 9, 1, tzinfo=UTC)
 _OPERATION_LEASE_SECONDS = 60
+_EXECUTION_IDENTITY = "engine-test|grammar-1.0.0|reduction-test"
 
 
 def _hash32(value: object) -> str:
@@ -224,9 +224,6 @@ def derived_publish_body(
     """
     root_pair = {"spec_id": root["spec_id"], "content_version": root["content_version"]}
     parameters = _VERB_PARAMETERS[verb]
-    # The identity the engine runs `verb` under, as a client publishing what it computed
-    # records it, so the replay door finds the recipe (`recipe_store.runs_as_recorded`).
-    execution_identity = current_execution_identity(verbs=[verb]).canonical_string()
     op_spec = {
         "identity_version": "ops1",
         "verb": verb,
@@ -251,7 +248,7 @@ def derived_publish_body(
             "identity_version": "rpk1",
             "normal_form_hash": normal_form_hash,
             "roots": [root_pair],
-            "execution_identities": [execution_identity],
+            "execution_identities": [_EXECUTION_IDENTITY],
         }
     )
     return {
@@ -264,7 +261,7 @@ def derived_publish_body(
             "schema_version": 1,
             "normal_form_hash": normal_form_hash,
             "replay_key": replay_key,
-            "execution_identity": execution_identity,
+            "execution_identity": _EXECUTION_IDENTITY,
             "tree": {
                 "frame": frame,
                 "op_spec": op_spec,
