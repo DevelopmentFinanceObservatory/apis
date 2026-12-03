@@ -1,0 +1,251 @@
+"""`served_variables` and `variable_rows` over the origin catalogue sample build and the coverage
+fixture: the served set agrees with the catalogue counts, each row's label, origins and
+datasets, and each Dataset's rows hold what the members route lists for it."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+from code_index import CodeIndex
+from code_index.shared import get_index
+from graph_api.doors import members
+from graph_release.context import bound_release
+from origin_catalogue import DFO, CatalogueSnapshot, DatasetRef, bound_catalogue
+from origin_catalogue.catalogue import (
+    BaseVariable,
+    CardFacts,
+    SourceDocumentation,
+    UnTables,
+    entry_ref,
+)
+from search.catalogue.counts import catalogue_counts
+from series_coverage.served_variables import (
+    ORIGIN_GROUPS,
+    VariableRow,
+    served_variables,
+    variable_rows,
+)
+from tests.graph_release.support import origin_release
+from tests.materialise._ledger import LEDGER, NORTH, PLAIN, SOLO, SOLO_MEMBER, SOUTH, ledger_index
+from tests.origin_catalogue.fake_catalogue import provenance_row
+from tests.origin_catalogue.support import (
+    CRS,
+    CRS_VARIABLE,
+    EUROSTAT_GDP,
+    GDP,
+    POPULATION,
+    UN_VARIABLE,
+    UN_VARIABLE_FEMALE,
+    UN_WHO,
+    WDI,
+    WDI_DATASET,
+    sample_un_mirror,
+)
+from tests.search_catalogue.support import origin_snapshot
+from tests.series_coverage.support import V1, V2, V3, V5, build_test_index
+
+
+def _snapshot(base: Path) -> CatalogueSnapshot:
+    return replace(origin_snapshot(base), un=UnTables(mirror=sample_un_mirror()))
+
+
+def _with_un_variable_as_base(snapshot: CatalogueSnapshot) -> CatalogueSnapshot:
+    variables = {
+        **snapshot.tables.base_variables,
+        UN_VARIABLE: BaseVariable(provenances=(WDI,), places=0),
+    }
+    return replace(snapshot, tables=replace(snapshot.tables, base_variables=variables))
+
+
+@pytest.mark.parametrize(
+    ("catalogue_of", "coverage_provenance"),
+    [
+        pytest.param(lambda snapshot: snapshot, None, id="coverage-on-dfo"),
+        pytest.param(lambda snapshot: snapshot, WDI, id="coverage-on-base"),
+        pytest.param(lambda snapshot: snapshot, UN_WHO, id="coverage-on-un"),
+        pytest.param(
+            lambda snapshot: replace(snapshot, un_system_enabled=False), UN_WHO, id="un-off"
+        ),
+        pytest.param(_with_un_variable_as_base, None, id="base-and-un"),
+    ],
+)
+def test_the_rows_serve_what_the_catalogue_counts(tmp_path, catalogue_of, coverage_provenance):
+    catalogue = catalogue_of(_snapshot(tmp_path))
+    coverage = build_test_index(provenance=coverage_provenance)
+    counts = catalogue_counts(
+        catalogue=catalogue, coverage=coverage, datasets=set(), parties={}
+    ).counts
+
+    rows = variable_rows(catalogue=catalogue, coverage=coverage, index=get_index()).rows
+
+    assert len(rows) == counts.indicators
+    by_group = {group: {row.ref for row in rows if group in row.origins} for group in ORIGIN_GROUPS}
+    assert by_group == served_variables(catalogue, coverage)
+    assert [len(by_group[group]) for group in ORIGIN_GROUPS] == [
+        counts.by_origin.dfo.indicators,
+        counts.by_origin.data_commons.indicators,
+        counts.by_origin.un.indicators,
+    ]
+
+
+def test_each_row_carries_its_label_origins_and_datasets(tmp_path):
+    out = variable_rows(
+        catalogue=_snapshot(tmp_path), coverage=build_test_index(), index=get_index()
+    )
+
+    assert out.rows == (
+        # Named in the base arc table, held by WDI under its Dataset and by Eurostat.
+        VariableRow(
+            ref=GDP,
+            label="Gross domestic product",
+            origins=("data_commons",),
+            datasets=(EUROSTAT_GDP, WDI_DATASET),
+        ),
+        # A DFO variable the bound release does not hold, and the code index lists under no
+        # dataset.
+        VariableRow(ref=CRS_VARIABLE, label=None, origins=("dfo",), datasets=()),
+        # Held and empty: no name, though no graph read could give one.
+        VariableRow(
+            ref=POPULATION, label=None, origins=("dfo", "data_commons"), datasets=(WDI_DATASET,)
+        ),
+        # Coverage variables on the CRS facets, which no arc table holds.
+        *(
+            VariableRow(ref=dcid, label=None, origins=("dfo",), datasets=(CRS,))
+            for dcid in sorted((V1, V2, V3, V5))
+        ),
+        VariableRow(
+            ref=UN_VARIABLE,
+            label="Under-five mortality rate",
+            origins=("un",),
+            datasets=(UN_WHO,),
+        ),
+        VariableRow(
+            ref=UN_VARIABLE_FEMALE,
+            label="Under-five mortality rate [Sex=Female]",
+            origins=("un",),
+            datasets=(UN_WHO,),
+        ),
+    )
+    # The CRS variable and the four coverage variables.
+    assert out.unlabelled == 5
+
+
+def test_a_dfo_variable_the_release_holds_takes_the_release_s_name(tmp_path):
+    released = {
+        CRS_VARIABLE: {
+            "typeOf": {"nodes": [{"dcid": "StatisticalVariable"}]},
+            "name": {"nodes": [{"value": "Released ODA"}]},
+        }
+    }
+    with bound_release(origin_release(released)):
+        out = variable_rows(
+            catalogue=_snapshot(tmp_path), coverage=build_test_index(), index=get_index()
+        )
+
+    row = next(row for row in out.rows if row.ref == CRS_VARIABLE)
+    assert row.label == "Released ODA"
+    assert out.unlabelled == 4
+
+
+def test_a_withheld_coverage_variable_has_no_row(tmp_path):
+    """V1 is withheld, so its coverage rows serve it in no group and it has no row."""
+    snapshot = _snapshot(tmp_path)
+    withheld = snapshot.tables.withheld_variables | {V1}
+    catalogue = replace(snapshot, tables=replace(snapshot.tables, withheld_variables=withheld))
+
+    out = variable_rows(catalogue=catalogue, coverage=build_test_index(), index=get_index())
+
+    assert V1 not in {row.ref for row in out.rows}
+
+
+_UNLISTED = "dataset/Unlisted"
+"""A declared dataset whose member provenances the catalogue does not hold."""
+
+_PLAIN_PARENT = "dc/d/PlainParent"
+"""The catalogue's Dataset of the plain table."""
+
+
+def _ledger_code_index() -> CodeIndex:
+    """`ledger_index` with variables under each of its datasets and under `_UNLISTED`."""
+    index = ledger_index()
+    base = get_index().statvars[0]
+    held = {
+        "Ledger_A": LEDGER,
+        "Ledger_B": LEDGER,
+        "Solo_A": SOLO,
+        "Plain_A": PLAIN,
+        "Unlisted_A": _UNLISTED,
+    }
+    return CodeIndex(
+        stamp=index.stamp,
+        declarations=(),
+        codes=(),
+        statvars=tuple(
+            replace(base, dcid=dcid, datasets=(dataset,)) for dcid, dataset in held.items()
+        ),
+        datasets=tuple(index.datasets.values()),
+        dataset_members={dataset: index.provenances_of(dataset) for dataset in index.datasets},
+    )
+
+
+def _ledger_catalogue(base: Path, index: CodeIndex) -> CatalogueSnapshot:
+    """The sample build with the Ledger's members under their graph Datasets and the plain
+    table under `_PLAIN_PARENT`, a Dataset the code index does not declare, all DFO's, and
+    every variable of `index` a DFO variable."""
+    snapshot = _snapshot(base)
+    rows = [
+        *(
+            replace(provenance_row(member, DFO), dataset=DatasetRef(ref=dataset, label=dataset))
+            for member, dataset in ((NORTH, LEDGER), (SOUTH, LEDGER), (SOLO_MEMBER, SOLO))
+        ),
+        replace(
+            provenance_row(PLAIN, DFO), dataset=DatasetRef(ref=_PLAIN_PARENT, label=_PLAIN_PARENT)
+        ),
+    ]
+    entries = {entry_ref(row) for row in rows}
+    tables = replace(
+        snapshot.tables,
+        provenances={**snapshot.tables.provenances, **{row.id: row for row in rows}},
+        dfo_variables=snapshot.tables.dfo_variables | {row.dcid for row in index.statvars},
+        dataset_facts={**snapshot.tables.dataset_facts, **dict.fromkeys(entries, CardFacts())},
+        source_documentation={
+            **snapshot.tables.source_documentation,
+            **{entry: SourceDocumentation(provenances=()) for entry in entries},
+        },
+    )
+    return replace(snapshot, tables=tables)
+
+
+@pytest.fixture
+def fresh_catalogue_lists() -> Iterator[None]:
+    """The members door caches its lists per catalogue build id, which the sample shares."""
+    members._catalogue_lists.cache_clear()
+    yield
+    members._catalogue_lists.cache_clear()
+
+
+@pytest.mark.usefixtures("fresh_catalogue_lists")
+def test_each_dataset_s_rows_hold_what_the_members_route_lists(tmp_path):
+    index = _ledger_code_index()
+    catalogue = _ledger_catalogue(tmp_path, index)
+
+    with bound_catalogue(catalogue):
+        out = variable_rows(catalogue=catalogue, coverage=build_test_index(), index=index)
+        # Each source-index entry, and each code index dataset the catalogue holds no row of.
+        datasets = {
+            *members._catalogue_lists(catalogue.build_id).provenances_by_dataset,
+            *(d for d in index.variables_by_provenance if catalogue.provenance(d) is None),
+        }
+        listed = {dataset: members._variables(dataset, index).rows for dataset in datasets}
+
+    rows = {row.ref: row for row in out.rows}
+    assert listed[LEDGER] == ("Ledger_A", "Ledger_B")
+    assert listed[_PLAIN_PARENT] == ("Plain_A",)
+    assert rows["Plain_A"].datasets == (_PLAIN_PARENT,)
+    assert rows["Unlisted_A"].datasets == (_UNLISTED,)
+    for dataset, variables in listed.items():
+        assert {v for v in variables if dataset not in rows[v].datasets} == set(), dataset
