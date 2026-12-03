@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from dfo_platform import WarningSeverity
 
-from .asked import AskedMeasure, PartAsked
+from .asked import AskedExclusion, AskedMeasure, AskedOrganisation, PartAsked
 from .assumption import MAX_ASSUMPTION_TEXT_CHARS, Assumption
 from .coverage import (
     BreadthDim,
@@ -340,7 +340,9 @@ __all__ = [
     "AmbiguousSourceCandidate",
     "AmbiguousSourceGroup",
     "AnswerKind",
+    "AskedExclusion",
     "AskedMeasure",
+    "AskedOrganisation",
     "Assumption",
     "AssumptionKind",
     "Axis",

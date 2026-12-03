@@ -229,6 +229,8 @@ def _reading_asked(region: RegionResult | None, spec: Spec) -> PartAsked | None:
         origin=None,
         excluded=region.excluded_sources,
         carried=region.reading_carried_asked.get(spec.spec_id),
+        organisations=region.asked_exclusions,
+        idle=region.idle_exclusions,
     )
 
 

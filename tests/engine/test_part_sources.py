@@ -22,9 +22,11 @@ from code_index.shared import get_index
 from search.engine import core as search_core
 from search.engine import enrichment
 from search.engine.config import settings as search_settings
+from search.engine.entry import raw_text
 from search.engine.envelope import make_query_echo
 from search.engine.errors import EngineInputError
 from search.engine.events import FacetOptionsEvent, ResponseEvent, serialize_sse
+from search.engine.exclusion_read import ExcludedSource, LeftOut
 from search.engine.extract import ExtractedEntity
 from search.engine.region import RegionResult, option_coverage
 from search.engine.sources import mint as mint_module
@@ -475,6 +477,8 @@ def _region(part: Part, own: dict | None = None) -> RegionResult:
         origin_mint=None,
         posted_entry=None,
         reading_carried_asked={},
+        asked_exclusions=(),
+        idle_exclusions=(),
     )
     region.spec = specs[0] if specs else None
     return cast("RegionResult", region)
@@ -1762,3 +1766,184 @@ def test_a_reading_picked_from_a_candidates_part_keeps_what_its_question_asked()
     (picked,) = _definite(_respond(DatasetResubmitInput(entries=[pick])))
     assert (picked.spec.spec_id, picked.asked) == (first.spec.spec_id, first.asked)
     assert _row(picked, _IATI).reason == "source_excluded"
+
+
+class _NoCallLLM:
+    """A model a rebuilt part never calls."""
+
+    async def generate_structured(self, *, prompt, system, schema):
+        raise AssertionError(f"no model call expected; got {schema.__name__!r}")
+
+
+_EXCLUDING_THE_FCDO = "excluding the FCDO"
+
+
+def _oda_and_nutrition() -> Any:
+    """The graph of DAC2a's ODA, the CRS's basic nutrition aid and IATI's disbursements."""
+    return _graph(
+        "ODA",
+        _DAC2A_NET_ODA,
+        _IATI_DISBURSEMENTS,
+        also={"basic nutrition aid": (_CRS_DISBURSEMENTS, _IATI_DISBURSEMENTS)},
+    )
+
+
+def _excluding_the_fcdo(
+    monkeypatch: pytest.MonkeyPatch, parties: frozenset[str]
+) -> list[DefinitePart]:
+    """ "ODA to Kenya and basic nutrition aid to Kenya in 2024", answered by the raw-text
+    door from DAC2a and the CRS, with "excluding the FCDO" read as leaving the FCDO out of
+    both parts as a source, by its bare name, the entity pack storing `parties` for it. The
+    offline extraction reads no exclusion, so the stretch is the one the read would admit."""
+    fcdo = ExcludedSource(
+        "FCDO",
+        "FCDO",
+        "the FCDO",
+        ("dc/s/FCDO",),
+        organisation=True,
+        publisher=False,
+        parties=parties,
+    )
+    stretch = LeftOut(_EXCLUDING_THE_FCDO, ("FCDO",), (0,), _EXCLUDING_THE_FCDO)
+    found = (raw_text._OrganisationExclusion(stretch, (fcdo,), (0, 1)),)
+    monkeypatch.setattr(raw_text, "_organisation_exclusions", lambda *_args: found)
+    monkeypatch.setattr(raw_text, "_left_out_by", lambda _scope, _source: True)
+    response = _resolve(
+        "ODA to Kenya and basic nutrition aid to Kenya in 2024",
+        _DefaultSeatLLM("ODA", "basic nutrition aid", date=_IN_2024, entities=(_TO_KENYA,)),
+        _oda_and_nutrition(),
+    )
+    return _definite(response.parts)
+
+
+def _rebuilt(request: DatasetResubmitInput) -> list[DefinitePart]:
+    """The parts the dataset_resubmit door answers for `request` with no model call."""
+    response = offline_resolve(
+        ResolveRequest(input=request, response_options=ResolveOptions()),
+        graph=_oda_and_nutrition(),
+        llm=_NoCallLLM(),
+        sdmx=FakeSdmxClient(observations={}, availability={}),
+    )
+    return _definite(response.parts)
+
+
+def _exclusion_warnings(part: DefinitePart) -> list[tuple[str | None, dict[str, Any] | None]]:
+    """The spec_id and params of each warning `part` states for an exclusion its question
+    asked."""
+    return [
+        (warning.spec_id, warning.params)
+        for warning in part.warnings
+        if warning.code == "query_qualifier_dropped"
+        and warning.message.startswith("The requested exclusion")
+    ]
+
+
+_FCDO_ELIGIBLE = {
+    "exclusion": _EXCLUDING_THE_FCDO,
+    "organisations": ["FCDO"],
+    "roles": ["provider"],
+    "evidence": ["eligible"],
+}
+
+
+def test_a_click_on_one_part_restates_its_siblings_organisation_warning(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """The FCDO, as the UK, may be a provider of both answers. Each click on an offered row
+    of the ODA part posts the nutrition part's entry, whose `asked` records the exclusion,
+    and the rebuilt nutrition part warns again with equal params and no model call; posting
+    every part's entry verbatim reproduces every part's warnings."""
+    parts = _excluding_the_fcdo(monkeypatch, frozenset({_GBR, _FCDO_PARTY}))
+    oda, nutrition = parts
+    assert [_exclusion_warnings(part) for part in parts] == [
+        [(part.spec.spec_id, _FCDO_ELIGIBLE)] for part in parts
+    ]
+    assert nutrition.asked is not None
+    assert [exclusion.phrase for exclusion in nutrition.asked.exclusions] == [_EXCLUDING_THE_FCDO]
+    offered = [row for row in oda.sources if row.request is not None]
+    assert offered
+
+    for row in offered:
+        _, sibling = _rebuilt(cast("DatasetResubmitInput", row.request))
+        assert _exclusion_warnings(sibling) == _exclusion_warnings(nutrition), row.key
+        assert sibling.asked == nutrition.asked, row.key
+
+    verbatim = _rebuilt(
+        DatasetResubmitInput(entries=[cast("ResubmitEntry", part.entry) for part in parts])
+    )
+    assert [_exclusion_warnings(part) for part in verbatim] == [
+        _exclusion_warnings(part) for part in parts
+    ]
+
+
+def test_a_switched_part_warns_for_the_roles_of_the_dataset_it_now_reads(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """The FCDO's one party, the FCDO itself, is no DAC2a donor, so the DAC2a answer warns
+    nothing. A switch to IATI, which the FCDO publishes as a provider, warns that its
+    providers may include the FCDO, under the switched answer's spec_id; the CRS sibling
+    warns nothing either way."""
+    oda, nutrition = _excluding_the_fcdo(monkeypatch, frozenset({_FCDO_PARTY}))
+    assert (_exclusion_warnings(oda), _exclusion_warnings(nutrition)) == ([], [])
+
+    switched, sibling = _rebuilt(cast("DatasetResubmitInput", _row(oda, _IATI).request))
+
+    assert [row.key for row in switched.sources if row.current] == [_IATI]
+    assert _exclusion_warnings(switched) == [(switched.spec.spec_id, _FCDO_ELIGIBLE)]
+    assert _exclusion_warnings(sibling) == []
+
+    back, _ = _rebuilt(cast("DatasetResubmitInput", _row(switched, _DAC2A).request))
+    assert back.spec.spec_id == oda.spec.spec_id
+    assert _exclusion_warnings(back) == []
+
+
+def test_an_edit_of_intent_keeps_the_organisation_warning(monkeypatch: pytest.MonkeyPatch):
+    """A date edit rebases the nutrition part. Its asked exclusions ride the edited entry, so
+    the 2023 answer warns again, under its own spec_id, and the ODA part is unchanged."""
+    oda, nutrition = _excluding_the_fcdo(monkeypatch, frozenset({_GBR, _FCDO_PARTY}))
+
+    same, edited = _rebuilt(
+        DatasetResubmitInput(
+            entries=[cast("ResubmitEntry", oda.entry), _dated(nutrition.entry, 2023)]
+        )
+    )
+
+    assert edited.origin is None and edited.spec.spec_id != nutrition.spec.spec_id
+    assert edited.asked is not None and nutrition.asked is not None
+    assert edited.asked.exclusions == nutrition.asked.exclusions
+    assert _exclusion_warnings(edited) == [(edited.spec.spec_id, _FCDO_ELIGIBLE)]
+    assert _exclusion_warnings(same) == _exclusion_warnings(oda)
+
+
+def test_an_exclusion_that_removed_nothing_is_restated_while_the_answer_is_unchanged():
+    """ "ODA to Kenya in 2024, excluding the CRS" answers DAC2a, which the CRS's exclusion
+    removed nothing from, so it warns that the exclusion was not applied. Its entry posted
+    verbatim warns again; a date edit, which answers another spec_id, does not, while its
+    asked still records the exclusion."""
+    question = ParsedPart(
+        variable_text="ODA",
+        entities=[ParsedEntity(text="Kenya", role_text="to")],
+        time_text="2024",
+        sources=[SourceMention(text=_CRS, ref=_CRS, polarity="exclude")],
+    )
+    (first,) = _definite(
+        offline_resolve(
+            ResolveRequest(input=ParsedInput(parts=[question]), response_options=ResolveOptions()),
+            graph=_oda_and_nutrition(),
+            llm=_DefaultSeatLLM("ODA", date=_IN_2024, entities=(_TO_KENYA,)),
+            sdmx=FakeSdmxClient(observations={}, availability={}),
+        ).parts
+    )
+    idle = [w for w in first.warnings if w.message.startswith("The requested exclusion")]
+    assert [w.code for w in idle] == ["query_qualifier_dropped"]
+    assert first.asked is not None
+    assert [(e.phrase, e.idle_spec_id) for e in first.asked.exclusions] == [
+        (_CRS, first.spec.spec_id)
+    ]
+
+    (again,) = _rebuilt(DatasetResubmitInput(entries=[cast("ResubmitEntry", first.entry)]))
+    (edited,) = _rebuilt(DatasetResubmitInput(entries=[_dated(first.entry, 2023)]))
+
+    assert [w for w in again.warnings if w in idle] == idle
+    assert not [w for w in edited.warnings if w.message.startswith("The requested exclusion")]
+    assert edited.asked is not None and edited.asked.exclusions == first.asked.exclusions

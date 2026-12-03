@@ -145,6 +145,7 @@ from search.engine.region.result import (
 )
 from search.engine.region.scope_decision import bilateral_withheld_warning, scope_facts
 from search.engine.region.sentence_events import answer_events, response_sentence_events
+from search.engine.region.source_choice import asked_exclusion_warnings
 from search.engine.region.state import EngineOptions
 from search.engine.response_cache_flow import PartMemoScope
 from search.engine.retrieval.bound_values import identity_dataset
@@ -239,6 +240,22 @@ def _part_origin(
         return origin, None
     echo = entry.asked if entry.asked is not None or origin is None else origin.asked
     return None, None if echo is None else carried_asked(echo, entry.identity)
+
+
+def _with_asked_exclusions(
+    region: RegionResult, *, origin: PartOrigin | None, carried: PartAsked | None
+) -> RegionResult:
+    """`region`, a rebuilt part, warning for the exclusions its question asked
+    (`PartAsked.exclusions`), its origin's, else those it carries of its entry's echo, as
+    the raw-text door warned for them, with no model call
+    (`source_choice.asked_exclusion_warnings`). Only a definite answer warns: one counting
+    an organisation its question left out as a source, under the roles of the dataset it
+    now reads, and one whose spec_id is the answer an idle mention removed nothing from."""
+    asked = origin.asked if origin is not None else carried
+    if region.status != "definite" or asked is None or not asked.exclusions:
+        return region
+    warned = asked_exclusion_warnings(region.specs[0], asked.exclusions)
+    return dataclasses.replace(region, warnings=(*region.warnings, *warned)) if warned else region
 
 
 def _compiled_scope(
@@ -665,6 +682,8 @@ async def handle(
             excluded_sources=frozenset(entry.excluded_sources),
             posted_identity=True,
         )
+        # After the memo lookup, since the memo keys the payload, which holds no exclusion.
+        answered = _with_asked_exclusions(answered, origin=origin, carried=carried)
         # Refused before a composite's components are read.
         if (refused := unserved_scope_refusal(answered)) is not None:
             await _cancel_trailing_tasks([answered])

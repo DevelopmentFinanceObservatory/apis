@@ -40,6 +40,7 @@ from search.engine.source_scope import AmbiguousSource, SourceRefusal, SourceSco
 from search.engine.spec_build import RoleAxisFactInput
 from search.heading.departure_fact import DepartureFact
 from search.models import (
+    AskedExclusion,
     Assumption,
     EntityRoleKey,
     GraphRef,
@@ -358,6 +359,14 @@ class RegionResult:
     # the rebuilt reading's spec_id, which its pick entry reads
     # (`CandidatesPart.reading_entries`). Empty on every other result.
     reading_carried_asked: Mapping[str, PartAsked] = field(default_factory=dict)
+    # The exclusions of the question that left organisations out as a source only, which
+    # the raw-text door read for this part (`raw_text._OrganisationExclusion.asked`) and its
+    # `asked.exclusions` records. Empty on every other door, whose parts keep their echo's.
+    asked_exclusions: tuple[AskedExclusion, ...] = ()
+    # The words of each excluding mention of the part's scope that removed nothing from its
+    # answer (`source_choice.idle_exclusion_words`), which its `asked.exclusions` records
+    # under the answer's spec_id. Empty where none was idle.
+    idle_exclusions: tuple[str, ...] = ()
     # Unawaited coverage probe for streamed slot options, sent after `response`.
     # It leaves `specs[].slot_options` and the buffered response unchanged.
     # Its events and warnings feed the terminal `done` event.

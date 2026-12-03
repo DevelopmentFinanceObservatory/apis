@@ -44,6 +44,7 @@ from search.engine.region.result import RegionResult, source_refusal_result
 from search.engine.region.source_choice import (
     allows_un_system,
     idle_exclusion_warnings,
+    organisation_exclusion_warning,
     parties_counted,
     parties_eligible,
     with_idle_exclusions,
@@ -81,6 +82,7 @@ from search.models import (
     SlotKey,
     SourceMention,
     Spec,
+    Warning,
 )
 from search.observations import provenance_facet_ref
 from series_coverage.shared import CoverageSnapshot
@@ -1054,7 +1056,7 @@ def test_an_excluded_organisation_an_answer_counts_as_a_party_is_disclosed(
     no data served for it, counts neither and says nothing."""
     monkeypatch.setattr(source_choice_module, "served_datasets", lambda _spec: frozenset({served}))
     monkeypatch.setattr(
-        raw_text,
+        source_choice_module,
         "heading_for",
         lambda _spec: SimpleNamespace(heading=SimpleNamespace(family="aid")),
     )
@@ -1082,7 +1084,7 @@ def test_an_excluded_organisation_an_answer_counts_as_a_party_is_disclosed(
     excluded = raw_text._OrganisationExclusion(stretch, (world_bank,), (0,))
     scope = _excluding_scope("World Bank")
 
-    warnings = excluded.warnings([cast(Spec, spec)], scope=scope)
+    warnings = _organisation_warnings(excluded, [cast(Spec, spec)], scope=scope)
 
     assert parties_counted(cast(Spec, spec), parties) == counted
     assert parties_eligible(cast(Spec, spec), parties) == eligible
@@ -1105,12 +1107,12 @@ def test_a_party_takes_the_role_noun_of_its_answers_flow_family(monkeypatch, fam
     """A party counted on an axis is named by the role of the answer's flow family, as its
     `open_role` assumptions are: a creditor in a debt answer, else a provider."""
     monkeypatch.setattr(
-        raw_text,
+        source_choice_module,
         "heading_for",
         lambda _spec: SimpleNamespace(heading=SimpleNamespace(family=family)),
     )
 
-    named = raw_text._role_nouns(cast(Spec, None), ("origin", "destination"))
+    named = source_choice_module._role_nouns(cast(Spec, None), ("origin", "destination"))
 
     assert tuple(noun.singular for noun in named) == nouns
 
@@ -1119,10 +1121,12 @@ def test_an_organisation_warning_names_each_organisation_in_its_own_role(monkeyp
     """A warning about two organisations names each with the role the reading counts it in,
     and none in a role it is not counted in."""
     axes = {"World Bank": ("origin",), "IMF": ("destination",)}
-    monkeypatch.setattr(raw_text, "parties_counted", lambda _spec, parties: axes[min(parties)])
-    monkeypatch.setattr(raw_text, "parties_eligible", lambda _spec, parties: ())
     monkeypatch.setattr(
-        raw_text,
+        source_choice_module, "parties_counted", lambda _spec, parties: axes[min(parties)]
+    )
+    monkeypatch.setattr(source_choice_module, "parties_eligible", lambda _spec, parties: ())
+    monkeypatch.setattr(
+        source_choice_module,
         "_role_nouns",
         lambda _spec, counted: tuple(role_wording("aid").noun(axis) for axis in counted),
     )
@@ -1150,7 +1154,9 @@ def test_an_organisation_warning_names_each_organisation_in_its_own_role(monkeyp
         expansions=(frozenset(),) * 2,
     )
 
-    (warning,) = excluded.warnings([cast(Spec, SimpleNamespace(spec_id="spec_a"))], scope=scope)
+    (warning,) = _organisation_warnings(
+        excluded, [cast(Spec, SimpleNamespace(spec_id="spec_a"))], scope=scope
+    )
 
     assert warning.params == {
         "exclusion": phrase,
@@ -1165,10 +1171,14 @@ def test_an_organisation_counted_on_one_role_and_eligible_on_another_is_named_fo
 ):
     """A reading that counts the IMF among its providers and whose recipients may include it
     names the IMF twice, once with each role and its evidence."""
-    monkeypatch.setattr(raw_text, "parties_counted", lambda _spec, _parties: ("origin",))
-    monkeypatch.setattr(raw_text, "parties_eligible", lambda _spec, _parties: ("destination",))
     monkeypatch.setattr(
-        raw_text,
+        source_choice_module, "parties_counted", lambda _spec, _parties: ("origin",)
+    )
+    monkeypatch.setattr(
+        source_choice_module, "parties_eligible", lambda _spec, _parties: ("destination",)
+    )
+    monkeypatch.setattr(
+        source_choice_module,
         "_role_nouns",
         lambda _spec, counted: tuple(role_wording("aid").noun(axis) for axis in counted),
     )
@@ -1186,8 +1196,8 @@ def test_an_organisation_counted_on_one_role_and_eligible_on_another_is_named_fo
         LeftOut(phrase, ("IMF",), (15,), phrase), (imf,), (0,)
     )
 
-    (warning,) = excluded.warnings(
-        [cast(Spec, SimpleNamespace(spec_id="spec_a"))], scope=_excluding_scope("IMF")
+    (warning,) = _organisation_warnings(
+        excluded, [cast(Spec, SimpleNamespace(spec_id="spec_a"))], scope=_excluding_scope("IMF")
     )
 
     assert warning.params == {
@@ -1196,6 +1206,21 @@ def test_an_organisation_counted_on_one_role_and_eligible_on_another_is_named_fo
         "roles": ["provider", "recipient"],
         "evidence": ["counted", "eligible"],
     }
+
+
+def _organisation_warnings(
+    excluded: raw_text._OrganisationExclusion, specs: list[Spec], *, scope: SourceScope
+) -> list[Warning]:
+    """The warnings the raw-text door states for `excluded` on each of `specs`: the
+    exclusion as the part's `asked` records it, read by the one builder both doors use."""
+    asked = excluded.asked(scope)
+    if asked is None:
+        return []
+    return [
+        warning
+        for spec in specs
+        if (warning := organisation_exclusion_warning(spec, asked)) is not None
+    ]
 
 
 def _excluding_scope(words: str, *, idle: bool = False) -> SourceScope:
