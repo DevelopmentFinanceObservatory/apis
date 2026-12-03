@@ -3358,7 +3358,8 @@ class RoleClassWalks:
             MembershipResolution[WalkedFamily | None]
             | RoleSignatureError
             | FamilyNotResolvableError
-            | MembershipTooBroadError,
+            | MembershipTooBroadError
+            | GraphInfraError,
         ] = {}
 
     def family(
@@ -3392,12 +3393,17 @@ class RoleClassWalks:
         Raises `RoleSignatureError` when the walk's members declare role sets the election
         cannot order, which the mint refuses `RoleSignatureIncompatible`, and
         `FamilyNotResolvableError` when a member is at fault, which the mint refuses
-        `MemberNotResolvable`."""
+        `MemberNotResolvable`. A `GraphInfraError` is kept like those refusals, so a second
+        call for the query in the same request raises it again without walking."""
         if self._resubmit is not None:
             candidates = ()
         key = self._key(query, candidates)
         if key not in self._walked:
-            walked = self._walked[key] = self._walk(query, candidates, deadline=deadline)
+            try:
+                walked = self._walk(query, candidates, deadline=deadline)
+            except GraphInfraError as exc:
+                walked = exc
+            self._walked[key] = walked
             # Every member of a settled family is a candidate the walk confirmed, so the
             # walk seeded with that family resolves it again, so a first answer that elects
             # a family and then holds it as its shape walks once.

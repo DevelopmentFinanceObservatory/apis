@@ -869,32 +869,45 @@ def test_a_multi_valued_member_the_total_dominates_leaves_the_family_resolving()
 
 
 @pytest.mark.parametrize(
-    ("missing_root", "members", "retryable"),
+    ("missing_root", "reprobe_budget", "members", "retryable"),
     [
         (
             lambda arcs: _DropsArcGraphReader(arcs=arcs, drop={"Count_Person": "populationType"}),
+            0,
             ("dcid:Count_Person",),
             True,
         ),
         (
+            lambda arcs: _DropsArcGraphReader(arcs=arcs, drop={"Count_Person": "populationType"}),
+            None,
+            (_SPEC_ID,),
+            False,
+        ),
+        (
             lambda arcs: _EmptyReadGraphReader(arcs=arcs, empty=["Count_Person"]),
+            None,
             (_SPEC_ID,),
             False,
         ),
     ],
-    ids=["root-read-untrusted", "root-read-as-no-node"],
+    ids=["root-past-the-reprobe-budget", "root-read-alone-contradicts", "root-read-as-no-node"],
 )
 def test_a_multi_valued_member_beside_a_root_a_read_missed_refuses_by_what_a_retry_can_change(
+    monkeypatch: pytest.MonkeyPatch,
     missing_root: Callable[[dict], FakeMintGraphReader],
+    reprobe_budget: int | None,
     members: tuple[str, ...],
     retryable: bool,
 ):
     """Every forward read of the total misses it, so nothing dominates the two-gender
-    member. A read that drops the total's `populationType` arc, which the reverse read
-    filtered on, leaves the total undismissed, and
-    a later read can confirm it and set the member aside, so the refusal names the total and
-    is retryable. A read that finds no node for the total is final, so the walk refuses the
-    conflicted member, which is not retryable."""
+    member. Past the re-probe budget a read that drops the total's `populationType` arc,
+    which the reverse read filtered on, leaves the total undismissed, and a later read can
+    confirm it and set the member aside, so the refusal names the total and is retryable. A
+    read alone that drops the arc too contradicts the reverse index, and a read that finds
+    no node for the total is as final, so the walk refuses the conflicted member, which is
+    not retryable."""
+    if reprobe_budget is not None:
+        monkeypatch.setattr("statvar_members.enumerate._REPROBE_BUDGET", reprobe_budget)
     arcs = _root_and_gendered_arcs()
     arcs["Count_Person_Female"]["gender"] = ("Female", "Male")
 

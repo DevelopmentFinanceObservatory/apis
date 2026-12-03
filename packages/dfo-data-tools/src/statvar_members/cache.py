@@ -27,7 +27,8 @@ anything else, walk themselves. Settled `MemberGroup` values are stored for late
 and so are the refusals that rest on arcs a read showed present (`_Refusal`), which later
 calls raise afresh. A group is settled unless a later walk can dismiss one of its undismissed
 candidates (`MemberGroup.undismissed_rereadable`), so a group whose undismissed candidates
-a probe budget left, or a read found absent, is stored too. Any other refusal, a read
+a trusted read settled, such as a read that found them absent, is stored too, and one with a
+candidate a probe budget left on a batch read is not. Any other refusal, a read
 failure, a deadline crossing or a group a later walk can settle otherwise stays uncached. A
 group whose family rests on a value the graph cannot resolve
 (`MemberGroup.unresolved_multi_valued_candidates`) is stored with its family unstated, since a
@@ -504,8 +505,8 @@ class MemberEnumerator:
         a later walk can settle otherwise (`MemberGroup.undismissed_rereadable`) is returned
         uncached, so a call after its walk's flight ends reads its undismissed candidates
         again; calls waiting on that flight take the group it returned. Any other group is
-        settled and stored, including one whose undismissed candidates a probe budget left
-        or a read found absent, since a fresh walk leaves them as they are. A miss walks over
+        settled and stored, including one whose undismissed candidates a trusted read
+        settled, since a fresh walk leaves them as they are. A miss walks over
         the family's stored page when there is one (`_Page`)."""
         graph, release, held = _served_walk(graph, five_tuple=five_tuple)
         key: _CacheKey = (

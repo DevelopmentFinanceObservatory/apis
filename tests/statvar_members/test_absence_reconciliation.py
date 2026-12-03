@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from statvar_members.enumerate import SlotBinding, enumerate_members
+from statvar_members.enumerate import _REPROBE_BUDGET, SlotBinding, enumerate_members
 from statvar_members.types import UNRESOLVED_NODE, FiveTuple
 
 from .conftest import FakeMemberArcReader, FlakyMemberArcReader
@@ -174,12 +174,13 @@ def test_determinism_regardless_of_which_candidate_the_drop_lands_on():
 
 
 def test_reprobe_budget_is_respected():
-    """40 candidates exceed the 32-candidate re-probe budget.
-    The first 32 recover; the remaining 8 are inconsistent."""
-    bucket_refs = tuple(f"Bucket{i:02d}" for i in range(40))
+    """Eight more candidates than the re-probe budget. The first `_REPROBE_BUDGET` recover;
+    the remaining 8 are inconsistent, resting on their batch reads."""
+    count = _REPROBE_BUDGET + 8
+    bucket_refs = tuple(f"Bucket{i:03d}" for i in range(count))
     arcs = {
-        f"Amount_Bucket{i:02d}": _arcs(constraintProperties=("bucket",), bucket=(f"Bucket{i:02d}",))
-        for i in range(40)
+        f"Amount_Bucket{i:03d}": _arcs(constraintProperties=("bucket",), bucket=(f"Bucket{i:03d}",))
+        for i in range(count)
     }
     reader = FlakyMemberArcReader(
         arcs=arcs, drop_first_batch=dict.fromkeys(arcs, "constraintProperties")
@@ -189,11 +190,12 @@ def test_reprobe_budget_is_respected():
         five_tuple=_NO_DENOMINATOR_ASK,
         slots={"bucket": ("set", bucket_refs)},
         graph=reader,
-        member_cap=40,
+        member_cap=count,
     )
 
-    assert len(group.members) == 32
+    assert len(group.members) == _REPROBE_BUDGET
     assert len(group.inconsistent_candidates) == 8
+    assert group.undismissed_rereadable
 
 
 def test_concrete_denominator_ask_with_more_than_reprobe_budget_denominator_less_siblings():
@@ -245,18 +247,20 @@ def _age_arcs(age: str) -> dict[str, tuple[str, ...]]:
 
 @pytest.mark.parametrize(
     ("live_ages", "nurse_live", "undismissed", "rereadable"),
-    [(0, True, 0, False), (33, False, 1, False)],
+    [(0, True, 0, False), (_REPROBE_BUDGET + 1, False, 1, True)],
     ids=["live_member_recovered", "live_siblings_past_the_budget"],
 )
 def test_only_complete_reads_skip_the_absence_re_read(
     live_ages: int, nurse_live: bool, undismissed: int, rereadable: bool
 ):
-    """40 siblings read in full lack the set-bound `occupation`, more than the 32-candidate
-    re-read budget, and are dismissed without a re-read. A live member whose first batch
-    drops its constraint is re-read and recovered. Live siblings past the budget stay
-    undismissed, settled: a later walk spends the same budget on the same suspects."""
-    complete_ages = {f"Amount_Age{i:02d}": _age_arcs(f"Age{i:02d}") for i in range(40)}
-    live = {f"Amount_LiveAge{i:02d}": _age_arcs(f"LiveAge{i:02d}") for i in range(live_ages)}
+    """Siblings read in full lack the set-bound `occupation`, more than the re-read budget,
+    and are dismissed without a re-read. A live member whose first batch drops its
+    constraint is re-read and recovered. A live sibling past the budget stays undismissed on
+    its batch read, for a later walk to read."""
+    complete_ages = {
+        f"Amount_Age{i:03d}": _age_arcs(f"Age{i:03d}") for i in range(_REPROBE_BUDGET + 8)
+    }
+    live = {f"Amount_LiveAge{i:03d}": _age_arcs(f"LiveAge{i:03d}") for i in range(live_ages)}
     arcs = {
         "Amount_Teacher": _occupation_arcs("Teacher"),
         "Amount_Nurse": _occupation_arcs("Nurse"),
@@ -381,7 +385,7 @@ _MEMBER_OF_ONLY = {"memberOf": ("dc/g/Amount_Stub",)}
             ["Amount_Female", "Amount_Male"],
             (),
             ("Amount_Stub",),
-            id="refused_rereadable_without_a_root",
+            id="refused_settled_by_its_read_alone_without_a_root",
         ),
         pytest.param(
             True,
@@ -409,7 +413,8 @@ def test_a_complete_stub_settles_only_under_a_confirmed_root(
     confirmed root a complete or single-dcid read carrying no definition arc, or finding no
     node, settles it out and the group names it. Without a confirmed root it could stand for
     the root, and a body with a definition arc contradicts the reverse read, so each of those
-    still refuses."""
+    still refuses. A complete read or a read alone settles each refusal, since a later walk
+    reads the same body."""
     arcs = {
         "Amount_Male": _gender_arcs("Male"),
         "Amount_Female": _gender_arcs("Female"),
@@ -424,5 +429,5 @@ def test_a_complete_stub_settles_only_under_a_confirmed_root(
     assert [member.stat_var for member in group.members] == members
     assert group.stub_candidates == stubs
     assert group.undismissed_candidates == undismissed
-    assert group.undismissed_rereadable is (bool(undismissed) and not stub_complete)
+    assert not group.undismissed_rereadable
     assert "Amount_Stub" not in group.family

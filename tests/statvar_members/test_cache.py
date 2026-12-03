@@ -358,20 +358,24 @@ def test_a_refusal_resting_on_present_arcs_is_cached(
 
 
 @pytest.mark.parametrize(
-    ("missing", "cached"),
+    ("missing", "budget", "cached"),
     [
-        ({"drop_always": {"LifeExpectancy_Person_Male": "statType"}}, False),
-        ({"empty_always": ["LifeExpectancy_Person_Male"]}, True),
+        ({"drop_always": {"LifeExpectancy_Person_Male": "statType"}}, 0, False),
+        ({"drop_always": {"LifeExpectancy_Person_Male": "statType"}}, _REPROBE_BUDGET, True),
+        ({"empty_always": ["LifeExpectancy_Person_Male"]}, _REPROBE_BUDGET, True),
     ],
-    ids=["dropped-arc", "no-node"],
+    ids=["dropped-arc-past-the-budget", "dropped-arc-read-alone", "no-node"],
 )
 def test_a_group_whose_reads_left_a_candidate_undismissed_is_cached_only_when_settled(
-    missing: dict[str, Any], cached: bool
+    monkeypatch: pytest.MonkeyPatch, missing: dict[str, Any], budget: int, cached: bool
 ):
     """A forward read that drops a member's arcs leaves it inconsistent, and without a root
-    nothing dismisses it. The group is a fact of that read, not of the generation, so the
-    next call reads the graph again. A read with no probe budget that finds no node is as
-    trusted as a read alone, so a later walk finds none again: that group is stored."""
+    nothing dismisses it. Past the re-probe budget it rests on a batch read, a fact of that
+    read, not of the generation, so the next call reads the graph again. A read alone that
+    drops the arc too contradicts the reverse index, which named the member under it, and a
+    read with no probe budget that finds no node is as trusted as a read alone: a later
+    walk reads the same, so those groups are stored."""
+    monkeypatch.setattr("statvar_members.enumerate._REPROBE_BUDGET", budget)
     flaky = FlakyMemberArcReader(arcs=_KENYA_LIFE_EXPECTANCY_ARCS, **missing)
     healthy = kenya_reader()
     enumerator = MemberEnumerator()
@@ -390,23 +394,26 @@ def test_a_group_whose_reads_left_a_candidate_undismissed_is_cached_only_when_se
 
 
 @pytest.mark.parametrize(
-    ("missing", "cached"),
+    ("missing", "budget", "cached"),
     [
-        ({"drop_always": {"LifeExpectancy_Person": "statType"}}, False),
-        ({"empty_always": ["LifeExpectancy_Person"]}, True),
+        ({"drop_always": {"LifeExpectancy_Person": "statType"}}, 0, False),
+        ({"drop_always": {"LifeExpectancy_Person": "statType"}}, _REPROBE_BUDGET, True),
+        ({"empty_always": ["LifeExpectancy_Person"]}, _REPROBE_BUDGET, True),
     ],
-    ids=["root-read-untrusted", "root-read-as-no-node"],
+    ids=["root-past-the-reprobe-budget", "root-read-alone-contradicts", "root-read-as-no-node"],
 )
 def test_a_refusal_resting_on_a_root_a_read_missed_is_cached_only_when_settled(
-    missing: dict[str, Any], cached: bool
+    monkeypatch: pytest.MonkeyPatch, missing: dict[str, Any], budget: int, cached: bool
 ):
     """Every forward read of the root `LifeExpectancy_Person` misses it, so no root
-    dominates the two-gender breakdown. A read that drops the root's `statType` arc settles
-    nothing, so a fresh read can return the root and set the breakdown aside: the walk
-    returns the root among its undismissed candidates, a later walk can settle, and neither
-    the group nor its page is stored. A read with no probe budget that finds no node is as
-    trusted as a read alone, so the walk refuses the breakdown, a settled refusal it
-    stores."""
+    dominates the two-gender breakdown. A batch read that drops the root's `statType` arc
+    settles nothing, so past the re-probe budget a fresh read can return the root and set
+    the breakdown aside: the walk returns the root among its undismissed candidates, a later
+    walk can settle, and neither the group nor its page is stored. A read alone that drops
+    the arc too contradicts the reverse index, and a read with no probe budget that finds no
+    node is as trusted as a read alone, so the walk refuses the breakdown, a settled refusal
+    it stores."""
+    monkeypatch.setattr("statvar_members.enumerate._REPROBE_BUDGET", budget)
     arcs = _with("LifeExpectancy_Person_Male", gender=("Male", "Female"))
     missing_root = FlakyMemberArcReader(arcs=arcs, **missing)
     enumerator = MemberEnumerator()
@@ -510,7 +517,7 @@ class _VanishingReader(FakeMemberArcReader):
 
     def node_arcs_many(self, dcids, **kwargs):
         if list(dcids) == [self._vanish]:
-            self.calls["node_arcs_many"] += 1
+            self.count("node_arcs_many")
             return {self._vanish: None}
         return super().node_arcs_many(dcids, **kwargs)
 
@@ -518,17 +525,15 @@ class _VanishingReader(FakeMemberArcReader):
 _MALE_CONFLICT = "LifeExpectancy_Person_Male_Conflicted"
 
 
-@pytest.mark.parametrize(
-    ("budget", "cached"), [(0, True), (16, False)], ids=["past-the-role-budget", "no-node"]
-)
-def test_a_root_keyed_conflict_whose_roles_stay_unread_is_cached_only_when_settled(
-    monkeypatch: pytest.MonkeyPatch, budget: int, cached: bool
+@pytest.mark.parametrize("budget", [0, 16], ids=["past-the-role-budget", "no-node"])
+def test_a_root_keyed_conflict_whose_roles_stay_unread_is_left_to_a_later_walk(
+    monkeypatch: pytest.MonkeyPatch, budget: int
 ):
     """Beside the Male root sits a two-gender candidate of the root's keys, whose subject-only
-    roles no batch read can show. Past the role budget the walk refuses it, and a later walk
-    spends the same budget on the same conflicts, so the refusal is stored. A read alone that
-    finds no node for a candidate a batch read showed leaves it undismissed for a later
-    walk, which the cache does not store."""
+    roles no batch read can show. Past the role budget its roles rest on that batch read,
+    and a read alone that finds no node for a candidate a batch read showed settles nothing
+    either, so the walk leaves it undismissed for a later walk, which the cache does not
+    store, and raises no refusal."""
     monkeypatch.setattr("statvar_members.enumerate._ROLE_PROBE_BUDGET", budget)
     arcs = {
         **_KENYA_LIFE_EXPECTANCY_ARCS,
@@ -542,13 +547,11 @@ def test_a_root_keyed_conflict_whose_roles_stay_unread_is_cached_only_when_settl
     male = {"gender": ("value", "Male")}
 
     for _ in range(2):
-        with pytest.raises(MultiValuedConstraint) if cached else nullcontext():
-            group = _kenya(enumerator, reader, slots=male)
-        if not cached:
-            assert group.undismissed_candidates == (_MALE_CONFLICT,)
-            assert group.undismissed_rereadable
+        group = _kenya(enumerator, reader, slots=male)
+        assert group.undismissed_candidates == (_MALE_CONFLICT,)
+        assert group.undismissed_rereadable
 
-    assert reader.calls["node_subjects"] == (1 if cached else 2)
+    assert reader.calls["node_subjects"] == 2
 
 
 def _sector_reader() -> FakeMemberArcReader:
@@ -718,10 +721,13 @@ def test_two_concurrent_misses_on_one_key_run_one_enumeration():
     assert results[0] is results[1]
 
 
-def test_a_call_waiting_on_an_uncached_walk_takes_its_group(caplog: pytest.LogCaptureFixture):
-    """A group with an undismissed candidate is not stored, yet the call that waited on its
-    walk takes it rather than walking in turn behind the flight lock, and logs it taken from
-    the flight."""
+def test_a_call_waiting_on_an_uncached_walk_takes_its_group(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+):
+    """A group with an undismissed candidate the re-probe budget left is not stored, yet the
+    call that waited on its walk takes it rather than walking in turn behind the flight
+    lock, and logs it taken from the flight."""
+    monkeypatch.setattr("statvar_members.enumerate._REPROBE_BUDGET", 0)
     caplog.set_level(logging.INFO, logger="statvar_members.cache")
     reader = _GatedReader(drop_always={"LifeExpectancy_Person_Male": "statType"})
     enumerator = MemberEnumerator()

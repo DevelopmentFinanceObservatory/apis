@@ -18,6 +18,9 @@ clock, so machine load cannot change the result. `install` puts three pieces in 
   replaced by an executor that runs its jobs the same way. `install` always replaces the
   pool that settles a StatVar's default place scope (`materialise.place_scope`), so its
   availability reads run on the clock, beside the request that waits for them.
+- `dfo_platform.executor.map_in_threads` as `statvar_members.enumerate` calls it: each item
+  runs on the calling thread from the tick the call starts at, so the items overlap, and the
+  call returns at the tick the last of them ends. `install` always replaces it.
 
 `VirtualRequests.run` runs a coroutine on `VirtualClockLoop`, whose time moves only when a
 timer is due or a request takes its tick. A request from a thread the loop is not waiting
@@ -32,13 +35,14 @@ import functools
 import inspect
 import selectors
 import threading
-from collections.abc import Callable, Collection, Coroutine, Iterable, Iterator
+from collections.abc import Callable, Collection, Coroutine, Iterable, Iterator, Sequence
 from concurrent.futures import Future
 from types import ModuleType
 from typing import Any
 
 import pytest
 
+import statvar_members.enumerate as member_enumerate
 from materialise import place_scope
 
 # One request's duration in loop seconds: a power of two, so sums of ticks are exact.
@@ -185,6 +189,7 @@ class VirtualRequests:
         is replaced in every case."""
         free = frozenset(free)
         monkeypatch.setattr(place_scope, "_pool", self._executor_type()())
+        monkeypatch.setattr(member_enumerate, "map_in_threads", self._map_in_threads)
         for owner in doubles:
             for name, method in list(vars(owner).items()):
                 if not name.startswith("_") and name not in free and inspect.isfunction(method):
@@ -215,6 +220,21 @@ class VirtualRequests:
             before = [chain[j] for j, (_s, end) in enumerate(spans[:index]) if start >= end]
             chain.append(1 + max(before, default=0))
         return max(chain, default=0)
+
+    def _map_in_threads[T, R](
+        self, fn: Callable[[T], R], items: Sequence[T], **_options: Any
+    ) -> list[R]:
+        """`dfo_platform.executor.map_in_threads` on the clock: every item starts at the tick
+        the call does, and the clock ends at the latest end."""
+        start = self.clock
+        results: list[R] = []
+        end = start
+        for item in items:
+            self.clock = start
+            results.append(fn(item))
+            end = max(end, self.clock)
+        self.clock = end
+        return results
 
     def _request(self, name: str, method: Callable[..., Any]) -> Callable[..., Any]:
         @functools.wraps(method)

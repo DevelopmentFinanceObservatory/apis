@@ -129,7 +129,7 @@ _UNSETTLED_WALKS = {
     "graph_failure": lambda: _FailingWalkReader(GraphReadError("the graph returned HTTP 503")),
     "incomplete_enumeration": _TruncatedWalkReader,
     # A candidate a later read can settle settles nothing, as a failed read.
-    "rereadable_undismissed": lambda: _WithholdingWalkReader(_TOTAL),
+    "rereadable_undismissed": lambda: _VanishingWalkReader(_TOTAL),
 }
 
 # A total population and its female part, which declare no flow role. `gender` reads
@@ -452,18 +452,40 @@ class _WithholdingWalkReader(FakeMintGraphReader):
         }
 
 
-def test_a_resubmit_whose_walk_leaves_a_candidate_undismissed_refuses_as_the_mint_does(
-    monkeypatch: pytest.MonkeyPatch,
-):
-    """The mint refuses a walk that leaves a candidate undismissed past its probe budgets
-    `member_not_resolvable`, final, since a later walk spends the same budgets, so the
-    resubmit answers `variable_not_resolved`, not a settled `no_matching_slice`. One a read
-    alone left undismissed the mint answers retryable, and the resubmit fails as on a failed
-    read (`test_a_resubmit_whose_walk_fails_fails_retryably`)."""
-    identity = _run([_TOTAL], member_graph=_walk_reader(_DEBT_NODES)).specs[0].definition.identity
-    monkeypatch.setattr("statvar_members.enumerate._REPROBE_BUDGET", 0)
-    monkeypatch.setattr("statvar_members.enumerate._TWIN_PROBE_BUDGET", 0)
+class _VanishingWalkReader(_WithholdingWalkReader):
+    """A walk reader whose batch reads of `withheld` drop its `statType` and whose read of it
+    alone finds no node, so the walk leaves it to a later read."""
 
+    def node_arcs_many(self, dcids, *, properties, individual_probe_budget=None, deadline=None):
+        if list(dcids) == [self._withheld]:
+            return {self._withheld: None}
+        return super().node_arcs_many(
+            dcids,
+            properties=properties,
+            individual_probe_budget=individual_probe_budget,
+            deadline=deadline,
+        )
+
+
+@pytest.mark.parametrize("budget", [None, 0], ids=["read-alone-contradicts", "past-the-budgets"])
+def test_a_resubmit_whose_walk_leaves_a_candidate_undismissed_refuses_as_the_mint_does(
+    monkeypatch: pytest.MonkeyPatch, budget: int | None
+):
+    """Every read of the candidate drops the `statType` the reverse query filtered on. Read
+    alone, it contradicts the reverse index, a settled read the mint refuses
+    `member_not_resolvable`, final, so the resubmit answers `variable_not_resolved`, not a
+    settled `no_matching_slice`. Past the probe budgets it rests on a batch read the mint
+    answers retryable, and the resubmit fails as on a failed read
+    (`test_a_resubmit_whose_walk_fails_fails_retryably`)."""
+    identity = _run([_TOTAL], member_graph=_walk_reader(_DEBT_NODES)).specs[0].definition.identity
+    if budget is not None:
+        monkeypatch.setattr("statvar_members.enumerate._REPROBE_BUDGET", budget)
+        monkeypatch.setattr("statvar_members.enumerate._TWIN_PROBE_BUDGET", budget)
+
+    if budget is not None:
+        with pytest.raises(GraphInfraError):
+            _resubmit(identity, member_graph=_WithholdingWalkReader(_BY_CREDITOR))
+        return
     result = _resubmit(identity, member_graph=_WithholdingWalkReader(_BY_CREDITOR))
 
     assert (result.status, result.no_data_reason) == ("no_data", "variable_not_resolved")
@@ -567,6 +589,38 @@ def test_a_resubmit_walk_reads_unseeded_under_the_ceiling_and_its_full_read_dead
     assert (call["deadline"], call["full_read_deadline"]) == (1_045.0, 1_090.0)
     assert resolution.value is not None
     assert resolution.value.bound == 1_090.0
+
+
+class _FailingEnumerator:
+    """Counts each walk and fails its graph read."""
+
+    member_cap = DEFAULT_MEMBER_CAP
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def enumerate(self, **kwargs) -> MemberGroup:
+        self.calls += 1
+        raise GraphReadError("the graph returned HTTP 503")
+
+
+def test_a_resubmit_walk_whose_read_failed_raises_again_without_walking():
+    """A request asks the same query more than once; the walk that failed its read raises
+    `GraphInfraError`, and a second ask in the same request raises it again from the walks
+    it kept, with no second walk."""
+    enumerator = _FailingEnumerator()
+    walks = RoleClassWalks(
+        _walk_reader(_DEBT_NODES),
+        enumerator=cast(MemberEnumerator, enumerator),
+        resubmit=ResubmitWalk(subject_ceiling=20_000, full_read_deadline=None),
+    )
+    query = shape_query(_debt_shape(), [], ["destination"])
+
+    for _ in range(2):
+        with pytest.raises(GraphInfraError):
+            walks.family(query, (), deadline=None)
+
+    assert enumerator.calls == 1
 
 
 def test_a_resubmit_whose_walk_ran_the_full_read_moves_its_deadline_to_the_full_read_bound():
