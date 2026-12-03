@@ -6,7 +6,8 @@ and ``parts[].warnings[].{code,params}``. The part leaves out each dataset its
 set must equal ``sources``. An organisation warning is a ``query_qualifier_dropped``
 warning whose ``params`` name ``organisations``; the part's, by ``organisations``,
 ``roles`` and ``evidence``, must equal ``organisation_warnings`` in order, ``[]`` asserting
-none.
+none. ``not_applied`` lists the phrases the part's ``measure_not_applied`` departures
+quote (``parts[].departures[].{code,asked}``), in order.
 """
 
 from __future__ import annotations
@@ -61,6 +62,16 @@ def _organisation_warnings(part: PartView, ctx: ScoreContext) -> list[dict[str, 
     return found
 
 
+def _not_applied(part: PartView, ctx: ScoreContext) -> list[Any]:
+    """The phrases the part's `measure_not_applied` departures quote, in order."""
+    at = f"{PartView.path}.departures[]"
+    return [
+        read_path(departure, "asked", ctx, at=at)
+        for departure in read_path(part.body, "departures", ctx, at=PartView.path) or []
+        if read_path(departure, "code", ctx, at=at) == "measure_not_applied"
+    ]
+
+
 @register_part("exclusions")
 def exclusions(
     block: StatusExpect, part: PartView, response: Mapping[str, Any], ctx: ScoreContext
@@ -83,4 +94,8 @@ def exclusions(
         want_warnings = [w.model_dump() for w in expected.organisation_warnings]
         if got_warnings != want_warnings:
             problems.append(f"organisation warnings: got {got_warnings}, expected {want_warnings}")
+    if expected.not_applied is not None:
+        got_phrases = _not_applied(part, ctx)
+        if got_phrases != list(expected.not_applied):
+            problems.append(f"not applied: got {got_phrases}, expected {expected.not_applied}")
     return PASS if not problems else fail("; ".join(problems))

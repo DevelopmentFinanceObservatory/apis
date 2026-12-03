@@ -1297,6 +1297,30 @@ def _left_out_by(scope: SourceScope | None, source: ExcludedSource) -> bool:
     )
 
 
+def _applied_unplaced(
+    phrase: str, left_out: Sequence[LeftOut], *, applied: AbstractSet[LeftOut]
+) -> bool:
+    """Whether a dropped `phrase` holds, as whole words, every source of a stretch the query
+    does not write as read (no blank) that its sources applied (`SourceScan.source_stretches`).
+    The read miswrote the phrase, the extraction dropped the query's own words for it, and
+    those words leave out what the sources left out: "sans les données du SNPC", read as
+    "sans les donn3 du SNPC" leaving out "SNPC", is no qualifier left unapplied."""
+    words = _folded_words(phrase)
+    return any(
+        not stretch.at
+        and stretch in applied
+        and all(_holds_run(words, _folded_words(source.span)) for source in stretch.sources)
+        for stretch in left_out
+    )
+
+
+def _holds_run(words: Sequence[str], run: Sequence[str]) -> bool:
+    """Whether `run` occurs in `words` as consecutive words."""
+    return bool(run) and any(
+        list(words[i : i + len(run)]) == list(run) for i in range(len(words) - len(run) + 1)
+    )
+
+
 def _organisation_exclusions(
     left_out: Sequence[LeftOut], targets: Sequence[tuple[int, ...]]
 ) -> tuple[_OrganisationExclusion, ...]:
@@ -1576,7 +1600,11 @@ def _prepare_extraction(
         for words in narrowing
     ]
     dropped = [phrase for phrase in dropped if not _held_by_one(phrase, narrowing)]
-    naming_sources = source_phrases(dropped, query=query, hits=scan.hits)
+    naming_sources = source_phrases(dropped, query=query, hits=scan.hits) | {
+        phrase
+        for phrase in dropped
+        if _applied_unplaced(phrase, left_out, applied=scan.source_stretches)
+    }
     unit_text, dropped_qualifier_phrases = _split_unit_phrases(
         [phrase for phrase in dropped if phrase not in naming_sources]
     )

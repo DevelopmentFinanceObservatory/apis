@@ -587,7 +587,10 @@ def scan_sources(
     stretches blanked, and those each stretch leaves out (`LeftOut.sources`), attached to the
     measures they qualify, and the entity spans they cover. Each blank of a stretch attaches
     it and its sources to the measures of the clause it lies in (`_stretch_attach`), so a
-    stretch written after two measures qualifies both. A measure keeps one mention per
+    stretch written after two measures qualifies both. A stretch with no blank, one the query
+    does not write as read, leaves each source out of the measures of the clause where the
+    query first writes the source's words, else of every measure, and when it leaves out
+    sources alone they apply it as for a blanked one, so it is not disclosed. A measure keeps one mention per
     wording and polarity, at most `_PARSED_MAX_PART_SOURCES`, and an entity span leaves the
     entities only when every occurrence of it that lies inside no longer entity span's lies
     under a source. A stretch that leaves out sources alone is applied by them
@@ -612,9 +615,27 @@ def scan_sources(
     # The references each measure's stretches leave out, which no hit of the scan includes.
     left_out_refs: list[set[str]] = [set() for _ in measures]
     stretch_targets: list[tuple[int, ...]] = []
+    query_words = _words(query)
     for position, stretch in enumerate(left_out):
         if not stretch.at:
-            stretch_targets.append(tuple(range(len(measures))))
+            # Unblanked: each source leaves out where the query writes it.
+            every = tuple(range(len(measures)))
+            unplaced: set[int] = set()
+            for source in stretch.sources:
+                spans = _occurrences(source.span, query_words)
+                at = spans[0][0] if spans else None
+                attached_to = (
+                    every
+                    if at is None
+                    else _stretch_attach(_folded(source.span), at, query, measures)
+                )
+                unplaced.update(attached_to)
+                owners[len(hits)] = position
+                written[len(hits)] = source.span
+                hits.append(SourceHit(at or 0, (at or 0) + 1, source.text, "exclude", attached_to))
+                for target in attached_to:
+                    left_out_refs[target].update(source.refs)
+            stretch_targets.append(tuple(sorted(unplaced)) if unplaced else every)
             continue
         targets: set[int] = set()
         for at in stretch.at:
@@ -677,9 +698,7 @@ def scan_sources(
     return SourceScan(
         per_measure=[tuple(bucket.values()) for bucket in attached],
         source_entities=source_entities,
-        source_stretches=frozenset(
-            stretch for stretch in left_out if stretch.at and stretch.sources_alone
-        ),
+        source_stretches=frozenset(stretch for stretch in left_out if stretch.sources_alone),
         dropped_sources=tuple(
             (
                 replace(

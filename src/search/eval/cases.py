@@ -349,10 +349,13 @@ class ExpectedExclusions(_CaseModel):
     the part leaves out: each dataset of ``asked.excluded_datasets`` and the reference of
     each excluding mention of ``restatement.sources``. ``organisation_warnings`` is the exact
     list of the part's warnings naming an excluded organisation as a party, by their
-    ``params``; ``[]`` asserts none. An omitted field is unasserted."""
+    ``params``; ``[]`` asserts none. ``not_applied`` is the exact list of the phrases the
+    part's ``measure_not_applied`` departures quote, in order; ``[]`` asserts none. An
+    omitted field is unasserted."""
 
     sources: list[Pending] | None = None
     organisation_warnings: list[ExpectedOrganisationWarning] | None = None
+    not_applied: list[_NonEmpty] | None = None
 
     @model_validator(mode="after")
     def _asserts_something(self) -> Self:

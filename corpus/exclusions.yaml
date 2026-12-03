@@ -243,6 +243,17 @@
       entities: [{dcid: DACOfficialDonors, role: origin}, {dcid: country/KEN, role: destination}]
       exclusions: {sources: [provenance/OECDCreditorReportingSystem], organisation_warnings: []}
 
+- id: exclusion-apd-kenya-sans-donnees-snpc
+  query: "APD au Kenya en 2022 sans les données du SNPC"
+  why: 'The read may miswrite "données", so its phrase is not found; its item "SNPC" still leaves the CRS out and applies the exclusion, so nothing is disclosed.'
+  tags: {theme: aid, entity: country, direction: destination_only, door: raw_text, dataset: excluded}
+  expect:
+    definite:
+      measure: {family: dac2a.oda_net_received}
+      provenance: {origin: dfo, dataset: provenance/ONEDAC2aBilateral}
+      entities: [{dcid: DACOfficialDonors, role: origin}, {dcid: country/KEN, role: destination}]
+      exclusions: {sources: [provenance/OECDCreditorReportingSystem], organisation_warnings: [], not_applied: []}
+
 - id: exclusion-aod-kenia-sin-crs
   query: "AOD a Kenia en 2022 sin los datos del CRS"
   why: '"sin los datos del CRS" leaves the CRS out as the publisher of the numbers, so the answer is DAC2a.'

@@ -145,7 +145,9 @@ class LeftOut:
     and written as `normalise_query` writes the query: `phrase`, the span the answer quotes;
     `things`, the query's words for the items it leaves out; `at`, the offsets in
     `QueryReading.text` of the blanks each occurrence of it left, in query order and empty for
-    a stretch the query does not write as read, which is disclosed unblanked; and `shown`, the
+    a stretch that takes no occurrence, which stays unblanked: its sources still leave out
+    what the query writes them as (`source_scan.scan_sources`), and it is disclosed unless
+    they are all it leaves out; and `shown`, the
     words the blank removed, which are all that is judged (`state.exclusion_requirements`).
     `phrase` and `shown` are one span but for an item after an applied scope phrase that has
     no negation cue of its own (`_pieces`). `sources` are the sources its items name
@@ -543,6 +545,25 @@ def _locate(
     )
 
 
+def _unplaced(item: ExcludedItem, text: str, fold: Callable[[str], str]) -> _Located:
+    """`item` of an exclusion that takes no occurrence of its phrase in `text`: its phrase is
+    not written there as read, or another exclusion took every occurrence. Nothing is
+    blanked, and the item still names its source from every occurrence of its span the query
+    writes as a source name can be written (`source_scan.written_as_source`), since the
+    items decide the scope: "SNPC" read from a phrase the model wrote as "sans les donn3 du
+    SNPC" still leaves the CRS out of "APD au Kenya en 2022 sans les données du SNPC"."""
+    words = fold(item.span)
+    found = _find(words, text) if words else []
+    named_as = (
+        tuple(dict.fromkeys(text[s:e] for s, e in found if written_as_source(text[s:e])))
+        if item.kind != "other"
+        else ()
+    )
+    return _Located(
+        item, None, words, written=bool(found), named_as=named_as, at=found[0][0] if found else None
+    )
+
+
 def _excluded_sources(
     items: Sequence[_Located], dictionary: SourceDictionary | None
 ) -> tuple[tuple[ExcludedSource, ...], bool]:
@@ -690,12 +711,7 @@ def admit_exclusions(
                 for occurrence in occurrences
             ]
         else:
-            readings = [
-                (
-                    None,
-                    [_Located(item, None, base.fold(item.span), False) for item in exclusion.items],
-                )
-            ]
+            readings = [(None, [_unplaced(item, normal, base.fold) for item in exclusion.items])]
         items = exclusion.items if exclusion is not None else []
         # An item outside its phrase at every occurrence counts once.
         outside += sum(

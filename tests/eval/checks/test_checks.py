@@ -101,6 +101,12 @@ def with_exclusions(
     return response
 
 
+def with_departures(row_id: str, departures: list[dict[str, Any]]) -> dict[str, Any]:
+    response = panel(row_id)
+    response["parts"][0]["departures"] = departures
+    return response
+
+
 def with_swapped_provenance(row_id: str) -> dict[str, Any]:
     """A recorded candidates response with its two candidates' provenance facets swapped."""
     response = panel(row_id)
@@ -887,6 +893,19 @@ ROWS = [
         with_exclusions("crs-032", warnings=[_WORLD_BANK_WARNING]),
         FAIL,
     ),
+    (
+        "exclusions",
+        {"definite": {"exclusions": {"not_applied": []}}},
+        with_departures("crs-032", [{"code": "measure_not_applied", "asked": "sans le SNPC"}]),
+        FAIL,
+    ),
+    (
+        "exclusions",
+        {"definite": {"exclusions": {"not_applied": ["sans le SNPC"]}}},
+        with_departures("crs-032", [{"code": "measure_not_applied", "asked": "sans le SNPC"}]),
+        PASS,
+    ),
+    ("exclusions", {"definite": {"exclusions": {"not_applied": []}}}, panel("crs-032"), PASS),
     ("exclusions", {"definite": {}}, panel("crs-032"), NA),
     # warnings: required codes on the part or the request; extras pass.
     ("warnings", {"definite": {"warnings": ["role_scope_defaulted"]}}, panel("crs-002"), PASS),

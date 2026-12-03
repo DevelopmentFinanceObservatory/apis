@@ -27315,5 +27315,49 @@
         "rating": 0.8
       }
     ]
+  },
+  "ExclusionRead@78ef254e145d:f160cdfb0adba5c26b1060e0af5b17ce06fb30bf": {
+    "exclusions": [
+      {
+        "phrase": "sans les donn3 du SNPC",
+        "items": [
+          {
+            "span": "SNPC",
+            "text": "Creditor Reporting System",
+            "kind": "source",
+            "publisher": true
+          }
+        ]
+      }
+    ]
+  },
+  "Extraction@840d8db0c01a:d4ab872916f9bafafb04fa168219a56530a08ee6": {
+    "kind": "resolution",
+    "variables": [
+      "official development assistance"
+    ],
+    "entities": [
+      {
+        "text": "Kenya",
+        "span": "Kenya",
+        "variables": [
+          0
+        ],
+        "cue": "au",
+        "role": "recipient",
+        "members": false
+      }
+    ],
+    "operations": [],
+    "dropped_qualifiers": [
+      "sans les données du SNPC"
+    ],
+    "dates": [
+      {
+        "kind": "point",
+        "start": "2022",
+        "end": "2022"
+      }
+    ]
   }
 }

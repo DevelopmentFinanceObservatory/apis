@@ -2974,6 +2974,24 @@ _DOOR_ROWS = [
         [],
         id="spanish",
     ),
+    # A phrase the model miswrote is not found, so nothing is blanked, and its source item,
+    # written in the query, still leaves the CRS out, which applies it: nothing is disclosed.
+    pytest.param(
+        "APD au Nigeria en 2022 sans les données du SNPC",
+        _read(
+            (
+                "sans les donn3 du SNPC",
+                [_src("SNPC", "Creditor Reporting System", publisher=True)],
+            )
+        ),
+        ["Nigeria"],
+        [_out("SNPC")],
+        [(_DAC2A_TABLE, _OFFICIAL_DONORS)],
+        6,
+        [],
+        [],
+        id="a-phrase-not-found",
+    ),
     # An item the query writes nowhere names no source, so the stretch is disclosed.
     pytest.param(
         "ODA to Nigeria excluding OECD data",
@@ -3134,6 +3152,36 @@ def test_raw_door_reads_each_stretch_once_for_scope_and_warnings(
     ] == disclosed
 
 
+@pytest.mark.parametrize(
+    ("dropped", "not_applied"),
+    [
+        pytest.param("sans les données du SNPC", [], id="the-phrase-its-sources-applied"),
+        pytest.param("sauf les prêts", ["sauf les prêts"], id="another-phrase"),
+    ],
+)
+def test_a_dropped_phrase_holding_an_applied_unplaced_exclusion_is_applied(
+    monkeypatch, catalogue: CatalogueSnapshot, dropped, not_applied
+):
+    """The read miswrote "sans les données du SNPC", so nothing is blanked and extraction
+    drops the query's own words. Those words hold the SNPC, which left the CRS out, so the
+    part says nothing was left unapplied; a dropped phrase holding no such source still
+    departs."""
+    query = "APD au Nigeria en 2022 sans les données du SNPC"
+    if dropped not in query:
+        query = f"{query} {dropped}"
+    read = _read(
+        ("sans les donn3 du SNPC", [_src("SNPC", "Creditor Reporting System", publisher=True)])
+    )
+    _, scope, response, _ = _answer_through_raw_door(
+        monkeypatch, catalogue, query, read, dropped=[dropped]
+    )
+
+    _assert_scope(scope, [_out("SNPC")])
+    assert [
+        d.asked for d in response.parts[0].departures if d.code == "measure_not_applied"
+    ] == not_applied
+
+
 def test_an_idle_organisation_exclusion_warns_only_that_it_removed_nothing(
     monkeypatch, catalogue: CatalogueSnapshot
 ):
@@ -3260,16 +3308,18 @@ def _answer_through_raw_door(
     readings: Sequence[tuple[str, str]] = ((_DAC2A_TABLE, _OFFICIAL_DONORS),),
     shown: int = 6,
     idle: bool = False,
+    dropped: Sequence[str] = (),
 ) -> tuple[QueryReading, SourceScope | None, Resolution, list[str]]:
     """`query` with `read` admitted, read by the raw-text door with `entities` extracted from
     the blanked text, and answered with `readings`, as (table, origin), of which the response
     shows `shown`, under the part's source scope, every excluding mention of it idle where
-    `idle`: the reading, the part's source scope, the response and the readings' spec ids."""
+    `idle`, the extraction dropping `dropped`: the reading, the part's source scope, the response and the readings' spec ids."""
     reading = admit_exclusions(query, read, sources=source_dictionary(catalogue))
     extraction = Extraction(
         kind="resolution",
         variables=["ODA"],
         entities=[ExtractedEntity(text=words, span=words) for words in entities],
+        dropped_qualifiers=list(dropped),
     )
     with bound_catalogue(catalogue):
         prep = raw_text._prepare_extraction(
