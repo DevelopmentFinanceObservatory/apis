@@ -1209,6 +1209,28 @@ def test_walk_rows_answer_arc_reads_after_the_release_and_never_as_held_arcs(
     assert graph.dcids_sent(_OURS_HOST) == [_WALK_RACES]
 
 
+def test_walk_rows_answer_outside_the_catalogue_memo_of_answers(
+    client: OriginGraphClient, bind_catalogue, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A walk reads each subject once, so its rows never enter the catalogue's memo of
+    answers, where they would evict the held families' answers a bind decodes next."""
+    catalogue = _walk_catalogue()
+    bind_catalogue(catalogue)
+    memoised: list[str] = []
+    answer = catalogue.arc_answers.answer
+
+    def spy(dcid, rows):
+        memoised.append(dcid)
+        return answer(dcid, rows)
+
+    monkeypatch.setattr(catalogue.arc_answers, "answer", spy)
+
+    arcs = client.node_arcs_many([_WALK_FEMALE, _WALK_RACES], properties=["gender"])
+
+    assert arcs == {_WALK_FEMALE: {"gender": ("Female",)}, _WALK_RACES: {"gender": ()}}
+    assert memoised == []
+
+
 def test_a_walk_over_the_table_meets_both_values_of_a_two_valued_constraint(
     graph: _Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:

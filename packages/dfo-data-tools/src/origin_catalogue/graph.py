@@ -110,7 +110,7 @@ from origin_catalogue.context import (
     note_unit_emptied,
     record_un_read_failure,
 )
-from origin_catalogue.frozen_arcs import serves_arcs
+from origin_catalogue.frozen_arcs import served_arcs, serves_arcs
 from origin_catalogue.origins import DFO, UN_ID_PREFIX, UN_SYSTEM
 from origin_catalogue.un_mirror import UnArc, wire_arcs
 from origin_catalogue.unit_hold import UnitHold
@@ -304,12 +304,14 @@ def _types(arcs: Iterable[UnArc]) -> list[str]:
 
 @dataclass(frozen=True, slots=True)
 class _HeldRows:
-    """The arc rows the tables hold for a dcid, whose `->*` answer is `served_arcs` of them
-    (`Catalogue.arc_answer`). With `absent_when_empty`, an answer holding no arc reads as
-    absent, `None`."""
+    """The arc rows the tables hold for a dcid, whose `->*` answer is `served_arcs` of them.
+    With `absent_when_empty`, an answer holding no arc reads as absent, `None`. With `shared`,
+    the answer comes from the catalogue's memo of answers (`Catalogue.arc_answer`); without
+    it, the answer is built on each read and never enters that memo."""
 
     rows: tuple[UnArc, ...]
     absent_when_empty: bool
+    shared: bool = True
 
 
 def _table_entry(
@@ -335,7 +337,7 @@ def _table_entry(
         return _HeldRows(held, absent_when_empty=True)
     walked = catalogue.walk_arcs(dcid)
     if walked is not None:
-        return _HeldRows(walked, absent_when_empty=True)
+        return _HeldRows(walked, absent_when_empty=True, shared=False)
     leaves = catalogue.mixer_topic_leaves(dcid)
     if leaves is not None:
         return lambda: _topic_arcs(
@@ -345,21 +347,25 @@ def _table_entry(
 
 
 def _table_arcs(catalogue: Catalogue, dcid: str) -> dict | None | _Unmirrored:
-    """A dcid's `->*` arcs from the catalogue's tables, as
-    `GraphClient.node_arcs_batch` returns them, read-only and built once per catalogue build
-    (`Catalogue.arc_answer`).
+    """A dcid's `->*` arcs from the catalogue's tables, as `GraphClient.node_arcs_batch`
+    returns them, read-only.
 
     A UN variable's arcs are the ones the catalogue job copied, and a variable of an
     excluded series is absent, `None`. A node the arc tables hold has the arcs they hold, and
     one held empty is absent: every DFO variable, base variable and schema node, and every node
-    a resolver index names, among them our index's subjects the graph dropped. A node only the
-    walk table holds has its walk rows (`Catalogue.walk_arcs`). A topic, UN or ours,
-    has its type and its leaves as `relevantVariable` targets, and nothing else: a UN
+    a resolver index names, among them our index's subjects the graph dropped. Those answers
+    are built once per catalogue build (`Catalogue.arc_answer`). A node only the walk table
+    holds has its walk rows (`Catalogue.walk_arcs`), built on each read and kept out of that
+    memo: a member walk reads each subject once and the member caches
+    (`statvar_members.cache`) keep the walk's page and arcs, while the `Count_Person` walk
+    alone adds about 3,800 answers, enough to evict from the memo's 8,192
+    (`frozen_arcs.ARC_ANSWERS_HELD`) the held family members a bind decodes next. A topic, UN
+    or ours, has its type and its leaves as `relevantVariable` targets, and nothing else: a UN
     topic its admitted leaves, ours every leaf of the topic table. `_LIVE` for a dcid the
     tables do not hold."""
     entry = _table_entry(catalogue, dcid)
     if isinstance(entry, _HeldRows):
-        answer = catalogue.arc_answer(dcid, entry.rows)
+        answer = catalogue.arc_answer(dcid, entry.rows) if entry.shared else served_arcs(entry.rows)
         return None if entry.absent_when_empty and not answer else answer
     return entry() if callable(entry) else entry
 
