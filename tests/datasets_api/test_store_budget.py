@@ -276,10 +276,9 @@ def test_a_head_hit_past_the_recheck_window_adds_only_its_check(surface):
     assert resp.headers["x-dfo-freshness"] == "pending"
     assert len(budget.transactions) <= _CHECKED_LATER_HEAD_HIT_TRANSACTIONS, _counted(budget)
     assert not any("confirm_head" in caller for caller in budget.transactions), _counted(budget)
-    # `LiveOperationStore` runs each statement under `_guarded`: the read, the record and the
-    # dispatch.
+    # `LiveOperationStore` runs each statement under `_guarded`: the record and the dispatch.
     operation_calls = [caller for caller in budget.transactions if "_guarded" in caller]
-    assert len(operation_calls) == 3, _counted(budget)
+    assert len(operation_calls) == 2, _counted(budget)
     assert budget.max_in_flight == 1, _counted(budget)
     assert budget.signings == 0
 

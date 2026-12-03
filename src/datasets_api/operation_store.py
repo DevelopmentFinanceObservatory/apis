@@ -7,14 +7,28 @@ may change what the same request returns. A new graph release leaves the id unch
 never orphans a done operation. Raw options stay on the row, while sorted-key JSON makes mapping
 order and type irrelevant to the id.
 
-`create_or_get` inserts a new row `pending` with a NULL `dispatched_at` and commits. The caller
-then creates the Cloud Tasks task and calls `mark_dispatched`, which sets `dispatched_at` once
+`create_or_join` inserts a new row `pending` with a NULL `dispatched_at`, commits, and tells only
+the caller whose statement wrote the row that it did (`create_or_get` drops that answer). That
+caller creates the Cloud Tasks task and calls `mark_dispatched`, which sets `dispatched_at` once
 for the submission. A `pending` row whose `dispatched_at` stays NULL had its create lost; the
-operations poll creates the task again under the same name
-(`datasets_api.operations.dispatch.dispatch_if_due`). A caller nobody polls for, a head check,
-first claims that retry with `claim_dispatch_retry`, which moves the row's `updated_at` and so
-admits one caller per retry interval across instances. Nothing else reads `updated_at` on a
-`pending` row.
+operations poll, or a caller that reads the row without polling it (a head check, a render
+ahead, a renewal, a facts refill), creates the task again under the same name
+(`datasets_api.operations.dispatch.dispatch_if_due`) once it has claimed that retry with
+`claim_dispatch_retry`, which moves the row's `updated_at` and so admits one caller per retry
+interval across instances. Nothing else reads `updated_at` on a `pending` row. A submission has
+at most one first-delivery task whoever creates it, since that task is named by the operation and
+its submission (`operations.task_client`); the worker's scheduled retries of a failed attempt are
+the deliberate exception, each named `-retry{n}` after it. The claim limits the recovery of a lost
+create to one create per interval.
+
+A caller whose finished row must not run again (a render ahead, a renewal, a facts refill) calls
+`create_or_join` with `reset_done` false: a `done` row is final, and a retryable failed or an
+abandoned row resets under a new submission, so an abandoned row runs again at the next queue.
+
+Every stamp and every time rule reads the database's clock in the statement that applies it
+(`_CLOCK`), and each row a store method returns carries that statement's instant as
+`Operation.read_at`, so a caller judging a row by its age judges it on the clock that stamped
+it.
 
 `attempt_count` is a monotonic fencing token. `claim` moves a `pending` row, or a `running` row
 whose lease has ended, to `running`, increments the token and sets `claimed_at`. The lease is
@@ -89,8 +103,8 @@ resubmit and carry their classified refusal in `refusal`. Transient failures and
 are retryable and record `refusal_code` alone. A stored refusal this image cannot parse reads as
 `None` with a logged warning, so the row still names its `refusal_code`. Every statement selects
 the columns of `0024_operation_attempt_fencing.sql`, so the store needs that migration applied
-before it runs. The clock is injectable and defaults to UTC now; every timestamp the store
-compares comes from it.
+before it runs. The store reads the database's clock in each statement (`_CLOCK`); the `now`
+a `LiveOperationStore` takes replaces it in tests only.
 """
 
 from __future__ import annotations
@@ -99,7 +113,7 @@ import hashlib
 import json
 import logging
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Literal, Protocol, cast
 
@@ -144,50 +158,103 @@ _NEXT_SUBMISSION_ATTEMPT = (
 # The end of a running row's static lease.
 _LEASE_END = "claimed_at + make_interval(secs => lease_seconds)"
 
-# A running row whose lease ended, at the parameters now and now minus `LEASE_SECONDS`. A row
-# with no `claimed_at` carries its lease in `updated_at`, which the image that claimed it renewed.
-_LEASE_ENDED = (
-    f"(state = 'running' AND ({_LEASE_END} < %s OR (claimed_at IS NULL AND updated_at < %s)))"
-)
-
 # The time the operation deadline runs from: the current submission's dispatch, or its
 # submission when no dispatch is recorded.
 _QUEUED_SINCE = "COALESCE(dispatched_at, submitted_at)"
 
-# A pending row queued before the parameter, now minus the operation deadline.
-_PENDING_PAST_DEADLINE = f"(state = 'pending' AND {_QUEUED_SINCE} < %s)"
 
-# Rows nothing will finish, at the parameters `_abandoned_params` builds: now,
-# the untracked-lease cutoff, and the deadline cutoff twice. A running row whose lease ended is
-# abandoned at once unless its claim recorded that a later delivery is due
-# (`final_delivery = FALSE`); that row and a pending row are abandoned past the deadline.
-_ABANDONED = (
-    f"(({_LEASE_ENDED} AND (final_delivery IS DISTINCT FROM FALSE OR {_QUEUED_SINCE} < %s)) "
-    f"OR {_PENDING_PAST_DEADLINE})"
-)
+def _lease_ended_at(now: str, untracked_cutoff: str) -> str:
+    """A running row whose lease ended at `now`, with `untracked_cutoff` now minus
+    `LEASE_SECONDS`. A row with no `claimed_at` carries its lease in `updated_at`, which the
+    image that claimed it renewed."""
+    return (
+        f"(state = 'running' AND ({_LEASE_END} < {now} "
+        f"OR (claimed_at IS NULL AND updated_at < {untracked_cutoff})))"
+    )
 
-# Rows `claim` accepts at the parameters now, the untracked-lease cutoff and the deadline cutoff:
-# unclaimed, or claimed under an ended lease, and queued inside the operation deadline. Every
-# such row past the deadline is abandoned.
-_CLAIMABLE = f"((state = 'pending' OR {_LEASE_ENDED}) AND {_QUEUED_SINCE} >= %s)"
 
-# Rows `create_or_get` resets, at the parameters now, the untracked-lease cutoff and the deadline
-# cutoff: a retryable failure, a running row whose lease ended, a pending row past the deadline,
-# or any done row.
-_RESETTABLE = (
-    f"((state = 'failed' AND retryable) OR {_LEASE_ENDED} OR {_PENDING_PAST_DEADLINE} "
-    "OR state = 'done')"
-)
+def _pending_past_deadline_at(deadline_cutoff: str) -> str:
+    """A pending row queued before `deadline_cutoff`, now minus the operation deadline."""
+    return f"(state = 'pending' AND {_QUEUED_SINCE} < {deadline_cutoff})"
 
-# Rows the backlog counts, at `_ABANDONED`'s parameters: everything in flight except an
-# abandoned row. `IS NOT TRUE` counts a row whose lease columns are NULL.
-_LIVE = f"(state IN ('pending', 'running') AND {_ABANDONED} IS NOT TRUE)"
 
-# The update that fails a row as an abandoned run, at the parameter now.
-_FAIL_ABANDONED = (
-    "UPDATE datasets.operation SET state = 'failed', refusal_code = 'internal_error', "
-    "retryable = TRUE, updated_at = %s"
-)
+def _abandoned_at(now: str, untracked_cutoff: str, deadline_cutoff: str) -> str:
+    """Rows nothing will finish at `now`. A running row whose lease ended is abandoned at once
+    unless its claim recorded that a later delivery is due (`final_delivery = FALSE`); that row
+    and a pending row are abandoned past the deadline."""
+    return (
+        f"(({_lease_ended_at(now, untracked_cutoff)} AND (final_delivery IS DISTINCT FROM FALSE "
+        f"OR {_QUEUED_SINCE} < {deadline_cutoff})) OR {_pending_past_deadline_at(deadline_cutoff)})"
+    )
+
+
+def _claimable_at(now: str, untracked_cutoff: str, deadline_cutoff: str) -> str:
+    """Rows `claim` accepts at `now`: unclaimed, or claimed under an ended lease, and queued
+    inside the operation deadline. Every such row past the deadline is abandoned."""
+    return (
+        f"((state = 'pending' OR {_lease_ended_at(now, untracked_cutoff)}) "
+        f"AND {_QUEUED_SINCE} >= {deadline_cutoff})"
+    )
+
+
+# The store's clock in one statement: the database's `statement_timestamp()`, or the instant a
+# test store passes as its parameter. Every `LiveOperationStore` statement that stamps a row or
+# judges it by age reads `_CLOCK` in its FROM clause and `_NOW` where it needs the instant, so the
+# read and the stamp are one statement's instant. That instant is the statement's start: after
+# any lock an earlier statement of its transaction waited for, and before any row lock the
+# statement itself waits on. `create_or_join` reads its row again under the backlog lock for
+# that reason, and a claim stamps `claimed_at` with `_CLAIM_INSTANT`.
+_CLOCK = "(SELECT COALESCE(%s::timestamptz, statement_timestamp()) AS t) AS clock"
+_NOW = "clock.t"
+
+# The instant a claim takes its row: the database's `clock_timestamp()`, or the instant a test
+# store passes. A claim that waits on a row lock whose holder commits re-reads the row and
+# projects its update again once the lock is free, so the stamp follows the wait. One whose
+# holder aborts keeps the projection made before the wait, so its stamp can precede the wait;
+# the worker counts its deadline from before the claim call either way.
+_CLAIM_INSTANT = "COALESCE(%s::timestamptz, clock_timestamp())"
+
+# Stands in `_update_one`'s `set_params` for the statement's own `_CLOCK` parameter, so a test
+# clock is read once per statement.
+_STATEMENT_CLOCK = object()
+
+
+def _now_minus(seconds: float) -> str:
+    """`_NOW` less `seconds`, written in fixed point so the text has one form for any value."""
+    return f"({_NOW} - make_interval(secs => {float(seconds):.6f}))"
+
+
+def _cutoff(seconds: float) -> str:
+    """The store's clock less `seconds` as a scalar subquery, for a statement whose FROM clause
+    cannot carry `_CLOCK`, at `_CLOCK`'s parameter."""
+    return f"(SELECT {_now_minus(seconds)} FROM {_CLOCK})"
+
+
+def _resettable_at(
+    now: str, untracked_cutoff: str, deadline_cutoff: str, *, reset_done: bool
+) -> str:
+    """Rows `create_or_join` resets at `now`. With `reset_done`: a retryable failure, a running
+    row whose lease ended, a pending row past the deadline, or any done row. Without it, for a
+    caller whose `done` row is final: a retryable failure or an abandoned row. A running row
+    whose lease ended while a later delivery is due, inside the deadline, is that delivery's,
+    and is joined."""
+    if not reset_done:
+        return (
+            f"((state = 'failed' AND retryable) "
+            f"OR {_abandoned_at(now, untracked_cutoff, deadline_cutoff)})"
+        )
+    return (
+        f"((state = 'failed' AND retryable) OR {_lease_ended_at(now, untracked_cutoff)} "
+        f"OR {_pending_past_deadline_at(deadline_cutoff)} OR state = 'done')"
+    )
+
+
+def _live_at(now: str, untracked_cutoff: str, deadline_cutoff: str) -> str:
+    """Rows the backlog counts at `now`: everything in flight except an abandoned row.
+    `IS NOT TRUE` counts a row whose lease columns are NULL."""
+    abandoned = _abandoned_at(now, untracked_cutoff, deadline_cutoff)
+    return f"(state IN ('pending', 'running') AND {abandoned} IS NOT TRUE)"
+
 
 # How long a running row with no `claimed_at` stays claimed after its last `updated_at`.
 _UNTRACKED_LEASE = timedelta(seconds=LEASE_SECONDS)
@@ -288,7 +355,9 @@ class Operation:
     task create returned, `None` until then. `coverage_stamp` records admission, and `estimate`
     is the latest estimate, replaced by the worker's re-estimate. `origin_catalogue_build_id`
     is the catalogue build the submitting request was bound to, `None` on a row submitted
-    before the column existed.
+    before the column existed. `read_at` is the store's clock, the database's on a live store,
+    at the statement that read or wrote this row, and for a claim the instant it stamped
+    `claimed_at`. Every row a store returns carries it.
     """
 
     id: str
@@ -316,10 +385,12 @@ class Operation:
     confirmed_at: datetime | None = None
     family: RecordedFamily | None = None
     submission_attempts: int = 0
+    # The read instant is not part of the row, so two reads of one row compare equal.
+    read_at: datetime = field(kw_only=True, compare=False)
 
     def lease_ended(self, now: datetime) -> bool:
         """Whether this is a `running` row whose claim has stopped owning it at `now`, the rule
-        `_LEASE_ENDED` applies in SQL."""
+        `_lease_ended_at` applies in SQL."""
         if self.state != "running":
             return False
         if self.claimed_at is None:
@@ -330,7 +401,7 @@ class Operation:
         )
 
     def abandoned(self, now: datetime, *, deadline: timedelta) -> bool:
-        """Whether nothing will finish this row at `now`, the rule `_ABANDONED` applies in
+        """Whether nothing will finish this row at `now`, the rule `_abandoned_at` applies in
         SQL. A `running` row whose lease ended is abandoned unless its claim recorded that a
         later delivery is due (`final_delivery` false). That row, and a `pending` row, are
         abandoned once queued, since their dispatch or else their submission, more than
@@ -359,6 +430,25 @@ class OperationStore(Protocol):
         resettable; a `done` row always is. Raises `OperationBacklogFull` when a new row
         would leave fewer than `headroom` of the configured backlog limit free. A background
         mint leaves one for foreground callers.
+        """
+        ...
+
+    def create_or_join(
+        self,
+        *,
+        request_identity: Mapping[str, object],
+        options: Mapping[str, object],
+        coverage_stamp: str,
+        origin_catalogue_build_id: str,
+        estimate: Estimate,
+        headroom: int = 0,
+        reset_done: bool = True,
+    ) -> tuple[Operation, bool]:
+        """`create_or_get`, with whether this call wrote the row: true for the one call whose
+        transaction inserted it or reset it under a new submission, false for every call that
+        found it standing, so concurrent callers never both read themselves as its writer.
+        With `reset_done` false a `done` row is final and joined, decided under the same lock
+        as the reset, for a caller whose finished row must not run again.
         """
         ...
 
@@ -474,6 +564,21 @@ class NullOperationStore:
             "NullOperationStore cannot create an operation it could never find again"
         )
 
+    def create_or_join(
+        self,
+        *,
+        request_identity: Mapping[str, object],
+        options: Mapping[str, object],
+        coverage_stamp: str,
+        origin_catalogue_build_id: str,
+        estimate: Estimate,
+        headroom: int = 0,
+        reset_done: bool = True,
+    ) -> tuple[Operation, bool]:
+        raise NotImplementedError(
+            "NullOperationStore cannot create an operation it could never find again"
+        )
+
     def mark_dispatched(self, id: str, *, submission_count: int) -> Operation | None:
         return None
 
@@ -544,8 +649,9 @@ def _submission_attempts(row: Mapping[str, object]) -> int:
     return cast("int | None", row["submission_attempts"]) or 0
 
 
-def _operation_from_row(row: Mapping[str, object]) -> Operation:
+def _operation_from_row(row: Mapping[str, object], *, read_at: datetime) -> Operation:
     return Operation(
+        read_at=read_at,
         id=cast(str, row["id"]),
         request_identity=cast(Mapping[str, object], row["request_identity"]),
         options=cast(Mapping[str, object], row["options"]),
@@ -596,14 +702,6 @@ def _stored_refusal(row: Mapping[str, object]) -> ProblemSpec | None:
         return None
 
 
-def _abandoned_params(
-    now: datetime, *, deadline: timedelta
-) -> tuple[datetime, datetime, datetime, datetime]:
-    """The parameters of `_ABANDONED` and `_LIVE` at `now`."""
-    deadline_cutoff = now - deadline
-    return (now, now - _UNTRACKED_LEASE, deadline_cutoff, deadline_cutoff)
-
-
 def _guarded[T](failure_prefix: str, run: Callable[[], T]) -> T:
     """Runs one store call, raising `DatasetsStoreUnavailable` with a safe summary of any
     error but `OperationBacklogFull`."""
@@ -626,12 +724,17 @@ def _resettable(
     now: datetime,
     *,
     deadline: timedelta,
+    reset_done: bool = True,
 ) -> bool:
-    """`_RESETTABLE` on a row already read."""
-    operation = _operation_from_row(row)
+    """`_resettable_at` on a row already read, keeping `done` rows unless
+    `reset_done`."""
+    operation = _operation_from_row(row, read_at=now)
+    if operation.state == "failed" and bool(operation.retryable):
+        return True
+    if not reset_done:
+        return operation.abandoned(now, deadline=deadline)
     return (
-        (operation.state == "failed" and bool(operation.retryable))
-        or operation.lease_ended(now)
+        operation.lease_ended(now)
         or operation.abandoned(now, deadline=deadline)
         or operation.state == "done"
     )
@@ -642,13 +745,16 @@ class LiveOperationStore:
         self,
         *,
         store: DatasetStore,
-        now: Clock = utc_now,
+        now: Clock | None = None,
         backlog_max: int | None = None,
         deadline_seconds: int | None = None,
         settings: DatasetsBuildSettings | None = None,
     ) -> None:
         """Uses `backlog_max` and `deadline_seconds`, else the caller's resolved settings,
-        else the environment's."""
+        else the environment's. Every stamp and every time rule reads the database's clock in
+        the statement that applies it (`_CLOCK`), so a wait for a lock never backdates a stamp
+        and instances with skewed clocks judge one row alike. `now` replaces that clock with a
+        test's, passed into the same statements."""
         if backlog_max is None or deadline_seconds is None:
             _settings = settings if settings is not None else DatasetsBuildSettings.from_env()
             if backlog_max is None:
@@ -660,22 +766,60 @@ class LiveOperationStore:
         self._backlog_max = backlog_max
         self._deadline = timedelta(seconds=deadline_seconds)
 
-    def _wrap(
-        self, action: str, id: str, run: Callable[[], Mapping[str, object] | None]
-    ) -> Mapping[str, object] | None:
-        return _guarded(f"{action} operation {id!r}", run)
+    def _clock_param(self) -> datetime | None:
+        """`_CLOCK`'s parameter: a test's instant, or `None` for the database's clock."""
+        return self._now() if self._now is not None else None
+
+    def _untracked_cutoff(self) -> str:
+        return _now_minus(_UNTRACKED_LEASE.total_seconds())
+
+    def _deadline_cutoff(self) -> str:
+        return _now_minus(self._deadline.total_seconds())
+
+    def _read(self, tx: Transaction, id: str) -> tuple[Mapping[str, object] | None, datetime]:
+        """The row `id` as one statement reads it, `None` when there is none, and that
+        statement's instant on the store's clock."""
+        row = tx.fetch_one(
+            f"SELECT {_NOW} AS read_at, {_COLUMNS} FROM {_CLOCK} "
+            "LEFT JOIN datasets.operation AS op ON op.id = %s",
+            (self._clock_param(), id),
+        )
+        assert row is not None
+        read_at = cast(datetime, row["read_at"])
+        return (row if row["id"] is not None else None), read_at
 
     def _update_one(
-        self, action: str, id: str, sql: str, params: tuple[object, ...]
+        self,
+        action: str,
+        id: str,
+        *,
+        set_sql: str = "",
+        set_params: tuple[object, ...] = (),
+        where_sql: str,
+        where_params: tuple[object, ...],
+        read_at_column: str = "updated_at",
     ) -> Operation | None:
-        """Runs one transactional update and returns its row, if any."""
+        """Runs one transactional update of `datasets.operation`, which reads the store's clock
+        as `_NOW` and stamps `updated_at` with it, and returns its row, if any, read at the
+        instant `read_at_column` holds. `_STATEMENT_CLOCK` in `set_params` takes `_CLOCK`'s
+        parameter."""
 
-        def _run() -> Mapping[str, object] | None:
+        def _run() -> Operation | None:
+            clock = self._clock_param()
+            params = tuple(clock if p is _STATEMENT_CLOCK else p for p in set_params)
             with self._store.transaction() as tx:
-                return tx.fetch_one(f"{sql} RETURNING {_COLUMNS}", params)
+                row = tx.fetch_one(
+                    f"UPDATE datasets.operation SET {set_sql}{', ' if set_sql else ''}"
+                    f"updated_at = {_NOW} "
+                    f"FROM {_CLOCK} WHERE {where_sql} "
+                    f"RETURNING {_COLUMNS}, {read_at_column} AS read_at",
+                    (*params, clock, *where_params),
+                )
+            if row is None:
+                return None
+            return _operation_from_row(row, read_at=cast(datetime, row["read_at"]))
 
-        row = self._wrap(action, id, _run)
-        return _operation_from_row(row) if row is not None else None
+        return _guarded(f"{action} operation {id!r}", _run)
 
     def create_or_get(
         self,
@@ -687,20 +831,40 @@ class LiveOperationStore:
         estimate: Estimate,
         headroom: int = 0,
     ) -> Operation:
+        operation, _wrote = self.create_or_join(
+            request_identity=request_identity,
+            options=options,
+            coverage_stamp=coverage_stamp,
+            origin_catalogue_build_id=origin_catalogue_build_id,
+            estimate=estimate,
+            headroom=headroom,
+        )
+        return operation
+
+    def create_or_join(
+        self,
+        *,
+        request_identity: Mapping[str, object],
+        options: Mapping[str, object],
+        coverage_stamp: str,
+        origin_catalogue_build_id: str,
+        estimate: Estimate,
+        headroom: int = 0,
+        reset_done: bool = True,
+    ) -> tuple[Operation, bool]:
         id = compute_operation_id(
             request_identity=request_identity,
             origin_catalogue_build_id=origin_catalogue_build_id,
             options=options,
         )
-        now = self._now()
 
-        def _run() -> Mapping[str, object] | None:
+        def _run() -> tuple[Mapping[str, object], bool, datetime] | None:
             with self._store.transaction() as tx:
-                existing = tx.fetch_one(
-                    f"SELECT {_COLUMNS} FROM datasets.operation WHERE id = %s", (id,)
-                )
-                if existing is not None and not _resettable(existing, now, deadline=self._deadline):
-                    return existing
+                existing, now = self._read(tx, id)
+                if existing is not None and not _resettable(
+                    existing, now, deadline=self._deadline, reset_done=reset_done
+                ):
+                    return existing, False, now
                 # Lock before counting or inserting a new row or resetting one.
                 tx.execute("SELECT pg_advisory_xact_lock(%s)", (_BACKLOG_LOCK_KEY,))
                 for _ in range(_CREATE_PASSES):
@@ -713,19 +877,20 @@ class LiveOperationStore:
                         coverage_stamp=coverage_stamp,
                         origin_catalogue_build_id=origin_catalogue_build_id,
                         estimate=estimate,
-                        now=now,
+                        reset_done=reset_done,
                     )
                     if row is not None:
                         return row
                 return None
 
-        row = self._wrap("creating", id, _run)
-        if row is None:
+        written = _guarded(f"creating operation {id!r}", _run)
+        if written is None:
             raise DatasetsStoreUnavailable(
                 f"creating operation {id!r} failed: the row changed under each of "
                 f"{_CREATE_PASSES} attempts to insert or reset it"
             )
-        return _operation_from_row(row)
+        row, wrote, read_at = written
+        return _operation_from_row(row, read_at=read_at), wrote
 
     def _create_or_reset_locked(
         self,
@@ -737,35 +902,44 @@ class LiveOperationStore:
         coverage_stamp: str,
         origin_catalogue_build_id: str,
         estimate: Estimate,
-        now: datetime,
         headroom: int,
-    ) -> Mapping[str, object] | None:
-        """One pass of `create_or_get` under the backlog lock.
+        reset_done: bool,
+    ) -> tuple[Mapping[str, object], bool, datetime] | None:
+        """One pass of `create_or_join` under the backlog lock.
 
-        Returns the row as read when it is not resettable, else the row the insert or reset
-        wrote. Returns `None` when a commit since the read left the insert or reset nothing to
-        write, which leaves the decision to the next pass.
+        Returns the row as read, with false, when it is not resettable, else the row the insert
+        or reset wrote, with true: `RETURNING` hands that row only to the transaction whose
+        statement wrote it. Each comes with the instant of the statement that read or wrote it.
+        The read runs under the lock, and the backlog count, the insert and the reset each
+        judge and stamp at their own statement's instant, so a wait for the lock never
+        backdates a stamp. Returns `None` when a commit since the read left the insert or reset
+        nothing to write, which leaves the decision to the next pass.
         """
         # Each statement takes a fresh snapshot, so re-read under the lock.
-        existing = tx.fetch_one(f"SELECT {_COLUMNS} FROM datasets.operation WHERE id = %s", (id,))
-        if existing is not None and not _resettable(existing, now, deadline=self._deadline):
-            return existing
+        existing, now = self._read(tx, id)
+        if existing is not None and not _resettable(
+            existing, now, deadline=self._deadline, reset_done=reset_done
+        ):
+            return existing, False, now
         # The row being reset keeps its own place, so only the others count.
+        live = _live_at(_NOW, self._untracked_cutoff(), self._deadline_cutoff())
         backlog_row = tx.fetch_one(
-            f"SELECT count(*) AS n FROM datasets.operation WHERE id <> %s AND {_LIVE}",
-            (id, *_abandoned_params(now, deadline=self._deadline)),
+            f"SELECT count(*) AS n FROM datasets.operation, {_CLOCK} WHERE id <> %s AND {live}",
+            (self._clock_param(), id),
         )
         in_flight = cast(int, backlog_row["n"]) if backlog_row is not None else 0
         if in_flight + headroom >= self._backlog_max:
             raise OperationBacklogFull(in_flight=in_flight, limit=self._backlog_max)
         if existing is None:
-            return tx.fetch_one(
+            # `WHERE TRUE` keeps the upsert's ON from reading as a join's under SQLite.
+            inserted = tx.fetch_one(
                 "INSERT INTO datasets.operation "
                 "(id, request_identity, options, coverage_stamp, state, estimate_rows, "
                 "estimate_requests, rows_written, attempt_count, created_at, updated_at, "
                 "submitted_at, origin_catalogue_build_id) "
-                "VALUES (%s, %s, %s, %s, 'pending', %s, %s, 0, 0, %s, %s, %s, %s) "
-                f"ON CONFLICT (id) DO NOTHING RETURNING {_COLUMNS}",
+                f"SELECT %s, %s, %s, %s, 'pending', %s, %s, 0, 0, {_NOW}, {_NOW}, {_NOW}, %s "
+                f"FROM {_CLOCK} WHERE TRUE "
+                f"ON CONFLICT (id) DO NOTHING RETURNING {_COLUMNS}, created_at AS read_at",
                 (
                     id,
                     dict(request_identity),
@@ -773,45 +947,51 @@ class LiveOperationStore:
                     coverage_stamp,
                     estimate.rows,
                     estimate.requests,
-                    now,
-                    now,
-                    now,
                     origin_catalogue_build_id,
+                    self._clock_param(),
                 ),
             )
-        # `_RESETTABLE` re-checks the row as it stands when the update runs.
-        return tx.fetch_one(
+            if inserted is None:
+                return None
+            return inserted, True, cast(datetime, inserted["read_at"])
+        # The reset rule re-checks the row as it stands when the update runs, and the update
+        # stamps the instant of its own statement.
+        rule = _resettable_at(
+            _NOW, self._untracked_cutoff(), self._deadline_cutoff(), reset_done=reset_done
+        )
+        reset = tx.fetch_one(
             "UPDATE datasets.operation SET state = 'pending', "
             "claimed_at = NULL, lease_seconds = NULL, final_delivery = NULL, "
             "refusal_code = NULL, refusal = NULL, retryable = NULL, rows_written = 0, "
             "family = NULL, "
             "submission_count = submission_count + 1, dispatched_at = NULL, "
-            "submitted_at = %s, updated_at = %s "
-            f"WHERE id = %s AND {_RESETTABLE} RETURNING {_COLUMNS}",
-            (now, now, id, now, now - _UNTRACKED_LEASE, now - self._deadline),
+            f"submitted_at = {_NOW}, updated_at = {_NOW} "
+            f"FROM {_CLOCK} WHERE id = %s AND {rule} "
+            f"RETURNING {_COLUMNS}, updated_at AS read_at",
+            (self._clock_param(), id),
         )
+        if reset is None:
+            return None
+        return reset, True, cast(datetime, reset["read_at"])
 
     def mark_dispatched(self, id: str, *, submission_count: int) -> Operation | None:
-        now = self._now()
         return self._update_one(
             "recording the dispatch of",
             id,
-            "UPDATE datasets.operation SET dispatched_at = %s, updated_at = %s "
-            "WHERE id = %s AND submission_count = %s AND dispatched_at IS NULL",
-            (now, now, id, submission_count),
+            set_sql=f"dispatched_at = {_NOW}",
+            where_sql="id = %s AND submission_count = %s AND dispatched_at IS NULL",
+            where_params=(id, submission_count),
         )
 
     def claim_dispatch_retry(
         self, id: str, *, submission_count: int, retry_after: timedelta
     ) -> Operation | None:
-        now = self._now()
         return self._update_one(
             "claiming the task create retry of",
             id,
-            "UPDATE datasets.operation SET updated_at = %s "
-            "WHERE id = %s AND submission_count = %s AND state = 'pending' "
-            "AND dispatched_at IS NULL AND updated_at < %s",
-            (now, id, submission_count, now - retry_after),
+            where_sql="id = %s AND submission_count = %s AND state = 'pending' "
+            f"AND dispatched_at IS NULL AND updated_at < {_now_minus(retry_after.total_seconds())}",
+            where_params=(id, submission_count),
         )
 
     def claim(
@@ -823,50 +1003,39 @@ class LiveOperationStore:
         final_delivery: bool,
         max_attempts: int | None = None,
     ) -> Operation | None:
-        now = self._now()
+        claimable = _claimable_at(_NOW, self._untracked_cutoff(), self._deadline_cutoff())
         return self._update_one(
             "claiming",
             id,
-            "UPDATE datasets.operation SET state = 'running', "
-            "attempt_count = attempt_count + 1, "
+            set_sql="state = 'running', attempt_count = attempt_count + 1, "
             f"submission_attempts = {_NEXT_SUBMISSION_ATTEMPT}, "
             "submission_attempts_of = submission_count, "
-            "claimed_at = %s, lease_seconds = %s, "
-            f"final_delivery = (%s OR COALESCE({_NEXT_SUBMISSION_ATTEMPT} >= %s, FALSE)), "
-            "updated_at = %s "
-            f"WHERE id = %s AND submission_count = %s AND {_CLAIMABLE}",
-            (
-                now,
-                lease_seconds,
-                final_delivery,
-                max_attempts,
-                now,
-                id,
-                submission_count,
-                now,
-                now - _UNTRACKED_LEASE,
-                now - self._deadline,
-            ),
+            f"claimed_at = {_CLAIM_INSTANT}, lease_seconds = %s, "
+            f"final_delivery = (%s OR COALESCE({_NEXT_SUBMISSION_ATTEMPT} >= %s, FALSE))",
+            set_params=(_STATEMENT_CLOCK, lease_seconds, final_delivery, max_attempts),
+            where_sql=f"id = %s AND submission_count = %s AND {claimable}",
+            where_params=(id, submission_count),
+            read_at_column="claimed_at",
         )
 
     def progress(self, id: str, *, attempt: int, rows_written: int) -> Operation | None:
-        now = self._now()
         return self._update_one(
             "reporting progress for",
             id,
-            "UPDATE datasets.operation SET rows_written = %s, updated_at = %s "
-            "WHERE id = %s AND state = 'running' AND attempt_count = %s",
-            (rows_written, now, id, attempt),
+            set_sql="rows_written = %s",
+            set_params=(rows_written,),
+            where_sql="id = %s AND state = 'running' AND attempt_count = %s",
+            where_params=(id, attempt),
         )
 
     def record_estimate(self, id: str, *, attempt: int, estimate: Estimate) -> Operation | None:
-        now = self._now()
         return self._update_one(
             "recording the estimate for",
             id,
-            "UPDATE datasets.operation SET estimate_rows = %s, estimate_requests = %s, "
-            "updated_at = %s WHERE id = %s AND state = 'running' AND attempt_count = %s",
-            (estimate.rows, estimate.requests, now, id, attempt),
+            set_sql="estimate_rows = %s, estimate_requests = %s",
+            set_params=(estimate.rows, estimate.requests),
+            where_sql="id = %s AND state = 'running' AND attempt_count = %s",
+            where_params=(id, attempt),
         )
 
     def complete(
@@ -880,24 +1049,21 @@ class LiveOperationStore:
         family: StatedFamily,
         basis: str,
     ) -> Operation | None:
-        now = self._now()
         return self._update_one(
             "completing",
             id,
-            "UPDATE datasets.operation SET state = 'done', subject_id = %s, "
-            "content_version = %s, confirmed_at = %s, family = %s, updated_at = %s "
-            "WHERE id = %s AND state = 'running' AND attempt_count = %s",
-            (
+            set_sql="state = 'done', subject_id = %s, content_version = %s, confirmed_at = %s, "
+            "family = %s",
+            set_params=(
                 subject_id,
                 content_version,
                 confirmed_at,
                 recorded_family_json(
                     RecordedFamily(stated=family, confirmed_at=confirmed_at, basis=basis)
                 ),
-                now,
-                id,
-                attempt,
             ),
+            where_sql="id = %s AND state = 'running' AND attempt_count = %s",
+            where_params=(id, attempt),
         )
 
     def fail(
@@ -909,81 +1075,87 @@ class LiveOperationStore:
         retryable: bool,
         refusal: ProblemSpec | None = None,
     ) -> Operation | None:
-        now = self._now()
         return self._update_one(
             "failing",
             id,
-            "UPDATE datasets.operation SET state = 'failed', refusal_code = %s, "
-            "refusal = %s, retryable = %s, updated_at = %s "
-            "WHERE id = %s AND state = 'running' AND attempt_count = %s",
-            (
+            set_sql="state = 'failed', refusal_code = %s, refusal = %s, retryable = %s",
+            set_params=(
                 refusal_code,
                 None if refusal is None else refusal.to_canonical_data(),
                 retryable,
-                now,
-                id,
-                attempt,
             ),
+            where_sql="id = %s AND state = 'running' AND attempt_count = %s",
+            where_params=(id, attempt),
         )
 
     def release(self, id: str, *, attempt: int) -> Operation | None:
-        now = self._now()
         return self._update_one(
             "releasing",
             id,
-            "UPDATE datasets.operation SET state = 'pending', claimed_at = NULL, "
-            "lease_seconds = NULL, final_delivery = NULL, updated_at = %s "
-            "WHERE id = %s AND state = 'running' AND attempt_count = %s",
-            (now, id, attempt),
+            set_sql="state = 'pending', claimed_at = NULL, lease_seconds = NULL, "
+            "final_delivery = NULL",
+            where_sql="id = %s AND state = 'running' AND attempt_count = %s",
+            where_params=(id, attempt),
         )
 
     def abandon(self, id: str, *, attempt: int) -> Operation | None:
-        now = self._now()
+        abandoned = _abandoned_at(_NOW, self._untracked_cutoff(), self._deadline_cutoff())
         return self._update_one(
             "abandoning",
             id,
-            f"{_FAIL_ABANDONED} WHERE id = %s AND attempt_count = %s AND {_ABANDONED}",
-            (now, id, attempt, *_abandoned_params(now, deadline=self._deadline)),
+            set_sql="state = 'failed', refusal_code = 'internal_error', retryable = TRUE",
+            where_sql=f"id = %s AND attempt_count = %s AND {abandoned}",
+            where_params=(id, attempt),
         )
 
     def fail_unservable_done(self, id: str, *, attempt: int) -> Operation | None:
-        now = self._now()
         return self._update_one(
             "failing an unservable completion of",
             id,
-            "UPDATE datasets.operation SET state = 'failed', refusal_code = 'internal_error', "
-            "retryable = TRUE, updated_at = %s "
-            "WHERE id = %s AND state = 'done' AND attempt_count = %s",
-            (now, id, attempt),
+            set_sql="state = 'failed', refusal_code = 'internal_error', retryable = TRUE",
+            where_sql="id = %s AND state = 'done' AND attempt_count = %s",
+            where_params=(id, attempt),
         )
 
     def get(self, id: str) -> Operation | None:
-        def _run() -> Mapping[str, object] | None:
+        def _run() -> Operation | None:
             with self._store.transaction() as tx:
-                return tx.fetch_one(
-                    f"SELECT {_COLUMNS} FROM datasets.operation WHERE id = %s", (id,)
+                row = tx.fetch_one(
+                    f"SELECT {_NOW} AS read_at, {_COLUMNS} FROM {_CLOCK} "
+                    "JOIN datasets.operation AS op ON op.id = %s",
+                    (self._clock_param(), id),
                 )
+            if row is None:
+                return None
+            return _operation_from_row(row, read_at=cast(datetime, row["read_at"]))
 
-        row = self._wrap("reading", id, _run)
-        return _operation_from_row(row) if row is not None else None
+        return _guarded(f"reading operation {id!r}", _run)
 
 
 def fail_abandoned_operations(
-    *, store: DatasetStore, deadline: timedelta, now: Clock = utc_now
+    *, store: DatasetStore, deadline: timedelta, now: Clock | None = None
 ) -> int:
     """Fails every abandoned row (`Operation.abandoned`) as retryable `internal_error`, the
-    update `LiveOperationStore.abandon` makes for one row.
+    update `LiveOperationStore.abandon` makes for one row, judged and stamped on the database's
+    clock (`_CLOCK`), or on `now` in a test.
 
     An abandoned row nobody polls and no delivery reaches otherwise stays `pending` or
     `running`. `deadline` is the operation deadline the API and the worker read. Returns the
     number of rows failed.
     """
-    at = now()
-    sql = f"{_FAIL_ABANDONED} WHERE {_ABANDONED} RETURNING id"
+    abandoned = _abandoned_at(
+        _NOW,
+        _now_minus(_UNTRACKED_LEASE.total_seconds()),
+        _now_minus(deadline.total_seconds()),
+    )
+    sql = (
+        "UPDATE datasets.operation SET state = 'failed', refusal_code = 'internal_error', "
+        f"retryable = TRUE, updated_at = {_NOW} FROM {_CLOCK} WHERE {abandoned} RETURNING id"
+    )
 
     def _run() -> int:
         with store.transaction() as tx:
-            return len(tx.fetch_all(sql, (at, *_abandoned_params(at, deadline=deadline))))
+            return len(tx.fetch_all(sql, (now() if now is not None else None,)))
 
     return _guarded("failing abandoned operations", _run)
 
@@ -992,10 +1164,11 @@ def delete_terminal_operations(
     *,
     store: DatasetStore,
     older_than: timedelta,
-    now: Clock = utc_now,
+    now: Clock | None = None,
     batch_size: int = 1_000,
 ) -> int:
-    """Deletes `done` and `failed` rows last updated more than `older_than` ago.
+    """Deletes `done` and `failed` rows last updated more than `older_than` ago on the
+    database's clock (`_CLOCK`), or on `now` in a test.
 
     It reads only `store` and the clock, so a job that runs it needs no settings. Each batch of
     at most `batch_size` rows commits in its own transaction, and the run stops at the first
@@ -1003,8 +1176,7 @@ def delete_terminal_operations(
     resubmit resets to `pending` between the select and the delete stays. Returns the number of
     rows deleted.
     """
-    cutoff = now() - older_than
-    stale = "state IN ('done', 'failed') AND updated_at < %s"
+    stale = f"state IN ('done', 'failed') AND updated_at < {_cutoff(older_than.total_seconds())}"
     sql = (
         f"DELETE FROM datasets.operation WHERE {stale} AND id IN "
         f"(SELECT id FROM datasets.operation WHERE {stale} LIMIT %s) RETURNING id"
@@ -1013,7 +1185,8 @@ def delete_terminal_operations(
 
     def _delete_batch() -> int:
         with store.transaction() as tx:
-            return len(tx.fetch_all(sql, (cutoff, cutoff, batch_size)))
+            at = now() if now is not None else None
+            return len(tx.fetch_all(sql, (at, at, batch_size)))
 
     while True:
         batch = _guarded("deleting terminal operations", _delete_batch)
