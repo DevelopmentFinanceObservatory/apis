@@ -1,5 +1,5 @@
-"""The StatVars Search serves, by origin group, and one row per StatVar with its label, origins
-and datasets, read from the origin catalogue, the coverage index and the code index in memory.
+"""The StatVars Search serves, by origin group, and one row per StatVar with its label, origins,
+datasets and sources, read from the origin catalogue, the coverage index and the code index in memory.
 
 `served_variables` is the set `search.catalogue.counts.catalogue_counts` counts as
 `indicators`. Each origin group holds the variables the catalogue lists under that origin and
@@ -91,7 +91,7 @@ class VariableRow:
 @dataclass(frozen=True, slots=True)
 class VariableRows:
     """Every served StatVar's row, sorted by `ref`. `unlabelled` counts the rows whose variable
-    no in-memory table holds, so whose label only a graph read could give."""
+    no in-memory table holds, so only a graph read could give them a label."""
 
     rows: tuple[VariableRow, ...]
     unlabelled: int

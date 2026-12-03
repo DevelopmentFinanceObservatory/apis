@@ -10,21 +10,22 @@ Each item, from `series_coverage.served_variables.variable_rows`, holds the Stat
 (`ref`), its `label`, the origin groups serving it (`origins`: `dfo`, `data_commons`, `un`), the
 source-index entries holding it (`datasets`), each a ref `GET /api/graph/sources` lists and
 `dataset=` accepts, and the sources `GET /api/graph/sources` lists those entries under
-(`sources`), each a value `source=` accepts. Labels come from memory, with no graph read: the UN tables' names for a UN
-variable, else the bound release's or the arc tables' (`Catalogue.held_arcs`). A label is
-`null` where its owner holds no name, and where no in-memory table holds the variable, such as
-a coverage variable no arc table names. The second kind adds the permanent gap
-`labels_not_held` to every page, filtered or not: it describes the build, as the Parquet
-table's `gaps` metadata does, so a filtered page carries it exactly when the unfiltered list does.
+(`sources`), each a value `source=` accepts. Labels come from memory with no graph read, from
+the UN tables' names for a UN variable, else the bound release's or the arc tables'
+(`Catalogue.held_arcs`). A label is `null` where its owner holds no name, and where no
+in-memory table holds the variable, such as a coverage variable no arc table names. The second
+kind adds the permanent gap `labels_not_held` to every page, filtered or not. The gap
+describes the build, as the Parquet table's `gaps` metadata does, so a filtered page carries it
+exactly when the unfiltered list does.
 
 Three filters narrow the list, and combine:
 
 - `origin`: one origin group, `dfo`, `data_commons` or `un`. With the UN origin off,
   `origin=un` answers no items with `complete: false`, `total: null` and the gap
   `origin_not_served`, since Search would serve UN variables with it on.
-- `source`: a source dcid `GET /api/graph/sources` lists; keeps the variables naming it in
+- `source`: a source dcid `GET /api/graph/sources` lists. Keeps the variables naming it in
   `sources`, those held by any of its Datasets.
-- `dataset`: a source-index entry; keeps the variables naming it. A base Data Commons Dataset
+- `dataset`: a source-index entry. Keeps the variables naming it. A base Data Commons Dataset
   holds the variables with data at the catalogue's scan places, which can be fewer than the
   graph holds for that Dataset. A DFO Dataset holds the variables
   `GET /api/graph/node/{dcid}/members?relation=variables` lists for it, and the coverage
@@ -34,32 +35,32 @@ The rows are built once per catalogue build, graph release, coverage build, code
 switch, on a worker thread, with the source index lists they read (`_catalogue_lists`).
 Concurrent requests under one key share one build, and only the build holds a thread
 (`_Latest`). The builds of the last two keys asked for are kept, so during a swap the requests
-still bound to the old builds and those bound to the new ones each find theirs; a third key
-drops the oldest finished build and never one still running. A failed build is dropped with
+still bound to the old builds and those bound to the new ones each find theirs. A third key
+drops the oldest finished build, so a running build survives. A failed build is dropped with
 the locals its traceback held. A live surface builds the rows of the stamp it binds at
-startup (`warm_variables`); a later stamp builds on its first request.
+startup (`warm_variables`), and a later stamp builds on its first request.
 
 The build also groups the rows by origin group, dataset and source. A filtered list starts
 from the smallest group a filter names, and the `_SELECTIONS_KEPT` lists asked for most
 recently are kept with their gaps. Each page is selected, assembled as plain JSON, hashed and
-gzip-encoded on a worker thread, so the event loop only sends it. A page holds `VARIABLES_PAGE_DEFAULT`
-items unless `limit` asks for up to `VARIABLES_PAGE_MAX`, in dcid order. The cursor
+gzip-encoded on a worker thread, so the event loop only sends it. A page holds
+`VARIABLES_PAGE_DEFAULT` items unless `limit` asks for up to `VARIABLES_PAGE_MAX`, in dcid
+order. The cursor
 (`graph_api.cursor`) is bound to the filters and continues after the last item's dcid, so a
 page read after a rebuild repeats no item and skips none present in both builds; `built_from`
 names the builds each page read, so a client can tell a list read across two. `complete` is
 true when the page ends a whole list, and `total` is the list's length, `null` where the list
 is partial.
 
-Refusals: 400 `request_invalid` at `/origin` for an origin outside the three groups, at
+The door refuses 400 `request_invalid` at `/origin` for an origin outside the three groups, at
 `/limit` for a limit outside 1 to `VARIABLES_PAGE_MAX`, at `/cursor` for a cursor that does not
 decode or was issued under other filters, and at `/dataset` for a member provenance of a
-Dataset, naming the Dataset. 404 `node_not_held` at `/source` or `/dataset` for a source or
-entry the catalogue does not list. A deployment whose catalogue is not a loaded
+Dataset, naming the Dataset. It refuses 404 `node_not_held` at `/source` or `/dataset` for a
+source or entry the catalogue does not list. A deployment whose catalogue is not a loaded
 `CatalogueSnapshot` holds no tables to list from and refuses 404 `not_found` with the cause
 `origin_not_served`, as the schema door's origin usage routes do.
 
-Every page answers `public, max-age=300` with an `ETag` (`gapped_public_json`), since each of
-its gaps is permanent.
+Every page answers `public, max-age=300` with an `ETag`, since each of its gaps is permanent.
 
 The whole unfiltered list is also one Parquet file (`graph_api.variables_table`), built with the
 rows and held in memory beside them, gzip-encoded where gzip saves bytes:
@@ -70,16 +71,13 @@ rows and held in memory beside them, gzip-encoded where gzip saves bytes:
 - `GET /api/graph/variables/table/{digest}` answers the file as `application/vnd.apache.parquet`
   with `public, max-age=31536000, immutable` and a strong `ETag`, as each digest names one body
   for good. A digest this instance does not hold, such as one a superseded build gave, answers
-  404 `not_found`; a client then follows the 303 again for the current digest. Identical rows
-  give identical bytes on every instance of one image, so a digest one instance gave serves on
-  another bound to the same builds.
+  404 `not_found`, and the client then follows the 303 again for the current digest. Identical
+  rows give identical bytes on every instance of one image, so a digest one instance gave
+  serves on another bound to the same builds.
 
-Clients filter the table themselves: `origins`, `datasets` and `sources` hold what `origin`,
-`dataset` and `source` match on the JSON route. The file's key-value metadata carries the
-unfiltered list's `gaps`, its `built_from`, and `origins_served`, a JSON array of the origin
-groups the deployment serves. With the UN origin off, `origins_served` holds no `un`, and a
-client filtering the table to `un` answers as `origin=un` does here: no rows, incomplete,
-with the gap `origin_not_served`.
+Clients filter the table themselves, since `origins`, `datasets` and `sources` hold what
+`origin`, `dataset` and `source` match on the JSON route. `graph_api.variables_table` lists the
+key-value metadata that carries the unfiltered list's gaps and the refs the filters accept.
 """
 
 from __future__ import annotations
@@ -185,8 +183,8 @@ class VariablesNotServed(Exception):
 
 class TableNotHeld(Exception):
     """A table digest names no body this instance holds, such as one a superseded build gave.
-    The door refuses 404 `not_found`; the client follows `GET /api/graph/variables/table` again
-    for the current digest."""
+    The door refuses 404 `not_found`, and the client follows `GET /api/graph/variables/table`
+    again for the current digest."""
 
     def __init__(self, digest: str) -> None:
         super().__init__(
@@ -230,9 +228,9 @@ class _Selection(NamedTuple):
 @dataclass(slots=True)
 class _Variables:
     """Every served StatVar's row in dcid order, the rows of each origin group, dataset and
-    source, the gaps of the unfiltered list (every filtered page carries them), the sources and entries the source
-    index lists, the Parquet table of every row and the sha256 hex of its identity bytes, and
-    the filtered lists asked for most recently."""
+    source, the gaps of the unfiltered list (every filtered page carries them), the sources and
+    entries the source index lists, the Parquet table of every row and the sha256 hex of its
+    identity bytes, and the filtered lists asked for most recently."""
 
     rows: tuple[VariableRow, ...]
     by_group: dict[OriginGroup, tuple[VariableRow, ...]]
@@ -402,14 +400,14 @@ def _build(bound: _Bound) -> _Variables:
 
 class _Latest:
     """The builds of the last `_BUILDS_KEPT` keys asked for, finished or running, in the order
-    first asked. The first request under a key starts its build on a worker thread; every
+    first asked. The first request under a key starts its build on a worker thread. Every
     request under the key awaits the same future, so concurrent requests share one build and
     only the build holds a thread.
 
     A new key drops the oldest finished build past the limit and never a running one, so during
     a swap a request still bound to the old builds cannot evict the new build while it runs. A
     failed build, or one whose thread does not start, fails its future and is dropped at once,
-    with the locals of its traceback's frames cleared, so it pins no rows; the next request
+    with the locals of its traceback's frames cleared, so it pins no rows. The next request
     under its key builds again."""
 
     def __init__(self) -> None:
@@ -526,9 +524,9 @@ def _origin(value: str | None) -> OriginGroup | None:
 def _check_filters(
     catalogue: CatalogueSnapshot, variables: _Variables, source: str | None, dataset: str | None
 ) -> None:
-    """Refuse a `source` the source index does not list, 404, and a `dataset` that is no
-    source-index entry: 400 naming the entry for a member provenance of one, 404 for anything
-    else."""
+    """Refuse a `source` the source index does not list with 404. Refuse a `dataset` that is no
+    source-index entry with 400 naming the entry for a member provenance of one, and with 404
+    for anything else."""
     if source is not None and source not in variables.sources:
         raise FilterNotHeld("/source", source)
     if dataset is None or dataset in variables.by_dataset or dataset in variables.entries:
@@ -572,8 +570,8 @@ def _page_json(
     accept_encoding: str,
 ) -> EncodedJSON:
     """The page body of `VariablesPage`'s shape as plain JSON, encoded and gzip-encoded for
-    `accept_encoding`. Runs on a worker thread: it may scan every row, and the body of 5,000
-    items is about 2 MB."""
+    `accept_encoding`. Runs on a worker thread, since it may scan every row and the body of
+    5,000 items is about 2 MB."""
     if origin_served:
         selection = variables.select(filters)
     else:
@@ -663,8 +661,8 @@ async def get_variables_table(deps: GraphDepsDep) -> Response:
 
 async def get_variables_table_file(digest: str, request: Request, deps: GraphDepsDep) -> Response:
     """The Parquet table `digest` names, while it is the one this instance holds. Any other
-    digest refuses 404 `not_found`: the client follows `GET /api/graph/variables/table` again
-    for the current one."""
+    digest refuses 404 `not_found`, and the client follows `GET /api/graph/variables/table`
+    again for the current one."""
     variables = await _variables(_bind(deps.coverage))
     if digest != variables.digest:
         raise TableNotHeld(digest)

@@ -28,7 +28,7 @@ catalogue build and one coverage index build.
   and the coverage variables search serves on a facet of one of them. The un
   group (`UN_SYSTEM`) holds the UN variables of the origin catalogue's
   `un_variables.parquet`, the UN provenances and the coverage variables
-  search serves on a facet of one of them; with the UN origin off it admits
+  search serves on a facet of one of them. With the UN origin off it admits
   no UN provenance and holds nothing. A coverage variable therefore follows
   the origin of its facet's provenance. Something more than one group holds,
   such as a publisher with a dfo and a base provenance, counts in each, so

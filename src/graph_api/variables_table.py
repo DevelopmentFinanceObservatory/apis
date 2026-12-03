@@ -3,29 +3,29 @@ one row per StatVar in dcid order, the rows `GET /api/graph/variables` pages.
 
 Columns, in order (`TABLE_SCHEMA`):
 
-- `stat_var`: the StatVar's dcid;
-- `name`: its label, null where `GET /api/graph/variables` answers a null `label`;
+- `stat_var`: the StatVar's dcid.
+- `name`: its label, null where `GET /api/graph/variables` answers a null `label`.
 - `origins`, `datasets`, `sources`: the item's lists of the same names, in the same order.
 
 The schema's key-value metadata holds:
 
-- `built_from`: a JSON object naming the build of each table the rows read;
+- `built_from`: a JSON object naming the build of each table the rows read.
 - `gaps`: a JSON array of the unfiltered list's gap codes, those `GET /api/graph/variables`
-  answers with no filter;
+  answers with no filter.
 - `origins_served`: a JSON array of the origin groups the deployment serves, in the order
   `dfo`, `data_commons`, `un`. With the UN origin off it holds no `un`, and a client filtering
-  the table to `un` answers as `origin=un` does: no rows, incomplete, with the gap
-  `origin_not_served`;
+  the table to `un` answers as `origin=un` does, with no rows, incomplete, and the gap
+  `origin_not_served`.
 - `sources_held` and `datasets_held`: JSON arrays, sorted, of every source dcid and dataset
   entry ref the JSON route's `source=` and `dataset=` filters accept. Any other ref answers 404
-  `node_not_held` there, so a client refuses it the same way, and a held ref that no row names
-  is a filter with no rows, not an unknown ref;
+  `node_not_held` there, so a client refuses it the same way. A held ref that no row names is
+  a filter with no rows.
 - `complete`: `true`, since the table holds the whole unfiltered list.
 
 Every writer option is pinned, so one pyarrow version writes identical bytes for identical rows
 in every process, and the body's sha256 names it on every instance of one image. Columns are
-dictionary-encoded and snappy-compressed: the TypeScript client reads Parquet with hyparquet,
-which decodes snappy and no zstd. On the dfo-dev build of 207,678 rows the snappy file is 5.1 MB
+dictionary-encoded and snappy-compressed, since the TypeScript client reads Parquet with
+hyparquet, which decodes snappy but not zstd. On the dfo-dev build of 207,678 rows the snappy file is 5.1 MB
 and gzip takes it to 3.5 MB. An uncompressed file gzips to about 2.8 MB but holds about 40 MB
 in memory per build.
 """
@@ -56,7 +56,7 @@ TABLE_SCHEMA: Final = pa.schema(
     ]
 )
 
-# One row group holds the whole table: a reader decodes it in one pass, and a table of up to
+# One row group holds the whole table, so a reader decodes it in one pass and a table of up to
 # a million rows keeps one layout.
 _ROW_GROUP_ROWS: Final = 1 << 20
 _PAGE_BYTES: Final = 1 << 20

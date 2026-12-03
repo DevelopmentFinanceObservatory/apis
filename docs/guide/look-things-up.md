@@ -97,7 +97,7 @@ curl -fsS "$DFO_API/api/v1/graph/variables?origin=dfo&limit=3" \
   | jq '{total, next_cursor, items: [.items[] | {ref, label}]}'
 ```
 
-To read the whole list at once, take the Parquet table. `GET /api/v1/graph/variables/table` redirects to `/api/graph/variables/table/{digest}`, a file named by the sha256 of its bytes that never changes, with one row per StatVar and the columns `stat_var`, `name`, `origins`, `datasets`, and `sources`. Filter it yourself. A digest from an older build answers `404`; follow the redirect again.
+To read the whole list at once, take the Parquet table. `GET /api/v1/graph/variables/table` redirects to `/api/graph/variables/table/{digest}`, a file named by the sha256 of its bytes that never changes, with one row per StatVar and the columns `stat_var`, `name`, `origins`, `datasets`, and `sources`. Filter it yourself. A digest from an older build answers `404`, so follow the redirect again.
 
 ```bash
 curl -fsSL --compressed -o variables.parquet "$DFO_API/api/v1/graph/variables/table"
