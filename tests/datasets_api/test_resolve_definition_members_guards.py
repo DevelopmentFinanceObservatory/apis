@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 
 import pytest
 from pydantic import ValidationError
@@ -866,6 +866,42 @@ def test_a_multi_valued_member_the_total_dominates_leaves_the_family_resolving()
         digest=member_digest(frozenset({"Count_Person", "Count_Person_Male"})), count=2
     )
     assert shapes[0].multi_valued_candidates == ("dcid:Count_Person_Female",)
+
+
+@pytest.mark.parametrize(
+    ("missing_root", "members", "retryable"),
+    [
+        (
+            lambda arcs: _DropsArcGraphReader(arcs=arcs, drop={"Count_Person": "populationType"}),
+            ("dcid:Count_Person",),
+            True,
+        ),
+        (
+            lambda arcs: _EmptyReadGraphReader(arcs=arcs, empty=["Count_Person"]),
+            (_SPEC_ID,),
+            False,
+        ),
+    ],
+    ids=["root-read-untrusted", "root-read-as-no-node"],
+)
+def test_a_multi_valued_member_beside_a_root_a_read_missed_refuses_by_what_a_retry_can_change(
+    missing_root: Callable[[dict], FakeMintGraphReader],
+    members: tuple[str, ...],
+    retryable: bool,
+):
+    """Every forward read of the total misses it, so nothing dominates the two-gender
+    member. A read that drops the total's `populationType` arc, which the reverse read
+    filtered on, leaves the total undismissed, and
+    a later read can confirm it and set the member aside, so the refusal names the total and
+    is retryable. A read that finds no node for the total is final, so the walk refuses the
+    conflicted member, which is not retryable."""
+    arcs = _root_and_gendered_arcs()
+    arcs["Count_Person_Female"]["gender"] = ("Female", "Male")
+
+    with pytest.raises(MemberNotResolvable) as exc_info:
+        _resolve(_gender_identity({"state": "unbound"}), graph=missing_root(arcs))
+
+    assert (exc_info.value.members, exc_info.value.retryable) == (members, retryable)
 
 
 def test_a_truncated_walk_names_no_multi_valued_member_beside_its_unstated_family():

@@ -357,23 +357,36 @@ def test_a_refusal_resting_on_present_arcs_is_cached(
     assert second.value is not first.value
 
 
-def test_a_group_whose_reads_left_a_candidate_undismissed_is_not_cached():
+@pytest.mark.parametrize(
+    ("missing", "cached"),
+    [
+        ({"drop_always": {"LifeExpectancy_Person_Male": "statType"}}, False),
+        ({"empty_always": ["LifeExpectancy_Person_Male"]}, True),
+    ],
+    ids=["dropped-arc", "no-node"],
+)
+def test_a_group_whose_reads_left_a_candidate_undismissed_is_cached_only_when_settled(
+    missing: dict[str, Any], cached: bool
+):
     """A forward read that drops a member's arcs leaves it inconsistent, and without a root
     nothing dismisses it. The group is a fact of that read, not of the generation, so the
-    next call reads the graph again."""
-    flaky = FlakyMemberArcReader(
-        arcs=_KENYA_LIFE_EXPECTANCY_ARCS, empty_always=["LifeExpectancy_Person_Male"]
-    )
+    next call reads the graph again. A read with no probe budget that finds no node is as
+    trusted as a read alone, so a later walk finds none again: that group is stored."""
+    flaky = FlakyMemberArcReader(arcs=_KENYA_LIFE_EXPECTANCY_ARCS, **missing)
     healthy = kenya_reader()
     enumerator = MemberEnumerator()
     male = {"gender": ("value", "Male")}
 
     unsettled = _kenya(enumerator, flaky, slots=male)
     assert unsettled.undismissed_candidates == ("LifeExpectancy_Person_Male",)
-    settled = _kenya(enumerator, healthy, slots=male)
+    assert unsettled.undismissed_rereadable is not cached
+    warm = _kenya(enumerator, healthy, slots=male)
 
-    assert [member.stat_var for member in settled.members] == ["LifeExpectancy_Person_Male"]
-    assert healthy.calls["node_subjects"] == 1
+    assert healthy.calls["node_subjects"] == (0 if cached else 1)
+    if cached:
+        assert warm is unsettled
+    else:
+        assert [member.stat_var for member in warm.members] == ["LifeExpectancy_Person_Male"]
 
 
 @pytest.mark.parametrize(
@@ -388,23 +401,26 @@ def test_a_refusal_resting_on_a_root_a_read_missed_is_cached_only_when_settled(
     missing: dict[str, Any], cached: bool
 ):
     """Every forward read of the root `LifeExpectancy_Person` misses it, so no root
-    dominates the two-gender breakdown and the walk refuses it. A read that drops the root's
-    `statType` arc settles nothing, so a fresh read can return the root and set the
-    breakdown aside: neither the refusal nor its page is stored. A read with no probe budget
-    that finds no node is as trusted as a read alone, so that refusal is settled and
-    stored."""
+    dominates the two-gender breakdown. A read that drops the root's `statType` arc settles
+    nothing, so a fresh read can return the root and set the breakdown aside: the walk
+    returns the root among its undismissed candidates, a later walk can settle, and neither
+    the group nor its page is stored. A read with no probe budget that finds no node is as
+    trusted as a read alone, so the walk refuses the breakdown, a settled refusal it
+    stores."""
     arcs = _with("LifeExpectancy_Person_Male", gender=("Male", "Female"))
     missing_root = FlakyMemberArcReader(arcs=arcs, **missing)
     enumerator = MemberEnumerator()
 
-    with pytest.raises(MultiValuedConstraint) as first:
-        _kenya(enumerator, missing_root)
+    with pytest.raises(MultiValuedConstraint) if cached else nullcontext():
+        first = _kenya(enumerator, missing_root)
     healthy = FakeMemberArcReader(arcs=arcs)
     with pytest.raises(MultiValuedConstraint) if cached else nullcontext():
         warm = _kenya(enumerator, healthy)
 
-    assert first.value.withdrawable is not cached
     assert healthy.calls["node_subjects"] == (0 if cached else 1)
+    if not cached:
+        assert "LifeExpectancy_Person" in first.undismissed_candidates
+        assert first.undismissed_rereadable
     if not cached:
         assert [member.stat_var for member in warm.members] == ["LifeExpectancy_Person"]
         assert warm.multi_valued_candidates == ("LifeExpectancy_Person_Male",)
@@ -413,7 +429,9 @@ def test_a_refusal_resting_on_a_root_a_read_missed_is_cached_only_when_settled(
 _RACE_SPLIT = "Count_Person_Female_RaceA"
 
 
-def _count_family(race: tuple[str, ...]) -> dict[str, dict[str, tuple[str, ...]]]:
+def _count_family(
+    race: tuple[str, ...], roles: tuple[str, ...] = ()
+) -> dict[str, dict[str, tuple[str, ...]]]:
     shared = {
         "typeOf": ("StatisticalVariable",),
         "populationType": ("Person",),
@@ -421,7 +439,7 @@ def _count_family(race: tuple[str, ...]) -> dict[str, dict[str, tuple[str, ...]]
         "statType": ("measuredValue",),
         "measurementQualifier": (),
         "measurementDenominator": (),
-        "observationProperties": (),
+        "observationProperties": roles,
     }
     return {
         "Count_Person_Female": {
@@ -438,25 +456,41 @@ def _count_family(race: tuple[str, ...]) -> dict[str, dict[str, tuple[str, ...]]
     }
 
 
-def test_a_family_resting_on_an_unresolved_value_is_unstated_and_cached():
+@pytest.mark.parametrize(
+    ("roles", "dropped"),
+    [((), False), (("destination",), True)],
+    ids=["subject-only", "split-roles-dropped"],
+)
+def test_a_family_resting_on_an_unresolved_value_is_unstated_and_cached(
+    roles: tuple[str, ...], dropped: bool
+):
     """The root dominates the race split, whose `race` arc holds `RaceA` and a target the
     graph could not resolve. The root answers and the family is unstated. The marker is graph
     content a read under the same generation returns again, so the group is stored and the
     next call reads no graph. A new generation that resolves the target to `RaceA` counts
-    the split in the family."""
+    the split in the family. A batch read that drops the split's roles shows nothing about
+    them, so the elected destination class may cover it and the family stays unstated."""
     slots: dict[str, SlotBinding] = {"gender": ("value", "Female"), "race": ("unbound",)}
+    role_keys = roles
     enumerator = MemberEnumerator()
 
     def walk(reader: FakeMemberArcReader, stamp_key: str) -> MemberGroup:
         return enumerator.enumerate(
-            graph=reader, stamp_key=stamp_key, five_tuple=_COUNT_FIVE_TUPLE, slots=slots
+            graph=reader,
+            stamp_key=stamp_key,
+            five_tuple=_COUNT_FIVE_TUPLE,
+            slots=slots,
+            role_keys=role_keys,
         )
 
-    unresolved_reader = FakeMemberArcReader(arcs=_count_family(("RaceA", UNRESOLVED_NODE)))
+    unresolved_reader = FlakyMemberArcReader(
+        arcs=_count_family(("RaceA", UNRESOLVED_NODE), roles),
+        drop_always={_RACE_SPLIT: "observationProperties"} if dropped else None,
+    )
     unresolved = walk(unresolved_reader, "rev1")
     calls_after_first = dict(unresolved_reader.calls)
     again = walk(unresolved_reader, "rev1")
-    resolved = walk(FakeMemberArcReader(arcs=_count_family(("RaceA",))), "rev2")
+    resolved = walk(FakeMemberArcReader(arcs=_count_family(("RaceA",), roles)), "rev2")
 
     assert [member.stat_var for member in unresolved.members] == ["Count_Person_Female"]
     assert unresolved.stated_family is None
@@ -465,6 +499,56 @@ def test_a_family_resting_on_an_unresolved_value_is_unstated_and_cached():
     assert resolved.stated_family == {"Count_Person_Female", _RACE_SPLIT}
     family = member_family_of(resolved.stated_family)
     assert (family.count, family.digest) == (2, member_digest(["Count_Person_Female", _RACE_SPLIT]))
+
+
+class _VanishingReader(FakeMemberArcReader):
+    """Reads `vanish` in a batch, but finds no node for it read alone."""
+
+    def __init__(self, *, vanish: str, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self._vanish = vanish
+
+    def node_arcs_many(self, dcids, **kwargs):
+        if list(dcids) == [self._vanish]:
+            self.calls["node_arcs_many"] += 1
+            return {self._vanish: None}
+        return super().node_arcs_many(dcids, **kwargs)
+
+
+_MALE_CONFLICT = "LifeExpectancy_Person_Male_Conflicted"
+
+
+@pytest.mark.parametrize(
+    ("budget", "cached"), [(0, True), (16, False)], ids=["past-the-role-budget", "no-node"]
+)
+def test_a_root_keyed_conflict_whose_roles_stay_unread_is_cached_only_when_settled(
+    monkeypatch: pytest.MonkeyPatch, budget: int, cached: bool
+):
+    """Beside the Male root sits a two-gender candidate of the root's keys, whose subject-only
+    roles no batch read can show. Past the role budget the walk refuses it, and a later walk
+    spends the same budget on the same conflicts, so the refusal is stored. A read alone that
+    finds no node for a candidate a batch read showed leaves it undismissed for a later
+    walk, which the cache does not store."""
+    monkeypatch.setattr("statvar_members.enumerate._ROLE_PROBE_BUDGET", budget)
+    arcs = {
+        **_KENYA_LIFE_EXPECTANCY_ARCS,
+        _MALE_CONFLICT: {
+            **_KENYA_LIFE_EXPECTANCY_ARCS["LifeExpectancy_Person_Male"],
+            "gender": ("Male", "Female"),
+        },
+    }
+    reader = _VanishingReader(vanish=_MALE_CONFLICT, arcs=arcs)
+    enumerator = MemberEnumerator()
+    male = {"gender": ("value", "Male")}
+
+    for _ in range(2):
+        with pytest.raises(MultiValuedConstraint) if cached else nullcontext():
+            group = _kenya(enumerator, reader, slots=male)
+        if not cached:
+            assert group.undismissed_candidates == (_MALE_CONFLICT,)
+            assert group.undismissed_rereadable
+
+    assert reader.calls["node_subjects"] == (1 if cached else 2)
 
 
 def _sector_reader() -> FakeMemberArcReader:
@@ -569,17 +653,19 @@ def test_a_group_weighs_its_family_and_both_set_aside_candidate_lists():
 
 class _GatedReader(FlakyMemberArcReader):
     """A reader of the Kenya arcs whose reverse reads wait for `release`, so a walk can be
-    held in flight. `empty_always` empties those dcids' forward reads, and `fail_first` fails
+    held in flight. `empty_always` empties those dcids' forward reads, `drop_always` drops
+    those arcs from them, and `fail_first` fails
     the first reverse read once released."""
 
     def __init__(
         self,
         *,
         empty_always: Sequence[str] = (),
+        drop_always: Mapping[str, str] | None = None,
         arcs: Mapping[str, Mapping[str, tuple[str, ...]]] = _KENYA_LIFE_EXPECTANCY_ARCS,
         fail_first: bool = False,
     ) -> None:
-        super().__init__(arcs=arcs, empty_always=empty_always)
+        super().__init__(arcs=arcs, empty_always=empty_always, drop_always=drop_always)
         self.entered = threading.Event()
         self.release = threading.Event()
         self._fail_next = fail_first
@@ -637,7 +723,7 @@ def test_a_call_waiting_on_an_uncached_walk_takes_its_group(caplog: pytest.LogCa
     walk takes it rather than walking in turn behind the flight lock, and logs it taken from
     the flight."""
     caplog.set_level(logging.INFO, logger="statvar_members.cache")
-    reader = _GatedReader(empty_always=["LifeExpectancy_Person_Male"])
+    reader = _GatedReader(drop_always={"LifeExpectancy_Person_Male": "statType"})
     enumerator = MemberEnumerator()
     male = {"gender": ("value", "Male")}
     results: list[MemberGroup] = []

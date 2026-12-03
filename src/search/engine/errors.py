@@ -31,9 +31,9 @@ class EngineInputError(Exception):
     `request_invalid` with the generic detail, which keeps the message off the wire.
     Unknown-shape routing refusals omit it to prevent shape probing. `status` sets the
     HTTP status. Optional `pointer`, `alternatives`, and `cause` map to problem-detail
-    extensions. `retryable` marks a refusal a later read can withdraw, such as a member walk's
-    conflict that rests on a value the graph could not resolve
-    (`statvar_members.MultiValuedConstraint.withdrawable`).
+    extensions. `retryable` marks a refusal a later read can withdraw, such as a member walk
+    that left a candidate a later walk can settle
+    (`statvar_members.MemberGroup.undismissed_rereadable`).
     """
 
     def __init__(

@@ -54,7 +54,6 @@ from statvar_members import (
     Member,
     MemberEnumerator,
     MemberGroup,
-    MultiValuedConstraint,
     five_tuple_from_identity,
     member_digest,
 )
@@ -129,12 +128,8 @@ _UNSETTLED_WALKS = {
     "timeout": lambda: _FailingWalkReader(GraphDeadlineExceededError("the read timed out")),
     "graph_failure": lambda: _FailingWalkReader(GraphReadError("the graph returned HTTP 503")),
     "incomplete_enumeration": _TruncatedWalkReader,
-    # A two-valued constraint a later read can withdraw settles nothing, as a failed read.
-    "withdrawable_conflict": lambda: _FailingWalkReader(
-        MultiValuedConstraint(
-            stat_var=_BY_CREDITOR, property="creditorType", values=("a", "b"), root_rereadable=True
-        )
-    ),
+    # A candidate a later read can settle settles nothing, as a failed read.
+    "rereadable_undismissed": lambda: _WithholdingWalkReader(_TOTAL),
 }
 
 # A total population and its female part, which declare no flow role. `gender` reads
@@ -303,7 +298,7 @@ def test_an_unsettled_walk_leaves_the_sample_and_says_so(walk):
 
     assert resolution.authority is MembershipAuthority.FAILED
     assert resolution.value is shape
-    assert lost.degraded is (walk != "incomplete_enumeration")
+    assert lost.degraded is (walk in {"timeout", "graph_failure"})
 
 
 @pytest.mark.parametrize(("walk", "noted"), [("timeout", False), ("graph_failure", True)])
@@ -361,7 +356,7 @@ def test_an_answer_whose_walk_settles_nothing_warns_and_is_not_cached(walk):
     result = _run([_TOTAL, _TOTAL_GUARANTEED], member_graph=_UNSETTLED_WALKS[walk]())
 
     assert result.status == "definite"
-    assert result.degraded is (walk != "incomplete_enumeration")
+    assert result.degraded is (walk in {"timeout", "graph_failure"})
     (warning,) = [w for w in result.warnings if w.code == MEMBERSHIP_UNVERIFIED]
     base = offline_resolve(
         make_request("total population India"), materialise_graph=member_walk_reader()
@@ -396,12 +391,17 @@ def test_an_answer_whose_walk_settles_its_members_does_not_warn():
 
 @pytest.mark.parametrize(
     ("walk", "failure"),
-    [("timeout", TimeoutError), ("graph_failure", GraphInfraError)],
+    [
+        ("timeout", TimeoutError),
+        ("graph_failure", GraphInfraError),
+        ("rereadable_undismissed", GraphInfraError),
+    ],
 )
 def test_a_resubmit_whose_walk_fails_fails_retryably(walk, failure):
     """A resubmit holds no recalled member to answer from, so a walk that runs past its
-    bound fails the request with a timeout (504) and one whose read fails with an
-    upstream error (503), never a silent no-data part."""
+    bound fails the request with a timeout (504) and one whose read fails, or leaves a
+    candidate a later read can settle, with an upstream error (503), never a silent no-data
+    part."""
     identity = _run([_TOTAL], member_graph=_walk_reader(_DEBT_NODES)).specs[0].definition.identity
 
     with pytest.raises(failure):
@@ -452,10 +452,17 @@ class _WithholdingWalkReader(FakeMintGraphReader):
         }
 
 
-def test_a_resubmit_whose_walk_leaves_a_candidate_undismissed_refuses_as_the_mint_does():
-    """The mint refuses a walk that leaves a candidate undismissed `member_not_resolvable`,
-    so the resubmit answers `variable_not_resolved`, not a settled `no_matching_slice`."""
+def test_a_resubmit_whose_walk_leaves_a_candidate_undismissed_refuses_as_the_mint_does(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """The mint refuses a walk that leaves a candidate undismissed past its probe budgets
+    `member_not_resolvable`, final, since a later walk spends the same budgets, so the
+    resubmit answers `variable_not_resolved`, not a settled `no_matching_slice`. One a read
+    alone left undismissed the mint answers retryable, and the resubmit fails as on a failed
+    read (`test_a_resubmit_whose_walk_fails_fails_retryably`)."""
     identity = _run([_TOTAL], member_graph=_walk_reader(_DEBT_NODES)).specs[0].definition.identity
+    monkeypatch.setattr("statvar_members.enumerate._REPROBE_BUDGET", 0)
+    monkeypatch.setattr("statvar_members.enumerate._TWIN_PROBE_BUDGET", 0)
 
     result = _resubmit(identity, member_graph=_WithholdingWalkReader(_BY_CREDITOR))
 
@@ -474,7 +481,11 @@ def test_a_resubmit_whose_walk_settles_does_not_warn():
 
 @pytest.mark.parametrize(
     ("walk", "status", "code"),
-    [("timeout", 504, "timeout"), ("graph_failure", 503, "service_unavailable")],
+    [
+        ("timeout", 504, "timeout"),
+        ("graph_failure", 503, "service_unavailable"),
+        ("rereadable_undismissed", 503, "service_unavailable"),
+    ],
 )
 def test_a_resubmit_whose_walk_fails_answers_a_retryable_problem(walk, status, code):
     """Over HTTP, the walk's failure reaches the client as a retryable problem, never as a

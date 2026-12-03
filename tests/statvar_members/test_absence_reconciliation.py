@@ -245,7 +245,7 @@ def _age_arcs(age: str) -> dict[str, tuple[str, ...]]:
 
 @pytest.mark.parametrize(
     ("live_ages", "nurse_live", "undismissed", "rereadable"),
-    [(0, True, 0, False), (33, False, 1, True)],
+    [(0, True, 0, False), (33, False, 1, False)],
     ids=["live_member_recovered", "live_siblings_past_the_budget"],
 )
 def test_only_complete_reads_skip_the_absence_re_read(
@@ -254,7 +254,7 @@ def test_only_complete_reads_skip_the_absence_re_read(
     """40 siblings read in full lack the set-bound `occupation`, more than the 32-candidate
     re-read budget, and are dismissed without a re-read. A live member whose first batch
     drops its constraint is re-read and recovered. Live siblings past the budget stay
-    undismissed, and a later walk could settle them."""
+    undismissed, settled: a later walk spends the same budget on the same suspects."""
     complete_ages = {f"Amount_Age{i:02d}": _age_arcs(f"Age{i:02d}") for i in range(40)}
     live = {f"Amount_LiveAge{i:02d}": _age_arcs(f"LiveAge{i:02d}") for i in range(live_ages)}
     arcs = {

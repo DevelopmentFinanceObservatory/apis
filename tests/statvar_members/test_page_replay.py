@@ -323,11 +323,12 @@ def _other_query(outcome: str) -> tuple[_BeyondThePage, dict, dict, tuple[str, .
             {**_KENYA_SLOTS, "gender": ("set", ("Male",))},
             (),
         )
-    reader = _BeyondThePage(
-        beyond=frozenset(),
-        arcs=_KENYA_LIFE_EXPECTANCY_ARCS,
-        empty_always=["LifeExpectancy_Person_Male"],
+    missing = (
+        {"empty_always": ["LifeExpectancy_Person_Male"]}
+        if outcome == "absent-page-subject"
+        else {"drop_always": {"LifeExpectancy_Person_Male": "statType"}}
     )
+    reader = _BeyondThePage(beyond=frozenset(), arcs=_KENYA_LIFE_EXPECTANCY_ARCS, **missing)
     return reader, _KENYA_SLOTS, {**_KENYA_SLOTS, "gender": ("set", ("Male",))}, ()
 
 
@@ -337,6 +338,7 @@ def _other_query(outcome: str) -> tuple[_BeyondThePage, dict, dict, tuple[str, .
     [
         ("too-large", None),
         ("unresolved-value-refusal", None),
+        ("absent-page-subject", None),
         ("undismissed-page-subject", "undismissed"),
     ],
 )
@@ -347,9 +349,10 @@ def test_a_walk_over_a_page_drops_it_only_for_an_outcome_a_fresh_read_could_chan
     seed past the page that takes the family over the member cap rests on the seed and the
     cap, which the page key leaves out. A refusal resting on a constraint value the graph
     could not resolve leaves it stored too: the marker is graph content a read under the same
-    generation returns again. An outcome resting on the page's own read, a page subject the
-    page read left undismissed, drops the page, so the next query of the family reads the
-    graph again. Ending so while the walk reading the page still runs keeps that walk from
+    generation returns again, and so does a page subject left undismissed because a read
+    with no probe budget found no node for it. An outcome resting on the page's own read, a
+    page subject whose page read dropped an arc, drops the page, so the next query of the
+    family reads the graph again. Ending so while the walk reading the page still runs keeps that walk from
     storing it. Each drop or skipped store logs one line."""
     caplog.set_level(logging.INFO, logger="statvar_members.cache")
     reader, first_slots, other_slots, other_seeds = _other_query(outcome)
@@ -404,3 +407,42 @@ def test_a_walk_over_a_page_drops_it_only_for_an_outcome_a_fresh_read_could_chan
     if dropped is not None and concurrent:
         expected.append(("action=skipped", "reason=dropped"))
     assert pages == expected
+
+
+def test_a_refusal_past_the_role_budget_keeps_the_page(monkeypatch: pytest.MonkeyPatch):
+    """Beside the Male root sits a two-gender candidate of the root's keys whose subject-only
+    roles no batch read shows. The first walk reads it alone, a subject-only twin of the
+    root, and refuses it, storing the page. A walk over the page with the role budget spent
+    refuses it too, and a later walk spends the same budget on the same conflicts, so the
+    refusal rests on nothing a fresh read of the page could change and the page stays."""
+    conflicted = "LifeExpectancy_Person_Male_Conflicted"
+    reader = _BeyondThePage(
+        beyond=frozenset(),
+        truncated=False,
+        arcs={
+            **_KENYA_LIFE_EXPECTANCY_ARCS,
+            conflicted: {
+                **_KENYA_LIFE_EXPECTANCY_ARCS["LifeExpectancy_Person_Male"],
+                "gender": ("Male", "Female"),
+            },
+        },
+    )
+    enumerator = MemberEnumerator()
+
+    def walk(*seeds: str) -> None:
+        with pytest.raises(MultiValuedConstraint) as excinfo:
+            enumerator.enumerate(
+                graph=reader,
+                stamp_key="rev1",
+                five_tuple=_KENYA,
+                slots={**_KENYA_SLOTS, "gender": ("value", "Male")},
+                extra_candidates=seeds,
+            )
+        assert excinfo.value.stat_var == conflicted
+
+    walk()
+    monkeypatch.setattr("statvar_members.enumerate._ROLE_PROBE_BUDGET", 0)
+    walk("Seed_A")
+    walk("Seed_B")
+
+    assert reader.calls["node_subjects"] == 1

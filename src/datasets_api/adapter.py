@@ -1060,9 +1060,11 @@ def resolve_definition_members(
         raise RoleSignatureIncompatible(
             spec_id=spec_id, roles_by_stat_var=exc.roles_by_stat_var
         ) from exc
-    except MultiValuedConstraint as exc:
-        raise MemberNotResolvable(members=(spec_id,), retryable=exc.withdrawable) from exc
-    except (DegenerateObservationProperties, NotAStatisticalVariable) as exc:
+    except (
+        DegenerateObservationProperties,
+        MultiValuedConstraint,
+        NotAStatisticalVariable,
+    ) as exc:
         raise MemberNotResolvable(members=(spec_id,)) from exc
     if group.truncated and not group.proven_complete:
         raise OverCeilingError(

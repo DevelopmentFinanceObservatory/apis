@@ -26,13 +26,14 @@ from search.models import (
     IdentityWindowAll,
     RoleAxis,
 )
-from statvar_members import DEFAULT_MEMBER_CAP, MemberReadDeadline
+from statvar_members import DEFAULT_MEMBER_CAP, MemberGroup, MemberReadDeadline
 from statvar_members.enumerate import (
     DegenerateObservationProperties,
+    Member,
     MultiValuedConstraint,
     NotAStatisticalVariable,
 )
-from statvar_members.types import UNRESOLVED_NODE
+from statvar_members.types import UNRESOLVED_NODE, FiveTuple
 from tests.datasets_api._graph_doubles import FirstPageWithholdingGraphReader
 from tests.statvar_members.conftest import (
     _KENYA_LIFE_EXPECTANCY_ARCS,
@@ -691,15 +692,6 @@ def test_role_signature_refusal_names_five_members_and_counts_the_rest(monkeypat
             ),
             False,
         ),
-        (
-            MultiValuedConstraint(
-                stat_var=_IDS_TOTAL,
-                property="lendingEntity",
-                values=("a", "b"),
-                root_rereadable=True,
-            ),
-            True,
-        ),
         (NotAStatisticalVariable(stat_var=_IDS_TOTAL, type_of=("Thing",)), False),
         (NotAStatisticalVariable(stat_var=_IDS_TOTAL, type_of=()), False),
         (
@@ -712,7 +704,6 @@ def test_role_signature_refusal_names_five_members_and_counts_the_rest(monkeypat
     ids=[
         "multi-valued",
         "multi-valued-unresolved",
-        "multi-valued-root-rereadable",
         "not-a-stat-var",
         "untyped",
         "degenerate-roles",
@@ -740,6 +731,45 @@ def test_an_unreadable_candidate_refuses_request_invalid_naming_it(monkeypatch, 
     message = str(exc_info.value)
     assert _IDS_TOTAL in message
     assert not set("'[]") & set(message.replace("identity's", ""))
+
+
+@pytest.mark.parametrize("rereadable", [True, False], ids=["rereadable", "settled"])
+def test_a_walk_leaving_a_candidate_undismissed_refuses_request_invalid(monkeypatch, rereadable):
+    """A walk that leaves a candidate undismissed settles no population, as the mint refuses
+    it, so options refuse `request_invalid` at the identity in place of serving the members
+    it confirmed, retryable when a later walk can settle the candidate."""
+    group = MemberGroup(
+        five_tuple=FiveTuple(population_type="Thing", measured_property="amount"),
+        members=(Member(_IDS_LENDER, {}, ("financingRecipient",)),),
+        family=(_IDS_LENDER,),
+        candidates_considered=2,
+        candidate_cap=4000,
+        truncated=False,
+        proven_complete=True,
+        root_confirmed=False,
+        inconsistent_candidates=(_IDS_TOTAL,),
+        undismissed_candidates=(_IDS_TOTAL,),
+        undismissed_rereadable=rereadable,
+    )
+
+    class _Undismissing:
+        member_cap = DEFAULT_MEMBER_CAP
+
+        def enumerate(self, **kwargs):
+            return group
+
+    monkeypatch.setattr(population_module, "shared_enumerator", _Undismissing)
+
+    with pytest.raises(EngineInputError) as exc_info:
+        options_population(_ids_identity({}), graph=_ids_reader(_IDS_NOT_NESTED))
+
+    assert (exc_info.value.code, exc_info.value.status, exc_info.value.pointer) == (
+        "request_invalid",
+        400,
+        "/identity",
+    )
+    assert classify_refusal(exc_info.value).retryable is rereadable
+    assert _IDS_TOTAL in str(exc_info.value)
 
 
 def test_index_member_refining_another_over_an_unbound_constraint_is_dropped(monkeypatch):

@@ -23,6 +23,7 @@ from statvar_members.enumerate import (
 from statvar_members.types import UNRESOLVED_NODE, FiveTuple
 
 from .conftest import (
+    _KENYA_LIFE_EXPECTANCY_ARCS,
     FakeMemberArcReader,
     FakeSubjectPage,
     FlakyMemberArcReader,
@@ -418,14 +419,41 @@ def test_a_root_keyed_conflict_outside_the_elected_role_class_leaves_the_root(wa
     assert ((_ORIGIN_CONFLICT,) in reader.reads) is read_alone
 
 
-@pytest.mark.parametrize(("roles", "drop_roles"), [(("destination",), False), (("origin",), True)])
-def test_a_root_keyed_conflict_the_election_may_read_still_raises(
-    monkeypatch: pytest.MonkeyPatch, roles: tuple[str, ...], drop_roles: bool
+class _VanishingReader(FlakyMemberArcReader):
+    """Reads `vanish` in a batch, but finds no node for it read alone."""
+
+    def __init__(self, *, vanish: str, **kwargs) -> None:
+        super().__init__(**kwargs)
+        self._vanish = vanish
+
+    def node_arcs_many(self, dcids, **kwargs):
+        if list(dcids) == [self._vanish]:
+            return {self._vanish: None}
+        return super().node_arcs_many(dcids, **kwargs)
+
+
+@pytest.mark.parametrize(
+    ("roles", "drop_roles", "budget", "outcome"),
+    [
+        (("destination",), False, 0, "refused"),
+        (("origin",), True, 0, "refused"),
+        (("origin",), True, 1, "undismissed"),
+    ],
+    ids=["roles-place-the-destination", "roles-past-the-budget", "no-node-read-alone"],
+)
+def test_a_root_keyed_conflict_the_election_may_read_still_blocks(
+    monkeypatch: pytest.MonkeyPatch,
+    roles: tuple[str, ...],
+    drop_roles: bool,
+    budget: int,
+    outcome: str,
 ):
     """A conflict whose roles place the destination may be a twin of the root, and so may
-    one whose roles no read showed once the role budget is spent, so the walk refuses both.
-    A later walk can read the unread roles, so only that refusal is withdrawable."""
-    monkeypatch.setattr("statvar_members.enumerate._ROLE_PROBE_BUDGET", 0)
+    one whose roles no read showed. Past the role budget the walk refuses both, a settled
+    refusal, since a later walk reads the same conflicts under the same budget. A conflict
+    a batch read showed but whose read alone finds no node is left undismissed, for a later
+    walk to read again."""
+    monkeypatch.setattr("statvar_members.enumerate._ROLE_PROBE_BUDGET", budget)
     arcs = {
         _DESTINATION_ROOT: {
             **_count_arcs(gender=("Female",)),
@@ -436,33 +464,50 @@ def test_a_root_keyed_conflict_the_election_may_read_still_raises(
             "observationProperties": roles,
         },
     }
-    reader = FlakyMemberArcReader(
-        arcs=arcs, drop_always={_ORIGIN_CONFLICT: "observationProperties"} if drop_roles else None
+    reader = _VanishingReader(
+        vanish=_ORIGIN_CONFLICT if outcome == "undismissed" else "",
+        arcs=arcs,
+        drop_always={_ORIGIN_CONFLICT: "observationProperties"} if drop_roles else None,
     )
 
-    with pytest.raises(MultiValuedConstraint) as excinfo:
-        enumerate_members(
+    def walk():
+        return enumerate_members(
             five_tuple=_COUNT_FIVE_TUPLE,
             slots={"gender": ("value", "Female")},
             graph=reader,
             role_keys=("destination",),
         )
 
-    assert excinfo.value.stat_var == _ORIGIN_CONFLICT
-    assert excinfo.value.withdrawable is drop_roles
+    if outcome == "refused":
+        with pytest.raises(MultiValuedConstraint) as excinfo:
+            walk()
+        assert excinfo.value.stat_var == _ORIGIN_CONFLICT
+        assert excinfo.value.conflict_role_reads == int(drop_roles)
+        return
+    group = walk()
+    assert [member.stat_var for member in group.members] == [_DESTINATION_ROOT]
+    assert group.undismissed_candidates == (_ORIGIN_CONFLICT,)
+    assert group.undismissed_rereadable
+    assert group.multi_valued_candidates == ()
 
 
 def test_a_conflict_past_the_role_budget_leaves_later_ones_to_their_held_reads(
     monkeypatch: pytest.MonkeyPatch,
 ):
     """The role budget is spent before the first root-keyed conflict, whose roles stay
-    unread. The second is held complete, so its empty role arc shows a subject-only twin of
-    the subject-only root, and the walk refuses it, a refusal no later read withdraws."""
+    unread, so the walk refuses it as settled. The walk goes on past it: the second, also
+    batch-read, counts among the conflicts that needed a read alone, and the third, held
+    complete, needed none."""
     monkeypatch.setattr("statvar_members.enumerate._ROLE_PROBE_BUDGET", 0)
-    unread, held = "Count_Person_GenderConflict_A", "Count_Person_GenderConflict_B"
+    unread, later, held = (
+        "Count_Person_GenderConflict_A",
+        "Count_Person_GenderConflict_B",
+        "Count_Person_GenderConflict_C",
+    )
     arcs = {
         "Count_Person_Female": _count_arcs(gender=("Female",)),
         unread: _count_arcs(gender=("Female", "Male")),
+        later: _count_arcs(gender=("Female", "Male")),
         held: _count_arcs(gender=("Female", "Male")),
     }
 
@@ -477,7 +522,7 @@ def test_a_conflict_past_the_role_budget_leaves_later_ones_to_their_held_reads(
             graph=_HeldReader(arcs=arcs),
         )
 
-    assert (excinfo.value.stat_var, excinfo.value.withdrawable) == (held, False)
+    assert (excinfo.value.stat_var, excinfo.value.conflict_role_reads) == (unread, 2)
 
 
 def test_a_firm_read_of_a_conflict_replaces_one_resting_on_an_unresolved_value():
@@ -488,7 +533,7 @@ def test_a_firm_read_of_a_conflict_replaces_one_resting_on_an_unresolved_value()
     confirmer.confirm(_CONFLICTED, _count_arcs(gender=("Female",), race=("RaceA", UNRESOLVED_NODE)))
     confirmer.confirm(_CONFLICTED, _count_arcs(gender=("Female",), race=("RaceA", "RaceB")))
 
-    assert confirmer.unresolved((_CONFLICTED,)) == ()
+    assert not confirmer.conflicts[_CONFLICTED].error.rests_on_unresolved_value
 
 
 def test_a_conflict_keeps_the_keys_of_its_fullest_read():
@@ -505,7 +550,7 @@ def test_a_conflict_keeps_the_keys_of_its_fullest_read():
 
     assert confirmer.settle(
         (_GENDER_CONFLICTED,), root_confirmed=True, proven_complete=True, role_keys=()
-    ) == (_GENDER_CONFLICTED,)
+    ).multi_valued == (_GENDER_CONFLICTED,)
 
 
 def test_a_multi_valued_member_another_constraint_rejects_is_rejected_not_set_aside():
@@ -1875,3 +1920,39 @@ def test_extra_candidates_beyond_the_probe_budget_are_not_individually_probed():
         "Count_Person_Male",
         "Count_Person_Female",
     }
+
+
+@pytest.mark.parametrize(
+    ("missing", "too_large"),
+    [
+        ({"drop_always": {"LifeExpectancy_Person": "statType"}}, False),
+        ({"empty_always": ["LifeExpectancy_Person"]}, True),
+    ],
+    ids=["root-read-untrusted", "root-read-as-no-node"],
+)
+def test_a_root_a_later_read_may_confirm_holds_back_the_member_cap(
+    missing: dict[str, object], too_large: bool
+):
+    """Without the root `LifeExpectancy_Person`, the gender and age series are all members,
+    past a cap of two. A read that drops the root's `statType` arc leaves a root a later read
+    may confirm, which would dominate them, so the walk returns its group with the root
+    undismissed in place of the cap refusal. A read with no probe budget that finds no node
+    settles the root's absence, and the cap refuses."""
+    reader = FlakyMemberArcReader(arcs=_KENYA_LIFE_EXPECTANCY_ARCS, **missing)
+
+    def walk():
+        return enumerate_members(
+            five_tuple=_KENYA_FIVE_TUPLE,
+            slots={"gender": _UNBOUND, "age": _UNBOUND},
+            graph=reader,
+            member_cap=2,
+        )
+
+    if too_large:
+        with pytest.raises(MemberEnumerationTooLarge):
+            walk()
+        return
+    group = walk()
+    assert len(group.members) > 2
+    assert group.undismissed_candidates == ("LifeExpectancy_Person",)
+    assert group.undismissed_rereadable

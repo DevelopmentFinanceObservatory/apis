@@ -18,7 +18,7 @@ from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from itertools import combinations
 from types import MappingProxyType
-from typing import Literal, cast
+from typing import Literal, NamedTuple, cast
 
 from dfo_platform.roles import declared_role_for
 from statvar_members.types import (
@@ -124,7 +124,8 @@ share cached groups."""
 
 _REPROBE_BUDGET = 32
 """Each reconciliation pass probes at most 32 suspects in one batch, then retries
-uncertain results individually. Unprobed excess is reported as inconsistent."""
+uncertain results individually. Unprobed excess is reported as inconsistent, and a walk
+that leaves it undismissed settles it as it stands (`_rereadable`)."""
 
 _EXTRA_CANDIDATE_PROBE_BUDGET = 32
 """`_confirm_group` applies this 32-probe budget only to caller-supplied
@@ -145,7 +146,8 @@ therefore costs at most 8 arc reads, 8 `typeOf` reads, and one re-read per targe
 empty in a batch: about 1.5 s of sequential arc reads at the dev graph's 0.19 s median
 single-dcid read (`_ROLE_PROBE_BUDGET`).
 Live families share one target (`PerCapita`), which the root's read has seen, so they add
-none. Twins past the budget stay in `undismissed_candidates`. Root-shaped suspects take the
+none. Twins past the budget stay in `undismissed_candidates`, settled (`_rereadable`).
+Root-shaped suspects take the
 reconciliation budgets first, so few reach this pass: dev walks of GDP per capita in Guatemala,
 internet users in India, CO2 emissions in China, households in Kenya, and the
 4,000-candidate `Count_Person` family left none beyond the stubs
@@ -157,9 +159,11 @@ the role-class election rests on an `observationProperties` arc that two batch r
 empty. A single-dcid read of the dev graph took a median 0.19 s and a p90 0.22 s (twenty
 reads, 2 October 2026), so a spent budget adds about 3 s beside the 25 to 30 s a
 4,000-candidate walk takes (`CANDIDATE_CAP`), inside Search's 45 s. A member that read alone
-earlier in the walk costs nothing. Members past the budget stay in `undismissed_candidates`.
-`_read_conflict_roles` reads alone, under a budget of its own of the same size, each
-root-keyed conflicted candidate whose roles a batch read left empty."""
+earlier in the walk costs nothing. Members past the budget stay in `undismissed_candidates`,
+settled (`_rereadable`). `_read_conflict_roles` reads alone, under a budget of its own of the
+same size, each root-keyed conflicted candidate whose roles a batch read left empty, and a
+conflict past it blocks as a settled refusal. The walk's log line counts the conflicts that
+needed such a read (`MemberGroup.conflict_role_reads`)."""
 
 _FIVE_TUPLE_PROPERTIES = (
     "populationType",
@@ -285,7 +289,8 @@ class MemberGroup:
     Excluded rather than raising: all four are a genuine inconsistency in
     the graph's own read path, distinct from a candidate that simply does
     not match `slots`. Under `root_confirmed`, a possible root twin that
-    `_read_root_twins` settles leaves this list."""
+    `_read_root_twins` settles leaves this list, and a root-keyed conflicted candidate whose
+    read alone finds no node joins it (`multi_valued_candidates`)."""
     stub_candidates: tuple[str, ...] = ()
     """The possible root twins `_read_root_twins` settled as non-members because a trusted
     read carries none of `_FIVE_TUPLE_PROPERTIES` or finds no node, and no read showed one of
@@ -315,33 +320,45 @@ class MemberGroup:
     drops out, listed nowhere, when a trusted read showed its roles and the election reads
     the same with it as a member holding the bound values as without it, as an origin-only
     candidate beside a destination root does. A batch read that left its roles empty is
-    followed by a read alone (`_ROLE_PROBE_BUDGET`). A `proven_complete` group raises
-    `MultiValuedConstraint` for the first of the others, and a truncated unproven group
-    returns as it would without them. On a truncated group the list is the page's, a sample
-    of unknown cover, and `stated_family` callers name none. Entries keep batch-read
-    standing, like dominated `family` entries, so their `typeOf` is unchecked."""
+    followed by a read alone (`_ROLE_PROBE_BUDGET`). One whose read alone finds no node joins
+    `undismissed_candidates`. A `proven_complete` group raises `MultiValuedConstraint` for the
+    first of the others, a settled refusal: one past the role budget blocks too, and a retry
+    reads the same conflicts under the same budget. Without a confirmed root, a
+    `proven_complete` group raises for the first conflicted candidate unless a later read may
+    confirm a root (`_root_rereadable`), when the group returns with the possible roots in
+    `undismissed_candidates`. A truncated unproven group returns as it would without them. On
+    a truncated group the list is the page's, a sample of unknown cover, and `stated_family`
+    callers name none. Entries keep batch-read standing, like dominated `family` entries, so
+    their `typeOf` is unchecked."""
     unresolved_multi_valued_candidates: tuple[str, ...] = ()
-    """The `multi_valued_candidates` whose conflict rests on a value the graph could not
-    resolve (`MultiValuedConstraint.rests_on_unresolved_value`), such as a `race` arc holding
-    `RaceA` and an unresolved target. Were the target `RaceA`, the candidate would hold one
-    value and join `family`, so the family is unknown while any is left: `stated_family` is
-    `None`. The marker is graph content a read under the same generation returns again, so
-    the shared cache stores the group and its page like any settled group. `members` stand,
-    since the root dominates each."""
+    """The conflicted candidates a confirmed root dominates whose conflict rests on a value
+    the graph could not resolve (`MultiValuedConstraint.rests_on_unresolved_value`), such as
+    a `race` arc holding `RaceA` and an unresolved target, and whose declared roles the
+    elected role class covers or no read showed. Were the target `RaceA`, the candidate
+    would hold one value and could join `family`, so the family is unknown while any is
+    left: `stated_family` is `None`. The marker is graph content a read under the same
+    generation returns again, so the shared cache stores the group and its page like any
+    settled group. `members` stand, since the root dominates each."""
     undismissed_candidates: tuple[str, ...] = ()
     """The `inconsistent_candidates` that could change `members` or their role agreement.
     Without `root_confirmed`, that is all of them, and role agreement is checked only when
     there are none. With it, `_possible_root_twins` keeps those whose reads name no
     constraint outside the `value`-bound slot keys, since each may be a same-keyset
     duplicate of the root whose roles disagree, and `_read_root_twins` drops each one its
-    single-dcid read settles and each one `stub_candidates` names. Role agreement among
+    single-dcid read settles and each one `stub_candidates` names, and a root-keyed
+    conflicted candidate whose read alone finds no node joins them. Role agreement among
     `members` is then checked regardless, so a disagreement among confirmed members raises
-    before any caller reads this."""
+    before any caller reads this. Without a confirmed root, a group whose conflicted
+    candidates a later read may set aside (`_root_rereadable`) returns here in place of a
+    `MultiValuedConstraint`, past the member cap too, since that root would dominate the
+    members."""
     undismissed_rereadable: bool = False
-    """`True` when a later walk can dismiss one of `undismissed_candidates`: one whose reads
-    the walk's reader does not hold complete (`CompleteArcReads`), so a dropped arc may have
-    left it unsettled. `False` when the walk read every one of them in full, so a later walk
-    reads the same arcs and leaves them undismissed again."""
+    """`True` when a later walk can dismiss one of `undismissed_candidates` (`_rereadable`):
+    one whose read alone returned a node, or whose read with no probe budget found no node
+    while another read showed a definition arc. `False` when the walk read every one of them
+    in full, found no node for it, or left it past a probe budget, so a later walk leaves
+    them undismissed again: the shared cache stores such a group, and the doors refuse it
+    without marking it retryable."""
     full_read: bool = False
     """`True` when the walk read the whole filtered reverse set under a `subject_ceiling`,
     because the first page truncated without proof."""
@@ -350,6 +367,10 @@ class MemberGroup:
     (`RoleClassElection.role_keys` over every confirmed member): the asked open keys the
     members serve. A walk of the same candidates that asks exactly these keys, open or
     bound, elects under the same keys, so it elects the same members."""
+    conflict_role_reads: int = 0
+    """How many root-keyed conflicted candidates needed a read alone to show their roles
+    (`_read_conflict_roles`), whether or not `_ROLE_PROBE_BUDGET` reached them. The walk's
+    log line states it."""
 
     @property
     def stated_family(self) -> frozenset[str] | None:
@@ -359,7 +380,13 @@ class MemberGroup:
         keys can sit among them. The Datasets mint (`trace.family_member_digest`) and
         Search (`resolved.shape.member_digest`) both state this set, so the two digests
         agree for one walk. A family that a resolved target could still grow
-        (`unresolved_multi_valued_candidates`) is unknown too."""
+        (`unresolved_multi_valued_candidates`) is unknown too.
+
+        A dominated confirmed member stands on its batch reads: the walk reads alone only the
+        members whose roles can change `members` (`family`), so one whose
+        `observationProperties` arc two batch reads dropped is missing from a stated family. A
+        conflicted candidate whose roles no read showed counts as one the elected role class
+        may cover."""
         if self.truncated or self.unresolved_multi_valued_candidates:
             return None
         return frozenset(self.family)
@@ -421,30 +448,17 @@ class DegenerateObservationProperties(Exception):
 class MultiValuedConstraint(Exception):
     """A matching constraint property carries more than one value.
 
-    `root_rereadable` is `True` when the walk refused for want of a confirmed root while it
-    left a candidate that may be the root unsettled on a read a later walk can repeat
-    (`MemberGroup.undismissed_rereadable`): a fresh read can confirm that root, and a root
-    sets aside a conflicted candidate whose constraint keys it lacks.
+    The walk raises it only when no later read under the same generation can change the
+    block (`MemberGroup.multi_valued_candidates`), so the refusal is settled: the shared
+    member cache stores it and the doors answer it as final. `conflict_role_reads` counts the
+    root-keyed conflicts the walk needed to read alone for their roles
+    (`MemberGroup.conflict_role_reads`), for the walk's log line."""
 
-    `roles_unread` is `True` when a walk under a confirmed root refused a candidate that holds
-    the root's constraint keys only because no trusted read showed its roles within
-    `_ROLE_PROBE_BUDGET`: a later walk can read them and find roles the election does not
-    read."""
-
-    def __init__(
-        self,
-        *,
-        stat_var: str,
-        property: str,
-        values: tuple[str, ...],
-        root_rereadable: bool = False,
-        roles_unread: bool = False,
-    ) -> None:
+    def __init__(self, *, stat_var: str, property: str, values: tuple[str, ...]) -> None:
         self.stat_var = stat_var
         self.property = property
         self.values = values
-        self.root_rereadable = root_rereadable
-        self.roles_unread = roles_unread
+        self.conflict_role_reads = 0
         super().__init__(
             f"{stat_var!r}'s {property!r} constraint arc carries {len(values)} bound values, "
             f"not one: {values!r}"
@@ -456,16 +470,6 @@ class MultiValuedConstraint(Exception):
         the arc holds one other value, so the conflict turns on what the unresolved target
         is, which no read under the same generation tells."""
         return UNRESOLVED_NODE in self.values and len(set(self.values) - {UNRESOLVED_NODE}) < 2
-
-    @property
-    def withdrawable(self) -> bool:
-        """Whether a later read under the same generation can withdraw the refusal: it rests
-        on a root a read left unsettled (`root_rereadable`) or on roles no trusted read showed
-        (`roles_unread`). A value the graph cannot resolve (`rests_on_unresolved_value`) is
-        graph content a read under the same generation returns again, so it withdraws
-        nothing. The member cache stores no withdrawable refusal (`statvar_members.cache`),
-        the doors that answer it mark it retryable, and Search reads it as a failed walk."""
-        return self.root_rereadable or self.roles_unread
 
 
 class NotAStatisticalVariable(Exception):
@@ -544,11 +548,12 @@ def enumerate_members(
     to `deadline`.
 
     Raises `MemberQueryUnanchored` when `measured_property` is absent,
-    `MemberEnumerationTooLarge` above the reduced member cap,
+    `MemberEnumerationTooLarge` above the reduced member cap, unless no root is confirmed and
+    a later read may confirm one (`MemberGroup.undismissed_candidates`),
     `MemberRoleDisagreement` for survivor roles the election cannot order,
     `MultiValuedConstraint` for a matching slot with multiple values on a candidate that may
-    change `members`, once the group is proven complete
-    (`MemberGroup.multi_valued_candidates`), or
+    change `members`, once the group is proven complete and no later read can change the
+    block (`MemberGroup.multi_valued_candidates`), or
     `NotAStatisticalVariable` when a trusted re-read rejects a winner's type.
     Returns an empty group when all candidates fail the bindings.
     """
@@ -603,7 +608,7 @@ def group_of_arcs(
     root_confirmed = _antichain_proven_complete(
         members, slots=slots, readings=readings, role_keys=election.role_keys
     ) and _root_covers_bound_keys(confirmed, slots=slots, role_keys=role_keys)
-    multi_valued = confirmer.settle(
+    settlement = confirmer.settle(
         tuple(arcs_by_dcid),
         root_confirmed=root_confirmed,
         proven_complete=True,
@@ -627,8 +632,8 @@ def group_of_arcs(
         truncated=False,
         proven_complete=True,
         root_confirmed=root_confirmed,
-        multi_valued_candidates=multi_valued,
-        unresolved_multi_valued_candidates=confirmer.unresolved(multi_valued),
+        multi_valued_candidates=settlement.multi_valued,
+        unresolved_multi_valued_candidates=settlement.unresolved,
         elected_open_role_keys=election.role_keys - role_keys,
     )
 
@@ -647,6 +652,9 @@ class _Confirmer:
     slots: Mapping[str, SlotBinding]
     complete_reads: bool = False
     conflicts: dict[str, _Conflict] = field(default_factory=dict)
+    role_reads: int = 0
+    """The root-keyed conflicts `_read_conflict_roles` needed to read alone
+    (`MemberGroup.conflict_role_reads`)."""
 
     def confirm(
         self, dcid: str, arcs: Mapping[str, tuple[str, ...]], *, trust_type_of: bool = False
@@ -689,22 +697,32 @@ class _Confirmer:
         bound_role_keys: frozenset[str] = frozenset(),
         open_role_keys: frozenset[str] = frozenset(),
         root_rereadable: bool = False,
-    ) -> tuple[str, ...]:
+    ) -> _Settlement:
         """Classify the recorded conflicts once, after the final election, in `order` (the
-        walk's candidate order), and return the `MemberGroup.multi_valued_candidates`.
+        walk's candidate order).
 
         Every conflict blocks when no root is confirmed. Under a confirmed root, a root-keyed
         conflict (`root_keyed`) blocks unless a trusted read showed its roles and the
         election over `confirmed` under `bound_role_keys` and `open_role_keys` is the same
         with it as without it, read as a member holding the bound values
         (`_Conflict.moves_election`). One whose roles place no key the election reads so
-        drops out. When the group is `proven_complete`, raise `MultiValuedConstraint` for the
-        first blocking conflict whose refusal no later read can withdraw, else for the first,
-        marked as `_refusal` says. A
-        truncated unproven group stands as it is, and the full read meets the conflict again.
-        Return the other conflicts, which a confirmed root dominates, whose declared roles
-        the elected role class covers (`role_class_covers` against the final election's
-        `role_keys`)."""
+        drops out.
+
+        When the group is `proven_complete`, raise `MultiValuedConstraint` for the first
+        blocking conflict a later read cannot change, a settled refusal. Two cases leave a
+        later read room, and neither raises: without a confirmed root, `root_rereadable` says
+        a later read may confirm one, and the group's undismissed candidates already hold
+        it; under a confirmed root, a blocking conflict whose read alone found no node
+        (`_Conflict.node_missing`) joins the undismissed candidates. A conflict whose roles
+        stay unread past `_ROLE_PROBE_BUDGET` blocks as settled, since a later walk reads the
+        same conflicts under the same budget. A truncated unproven group stands as it is,
+        and the full read meets the conflict again.
+
+        Under a confirmed root, return the other conflicts, which the root dominates: those
+        whose declared roles the elected role class covers (`role_class_covers` against the
+        final election's `role_keys`) as `multi_valued`, those resting on an unresolved value
+        whose roles the class covers or no read showed as `unresolved`, and the blocking
+        conflicts whose node a read alone did not find as `undismissed`."""
         position = {dcid: index for index, dcid in enumerate(order)}
         recorded = sorted(self.conflicts, key=lambda dcid: position.get(dcid, len(position)))
         root_keyed = frozenset(self.root_keyed())
@@ -723,44 +741,40 @@ class _Confirmer:
                 and self.conflicts[dcid].moves_election(dcid, election, self.slots)
             )
         ]
-        if blocking and proven_complete:
-            refusals = [
-                self._refusal(dcid, root_confirmed=root_confirmed, root_rereadable=root_rereadable)
-                for dcid in blocking
-            ]
-            # A refusal no later read can withdraw names the walk's outcome, so it goes first.
-            raise next((error for error in refusals if not error.withdrawable), refusals[0])
+        firm = [dcid for dcid in blocking if not self.conflicts[dcid].node_missing]
+        if firm and proven_complete and (root_confirmed or not root_rereadable):
+            error = self.conflicts[firm[0]].error
+            error.conflict_role_reads = self.role_reads
+            raise error
         if not root_confirmed:
-            return ()
-        return tuple(
-            dcid
-            for dcid in recorded
-            if dcid not in root_keyed and self.conflicts[dcid].declares_role_class(role_keys)
+            return _Settlement()
+        dominated = {dcid: self.conflicts[dcid] for dcid in recorded if dcid not in root_keyed}
+        return _Settlement(
+            multi_valued=tuple(
+                dcid
+                for dcid, conflict in dominated.items()
+                if conflict.declares_role_class(role_keys)
+            ),
+            unresolved=tuple(
+                dcid
+                for dcid, conflict in dominated.items()
+                if conflict.error.rests_on_unresolved_value
+                and (not conflict.roles_known or conflict.declares_role_class(role_keys))
+            ),
+            undismissed=tuple(
+                dcid for dcid in blocking if proven_complete and self.conflicts[dcid].node_missing
+            ),
         )
 
-    def _refusal(
-        self, dcid: str, *, root_confirmed: bool, root_rereadable: bool
-    ) -> MultiValuedConstraint:
-        """The refusal a blocking conflict raises, marked `root_rereadable` when no root is
-        confirmed and a later read may confirm one, and `roles_unread` when a confirmed root
-        blocks it only because no trusted read showed its roles."""
-        error = self.conflicts[dcid].error
-        rereadable = root_rereadable and not root_confirmed
-        unread = root_confirmed and not self.conflicts[dcid].roles_known
-        if not (rereadable or unread):
-            return error
-        return MultiValuedConstraint(
-            stat_var=error.stat_var,
-            property=error.property,
-            values=error.values,
-            root_rereadable=rereadable,
-            roles_unread=unread,
-        )
 
-    def unresolved(self, dcids: Sequence[str]) -> tuple[str, ...]:
-        """The conflicts of `dcids` that rest on a value the graph could not resolve
-        (`MultiValuedConstraint.rests_on_unresolved_value`), in `dcids` order."""
-        return tuple(dcid for dcid in dcids if self.conflicts[dcid].error.rests_on_unresolved_value)
+class _Settlement(NamedTuple):
+    """What `_Confirmer.settle` returns: `MemberGroup.multi_valued_candidates`,
+    `MemberGroup.unresolved_multi_valued_candidates`, and the conflicted candidates that
+    join `MemberGroup.undismissed_candidates`."""
+
+    multi_valued: tuple[str, ...] = ()
+    unresolved: tuple[str, ...] = ()
+    undismissed: tuple[str, ...] = ()
 
 
 @dataclass
@@ -773,6 +787,9 @@ class _Conflict:
     keys: frozenset[str]
     observation_properties: tuple[str, ...] = ()
     roles_read: bool = False
+    node_missing: bool = False
+    """Set when a read alone of the candidate found no node (`_read_conflict_roles`), though
+    an earlier read showed its conflicting arc."""
 
     def note_roles(self, arcs: Mapping[str, tuple[str, ...]], *, trusted: bool) -> None:
         """Join the `observationProperties` `arcs` name, marking the roles read when
@@ -857,8 +874,10 @@ def _read_conflict_roles(
     read can drop the `observationProperties` arc, which leaves the roles unknown. A
     candidate the reader holds complete, or one read alone earlier in the walk, is settled
     from that read; up to `_ROLE_PROBE_BUDGET` others are read alone now. One past the
-    budget, or one that reads no node, keeps unknown roles and blocks, and one past the budget
-    leaves the walk free to settle later ones from a read it already holds."""
+    budget keeps unknown roles and blocks as a settled refusal, and the walk goes on to
+    settle later ones from a read it already holds. One whose read alone finds no node is
+    marked `node_missing`. Records in `_Confirmer.role_reads` how many needed a read alone,
+    those past the budget included."""
     budget = _ROLE_PROBE_BUDGET
     for dcid in confirmer.root_keyed():
         conflict = confirmer.conflicts[dcid]
@@ -869,13 +888,37 @@ def _read_conflict_roles(
             continue
         if dcid in single_reads.arcs:
             arcs = single_reads.arcs[dcid]
-        elif budget:
+        else:
+            confirmer.role_reads += 1
+            if not budget:
+                continue
             budget -= 1
             arcs = single_reads.node_arcs_many([dcid], properties=single_reads.properties)[dcid]
+        if arcs is None:
+            conflict.node_missing = True
         else:
-            continue
-        if arcs is not None:
             conflict.note_roles(arcs, trusted=True)
+
+
+def _rereadable(
+    dcid: str, *, single_reads: _SingleReads, arcs_complete: Callable[[str], bool]
+) -> bool:
+    """Whether a later walk can settle `dcid`, a candidate this walk left undismissed,
+    otherwise (`MemberGroup.undismissed_rereadable`).
+
+    Not when the reader holds its arcs complete. Not when a read with no probe budget found
+    no node for it (`_SingleReads.absent`), unless another read showed a definition arc
+    (`_SingleReads.defined`), as `_read_root_twins` trusts such a read. Not when no read alone
+    reached it: every pass that leaves a candidate undismissed reads it alone while its
+    budget lasts (`_REPROBE_BUDGET`, `_ROLE_PROBE_BUDGET`, `_TWIN_PROBE_BUDGET`), so such a
+    candidate is one a spent budget left, and a retry spends the same budgets on the same
+    walk. What is left is a candidate whose read alone returned a node the walk could not
+    settle on."""
+    if arcs_complete(dcid):
+        return False
+    if dcid in single_reads.absent:
+        return dcid in single_reads.defined
+    return dcid in single_reads.arcs
 
 
 def _root_rereadable(
@@ -885,22 +928,20 @@ def _root_rereadable(
     consistent: Sequence[Member],
     slots: Mapping[str, SlotBinding],
     readings: Mapping[str, AbsentReading],
-    arcs_complete: Callable[[str], bool],
-    single_reads: _SingleReads,
+    rereadable: Callable[[str], bool],
 ) -> bool:
     """Whether a walk that confirmed no root left a candidate that a later read may confirm
     as one: the binding lets a root prove the family (`root_can_prove_complete`), and an
     undismissed candidate whose reads name no constraint outside the `value`-bound slot keys
-    (`_possible_root_twins`) has a read the reader does not hold complete, and no read with no
-    probe budget found no node for it (`_SingleReads.absent`) unless another read showed a
-    definition arc, as `_read_root_twins` trusts such a read."""
+    (`_possible_root_twins`) is `rereadable`."""
     if not root_can_prove_complete(slots=slots, readings=readings):
         return False
     return any(
-        not arcs_complete(dcid)
-        and (dcid not in single_reads.absent or dcid in single_reads.defined)
-        for dcid in _possible_root_twins(
-            undismissed, arcs_by_dcid=arcs_by_dcid, consistent=consistent, slots=slots
+        map(
+            rereadable,
+            _possible_root_twins(
+                undismissed, arcs_by_dcid=arcs_by_dcid, consistent=consistent, slots=slots
+            ),
         )
     )
 
@@ -1529,9 +1570,21 @@ def _confirm_group(
         and open_role_keys <= election.role_keys
         and _root_elects_role_class(members, slots=slots, role_keys=election.role_keys)
     )
+
+    def rereadable(dcid: str) -> bool:
+        return _rereadable(dcid, single_reads=single_reads, arcs_complete=arcs_complete)
+
+    root_rereadable = not root_confirmed and _root_rereadable(
+        undismissed,
+        arcs_by_dcid=arcs_by_dcid,
+        consistent=consistent,
+        slots=slots,
+        readings=readings,
+        rereadable=rereadable,
+    )
     if root_confirmed and proven_complete:
         _read_conflict_roles(confirmer, single_reads=single_reads, arcs_complete=arcs_complete)
-    multi_valued = confirmer.settle(
+    settlement = confirmer.settle(
         all_dcids,
         root_confirmed=root_confirmed,
         proven_complete=proven_complete,
@@ -1540,18 +1593,13 @@ def _confirm_group(
         readings=readings,
         bound_role_keys=role_keys,
         open_role_keys=open_role_keys,
-        root_rereadable=not root_confirmed
-        and _root_rereadable(
-            undismissed,
-            arcs_by_dcid=arcs_by_dcid,
-            consistent=consistent,
-            slots=slots,
-            readings=readings,
-            arcs_complete=arcs_complete,
-            single_reads=single_reads,
-        ),
+        root_rereadable=root_rereadable,
     )
-    if len(members) > member_cap:
+    unresolved += settlement.undismissed
+    undismissed += settlement.undismissed
+    # A root a later read confirms would dominate the members, so their count refuses
+    # nothing yet.
+    if len(members) > member_cap and not root_rereadable:
         raise MemberEnumerationTooLarge(
             five_tuple=five_tuple, count=len(members), member_cap=member_cap
         )
@@ -1568,10 +1616,11 @@ def _confirm_group(
         root_confirmed=root_confirmed,
         inconsistent_candidates=unresolved,
         stub_candidates=stubs,
-        multi_valued_candidates=multi_valued,
-        unresolved_multi_valued_candidates=confirmer.unresolved(multi_valued),
+        multi_valued_candidates=settlement.multi_valued,
+        unresolved_multi_valued_candidates=settlement.unresolved,
         undismissed_candidates=undismissed,
-        undismissed_rereadable=not all(map(arcs_complete, undismissed)),
+        undismissed_rereadable=any(map(rereadable, undismissed)),
+        conflict_role_reads=confirmer.role_reads,
         elected_open_role_keys=election.role_keys - role_keys,
     )
 

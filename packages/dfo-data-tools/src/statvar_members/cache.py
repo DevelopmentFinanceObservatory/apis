@@ -25,10 +25,13 @@ own deadline narrowed by the bound request deadline (`bounded_deadline`), then t
 group that walk returned, stored or not, or the refusal it stored, or, when it raised
 anything else, walk themselves. Settled `MemberGroup` values are stored for later calls,
 and so are the refusals that rest on arcs a read showed present (`_Refusal`), which later
-calls raise afresh. Any other refusal, a read failure, a deadline crossing or a group with
-undismissed candidates stays uncached. A group whose family rests on a value the graph cannot
-resolve (`MemberGroup.unresolved_multi_valued_candidates`) is stored with its family unstated,
-since a read under the same generation returns the same unresolved value.
+calls raise afresh. A group is settled unless a later walk can dismiss one of its undismissed
+candidates (`MemberGroup.undismissed_rereadable`), so a group whose undismissed candidates
+a probe budget left, or a read found absent, is stored too. Any other refusal, a read
+failure, a deadline crossing or a group a later walk can settle otherwise stays uncached. A
+group whose family rests on a value the graph cannot resolve
+(`MemberGroup.unresolved_multi_valued_candidates`) is stored with its family unstated, since a
+read under the same generation returns the same unresolved value.
 
 Below the group cache sits a cache of walk pages (`_Page`): a walk's reverse read and its
 batch read of that page's arcs, nearly all of a deep family's walk (one 4,000-subject read
@@ -53,7 +56,9 @@ call was served: `hit` (a stored group), `refusal-hit` (a stored refusal, with i
 and property), `flight` or `refusal-flight` (the group or refusal another call's walk of
 the same key returned while this call waited), `miss` (a live walk), `page-hit` (a walk
 over a stored page that served its page read) or `page-unserved` (a walk that found a
-stored page whose reads it did not ask, and read live). A page the reading walk does not
+stored page whose reads it did not ask, and read live). Its `conflict_role_reads` field
+counts the root-keyed conflicted candidates the walk needed to read alone for their roles
+(`MemberGroup.conflict_role_reads`). A page the reading walk does not
 store, and a stored page a later walk drops, log one INFO line each,
 `statvar_members.page`, whose `action` is `skipped` or `dropped` and whose `reason` names
 why.
@@ -160,15 +165,13 @@ def _settled_refusal(exc: Exception) -> _Refusal | None:
     `_confirm_member` marks a candidate conflicted when a constraint arc holds two or more
     values and the binding admits any of them, whatever their order, and the walk decides
     the raise once, after its final election, from those conflicts and the elected group. The
-    same reads under the same stamp so raise the same refusal. A `MultiValuedConstraint` is
-    settled unless a later read can withdraw it (`MultiValuedConstraint.withdrawable`), as
-    one raised for want of a root a read left unsettled can be. A value the graph cannot
-    resolve (`UNRESOLVED_NODE`) is graph content, which a read under the same generation
-    returns again, so a refusal resting on one is settled."""
+    same reads under the same stamp so raise the same refusal, and the walk raises one only
+    when no later read can change the block, returning its group with the conflict among
+    the undismissed candidates otherwise. A value the graph cannot resolve
+    (`UNRESOLVED_NODE`) is graph content, which a read under the same generation returns
+    again, so a refusal resting on one is settled too."""
     match exc:
         case MultiValuedConstraint(stat_var=stat_var, property=prop, values=values):
-            if exc.withdrawable:
-                return None
             return _Refusal(
                 stat_var,
                 prop,
@@ -189,11 +192,11 @@ def _settled_refusal(exc: Exception) -> _Refusal | None:
 
 def _settles(outcome: MemberGroup | BaseException) -> bool | None:
     """Whether a walk's outcome lets the reading walk store its page: `True` for one the group
-    cache stores (a group with no undismissed candidate, or a settled refusal), `False` for
-    any other group or refusal, and `None` for a read failure or deadline crossing."""
+    cache stores (a group no later walk can settle otherwise, or a settled refusal), `False`
+    for any other group or refusal, and `None` for a read failure or deadline crossing."""
     match outcome:
-        case MemberGroup(undismissed_candidates=undismissed):
-            return not undismissed
+        case MemberGroup(undismissed_rereadable=rereadable):
+            return not rereadable
         case MultiValuedConstraint() | DegenerateObservationProperties():
             return _settled_refusal(outcome) is not None
         case MemberEnumerationTooLarge() | MemberRoleDisagreement() | NotAStatisticalVariable():
@@ -212,11 +215,10 @@ def _impugns(
     Only a walk the page served (`_PageReads.served`) can impugn it. Of the outcomes the group
     cache does not store:
 
-    - A group with undismissed candidates impugns the page when one of them is a page subject
-      `reads` does not hold complete: its state rests on the page's batch read, which may have
-      dropped an arc. An undismissed seed is read live under its own probe budget.
-    - An unsettled refusal (`_settled_refusal` is `None`) impugns it, since a fresh read of
-      the page can confirm the root it missed.
+    - A group a later walk can settle otherwise (`MemberGroup.undismissed_rereadable`)
+      impugns the page when one of its undismissed candidates is a page subject `reads` does
+      not hold complete: its state rests on the page's batch read, which may have dropped an
+      arc. An undismissed seed is read live under its own probe budget.
     - `MemberEnumerationTooLarge`, `MemberRoleDisagreement` and `NotAStatisticalVariable` do
       not. The first counts members confirmed on arcs a read showed present, and a read
       cannot add an arc; the second rests on the roles of members whose roles the walk reads
@@ -228,11 +230,9 @@ def _impugns(
     if not reads.served:
         return False
     match outcome:
-        case MemberGroup(undismissed_candidates=undismissed):
+        case MemberGroup(undismissed_candidates=undismissed, undismissed_rereadable=True):
             page = frozenset(reads.page_subjects)
             return any(dcid in page and not reads.arcs_complete(dcid) for dcid in undismissed)
-        case MultiValuedConstraint() | DegenerateObservationProperties():
-            return _settled_refusal(outcome) is None
     return False
 
 
@@ -501,11 +501,12 @@ class MemberEnumerator:
         its bound raises `MemberReadDeadline`.
         `spec_id` names the walk in its log line. A settled refusal (`_Refusal`) is stored
         and raised afresh to later calls. Other enumeration errors propagate uncached. A group
-        with undismissed candidates is returned uncached, so a call after its walk's flight ends
-        reads them again; calls waiting on that flight take the group it returned. A group whose
-        inconsistent candidates a confirmed root dismisses is settled and stored: its members
-        cannot change, and a fresh walk leaves the same candidates past the same re-probe
-        budget. A miss walks over the family's stored page when there is one (`_Page`)."""
+        a later walk can settle otherwise (`MemberGroup.undismissed_rereadable`) is returned
+        uncached, so a call after its walk's flight ends reads its undismissed candidates
+        again; calls waiting on that flight take the group it returned. Any other group is
+        settled and stored, including one whose undismissed candidates a probe budget left
+        or a read found absent, since a fresh walk leaves them as they are. A miss walks over
+        the family's stored page when there is one (`_Page`)."""
         graph, release, held = _served_walk(graph, five_tuple=five_tuple)
         key: _CacheKey = (
             stamp_key,
@@ -568,7 +569,7 @@ class MemberEnumerator:
             # A group with stubs is stored like any settled group: each stub rests on a read
             # the graph client trusts (`MemberGroup.stub_candidates`), so a later walk under
             # the same generation reads the same.
-            if not group.undismissed_candidates:
+            if not group.undismissed_rereadable:
                 self._store(key, group)
             return group
 
@@ -762,13 +763,14 @@ class _Walk:
             refusal = _settled_refusal(exc)
             logger.info(
                 "statvar_members.walk spec_id=%s five_tuple=%s cache=%s outcome=%s "
-                "stat_var=%s property=%s elapsed_s=%.2f",
+                "stat_var=%s property=%s conflict_role_reads=%s elapsed_s=%.2f",
                 self.spec_id,
                 self.label,
                 served_as,
                 type(exc).__name__,
                 refusal.stat_var if refusal else getattr(exc, "stat_var", "-"),
                 refusal.property if refusal else getattr(exc, "property", "-"),
+                getattr(exc, "conflict_role_reads", "-"),
                 time.monotonic() - started,
             )
             raise
@@ -776,8 +778,8 @@ class _Walk:
         logger.info(
             "statvar_members.walk spec_id=%s five_tuple=%s cache=%s truncated=%s "
             "proven_complete=%s candidates_considered=%d full_read=%s inconsistent=%d "
-            "undismissed=%d stubs=%s multi_valued%s=%d multi_valued_examples=%s outcome=%s "
-            "elapsed_s=%.2f",
+            "undismissed=%d stubs=%s multi_valued%s=%d multi_valued_examples=%s "
+            "conflict_role_reads=%d outcome=%s elapsed_s=%.2f",
             self.spec_id,
             self.label,
             served_as,
@@ -792,6 +794,7 @@ class _Walk:
             "_page" if group.truncated else "",
             len(group.multi_valued_candidates),
             ",".join(group.multi_valued_candidates[:_LOGGED_EXAMPLES]) or "-",
+            group.conflict_role_reads,
             _outcome(group),
             time.monotonic() - started,
         )

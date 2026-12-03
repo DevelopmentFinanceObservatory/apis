@@ -19,8 +19,9 @@ An empty result raises `population_empty`. A set past the subject ceiling raises
 `scope_too_broad`, as the mint refuses it. A first page a confirmed root proves complete
 answers without the full read.
 Role disagreement raises `role_signature_incompatible`; enumeration data
-integrity failures raise `request_invalid`, retryable when a later read can withdraw a
-conflict (`MultiValuedConstraint.withdrawable`). The search-owned
+integrity failures raise `request_invalid`, as does a walk that leaves a candidate
+undismissed, as the mint refuses it, retryable when a later walk can settle that candidate
+(`MemberGroup.undismissed_rereadable`). The search-owned
 `population_empty` code is registered on `search.options` as a 422 response.
 """
 
@@ -318,7 +319,6 @@ def options_population(
                 code="request_invalid",
                 status=400,
                 pointer="/identity",
-                retryable=isinstance(exc, MultiValuedConstraint) and exc.withdrawable,
             ) from exc
         if group.truncated and not group.proven_complete:
             # The walk read the whole filtered set and it runs past the subject ceiling,
@@ -331,6 +331,16 @@ def options_population(
                 code="scope_too_broad",
                 status=422,
                 pointer="/identity",
+            )
+        if group.undismissed_candidates:
+            raise EngineInputError(
+                "the graph walk could not settle whether "
+                f"{named_capped(group.undismissed_candidates)} belong to the identity's "
+                "StatVars, so its members cannot be enumerated",
+                code="request_invalid",
+                status=400,
+                pointer="/identity",
+                retryable=group.undismissed_rereadable,
             )
         stat_var_dcids = tuple(sorted(member.stat_var for member in group.members))
         declared_roles = group.members[0].declared_roles if group.members else ("observationAbout",)
