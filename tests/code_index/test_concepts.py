@@ -16,7 +16,7 @@ from code_index.declarations import CODE_SYSTEMS, CONCEPTS, QUANTITIES
 from code_index.loader import parse_index
 from code_index.query import CodeIndex
 from code_index.types import ConceptMember, MemberCodes
-from tests.code_index.support import INDEX_FIXTURE, load_index
+from tests.code_index.support import INDEX_FIXTURE, PRODUCTION_CODES, load_index
 
 _CRS = "provenance/OECDCreditorReportingSystem"
 _DAC1 = "provenance/OECDDAC1"
@@ -43,14 +43,34 @@ def test_the_recorded_index_serves_the_declared_quantities_and_concepts(index: C
         assert set(quantity.datasets) <= index.datasets.keys(), quantity.id
 
 
-def test_every_concept_member_names_a_code_the_index_holds(index: CodeIndex):
+def _production_codes() -> dict[str, str]:
+    """The code rows of production's published code index (`PRODUCTION_CODES`), a graph that
+    holds no IATI import and so no node IATI alone defines, such as the withdrawn finance
+    type `CRSTypeOfFinance400`."""
+    document = json.loads(PRODUCTION_CODES.read_text())
+    return {dcid: system for system, dcids in document["codes"].items() for dcid in dcids}
+
+
+@pytest.mark.parametrize("graph", ["dev", "production"])
+def test_every_concept_member_names_a_code_each_recorded_graph_holds(index: CodeIndex, graph: str):
+    """The export refuses a concept naming a code of an enumerated system that the graph does
+    not hold (`code_index.export._check_concepts`), so each concept member must name codes
+    that dev's graph (`INDEX_FIXTURE`), which holds IATI, and production's, which does not,
+    both hold. Production withholds IATI's `iatiTransactionType` with every member binding it,
+    so production checks only the systems it enumerates."""
+    if graph == "dev":
+        codes = {row.dcid: row.code_system for row in index.codes}
+        checked = {system.code_system for system in CODE_SYSTEMS}
+    else:
+        codes = _production_codes()
+        checked = set(codes.values())
     for concept in CONCEPTS:
         for member in concept.members:
             for entry in member.codes:
+                if entry.code_system not in checked:
+                    continue
                 for dcid in entry.codes:
-                    row = index.code_by_dcid(dcid)
-                    assert row is not None, (concept.id, dcid)
-                    assert row.code_system == entry.code_system, (concept.id, dcid)
+                    assert codes.get(dcid) == entry.code_system, (concept.id, dcid)
 
 
 @pytest.mark.parametrize(

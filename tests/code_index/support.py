@@ -15,6 +15,10 @@ from code_index.types import ImpliedValue, MeasureIndex
 INDEX_FIXTURE = Path(__file__).parents[1] / "fixtures" / "code_index" / "index.json.gz"
 """A gzip code index export of the dev graph; `load_index` and `load_measure_axes` read it."""
 
+PRODUCTION_CODES = Path(__file__).parents[1] / "fixtures" / "code_index" / "production_codes.json"
+"""Each code system's code dcids in production's published code index, a graph with no IATI
+import, as `release` records: the release, its read time and the part it was read from."""
+
 _GZIP_MAGIC = b"\x1f\x8b"
 
 
