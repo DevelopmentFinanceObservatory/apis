@@ -6,7 +6,7 @@
     "frames": "the frames the requests run over, each named by `name`",
     "frames[].role_keys": "the frame's role columns, the entity columns of its series",
     "frames[].columns": "the frame's columns in order; `status` is a column of every frame and `unit`, `measurementMethod` and `provenance` are cells of every row, null where a row states none",
-    "frames[].rows": "the frame's rows in column order; a null cell is null",
+    "frames[].rows": "the frame's rows in column order; a null cell is null; a `unit` cell is null, a unit ref string or a converted unit object {currency, prices, base_year?, deflation_basis?}",
     "frames[].anchor": "the rolling anchor a derived frame's recipe records as {period, rule}, or null; a relative period counts from `anchor.period` when it is set",
     "frames[].continuations": "the series the frame's estimates continue, each as {axis, method, continues, provenance}: rows whose `axis` column (`measurementMethod`) holds `method`, from `provenance` (any when null), continue the series held under `continues`; empty when nothing continues",
     "frames[].continuation_leads": "per row, the index of the row whose series it continues, or null; present when `continuations` is not empty",
@@ -1014,6 +1014,1712 @@
       }
     },
     {
+      "name": "unit-with-a-basis-thirty",
+      "role_keys": ["recipient"],
+      "columns": [
+        "stat_var",
+        "recipient",
+        "time_period",
+        "value",
+        "unit",
+        "measurementMethod",
+        "provenance",
+        "status"
+      ],
+      "rows": [
+        [
+          "dcid:X",
+          "country/C00",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C00",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C01",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C01",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C02",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C02",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C03",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C03",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C04",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C04",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C05",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C05",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C06",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C06",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C07",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C07",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C08",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C08",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C09",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C09",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C10",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C10",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C11",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C11",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C12",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C12",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C13",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C13",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C14",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C14",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C15",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C15",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C16",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C16",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C17",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C17",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C18",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C18",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C19",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C19",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C20",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C20",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C21",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C21",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C22",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C22",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C23",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C23",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C24",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C24",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C25",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C25",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C26",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C26",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C27",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C27",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C28",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C28",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C29",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C29",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ]
+      ],
+      "anchor": null,
+      "continuations": [],
+      "view": {
+        "dimensions": [
+          {
+            "name": "stat_var",
+            "values": ["dcid:X"],
+            "total_count": 1,
+            "truncated": false,
+            "plural": false,
+            "holds_null": false
+          },
+          {
+            "name": "recipient",
+            "values": [
+              "country/C00",
+              "country/C01",
+              "country/C02",
+              "country/C03",
+              "country/C04",
+              "country/C05",
+              "country/C06",
+              "country/C07",
+              "country/C08",
+              "country/C09",
+              "country/C10",
+              "country/C11",
+              "country/C12",
+              "country/C13",
+              "country/C14",
+              "country/C15",
+              "country/C16",
+              "country/C17",
+              "country/C18",
+              "country/C19",
+              "country/C20",
+              "country/C21",
+              "country/C22",
+              "country/C23",
+              "country/C24",
+              "country/C25",
+              "country/C26",
+              "country/C27",
+              "country/C28",
+              "country/C29"
+            ],
+            "total_count": 30,
+            "truncated": false,
+            "plural": true,
+            "holds_null": false
+          },
+          {
+            "name": "unit",
+            "values": ["USD/constant/2024/donor"],
+            "total_count": 1,
+            "truncated": false,
+            "plural": false,
+            "holds_null": false
+          },
+          {
+            "name": "measurementMethod",
+            "values": [],
+            "total_count": 0,
+            "truncated": false,
+            "plural": false,
+            "holds_null": true
+          },
+          {
+            "name": "provenance",
+            "values": ["src_a"],
+            "total_count": 1,
+            "truncated": false,
+            "plural": false,
+            "holds_null": false
+          }
+        ],
+        "period_grain": "year",
+        "coverage": ["2020", "2021"],
+        "series_count": 30,
+        "selects_per_period": false
+      }
+    },
+    {
+      "name": "unit-with-a-basis-three",
+      "role_keys": ["recipient"],
+      "columns": [
+        "stat_var",
+        "recipient",
+        "time_period",
+        "value",
+        "unit",
+        "measurementMethod",
+        "provenance",
+        "status"
+      ],
+      "rows": [
+        [
+          "dcid:X",
+          "country/C00",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C00",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C01",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C01",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C02",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C02",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ]
+      ],
+      "anchor": null,
+      "continuations": [],
+      "view": {
+        "dimensions": [
+          {
+            "name": "stat_var",
+            "values": ["dcid:X"],
+            "total_count": 1,
+            "truncated": false,
+            "plural": false,
+            "holds_null": false
+          },
+          {
+            "name": "recipient",
+            "values": ["country/C00", "country/C01", "country/C02"],
+            "total_count": 3,
+            "truncated": false,
+            "plural": true,
+            "holds_null": false
+          },
+          {
+            "name": "unit",
+            "values": ["USD/constant/2024/donor"],
+            "total_count": 1,
+            "truncated": false,
+            "plural": false,
+            "holds_null": false
+          },
+          {
+            "name": "measurementMethod",
+            "values": [],
+            "total_count": 0,
+            "truncated": false,
+            "plural": false,
+            "holds_null": true
+          },
+          {
+            "name": "provenance",
+            "values": ["src_a"],
+            "total_count": 1,
+            "truncated": false,
+            "plural": false,
+            "holds_null": false
+          }
+        ],
+        "period_grain": "year",
+        "coverage": ["2020", "2021"],
+        "series_count": 3,
+        "selects_per_period": false
+      }
+    },
+    {
+      "name": "unit-without-a-basis-thirty",
+      "role_keys": ["recipient"],
+      "columns": [
+        "stat_var",
+        "recipient",
+        "time_period",
+        "value",
+        "unit",
+        "measurementMethod",
+        "provenance",
+        "status"
+      ],
+      "rows": [
+        [
+          "dcid:X",
+          "country/C00",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C00",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C01",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C01",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C02",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C02",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C03",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C03",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C04",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C04",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C05",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C05",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C06",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C06",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C07",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C07",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C08",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C08",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C09",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C09",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C10",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C10",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C11",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C11",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C12",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C12",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C13",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C13",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C14",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C14",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C15",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C15",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C16",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C16",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C17",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C17",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C18",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C18",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C19",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C19",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C20",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C20",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C21",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C21",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C22",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C22",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C23",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C23",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C24",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C24",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C25",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C25",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C26",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C26",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C27",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C27",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C28",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C28",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C29",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C29",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024},
+          null,
+          "src_a",
+          null
+        ]
+      ],
+      "anchor": null,
+      "continuations": [],
+      "view": {
+        "dimensions": [
+          {
+            "name": "stat_var",
+            "values": ["dcid:X"],
+            "total_count": 1,
+            "truncated": false,
+            "plural": false,
+            "holds_null": false
+          },
+          {
+            "name": "recipient",
+            "values": [
+              "country/C00",
+              "country/C01",
+              "country/C02",
+              "country/C03",
+              "country/C04",
+              "country/C05",
+              "country/C06",
+              "country/C07",
+              "country/C08",
+              "country/C09",
+              "country/C10",
+              "country/C11",
+              "country/C12",
+              "country/C13",
+              "country/C14",
+              "country/C15",
+              "country/C16",
+              "country/C17",
+              "country/C18",
+              "country/C19",
+              "country/C20",
+              "country/C21",
+              "country/C22",
+              "country/C23",
+              "country/C24",
+              "country/C25",
+              "country/C26",
+              "country/C27",
+              "country/C28",
+              "country/C29"
+            ],
+            "total_count": 30,
+            "truncated": false,
+            "plural": true,
+            "holds_null": false
+          },
+          {
+            "name": "unit",
+            "values": ["USD/constant/2024"],
+            "total_count": 1,
+            "truncated": false,
+            "plural": false,
+            "holds_null": false
+          },
+          {
+            "name": "measurementMethod",
+            "values": [],
+            "total_count": 0,
+            "truncated": false,
+            "plural": false,
+            "holds_null": true
+          },
+          {
+            "name": "provenance",
+            "values": ["src_a"],
+            "total_count": 1,
+            "truncated": false,
+            "plural": false,
+            "holds_null": false
+          }
+        ],
+        "period_grain": "year",
+        "coverage": ["2020", "2021"],
+        "series_count": 30,
+        "selects_per_period": false
+      }
+    },
+    {
+      "name": "unit-under-two-bases",
+      "role_keys": ["recipient"],
+      "columns": [
+        "stat_var",
+        "recipient",
+        "time_period",
+        "value",
+        "unit",
+        "measurementMethod",
+        "provenance",
+        "status"
+      ],
+      "rows": [
+        [
+          "dcid:X",
+          "country/C00",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C00",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "recipient"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C00",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C00",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "recipient"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C01",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C01",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "recipient"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C01",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C01",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "recipient"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C02",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C02",
+          "2020",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "recipient"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C02",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"},
+          null,
+          "src_a",
+          null
+        ],
+        [
+          "dcid:X",
+          "country/C02",
+          "2021",
+          1.0,
+          {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "recipient"},
+          null,
+          "src_a",
+          null
+        ]
+      ],
+      "anchor": null,
+      "continuations": [],
+      "view": {
+        "dimensions": [
+          {
+            "name": "stat_var",
+            "values": ["dcid:X"],
+            "total_count": 1,
+            "truncated": false,
+            "plural": false,
+            "holds_null": false
+          },
+          {
+            "name": "recipient",
+            "values": ["country/C00", "country/C01", "country/C02"],
+            "total_count": 3,
+            "truncated": false,
+            "plural": true,
+            "holds_null": false
+          },
+          {
+            "name": "unit",
+            "values": ["USD/constant/2024/donor", "USD/constant/2024/recipient"],
+            "total_count": 2,
+            "truncated": false,
+            "plural": true,
+            "holds_null": false
+          },
+          {
+            "name": "measurementMethod",
+            "values": [],
+            "total_count": 0,
+            "truncated": false,
+            "plural": false,
+            "holds_null": true
+          },
+          {
+            "name": "provenance",
+            "values": ["src_a"],
+            "total_count": 1,
+            "truncated": false,
+            "plural": false,
+            "holds_null": false
+          }
+        ],
+        "period_grain": "year",
+        "coverage": ["2020", "2021"],
+        "series_count": 6,
+        "selects_per_period": false
+      }
+    },
+    {
       "name": "year-three",
       "role_keys": ["recipient"],
       "columns": [
@@ -1890,6 +3596,179 @@
       "periods": 1,
       "rows": null,
       "outcome": {"accepted": true}
+    },
+    {
+      "case": "unit-key/line-chart-over-its-cap",
+      "frame": "unit-with-a-basis-thirty",
+      "type": "line_chart",
+      "select": {"stat_var": "dcid:X", "unit": "USD/constant/2024"},
+      "window": null,
+      "resolved_window": null,
+      "series": 30,
+      "series_in_window": 30,
+      "periods": 2,
+      "rows": null,
+      "outcome": {
+        "accepted": false,
+        "error": "resource_exhausted",
+        "reason": null,
+        "limit": "MAX_LINE_CHART_SERIES",
+        "cap": 8,
+        "pointer": "/select",
+        "detail": "the selection resolves to 30 series, over the maximum of 8; recipient (30 values) is the series dimension; bind it to at most 8 values"
+      }
+    },
+    {
+      "case": "unit-key/table-over-the-component-limit",
+      "frame": "unit-with-a-basis-thirty",
+      "type": "table",
+      "select": {"stat_var": "dcid:X", "unit": "USD/constant/2024"},
+      "window": null,
+      "resolved_window": null,
+      "series": 30,
+      "series_in_window": 30,
+      "periods": 2,
+      "rows": 60,
+      "outcome": {
+        "accepted": false,
+        "error": "resource_exhausted",
+        "reason": null,
+        "limit": "MAX_SERIES_PER_COMPONENT",
+        "cap": 24,
+        "pointer": "/select",
+        "detail": "the selection resolves to 30 series, over the maximum of 24; recipient (30 values) is the series dimension; bind it to at most 24 values"
+      }
+    },
+    {
+      "case": "unit-key/bar-chart-over-the-component-limit",
+      "frame": "unit-with-a-basis-thirty",
+      "type": "bar_chart",
+      "select": {"stat_var": "dcid:X", "unit": "USD/constant/2024"},
+      "window": {"start": "2021", "end": "2021"},
+      "resolved_window": null,
+      "series": 30,
+      "series_in_window": 30,
+      "periods": 1,
+      "rows": null,
+      "outcome": {
+        "accepted": false,
+        "error": "resource_exhausted",
+        "reason": null,
+        "limit": "MAX_SERIES_PER_COMPONENT",
+        "cap": 24,
+        "pointer": "/select",
+        "detail": "the selection resolves to 30 series, over the maximum of 24; recipient (30 values) is the series dimension; bind it to at most 24 values"
+      }
+    },
+    {
+      "case": "unit-key/within-every-limit",
+      "frame": "unit-with-a-basis-three",
+      "type": "line_chart",
+      "select": {"stat_var": "dcid:X", "unit": "USD/constant/2024"},
+      "window": null,
+      "resolved_window": null,
+      "series": 3,
+      "series_in_window": 3,
+      "periods": 2,
+      "rows": null,
+      "outcome": {"accepted": true}
+    },
+    {
+      "case": "unit-key/the-basis-named-over-the-line-chart-cap",
+      "frame": "unit-with-a-basis-thirty",
+      "type": "line_chart",
+      "select": {"stat_var": "dcid:X", "unit": "USD/constant/2024/donor"},
+      "window": null,
+      "resolved_window": null,
+      "series": 30,
+      "series_in_window": 30,
+      "periods": 2,
+      "rows": null,
+      "outcome": {
+        "accepted": false,
+        "error": "resource_exhausted",
+        "reason": null,
+        "limit": "MAX_LINE_CHART_SERIES",
+        "cap": 8,
+        "pointer": "/select",
+        "detail": "the selection resolves to 30 series, over the maximum of 8; recipient (30 values) is the series dimension; bind it to at most 8 values"
+      }
+    },
+    {
+      "case": "unit-key/frame-without-a-basis-over-the-line-chart-cap",
+      "frame": "unit-without-a-basis-thirty",
+      "type": "line_chart",
+      "select": {"stat_var": "dcid:X", "unit": "USD/constant/2024"},
+      "window": null,
+      "resolved_window": null,
+      "series": 30,
+      "series_in_window": 30,
+      "periods": 2,
+      "rows": null,
+      "outcome": {
+        "accepted": false,
+        "error": "resource_exhausted",
+        "reason": null,
+        "limit": "MAX_LINE_CHART_SERIES",
+        "cap": 8,
+        "pointer": "/select",
+        "detail": "the selection resolves to 30 series, over the maximum of 8; recipient (30 values) is the series dimension; bind it to at most 8 values"
+      }
+    },
+    {
+      "case": "unit-key/frame-holding-two-bases",
+      "frame": "unit-under-two-bases",
+      "type": "line_chart",
+      "select": {"stat_var": "dcid:X", "unit": "USD/constant/2024"},
+      "window": null,
+      "resolved_window": null,
+      "series": null,
+      "series_in_window": null,
+      "periods": 2,
+      "rows": null,
+      "outcome": {
+        "accepted": false,
+        "error": "binding_invalid",
+        "reason": null,
+        "limit": null,
+        "cap": null,
+        "pointer": "/select/unit",
+        "detail": "unit 'USD/constant/2024' names no deflation basis, and the frame holds it under 2: USD/constant/2024/donor, USD/constant/2024/recipient"
+      }
+    },
+    {
+      "case": "unit-key/two-bases-one-named",
+      "frame": "unit-under-two-bases",
+      "type": "line_chart",
+      "select": {"stat_var": "dcid:X", "unit": "USD/constant/2024/donor"},
+      "window": null,
+      "resolved_window": null,
+      "series": 3,
+      "series_in_window": 3,
+      "periods": 2,
+      "rows": null,
+      "outcome": {"accepted": true}
+    },
+    {
+      "case": "unit-key/matching-no-cell",
+      "frame": "unit-with-a-basis-three",
+      "type": "line_chart",
+      "select": {"stat_var": "dcid:X", "unit": "EUR/constant/2024"},
+      "window": null,
+      "resolved_window": null,
+      "series": null,
+      "series_in_window": null,
+      "periods": 2,
+      "rows": null,
+      "outcome": {
+        "accepted": false,
+        "error": "binding_invalid",
+        "reason": null,
+        "limit": null,
+        "cap": null,
+        "pointer": "/select/unit",
+        "detail": "'unit' does not hold value(s) ['EUR/constant/2024']"
+      }
     },
     {
       "case": "window/inverted-with-both-sides-stated",
