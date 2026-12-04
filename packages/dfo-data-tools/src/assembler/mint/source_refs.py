@@ -12,7 +12,8 @@ from __future__ import annotations
 from collections.abc import Iterator, Mapping, Sequence
 from typing import cast
 
-from assembler.errors import SchemaInvalid
+from assembler.errors import SchemaInvalid, pointer_from_path
+from assembler.mint.validate import COMPONENT_PATH
 
 _SOURCE_REF = "source_ref"
 _SOURCE_REFS = "source_refs"
@@ -77,7 +78,7 @@ def check_source_refs(envelope: Mapping[str, object]) -> None:
         provenance = cast("Mapping[str, object]", envelope["provenance"])
         listed = cast("Sequence[Mapping[str, object]]", provenance.get("sources") or ())
         named, where = {source["id"] for source in listed}, "provenance.sources[].id"
-    for pointer, ref in source_refs(envelope["component"], "/component"):
+    for pointer, ref in source_refs(envelope["component"], pointer_from_path(COMPONENT_PATH)):
         if ref not in named:
             raise SchemaInvalid(
                 pointer=pointer,
