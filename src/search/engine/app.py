@@ -1468,7 +1468,11 @@ def search_surface(
         lifespan=lifespan,
         registry_endpoints=path_registry_endpoints(
             router,
-            {"/api/search/resolve": "search.resolve", "/api/search/options": "search.options"},
+            {
+                "/api/search/resolve": "search.resolve",
+                "/api/search/options": "search.options",
+                "/api/search/catalogue": "search.catalogue",
+            },
         ),
         request_scope=lambda: _request_scope(catalogue, release, conversions, variable_breadth),
     )

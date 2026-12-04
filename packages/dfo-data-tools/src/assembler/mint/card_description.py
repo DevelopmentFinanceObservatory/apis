@@ -17,7 +17,9 @@ about its selection: the series a rolling card leaves out make `coverage_gap` ca
 `select` step, at the period they hold no value at, one per set of entities they are about,
 naming those entities and the variables left out for them, which the composer words. A caveat
 leaves its variables unnamed when they are every variable the card draws. A series known by
-facet values alone, such as a unit the frame holds no row in, is named by those values.
+facet values alone, such as a unit the frame holds no row in, is named by those values. A stat
+card that leaves out the change its intent asks for (`MintedComponent.change_left_out`) makes a
+`change_left_out` caveat naming the one or two basis periods it concerns and its reason.
 
 A card over a version with no record, a card naming a source with no dcid and no input to
 name in its place, a source card listing no source and a note narration carry no description.
@@ -180,9 +182,14 @@ def with_card_description(
             revision=described.revision,
             frame=frame,
             steps=card_derivation_steps(component),
-            caveats=_left_out_caveats(left_out, drawn_variables=drawn_variables)
-            if left_out is not None
-            else [],
+            caveats=[
+                *(
+                    _left_out_caveats(left_out, drawn_variables=drawn_variables)
+                    if left_out is not None
+                    else []
+                ),
+                *_change_left_out_caveats(minted),
+            ],
             inputs=resolved_frame.input_records,
             marked=marked,
         )
@@ -261,6 +268,15 @@ def _left_out_caveats(left_out: LeftOut, *, drawn_variables: Set[str]) -> list[C
         )
         for series, entities in entities_by_variables.values()
     ]
+
+
+def _change_left_out_caveats(minted: MintedComponent) -> list[CaveatFact]:
+    """The `change_left_out` caveat naming the basis periods of the change a stat card leaves
+    out, or none when it draws its change or asks for none."""
+    change = minted.change_left_out
+    if change is None:
+        return []
+    return [CaveatFact(kind="change_left_out", periods=list(change.periods), reason=change.reason)]
 
 
 def _card_vocabulary(*, vocabulary: Vocabulary, resolved_frame: ResolvedFrame) -> Vocabulary:

@@ -81,7 +81,11 @@ from assembler.mint import (
     mint_component,
     with_card_description,
 )
-from assembler.mint.provenance import LeftOut, _with_left_out_warning
+from assembler.mint.provenance import (
+    LeftOut,
+    _with_left_out_warning,
+    with_change_left_out_warning,
+)
 from assembler.order import order_series
 from assembler.ports import FrameRef, FrameStore, NamedSeries, ResolvedFrame, RevisionRecord
 from assembler.resolve import (
@@ -97,6 +101,7 @@ from assembler.rolling import (
     StoredSelect,
     _without_absent_values,
     admitted_left_out,
+    check_change_basis,
     check_window_order,
     resolve_rolling,
 )
@@ -387,13 +392,13 @@ def _draw(
 ) -> _Candidate:
     """Draws `member` from `series`, resolved on `resolved_frame` over `window` (completed,
     or `None` for the frame's default), and checks it: a bar chart's period mode, a stat
-    card's one series, the window's points, a table's rows, the series a rolling intent or
-    a render leaves out, the series' order (`assembler.order`; a render never refuses on it,
-    `is_render`), then minting, the release's constraints and the envelope size
-    (`_finish_candidate`). `drawn` is the intent with its relative periods resolved and
-    `stored_intent` the one the candidate stores. A write draws its own member, and a line
-    chart's refusal draws others to find which would draw its select
-    (`_other_types_drawing`)."""
+    card's one series and its change basis (`check_change_basis`), the window's points, a
+    table's rows, the series a rolling intent or a render leaves out, the series' order
+    (`assembler.order`; a render never refuses on it, `is_render`), then minting, the
+    release's constraints and the envelope size (`_finish_candidate`). `drawn` is the intent
+    with its relative periods resolved and `stored_intent` the one the candidate stores. A
+    write draws its own member, and a line chart's refusal draws others to find which would
+    draw its select (`_other_types_drawing`)."""
     select = cast("Mapping[str, object]", drawn["select"])
     if member == "bar_chart":
         _check_period_bar_chart(select=select, resolved_frame=resolved_frame, series=series)
@@ -405,6 +410,11 @@ def _draw(
             legal_values=(),
             truncated=False,
             detail=f"a stat_card names exactly one series; this selection resolves to {len(series)}",
+        )
+    change = cast("Mapping[str, object] | None", drawn.get("change"))
+    if member == "stat_card" and change is not None:
+        check_change_basis(
+            basis=cast("Sequence[str]", change["basis"]), resolved_frame=resolved_frame
         )
 
     effective_window, period_count = _window_periods(resolved_frame=resolved_frame, window=window)
@@ -841,9 +851,10 @@ def _finish_candidate(
 
     The component is minted from `merged_intent`. The candidate stores `stored_intent`,
     which differs from it only where `merged_intent` holds a resolved relative period, and
-    defaults to it. `left_out` adds the left-out series warning to the provenance.
-    `described` composes the description of the revision it names, and the left-out series
-    become one of its caveats."""
+    defaults to it. `left_out` adds the left-out series warning to the provenance, and a stat
+    card that leaves out its change (`MintedComponent.change_left_out`) adds the
+    `change_left_out` warning. `described` composes the description of the revision it names,
+    and the left-out series and change become its caveats."""
     minted = mint_component(
         member=member,
         merged_intent=merged_intent,
@@ -853,6 +864,13 @@ def _finish_candidate(
         release=release,
         clock=clock,
     )
+    if minted.change_left_out is not None:
+        minted = dataclasses.replace(
+            minted,
+            provenance=with_change_left_out_warning(
+                provenance=minted.provenance, change=minted.change_left_out
+            ),
+        )
     if left_out is not None:
         minted = dataclasses.replace(
             minted,
@@ -875,7 +893,6 @@ def _finish_candidate(
         component=minted.component,
         member=member,
         release=release,
-        observed_periods=minted.observed_periods,
         series=series,
     )
     _check_envelope_size(minted=minted)
@@ -1008,13 +1025,10 @@ def _refuse_line_chart_list_past_cap(*, select: Mapping[str, object], limit: Lim
 def _translate_pointer(*, component_pointer: str) -> str:
     """Maps component-relative constraint pointers to intent fields.
 
-    Axis fields become `/scale` or `/range`. `/component/change/basis` maps to
-    `/change/basis`, and series-wide unit failures map to `/select`."""
+    Axis fields become `/scale` or `/range`, and series-wide unit failures map to `/select`."""
     for prefix in ("/component/y_axis/", "/component/value_axis/", "/component/category_axis/"):
         if component_pointer.startswith(prefix):
             return "/" + component_pointer.removeprefix(prefix)
-    if component_pointer.startswith("/component/change/"):
-        return "/" + component_pointer.removeprefix("/component/")
     if component_pointer == "/component/series":
         return "/select"
     return component_pointer.removeprefix("/component") or "/"
@@ -1025,13 +1039,11 @@ def _run_constraints(
     component: Mapping[str, object],
     member: str,
     release: CatalogueRelease,
-    observed_periods: frozenset[str],
     series: Sequence[ResolvedSeries],
 ) -> None:
     encoding_class = release.encoding_classes.get(member, "none")
     context = {
         "component": component,
-        "observed_periods": tuple(sorted(observed_periods)),
         "unit_keys": {one.id: dict(one.coordinates).get(UNIT_COLUMN) for one in series},
     }
     for spec in release.constraints:

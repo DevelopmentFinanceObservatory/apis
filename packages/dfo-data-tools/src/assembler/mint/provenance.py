@@ -12,7 +12,7 @@ import hashlib
 import re
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
-from typing import cast
+from typing import Literal, cast
 
 from dfo_frame_grammar import STAT_VAR_COLUMN, TIME_PERIOD_COLUMN
 from dfo_frame_grammar.grammar import STAT_VAR_REF_PREFIX
@@ -374,6 +374,48 @@ def _with_left_out_warning(
     return {
         **provenance,
         "warnings": [_left_out_warning(period=period, names=names), *warnings][:_WARNINGS_MAX],
+    }
+
+
+@dataclass(frozen=True)
+class ChangeLeftOut:
+    """The change a stat card's intent asks for and the card leaves out.
+
+    `reason` is `basis_unobserved` when a basis period holds no observed value, and
+    `change_undefined` when the change's value is not finite or a `percent_change` starts from a
+    value at or below zero. `basis` is the change's `[from, to]` periods, and `periods` the one
+    or two of them the reason concerns: the unobserved ones, or both."""
+
+    reason: Literal["basis_unobserved", "change_undefined"]
+    basis: tuple[str, str]
+    periods: tuple[str, ...]
+
+
+def _change_left_out_warning(change: ChangeLeftOut) -> dict[str, object]:
+    """The `change_left_out` warning for a stat card that leaves out `change`, naming the
+    basis and why: "the change from 2015 to 2020 is left out: 2020 has no value"."""
+    from_period, to_period = change.basis
+    if change.reason == "basis_unobserved":
+        verb = "has" if len(change.periods) == 1 else "have"
+        why = f"{' and '.join(change.periods)} {verb} no value"
+    else:
+        why = "it cannot be computed from their values"
+    return {
+        "kind": "change_left_out",
+        "detail": f"the change from {from_period} to {to_period} is left out: {why}",
+    }
+
+
+def with_change_left_out_warning(
+    *, provenance: Mapping[str, object], change: ChangeLeftOut
+) -> dict[str, object]:
+    """`provenance` with the left-out change warning first in `warnings`, ahead of the frame
+    manifest's own in their order, and the list held to `_WARNINGS_MAX` entries. A rolling
+    card's left-out series warning goes ahead of it (`_with_left_out_warning`)."""
+    warnings = cast("Sequence[Mapping[str, object]]", provenance["warnings"])
+    return {
+        **provenance,
+        "warnings": [_change_left_out_warning(change), *warnings][:_WARNINGS_MAX],
     }
 
 

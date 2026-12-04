@@ -18,6 +18,7 @@ from dfo_platform import HealthResponse, ProblemSpec
 from dfo_platform.doors import DoorContribution
 from dfo_platform.static_response import FrozenJSON, freeze_public_json
 from graph_api.doors.members import MembersPage, Roots
+from graph_api.doors.variables import VariablesPage
 from graph_api.node_models import NodeResponse, NodesRequest, NodesResponse
 from graph_api.node_view_models import SchemaNodeView
 from graph_api.resolve_models import ResolveRequest, ResolveResponse
@@ -47,6 +48,7 @@ def served_wire_schemas() -> dict[str, dict[str, Any]]:
         "nodes_response": NodesResponse.model_json_schema(mode="serialization"),
         "members_response": MembersPage.model_json_schema(mode="serialization"),
         "roots_response": Roots.model_json_schema(mode="serialization"),
+        "variables_response": VariablesPage.model_json_schema(mode="serialization"),
         "source_documentation_response": SourceDocumentation.model_json_schema(
             mode="serialization"
         ),

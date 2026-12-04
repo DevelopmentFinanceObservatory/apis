@@ -22,7 +22,7 @@ import logging
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, TypedDict, cast
 
 from code_index.composites import provenance_datasets
 from code_index.shared import get_index
@@ -43,6 +43,7 @@ from search.models import (
     IdentityWindowLatest,
     NoDataPart,
     OriginPublisher,
+    ParsedPart,
     Part,
     PartAsked,
     PartOrigin,
@@ -55,6 +56,7 @@ from search.models import (
     ResubmitEntry,
     ResubmitIdentityEntry,
     ResubmitPlaceholderEntry,
+    RoleAxis,
     Spec,
     UnsupportedPart,
     Warning,
@@ -320,18 +322,23 @@ def _part_entry(
     origin: PartOrigin | None,
     excluded: frozenset[str],
 ) -> ResubmitEntry:
-    """The dataset_resubmit entry that reproduces `part` as it stands, each carrying its
-    operations and `separate` flag. A definite part posts its region's Spec, its own answer
-    before any same-shape merge, its window the one its question asked for
-    (`_asked_identity`), with that Spec's groups, its assumptions, its `asked`, `origin`
-    and `excluded`, so the door merges it again as it merged it here. A candidates
-    part posts each reading it shows with its groups and `reading_assumptions`, and
-    `excluded`. A no_data or unsupported part posts a placeholder of its reason or code, a
-    no_data one carrying `origin` and `excluded`, which the door restates with no read and
-    no model call; a parsed entry of its restatement would bind it again. A no_data part a
-    dataset_resubmit identity entry answered posts that entry again, the identity and
-    `asked` it posted with the origin the part carries, so an edit that answers no data
-    stays editable (`RegionResult.posted_entry`)."""
+    """The dataset_resubmit entry that reproduces `part` as it stands, with no model call.
+
+    Every entry carries the part's operations and `separate` flag.
+    A definite part posts its region's Spec, its own answer before any same-shape merge.
+    That Spec's window is the one its question asked for (`_asked_identity`).
+    The definite entry carries the Spec's groups, the part's assumptions, `asked`, `origin`
+    and `excluded`, so the door merges it again as it merged it here.
+    A candidates part posts each reading it shows with its groups, `reading_assumptions` and
+    `excluded`.
+    A no_data part a dataset_resubmit identity entry answered posts that entry again, with
+    the origin the part carries, so an edit that answers no data stays editable
+    (`RegionResult.posted_entry`).
+    Any other no_data or unsupported part posts a placeholder of its reason or code, its
+    restatement and its warnings; a no_data one also carries `origin` and `excluded`.
+    A no_data placeholder carries the part's form (`_placeholder_form`) where the door can
+    rebuild the refusal from it with no model call, so its choices stay open beside a
+    sibling's choice or source; without one the door restates the part as a stub."""
     variable_text = part.variable_text or ""
     operations = list(part.operations)
     if isinstance(part, DefinitePart):
@@ -387,6 +394,8 @@ def _part_entry(
             origin=origin,
             excluded_sources=sorted(excluded),
             warnings=warnings,
+            restatement=part.restatement,
+            **_placeholder_form(region, part),
         )
     unsupported = cast("UnsupportedPart", part)
     return ResubmitPlaceholderEntry(
@@ -396,7 +405,68 @@ def _part_entry(
         separate=part.separate,
         operations=operations,
         warnings=warnings,
+        restatement=part.restatement,
     )
+
+
+class _PlaceholderForm(TypedDict, total=False):
+    """The form and choice facts a no_data placeholder carries (`_placeholder_form`)."""
+
+    form: ParsedPart
+    bound_roles: list[EntityRoleKey]
+    direction_readings: list[dict[str, RoleAxis]]
+    untold_groups: list[list[str]]
+
+
+def _placeholder_form(region: RegionResult | None, part: NoDataPart) -> _PlaceholderForm:
+    """The form a no_data `part`'s placeholder carries, with the choice facts its refusal
+    was decided on, so the door rebuilds the refusal with no model call.
+
+    The form is the region's parsed form as its options read it (`conjoin.asked_form`).
+    A refusal the pass returned before any binder call (`RegionResult.binder_awaited`)
+    carries the form alone, which the door resolves again from the same reads.
+    A `unit_not_resolved` refusal that offers currencies carries the roles its places were
+    bound on (`RegionResult.unit_bound_roles`).
+    A `role_not_resolved` refusal that offers readings carries them and its untold places,
+    unless two untold places are written alike, which only the graph's labels tell apart.
+    Every other part carries none and is restated as a stub. A part that offers choices
+    and carries no form loses them on a sibling's click, which is logged."""
+    # The sources module is imported by the region package, which the assembly imports.
+    from search.engine.conjoin import asked_form
+
+    form = None if region is None else asked_form(region)
+    reason = part.no_data.reason
+    facts: _PlaceholderForm = {}
+    if region is None or form is None:
+        pass
+    elif reason == "unit_not_resolved" and part.no_data.options:
+        facts = {"form": form, "bound_roles": sorted(region.unit_bound_roles)}
+    elif reason == "role_not_resolved" and part.no_data.options and not _alike(region):
+        facts = {
+            "form": form,
+            "direction_readings": [dict(reading) for reading in region.role_assignments],
+            "untold_groups": [list(group) for group in region.untold_groups],
+        }
+    elif not region.binder_awaited:
+        facts = {"form": form}
+    if part.no_data.options and "form" not in facts:
+        logger.warning(
+            "a %s part offering %d choices posts a stub placeholder, so a sibling's click "
+            "drops its choices",
+            reason,
+            len(part.no_data.options),
+        )
+    return facts
+
+
+def _alike(region: RegionResult) -> bool:
+    """Whether two untold places of a `role_not_resolved` refusal are written alike, so its
+    options tell them apart by the graph's labels (`conjoin._untold_place_words`)."""
+    named = [
+        tuple(dict.fromkeys(region.words_of(name) for name in group))
+        for group in region.untold_groups
+    ]
+    return len(set(named)) < len(named)
 
 
 def _placeholder_warnings(part: Part) -> list[Warning]:

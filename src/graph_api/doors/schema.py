@@ -149,9 +149,9 @@ with `cause: {"code": "node_not_held"}`. The centre's `->*`, a closure or a chai
 past the view's byte cap answers 500 `internal_error`, not retryable, with
 `cause: {"code": "node_view_too_large"}`, and a paged read that repeats its continuation token
 or continues after its page cap the same with `cause: {"code": "graph_not_advancing"}`. The
-UN deployment is not read for either. All refusals go out `no-store`. The route binds no code
-registry endpoint, so it refuses with platform codes and names its reason in `cause.code`, where
-`GET /api/graph/node/{dcid}` answers the Graph code `node_not_held` at the top level.
+UN deployment is not read for either. All refusals go out `no-store`. The route refuses with
+platform codes and names its reason in `cause.code`, where `GET /api/graph/node/{dcid}` answers
+the Graph code `node_not_held` at the top level.
 
 `NodeViews` holds two caches per deployment. The view caches hold at most
 `NODE_VIEW_CACHE_SIZE` entries and `NODE_VIEW_CACHE_BYTES` of encoded bodies each: the mixer's
@@ -197,7 +197,7 @@ from code_index import CodeIndex
 from code_index.shared import get_index
 from dc_graph import GraphCapExceededError, GraphNotAdvancingError
 from dfo_platform import ProblemSpec
-from dfo_platform.doors import DoorContribution
+from dfo_platform.doors import DoorContribution, path_registry_endpoints
 from dfo_platform.problem import Cause
 from dfo_platform.refusal import SERVER_ERROR_FALLBACK_CODE, TIMEOUT_DEFAULT
 from dfo_platform.single_flight_cache import SingleFlightCache, WaitTimeout
@@ -1295,6 +1295,19 @@ def build_schema_door() -> DoorContribution:
     )
     return DoorContribution(
         router=router,
+        registry_endpoints=path_registry_endpoints(
+            router,
+            {
+                "/api/graph/schema": "graph.schema",
+                "/api/graph/schema/terms": "graph.schema",
+                "/api/graph/schema/terms/un_system": "graph.schema",
+                "/api/graph/schema/usage": "graph.schema",
+                "/api/graph/schema/usage/base": "graph.schema",
+                "/api/graph/schema/usage/un_system": "graph.schema",
+                "/api/graph/schema/node/{dcid:dcid}": "graph.schema_node",
+                "/api/graph/schema/check": "graph.schema_check",
+            },
+        ),
         classify=classify_schema_exception,
         exception_types=(
             SchemaBuildPending,

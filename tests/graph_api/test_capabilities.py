@@ -57,6 +57,7 @@ class TestDoorLivenessAndOtherFields:
             "node": True,
             "members": True,
             "roots": True,
+            "variables": True,
             "sources": True,
             "json_schema": True,
             "schema": True,

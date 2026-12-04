@@ -692,7 +692,7 @@ def test_a_stored_reporters_combined_is_stated_on_read_not_stored(
     assert record.caveats == []
     assert served.caveats == caveats
     if caveats:
-        assert served.schema_version == 5
+        assert served.schema_version == SCHEMA_VERSION
 
 
 def test_a_withholding_and_an_unanswered_read_the_trace_records_are_stated_once_from_it() -> None:

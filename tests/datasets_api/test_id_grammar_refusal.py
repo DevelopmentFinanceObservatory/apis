@@ -92,10 +92,19 @@ def test_an_id_outside_the_grammar_refuses_on_every_id_taking_route_shape(subjec
         "GET /api/datasets/{id}/{content_version}/observations": client.get(
             f"/api/datasets/{subject_id}/v1/observations"
         ),
+        "GET /api/datasets/{id}/{content_version}/file": client.get(
+            f"/api/datasets/{subject_id}/v1/file"
+        ),
+        "GET /api/datasets/{id}/{content_version}/definition": client.get(
+            f"/api/datasets/{subject_id}/v1/definition"
+        ),
     }
     for route, resp in responses.items():
         assert resp.status_code == 404, f"{route}: {resp.text}"
         assert resp.json()["code"] == "not_found", f"{route}: {resp.text}"
+        assert resp.json()["detail"].startswith(f"{subject_id!r} is not a valid dataset id"), (
+            f"{route}: {resp.text}"
+        )
 
 
 def test_well_formed_id_keeps_its_status_on_definition_and_snapshot_routes(version_store):

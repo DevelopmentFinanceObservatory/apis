@@ -144,7 +144,7 @@
     definite:
       measure: {family: ids.debt_service}
       entities:
-        - {label: G20, role: origin, expands: true}
+        - {label: Group of Twenty, role: origin, expands: true}
         - {dcid: country/KEN, role: destination}
     no_data: {reason: entity_not_resolved, category: unresolved}
 

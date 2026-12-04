@@ -126,7 +126,7 @@ class SchemaInvalid(AssemblerRefusal):
 class ConstraintViolation(AssemblerRefusal):
     """A blocking catalogue constraint failed. `pointer` addresses the submitted intent.
 
-    `fix` carries corrective text. `_stat_card_change` raises this at `/change/basis`."""
+    `fix` carries corrective text."""
 
     def __init__(self, *, constraint_id: str, pointer: str, detail: str, fix: str) -> None:
         super().__init__(pointer=pointer, detail=detail)

@@ -5,13 +5,18 @@ download link signs.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+import logging
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 
 import pytest
+from fastapi.testclient import TestClient
 
 from artifact_store import Tier
+from artifact_store.inventory import InventoryEntry
 from code_index.shared import get_index
 from dataset_store.snapshot import (
+    WORKING_TIER_RETENTION,
     Revocation,
     SnapshotNotFound,
     SnapshotRevoked,
@@ -39,6 +44,7 @@ from datasets_api.manifest_models import (
     facts_row,
 )
 from datasets_api.move_facts import serving_facts_stamp, stored_judged
+from datasets_api.operations.task_client import FakeTaskClient
 from datasets_api.render import (
     DATA_LAYOUT_VERSION,
     FRAME_LAYOUT,
@@ -48,10 +54,19 @@ from datasets_api.render import (
 )
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
 from datasets_api.version_store import enriched_rendering_key, rendering_key
+from datasets_api.versions import (
+    ArtifactRecord,
+    NullVersionRecordWriter,
+    RenderingName,
+    VersionRecord,
+    VersionWrite,
+    WrittenVersion,
+)
 from materialise import EnrichmentLookup
 from materialise.formats import FRAME1_MEDIA_TYPE
 from materialise.frame_build import build_frame
 from materialise.profile import compute_output_profile
+from spec_registry import IdentityQuarantined
 
 from ._artifact_doubles import FakeArtifactStore
 from ._deps_doubles import fake_deps, fake_deps_cell
@@ -1177,3 +1192,204 @@ def test_a_version_whose_files_state_different_facts_lists_each_files_own(
         else facts.get(name)
         for name in ("whole", "cut", "csv")
     }
+
+
+# --- `GET /api/datasets/{id}/{content_version}/definition`: the stored version's definition,
+# read as the snapshot route reads the version, with no artifact listed.
+
+
+class _QuarantiningSpecReader(FakeSpecReader):
+    def read_served_spec_ids(self, spec_id: str) -> tuple[str, ...] | None:
+        raise IdentityQuarantined(subject_id=spec_id, id_kind="spec")
+
+
+class _WriteRecordingWriter(NullVersionRecordWriter):
+    """Names each version-store write it is sent, in order."""
+
+    def __init__(self) -> None:
+        self.writes: list[str] = []
+
+    def record_version(self, record: VersionRecord, *, trace_id: str | None = None) -> bool:
+        self.writes.append("record_version")
+        return super().record_version(record, trace_id=trace_id)
+
+    def record_artifact(
+        self,
+        *,
+        subject_id: str,
+        content_version: str,
+        artifact: ArtifactRecord,
+        trace_id: str | None = None,
+    ) -> str:
+        self.writes.append("record_artifact")
+        return super().record_artifact(
+            subject_id=subject_id,
+            content_version=content_version,
+            artifact=artifact,
+            trace_id=trace_id,
+        )
+
+    def record_move_facts(
+        self, *, subject_id: str, content_version: str, move_facts: Mapping[str, object]
+    ) -> None:
+        self.writes.append("record_move_facts")
+
+    def write_inventory(
+        self, entries: Sequence[InventoryEntry], *, subject_id: str, content_version: str
+    ) -> None:
+        self.writes.append("write_inventory")
+
+    def write_version(self, write: VersionWrite, *, trace_id: str | None = None) -> WrittenVersion:
+        self.writes.append("write_version")
+        return super().write_version(write, trace_id=trace_id)
+
+    def record_rendering_names(self, names: Sequence[RenderingName]) -> None:
+        self.writes.append("record_rendering_names")
+
+
+@dataclass
+class _DefinitionRig:
+    client: TestClient
+    task_client: FakeTaskClient
+    version_writer: _WriteRecordingWriter
+
+
+def _definition_rig(
+    reader: FakeSnapshotReader, *, spec_reader: FakeSpecReader | None = None
+) -> _DefinitionRig:
+    task_client = FakeTaskClient()
+    version_writer = _WriteRecordingWriter()
+    client = make_client_for_door(
+        build_snapshot_door(
+            deps=fake_deps_cell(
+                spec_reader=spec_reader or FakeSpecReader(spec_ids=["spec_a"]),
+                snapshot_reader=reader,
+                artifact_store=FakeArtifactStore(),
+                task_client=task_client,
+                version_writer=version_writer,
+                now=lambda: _NOW,
+            )
+        )
+    )
+    return _DefinitionRig(client=client, task_client=task_client, version_writer=version_writer)
+
+
+@pytest.mark.parametrize(
+    ("locations", "snapshot_status"),
+    [
+        pytest.param([_location(stored_at=_NOW)], 200, id="servable-file"),
+        pytest.param(
+            [_location(stored_at=_NOW - 3 * WORKING_TIER_RETENTION)], 410, id="expired-file"
+        ),
+        pytest.param([], 410, id="no-file-linked"),
+    ],
+)
+def test_a_stored_version_answers_its_definition_whether_or_not_its_files_expired(
+    locations: list[StoredArtifactLocation], snapshot_status: int
+):
+    """The definition route answers while the version is stored, where the snapshot route
+    refuses `artifact_expired` once no file is servable."""
+    reader = FakeSnapshotReader(
+        versions={("spec_a", "cv1"): _version()}, locations={("spec_a", "cv1"): locations}
+    )
+    client = _definition_rig(reader).client
+
+    resp = client.get("/api/datasets/spec_a/cv1/definition")
+
+    assert resp.status_code == 200, resp.text
+    assert resp.headers["cache-control"] == "no-store"
+    assert resp.json() == {
+        "schema_version": 1,
+        "spec_id": "spec_a",
+        "content_version": "cv1",
+        "definition": version_body()["definition"],
+    }
+    assert client.get("/api/datasets/spec_a/cv1").status_code == snapshot_status
+
+
+@pytest.mark.parametrize(
+    ("path", "revocations", "spec_reader", "status", "code"),
+    [
+        pytest.param(
+            "/api/datasets/spec_a/cv1/definition",
+            {("spec_a", "cv1"): Revocation(reason="takedown", revoked_at=_NOW)},
+            None,
+            410,
+            "snapshot_revoked",
+            id="revoked",
+        ),
+        pytest.param(
+            "/api/datasets/spec_a/cv_unknown/definition",
+            {},
+            None,
+            404,
+            "snapshot_not_found",
+            id="unknown-version",
+        ),
+        pytest.param(
+            "/api/datasets/spec_unknown/cv1/definition",
+            {},
+            None,
+            404,
+            "spec_not_found",
+            id="unregistered-id",
+        ),
+        pytest.param(
+            "/api/datasets/spec_a/cv1/definition",
+            {},
+            _QuarantiningSpecReader(spec_ids=["spec_a"]),
+            None,
+            "identity_quarantined",
+            id="quarantined-id",
+        ),
+    ],
+)
+def test_the_definition_route_refuses_as_the_snapshot_route_does(
+    path: str,
+    revocations: dict[tuple[str, str], Revocation],
+    spec_reader: FakeSpecReader | None,
+    status: int | None,
+    code: str,
+):
+    reader = FakeSnapshotReader(
+        versions={("spec_a", "cv1"): _version()},
+        locations={("spec_a", "cv1"): [_location(stored_at=_NOW)]},
+        revocations=revocations,
+    )
+    client = _definition_rig(reader, spec_reader=spec_reader).client
+
+    resp = client.get(path)
+    snapshot = client.get(path.removesuffix("/definition"))
+
+    assert resp.json()["code"] == code, resp.text
+    assert resp.status_code == snapshot.status_code
+    if status is not None:
+        assert resp.status_code == status
+    assert snapshot.json()["code"] == code
+
+
+def test_a_definition_read_logs_no_delivery_and_submits_no_build(
+    caplog: pytest.LogCaptureFixture,
+):
+    """The route is a lookup: a version whose files expired answers with no `datasets.delivery`
+    line, no enqueued build and no version written, while a snapshot read logs one."""
+    reader = FakeSnapshotReader(
+        versions={("spec_a", "cv1"): _version()},
+        locations={
+            ("spec_a", "cv1"): [_location(stored_at=_NOW - 3 * WORKING_TIER_RETENTION)],
+            ("spec_a", "cv2"): [_location(stored_at=_NOW)],
+        },
+    )
+    reader.versions[("spec_a", "cv2")] = _version(content_version="cv2")
+    rig = _definition_rig(reader)
+
+    with caplog.at_level(logging.INFO):
+        assert rig.client.get("/api/datasets/spec_a/cv1/definition").status_code == 200
+    assert not [r for r in caplog.records if r.getMessage().startswith("datasets.delivery")]
+    assert rig.task_client.enqueued == []
+    assert rig.version_writer.writes == []
+
+    caplog.clear()
+    with caplog.at_level(logging.INFO):
+        assert rig.client.get("/api/datasets/spec_a/cv2").status_code == 200
+    assert [r for r in caplog.records if r.getMessage().startswith("datasets.delivery")]

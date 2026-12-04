@@ -1147,6 +1147,8 @@ def caveats(
             caveat["step"] = fact.step
         if count is not None:
             caveat["count"] = count
+        if fact.reason is not MISSING:
+            caveat["reason"] = fact.reason
         caveat["text"] = caveat_text(
             caveat, steps=steps, vocabulary=words.vocabulary, grain=grain, family=words.family
         )
