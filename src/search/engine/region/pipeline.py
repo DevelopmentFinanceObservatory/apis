@@ -1710,6 +1710,7 @@ async def _run_phases(state: ResolveState) -> RegionResult:
                             entity_words=group_request_names(state),
                             entity_refs=bound_entity_refs(state),
                             listed_axes=frozenset(state.whole_listed.values()),
+                            binder_awaited=phase not in _BINDER_FREE_PHASES,
                             inferred_facts=(
                                 tuple(state.inferred_facts) if result.status == "definite" else ()
                             ),
@@ -1890,4 +1891,12 @@ _PHASES: tuple[Callable[[ResolveState], Awaitable[RegionResult | None]], ...] = 
     _phase_unit_hold_shape,
     _phase_materialise,
     _phase_outcome,
+)
+
+# The phases that run before the first binder call, `_phase_prune_and_rank`'s quantity read
+# (`phase_rank_bind._read_stated_quantity`). A terminal one of them returns is decided by
+# reads alone (`RegionResult.binder_awaited`). The early quantity read a Jev binder sends
+# before recall (`start_quantity_read`) decides nothing until that phase takes its answer.
+_BINDER_FREE_PHASES = frozenset(
+    {_phase_resolve_places, _phase_check_entities, _phase_derive_shapes}
 )

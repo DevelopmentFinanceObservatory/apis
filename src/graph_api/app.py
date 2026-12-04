@@ -24,8 +24,9 @@ Routes: `GET /healthz`, `GET /capabilities`, `GET /json-schema`, `POST /resolve`
 `GET /node/{dcid}`, `POST /nodes`, `GET /node/{dcid}/members`, `GET /roots`,
 `GET /documentation/{dcid}`, `GET /sources`, `GET /schema`, `GET /schema/terms`,
 `GET /schema/terms/un_system`, `GET /schema/usage`, `GET /schema/usage/base`,
-`GET /schema/usage/un_system`, `GET /schema/node/{dcid}`, `GET /schema/search`, and
-`POST /schema/check`, all under `/api/graph`.
+`GET /schema/usage/un_system`, `GET /schema/node/{dcid}`, `GET /schema/search`,
+`POST /schema/check`, `GET /variables` and `GET /variables/table`, all under `/api/graph`.
+`GET /variables` and `GET /variables/table` are public paths any origin may read.
 `GET /schema`, `GET /schema/terms` and `POST /schema/check` share one build per graph
 generation and code index, held in a cache the lifespan registers beside the source-document
 and node-envelope caches. `GET /schema/usage` reads each Provenance node's name and
@@ -41,7 +42,9 @@ unfinished build logs, and the first request after it joins it or builds again. 
 known generation with a truncated term listing or a document with no DFO node: the entry keeps
 that refusal, and every request answers it 500 with no build. Beside it, and under the same
 bound, it builds the UN terms body when the bound catalogue serves the UN origin
-(`warm_un_terms`). An injected graph builds on the first request.
+(`warm_un_terms`), and the variables rows and table of the bound builds (`warm_variables`),
+which a request under the same builds joins and a later build makes on its first request. An
+injected graph builds on the first request.
 
 Door classifiers return `ProblemSpec`. The door whose route raised classifies
 first (`dfo_platform.doors.classify_by_door`), so a graph read failure is logged
@@ -120,6 +123,7 @@ from graph_api.doors.schema_search import (
     new_search_executor,
 )
 from graph_api.doors.sources import build_sources_door, new_provenance_doc_cache
+from graph_api.doors.variables import build_variables_door, warm_variables
 from graph_api.node_cache import NodeEntryCache
 from graph_api.node_view import READS_AT_ONCE, NodeViewReader
 from graph_api.origin_usage import CatalogueGeneration
@@ -177,9 +181,12 @@ _CARD_DRIVERS = 2
 
 async def _warm(deps: GraphDeps, *, timeout_s: float) -> None:
     """Build the schema document and the UN terms body together, each waiting at most
-    `timeout_s` (`warm_schema`, `warm_un_terms`)."""
+    `timeout_s` (`warm_schema`, `warm_un_terms`), and beside them the variables rows and
+    table (`warm_variables`)."""
     await asyncio.gather(
-        warm_schema(deps, timeout_s=timeout_s), warm_un_terms(deps, timeout_s=timeout_s)
+        warm_schema(deps, timeout_s=timeout_s),
+        warm_un_terms(deps, timeout_s=timeout_s),
+        warm_variables(deps.coverage),
     )
 
 
@@ -264,6 +271,7 @@ def graph_surface(
             build_schema_door(),
             build_schema_search_door(),
             build_members_door(),
+            build_variables_door(),
             build_node_door(),
         )
 
@@ -660,4 +668,5 @@ def graph_surface(
             key: endpoint for door in doors for key, endpoint in door.registry_endpoints.items()
         },
         request_scope=request_scope,
+        public_paths=frozenset(path for door in doors for path in door.public_paths),
     )

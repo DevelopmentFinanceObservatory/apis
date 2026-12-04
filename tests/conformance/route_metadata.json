@@ -776,6 +776,24 @@
   {
     "has_description": false,
     "method": "GET",
+    "name": "list_variables",
+    "operation_id": "graph_list_variables",
+    "path": "/api/graph/variables",
+    "summary": "List Variables",
+    "surface": "graph"
+  },
+  {
+    "has_description": true,
+    "method": "GET",
+    "name": "get_variables_table",
+    "operation_id": "graph_get_variables_table",
+    "path": "/api/graph/variables/table",
+    "summary": "Get Variables Table",
+    "surface": "graph"
+  },
+  {
+    "has_description": false,
+    "method": "GET",
     "name": "get_capabilities",
     "operation_id": "presentation_get_capabilities",
     "path": "/api/presentation/capabilities",

@@ -1,7 +1,7 @@
 """Build `GET /api/graph/capabilities` from enforced limits and live deployment facts.
 
 The published limits use the same constants as their guards. The `resolve`, `node`,
-`members`, `roots`, `sources`, `json_schema`, `schema`, and `schema_search` doors are live. `node_shape_gaps` and
+`members`, `roots`, `variables`, `sources`, `json_schema`, `schema`, and `schema_search` doors are live. `node_shape_gaps` and
 `source_document_gaps` publish the member paths each door always gaps: on the node route, the
 measure's definition of every variable with a measure
 (`graph_api.card_definition.MEASURE_DEFINITION_GAP`). Every other source-document member is
@@ -49,6 +49,7 @@ _DOORS: tuple[str, ...] = (
     "node",
     "members",
     "roots",
+    "variables",
     "sources",
     "json_schema",
     "schema",
@@ -94,7 +95,10 @@ class CapabilityDoor(BaseModel):
     """One door's liveness in this deployment."""
 
     name: str = Field(
-        description="resolve, node, members, roots, sources, json_schema, schema, or schema_search"
+        description=(
+            "resolve, node, members, roots, variables, sources, json_schema, schema, or "
+            "schema_search"
+        )
     )
     live: bool = Field(description="whether this deployment serves this door")
 
