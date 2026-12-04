@@ -652,7 +652,6 @@ def build_no_data_part(
     reading_facts: Mapping[str, Sequence[DepartureFact]] = NO_READING_FACTS,
     request_words: bool = True,
     source_code_refusal: SourceCodeRefusal | None = None,
-    restated_departures: Sequence[Departure] | None = None,
 ) -> NoDataPart:
     """Build a no-data part with optional grounded near-matches.
 
@@ -703,8 +702,6 @@ def build_no_data_part(
     `scope_limited` departure (`departures.scope_limited_fact`).
     A part whose ``reason`` is unresolved (`NoData.category`) ran no check, so it carries
     only `operation_not_applied`, the one departure about Search itself.
-    ``restated_departures`` are the departures a dataset_resubmit placeholder restates
-    (`RegionResult.posted_departures`), which the part states in place of its own.
     """
     shown_alternate = (
         alternate_match
@@ -742,16 +739,12 @@ def build_no_data_part(
             measure_noun=_heading(shown_alternate).heading.noun.inline_text,
             variable_text=variable_text,
         )
-    departures = (
-        list(restated_departures)
-        if restated_departures is not None
-        else part_departures(
-            facts,
-            family=_heading(flagged_match).heading.family if flagged_match else None,
-            shown=[flagged_match] if flagged_match else [],
-            shows_data=False,
-            request_words=request_words,
-        )
+    departures = part_departures(
+        facts,
+        family=_heading(flagged_match).heading.family if flagged_match else None,
+        shown=[flagged_match] if flagged_match else [],
+        shows_data=False,
+        request_words=request_words,
     )
     # ``model_copy`` preserves each near-match's concrete subclass. These casts reflect it.
     if nearest_real:

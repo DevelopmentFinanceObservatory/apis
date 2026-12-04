@@ -42,7 +42,6 @@ from search.heading.departure_fact import DepartureFact, StatedDirection
 from search.models import (
     AskedExclusion,
     Assumption,
-    Departure,
     EntityRoleKey,
     GraphRef,
     NearestRealSpec,
@@ -348,11 +347,6 @@ class RegionResult:
     # answer posts again as its entry (`Part.entry`), so the part stays editable. None on
     # every other door and entry kind.
     posted_entry: ResubmitIdentityEntry | None = None
-    # The departures a dataset_resubmit placeholder entry restates for its no_data part
-    # (`ResubmitPlaceholderEntry.departures`), which the part states unchanged. None on
-    # every other door and entry, and on a placeholder posting none, whose part states the
-    # departures its outcome gives.
-    posted_departures: tuple[Departure, ...] | None = None
     # The member provenances the part's source mentions exclude (`SourceScope.excluded`), or
     # those a dataset resubmit entry echoes (`ResubmitIdentityEntry.excluded_sources`), on
     # every result of the part. A scope rebuilt over its answer reads them

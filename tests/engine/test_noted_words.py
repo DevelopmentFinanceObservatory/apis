@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import logging
+from typing import cast
 
 import pytest
 
@@ -31,8 +32,10 @@ from search.engine.asked import (
 from search.engine.binders import GeminiBinder
 from search.engine.extract import DateRequest
 from search.engine.quantity_read import QuantityOutput
+from search.engine.region import pipeline
 from search.engine.region.codes import SLOT_DEFAULTED
 from search.engine.region.pipeline import resolve_variable
+from search.engine.region.state import ResolveState
 from search.engine.sources.wire import _reading_asked
 from search.models import (
     MAX_NOTED_WORD_CHARS,
@@ -50,6 +53,7 @@ from search.models import (
     ResubmitCandidatesEntry,
     ResubmitIdentityEntry,
     TimeWindow,
+    Warning,
 )
 from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from tests.engine._binders import MenuRecordingBinder, elected_reply
@@ -80,6 +84,7 @@ from tests.engine.test_recall_reading_families import (
     _obligation,
 )
 from tests.engine.test_rival_held_qualifiers import _Reply
+from tests.engine.test_same_shape import _role_bound_region
 from tests.fixtures import make_resolver
 from tests.graph_release.support import serving_index
 
@@ -895,3 +900,25 @@ def test_a_candidates_part_states_a_note_on_the_reading_it_is_true_of(
     assert isinstance(part, CandidatesPart), part
     assert one in {spec.spec_id for spec in part.candidates.specs}
     assert _scoped_notes(part.warnings) == noted
+
+
+def test_a_definite_answer_states_each_note_once_however_many_specs_serve_it(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A definite answer whose two specs are each served from a dataset noting "aid"
+    states the note once, unscoped, as one part."""
+    note = Warning(code=SLOT_DEFAULTED, severity="warn", message="Counts OOF as well as ODA.")
+    monkeypatch.setattr(pipeline, "question_noted_words", lambda _state: ("aid",))
+    monkeypatch.setattr(pipeline, "noted_warnings", lambda _spec, _words, spec_id: [note])
+    region = _role_bound_region(
+        "country/KEN", origin_dcids=frozenset({"country/FRA"}), earliest_index=0
+    )
+    other = _role_bound_region(
+        "country/UGA", origin_dcids=frozenset({"country/FRA"}), earliest_index=0
+    )
+    region = dataclasses.replace(region, specs=(region.spec, other.spec))
+
+    stated = pipeline._stating_noted_words(region, cast("ResolveState", None))
+
+    assert stated.noted_warnings == (note,)
+    assert [w for w in stated.warnings if w.code == SLOT_DEFAULTED] == [note]

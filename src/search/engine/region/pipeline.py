@@ -1587,8 +1587,9 @@ def _stating_noted_words(result: RegionResult, state: ResolveState) -> RegionRes
     """`result`, the outcome of the pass `state` resolved, stating the note each dataset a
     reading of it is served from declares on the words of the part some declared dataset
     notes (`phase_rank_bind.question_noted_words`, `asked.noted_warnings`): a definite
-    answer's unscoped, and each reading's of a candidates part under its spec_id, so a
-    reading served from a dataset noting none of the words states none. The words and the
+    answer's unscoped, each note once however many of its specs are served from a dataset
+    declaring it, and each reading's of a candidates part under its spec_id, so a reading
+    served from a dataset noting none of the words states none. The words and the
     stated notes ride on the result (`RegionResult.noted_words`,
     `RegionResult.noted_warnings`), which its `asked.question` records once, as words. A
     refusal states no note."""
@@ -1598,10 +1599,13 @@ def _stating_noted_words(result: RegionResult, state: ResolveState) -> RegionRes
     if not words:
         return result
     scoped = result.status == "candidates"
+    # An unscoped note is the same warning on every spec that serves it, so it is stated once.
     noted = tuple(
-        warning
-        for spec in result.specs
-        for warning in noted_warnings(spec, words, spec_id=spec.spec_id if scoped else None)
+        {
+            (warning.message, warning.spec_id): warning
+            for spec in result.specs
+            for warning in noted_warnings(spec, words, spec_id=spec.spec_id if scoped else None)
+        }.values()
     )
     return dataclasses.replace(
         result,

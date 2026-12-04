@@ -53,6 +53,7 @@ from search.engine.source_scope import read_provenances
 from search.engine.unit.refs import expressible as _unit_request_expressible
 from search.engine.unit.refs import satisfies as _unit_request_satisfies
 from search.models import (
+    AskedSet,
     BaseIdentity,
     Binding,
     BindingSet,
@@ -768,6 +769,86 @@ def resubmit_named_groups(
             len(members),
         )
     return tuple(named)
+
+
+def confirmed_named_sets(
+    recorded: Sequence[AskedSet], *, graph: EngineGraphClient, deadline: float | None
+) -> list[AskedSet | None]:
+    """Each set of a posted question record (`AskedQuestion.named_sets`) as the graph or the
+    membership registry confirms it, in `recorded` order, `None` for one neither confirms.
+
+    A set posting a dcid (`EntityGroup.ref`) is kept when that node's members, the
+    membership policy's for a group or region it holds (`_policy_members`) and the graph's
+    otherwise (`_graph_members`), are the posted members, and it takes the graph's label and
+    type for the node. A set posting only a `group_id` is kept when the registry's members
+    under the default projection are the posted members, and takes the registry's label. A
+    kept set carries no other posted field of its group, and a set posting neither, or one
+    the graph gives no label for, drops. The reads run as `resubmit_named_groups` runs them:
+    labels and types under the fail-open budget, members under the request's deadline, and
+    a lost read drops the sets it covers. Each dropped set is logged at info."""
+    confirmed: list[AskedSet | None] = [None] * len(recorded)
+    by_ref: dict[str, list[int]] = {}
+    for index, item in enumerate(recorded):
+        group = item.group
+        if group.ref is not None:
+            by_ref.setdefault(group.ref, []).append(index)
+        elif group.group_id is not None:
+            confirmed[index] = _registry_set(item)
+        else:
+            logger.info("resubmit dropped set %r: it names no graph node or group", group.label)
+    if not by_ref:
+        return confirmed
+    dcids = sorted(by_ref)
+    membership = shared_membership_policy()
+    members = _policy_members(dcids, membership)
+    budget = settings().fail_open_read_budget_s
+    labels: dict[str, str] | None = None
+    types: dict[str, str] | None = None
+    with fail_open_reads("named set labels", budget_s=budget, about={"dcids": dcids}):
+        labels = graph.node_labels_batch(dcids)
+    with fail_open_reads("named set types", budget_s=budget, about={"dcids": dcids}):
+        types = {dcid: found[0] for dcid, found in graph.node_types_batch(dcids).items()}
+    if labels is None or types is None:
+        return confirmed
+    if rest := [dcid for dcid in dcids if dcid not in members]:
+        try:
+            members |= _graph_members(rest, graph=graph, membership=membership, deadline=deadline)
+        except GraphInfraError as exc:
+            logger.warning("resubmit dropped sets %s: members read failed: %s", rest, exc)
+            note_lost_read("named set members", exc)
+    for dcid, indices in by_ref.items():
+        label = labels.get(dcid)
+        for index in indices:
+            item = recorded[index]
+            if label is None or members.get(dcid) != frozenset(item.members):
+                logger.info("resubmit dropped set %s: the graph does not confirm it", dcid)
+                continue
+            confirmed[index] = item.model_copy(
+                update={"group": EntityGroup(ref=dcid, label=label, entity_type=types.get(dcid))}
+            )
+    return confirmed
+
+
+def _registry_set(item: AskedSet) -> AskedSet | None:
+    """`item`, a set posting a `group_id` and no dcid, with the registry's label where the
+    registry's members under the default projection are its members, else `None`."""
+    group_id = item.group.group_id
+    assert group_id is not None, "only a set posting a group_id is read from the registry"
+    try:
+        registry_group = shared_memberships().groups.get(group_id)
+    except UnknownMembership:
+        registry_group = None
+    held = None if registry_group is None else registry_group.members()
+    if (
+        registry_group is None
+        or not isinstance(held, tuple)
+        or frozenset(held) != set(item.members)
+    ):
+        logger.info("resubmit dropped set %s: the registry does not confirm it", group_id)
+        return None
+    return item.model_copy(
+        update={"group": EntityGroup(label=registry_group.label, group_id=group_id)}
+    )
 
 
 def _whole_named_groups(

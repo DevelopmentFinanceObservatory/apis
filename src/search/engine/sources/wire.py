@@ -26,13 +26,12 @@ from typing import TYPE_CHECKING, cast
 
 from code_index.composites import provenance_datasets
 from code_index.shared import get_index
-from search.engine.asked import QuestionInputs, part_asked
+from search.engine.asked import QuestionInputs, note_left_out, part_asked
 from search.engine.deadline import _await_bounded
 from search.engine.envelope import now_ms, with_step_timing
 from search.engine.spec_id import identity_spec_id
 from search.models import (
     _PARSED_MAX_RAW_QUERY_CHARS,
-    MAX_PLACEHOLDER_DEPARTURES,
     MAX_PLACEHOLDER_WARNINGS,
     BaseIdentity,
     CandidatesPart,
@@ -58,6 +57,7 @@ from search.models import (
     ResubmitPlaceholderEntry,
     Spec,
     UnsupportedPart,
+    Warning,
     dataset_options,
 )
 from search.scope.composite import composite_exclusions
@@ -376,6 +376,7 @@ def _part_entry(
                 "excluded_sources": sorted(excluded),
             }
         )
+    warnings = _placeholder_warnings(part)
     if isinstance(part, NoDataPart):
         return ResubmitPlaceholderEntry(
             variable_text=variable_text,
@@ -385,8 +386,7 @@ def _part_entry(
             operations=operations,
             origin=origin,
             excluded_sources=sorted(excluded),
-            warnings=list(part.warnings)[:MAX_PLACEHOLDER_WARNINGS],
-            departures=list(part.departures)[:MAX_PLACEHOLDER_DEPARTURES] or None,
+            warnings=warnings,
         )
     unsupported = cast("UnsupportedPart", part)
     return ResubmitPlaceholderEntry(
@@ -395,8 +395,17 @@ def _part_entry(
         code=unsupported.unsupported.code,
         separate=part.separate,
         operations=operations,
-        warnings=list(part.warnings)[:MAX_PLACEHOLDER_WARNINGS],
+        warnings=warnings,
     )
+
+
+def _placeholder_warnings(part: Part) -> list[Warning]:
+    """The warnings a placeholder entry restating `part` carries: its own, the first
+    `MAX_PLACEHOLDER_WARNINGS` of them, with any left out logged once per request
+    (`asked.note_left_out`), since the rebuilt part no longer states them."""
+    warnings = list(part.warnings)
+    note_left_out("placeholder entry", "warnings", len(warnings) - MAX_PLACEHOLDER_WARNINGS)
+    return warnings[:MAX_PLACEHOLDER_WARNINGS]
 
 
 def _asked_identity(identity: BaseIdentity, asked: PartAsked | None) -> BaseIdentity:

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import time
 from collections.abc import Sequence
 from types import SimpleNamespace
@@ -21,7 +22,7 @@ import pytest
 from code_index.shared import get_index
 from search.engine import core as search_core
 from search.engine import enrichment
-from search.engine.asked import measure_id
+from search.engine.asked import measure_id, noting_left_out_once
 from search.engine.config import settings as search_settings
 from search.engine.entry import raw_text
 from search.engine.envelope import make_query_echo
@@ -36,6 +37,7 @@ from search.engine.sources.mint import GreyedSource, MintedSource, SourceOffer
 from search.engine.sources.wire import with_sources
 from search.engine.spec_id import identity_spec_id
 from search.models import (
+    MAX_PLACEHOLDER_WARNINGS,
     AskedExclusion,
     AskedOrganisation,
     BaseIdentity,
@@ -46,6 +48,7 @@ from search.models import (
     IdentityBindingSet,
     IdentityBindingValue,
     IdentityWindowRange,
+    NoData,
     NoDataPart,
     OriginPublisher,
     ParsedEntity,
@@ -63,9 +66,11 @@ from search.models import (
     ResubmitEntry,
     ResubmitIdentityEntry,
     ResubmitParsedEntry,
+    ResubmitPlaceholderEntry,
     SlotOption,
     SourceMention,
     Spec,
+    Warning,
 )
 from tests.conftest import base_response, minimal_spec
 from tests.engine._fake_coverage import patch_coverage
@@ -2248,3 +2253,32 @@ def test_a_replay_and_a_click_keep_the_responses_not_applied_qualifier():
     assert offered
     for row in offered:
         assert _response_warnings(replayed(cast("DatasetResubmitInput", row.request))) == stated
+
+
+def test_a_placeholder_entry_logs_the_warnings_it_leaves_out_once_per_request(
+    caplog: pytest.LogCaptureFixture,
+):
+    """A no_data part stating more warnings than a placeholder entry carries posts the
+    first `MAX_PLACEHOLDER_WARNINGS` of them and logs the count left out at WARNING, once
+    in a request however many entries leave some out."""
+    warnings = [
+        Warning(code="slot_defaulted", severity="info", message=f"note {n}") for n in range(40)
+    ]
+    part = NoDataPart(
+        status="no_data",
+        no_data=NoData(reason="entity_not_resolved"),
+        variable_text="aid",
+        warnings=warnings,
+    )
+
+    with caplog.at_level(logging.WARNING, logger="search.engine.asked"), noting_left_out_once():
+        entries = [wire_module.with_entry(part, None).entry for _ in range(2)]
+
+    for entry in entries:
+        assert isinstance(entry, ResubmitPlaceholderEntry)
+        assert entry.warnings == warnings[:MAX_PLACEHOLDER_WARNINGS]
+    assert [
+        (log.record, log.field, log.left_out)
+        for log in caplog.records
+        if log.name == "search.engine.asked"
+    ] == [("placeholder entry", "warnings", 40 - MAX_PLACEHOLDER_WARNINGS)]

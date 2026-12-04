@@ -1456,10 +1456,14 @@ def _finalize_merged_region(
     )
     facet_warnings = (facet_warning,) if facet_warning is not None else ()
     # The merged answer is one part whose `asked` records every member's question, so a
-    # side or whole population any member named reads as named, and its unpublished
+    # side or whole population any member named reads as named, with the parties every
+    # member's text named, and its unpublished
     # wholes are read against the merged Spec, as a rebuilt part reads them
     # (`asked.restored_question`).
-    whole_named = {text: parties for r in group for text, parties in r.whole_named.items()}
+    whole_named = {
+        text: tuple(dict.fromkeys(party for r in group for party in r.whole_named.get(text, ())))
+        for text in dict.fromkeys(text for r in group for text in r.whole_named)
+    }
     unpublished = whole_total_unpublished_facts(merged_spec, whole_named)
     merged = dataclasses.replace(
         group[0],
@@ -1481,7 +1485,7 @@ def _finalize_merged_region(
         unpublished_whole_facts=({merged_spec.spec_id: tuple(unpublished)} if unpublished else {}),
         # The merged answer states every member's notes, so its `asked` records each word.
         noted_words=tuple(dict.fromkeys(word for r in group for word in r.noted_words)),
-        noted_warnings=tuple(dict.fromkeys(w for r in group for w in r.noted_warnings)),
+        noted_warnings=_dedupe_merged_warnings([w for r in group for w in r.noted_warnings]),
         # A fact survives with its warning, so every member's facts carry over.
         departure_facts={key: fact for r in group for key, fact in r.departure_facts.items()},
         measure_partition=measure_partition,

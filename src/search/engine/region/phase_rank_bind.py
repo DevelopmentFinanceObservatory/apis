@@ -3688,9 +3688,10 @@ def dataset_noted_words(
     Climate Finance.
 
     The family election reads one beside a rival only on a family that reads a phrase of its
-    own codes the rival does not read (`bound_values.elect_five_tuple_family`), so "aid attributed to donors" keeps DAC2a's
-    imputed line beside the climate table, which reads only the measure DAC2a reads too.
-    Recall reads none, so "aid to Kenya" draws no climate finance table into its pool."""
+    own codes the rival does not read (`bound_values.elect_five_tuple_family`), so "aid
+    attributed to donors" keeps DAC2a's imputed line beside the climate table, which reads
+    only the measure DAC2a reads too. Recall reads none, so "aid to Kenya" draws no climate
+    finance table into its pool."""
     datasets = declared_datasets(shape, index)
     if not datasets:
         return ()

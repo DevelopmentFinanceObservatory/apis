@@ -34,6 +34,7 @@ from search.models import (
     SlotValue,
     StatVar,
     TimeWindow,
+    Warning,
 )
 from tests.engine._conjoin_fixtures import _region
 from tests.engine.test_conjoin_measure_merge import _RECIPIENT_PROP, _gr, _recipient_only_shape
@@ -234,7 +235,8 @@ def test_a_merged_answer_keeps_every_members_departure_facts():
 
 def test_a_merged_answer_records_every_members_question():
     """A merged answer is one part whose `asked` records each member's question: the places
-    every member's texts bound and each whole population any member named. Its unpublished
+    every member's texts bound and each whole population any member named, with the parties
+    every member named for its text, and each note any member states, once. Its unpublished
     wholes are read against the merged Spec, as a rebuilt part reads them, so a fact a
     member held for its own Spec is not the merged answer's. The fixture's StatVars belong
     to no dataset the code index lists, so the merged Spec states none."""
@@ -247,15 +249,19 @@ def test_a_merged_answer_records_every_members_question():
     unpublished = DepartureFact(
         code="whole_total_unpublished", binding_ref="origin:", asked="all donors"
     )
+    note = Warning(code="slot_defaulted", severity="warn", message="Counts OOF as well as ODA.")
     first = dataclasses.replace(
         first,
         entity_refs={"Kenya": ("country/KEN",)},
+        whole_named={"all donors": ("DACOfficialDonors",)},
         unpublished_whole_facts={first.spec.spec_id: (unpublished,)},
+        noted_warnings=(note,),
     )
     second = dataclasses.replace(
         second,
         entity_refs={"Uganda": ("country/UGA",)},
-        whole_named={"all donors": ("DACOfficialDonors", "DACPrivateDonors")},
+        whole_named={"all donors": ("DACPrivateDonors",)},
+        noted_warnings=(note,),
     )
 
     (merged,), _ = collapse_same_shape([first, second])
@@ -263,6 +269,7 @@ def test_a_merged_answer_records_every_members_question():
     assert merged.entity_refs == {"Kenya": ("country/KEN",), "Uganda": ("country/UGA",)}
     assert merged.whole_named == {"all donors": ("DACOfficialDonors", "DACPrivateDonors")}
     assert merged.unpublished_whole_facts == {}
+    assert merged.noted_warnings == (note,)
 
 
 def _where_bound_spec_with_member_count(

@@ -19,8 +19,10 @@ from typing import Any
 import pytest
 
 from search.engine.entry import dataset_entries
+from search.engine.errors import EngineInputError
 from search.engine.region.codes import SLOT_DEFAULTED
 from search.models import (
+    AskedSet,
     DatasetResubmitInput,
     DefinitePart,
     IdentityWindowRange,
@@ -167,11 +169,17 @@ def test_a_verbatim_replay_states_the_first_answers_departures(
     assert [_departures(part) for part in replayed] == [_departures(part) for part in first]
 
 
-# The scenarios whose first answer states a departure apis#635 lists as not restated on a
-# rebuilt part, by code.
-_UNRESTORED: dict[str, frozenset[str]] = {
-    "income-alternate-role-cannot-take-the-place": frozenset({"direction_discarded"}),
-    "named-directed-reelect": frozenset({"direction_discarded"}),
+# The scenarios whose first answer states a departure a rebuilt part does not state again,
+# by code, with the issue that tracks it: a direction the question discarded (apis#635),
+# and a no_data part's sources the origin registry withholds, which a placeholder entry
+# states only from a read it does not make (apis#637).
+_UNRESTORED: dict[str, tuple[frozenset[str], str]] = {
+    "income-alternate-role-cannot-take-the-place": (
+        frozenset({"direction_discarded"}),
+        "apis#635",
+    ),
+    "named-directed-reelect": (frozenset({"direction_discarded"}), "apis#635"),
+    "named-withheld-unlisted-source": (frozenset({"entity_unavailable"}), "apis#637"),
 }
 
 
@@ -203,6 +211,36 @@ def _stated(part: Part, *, without: frozenset[str] = frozenset()) -> tuple[Depar
     return departures, [w.message for w in part.warnings if w.code == SLOT_DEFAULTED]
 
 
+def _scenario_first(
+    scenario_id: str, monkeypatch: pytest.MonkeyPatch, search_settings: Any
+) -> list[Part]:
+    """The parts `scenario_id`'s first answer gives, each carrying its entry, with the
+    scenario's settings and coverage bound for a resubmit."""
+    scenario = scenarios._SCENARIOS[scenario_id]
+    scenarios._patch_settings(scenario, search_settings)
+    first = list(scenarios._response(scenarios._resolve(scenario), scenario.query).parts)
+    assert all(part.entry is not None for part in first)
+    patch_coverage(monkeypatch, list(scenario.coverage_rows), role_names=scenarios._ROLE_NAMES)
+    return first
+
+
+def _scenario_post(scenario_id: str, entries: list[Any]) -> list[Part]:
+    """The parts the dataset_resubmit door answers for `entries` over `scenario_id`'s graph."""
+    scenario = scenarios._SCENARIOS[scenario_id]
+    graph = scenarios._scenario_graph(scenario)
+    with scenarios._index_sourced(scenario.index_sourced):
+        response = offline_resolve(
+            ResolveRequest(input=DatasetResubmitInput(entries=entries)),
+            graph=graph,
+            sdmx=FakeSdmxClient(
+                observations={}, availability={}, scope_availability=graph.scope_availability
+            ),
+            materialise_graph=scenarios._materialise_graph(graph, scenario),
+        )
+    assert isinstance(response, Resolution), response
+    return list(response.parts)
+
+
 @pytest.mark.usefixtures("_scenario_world")
 @pytest.mark.parametrize("scenario_id", sorted(json.loads(scenarios._SNAPSHOT.read_text())))
 def test_a_verbatim_replay_of_a_recorded_first_answer_states_its_departures_and_notes(
@@ -211,34 +249,67 @@ def test_a_verbatim_replay_of_a_recorded_first_answer_states_its_departures_and_
     """Each first answer `tests/fixtures/first_answer_place_scenarios.json` records, posted
     back as its part's entry over the scenario's graph and coverage, states the departures
     and dataset notes the first answer stated, field by field: a definite part's from its
-    question record, a refusal's from its placeholder entry. A scenario `_UNRESTORED` lists
-    states every other departure again and drops those codes, which apis#635 tracks."""
-    scenario = scenarios._SCENARIOS[scenario_id]
-    scenarios._patch_settings(scenario, search_settings)
-    first = list(scenarios._response(scenarios._resolve(scenario), scenario.query).parts)
-    assert all(part.entry is not None for part in first)
-    patch_coverage(monkeypatch, list(scenario.coverage_rows), role_names=scenarios._ROLE_NAMES)
-    graph = scenarios._scenario_graph(scenario)
-    with scenarios._index_sourced(scenario.index_sourced):
-        response = offline_resolve(
-            ResolveRequest(input=DatasetResubmitInput(entries=[part.entry for part in first])),
-            graph=graph,
-            sdmx=FakeSdmxClient(
-                observations={}, availability={}, scope_availability=graph.scope_availability
-            ),
-            materialise_graph=scenarios._materialise_graph(graph, scenario),
-        )
-    assert isinstance(response, Resolution), response
-
-    unrestored = _UNRESTORED.get(scenario_id, frozenset())
-    replayed = list(response.parts)
+    question record, a refusal's from the outcome its placeholder entry restates. A
+    scenario `_UNRESTORED` lists states every other departure again and drops those codes,
+    which the issue it names tracks."""
+    first = _scenario_first(scenario_id, monkeypatch, search_settings)
+    unrestored, issue = _UNRESTORED.get(scenario_id, (frozenset(), ""))
+    replayed = _scenario_post(scenario_id, [part.entry for part in first])
     assert [_stated(part, without=unrestored) for part in replayed] == [
         _stated(part, without=unrestored) for part in first
     ]
     if unrestored:
         # Restoring the code makes the replay whole; drop the scenario from `_UNRESTORED`.
         assert [_stated(part) for part in replayed] != [_stated(part) for part in first]
-        pytest.xfail(f"a rebuilt part does not state {', '.join(sorted(unrestored))} (apis#635)")
+        pytest.xfail(f"a rebuilt part does not state {', '.join(sorted(unrestored))} ({issue})")
+
+
+def _with_sets(
+    entry: Any, edit: Callable[[list[AskedSet]], list[AskedSet]]
+) -> ResubmitIdentityEntry:
+    """`entry`, an identity entry, with the sets its question record names as `edit`
+    returns them."""
+    assert isinstance(entry, ResubmitIdentityEntry)
+    assert entry.asked is not None
+    assert entry.asked.question is not None
+    question = entry.asked.question
+    assert question.named_sets
+    edited = question.model_copy(update={"named_sets": edit(question.named_sets)})
+    return entry.model_copy(update={"asked": entry.asked.model_copy(update={"question": edited})})
+
+
+@pytest.mark.usefixtures("_scenario_world")
+def test_a_posted_set_states_what_the_graph_confirms_of_it(
+    monkeypatch: pytest.MonkeyPatch, search_settings
+):
+    """ "Mortality count in Africa and Norway" counts Africa's members without values against
+    Africa. An entry posting the set under another label states the graph's label for the
+    node, as the first answer did. An entry posting members the graph does not hold for the
+    node drops the set, so its members without values are named one by one, as from an
+    entry recording no set."""
+    scenario_id = "named-region-and-country"
+    (first,) = _scenario_first(scenario_id, monkeypatch, search_settings)
+    entry = first.entry
+
+    relabelled = _with_sets(
+        entry,
+        lambda sets: [
+            s.model_copy(update={"group": s.group.model_copy(update={"label": "X"})}) for s in sets
+        ],
+    )
+    (forged_label,) = _scenario_post(scenario_id, [relabelled])
+    assert _stated(forged_label) == _stated(first)
+
+    unheld = _with_sets(
+        entry,
+        lambda sets: [
+            s.model_copy(update={"members": sorted([scenarios._GHA, scenarios._NOR])}) for s in sets
+        ],
+    )
+    (forged_members,) = _scenario_post(scenario_id, [unheld])
+    (none_named,) = _scenario_post(scenario_id, [_with_sets(entry, lambda _: [])])
+    assert _stated(none_named) != _stated(first)
+    assert _stated(forged_members) == _stated(none_named)
 
 
 def test_a_click_keeps_every_other_parts_departures(monkeypatch: pytest.MonkeyPatch):
@@ -410,6 +481,45 @@ def test_a_bare_identity_post_records_no_question(monkeypatch: pytest.MonkeyPatc
     assert isinstance(bare, DefinitePart), bare
     assert bare.asked is not None
     assert bare.asked.question is None
+
+
+@pytest.mark.parametrize(
+    "parties",
+    [
+        pytest.param(["notAParty"], id="unknown-party"),
+        pytest.param(["AsianDevelopmentBank"], id="party-on-both-sides"),
+        pytest.param(["AdaptationFund", "DACAfrica"], id="parties-on-different-sides"),
+    ],
+)
+def test_a_population_the_index_cannot_place_on_one_side_refuses(
+    parties: list[str], monkeypatch: pytest.MonkeyPatch
+):
+    """ "ODA from all donors to Ethiopia" records the population "all donors" with its
+    parties. An entry posting parties the code index holds no row for, one it publishes on
+    both sides, or parties on different sides refuses at the population, as invalid input
+    and before any read."""
+    world._coverage(monkeypatch)
+    (first,) = _ask(_oda(world._TO_ETHIOPIA, _ALL_DONORS), members=world._CRS_ONLY)
+    entry = first.entry
+    assert isinstance(entry, ResubmitIdentityEntry)
+    assert entry.asked is not None
+    assert entry.asked.question is not None
+    (population,) = entry.asked.question.whole_named
+    question = entry.asked.question.model_copy(
+        update={"whole_named": [population.model_copy(update={"parties": parties})]}
+    )
+    forged = entry.model_copy(
+        update={"asked": entry.asked.model_copy(update={"question": question})}
+    )
+
+    with pytest.raises(EngineInputError) as refused:
+        _post([forged], members=world._CRS_ONLY)
+
+    assert (refused.value.status, refused.value.code, refused.value.pointer) == (
+        422,
+        "request_invalid",
+        "/input/entries/0/asked/question/whole_named/0/parties",
+    )
 
 
 _GERMANY = {"text": "Germany"}

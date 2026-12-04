@@ -17,7 +17,6 @@ from code_index.scope_conventions import RolePopulation
 from .asked import PartAsked
 from .assumption import Assumption
 from .base import StrictModel
-from .departure import Departure
 from .entity import EntityGroup
 from .envelope import Warning
 from .identity import BaseIdentity, IdentityString
@@ -733,9 +732,8 @@ class WholeRequest(StrictModel):
 
 # The provenance options one Spec lists (config's max_options).
 _RESUBMIT_MAX_PUBLISHERS = 500
-# The warnings and the departures a restated placeholder part states again.
+# The warnings a restated placeholder part states again.
 MAX_PLACEHOLDER_WARNINGS = 32
-MAX_PLACEHOLDER_DEPARTURES = 32
 # The spec_ids an origin's equivalent sources answer: one per declared dataset publishing
 # its quantity, at most `MAX_EXCLUDED_DATASETS`, kept across two listings.
 MAX_ORIGIN_OFFERS = 64
@@ -1127,18 +1125,6 @@ class ResubmitPlaceholderEntry(StrictModel):
             "states none"
         ),
     )
-    departures: list[Departure] | None = Field(
-        default=None,
-        exclude_if=_is_none,
-        max_length=MAX_PLACEHOLDER_DEPARTURES,
-        description=(
-            "the departures the restated no_data part stated, which the rebuilt part states "
-            "again unchanged, as it states its warnings: a no_data part's departures rest on "
-            "reads a placeholder does not make, such as the sources the origin registry "
-            "withholds. null, the default, posted for a part stating none and by an entry "
-            "issued before this field, states the departures the restated outcome gives"
-        ),
-    )
 
     @model_validator(mode="after")
     def _check_status_reason_code_pairing(self) -> ResubmitPlaceholderEntry:
@@ -1152,8 +1138,6 @@ class ResubmitPlaceholderEntry(StrictModel):
                 raise ValueError("code is required when status is unsupported")
             if self.reason is not None:
                 raise ValueError("reason must not be posted when status is unsupported")
-            if self.departures is not None:
-                raise ValueError("departures must not be posted when status is unsupported")
         return self
 
 

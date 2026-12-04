@@ -31,6 +31,7 @@ from code_index.scope_conventions import NETTING_BASIS_SLOT, BasisMeasure
 from code_index.shared import get_index, get_measure_index
 from dfo_platform.roles import role_key_axis
 from search.engine.departures import direction_inferred, served_datasets
+from search.engine.errors import EngineInputError
 from search.engine.region.codes import SLOT_DEFAULTED
 from search.engine.region.source_choice import asked_exclusion_warnings
 from search.engine.region.whole_totals import whole_total_unpublished_facts
@@ -498,6 +499,32 @@ def restored_question[R: RegionResult](region: R, asked: PartAsked | None, *, co
     )
 
 
+def refuse_inconsistent_populations(question: AskedQuestion, *, pointer: str) -> None:
+    """Refuse a posted record whose whole populations (`AskedQuestion.whole_named`) the code
+    index cannot place on one flow side: a party it holds no row for, one published on no
+    axis or on both (`PartyRow.sole_axis`), or parties on different sides.
+    `restored_question` reads each population's side off its parties, so such a record
+    would fail there. `pointer` is the record's JSON pointer in the request.
+
+    Raises:
+        EngineInputError: request_invalid, 422, at the population's `parties`.
+    """
+    parties = get_index().parties
+    for index, population in enumerate(question.whole_named):
+        rows = [parties.get(dcid) for dcid in population.parties]
+        try:
+            axes = {row.sole_axis() for row in rows if row is not None}
+        except ValueError:
+            axes = set()
+        if None in rows or len(axes) != 1:
+            raise EngineInputError(
+                "a whole population names parties the code index does not place on one flow side",
+                code="request_invalid",
+                status=422,
+                pointer=f"{pointer}/whole_named/{index}/parties",
+            )
+
+
 def _with_named_sets(spec: Spec, recorded: Sequence[AskedSet]) -> Spec:
     """`spec` naming each set of `recorded` whose every member the recorded role of its
     identity binds, and none at its own node, as the first answer's Spec named it
@@ -580,8 +607,10 @@ def _asked_direction(direction: StatedDirection | None) -> AskedDirection | None
     )
 
 
-_LEFT_OUT: ContextVar[set[str] | None] = ContextVar("search_asked_left_out", default=None)
-"""The record fields that have left an entry out over a bound in the bound request
+_LEFT_OUT: ContextVar[set[tuple[str, str]] | None] = ContextVar(
+    "search_asked_left_out", default=None
+)
+"""The records and fields that have left an entry out over a bound in the bound request
 (`noting_left_out_once`). The request's threads share the set, so `_left_out_lock` guards
 it."""
 
@@ -590,7 +619,7 @@ _left_out_lock = threading.Lock()
 
 @contextmanager
 def noting_left_out_once() -> Iterator[None]:
-    """Bind a record of the question-record fields that have left an entry out over a bound,
+    """Bind a record of the fields that have left an entry out over a bound (`note_left_out`),
     or keep the one bound, so each such field is logged at WARNING once per request however
     many parts and source rows build a record. Search binds one for each request
     (`core.resolve_events`). Outside a binding every left-out entry is logged."""
@@ -605,23 +634,30 @@ def noting_left_out_once() -> Iterator[None]:
 
 
 def _note_left_out(field: str, count: int) -> None:
-    """Log at WARNING that the question record left `count` entries of `field` out over its
-    bound, unless `count` is none or the bound request has logged `field` already. A side
-    left out of `whole_sides` reads as named on the next edit of the part, so the log is
-    where a lost "nothing was named" departure is traced."""
+    """Log that the question record left `count` entries of `field` out over its bound
+    (`note_left_out`). A side left out of `whole_sides` reads as named on the next edit of
+    the part, so the log is where a lost "nothing was named" departure is traced."""
+    note_left_out("asked question record", field, count)
+
+
+def note_left_out(record: str, field: str, count: int) -> None:
+    """Log at WARNING that `record` left `count` entries of `field` out over its bound,
+    unless `count` is none or the bound request has logged `field` of `record` already
+    (`noting_left_out_once`)."""
     if count <= 0:
         return
     logged = _LEFT_OUT.get()
     if logged is not None:
         with _left_out_lock:
-            if field in logged:
+            if (record, field) in logged:
                 return
-            logged.add(field)
+            logged.add((record, field))
     logger.warning(
-        "asked question record left %d %s entries out over their bound",
+        "%s left %d %s entries out over their bound",
+        record,
         count,
         field,
-        extra={"field": field, "left_out": count},
+        extra={"record": record, "field": field, "left_out": count},
     )
 
 

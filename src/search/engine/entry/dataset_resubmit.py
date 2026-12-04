@@ -92,7 +92,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import logging
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable
 from contextlib import aclosing
 
 from code_index.shared import get_index
@@ -107,6 +107,7 @@ from materialise.rate_tables import RateTableCache
 from origin_catalogue import current_catalogue
 from search.engine.asked import (
     carried_asked,
+    refuse_inconsistent_populations,
     restated_response_warnings,
     restated_warnings,
     restored_question,
@@ -143,7 +144,7 @@ from search.engine.region.composite_answer import (
 )
 from search.engine.region.place_options import PlaceOptionsPool
 from search.engine.region.promote_relaunch import bind_relaunches
-from search.engine.region.resubmit_request import served_posted_identity
+from search.engine.region.resubmit_request import confirmed_named_sets, served_posted_identity
 from search.engine.region.result import (
     any_degraded,
     unserved_scope_refusal,
@@ -156,6 +157,8 @@ from search.engine.response_cache_flow import PartMemoScope
 from search.engine.retrieval.bound_values import identity_dataset
 from search.engine.sources.wire import keeps_origin, listed_sources
 from search.models import (
+    AskedQuestion,
+    AskedSet,
     BaseIdentity,
     DatasetResubmitInput,
     EntityGroup,
@@ -465,10 +468,99 @@ def _check_variable_text(entry: ResubmitEntry, *, index: int) -> None:
         )
 
 
+type _QuestionEdit = Callable[[str, AskedQuestion], AskedQuestion]
+
+
+def _with_question(asked: PartAsked | None, pointer: str, edit: _QuestionEdit) -> PartAsked | None:
+    """`asked` with its question record (`PartAsked.question`) as `edit` returns it, given the
+    record's JSON pointer, `asked` itself where it records none."""
+    if asked is None or asked.question is None:
+        return asked
+    return asked.model_copy(update={"question": edit(f"{pointer}/question", asked.question)})
+
+
+def _with_origin_question(
+    origin: PartOrigin | None, pointer: str, edit: _QuestionEdit
+) -> PartOrigin | None:
+    """`origin` with its `asked` question record as `edit` returns it (`_with_question`)."""
+    if origin is None:
+        return None
+    return origin.model_copy(
+        update={"asked": _with_question(origin.asked, f"{pointer}/asked", edit)}
+    )
+
+
+def _with_questions(entry: ResubmitEntry, index: int, edit: _QuestionEdit) -> ResubmitEntry:
+    """`entry` with each question record it posts, in its `asked`, its origin's or its
+    candidates', as `edit` returns it, given the record's JSON pointer."""
+    at = f"/input/entries/{index}"
+    if isinstance(entry, ResubmitIdentityEntry):
+        return entry.model_copy(
+            update={
+                "asked": _with_question(entry.asked, f"{at}/asked", edit),
+                "origin": _with_origin_question(entry.origin, f"{at}/origin", edit),
+            }
+        )
+    if isinstance(entry, ResubmitCandidatesEntry):
+        candidates = [
+            candidate.model_copy(
+                update={
+                    "asked": _with_question(candidate.asked, f"{at}/candidates/{k}/asked", edit)
+                }
+            )
+            for k, candidate in enumerate(entry.candidates)
+        ]
+        return entry.model_copy(update={"candidates": candidates})
+    if isinstance(entry, ResubmitPlaceholderEntry):
+        return entry.model_copy(
+            update={"origin": _with_origin_question(entry.origin, f"{at}/origin", edit)}
+        )
+    return entry
+
+
+def _posted_sets(inp: DatasetResubmitInput) -> list[AskedSet]:
+    """Every set the question records of `inp` name, in entry order, each record refused
+    first where the code index cannot place its whole populations on one flow side
+    (`asked.refuse_inconsistent_populations`). It reads nothing, so it runs on the loop.
+
+    Raises:
+        EngineInputError: request_invalid, 422, for an inconsistent population.
+    """
+    posted: list[AskedSet] = []
+
+    def collect(pointer: str, question: AskedQuestion) -> AskedQuestion:
+        refuse_inconsistent_populations(question, pointer=pointer)
+        posted.extend(question.named_sets)
+        return question
+
+    for i, entry in enumerate(inp.entries):
+        _with_questions(entry, i, collect)
+    return posted
+
+
+def _with_confirmed_sets(
+    inp: DatasetResubmitInput,
+    posted: list[AskedSet],
+    *,
+    graph: EngineGraphClient,
+    deadline: float | None,
+) -> DatasetResubmitInput:
+    """`inp` with each of its recorded sets, `posted` in entry order (`_posted_sets`), as the
+    graph or the membership registry confirms it, and any other dropped
+    (`resubmit_request.confirmed_named_sets`), in one read for the whole request."""
+    confirmed = iter(confirmed_named_sets(posted, graph=graph, deadline=deadline))
+
+    def keep_confirmed(_pointer: str, question: AskedQuestion) -> AskedQuestion:
+        kept = [held for _ in question.named_sets if (held := next(confirmed)) is not None]
+        return question.model_copy(update={"named_sets": kept})
+
+    entries = [_with_questions(entry, i, keep_confirmed) for i, entry in enumerate(inp.entries)]
+    return inp.model_copy(update={"entries": entries})
+
+
 def _placeholder_region(entry: ResubmitPlaceholderEntry, index: int) -> RegionResult:
     """Build a no-data or unsupported region inline with zero graph and LLM calls, stating
-    the warnings the entry carries, the restated part's own, and a no-data part's
-    departures where the entry carries them."""
+    the warnings the entry carries, the restated part's own."""
     warnings = tuple(entry.warnings)
     if entry.status == "no_data":
         assert entry.reason is not None, (
@@ -485,7 +577,6 @@ def _placeholder_region(entry: ResubmitPlaceholderEntry, index: int) -> RegionRe
             separate=entry.separate,
             origin=entry.origin,
             excluded_sources=frozenset(entry.excluded_sources),
-            posted_departures=None if entry.departures is None else tuple(entry.departures),
         )
     assert entry.code is not None, (
         "ResubmitPlaceholderEntry's own validator requires code when status is unsupported"
@@ -536,6 +627,11 @@ async def handle(
             _unsupported_detail(entry.code, index=i)
         elif isinstance(entry, ResubmitCandidatesEntry):
             check_candidates_ceiling(entry, index=i)
+    # Question records refuse before any task starts, and their sets are confirmed once.
+    if posted_sets := _posted_sets(inp):
+        inp = await asyncio.to_thread(
+            _with_confirmed_sets, inp, posted_sets, graph=graph, deadline=params.deadline
+        )
     # Parsed entries share one resolver call (`dataset_entries.resolve_parsed_entries`).
     check_entity_count(
         [entry.part for entry in inp.entries if isinstance(entry, ResubmitParsedEntry)],

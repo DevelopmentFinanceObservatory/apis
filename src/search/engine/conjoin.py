@@ -856,7 +856,6 @@ def _status_part(
         reading_facts=region.unpublished_whole_facts,
         request_words=region.entity_words is not None,
         source_code_refusal=region.source_code_refusal,
-        restated_departures=region.posted_departures,
     )
 
 
