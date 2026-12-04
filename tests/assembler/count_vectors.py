@@ -23,7 +23,7 @@ from typing import cast
 from assembler.catalogue import CatalogueRelease, load_release
 from assembler.errors import AssemblerRefusal
 from assembler.fakes import FakeFrameStore, FakeReleaseRegistry, FakeRevisionStore
-from assembler.frame_view import series_keys
+from assembler.frame_view import compute_structural_view, series_keys
 from assembler.limits import Limit, chart_limits
 from assembler.mint import complete_window
 from assembler.pipeline import get_frame_view, write_component
@@ -54,7 +54,8 @@ _FIELDS = {
         "`measurementMethod` and `provenance` are cells of every row, null where a row states "
         "none"
     ),
-    "frames[].rows": "the frame's rows in column order; a null cell is null",
+    "frames[].rows": "the frame's rows in column order; a null cell is null; a `unit` cell is null, a unit ref "
+    "string or a converted unit object {currency, prices, base_year?, deflation_basis?}",
     "frames[].anchor": (
         "the rolling anchor a derived frame's recipe records as {period, rule}, or null; a "
         "relative period counts from `anchor.period` when it is set"
@@ -136,10 +137,13 @@ class _Cases:
         rows: Sequence[Mapping[str, object]],
         manifest: Mapping[str, object] | None = None,
         null_cells: Sequence[tuple[str, str]] = (),
+        unit_cells: Mapping[str, Mapping[str, object]] | None = None,
         top_one_per_period: bool = False,
     ) -> str:
         """Adds a frame named `name`, its `null_cells` each a (column, placeholder) pair
-        whose cells are set to null (`with_null_cells`). With `top_one_per_period` the frame
+        whose cells are set to null (`with_null_cells`). Each `unit_cells` key is a unit ref
+        the rows state, replaced in the frame by the converted unit JSON it maps to
+        (`_with_unit_cells`), as a stored frame carries it. With `top_one_per_period` the frame
         is a computed one whose record ranks the top entity of each period, so it keeps a
         selection in each period."""
         index = len(self.frames) + 1
@@ -167,6 +171,8 @@ class _Cases:
             )
         for column, placeholder in null_cells:
             resolved = with_null_cells(resolved, column=column, value=placeholder)
+        if unit_cells:
+            resolved = _with_unit_cells(resolved, unit_cells=unit_cells)
         self.frames.append(_Frame(name=name, resolved=resolved, role_keys=tuple(role_keys)))
         return name
 
@@ -181,6 +187,29 @@ class _Cases:
         self.requests.append(
             {"case": case, "frame": frame, "type": chart, "select": select, "window": window}
         )
+
+
+def _with_unit_cells(
+    resolved: ResolvedFrame, *, unit_cells: Mapping[str, Mapping[str, object]]
+) -> ResolvedFrame:
+    """`resolved` with each `unit` cell holding a key of `unit_cells` replaced by the unit
+    JSON it maps to, its structural view computed again. `Frame.build` stores a converted
+    unit as an object with no order, where a stored frame carries its JSON."""
+    frame = resolved.frame
+    index = list(cast("Sequence[str]", frame["columns"])).index("unit")
+    rows = [
+        [
+            dict(unit_cells[cell]) if position == index and cell in unit_cells else cell
+            for position, cell in enumerate(row)
+        ]
+        for row in cast("Sequence[Sequence[object]]", frame["rows"])
+    ]
+    doc = {**frame, "rows": rows}
+    return dataclasses.replace(
+        resolved,
+        frame=doc,
+        structural_view=compute_structural_view(frame=doc, continuation=resolved.continuation),
+    )
 
 
 def _row(
@@ -208,6 +237,19 @@ def _recipients(count: int, periods: Sequence[str]) -> list[dict[str, object]]:
         _row(recipient=f"country/C{index:02d}", period=period)
         for index in range(count)
         for period in periods
+    ]
+
+
+def _constant(currency: str, basis: str | None = None) -> dict[str, object]:
+    unit: dict[str, object] = {"currency": currency, "prices": "constant", "base_year": 2024}
+    return unit if basis is None else {**unit, "deflation_basis": basis}
+
+
+def _unit_recipients(count: int, *, unit_ref: str) -> list[dict[str, object]]:
+    return [
+        _row(recipient=f"country/C{index:02d}", period=period, unit=unit_ref)
+        for index in range(count)
+        for period in ("2020", "2021")
     ]
 
 
@@ -470,6 +512,73 @@ def _cases() -> _Cases:
         "bar_chart",
         {**stat_var, "recipient": ["country/C00", "country/C01", "country/C02"]},
         one_period,
+    )
+
+    # A select binds `unit` by a key naming no deflation basis, `USD/constant/2024`, to the one
+    # cell the frame holds under it (`bind_unit_key`): `.../donor` on a frame minted with a
+    # basis, the key itself on one without. The series limits judge the bound unit's series.
+    donor = {"UNIT_DONOR": _constant("USD", "donor")}
+    based_thirty = cases.frame(
+        "unit-with-a-basis-thirty",
+        rows=_unit_recipients(30, unit_ref="UNIT_DONOR"),
+        unit_cells=donor,
+    )
+    based_three = cases.frame(
+        "unit-with-a-basis-three",
+        rows=_unit_recipients(3, unit_ref="UNIT_DONOR"),
+        unit_cells=donor,
+    )
+    unit_key = {**stat_var, "unit": "USD/constant/2024"}
+    cases.ask("unit-key/line-chart-over-its-cap", based_thirty, "line_chart", unit_key)
+    cases.ask("unit-key/table-over-the-component-limit", based_thirty, "table", unit_key)
+    cases.ask(
+        "unit-key/bar-chart-over-the-component-limit",
+        based_thirty,
+        "bar_chart",
+        unit_key,
+        {"start": "2021", "end": "2021"},
+    )
+    cases.ask("unit-key/within-every-limit", based_three, "line_chart", unit_key)
+    cases.ask(
+        "unit-key/the-basis-named-over-the-line-chart-cap",
+        based_thirty,
+        "line_chart",
+        {**stat_var, "unit": "USD/constant/2024/donor"},
+    )
+    basisless_thirty = cases.frame(
+        "unit-without-a-basis-thirty",
+        rows=_unit_recipients(30, unit_ref="UNIT_PLAIN"),
+        unit_cells={"UNIT_PLAIN": _constant("USD")},
+    )
+    cases.ask(
+        "unit-key/frame-without-a-basis-over-the-line-chart-cap",
+        basisless_thirty,
+        "line_chart",
+        unit_key,
+    )
+    two_bases = cases.frame(
+        "unit-under-two-bases",
+        rows=[
+            row
+            for basis in ("donor", "recipient")
+            for row in _unit_recipients(3, unit_ref=f"UNIT_{basis.upper()}")
+        ],
+        unit_cells={
+            f"UNIT_{basis.upper()}": _constant("USD", basis) for basis in ("donor", "recipient")
+        },
+    )
+    cases.ask("unit-key/frame-holding-two-bases", two_bases, "line_chart", unit_key)
+    cases.ask(
+        "unit-key/two-bases-one-named",
+        two_bases,
+        "line_chart",
+        {**stat_var, "unit": "USD/constant/2024/donor"},
+    )
+    cases.ask(
+        "unit-key/matching-no-cell",
+        based_three,
+        "line_chart",
+        {**stat_var, "unit": "EUR/constant/2024"},
     )
 
     # A window states both sides or one. Both sides stated and inverted refuse as inverted;
