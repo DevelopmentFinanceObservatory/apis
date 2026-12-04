@@ -272,7 +272,7 @@
                 "cite.title"
               ],
               "built_from": {
-                "facts_schema": 5,
+                "facts_schema": 6,
                 "vocabulary": "voc_00000000000000000000000000000001"
               }
             }
@@ -962,7 +962,7 @@
                 "cite.title"
               ],
               "built_from": {
-                "facts_schema": 5,
+                "facts_schema": 6,
                 "vocabulary": "voc_00000000000000000000000000000001"
               },
               "rendering": "live",
@@ -1443,7 +1443,7 @@
                 "cite.inputs.0.label"
               ],
               "built_from": {
-                "facts_schema": 5,
+                "facts_schema": 6,
                 "vocabulary": "voc_00000000000000000000000000000001"
               },
               "rendering": "live",
