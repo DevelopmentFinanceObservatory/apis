@@ -15,6 +15,8 @@ from graph_api.app import graph_surface
 from graph_api.doors.members import build_members_door
 from graph_api.doors.node import build_node_door
 from graph_api.doors.resolve import build_resolve_door
+from graph_api.doors.schema import build_schema_door
+from graph_api.doors.schema_search import build_schema_search_door
 from graph_api.doors.sources import build_sources_door
 from graph_api.doors.variables import build_variables_door
 from tests.code_registry import problem_statuses, registered_endpoints, unbound_routes
@@ -29,15 +31,6 @@ _UNBOUND_PATHS = frozenset(
         "/api/graph/json-schema",
         "/api/graph/sources",
         "/api/graph/variables/table",
-        "/api/graph/schema",
-        "/api/graph/schema/terms",
-        "/api/graph/schema/terms/un_system",
-        "/api/graph/schema/usage",
-        "/api/graph/schema/usage/base",
-        "/api/graph/schema/usage/un_system",
-        "/api/graph/schema/node/{dcid:dcid}",
-        "/api/graph/schema/search",
-        "/api/graph/schema/check",
     }
 )
 
@@ -50,6 +43,8 @@ def doors() -> tuple[DoorContribution, ...]:
         build_members_door(),
         build_variables_door(),
         build_node_door(),
+        build_schema_door(),
+        build_schema_search_door(),
     )
 
 
