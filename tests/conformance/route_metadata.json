@@ -424,6 +424,78 @@
   },
   {
     "has_description": false,
+    "method": "DELETE",
+    "name": "refuse_malformed_id",
+    "operation_id": null,
+    "path": "/api/datasets/{id}/{content_version}/definition",
+    "summary": null,
+    "surface": "datasets"
+  },
+  {
+    "has_description": false,
+    "method": "GET",
+    "name": "get_version_definition",
+    "operation_id": "datasets_get_version_definition",
+    "path": "/api/datasets/{id}/{content_version}/definition",
+    "summary": "Get Version Definition",
+    "surface": "datasets"
+  },
+  {
+    "has_description": false,
+    "method": "GET",
+    "name": "refuse_malformed_id",
+    "operation_id": null,
+    "path": "/api/datasets/{id}/{content_version}/definition",
+    "summary": null,
+    "surface": "datasets"
+  },
+  {
+    "has_description": false,
+    "method": "HEAD",
+    "name": "refuse_malformed_id",
+    "operation_id": null,
+    "path": "/api/datasets/{id}/{content_version}/definition",
+    "summary": null,
+    "surface": "datasets"
+  },
+  {
+    "has_description": false,
+    "method": "OPTIONS",
+    "name": "refuse_malformed_id",
+    "operation_id": null,
+    "path": "/api/datasets/{id}/{content_version}/definition",
+    "summary": null,
+    "surface": "datasets"
+  },
+  {
+    "has_description": false,
+    "method": "PATCH",
+    "name": "refuse_malformed_id",
+    "operation_id": null,
+    "path": "/api/datasets/{id}/{content_version}/definition",
+    "summary": null,
+    "surface": "datasets"
+  },
+  {
+    "has_description": false,
+    "method": "POST",
+    "name": "refuse_malformed_id",
+    "operation_id": null,
+    "path": "/api/datasets/{id}/{content_version}/definition",
+    "summary": null,
+    "surface": "datasets"
+  },
+  {
+    "has_description": false,
+    "method": "PUT",
+    "name": "refuse_malformed_id",
+    "operation_id": null,
+    "path": "/api/datasets/{id}/{content_version}/definition",
+    "summary": null,
+    "surface": "datasets"
+  },
+  {
+    "has_description": false,
     "method": "GET",
     "name": "get_description",
     "operation_id": "datasets_get_description",
@@ -441,12 +513,75 @@
     "surface": "datasets"
   },
   {
+    "has_description": false,
+    "method": "DELETE",
+    "name": "refuse_malformed_id",
+    "operation_id": null,
+    "path": "/api/datasets/{id}/{content_version}/file",
+    "summary": null,
+    "surface": "datasets"
+  },
+  {
     "has_description": true,
     "method": "GET",
     "name": "get_version_file",
     "operation_id": "datasets_get_version_file",
     "path": "/api/datasets/{id}/{content_version}/file",
     "summary": "Get Version File",
+    "surface": "datasets"
+  },
+  {
+    "has_description": false,
+    "method": "GET",
+    "name": "refuse_malformed_id",
+    "operation_id": null,
+    "path": "/api/datasets/{id}/{content_version}/file",
+    "summary": null,
+    "surface": "datasets"
+  },
+  {
+    "has_description": false,
+    "method": "HEAD",
+    "name": "refuse_malformed_id",
+    "operation_id": null,
+    "path": "/api/datasets/{id}/{content_version}/file",
+    "summary": null,
+    "surface": "datasets"
+  },
+  {
+    "has_description": false,
+    "method": "OPTIONS",
+    "name": "refuse_malformed_id",
+    "operation_id": null,
+    "path": "/api/datasets/{id}/{content_version}/file",
+    "summary": null,
+    "surface": "datasets"
+  },
+  {
+    "has_description": false,
+    "method": "PATCH",
+    "name": "refuse_malformed_id",
+    "operation_id": null,
+    "path": "/api/datasets/{id}/{content_version}/file",
+    "summary": null,
+    "surface": "datasets"
+  },
+  {
+    "has_description": false,
+    "method": "POST",
+    "name": "refuse_malformed_id",
+    "operation_id": null,
+    "path": "/api/datasets/{id}/{content_version}/file",
+    "summary": null,
+    "surface": "datasets"
+  },
+  {
+    "has_description": false,
+    "method": "PUT",
+    "name": "refuse_malformed_id",
+    "operation_id": null,
+    "path": "/api/datasets/{id}/{content_version}/file",
+    "summary": null,
     "surface": "datasets"
   },
   {
