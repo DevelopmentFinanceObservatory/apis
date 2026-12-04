@@ -28,7 +28,7 @@ from search.engine.entry import raw_text
 from search.engine.envelope import make_query_echo
 from search.engine.errors import EngineInputError
 from search.engine.events import FacetOptionsEvent, ResponseEvent, serialize_sse
-from search.engine.exclusion_read import ExcludedSource, LeftOut
+from search.engine.exclusion_read import ExcludedItem, ExcludedSource, LeftOut, SourceRequest
 from search.engine.extract import ExtractedEntity, Extraction
 from search.engine.region import RegionResult, option_coverage, phase_election
 from search.engine.sources import mint as mint_module
@@ -1376,10 +1376,29 @@ def test_a_no_data_part_beside_the_edited_part_lists_its_rows_again(
     assert [option.input for option in edited[1].dataset_options] == offered
 
 
-def test_a_question_naming_a_dataset_offers_the_others_as_equivalent_rows():
+def test_a_question_naming_a_dataset_offers_the_others_as_equivalent_rows(
+    monkeypatch: pytest.MonkeyPatch,
+):
     """ "ODA to Kenya from the CRS in 2024" answers the CRS. It lists no default row: its
     equivalent rows offer the other datasets of its quantity, DAC2a and IATI among them,
-    each as a minted identity whose request answers its row."""
+    each as a minted identity whose request answers its row. The door's read asks for the
+    CRS, as a live read of the query does."""
+    admit = raw_text.admit_exclusions
+    crs = SourceRequest(
+        phrase="from the CRS",
+        items=[
+            ExcludedItem(
+                span="CRS", text="Creditor Reporting System", kind="source", publisher=True
+            )
+        ],
+    )
+    monkeypatch.setattr(
+        raw_text,
+        "admit_exclusions",
+        lambda query, read, **kwargs: admit(
+            query, read.model_copy(update={"requests": [crs]}), **kwargs
+        ),
+    )
     graph = _graph("ODA", _DAC2A_NET_ODA, _CRS_DISBURSEMENTS, _IATI_DISBURSEMENTS)
     llm = _DefaultSeatLLM("ODA", date=_IN_2024, entities=(_TO_KENYA,))
     (named,) = _definite(_resolve("ODA to Kenya from the CRS in 2024", llm, graph).parts)

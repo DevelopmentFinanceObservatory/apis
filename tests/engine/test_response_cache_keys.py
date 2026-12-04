@@ -141,6 +141,9 @@ def _layer2_key(
     stated_scopes: list[dict[str, object] | None] | None = None,
     exclusions: list[KeyedExclusion] | None = None,
     sources_alone: tuple[str, ...] | None = None,
+    source_requests: frozenset[tuple[str, str, tuple[tuple[frozenset[str], str, bool], ...]]] = (
+        frozenset()
+    ),
 ) -> str:
     """`layer2_key` with every raw-text signal defaulting to empty, for a
     test that means to vary exactly one argument."""
@@ -193,6 +196,7 @@ def _layer2_key(
         stated_scopes=stated_scopes if stated_scopes is not None else (),
         exclusions=exclusions if exclusions is not None else (),
         sources_alone=sources_alone,
+        source_requests=source_requests,
     )
 
 
@@ -833,6 +837,27 @@ def test_source_mentions_change_layer2_key() -> None:
         _layer2_key(variables=two, sources=[(crs,), (crs,)]),
     }
     assert len(keys) == 6
+
+
+def test_the_read_s_source_requests_change_layer2_key() -> None:
+    """Two reads whose mentions compile alike key apart where one marks the World Bank as
+    the publisher and the other does not, since the flag decides whether the organisation
+    is contested; a read with no request keys as one that omits the field."""
+
+    def request(*, publisher: bool, phrase: str = "the world bank", edition: str = ""):
+        return frozenset(
+            {(phrase, edition, ((frozenset({"dc/s/WorldBank"}), "organisation", publisher),))}
+        )
+
+    keys = {
+        _layer2_key(source_requests=frozenset()),
+        _layer2_key(source_requests=request(publisher=False)),
+        _layer2_key(source_requests=request(publisher=True)),
+        _layer2_key(source_requests=request(publisher=True, phrase="world bank data")),
+        _layer2_key(source_requests=request(publisher=True, edition="2024")),
+    }
+    assert len(keys) == 5
+    assert _layer2_key(source_requests=frozenset()) == _layer2_key()
 
 
 def test_an_entitys_members_flag_changes_the_parsed_key() -> None:
