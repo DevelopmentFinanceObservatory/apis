@@ -51,7 +51,7 @@ from assembler.resolve import resolve_selectors
 from assembler.testing import build_resolved_frame, malaria_ethiopia_frame_ref
 from assembler.write_token import COMPONENT_WRITE_TOKEN_PREFIX, mint_write_token, write_token_digest
 from code_index.shared import get_index, get_measure_index
-from datasets_api.description_record import CHOICE_RANKING, collapse_steps, graph_named_refs
+from datasets_api.description_record import CHOICE_RANKING, collapse_steps
 from description import blocks as description_blocks
 from description.caveats_text import REPORTERS_SUMMED_TEXT
 from description.facts import (
@@ -2911,16 +2911,54 @@ def _chosen_and_summed_record(frame_ref: FrameRef) -> DescriptionRecord:
     )
 
 
-def _vocabulary_without_labels() -> Vocabulary:
-    """The code index's words alone."""
-    return build_vocabulary(
-        index=get_index(),
-        measure_index=get_measure_index(),
-        labels={},
-        sources={},
-        graph_generation=None,
-        catalogue_build=None,
+_OPEN_VALUES = ("dc/open/value0", "dc/open/value1")
+"""Values of an open dimension the rows of `_thin_spec_fixture` do not hold."""
+
+
+def _with_open_values(record: DescriptionRecord) -> DescriptionRecord:
+    """`record` with a dimension left open over `_OPEN_VALUES`, when it holds variables."""
+    if record.variables is None:
+        return record
+    dimension = DimensionFacts(
+        property="recipient",
+        within=None,
+        values=[DimensionValue(value=value, variables=1) for value in _OPEN_VALUES],
+        undeclared_variables=0,
+        partial=False,
     )
+    return record.model_copy(
+        update={"variables": record.variables.model_copy(update={"dimensions": [dimension]})}
+    )
+
+
+class _RecordingEnrichment:
+    """An enrichment lookup that records the refs the description door reads and answers
+    none."""
+
+    def __init__(self) -> None:
+        self.refs: list[str] = []
+
+    def lookup(self, refs: Sequence[str], *, deadline: float | None = None) -> dict[str, dict]:
+        self.refs.extend(refs)
+        return {}
+
+
+def _door_reads(
+    record: DescriptionRecord, inputs: Sequence[DescriptionRecord], graph: Any
+) -> set[str]:
+    """The refs the Datasets description door's label read asks the graph for, for `record`
+    computed from `inputs`."""
+    from datasets_api.doors import description as door
+
+    enrichment = _RecordingEnrichment()
+    door._vocabulary(
+        record,
+        inputs=inputs,
+        graph=graph,
+        enrichment=cast("Any", enrichment),
+        index=get_index(),
+    )
+    return set(enrichment.refs)
 
 
 def _summed_refs(description: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
@@ -2957,28 +2995,25 @@ def test_a_card_over_summed_variables_labels_each_from_the_frame_store_s_read(
     revision_store, release_registry, fixture, record_of, summed
 ):
     """A card drawn from a version whose steps sum 64 variables, or join two such sums, draws
-    with each summed variable named by today's label from the `LiveFrameStore`'s one label
-    read. The graph names every ref the Datasets description door would read for the record
-    (`graph_named_refs`), so a label gap means the frame store's read and the card's
-    description name different refs: the card names no `label` as a gap."""
+    with each summed variable named by today's label from the `LiveFrameStore`'s label reads.
+    Those reads ask the graph for every ref the Datasets description door's label read asks
+    for, less the values of the version's open dimensions, which a card labels only where
+    its rows draw them, so the card names no `label` as a gap."""
     from presentation_api.vocabulary import LiveVocabularySource
     from tests.presentation_store import test_frame_store
 
     snapshots, artifacts, frame_ref, _ = getattr(test_frame_store, fixture)()
-    record = record_of(frame_ref)
+    record = _with_open_values(record_of(frame_ref))
     reader = test_frame_store._RecordReader(record)
     for one in record.computed.inputs if record.computed is not None else ():
         assert one.id is not None
         held = FrameRef(spec_id=one.id, content_version=one.content_version)
         reader.inputs[(one.id, one.content_version)] = _record(_frame(frame_ref=held))
     graph = test_frame_store._documenting_graph()
-    door_reads = graph_named_refs(
-        record,
-        inputs=list(reader.inputs.values()),
-        index=get_index(),
-        indexed=_vocabulary_without_labels(),
-    )
+    door_reads = _door_reads(record, list(reader.inputs.values()), graph)
+    assert set(summed) <= door_reads
     graph._labels.update(_graph_named(sorted(door_reads)))
+    graph.node_arcs_many_requests.clear()
     frame_store = test_frame_store._store(
         snapshots=snapshots, artifacts=artifacts, graph=graph, description_reader=reader
     )
@@ -2995,6 +3030,13 @@ def test_a_card_over_summed_variables_labels_each_from_the_frame_store_s_read(
     )
     description = _description(created.resolved_payload)
 
+    store_reads = {
+        dcid
+        for dcids, properties, _ in graph.node_arcs_many_requests
+        if properties == ("name",)
+        for dcid in dcids
+    }
+    assert store_reads & door_reads == door_reads - set(_OPEN_VALUES)
     served = _summed_refs(description)
     assert {ref: one["label"] for ref, one in served.items()} == _graph_named(summed)
     assert not any("at_mint" in one for one in served.values())
@@ -3004,9 +3046,9 @@ def test_a_card_over_summed_variables_labels_each_from_the_frame_store_s_read(
 def test_a_card_over_summed_variables_words_them_at_mint_when_the_label_read_fails(
     revision_store, release_registry
 ):
-    """When the frame store's label read fails, a card over a summed version names each summed
-    variable by the label its record kept at mint, marked `at_mint`, in the served reference
-    and in the step's sentence, with no gap."""
+    """When the frame store's description label read fails, a card over a summed version names
+    each summed variable by the label its record kept at mint, marked `at_mint`, in the served
+    reference and in the step's sentence, with no gap."""
     from presentation_api.vocabulary import LiveVocabularySource
     from tests.presentation_store import test_frame_store
 
@@ -3079,10 +3121,9 @@ def test_a_card_whose_summed_variables_no_label_names_past_the_gaps_cap_is_refus
 
     assert refused.value.pointer == "/description/gaps"
     (logged,) = [record for record in caplog.records if record.name == "description.compose"]
-    assert logged.args is not None
-    gaps, label_paths, cap = cast("tuple[int, int, int]", logged.args[3:])
-    assert gaps > cap
-    assert label_paths >= len(_SUMMED_AID) + len(_SUMMED_GRANTS)
+    assert logged.levelname == "WARNING"
+    assert logged.__dict__["description_gaps"] > logged.__dict__["gaps_cap"]
+    assert logged.__dict__["description_label_gaps"] >= len(_SUMMED_AID) + len(_SUMMED_GRANTS)
 
 
 def test_a_card_over_summed_variables_the_graph_holds_no_name_for_probes_at_most_the_budget(
@@ -3130,10 +3171,8 @@ def test_a_card_over_summed_variables_the_graph_holds_no_name_for_probes_at_most
         if len(nodes := wire_nodes(payload)) == 1 and nodes[0] in summed
     ]
     assert len(probed) == budget
-    (read,) = [
-        record for record in caplog.records if record.getMessage().startswith("Label read of")
-    ]
-    assert read.args is not None and read.args[-1] == budget
+    (read,) = [record for record in caplog.records if "label_probes" in record.__dict__]
+    assert read.__dict__["label_probes"] == budget
     served = _summed_refs(description)
     assert {ref: (one["label"], one.get("at_mint")) for ref, one in served.items()} == {
         ref: (f"Kept {ref.rsplit('/', 1)[1]}", True) for ref in summed

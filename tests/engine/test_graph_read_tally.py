@@ -71,3 +71,35 @@ def test_a_walk_on_the_walk_pool_tallies_every_request_its_transport_sees(monkey
     # Three chunk reads and two probes.
     assert len(sent) == 5
     assert counted == {"place_bindings": len(sent)}
+
+
+def test_an_inner_tally_counts_a_lone_group_retry_as_a_probe_and_adds_to_the_outer() -> None:
+    """A batch read with a probe budget whose answer leaves one dcid empty reads that dcid
+    again alone as its group retry, which counts as a probe; a tally bound inside another adds
+    its requests and probes to the outer one too."""
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        nodes = json.loads(request.content)["nodes"]
+        data = {
+            dcid: {} if dcid in _EMPTY else {"arcs": {"p": {"nodes": [{"dcid": f"v/{dcid}"}]}}}
+            for dcid in nodes
+        }
+        return httpx.Response(200, json={"data": data})
+
+    graph = GraphClient(
+        base_url="http://graph.test", transport=httpx.MockTransport(answer), max_attempts=1
+    )
+
+    def read() -> list[tuple[int, int]]:
+        with tallying_reads() as outer, tallying_reads() as inner:
+            graph.node_arcs_many(["sv/1", "sv/2"], properties=["p"], individual_probe_budget=5)
+        return [
+            (sum(reads.requests for reads in tally.by_phase().values()), tally.probes)
+            for tally in (inner, outer)
+        ]
+
+    inner, outer = contextvars.copy_context().run(read)
+
+    # The batch and the group retry of the one empty dcid.
+    assert inner == (2, 1)
+    assert outer == inner

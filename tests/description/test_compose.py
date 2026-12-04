@@ -1495,3 +1495,34 @@ def test_a_value_per_person_reads_per_person() -> None:
 
     assert per("Count_Person", "Population") == "US$2,100 per person"
     assert per("Count_Person_Female", "Female population") == "US$2,100 per female population"
+
+
+def test_a_version_s_description_over_the_gaps_cap_warns_once_per_process(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A version whose description holds more gaps than the kit's cap, here two sums of 64
+    variables no vocabulary labels, logs a warning the first time this process describes it
+    and at DEBUG after that, each record carrying the count."""
+    from description import compose
+
+    monkeypatch.setattr(compose, "_OVER_CAP_WARNED", set())
+    steps = [
+        Step(
+            id=f"m{n}",
+            op="sum_variables",
+            policy="sum_family_members",
+            summed=Summed(
+                count=64, variables=[StepRef(ref=f"dc/var/m{n}_{i:02d}") for i in range(64)]
+            ),
+        )
+        for n in (1, 2)
+    ]
+    record = _dataset_record(variables=_variables(_WORKED_DIMENSIONS), steps=steps)
+
+    with caplog.at_level("DEBUG", logger="description.compose"):
+        for _ in range(2):
+            describe_version(record, _words())
+
+    logged = [one for one in caplog.records if "description_gaps" in one.__dict__]
+    assert [one.levelname for one in logged] == ["WARNING", "DEBUG"]
+    assert all(one.__dict__["description_gaps"] > compose.MAX_GAPS for one in logged)

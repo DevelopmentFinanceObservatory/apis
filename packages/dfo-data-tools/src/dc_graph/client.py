@@ -1714,6 +1714,9 @@ class GraphClient:
             self._probe_alone(suspects, read_again=read_again, result=result, deadline=deadline)
             return result
 
+        if len(suspects) == 1:
+            # A group retry of one dcid reads it alone, as a probe does.
+            note_probe()
         retry_data = read_again(suspects)
         still_missing = [dcid for dcid in suspects if dcid not in retry_data]
         if still_missing:

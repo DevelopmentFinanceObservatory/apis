@@ -1693,9 +1693,12 @@ def test_load_reads_no_description_unless_the_version_resolved_to_one_world_bank
     resolved = store.load(frame_ref=frame_ref)
 
     assert resolved.descriptions == {}
-    # The frame's provenance is one the catalogue does not list, so a name read beside the
-    # label read names it.
-    assert [properties for _, properties, _ in graph.node_arcs_many_requests] == [("name",)]
+    read_properties = [properties for _, properties, _ in graph.node_arcs_many_requests]
+    assert ("description",) not in read_properties
+    if variable is None:
+        # The frame's provenance is one the catalogue does not list, so a name read beside the
+        # label read names it.
+        assert read_properties == [("name",)]
     assert [properties for _, properties, _ in graph.node_arc_targets_many_requests] == [
         PROVENANCE_NAME_PROPERTIES
     ]
@@ -3214,36 +3217,88 @@ def _joined_sums_steps() -> list[dict[str, object]]:
     ]
 
 
-@pytest.mark.parametrize(
-    "recipients", [1, frame_store._LABEL_RESOLUTION_CAP - 2], ids=["one-row", "at-cap"]
-)
-def test_load_reads_the_variables_a_step_summed_after_every_row_ref(recipients: int):
-    """The variables each sum step of a computed version's record names join the frame's one
-    label read after its own refs, under their own cap, so a frame whose rows fill the first
-    cap (its recipients, variable and provenance) still reads every row ref and every summed
-    variable, and labels each."""
-    countries = [f"country/R{n:03d}" for n in range(recipients)]
-    rows: list[list[object]] = [
+def _summed_rows(countries: Sequence[str]) -> list[list[object]]:
+    return [
         ["dcid:ops_joined", country, "2015", 1.0, "USDollar", "src_oecd_dac"]
         for country in countries
     ]
+
+
+@pytest.mark.parametrize(
+    "recipients", [1, frame_store._LABEL_RESOLUTION_CAP - 2], ids=["one-row", "at-cap"]
+)
+def test_load_reads_the_variables_a_step_summed_in_their_own_read(recipients: int):
+    """The variables each sum step of a computed version's record names are read in a label
+    read of their own, so a frame whose rows fill the first cap (its recipients, variable and
+    provenance) still reads every row ref in the frame's read, which names no summed variable,
+    and every summed variable is labelled."""
+    countries = [f"country/R{n:03d}" for n in range(recipients)]
     summed = (*_SUMMED_AID, *_SUMMED_GRANTS)
     store, frame_ref, graph, _ = _computed_frame_store(
-        rows=rows,
+        rows=_summed_rows(countries),
         steps=_joined_sums_steps(),
         graph_labels={ref: f"Member {ref}" for ref in (*summed, *countries)},
     )
 
     resolved = store.load(frame_ref=frame_ref)
 
-    (read,) = [call for call in graph.node_arcs_many_calls if summed[0] in call]
+    (rows_read,) = [call for call in graph.node_arcs_many_calls if countries[0] in call]
+    (described_read,) = [call for call in graph.node_arcs_many_calls if summed[0] in call]
     # The provenance cell is the cap's last row ref, named by its own read.
-    assert {*countries, "ops_joined"} <= set(read)
-    assert set(summed) <= set(read)
-    assert read.index(summed[0]) > max(read.index(ref) for ref in countries)
+    assert {*countries, "ops_joined"} <= set(rows_read)
+    assert set(rows_read).isdisjoint(summed)
+    assert described_read == summed
     assert {ref: resolved.labels.get(ref) for ref in summed} == {
         ref: f"Member {ref}" for ref in summed
     }
+
+
+def test_load_reads_the_variables_steps_summed_in_step_order_up_to_their_cap():
+    """Past `_DESCRIPTION_LABEL_CAP` described refs, the description read keeps the refs in
+    step order and, within a step, in the step's own order, which is how a step's sentence
+    names them: the first sum steps' variables are read whole and the last step's are cut,
+    whatever their dcids' alphabetical order."""
+    # Each step's variables sort before the previous step's, and within a step in reverse.
+    members = [[f"dc/summed/{letter}{n:02d}" for n in reversed(range(64))] for letter in "edcba"]
+    steps: list[Step] = []
+    for variables in members:
+        steps = collapse_steps(steps, trace={}, variables=variables)
+    in_step_order = [ref for variables in members for ref in variables]
+    assert len(in_step_order) > frame_store._DESCRIPTION_LABEL_CAP
+    store, frame_ref, graph, _ = _computed_frame_store(
+        rows=_summed_rows(["country/ETH"]),
+        steps=[step.model_dump(mode="json") for step in steps],
+        graph_labels={ref: f"Member {ref}" for ref in in_step_order},
+    )
+
+    resolved = store.load(frame_ref=frame_ref)
+
+    (described_read,) = [call for call in graph.node_arcs_many_calls if "dc/summed/e63" in call]
+    assert list(described_read) == in_step_order[: frame_store._DESCRIPTION_LABEL_CAP]
+    assert resolved.labels.get("dc/summed/e63") == "Member dc/summed/e63"
+    assert "dc/summed/a00" not in resolved.labels
+
+
+def test_a_failed_description_label_read_keeps_the_row_labels_and_caches_the_frame():
+    """A graph failure in the read of the refs a card's description labels costs only those
+    labels: the frame's row refs keep the labels their own read gave, and the frame is cached,
+    so a second load reads the graph no more."""
+    summed = (*_SUMMED_AID, *_SUMMED_GRANTS)
+    store, frame_ref, graph, _ = _computed_frame_store(
+        rows=_summed_rows(["country/ETH"]),
+        steps=_joined_sums_steps(),
+        raise_for=frozenset({_SUMMED_AID[0]}),
+        graph_labels={ref: f"Member {ref}" for ref in summed},
+    )
+
+    first = store.load(frame_ref=frame_ref)
+    reads_after_first_load = graph.calls
+    second = store.load(frame_ref=frame_ref)
+
+    assert first.labels.get("country/ETH") == "Ethiopia"
+    assert not set(summed) & first.labels.keys()
+    assert graph.calls == reads_after_first_load
+    assert second.labels == first.labels
 
 
 _STEPS_WITHOUT_STAT_VAR: list[dict[str, object]] = [

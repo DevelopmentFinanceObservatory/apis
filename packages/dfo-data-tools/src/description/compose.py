@@ -7,7 +7,8 @@ revision from the documents of the sources it lists. All are pure and return JSO
 kit's `description.schema.json` shape: five blocks (`about`, `sources`, `freshness`, `steps`,
 `cite`), then `caveats`, `gaps` and `built_from`. A card's description also carries `lead`, the
 sentence stating its latest reported figure. A description holding more gaps than the kit's
-cap (`MAX_GAPS`) is returned whole and logged as a warning; the mint refuses it.
+cap (`MAX_GAPS`) is returned whole and logged as a warning, once per version per process for
+`describe_version`; the mint refuses it.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
+from threading import Lock
 from typing import Any, cast
 
 from dfo_descriptions import description_schema
@@ -56,6 +58,16 @@ logger = logging.getLogger(__name__)
 MAX_GAPS: int = description_schema()["properties"]["gaps"]["maxItems"]
 """The most paths a description's `gaps` holds, the kit's `description.schema.json` cap. A
 description holding more fails the schema, and the mint refuses it."""
+
+_OVER_CAP_WARNED: set[tuple[str, str]] = set()
+"""The versions, by id and content version, whose description `describe_version` has logged
+at WARNING for holding more than `MAX_GAPS` gaps in this process."""
+
+_OVER_CAP_WARNED_MAX = 4096
+"""The most versions `_OVER_CAP_WARNED` holds. Past it the set starts again empty, so a
+version can warn again."""
+
+_OVER_CAP_LOCK = Lock()
 
 SELECT_OP = "select"
 """The kit's operation for what a card draws from its version."""
@@ -144,7 +156,7 @@ def describe_version(
         "gaps": words.gaps,
         "built_from": _built_from(record, vocabulary),
     }
-    _log_over_cap(description, record=record)
+    _log_over_cap(description, record=record, once=True)
     return description
 
 
@@ -324,21 +336,42 @@ def change_step(*, derivation: str, basis: Sequence[str]) -> Step:
     )
 
 
-def _log_over_cap(description: Mapping[str, Any], *, record: DescriptionRecord) -> None:
+def _log_over_cap(
+    description: Mapping[str, Any], *, record: DescriptionRecord, once: bool = False
+) -> None:
     """Log a warning when `description` holds more than `MAX_GAPS` gaps, naming what it
-    describes, the version of `record`, the count and how many are `label` paths."""
+    describes, the version of `record`, the count and how many are `label` paths, each also
+    a field of the record (`description_gaps`, `description_label_gaps`, `gaps_cap`). With
+    `once`, a version this process already warned of logs at DEBUG."""
     gaps = cast("Sequence[str]", description["gaps"])
     if len(gaps) <= MAX_GAPS:
         return
-    logger.warning(
+    level = logging.WARNING
+    if once:
+        version = (record.id, str(record.content_version))
+        with _OVER_CAP_LOCK:
+            if version in _OVER_CAP_WARNED:
+                level = logging.DEBUG
+            else:
+                if len(_OVER_CAP_WARNED) >= _OVER_CAP_WARNED_MAX:
+                    _OVER_CAP_WARNED.clear()
+                _OVER_CAP_WARNED.add(version)
+    label_gaps = sum(gap.endswith(".label") for gap in gaps)
+    logger.log(
+        level,
         "Description of %s over version %s content_version %s holds %d gaps (%d label paths), "
         "over the kit's %d",
         description["describes"],
         record.id,
         record.content_version,
         len(gaps),
-        sum(gap.endswith(".label") for gap in gaps),
+        label_gaps,
         MAX_GAPS,
+        extra={
+            "description_gaps": len(gaps),
+            "description_label_gaps": label_gaps,
+            "gaps_cap": MAX_GAPS,
+        },
     )
 
 

@@ -1978,9 +1978,7 @@ def named_refs(record: DescriptionRecord, *, dimension_values: bool = True) -> l
             if dimension_values:
                 refs.update(value.value for value in dimension.values or ())
             refs.update(dimension.narrowed_to)
-    for step in record.known_steps:
-        refs.update(ref.ref for ref in _step_refs(step))
-        refs.update(bound_entities(step))
+    refs.update(step_named_refs(record))
     units: list[Unit] = [count.unit for count in record.series.by_source_unit or []]
     for step in record.known_steps:
         units.extend(unit for unit in (step.unit, step.converted_from) if unit is not MISSING)
@@ -1995,6 +1993,19 @@ def named_refs(record: DescriptionRecord, *, dimension_values: bool = True) -> l
         refs.update(caveat.series)
         refs.update(caveat.entities)
     return sorted(refs)
+
+
+def step_named_refs(record: DescriptionRecord) -> list[str]:
+    """The dcids a record's steps name, each once, in step order and within a step in its own
+    order: the source a step chose, then the sources it chose over, the variables it summed,
+    then the entities its sides hold or are narrowed to (`bound_entities`). A step's sentence
+    names its first refs first, so a read capped in this order keeps the refs the text
+    names."""
+    refs: dict[str, None] = {}
+    for step in record.known_steps:
+        refs.update(dict.fromkeys(ref.ref for ref in _step_refs(step)))
+        refs.update(dict.fromkeys(bound_entities(step)))
+    return list(refs)
 
 
 def graph_named_refs(

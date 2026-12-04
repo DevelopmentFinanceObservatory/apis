@@ -8,11 +8,15 @@ thread its context was carried to: `asyncio.to_thread`, `submit_with_context`,
 `Executor.submit` or `loop.run_in_executor` drops it. A read sent with no phase named counts
 under `UNPHASED`.
 
-A read of one dcid that confirms an empty answer from a batch (a probe, `note_probe`) also
-counts as a probe, across phases. Each request counts once when it is sent, retries included. Its time runs from sending it to
+Each request counts once when it is sent, retries included. Its time runs from sending it to
 its response headers, as the response log line measures it, and is summed per phase: reads
 running at once each add their own time, so a phase's figure can exceed its wall time. A
-request that ends in a transport error counts with no time.
+request that ends in a transport error counts with no time. A read of one dcid that confirms
+an empty answer from a batch, a probe or a group retry of one dcid, also counts once as a
+probe (`note_probe`), across phases.
+
+A tally bound inside another adds every request, time and probe to the outer tally too, so
+an inner tally hides nothing from its caller's.
 """
 
 from __future__ import annotations
@@ -51,21 +55,28 @@ class ReadTally:
     _requests: dict[str, int] = field(default_factory=dict)
     _ms: dict[str, float] = field(default_factory=dict)
     _probes: int = 0
+    _outer: ReadTally | None = field(default=None, repr=False, compare=False)
 
     def sent(self, phase: str) -> None:
         """Count one request sent under `phase`."""
         with self._lock:
             self._requests[phase] = self._requests.get(phase, 0) + 1
+        if self._outer is not None:
+            self._outer.sent(phase)
 
     def answered(self, phase: str, ms: float) -> None:
         """Add `ms`, one request's time to its response headers, to `phase`."""
         with self._lock:
             self._ms[phase] = self._ms.get(phase, 0.0) + ms
+        if self._outer is not None:
+            self._outer.answered(phase, ms)
 
     def probed(self) -> None:
         """Count one probe."""
         with self._lock:
             self._probes += 1
+        if self._outer is not None:
+            self._outer.probed()
 
     @property
     def probes(self) -> int:
@@ -84,8 +95,9 @@ class ReadTally:
 
 @contextmanager
 def tallying_reads() -> Iterator[ReadTally]:
-    """Bind a fresh tally for the block and every task and thread its context reaches."""
-    tally = ReadTally()
+    """Bind a fresh tally for the block and every task and thread its context reaches. A
+    tally already bound keeps counting what the fresh one counts."""
+    tally = ReadTally(_outer=_tally.get())
     token = _tally.set(tally)
     try:
         yield tally
