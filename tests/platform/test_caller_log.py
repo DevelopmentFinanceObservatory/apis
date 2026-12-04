@@ -386,6 +386,31 @@ def test_a_hostile_client_header_is_cleaned_and_clipped(request_lines):
     assert all(ch.isprintable() for ch in logged)
 
 
+@pytest.mark.parametrize(
+    ("headers", "expected"),
+    [
+        ({"X-DFO-Source": "docs-playground"}, "docs_playground"),
+        ({"X-DFO-Source": " docs-playground "}, "docs_playground"),
+        ({}, None),
+        ({"X-DFO-Source": "something-else"}, None),
+        ({"X-DFO-Source": "Docs-Playground"}, None),
+    ],
+    ids=["tagged", "padded", "untagged", "unknown", "wrong-case"],
+)
+def test_a_request_logs_the_source_it_is_tagged_with(request_lines, headers, expected):
+    _client().get("/api/t/ok", headers=headers)
+
+    (entry,) = request_lines()
+    assert entry.get("source") == expected
+    assert ("source" in entry) is (expected is not None)
+
+
+def test_an_unknown_source_value_never_reaches_the_log(request_lines):
+    _client().get("/api/t/ok", headers={"X-DFO-Source": "secret-marker-value"})
+
+    assert "secret-marker-value" not in json.dumps(request_lines())
+
+
 def test_a_request_without_a_token_logs_it_absent(request_lines):
     _client().get("/api/t/ok")
 

@@ -26,6 +26,10 @@ and clipped, as `client_header`, and split into `client_name`, `client_version` 
 `client_runtime` when it has that shape. A request without the header logs none of
 these fields.
 
+The same line carries `source=docs_playground` when the request's `X-DFO-Source` header
+holds `docs-playground`, which the website's docs playground sends. Any other value, and an
+absent header, adds no field, so no caller-written text reaches the log through it.
+
 `resolve_caller` names the caller an allowance counts against, as a `Caller`. An address
 caller (`kind="address"`) has a key of `ip:` and the first 32 hex digits of HMAC-SHA-256 over
 the client's address, folded (`fold_address`), under `DFO_CALLER_HMAC_KEY`. The website
@@ -95,6 +99,12 @@ SERVERLESS_AUTHORIZATION_HEADER = "x-serverless-authorization"
 AUTHORIZATION_HEADER = "authorization"
 CLIENT_HEADER = "X-DFO-Client"
 """Request header naming the SDK client, which browsers may send cross-origin."""
+
+SOURCE_HEADER = "X-DFO-Source"
+"""Request header the website's docs playground sets to tag its requests."""
+
+SOURCES: Mapping[str, str] = MappingProxyType({"docs-playground": "docs_playground"})
+"""The `X-DFO-Source` values that are recorded, each with the `source` it logs as."""
 
 _CLIENT_FORMAT = re.compile(
     r"(?P<name>[^/\s()]+)/(?P<version>[^\s()]+)(?: \((?P<runtime>[^()]+)\))?"
@@ -193,6 +203,15 @@ def client_fields_from_headers(headers: Mapping[str, str]) -> dict[str, str]:
     return fields
 
 
+def source_fields_from_headers(headers: Mapping[str, str]) -> dict[str, str]:
+    """Return `{"source": ...}` when `X-DFO-Source` holds a value in `SOURCES`, else none.
+
+    The header's text is looked up, never copied, so an unknown value logs nothing.
+    """
+    source = SOURCES.get(headers.get(SOURCE_HEADER, "").strip())
+    return {} if source is None else {"source": source}
+
+
 def log_request_received(*, trace_id: str, method: str, path: str, in_flight: int) -> None:
     """Log one `request_received` line as a request enters the app, before any route
     work. `in_flight` counts the requests in the process now, this one included, and
@@ -212,7 +231,8 @@ def log_request_received(*, trace_id: str, method: str, path: str, in_flight: in
 
 def log_request(*, method: str, path: str, status: int | None, headers: Mapping[str, str]) -> None:
     """Log one line for a finished request with the caller's claimed identity and the
-    SDK client its `X-DFO-Client` header names.
+    SDK client its `X-DFO-Client` header names, and the `source` its `X-DFO-Source` header
+    tags.
 
     `status` is `None` when the request ended without a response.
     """
@@ -230,6 +250,7 @@ def log_request(*, method: str, path: str, status: int | None, headers: Mapping[
                 "caller_email": caller.email,
                 "caller_aud": caller.aud,
                 **client_fields_from_headers(headers),
+                **source_fields_from_headers(headers),
             }
         },
     )
