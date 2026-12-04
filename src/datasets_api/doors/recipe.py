@@ -50,6 +50,8 @@ from datasets_api.headers import no_store_headers
 from datasets_api.openapi_examples import (
     DERIVED_CONTENT_VERSION,
     DERIVED_SPEC_ID,
+    PUBLISHED_CONTENT_VERSION,
+    PUBLISHED_SPEC_ID,
     RECIPE_BODY,
     REPLAY_KEY,
 )
@@ -182,9 +184,9 @@ def build_recipe_door(
         response_model=RecipeWriteResponse,
     )
     async def put_recipe(
-        spec_id: Annotated[OpsSpecId, Path(openapi_examples=DERIVED_SPEC_ID)],
+        spec_id: Annotated[OpsSpecId, Path(openapi_examples=PUBLISHED_SPEC_ID)],
         content_version: Annotated[
-            OcvContentVersion, Path(openapi_examples=DERIVED_CONTENT_VERSION)
+            OcvContentVersion, Path(openapi_examples=PUBLISHED_CONTENT_VERSION)
         ],
         body: Annotated[PostedRecipe, Body(openapi_examples=RECIPE_BODY)],
     ) -> JSONResponse:

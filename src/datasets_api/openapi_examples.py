@@ -11,8 +11,12 @@ cooperation modalities, purposes and types of finance each take more than one va
 
 A derived frame, its recipe, a background operation and an export are named by ids an earlier
 call returns: `POST /api/datasets/analysis`, a background `POST /api/datasets` and
-`POST /api/datasets/exports`. No such id is kept as a fixture, so their examples hold ids of the
-right shape made of zeros, which every environment answers 404.
+`POST /api/datasets/exports`. No such id is kept as a fixture, so the examples that read one hold
+ids of the right shape made of zeros, which every environment answers 404. The publish example
+writes a frame under ids of its own, made of ones, and the recipe write names that frame, so the
+two run in turn. The recipe is the canonical one (`schema_version` 2) the analysis route stores
+for a sum of net ODA to Kenya over its series, its hashes computed at import by
+`recipe_store.recipe_hashes` under this build's execution identity.
 
 `SpecIdPath`, `ContentVersionPath` and the other aliases declare a path parameter with its
 example, for the routes that share it.
@@ -24,6 +28,9 @@ from typing import Annotated
 
 from fastapi import Path
 
+from datasets_api.recipe_store import RECIPE_FORM, recipe_hashes
+from datasets_api.root_options import canonical_options
+from dfo_analysis_engine.execution_identity import current_execution_identity
 from dfo_platform.examples import openapi_example
 from dfo_platform.sample_data import (
     KENYA_ODA_CONTENT_VERSION,
@@ -39,6 +46,9 @@ _UNKNOWN_DERIVED_SPEC_ID = "ops_" + "0" * 32
 _UNKNOWN_DERIVED_CONTENT_VERSION = "ocv_" + "0" * 32
 _UNKNOWN_DIGEST = "sha256:" + "0" * 64
 _UNKNOWN_REPLAY_KEY = "rpk_" + "0" * 32
+# The frame the publish example writes, apart from the all-zero pair the 404 examples name.
+_PUBLISHED_SPEC_ID = "ops_" + "1" * 32
+_PUBLISHED_CONTENT_VERSION = "ocv_" + "1" * 32
 
 _KENYA_ODA_VERSION = {"spec_id": KENYA_ODA_SPEC_ID, "content_version": KENYA_ODA_CONTENT_VERSION}
 
@@ -60,6 +70,12 @@ DERIVED_CONTENT_VERSION = openapi_example(
     "A derived frame's content version", _UNKNOWN_DERIVED_CONTENT_VERSION
 )
 DERIVED_DIGEST = openapi_example("A derived frame file's digest", _UNKNOWN_DIGEST)
+PUBLISHED_SPEC_ID = openapi_example(
+    "The id of the frame the publish example writes", _PUBLISHED_SPEC_ID
+)
+PUBLISHED_CONTENT_VERSION = openapi_example(
+    "The content version of the frame the publish example writes", _PUBLISHED_CONTENT_VERSION
+)
 
 SpecIdPath = Annotated[str, Path(openapi_examples=SPEC_ID)]
 ContentVersionPath = Annotated[str, Path(openapi_examples=CONTENT_VERSION)]
@@ -145,30 +161,50 @@ _ONE_ROW_FRAME = [
 ]
 
 PUBLISH_BODY = openapi_example(
-    "Publish a one-row derived frame",
+    "Publish a one-row derived frame (changed rows need a new spec_id and content_version)",
     {
         "schema_version": 1,
-        "spec_id": _UNKNOWN_DERIVED_SPEC_ID,
-        "content_version": _UNKNOWN_DERIVED_CONTENT_VERSION,
+        "spec_id": _PUBLISHED_SPEC_ID,
+        "content_version": _PUBLISHED_CONTENT_VERSION,
         "role_keys": ["recipient"],
         "rows": _ONE_ROW_FRAME,
         "input_content_versions": [KENYA_ODA_CONTENT_VERSION],
     },
 )
 
-RECIPE_BODY = openapi_example(
-    "Store the recipe of a derived frame",
-    {
-        "schema_version": 1,
-        "normal_form_hash": "rnf_" + "0" * 32,
-        "replay_key": _UNKNOWN_REPLAY_KEY,
-        "execution_identity": "engine-3|grammar-1.0.0|reduction-2",
-        "tree": {"verb": "aggregate", "inputs": [{"root": 0}], "args": {"aggregation": "sum"}},
+
+def _kenya_oda_sum_recipe() -> dict[str, object]:
+    """The canonical recipe of a sum of net ODA to Kenya over its series, as the analysis route
+    stores it: one root read as the route reads a root with no columns, under the hashes
+    `recipe_hashes` gives it and this build's execution identity."""
+    body: dict[str, object] = {
+        "schema_version": RECIPE_FORM,
+        "execution_identity": current_execution_identity().canonical_string(),
+        "tree": {
+            "op_spec": {
+                "identity_version": 1,
+                "verb": "aggregate",
+                "frame_ref": _KENYA_ODA_VERSION,
+                "parameters": {"aggregation": "sum"},
+            },
+            "inputs": {"frame_ref": {"root": 0}},
+        },
         "roots": [
             {
-                "spec_id": KENYA_ODA_SPEC_ID,
-                "content_version": KENYA_ODA_CONTENT_VERSION,
+                "schema_version": 1,
+                "frame": _KENYA_ODA_VERSION,
+                "dataset": _KENYA_ODA_VERSION,
+                "options": canonical_options({}),
+                "scope": {},
             }
         ],
-    },
+    }
+    normal_form_hash, replay_key = recipe_hashes(body)
+    return {**body, "normal_form_hash": normal_form_hash, "replay_key": replay_key}
+
+
+RECIPE_BODY = openapi_example(
+    "Store the recipe of the frame the publish example writes: net ODA to Kenya summed over "
+    "its series",
+    _kenya_oda_sum_recipe(),
 )
