@@ -103,7 +103,7 @@
   expect:
     definite:
       measure: {family: base.gdp}
-      entities: [{label: Euro Area, role: observationAbout, expands: true}]
+      entities: [{label: Eurozone, role: observationAbout, expands: true}]
     no_data: {reason: entity_not_resolved, category: unresolved}
 
 - id: dq-weo-012
@@ -222,7 +222,7 @@
   expect:
     definite:
       measure: {family: weo.investment_share}
-      entities: [{label: G20, role: observationAbout, expands: true}]
+      entities: [{label: Group of Twenty, role: observationAbout, expands: true}]
       window: {kind: range, start: 2024, end: 2024}
       operations: [{verb: rank, over: place}]
 

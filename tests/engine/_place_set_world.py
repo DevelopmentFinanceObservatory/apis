@@ -58,6 +58,7 @@ from search.models import (
     ResolveOptions,
     ResolveRequest,
     ResolveResponse,
+    ResubmitEntry,
     ResubmitIdentityEntry,
     ResubmitParsedEntry,
     Spec,
@@ -799,6 +800,13 @@ class Doors:
                 input=DatasetResubmitInput(entries=[entry]),
                 response_options=ResolveOptions(include_observations=True),
             ),
+        )
+
+    def replay(self, entries: Sequence[ResubmitEntry]) -> ResolveResponse:
+        """The `dataset_resubmit` door's answer to `entries`, each a part's entry as a client
+        posts it back."""
+        return self._resolve(
+            "resubmit", ResolveRequest(input=DatasetResubmitInput(entries=list(entries)))
         )
 
     def mint(self, identity: BaseIdentity) -> httpx.Response:
