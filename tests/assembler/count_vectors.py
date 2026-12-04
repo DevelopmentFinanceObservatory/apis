@@ -728,6 +728,82 @@ def _cases() -> _Cases:
         "rolling/table-window-found-at-the-selection-end", selection_gap, "table", eth, relative
     )
 
+    # A relative window on a frame that keeps a selection in each period counts from the newest
+    # period the selected series hold (`rolling._anchor_of_selection`), here 2022 where the
+    # frame reaches 2024; the frame's end would put the window where ETH holds no row.
+    per_period_selection_end = cases.frame(
+        "per-period-selection-ends-before-coverage",
+        rows=[
+            _row(period="2020"),
+            _row(period="2021"),
+            _row(period="2022"),
+            _row(recipient="country/KEN", period="2023"),
+            _row(recipient="country/KEN", period="2024"),
+        ],
+        top_one_per_period=True,
+    )
+    cases.ask(
+        "rolling/table-per-period-anchored-at-the-selection-end",
+        per_period_selection_end,
+        "table",
+        eth,
+        relative,
+    )
+
+    # Ten recipients keep every month of 2000 to 2019 (2,400 points) and an eleventh keeps 2020
+    # to 2024. A window of 240 months counted from the selection's end, 2019-12, holds the 2,400
+    # points and refuses the rows limit of 2,000; counted from the frame's end, 2024-12, it
+    # holds 1,800 and passes.
+    per_period_wide = cases.frame(
+        "per-period-wide-selection-ends-before-coverage",
+        rows=[
+            _row(
+                recipient=f"country/C{index:02d}",
+                period=f"{2000 + month // 12}-{month % 12 + 1:02d}",
+            )
+            for index in range(10)
+            for month in range(240)
+        ]
+        + [
+            _row(recipient="country/C10", period=f"{2020 + month // 12}-{month % 12 + 1:02d}")
+            for month in range(60)
+        ],
+        top_one_per_period=True,
+    )
+    ten_recipients = {
+        "stat_var": "dcid:X",
+        "recipient": [f"country/C{index:02d}" for index in range(10)],
+    }
+    cases.ask(
+        "rolling/table-per-period-anchored-at-the-selection-end-over-the-rows-limit",
+        per_period_wide,
+        "table",
+        ten_recipients,
+        {
+            "start": {"anchor": "latest", "offset": -239},
+            "end": {"anchor": "latest", "offset": 0},
+        },
+    )
+
+    # The selection's end is 2015; the window of 2012 to 2013 holds no row of ETH.
+    per_period_selection_gap = cases.frame(
+        "per-period-selection-gap-before-coverage",
+        rows=[
+            _row(period="2010"),
+            _row(period="2015"),
+            _row(recipient="country/KEN", period="2023"),
+            _row(recipient="country/KEN", period="2024"),
+        ],
+        top_one_per_period=True,
+    )
+    cases.ask(
+        "rolling/table-per-period-window-in-the-selection-gap",
+        per_period_selection_gap,
+        "table",
+        eth,
+        in_a_gap,
+    )
+
     # A day frame can hold a day the calendar lacks (2023-02-30); a window that spans it counts
     # it as one more period, so the points cap of 500 falls between windows of 498 and 500
     # calendar days.
