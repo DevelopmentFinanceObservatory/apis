@@ -804,6 +804,103 @@ def _cases() -> _Cases:
         in_a_gap,
     )
 
+    # A window with one end a label and the other counted from the latest, in either order.
+    # Ten recipients keep every month of 2015 to 2024; the window 2000-01 to 2024-12 holds 300
+    # months, so ten series are 3,000 rows against the limit of 2,000 and six are 1,800.
+    ten_years_of_months = cases.frame(
+        "month-ten-recipients-ten-years",
+        rows=[
+            _row(
+                recipient=f"country/C{index:02d}",
+                period=f"{2015 + month // 12}-{month % 12 + 1:02d}",
+            )
+            for index in range(10)
+            for month in range(120)
+        ],
+    )
+    label_then_latest = {"start": "2000-01", "end": {"anchor": "latest", "offset": 0}}
+    latest_then_label = {"start": {"anchor": "latest", "offset": -299}, "end": "2024-12"}
+    six_recipients = {
+        "stat_var": "dcid:X",
+        "recipient": [f"country/C{index:02d}" for index in range(6)],
+    }
+    cases.ask(
+        "rolling/table-label-start-latest-end-over-the-rows-limit",
+        ten_years_of_months,
+        "table",
+        stat_var,
+        label_then_latest,
+    )
+    cases.ask(
+        "rolling/table-latest-start-label-end-over-the-rows-limit",
+        ten_years_of_months,
+        "table",
+        stat_var,
+        latest_then_label,
+    )
+    cases.ask(
+        "rolling/table-label-start-latest-end-fewer-series",
+        ten_years_of_months,
+        "table",
+        six_recipients,
+        label_then_latest,
+    )
+    cases.ask(
+        "rolling/table-latest-start-label-end-fewer-series",
+        ten_years_of_months,
+        "table",
+        six_recipients,
+        latest_then_label,
+    )
+    cases.ask(
+        "rolling/line-chart-label-start-latest-end",
+        ten_years_of_months,
+        "line_chart",
+        {"stat_var": "dcid:X", "recipient": "country/C00"},
+        {"start": "2020-01", "end": {"anchor": "latest", "offset": 0}},
+    )
+    cases.ask(
+        "rolling/line-chart-latest-start-label-end",
+        ten_years_of_months,
+        "line_chart",
+        {"stat_var": "dcid:X", "recipient": "country/C00"},
+        {"start": {"anchor": "latest", "offset": -59}, "end": "2024-12"},
+    )
+
+    # A day frame's latest is its newest day. `shift_period` moves a day by offset 0 only, so a
+    # window counted from the latest with offset 0 on both ends is one day, and a label on the
+    # other end counts the calendar days between the two.
+    latest_day = {"anchor": "latest", "offset": 0}
+    two_days = cases.frame(
+        "day-latest-two-days",
+        rows=_recipients(2, ("2020-01-01", "2020-01-02")),
+    )
+    cases.ask(
+        "rolling/table-day-one-day-from-the-latest",
+        two_days,
+        "table",
+        stat_var,
+        {"start": latest_day, "end": latest_day},
+    )
+    cases.ask(
+        "rolling/table-day-two-days-label-start-latest-end",
+        two_days,
+        "table",
+        stat_var,
+        {"start": "2020-01-01", "end": latest_day},
+    )
+    six_hundred_days = cases.frame(
+        "day-latest-six-hundred-days",
+        rows=_recipients(2, ("2019-01-01", "2020-08-22")),
+    )
+    cases.ask(
+        "rolling/table-day-600-days-label-start-latest-end",
+        six_hundred_days,
+        "table",
+        stat_var,
+        {"start": "2019-01-01", "end": latest_day},
+    )
+
     # A day frame can hold a day the calendar lacks (2023-02-30); a window that spans it counts
     # it as one more period, so the points cap of 500 falls between windows of 498 and 500
     # calendar days.
