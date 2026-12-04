@@ -67,10 +67,10 @@ _FIELDS_BY_PROPERTY = {property_: field for field, property_ in ENRICHMENT_PROPE
 _CACHE_CEILING = 50_000
 """Maximum cached refs. Bounds cache growth across the process lifetime."""
 
-INDIVIDUAL_PROBE_BUDGET = 200
+_INDIVIDUAL_PROBE_BUDGET = 200
 """Caps individual suspect probes in `node_arcs_many` at 200. Large frames can contain many
 absent refs. The cap avoids one POST per ref while ordinary refs resolve in the batch and
-its group retry. The presentation frame store's label read takes the same budget."""
+its group retry."""
 
 
 class EnrichmentLookup:
@@ -113,7 +113,7 @@ class EnrichmentLookup:
             fetched = self._graph.node_arcs_many(
                 missing,
                 properties=_PROPERTIES,
-                individual_probe_budget=INDIVIDUAL_PROBE_BUDGET,
+                individual_probe_budget=_INDIVIDUAL_PROBE_BUDGET,
                 deadline=deadline,
             )
             resolved = {

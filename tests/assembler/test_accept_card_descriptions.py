@@ -3129,8 +3129,9 @@ def test_a_card_whose_summed_variables_no_label_names_past_the_gaps_cap_is_refus
 def test_a_card_over_summed_variables_the_graph_holds_no_name_for_probes_at_most_the_budget(
     revision_store, release_registry, monkeypatch, caplog
 ):
-    """When the graph answers every summed variable empty, the frame store's label read reads
-    at most its probe budget of them again alone, logs the read's probes at INFO, and the card
+    """When the graph answers every summed variable empty, the frame store's description label
+    read reads at most the probe budget its free probe slots allow of them again alone, logs the
+    read's probes at INFO, and the card
     still draws, naming each summed variable by the label its record kept at mint."""
     from presentation_api.vocabulary import LiveVocabularySource
     from presentation_store import frame_store as frame_store_module
@@ -3138,7 +3139,11 @@ def test_a_card_over_summed_variables_the_graph_holds_no_name_for_probes_at_most
     from tests.presentation_store import test_frame_store
 
     budget = 8
-    monkeypatch.setattr(frame_store_module, "_LABEL_PROBE_BUDGET", budget)
+    monkeypatch.setattr(
+        frame_store_module,
+        "_DESCRIPTION_PROBES",
+        frame_store_module._ProbeSlots(budget * frame_store_module._GRAPH_BACKENDS),
+    )
     summed = (*_SUMMED_AID, *_SUMMED_GRANTS)
     snapshots, artifacts, frame_ref, _ = test_frame_store._ops_happy_path_fixture()
     requests: list[dict] = []

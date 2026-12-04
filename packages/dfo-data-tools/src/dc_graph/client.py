@@ -1490,7 +1490,8 @@ class GraphClient:
         An empty result from a multi-dcid batch is read again alone (a probe). With
         `individual_probe_budget=None` every such dcid is probed. A positive budget first reads
         the empties again as a group and probes those still empty up to the budget, which covers
-        the whole call; a group retry of one dcid is that dcid read alone, so it gets no probe. A
+        the whole call; a group retry of one dcid reads that dcid alone, so it is itself the
+        dcid's probe, sent once and counted as one on the bound read tally (`note_probe`). A
         budget of 0 sends neither: the first read's answer stands, and a dcid it omits maps to
         `None`. Probes run on the process-wide probe pool, 16 at a time across all calls, each
         holding a `node_arc_many_total_concurrency` slot. Missing retry or probe entries raise the read
