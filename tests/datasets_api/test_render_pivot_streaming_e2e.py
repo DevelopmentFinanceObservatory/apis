@@ -180,7 +180,6 @@ def test_a_non_unique_bare_pivot_names_the_stored_varying_column():
 
 _STAMP = IndexStamp(
     graph_endpoint="https://example.test/core/api",
-    exported_at="2026-09-09T00:00:00Z",
     code_counts={},
     statvar_shape_counts={},
     content_hash="deadbeef",

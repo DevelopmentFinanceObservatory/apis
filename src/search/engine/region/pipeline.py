@@ -18,6 +18,7 @@ from code_index.shared import get_index
 from code_index.types import PartyWord
 from dc_sdmx import SdmxCapExceededError
 from entity_resolution import Admission, EntityResolver, Resolution
+from materialise import place_scope
 from materialise.member_conversion import request_conversion_reader
 from origin_catalogue import (
     UnitHold,
@@ -28,11 +29,16 @@ from origin_catalogue import (
     unit_held_reads,
 )
 from search.catalogue.check import REFUSING_DEPARTURES
-from search.engine.asked import named_measure_values
+from search.engine.asked import named_measure_values, noted_warnings
 from search.engine.bind import SlotBindingDraft
 from search.engine.binders import Binder, GeminiBinder
 from search.engine.clients.graph import EngineGraphClient, late_families_of
-from search.engine.clients.llm import SupportsLLM, recording_llm_usage, sum_usage
+from search.engine.clients.llm import (
+    SupportsLLM,
+    note_spent_usage,
+    recording_llm_usage,
+    sum_usage,
+)
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.concurrency import continuation_semaphore
 from search.engine.deadline import _cancel_trailing_tasks
@@ -73,7 +79,12 @@ from search.engine.region.coverage_series import (
 from search.engine.region.decisions import PartyReadingWithdrawn
 from search.engine.region.facets import identity_unit_hold, unit_binding_unheld
 from search.engine.region.phase_answer import _phase_outcome
-from search.engine.region.phase_election import _phase_settle, judge_coverage, log_would_refuse
+from search.engine.region.phase_election import (
+    _phase_settle,
+    elected_measure_unnamed,
+    judge_coverage,
+    log_would_refuse,
+)
 from search.engine.region.phase_intake import (
     _phase_check_entities,
     _phase_derive_shapes,
@@ -91,7 +102,10 @@ from search.engine.region.phase_rank_bind import (
     _admitted_qualifier_phrases,
     _phase_bind,
     _phase_prune_and_rank,
+    drop_quantity_read,
     exclusion_records,
+    question_noted_words,
+    start_quantity_read,
 )
 from search.engine.region.phase_shared import _unsupported, settle_unjudged_refusal
 from search.engine.region.phase_timing import book_unbooked_time, booked_ms
@@ -99,6 +113,7 @@ from search.engine.region.place_roles import (
     bound_entity_refs,
     group_request_names,
     stated_party_words,
+    undirected_set,
 )
 from search.engine.region.reading import noting_refusals_once
 from search.engine.region.related_read import cancel_related_reads, settle_related_reads
@@ -118,6 +133,7 @@ from search.engine.region.source_choice import (
     allows_un_system,
     answer_provenances,
     idle_exclusion_warnings,
+    idle_exclusion_words,
     idle_inclusion_warnings,
     with_idle_inclusions,
     with_withheld_composites,
@@ -143,7 +159,7 @@ from search.engine.source_scope import (
     source_label,
 )
 from search.engine.spec_build import measure_label_for_partition
-from search.heading.departure_fact import DepartureFact
+from search.heading.departure_fact import DepartureFact, StatedDirection
 from search.models import (
     Entry,
     EntryPath,
@@ -238,6 +254,7 @@ async def resolve_variable(
     door: EntryPath = "parsed",
     scope_intake: ScopeIntake | None = None,
     detected: Detected | None = None,
+    sources_alone: str | None = None,
 ) -> RegionResult:
     """Run recall, binding, materialisation, and answer assembly for one variable.
 
@@ -297,6 +314,10 @@ async def resolve_variable(
     resolution of the part starts its `ResolveState.scope_selection` from; None posts none.
     `detected` is a detection of the part's recall text the door already made under the
     part's scope, which recall takes in place of its own (`interpret.recall`).
+    `sources_alone` is the request's own words for the tables the part covers, set when the
+    request's text names sources and nothing else (`ResolveState.sources_alone`); each
+    pass's result records whether those words name a measure it rests on
+    (`RegionResult.elected_measure_unnamed`).
 
     `graph` and `sdmx` are shared, thread-safe clients. Dev-finance role-keyed observation and
     availability reads use `sdmx`. `llm` is stateless per call. `binder` reads the quantity
@@ -371,6 +392,7 @@ async def resolve_variable(
         pass reads it under another, and `recall_detection` the door's detection, made
         under the part's own scope."""
         return ResolveState(
+            sources_alone=sources_alone,
             party_words_off=party_words_off,
             variable=variable,
             entities=entities,
@@ -459,9 +481,13 @@ async def resolve_variable(
         # stands (`_run_phases`), and for the withheld warning.
         allowed = None if source_scope is None else source_scope.provenances
         lost = DegradedReads()
+        # The early read's usage joins the answer, or, when the attempt raises and no answer
+        # carries it, the enclosing `recording_llm_usage` record.
+        early_usage = None
         try:
             with (
                 held_family_memo(),
+                place_scope.waiting_once(),
                 recording_degraded_reads() as lost,
                 scoped_reads(_read_scope(source_scope, source_code)),
                 unit_held_reads(_unit_hold(source_code)),
@@ -469,10 +495,13 @@ async def resolve_variable(
                 if carried is not None:
                     carry(carried, consulted=carried_consulted)
                 with recording_un_blocked_places() as un_blocked:
-                    enter_phase("recall")
-                    with scoped_reads(allowed):
-                        await _phase_recall(state)
+                    # The quantity read runs beside recall and the shape step, and the
+                    # part's own read takes its answer when it asks the same request.
+                    start_quantity_read(state)
                     try:
+                        enter_phase("recall")
+                        with scoped_reads(allowed):
+                            await _phase_recall(state)
                         result = _within_source_code(
                             _excluded_from_the_place(await _run_phases(state), state), state
                         )
@@ -512,8 +541,13 @@ async def resolve_variable(
                                 started=default_pass,
                             )
                     finally:
+                        early_usage = await drop_quantity_read(state)
                         if state.un_leg is not None:
                             state.un_leg.task.cancel()
+                if early_usage is not None:
+                    result = dataclasses.replace(
+                        result, llm_usage=sum_usage(result.llm_usage, early_usage)
+                    )
                 result = with_un_unavailable_warning(result, un_blocked)
                 # The withheld re-read runs once per request (`claim_withheld_read`) and serves
                 # only a subject-only no-data answer (`withheld.elected_series`). A party
@@ -526,8 +560,10 @@ async def resolve_variable(
                             result, state.graph, deadline=state.deadline
                         )
         except PartyReadingWithdrawn as exc:
+            note_spent_usage(early_usage)
             raise PartyReadingWithdrawn(lost=lost) from exc
         except Exception as exc:
+            note_spent_usage(early_usage)
             # A party reading that fails or refuses is withdrawn, whatever the cause: the
             # resolution without party words makes the reads and elections the base makes,
             # and fails or refuses as it does. Only a failed read marks the part degraded,
@@ -1366,7 +1402,7 @@ async def _fill_gap(
         if isinstance(exc, _UPSTREAM_FAILURES):
             return _with_un_search_warning(result, _UN_PASS_INCOMPLETE)
         logger.exception("the UN pass of part %d failed", first.variable_index)
-        return result
+        return _unproven_no_measure(result)
     un_elected = state.shape_draft
     _log_gap_fill(
         first,
@@ -1412,11 +1448,16 @@ async def _fill_gap(
         if chosen.alternates_left_out
         else tuple(w for w in other.warnings if w.code == ALTERNATES_UNEVALUATED)
     )
+    # The words name no measure only where neither pass found one they name, whichever
+    # answer stands: each pass either matched none or elected one the words do not name.
+    other_unnamed = other.no_measure_matched or other.elected_measure_unnamed
     return dataclasses.replace(
         chosen,
         warnings=(*chosen.warnings, *carried),
         timing_by_step=timing,
         llm_usage=sum_usage(result.llm_usage, second.llm_usage),
+        no_measure_matched=chosen.no_measure_matched and other_unnamed,
+        elected_measure_unnamed=chosen.elected_measure_unnamed and other_unnamed,
     )
 
 
@@ -1481,8 +1522,17 @@ def _unseated_un_shapes(first: ResolveState) -> list[ShapeDraft]:
 
 
 def _with_un_search_warning(result: RegionResult, message: str) -> RegionResult:
+    """`result` with the warning that the UN pass read less than it meant to, and with
+    neither fact that the words name no measure (`_unproven_no_measure`)."""
     warning = Warning(code=UN_SYSTEM_UNAVAILABLE, severity="warn", message=message)
-    return dataclasses.replace(result, warnings=(*result.warnings, warning))
+    return _unproven_no_measure(dataclasses.replace(result, warnings=(*result.warnings, warning)))
+
+
+def _unproven_no_measure(result: RegionResult) -> RegionResult:
+    """`result` without `RegionResult.no_measure_matched` and
+    `RegionResult.elected_measure_unnamed`: a UN pass that did not finish might have found
+    a measure the words name, so it proves neither."""
+    return dataclasses.replace(result, no_measure_matched=False, elected_measure_unnamed=False)
 
 
 def _log_gap_fill(
@@ -1518,13 +1568,51 @@ def _stating_idle_exclusions(result: RegionResult, state: ResolveState) -> Regio
     for each excluding mention of its scope that is idle once the answer is decided. A
     mention is idle when it removed no recalled shape (`source_choice.with_idle_exclusions`)
     and withheld no composite the outcome's scope choices offer (`with_withheld_composites`).
-    The decided marks stay on `state.scope`, which a refusal names its sources from."""
+    The decided marks stay on `state.scope`, which a refusal names its sources from, and the
+    idle words on the result (`RegionResult.idle_exclusions`), which its `asked` records."""
     if state.scope is None:
         return result
     stated = (result.scope_choices, *(spec.resolved.scope_choices for spec in result.specs))
     state.scope = with_withheld_composites(state.scope, stated)
+    words = idle_exclusion_words(state.scope)
+    if not words:
+        return result
     warned = idle_exclusion_warnings(state.scope)
-    return dataclasses.replace(result, warnings=(*result.warnings, *warned)) if warned else result
+    return dataclasses.replace(
+        result, warnings=(*result.warnings, *warned), idle_exclusions=tuple(words)
+    )
+
+
+def _stating_noted_words(result: RegionResult, state: ResolveState) -> RegionResult:
+    """`result`, the outcome of the pass `state` resolved, stating the note each dataset a
+    reading of it is served from declares on the words of the part some declared dataset
+    notes (`phase_rank_bind.question_noted_words`, `asked.noted_warnings`): a definite
+    answer's unscoped, each note once however many of its specs are served from a dataset
+    declaring it, and each reading's of a candidates part under its spec_id, so a reading
+    served from a dataset noting none of the words states none. The words and the
+    stated notes ride on the result (`RegionResult.noted_words`,
+    `RegionResult.noted_warnings`), which its `asked.question` records once, as words. A
+    refusal states no note."""
+    if result.status not in ("definite", "candidates"):
+        return result
+    words = question_noted_words(state)
+    if not words:
+        return result
+    scoped = result.status == "candidates"
+    # An unscoped note is the same warning on every spec that serves it, so it is stated once.
+    noted = tuple(
+        {
+            (warning.message, warning.spec_id): warning
+            for spec in result.specs
+            for warning in noted_warnings(spec, words, spec_id=spec.spec_id if scoped else None)
+        }.values()
+    )
+    return dataclasses.replace(
+        result,
+        warnings=(*result.warnings, *noted),
+        noted_words=words,
+        noted_warnings=noted,
+    )
 
 
 async def _run_phases(state: ResolveState) -> RegionResult:
@@ -1550,7 +1638,7 @@ async def _run_phases(state: ResolveState) -> RegionResult:
             for phase in _PHASES:
                 # Every `_PHASES` entry is a plain function, but `Callable` hides its `__name__`.
                 name = phase.__name__.removeprefix("_phase_")  # ty: ignore[unresolved-attribute]
-                enter_phase(f"{state.pool}:{name}")
+                enter_phase(name, pool=state.pool)
                 t0, booked_before = now_ms(), booked_ms(state)
                 try:
                     result = await phase(state)
@@ -1625,6 +1713,10 @@ async def _run_phases(state: ResolveState) -> RegionResult:
                             inferred_facts=(
                                 tuple(state.inferred_facts) if result.status == "definite" else ()
                             ),
+                            whole_named=dict(state.whole_named),
+                            stated_direction=(
+                                _stated_direction(state) if result.status == "definite" else None
+                            ),
                         ),
                         state,
                     )
@@ -1633,16 +1725,46 @@ async def _run_phases(state: ResolveState) -> RegionResult:
                     )
                     if (refused := unserved_scope_refusal(answered)) is not None:
                         await _cancel_trailing_tasks([answered])
-                        return refused
-                    return await _with_composite_preview(answered, state)
+                        return _with_pass_facts(refused, state)
+                    previewed = await _with_composite_preview(answered, state)
+                    return _with_pass_facts(_stating_noted_words(previewed, state), state)
                 if state.capped_shapes and state.scope is not None and not scoped:
                     reads.enter_context(scoped_reads(state.scope.provenances))
                     scoped = True
         raise AssertionError("_phase_outcome is terminal")
     finally:
         _cancel_queued_reads(state)
-        enter_phase(f"{state.pool}:end_related_reads")
+        enter_phase("end_related_reads", pool=state.pool)
         await _end_related_reads(state)
+
+
+def _stated_direction(state: ResolveState) -> StatedDirection | None:
+    """The `direction_inferred` departure the pass `state` resolved states, with the places
+    its binding holds for the words it names (`place_roles.bound_entity_refs`) and, for a
+    `declaration` reading, the datasets that declare them a provider, which a rebuilt part
+    restates it from (`asked.restated_direction`). None where it states none."""
+    fact = next((f for f in state.inferred_facts if f.code == "direction_inferred"), None)
+    place_set = undirected_set(state)
+    if fact is None or place_set is None:
+        return None
+    reading = state.undirected
+    listed = reading.listed_by if reading is not None and fact.read_by == "declaration" else ()
+    return StatedDirection(
+        fact=fact,
+        places=bound_entity_refs(state).get(place_set.name, place_set.dcids()),
+        listed_by=listed,
+    )
+
+
+def _with_pass_facts(result: RegionResult, state: ResolveState) -> RegionResult:
+    """`result`, the pass's terminal result, carrying whether it rests only on measures the
+    request's words for the part's tables do not name
+    (`phase_election.elected_measure_unnamed`), whatever exit produced it: from its specs,
+    or for a refusal from the election the pass settled. The entry door reads it to answer a text naming sources alone as a
+    catalogue question, whatever the part's outcome (`raw_text._answers_as_catalogue`)."""
+    return dataclasses.replace(
+        result, elected_measure_unnamed=elected_measure_unnamed(state, result)
+    )
 
 
 def _admitted_phrases(

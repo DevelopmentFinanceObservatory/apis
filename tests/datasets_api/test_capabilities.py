@@ -18,6 +18,7 @@ from datasets_api.config import DatasetsBuildSettings
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
 from dfo_analysis_engine import execution_identity
 from dfo_platform.build import build_commit
+from graph_release.context import current_release
 from materialise.facets import DEPLOYMENT_FACET_POLICY, DEPLOYMENT_FACET_POLICY_VERSION
 from statvar_members.enumerate import CANDIDATE_CAP
 
@@ -29,6 +30,7 @@ def _capabilities() -> Capabilities:
         capability_version=DATASETS_CAPABILITY_VERSION,
         build=build_commit(),
         code_index_stamp=get_index().stamp,
+        exported_at=current_release().exported_at,
         declarations=get_index().declarations,
         settings=_SETTINGS,
     )
@@ -68,7 +70,7 @@ class TestPublishedCapsEqualEnforcedValues:
         stamp = get_index().stamp
         code_index = _capabilities().code_index
         assert code_index.content_hash == stamp.content_hash
-        assert code_index.exported_at == stamp.exported_at
+        assert code_index.exported_at == current_release().exported_at
         assert code_index.code_counts == dict(stamp.code_counts)
 
 
@@ -122,6 +124,7 @@ class TestMintDoorLivenessMatchesWhatActuallyDispatches:
             capability_version=DATASETS_CAPABILITY_VERSION,
             build=build_commit(),
             code_index_stamp=stamp,
+            exported_at=current_release().exported_at,
             declarations=get_index().declarations,
             settings=_SETTINGS,
         )

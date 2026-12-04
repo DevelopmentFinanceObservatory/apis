@@ -264,8 +264,13 @@ class SearchSettings(BaseSettings):
     # Both SDMX clients share the process-wide GET semaphore from clients/sdmx.py.
     # Three runs of 520 GETs showed little benefit past 16. P95 rises 65% at 24.
     # No errors occurred through 32.
-    # Must be at least sdmx_chunk_concurrency (8) so one call can use its full worker width.
-    sdmx_total_concurrency: int = 16
+    # Must exceed sdmx_chunk_concurrency (8) so one call can use its full worker width and a
+    # reserve of at least 1 remains. It is the most GETs in flight: the place scope's reserve
+    # (place_scope.AWAITED_RESERVE, 4, fewer where it would leave ordinary GETs under
+    # sdmx_chunk_concurrency) is part of it (clients.sdmx.total_slots). At 20, 16 slots stay
+    # ordinary and 4 serve GETs a caller waits on. An explicit value is the whole cap including
+    # the reserve: 16 means 16 in flight.
+    sdmx_total_concurrency: int = 20
 
     # Maximum role_series cache entries. 0 disables caching. A 26-facet, 8-role,
     # 40-point entry measured about 35 KB, or about 18 MB at the 512-entry default.
@@ -722,6 +727,7 @@ class SearchSettings(BaseSettings):
                 "max_entities": self.max_entities,
                 "max_part_entities": SEARCH_MAX_PART_ENTITIES,
                 "max_variable_text_chars": SEARCH_MAX_VARIABLE_TEXT_CHARS,
+                "max_entry_variable_text_chars": self.max_query_chars,
                 "max_entity_text_chars": SEARCH_MAX_ENTITY_TEXT_CHARS,
                 "max_stated_scope_texts": SEARCH_MAX_STATED_SCOPE_TEXTS,
                 "max_stated_scope_text_chars": self.max_query_chars,
@@ -774,10 +780,14 @@ class SearchSettings(BaseSettings):
             raise ValueError(
                 f"SEARCH_SDMX_CHUNK_CONCURRENCY must be >= 1; got {self.sdmx_chunk_concurrency!r}"
             )
-        if self.sdmx_total_concurrency < self.sdmx_chunk_concurrency:
+        if self.sdmx_total_concurrency < 3:
+            raise ValueError(
+                f"SEARCH_SDMX_TOTAL_CONCURRENCY must be >= 3; got {self.sdmx_total_concurrency!r}"
+            )
+        if self.sdmx_total_concurrency <= self.sdmx_chunk_concurrency:
             raise ValueError(
                 f"SEARCH_SDMX_TOTAL_CONCURRENCY ({self.sdmx_total_concurrency!r}) must be "
-                f">= SEARCH_SDMX_CHUNK_CONCURRENCY ({self.sdmx_chunk_concurrency!r})"
+                f"> SEARCH_SDMX_CHUNK_CONCURRENCY ({self.sdmx_chunk_concurrency!r})"
             )
         if self.sdmx_facet_cache_size < 0:
             raise ValueError(

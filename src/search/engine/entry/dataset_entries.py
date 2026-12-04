@@ -20,6 +20,12 @@ from dc_sdmx import SdmxClient as MaterialiseSdmxClient
 from entity_resolution import Admission, EntityResolver
 from materialise import GraphReader
 from materialise.rate_tables import RateTableCache
+from search.engine.asked import (
+    carried_asked,
+    restated_response_warnings,
+    restated_warnings,
+    restored_question,
+)
 from search.engine.binders import Binder
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.llm import SupportsLLM
@@ -37,6 +43,8 @@ from search.engine.region.resubmit_request import served_posted_identity
 from search.engine.region.result import any_degraded
 from search.engine.region.state import EngineOptions
 from search.models import (
+    Assumption,
+    PartAsked,
     ResubmitCandidate,
     ResubmitCandidatesEntry,
     ResubmitIdentityEntry,
@@ -120,14 +128,31 @@ def _candidates_collapsed_warning(*, posted: int, resolved: int, survivors: int)
     )
 
 
+def _set_entity_words(survivors: list[RegionResult]) -> dict[str, str] | None:
+    """The question's words a rebuilt candidates set quotes for its groups: those of each
+    survivor whose question record restored them (`asked.restored_question`). None where
+    no survivor's record did, as on an entry issued before the record existed, so the set
+    states its departures without the question's words, as such a set did."""
+    restored = [r.entity_words for r in survivors if r.entity_words is not None]
+    if not restored:
+        return None
+    return {name: words for held in restored for name, words in held.items()}
+
+
 def _build_candidates_region(
     entry: ResubmitCandidatesEntry, promoted: list[RegionResult], *, index: int
 ) -> RegionResult:
     """Keep definite promotes in posted order, which `gather` preserves.
     No-data and unsupported promotes both drop. Two or more survivors rebuild
     the set. One becomes definite and zero becomes no-data, each with a warning.
-    Each survivor carries its candidate's assumptions echo. A set reads each reading with
-    its own, and a lone survivor's definite part states its own. Candidates that rebuild
+    Each survivor carries its candidate's assumptions echo and what it keeps of its
+    candidate's echoed `asked` (`asked.carried_asked`), and warns again for the exclusions
+    that `asked` records, with no model call (`asked.restated_warnings`). A
+    set reads each reading with its own, and a lone survivor's definite part states its
+    own. In a set, the dataset notes a survivor states again are those of the datasets its
+    own reading is served from, under its spec_id, as a first-pass set states them
+    (`pipeline._stating_noted_words`), so a note reaches only the reading it is true of.
+    Candidates that rebuild
     to one spec_id keep the first, with its echo, as a first-pass set keeps one reading
     per spec_id. The part is `degraded` when any promote is, survivor or not: an answer built
     from what remained stands on less when a promote's reads failed.
@@ -137,14 +162,47 @@ def _build_candidates_region(
         None if candidate.assumptions is None else tuple(candidate.assumptions)
         for candidate in entry.candidates
     ]
-    by_spec_id: dict[str, RegionResult] = {}
-    for r, echo in zip(promoted, echoes, strict=True):
-        if r.status == "definite":
-            by_spec_id.setdefault(r.spec.spec_id, dataclasses.replace(r, assumption_echo=echo))
-    survivors = list(by_spec_id.values())
+    carried = [
+        None if candidate.asked is None else carried_asked(candidate.asked, candidate.identity)
+        for candidate in entry.candidates
+    ]
+    kept: dict[str, tuple[RegionResult, tuple[Assumption, ...] | None, PartAsked | None]] = {}
+    for r, echo, asked in zip(promoted, echoes, carried, strict=True):
+        if r.status == "definite" and r.spec.spec_id not in kept:
+            kept[r.spec.spec_id] = (r, echo, asked)
+    in_set = len(kept) >= 2
+    survivors: list[RegionResult] = []
+    for r, echo, asked in kept.values():
+        noted_under = r.spec.spec_id if in_set else None
+        warned = (
+            ()
+            if asked is None
+            else [
+                w
+                for w in restated_warnings(r.spec, asked, noted_under=noted_under)
+                if w not in r.warnings
+            ]
+        )
+        survivors.append(
+            restored_question(
+                dataclasses.replace(
+                    r,
+                    assumption_echo=echo,
+                    carried_asked=asked,
+                    warnings=(*r.warnings, *warned),
+                    unapplied_qualifier_warnings=(
+                        *r.unapplied_qualifier_warnings,
+                        *(() if asked is None else restated_response_warnings(r.spec, asked)),
+                    ),
+                ),
+                asked,
+                compare=True,
+            )
+        )
     timing_by_step = _merge_timing_by_step(promoted)
 
     if len(survivors) >= 2:
+        unapplied = [w for r in survivors for w in r.unapplied_qualifier_warnings]
         return RegionResult(
             variable_text=entry.variable_text,
             status="candidates",
@@ -169,6 +227,18 @@ def _build_candidates_region(
                 r.spec.spec_id: r.assumption_echo
                 for r in survivors
                 if r.assumption_echo is not None
+            },
+            unapplied_qualifier_warnings=tuple(
+                w for i, w in enumerate(unapplied) if w not in unapplied[:i]
+            ),
+            reading_carried_asked={
+                r.spec.spec_id: r.carried_asked for r in survivors if r.carried_asked is not None
+            },
+            # The readings answer one question, so the set quotes its words where any
+            # reading's record holds them, and states each reading's unpublished wholes.
+            entity_words=_set_entity_words(survivors),
+            unpublished_whole_facts={
+                key: facts for r in survivors for key, facts in r.unpublished_whole_facts.items()
             },
         )
     if len(survivors) == 1:
@@ -263,9 +333,11 @@ async def resolve_candidates_entry(
     with the populations its roles bind (`identity_edit.composite_table_identity`) and mints
     its Spec as the composite (`ResubmitIdentityPayload.composite`), over the one year it
     serves for a `latest` window (`scope.provider.elect_latest_window`), as an identity entry
-    posting it does.
+    posting it does. Each candidate is served with the entry's `excluded_sources`, as an
+    identity entry's identity is, and the part keeps them, so its entry posts them again.
     """
     facts = ScopeFacts(index=get_index(), coverage=coverage)
+    excluded = frozenset(entry.excluded_sources)
 
     def _promote(candidate: ResubmitCandidate) -> RegionResult:
         # A composite its components cannot serve refuses before it is served, as an
@@ -275,9 +347,8 @@ async def resolve_candidates_entry(
         )
         # A candidate carries no scope entries, so the carried entry a served bilateral line
         # would report has no scope to state it.
-        # A candidate echoes no exclusions (`ResubmitCandidate`).
         posted, _ = served_posted_identity(
-            candidate.identity, None, excluded=frozenset(), coverage=coverage
+            candidate.identity, None, excluded=excluded, coverage=coverage
         )
         identity = elect_latest_window(posted, facts)
         # The table identity of the posted one stands where the window election and the
@@ -318,7 +389,8 @@ async def resolve_candidates_entry(
     promoted = await _gather_cancelling_siblings(
         _promote_one(j, candidate) for j, candidate in enumerate(entry.candidates)
     )
-    return _build_candidates_region(entry, promoted, index=index)
+    region = _build_candidates_region(entry, promoted, index=index)
+    return dataclasses.replace(region, excluded_sources=excluded)
 
 
 async def resolve_parsed_entries(

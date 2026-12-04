@@ -418,6 +418,44 @@ def _quantity_denominators(state: ResolveState, shapes: Sequence[ShapeDraft]) ->
     ]
 
 
+def _quantity_request(
+    state: ResolveState, *, denominators: Sequence[GraphRef], bind_variable: str
+) -> QuantityRequest:
+    """The part's quantity read over `denominators`, with `bind_variable` the phrase the
+    bind call reads (`_bind_variable`)."""
+    return QuantityRequest(
+        variable=_quantity_phrase(state),
+        denominators=denominators,
+        bind_variable=bind_variable,
+        query_text=state.query_text or state.role_query,
+        part=state.variable_index,
+        pool=state.pool,
+    )
+
+
+def start_quantity_read(state: ResolveState) -> None:
+    """Send the part's Jev quantity read before recall (`FallbackBinder.start_quantity`),
+    over no denominators, as the part reads its quantity when its admissible shapes divide
+    by none. Every field the request reads is fixed before recall, save the denominators
+    and, for a part whose text is only its series code (`_only_code`), the phrase the bind
+    reads, so such a part sends none. The part's own read takes the answer only when its
+    request is equal (`_read_stated_quantity`). A binder with no Jev path sends none."""
+    binder = state.binder
+    if isinstance(binder, FallbackBinder) and _only_code(state) is None:
+        binder.start_quantity(
+            _quantity_request(state, denominators=[], bind_variable=state.variable)
+        )
+
+
+async def drop_quantity_read(state: ResolveState) -> dict | None:
+    """Drop the part's early quantity read (`start_quantity_read`) when no read took it,
+    and return its usage when Jev answered it, which the part's answer books."""
+    binder = state.binder
+    if isinstance(binder, FallbackBinder):
+        return await binder.drop_quantity(state.variable_index)
+    return None
+
+
 async def _read_stated_quantity(
     state: ResolveState, shapes: Sequence[ShapeDraft], *, reads: list[_QuantityRead] | None = None
 ) -> RegionResult | None:
@@ -442,13 +480,8 @@ async def _read_stated_quantity(
     if state.code_pinned:
         return None
     denominators = _quantity_denominators(state, shapes)
-    request = QuantityRequest(
-        variable=_quantity_phrase(state),
-        denominators=denominators,
-        bind_variable=_bind_variable(state, shapes),
-        query_text=state.query_text or state.role_query,
-        part=state.variable_index,
-        pool=state.pool,
+    request = _quantity_request(
+        state, denominators=denominators, bind_variable=_bind_variable(state, shapes)
     )
     earlier = next((read for read in reads or () if read.request == request), None)
     if earlier is not None:
@@ -1010,10 +1043,13 @@ async def _phase_prune_and_rank(state: ResolveState) -> RegionResult | None:
     as for an excluding part whose filter removed nothing the menu would have offered.
     Falling
     through leaves ``_phase_bind`` to call the model. An excluding source mention that
-    publishes none of the recalled shapes is marked idle on the scope
-    (`with_idle_exclusions`), and its pass's outcome warns that it removed nothing unless
-    the answer's scope shows it withheld a composite (`pipeline._stating_idle_exclusions`),
-    and no refusal names it.
+    publishes none of the recalled shapes the part ranks (`_clears_floor`) is marked idle on
+    the scope (`with_idle_exclusions`), since leaving out a shape below the score floor
+    removes nothing: "ODA" recalls ozone shapes the World Bank's datasets publish, and
+    "ODA to Nigeria excluding the World Bank" leaves the World Bank idle as "official
+    development assistance to Nigeria excluding the World Bank" does. Its pass's outcome
+    warns that it removed nothing unless the answer's scope shows it withheld a composite
+    (`pipeline._stating_idle_exclusions`), and no refusal names it.
 
     A part whose run seats no menu, refusing or with only a not-electable list, and whose
     recall holds a shape of a five-tuple a house default dataset publishes, the CRS, DAC1
@@ -1213,6 +1249,8 @@ _COPIED_FIELDS = frozenset(
         "operations",
         "open_axes",
         "query_text",
+        "sources_alone",
+        "settled_measure_unnamed",
         "unclaimed",
         "qualifiers",
         "pac",
@@ -1540,7 +1578,10 @@ async def _prune_and_rank(
     the raw query (`ResolveState.query_text`). `held` holds the events of a first run,
     released once it seats a menu, and `quantity_reads` the quantity reads of the
     phase's runs (`_read_stated_quantity`)."""
-    state.scope = with_idle_exclusions(state.scope, state.shapes_found)
+    # A shape below the score floor ranks nothing, so leaving it out removes nothing.
+    state.scope = with_idle_exclusions(
+        state.scope, [s for s in state.shapes_found if _clears_floor(s)]
+    )
     _log_pool_origins(state.shapes_found)
     only_excludes = state.scope is not None and not state.scope.named
     candidates = _dataset_candidates(state.shapes_found, None if only_excludes else state.scope)
@@ -1552,6 +1593,7 @@ async def _prune_and_rank(
         return state.no_data(
             "qualifier_not_bound",
             unbound_sources=_out_of_scope_records(state.shapes_found, state.scope),
+            no_measure_matched=True,
         )
     # One reading of each text source, in every code system and in each candidate's
     # vocabulary (`qualifier_match.read_by_vocabulary`), serves the named-dataset check, the
@@ -1575,11 +1617,7 @@ async def _prune_and_rank(
     # bind from. A role-bearing shape the index does not carry, a debt series, holds only
     # its recalled members, so a weak score is the whole of its claim to the question and
     # the floor applies.
-    floored = [
-        s
-        for s in candidates
-        if (is_role_bearing(s) and index_carries_shape(s)) or _meets_score_floor(s)
-    ]
+    floored = [s for s in candidates if _clears_floor(s)]
     # When the query's places name both flow ends and a role-bearing shape outranks the
     # subject-only ones (`_role_bearing_outranks`), admissibility refuses every subject-only
     # shape `role_incompatible` (`subject_shapes_refused`). Shapes refused on their measure
@@ -1682,7 +1720,9 @@ async def _prune_and_rank(
                 ),
             )
         await _record_shape_step(state)
-        return state.no_data("variable_not_resolved", llm_usage=state.var_usage)
+        return state.no_data(
+            "variable_not_resolved", llm_usage=state.var_usage, no_measure_matched=True
+        )
     # A place named without a direction is read on the axis one rule settles over the
     # eligible readings, and stays open when none does (`settle_undirected_axis`), so the
     # rules below, the house policies and the measure basis read the part as its directed
@@ -1740,6 +1780,7 @@ async def _prune_and_rank(
                 "qualifier_not_bound",
                 unbound_sources=exclusion_records(state, excluding),
                 llm_usage=state.var_usage,
+                no_measure_matched=True,
             )
     if not menu:
         # Every admissible reading is a leaf of a root larger than the menu, so the part
@@ -1859,6 +1900,12 @@ async def _read_availability(
     return read
 
 
+def _clears_floor(shape: ShapeDraft) -> bool:
+    """Whether `shape` stays in the pool the part ranks: a role-bearing shape the index
+    carries, or one whose recall score clears its pool's floor (`_meets_score_floor`)."""
+    return (is_role_bearing(shape) and index_carries_shape(shape)) or _meets_score_floor(shape)
+
+
 def _meets_score_floor(shape: ShapeDraft) -> bool:
     """Whether `shape`'s measured recall score clears its own pool's floor:
     `SEARCH_UNKNOWN_SCORE_THRESHOLD` for ours, `SEARCH_UN_UNKNOWN_SCORE_THRESHOLD` for the
@@ -1923,7 +1970,9 @@ def _refusal_before_bind(state: ResolveState, *, llm_usage: dict | None = None) 
     refused readings the bind model named: the reason `NO_DATA_RESOLUTION_ORDER` elects
     among the refused interpretations' reasons (`InterpretationSet.refusal_reason`),
     flagging nothing. A `qualifier_not_bound` refusal names the codes each reading refused
-    on them cannot bind."""
+    on them cannot bind. Only a `variable_not_resolved` refusal found no measure in the
+    part's words (`RegionResult.no_measure_matched`); a part whose readings refused on its
+    roles, its form or its codes keeps a measure."""
     judged = state.interpretations.interpretations
     reason = state.interpretations.refusal_reason()
     if reason is None:
@@ -1940,6 +1989,7 @@ def _refusal_before_bind(state: ResolveState, *, llm_usage: dict | None = None) 
             for record in pinned_code_records(interpretation)
         ),
         llm_usage=llm_usage,
+        no_measure_matched=reason == "variable_not_resolved",
     )
 
 
@@ -2191,8 +2241,9 @@ def _declined_terminal(state: ResolveState, *, llm_usage: dict | None = None) ->
                 else exclusion_records(state, scope)
             ),
             llm_usage=llm_usage,
+            no_measure_matched=True,
         )
-    return state.no_data("variable_not_resolved", llm_usage=llm_usage)
+    return state.no_data("variable_not_resolved", llm_usage=llm_usage, no_measure_matched=True)
 
 
 def exclusion_records(state: ResolveState, excluding: SourceScope) -> tuple[ResolvedQualifier, ...]:
@@ -2308,11 +2359,14 @@ def _unread_qualifier_runs(
     whose every row is bilateral. On a shape with a denominator,
     function words count as read too: "as a share of GNI" in "ODA as a share of GNI", type
     of finance 2 in every system together, is read on the GNI share shape and is a run on
-    an amount shape.
+    an amount shape. A noun naming what the shape counts is read too (`_counted_nouns`):
+    "population" in "urban population" is read on a person-count shape.
     """
     variable = state.variable
-    stated = _series_words(state.shape_draft) | _dataset_stated_words(
-        state.shape_draft, get_index(), state
+    stated = (
+        _series_words(state.shape_draft)
+        | _dataset_stated_words(state.shape_draft, get_index(), state)
+        | _counted_nouns(state.shape_draft)
     )
     if _ratio_words(state.shape_draft):
         stated |= FUNCTION_WORDS
@@ -2394,10 +2448,23 @@ def _undeclared_qualifiers(
     refused on a CRS part: the CRS reading holds "ODA" and leaves "multilateral" unread.
     A word the shape's datasets state of the rows the part reads (`_dataset_stated_words`,
     which reads the text and places of `state`) is read: "bilateral" in "bilateral ODA
-    grants" on a CRS part.
+    grants" on a CRS part. So is a noun naming what the shape counts (`_counted_nouns`).
+    "Population" names type of finance `CRSTypeOfFinance4`, which no table counting persons
+    holds, and is the measure of `Count_Person`, so "urban population" on a part naming a
+    source reads that source's urban population.
     The phrases the bind model's menu choices read (`chosen`, `_menu_choices`) count as
     such spans: "population" in "population policies" yields to the purpose chosen for
     the phrase.
+
+    A term naming no code of a code system the shape declares a slot for restricts
+    nothing where its words are the shape's measure. A word naming the measure
+    (`_measure_word_ranges`) counts as read when every member the shape stands for has a
+    name. "population" names type of finance `CRSTypeOfFinance4`, but every member's name
+    on the population density shape holds "Population Density", so "population density"
+    on a part naming a demography table reads that table's population density. "police"
+    in "population density for police" names a CRS purpose no member's name holds, so the
+    part refuses. A code of a system the shape declares is held only as its rows hold it,
+    whatever the members' names say.
     """
     index = get_index()
     readings = [(shape, _part_codes(shape, index)) for shape in shapes]
@@ -2426,18 +2493,34 @@ def _undeclared_qualifiers(
             *read_on(shape, codes),
             *chosen,
             *_word_ranges(variable, _dataset_stated_words(shape, index, state)),
+            *_word_ranges(variable, _counted_nouns(shape)),
             *_measure_named_ranges(
                 named, spans, shape, state.denominator_reads if state is not None else {}
             ),
         ]
         for shape, codes in readings
     ]
+    measure_read: dict[int, list[tuple[int, int]]] = {}
+
+    def measure_on(position: int, shape: ShapeDraft) -> list[tuple[int, int]]:
+        """`_measure_word_ranges` of `shape`, read once and only where a term needs it."""
+        if position not in measure_read:
+            measure_read[position] = _measure_word_ranges(variable, shape)
+        return measure_read[position]
 
     def held(span: QualifierSpan) -> bool:
         code_rows = [row for row in span.rows if isinstance(row, CodeRow)]
         if any(held_on(shape, codes, row) for shape, codes in readings for row in code_rows):
             return True
-        return any(not _unread_words(variable, span, ranges) for ranges in covered)
+        for position, ((shape, _codes), ranges) in enumerate(zip(readings, covered, strict=True)):
+            if not _unread_words(variable, span, ranges):
+                return True
+            vocabulary = shape_vocabulary(shape)
+            if not any(row.code_system in vocabulary for row in code_rows) and not _unread_words(
+                variable, span, [*ranges, *measure_on(position, shape)]
+            ):
+                return True
+        return False
 
     undeclared: list[ResolvedQualifier] = []
     for span in spans:
@@ -2446,6 +2529,22 @@ def _undeclared_qualifiers(
             continue
         undeclared.append(_unavailable_record(span, code_rows))
     return tuple(undeclared)
+
+
+def _measure_word_ranges(variable: str, shape: ShapeDraft) -> list[tuple[int, int]]:
+    """The character range of each word of `variable` that names `shape`'s measure: a word
+    that every member `shape` stands for holds in its name (`_shape_measure_words`), as the
+    coverage rule's measure reader reads it (`_measure_reader`). Empty when any member has
+    no name, since that member may lack the words the named members share."""
+    if len(_member_names(shape)) < len(shape_population_arcs(shape)):
+        return []
+    words = _shape_measure_words(shape)
+    if words is None:
+        return []
+    measure = _measure_reader(words)
+    return [
+        (word.start, word.end) for word in word_tokens(variable) if measure(word.text.casefold())
+    ]
 
 
 def _measure_named_ranges(
@@ -2553,7 +2652,7 @@ def _rival_held_qualifiers(state: ResolveState) -> tuple[ResolvedQualifier, ...]
 
     A word counts as read where a span of the shape's own reading covers it, a menu choice
     reads it (`_chosen_ranges`), the series or its datasets state it, as
-    `_unread_qualifier_runs` reads them, or those datasets note it (`dataset_noted_words`).
+    `_unread_qualifier_runs` reads them, or one of those datasets notes it (`_noted_words_read`).
     "bilateral" in "bilateral ODA", DAC1 aid type 1015, is read on a CRS shape, and "ODA" in
     "climate ODA" on ONE Data Climate Finance, which notes that its figures count other
     official flows too. A term of amount words alone (`_names_an_amount`) names no
@@ -3483,7 +3582,7 @@ def _names_carried_per_head_rate(
 def _names_answering_dataset(phrase: str, state: ResolveState, index: CodeIndex) -> bool:
     """Whether every word of `phrase` occurs in the declared label of the dataset the part
     answers from, or in the words that dataset states or notes (`_dataset_stated_words`,
-    `dataset_noted_words`): the settled
+    `_noted_words_read`): the settled
     dataset (`ResolveState.settled_dataset`), else each dataset the elected shape answers
     from (`ShapeDraft.datasets`), since election may serve any of them.
 
@@ -3588,12 +3687,11 @@ def dataset_noted_words(
     (`place_roles.part_states`), such as "aid" in "adaptation aid from Germany" on ONE Data
     Climate Finance.
 
-    The coverage rule reads each such word (`_conversational_words`) and the answer states
-    each one's note (`phase_election.settle_shape`). The family election reads one beside
-    a rival only on a family that reads a phrase of its own codes the rival does not read
-    (`bound_values.elect_five_tuple_family`), so "aid attributed to donors" keeps DAC2a's
-    imputed line beside the climate table, which reads only the measure DAC2a reads too.
-    Recall reads none, so "aid to Kenya" draws no climate finance table into its pool."""
+    The family election reads one beside a rival only on a family that reads a phrase of its
+    own codes the rival does not read (`bound_values.elect_five_tuple_family`), so "aid
+    attributed to donors" keeps DAC2a's imputed line beside the climate table, which reads
+    only the measure DAC2a reads too. Recall reads none, so "aid to Kenya" draws no climate
+    finance table into its pool."""
     datasets = declared_datasets(shape, index)
     if not datasets:
         return ()
@@ -3608,12 +3706,40 @@ def dataset_noted_words(
     )
 
 
+def question_noted_words(state: ResolveState) -> tuple[str, ...]:
+    """Each word some declared dataset notes (`DatasetDeclaration.noted_words`) that the part
+    states (`place_roles.part_states`), once, in the code index's dataset order. The answer
+    states the note each dataset it is served from declares on them (`asked.noted_warnings`),
+    and its `asked.question` records them, so a rebuilt part states the notes of the
+    datasets it then reads: a switch from a dataset noting none of the words to one noting
+    "aid" states that dataset's note."""
+    return tuple(
+        dict.fromkeys(
+            noted.word
+            for dataset in get_index().datasets.values()
+            for noted in dataset.noted_words
+            if part_states(state, noted.word)
+        )
+    )
+
+
 def _noted_words_read(shape: ShapeDraft, index: CodeIndex, state: ResolveState) -> frozenset[str]:
-    """The casefolded words of each entry the datasets `shape` answers from note that the
-    part states (`dataset_noted_words`), such as "aid", and "official", "development" and
-    "assistance" where the part states "official development assistance"."""
+    """The casefolded words of each entry some dataset `shape` answers from notes that the
+    part states (`bound_values.declared_datasets`, `place_roles.part_states`), such as
+    "aid", and "official", "development" and "assistance" where the part states "official
+    development assistance".
+
+    The answer states the note of each dataset it is served from on such a word
+    (`asked.noted_warnings`), and any declared dataset may serve it, so a word one of them
+    notes is read: a shape ONE Data Climate Finance and a table noting nothing both publish
+    reads "aid", and an answer served from ONE's table states its note with no warning that
+    "aid" was not applied."""
     return frozenset(
-        part for noted in dataset_noted_words(shape, index, state) for part in noted.word.split(" ")
+        part
+        for dataset in declared_datasets(shape, index)
+        for noted in dataset.noted_words
+        if part_states(state, noted.word)
+        for part in noted.word.split(" ")
     )
 
 
@@ -3725,7 +3851,7 @@ def _conversational_words(
     ratio word or a word of the denominator's noun), a word every label of the datasets
     the part answers from holds, a word those datasets state of the rows the part reads
     (`_dataset_stated_words`: "bilateral" on the CRS, and on DAC2a to a country), a word
-    they note (`dataset_noted_words`: "aid" on ONE Data Climate Finance), the declared
+    one of them notes (`_noted_words_read`: "aid" on ONE Data Climate Finance), the declared
     plain name of a slot the shape declares,
     singular or plural, a word that slot's declared default reads
     (`DeclaredDefault.when_named`: "aid" reads ODA on the CRS flow type), or a year. A
@@ -4617,8 +4743,7 @@ def _free_readers(
     (`_coverage_reading`), and the nomination of each menu shape's words before it
     (`_nominated_words`)."""
     named_base = state.named_denominator
-    counts = measures_count(shape)
-    persons = counts_persons(shape)
+    counted = _counted_nouns(shape)
     try:
         axes = frozenset(role_names_by_axis(shape))
     except ValueError:
@@ -4653,10 +4778,23 @@ def _free_readers(
         conversational=("conversational", _conversational_words(state, index, shape)),
         count=(
             "count",
-            lambda word: (counts and word in COUNT_WORDS) or (persons and word in PERSON_WORDS),
+            lambda word: word in counted,
         ),
         role=("role", lambda word: role_axis_for_text(fold_word(word)) in axes),
     )
+
+
+def _counted_nouns(shape: ShapeDraft) -> frozenset[str]:
+    """The nouns that name what `shape` counts, none of which restricts it: `COUNT_WORDS` on
+    a shape that measures a count (`measures_count`) and `PERSON_WORDS` on one that counts
+    persons (`counts_persons`). "Population" is the measure of `Count_Person`, so it
+    qualifies nothing on it."""
+    words: frozenset[str] = frozenset()
+    if measures_count(shape):
+        words |= COUNT_WORDS
+    if counts_persons(shape):
+        words |= PERSON_WORDS
+    return words
 
 
 def _measure_reader(words: AbstractSet[str]) -> Callable[[str], bool]:
@@ -4808,6 +4946,9 @@ def served_member_names(state: ResolveState) -> dict[str, str | None]:
     return {dcid: read_name(arcs.get(dcid, {}), dcid) for dcid in served}
 
 
+# Pure in `label`. One resolve reads the same member names tens of thousands of times,
+# and 16,384 entries hold the distinct labels of a resolve with room to spare.
+@functools.lru_cache(maxsize=16_384)
 def _label_words(label: str) -> frozenset[str]:
     """The words of `label`, folded as the code index folds words (`fold_word`), with the
     initials of each run of two or more of its content words (`_initialisms`), so "GDP" is
@@ -6454,6 +6595,7 @@ async def _phase_bind(state: ResolveState) -> RegionResult | None:
     t0 = now_ms()
     bind_result: _UniversalBindOutput
     _bind_usage: dict | None = None
+    jev_ms: int | None = None
     code = state.source_code
     bind_call = (
         _bind_on_code(state, request, policies=policies)
@@ -6476,6 +6618,7 @@ async def _phase_bind(state: ResolveState) -> RegionResult | None:
         try:
             decision, _bind_usage = await bind_task
             state.bind_decision = decision
+            jev_ms = decision.jev_ms
             bind_result = decision.output
         except LLMOutputRefused as exc:
             # The schema refuses a binding that names no value, so a model that answers
@@ -6527,7 +6670,15 @@ async def _phase_bind(state: ResolveState) -> RegionResult | None:
         if not bind_task.done():
             bind_task.cancel()
             await asyncio.gather(bind_task, return_exceptions=True)
-    state.timing["bind"] = now_ms() - t0
+    bind_ms = now_ms() - t0
+    # `bind` books the step's wall time less the bind call's Jev requests, which book apart
+    # as `jev_bind`, so a part's `total` counts each millisecond once. The step event
+    # reports the whole wall time.
+    if jev_ms is None:
+        state.timing.pop("jev_bind", None)
+    else:
+        state.timing["jev_bind"] = min(jev_ms, bind_ms)
+    state.timing["bind"] = bind_ms - state.timing.get("jev_bind", 0)
     # A call that broke the house-policy contract logs its breach in place of a decision.
     if breach is None:
         _log_bind_decision(state, None if refusal is not None else state.bind_decision)
@@ -6535,7 +6686,7 @@ async def _phase_bind(state: ResolveState) -> RegionResult | None:
         state.emit,
         state.variable_index,
         "bind",
-        ms=state.timing["bind"],
+        ms=bind_ms,
     )
     if breach is not None:
         # A binder that breaks the house-policy contract has an election nobody can
@@ -6580,7 +6731,10 @@ async def _phase_bind(state: ResolveState) -> RegionResult | None:
     if declined:
         if unelected := _unelected_qualifiers(state):
             return state.no_data(
-                "qualifier_not_bound", unbound_qualifiers=unelected, llm_usage=_var_usage
+                "qualifier_not_bound",
+                unbound_qualifiers=unelected,
+                llm_usage=_var_usage,
+                no_measure_matched=True,
             )
         return _declined_terminal(state, llm_usage=_var_usage)
     return None

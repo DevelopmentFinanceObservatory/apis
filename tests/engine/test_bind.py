@@ -371,7 +371,6 @@ def test_bind_universal_unbinds_a_value_a_dataset_states_on_only_some_of_its_ser
     index = CodeIndex(
         stamp=IndexStamp(
             graph_endpoint="test",
-            exported_at="2026-01-01T00:00:00Z",
             code_counts={},
             statvar_shape_counts={},
             content_hash="partly-stated-values",

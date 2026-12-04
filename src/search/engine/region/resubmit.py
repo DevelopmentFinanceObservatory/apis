@@ -12,6 +12,7 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
 from code_index.shared import get_index
+from materialise import place_scope
 from materialise.member_conversion import request_conversion_reader
 from origin_catalogue import current_catalogue, recording_un_blocked_places
 from search.engine.clients.graph import EngineGraphClient
@@ -151,6 +152,7 @@ def resolve_spec_resubmit(
     # `role_incompatible`.
     try:
         with (
+            place_scope.waiting_once(),
             recording_degraded_reads() as lost,
             recording_un_blocked_places() as un_blocked,
             pinned_provenance_scope(inp.identity.facets, code_index=get_index()),

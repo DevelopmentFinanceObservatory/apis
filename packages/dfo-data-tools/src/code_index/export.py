@@ -866,12 +866,20 @@ def _synonym_groups(
 
 
 def _check_concepts(
-    codes: Sequence[dict], concepts: Sequence[Concept], exported_systems: Collection[str]
+    codes: Sequence[dict],
+    concepts: Sequence[Concept],
+    exported_systems: Collection[str],
+    *,
+    datasets: Collection[str],
 ) -> None:
     """Raise `ExportRefused` where `concepts` contradict themselves or the exported codes.
 
     A concept id is declared once. A concept states each code system once, by one member or
-    in `absent`, and a member binds each code system once and at least one code of each.
+    in `absent`, and a member binds each code system once and at least one code of each,
+    and ties only codes it binds to a dataset (`MemberCodes.dataset_codes`), each one of
+    `datasets`, the ids `code_index.declarations.DATASETS` declares. A release may hold fewer
+    datasets, and `code_index.loader.parse_index` strips the codes tied to one the index does
+    not hold, so a misspelt id would strip them from every index.
     Two members of different concepts may not bind the same codes, since a binding reads as
     one concept. A member naming a code of an exported system (`exported_systems`) must name
     a code row of that system; a member of a system the export does not enumerate is not
@@ -906,6 +914,18 @@ def _check_concepts(
                     raise ExportRefused(
                         f"concept {concept.id!r} binds {entry.code_system} to {entry.codes!r}"
                     )
+                if stray := sorted(
+                    {code for _, codes in entry.dataset_codes for code in codes} - set(entry.codes)
+                ):
+                    raise ExportRefused(
+                        f"concept {concept.id!r} ties {entry.code_system} codes it does not "
+                        f"bind to datasets: {stray}"
+                    )
+                if undeclared := sorted(entry.tied_datasets - set(datasets)):
+                    raise ExportRefused(
+                        f"concept {concept.id!r} ties {entry.code_system} codes to undeclared "
+                        f"datasets: {undeclared}"
+                    )
                 if entry.code_system not in exported_systems:
                     continue
                 missing = [
@@ -924,15 +944,18 @@ def _apply_concept_groups(
     codes: Sequence[dict],
     concepts: Sequence[Concept],
     exported_systems: Collection[str],
+    *,
+    datasets: Collection[str],
 ) -> None:
     """Give the code row each `exact` member of each of `concepts` reads as (`_synonym_groups`)
     the union of those rows' labels and synonyms as its synonyms, its own label left out. A
     member of a code system the export does not enumerate (`exported_systems`) is skipped.
+    `datasets` holds every declared dataset id (`_check_concepts`).
 
     Raises:
         ExportRefused: `_check_concepts` refuses `concepts`.
     """
-    _check_concepts(codes, concepts, exported_systems)
+    _check_concepts(codes, concepts, exported_systems, datasets=datasets)
     by_dcid = {row["dcid"]: row for row in codes}
     for group in _synonym_groups(concepts, codes):
         rows = [by_dcid[dcid] for system, dcid in group if system in exported_systems]
@@ -2878,7 +2901,12 @@ def export_graph_blocks(
         declarations.append(declaration)
         codes.extend(rows)
         code_rows_by_system[config.code_system] = rows
-    _apply_concept_groups(codes, concepts, code_rows_by_system.keys())
+    _apply_concept_groups(
+        codes,
+        concepts,
+        code_rows_by_system.keys(),
+        datasets={dataset.id for dataset in DATASETS},
+    )
     _check_quantities(quantities, concepts)
     declarations.sort(key=lambda d: d["code_system"])
     codes.sort(key=lambda row: row["dcid"])
@@ -2983,6 +3011,7 @@ def resolve_dataset_members(
     declared: Collection[str],
     listed: Collection[str],
     covered: Collection[str],
+    may_be_empty: bool = False,
 ) -> DatasetMembers:
     """The members of each of `declared`, resolved downward from the declarations.
 
@@ -2993,7 +3022,8 @@ def resolve_dataset_members(
     Raises `ExportRefused` with code `DATASET_MEMBER_CLAIMED_TWICE` for a covered provenance
     two of these claim, its `rows` each the provenance followed by its claimants, sorted, and
     with code `DATASET_WITHOUT_MEMBERS` for a declared Dataset that owns no covered provenance,
-    its `rows` each `(dataset,)`."""
+    its `rows` each `(dataset,)`, unless `may_be_empty`, where such a Dataset has no members:
+    the reading of datasets a build withholds, which the graph may not hold yet."""
     declared_ids = sorted(set(declared))
     typed = reader.node_arcs_many(declared_ids, properties=["typeOf"])
     dataset_nodes = {
@@ -3027,7 +3057,7 @@ def resolve_dataset_members(
     for provenance, dataset in dataset_of.items():
         owned[dataset].append(provenance)
     empty = [(dataset,) for dataset in sorted(dataset_nodes) if not owned.get(dataset)]
-    if empty:
+    if empty and not may_be_empty:
         raise ExportRefused(
             f"declared Datasets hold no covered provenance: {_capped(empty)}; a declared "
             "Dataset needs a provenance with series that is part of it",
@@ -3127,16 +3157,20 @@ def export_index(
     whole_total_sets: Sequence[WholeTotalSet] = WHOLE_TOTAL_SETS,
     listed_datasets: Collection[str] = (),
     source_code_units: Mapping[tuple[str, str], UnitPin] = MappingProxyType({}),
+    quantities: Sequence[Quantity] = QUANTITIES,
+    concepts: Sequence[Concept] = CONCEPTS,
 ) -> dict:
     """Build the index document: the graph blocks (`export_graph_blocks`), with the StatVars
     `coverage` assigns to `listed_datasets` as listed rows (`listed_dcids`), each row's
     provenances from `coverage`, every party of `coverage` with its kind, class, group and
     whole markers (`export_parties`, read through `party_reader`), each dataset row's members
-    from `coverage`, and the stamp.
+    from `coverage`, and the stamp. `quantities` and `concepts` are the ones the graph blocks
+    check the code rows against.
 
-    The stamp holds only what the blocks determine and `graph_endpoint`: an empty
-    `exported_at` and no `coverage_build`, which `graph_release.views` fills from the release
-    manifest, so an unchanged index keeps its bytes. `statvars_without_coverage` counts the
+    The stamp holds only what the blocks determine and `graph_endpoint`, so an unchanged index
+    keeps its bytes. Its empty `exported_at` and null `coverage_build` keep the document's
+    format. `code_index.loader` reads neither, and the serving release carries both
+    (`graph_release.service.Release`). `statvars_without_coverage` counts the
     StatVar rows `coverage` gives no provenance, those no series measures.
 
     Raises `ExportRefused` where a step refuses the graph or the declarations. Whether the
@@ -3160,6 +3194,8 @@ def export_index(
         variable_aliases=variable_aliases,
         stat_type_words=stat_type_words,
         whole_total_sets=whole_total_sets,
+        quantities=quantities,
+        concepts=concepts,
         source_code_units=source_code_units,
         units=coverage.units,
         place_units=coverage.place_units,

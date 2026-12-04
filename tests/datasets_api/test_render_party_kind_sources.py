@@ -34,7 +34,6 @@ _DONOR: tuple[tuple[str, RoleAxis], ...] = ((CRS, "origin"), (DAC2A, "origin"))
 _INDEX = CodeIndex(
     stamp=IndexStamp(
         graph_endpoint="https://example.test/core/api",
-        exported_at="2026-11-22T00:00:00Z",
         code_counts={},
         statvar_shape_counts={},
         content_hash="party-kind-sources",

@@ -1,16 +1,17 @@
-"""Test the `per_index` memo and the bound release's indexes, which `get_index` and
-`get_measure_index` serve. Tests run with no release bound unless they bind one."""
+"""Test the `per_index` and `per_index_read` memos and the bound release's indexes, which
+`get_index` and `get_measure_index` serve. Tests run with no release bound unless they bind one."""
 
 from __future__ import annotations
 
+import dataclasses
 import gc
 import weakref
 
 import pytest
 
 from code_index import CodeIndex
-from code_index.shared import get_index, get_measure_index, per_index
-from graph_release.context import ReleaseNotBound, bound_release
+from code_index.shared import get_index, get_measure_index, per_index, per_index_read
+from graph_release.context import ReleaseNotBound, bound_release, current_release
 from graph_release.service import Release
 from tests.code_index.support import load_index
 
@@ -58,6 +59,32 @@ def test_a_bound_release_serves_its_indexes(served: Release):
     with bound_release(served):
         assert get_index() is served.views.code_index
         assert get_measure_index() is served.views.measure_index
+
+
+def test_per_index_read_holds_each_draining_release_s_value(served: Release):
+    """Requests bound to the releases of a swap drain alternate on one carried index, and
+    each release's value is built once while the drain lasts."""
+    built: list[str] = []
+
+    @per_index_read
+    def lineage(_index: CodeIndex) -> str:
+        built.append(read_at := current_release().exported_at)
+        return read_at
+
+    def at(read_timestamp: str) -> Release:
+        manifest = dataclasses.replace(served.loaded.manifest, read_timestamp=read_timestamp)
+        return dataclasses.replace(
+            served, loaded=dataclasses.replace(served.loaded, manifest=manifest)
+        )
+
+    old, new = at("2026-10-19T00:00:00+00:00"), at("2026-10-20T00:00:00+00:00")
+    read = []
+    for release in (old, new, old, new, old):
+        with bound_release(release):
+            read.append(lineage(served.views.code_index))
+
+    assert read == [old.exported_at, new.exported_at] * 2 + [old.exported_at]
+    assert built == [old.exported_at, new.exported_at]
 
 
 @pytest.mark.parametrize("read", [get_index, get_measure_index])

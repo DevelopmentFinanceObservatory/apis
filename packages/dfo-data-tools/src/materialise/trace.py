@@ -67,20 +67,39 @@ def stated_five_tuples(entries: Iterable[Mapping[str, object]]) -> dict[str, Fiv
 @dataclass(frozen=True)
 class StatedFamily:
     """What a trace states of the family an identity admits. `members` is the family, `None`
-    when member resolution could not state the whole of it, and `stub_candidates` the `dcid:`
-    refs the member walk left out of it as stubs (`MemberGroup.stub_candidates`)."""
+    when member resolution could not state the whole of it, `stub_candidates` the `dcid:`
+    refs the member walk left out of it as stubs (`MemberGroup.stub_candidates`), and
+    `multi_valued_candidates` those it left out because a constraint arc of each carries two
+    or more values (`MemberGroup.multi_valued_candidates`). Only a walk that read every
+    candidate names them, so a truncated walk names none, as it states no digest or count.
+    Entries keep batch-read standing, like a family's dominated members, so their `typeOf` is
+    unchecked. `multi_valued_count` is how many there are, `None` for
+    `len(multi_valued_candidates)`. A family read back from a trace holds at most
+    `MULTI_VALUED_SHOWN` of them beside the full count."""
 
     members: MemberFamily | None
     stub_candidates: tuple[str, ...] = ()
+    multi_valued_candidates: tuple[str, ...] = ()
+    multi_valued_count: int | None = None
 
 
 UNKNOWN_FAMILY = StatedFamily(members=None)
-"""The family stated unknown, with a null digest and count and no stub candidates."""
+"""The family stated unknown, with a null digest and count and no candidates left out."""
+
+_LEFT_OUT_KEYS = ("stub_candidates", "multi_valued_candidates")
+"""The trace fields that name the candidates a family leaves out, each omitted when empty."""
+
+MULTI_VALUED_SHOWN = 20
+"""How many of the multi-valued candidates a trace names. A census family can set aside
+hundreds, so the trace names the first in sorted order beside `multi_valued_count`."""
 
 
 def family_fields(family: StatedFamily) -> dict[str, object]:
     """The trace fields that state `family`: `family_member_digest` and `family_member_count`,
-    both null without members, and `stub_candidates`, omitted when there are none."""
+    both null without members, `stub_candidates`, and `multi_valued_candidates` with
+    `multi_valued_count`. The list holds the first `MULTI_VALUED_SHOWN` in sorted order and the
+    count how many there are. The candidate fields are omitted when there are none, and the
+    multi-valued pair also without members, since it qualifies a stated family."""
     members = family.members
     fields: dict[str, object] = {
         "family_member_digest": members.digest if members is not None else None,
@@ -88,12 +107,25 @@ def family_fields(family: StatedFamily) -> dict[str, object]:
     }
     if family.stub_candidates:
         fields["stub_candidates"] = list(family.stub_candidates)
+    if members is not None and family.multi_valued_candidates:
+        fields["multi_valued_candidates"] = sorted(family.multi_valued_candidates)[
+            :MULTI_VALUED_SHOWN
+        ]
+        fields["multi_valued_count"] = (
+            len(family.multi_valued_candidates)
+            if family.multi_valued_count is None
+            else family.multi_valued_count
+        )
     return fields
 
 
 def with_family(trace: Mapping[str, object], family: StatedFamily) -> dict[str, object]:
     """`trace` with its family fields (`family_fields`) stating `family` in place of its own."""
-    kept = {key: value for key, value in trace.items() if key != "stub_candidates"}
+    kept = {
+        key: value
+        for key, value in trace.items()
+        if key not in _LEFT_OUT_KEYS and key != "multi_valued_count"
+    }
     return {**kept, **family_fields(family)}
 
 
@@ -108,7 +140,13 @@ def trace_family(trace: Mapping[str, object]) -> StatedFamily:
         else None
     )
     stubs = cast("list[str]", trace.get("stub_candidates", []))
-    return StatedFamily(members=members, stub_candidates=tuple(stubs))
+    multi_valued = cast("list[str]", trace.get("multi_valued_candidates", []))
+    return StatedFamily(
+        members=members,
+        stub_candidates=tuple(stubs),
+        multi_valued_candidates=tuple(multi_valued),
+        multi_valued_count=cast("int | None", trace.get("multi_valued_count")),
+    )
 
 
 @dataclass(frozen=True)
@@ -175,12 +213,18 @@ def _readable_family(value: Mapping[str, object]) -> bool:
     """Whether every field of a stored family has the type `recorded_family_json` writes."""
     digest = value.get("family_member_digest")
     count = value.get("family_member_count")
-    stubs = value.get("stub_candidates", [])
+    multi_valued_count = value.get("multi_valued_count")
+    left_out = [value.get(key, []) for key in _LEFT_OUT_KEYS]
     return (
         (digest is None or isinstance(digest, str))
-        and (count is None or (isinstance(count, int) and not isinstance(count, bool)))
-        and isinstance(stubs, list)
-        and all(isinstance(stub, str) for stub in stubs)
+        and all(
+            number is None or (isinstance(number, int) and not isinstance(number, bool))
+            for number in (count, multi_valued_count)
+        )
+        and all(
+            isinstance(refs, list) and all(isinstance(ref, str) for ref in refs)
+            for refs in left_out
+        )
         and isinstance(value.get("basis"), str)
     )
 
@@ -227,6 +271,12 @@ class ManifestTrace:
     # a trusted read of each carries no definition arc or finds no node, and no read showed
     # one (`MemberGroup.stub_candidates`).
     # Omitted from `to_dict()` when empty.
+    multi_valued_candidates: tuple[str, ...] = ()
+    # The `dcid:` refs the member walk left out under a confirmed root because a constraint
+    # arc of each carries two or more values (`MemberGroup.multi_valued_candidates`), empty for
+    # a truncated walk. Entries keep batch-read standing, so their `typeOf` is unchecked.
+    # `to_dict()` names the first `MULTI_VALUED_SHOWN` in sorted order beside
+    # `multi_valued_count`, and omits both when empty.
     coverage_gaps: tuple[dict[str, object], ...] = ()
     # The places a national-currency unit binding serves no row at, one entry per role and
     # reason (`national_currency.CoverageGap.as_trace_entry`): `role`, `reason` and the
@@ -260,8 +310,13 @@ class ManifestTrace:
 
     @property
     def family_statement(self) -> StatedFamily:
-        """The family this trace states (`family` and `stub_candidates`)."""
-        return StatedFamily(members=self.family, stub_candidates=self.stub_candidates)
+        """The family this trace states (`family`, `stub_candidates` and
+        `multi_valued_candidates`)."""
+        return StatedFamily(
+            members=self.family,
+            stub_candidates=self.stub_candidates,
+            multi_valued_candidates=self.multi_valued_candidates,
+        )
 
     def to_dict(self) -> dict[str, object]:
         """Returns the wire shape. Optional fields are omitted when `None`.

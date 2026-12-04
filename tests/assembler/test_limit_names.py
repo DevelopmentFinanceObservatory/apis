@@ -17,14 +17,14 @@ _SOURCES = Path(assembler.__file__).parent
 
 def _raised_limit_names() -> set[str]:
     """Every string literal the assembler's source passes as `ResourceExhausted`'s
-    `limit_name` or as `SeriesLimit`'s `name`."""
+    `limit_name` or as `Limit`'s `name`."""
     names: set[str] = set()
     for path in _SOURCES.rglob("*.py"):
         for node in ast.walk(ast.parse(path.read_text(), filename=str(path))):
             if not isinstance(node, ast.Call):
                 continue
             callee = node.func.id if isinstance(node.func, ast.Name) else None
-            keyword = {"ResourceExhausted": "limit_name", "SeriesLimit": "name"}.get(callee or "")
+            keyword = {"ResourceExhausted": "limit_name", "Limit": "name"}.get(callee or "")
             for argument in node.keywords:
                 if argument.arg == keyword and isinstance(argument.value, ast.Constant):
                     names.add(argument.value.value)

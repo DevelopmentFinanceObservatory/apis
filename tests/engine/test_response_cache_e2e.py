@@ -18,7 +18,7 @@ from search.engine.core import ResolveRecord, resolve_async, resolve_events
 from search.engine.degraded_reads import fail_open_reads, note_degraded_read
 from search.engine.errors import GraphInfraError, LLMInfraError
 from search.engine.events import DoneEvent, ResponseEvent
-from search.engine.exclusion_read import Exclusion, ExclusionRead
+from search.engine.exclusion_read import ExcludedItem, Exclusion, ExclusionRead
 from search.engine.extract import ExtractedDate, ExtractedEntity, Extraction
 from search.engine.extraction_store import MemoryExtractionStore
 from search.engine.quantity_read import QuantityOutput
@@ -174,7 +174,12 @@ class _SeededLLM(LLM):
             self.read_seeds.append(self._seed)
             usage = None if self._seed == 1 else dict(_SECOND_USAGE)
             if self._read_disagreeing and self._seed != 1:
-                stretch = Exclusion(phrase="excluding grants", left_out=["grants"])
+                stretch = Exclusion(
+                    phrase="excluding grants",
+                    items=[
+                        ExcludedItem(span="grants", text="grants", kind="other", publisher=False)
+                    ],
+                )
                 return ExclusionRead(exclusions=[stretch]), usage
             return ExclusionRead(exclusions=[]), usage
         answer, usage = await self._bank.generate_structured(
@@ -1049,7 +1054,9 @@ def test_a_repeated_query_under_jev_hits_layer1_and_never_a_gemini_entry(
     second = _run(make_request(_QUERY_A), llm=llm, cache=cache)
 
     assert llm.calls[gemini_calls:] == ["Extraction", "Extraction"]
-    assert jev_requests == 2
+    # The early quantity read, which the part's own read does not take since its shapes
+    # divide by a denominator, the part's quantity read, and the bind.
+    assert jev_requests == 3
     assert len(ask.requests) == jev_requests
     assert set(second.diagnostics.timing_ms.by_step or {}) == {"coverage", "response_cache_layer1"}
     assert second.parts == first.parts

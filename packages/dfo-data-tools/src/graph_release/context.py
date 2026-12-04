@@ -9,9 +9,11 @@ a pool runs under a copied context, as it does for the catalogue
 Every release carries its serving views (`graph_release.service.ReleaseViews`), from which
 `code_index.shared.get_index` and `series_coverage.shared.ReleaseCoverage` read
 (`current_views`), and its origin view (`graph_release.origin`), from which the origin
-catalogue reads its DFO half (`served_origin`). A cache that holds what the origin view decides
-(a search response, an options answer, a node envelope, the search catalogue's build) keys on
-the release id (`served_origin_key`).
+catalogue reads its DFO half (`served_origin`). A cache whose values a request computes from
+the release's views (a member group, an options answer, a node's facts) keys on the release's
+content key (`served_content_key`), which a swap that changes no view leaves equal. A stamp
+that names the release a value was read under (the description words' build,
+`served_origin_key`) holds the release id.
 """
 
 from __future__ import annotations
@@ -105,10 +107,17 @@ def current_views() -> ReleaseViews:
 
 
 def served_origin_key() -> str:
-    """The bound release's id. A cache whose entries derive from the origin catalogue's DFO half
-    keys on it beside the catalogue build, so a request bound to one release never reads what
-    another release decided. Raises `ReleaseNotBound` when no release is bound."""
+    """The bound release's id, for a stamp that names the release a value was read under.
+    Raises `ReleaseNotBound` when no release is bound."""
     return current_release().release_id
+
+
+def served_content_key() -> str:
+    """The bound release's content key (`graph_release.service.Release.content_key`). A cache
+    whose entries derive from the release's views (the origin catalogue's DFO half among them)
+    keys on it beside the catalogue build, so a request reads only what a release serving the
+    same views decided. Raises `ReleaseNotBound` when no release is bound."""
+    return current_release().content_key
 
 
 def served_origin() -> ReleaseOrigin:
@@ -126,6 +135,7 @@ __all__ = [
     "current_release",
     "current_views",
     "release_uri",
+    "served_content_key",
     "served_origin",
     "served_origin_key",
     "unbind_release",

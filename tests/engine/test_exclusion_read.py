@@ -27,10 +27,12 @@ from search.engine.entry import raw_text
 from search.engine.errors import LLMInfraError, LLMOutputRefused
 from search.engine.exclusion_read import (
     EXCLUSION_READ_SYSTEM_PROMPT,
+    ExcludedItem,
     Exclusion,
     ExclusionRead,
     LeftOut,
     QueryReading,
+    SourceRequest,
     admit_exclusions,
 )
 from search.engine.extract import EXTRACTION_CALLS, ExtractedEntity, Extraction
@@ -53,11 +55,16 @@ from tests.engine.test_qualifier_suppression_and_provenance import _E2E_QUERY, _
 pytestmark = pytest.mark.reads_exclusions
 
 
+def _items(*words: str) -> list[ExcludedItem]:
+    """Items of a read, each of `words` one thing that is no source."""
+    return [ExcludedItem(span=w, text=w, kind="other", publisher=False) for w in words]
+
+
 def _read(*phrases: str, left_out: tuple[str, ...] = ()) -> ExclusionRead:
     """A read of `phrases`, each leaving out `left_out`, else its words after the first."""
     return ExclusionRead(
         exclusions=[
-            Exclusion(phrase=phrase, left_out=list(left_out) or phrase.split()[1:])
+            Exclusion(phrase=phrase, items=_items(*(left_out or phrase.split()[1:])))
             for phrase in phrases
         ]
     )
@@ -111,7 +118,7 @@ def test_a_stretch_read_in_another_case_is_admitted_as_the_query_writes_it(query
     reading = admit_exclusions(query, _read(read))
 
     assert reading.text == query.replace(written, ";")
-    assert [(stretch.phrase, reading.text[stretch.at]) for stretch in reading.left_out] == [
+    assert [(stretch.phrase, reading.text[stretch.at[0]]) for stretch in reading.left_out] == [
         (written, ";")
     ]
 
@@ -123,7 +130,7 @@ def test_an_admitted_stretch_leaves_no_word_of_itself_in_the_text(query, phrase)
     reading = admit_exclusions(query, _read(phrase))
 
     assert reading.text == query.replace(phrase, ";")
-    assert [(stretch.phrase, reading.text[stretch.at]) for stretch in reading.left_out] == [
+    assert [(stretch.phrase, reading.text[stretch.at[0]]) for stretch in reading.left_out] == [
         (phrase, ";")
     ]
 
@@ -177,7 +184,7 @@ def test_a_stretch_the_query_does_not_write_is_disclosed_unblanked(query, phrase
     one it cannot place stays in the text and is disclosed."""
     reading = admit_exclusions(query, _read(phrase, left_out=("aid",)))
 
-    assert reading == QueryReading(text=query, left_out=(LeftOut(phrase, ("aid",), None, phrase),))
+    assert reading == QueryReading(text=query, left_out=(LeftOut(phrase, ("aid",), (), phrase),))
 
 
 def test_a_stretch_the_query_does_not_write_is_judged_without_its_scope_words():
@@ -194,7 +201,7 @@ def test_a_stretch_the_query_does_not_write_is_judged_without_its_scope_words():
 
     assert reading == QueryReading(
         text=query,
-        left_out=(LeftOut("or humanitarian aid", ("humanitarian aid",), None, "humanitarian aid"),),
+        left_out=(LeftOut("or humanitarian aid", ("humanitarian aid",), (), "humanitarian aid"),),
     )
 
 
@@ -208,42 +215,42 @@ _SCOPE = "not including multilateral"
             "ODA to Kenya not including multilateral or humanitarian aid",
             ("multilateral", "humanitarian aid"),
             "ODA to Kenya not including multilateral ;",
-            (LeftOut("or humanitarian aid", ("humanitarian aid",), 40, "humanitarian aid"),),
+            (LeftOut("or humanitarian aid", ("humanitarian aid",), (40,), "humanitarian aid"),),
             id="a-list",
         ),
         pytest.param(
             "ODA to Kenya not including multilateral or humanitarian aid",
             ("humanitarian", "aid"),
             "ODA to Kenya not including multilateral ;",
-            (LeftOut("or humanitarian aid", ("humanitarian", "aid"), 40, "humanitarian aid"),),
+            (LeftOut("or humanitarian aid", ("humanitarian", "aid"), (40,), "humanitarian aid"),),
             id="a-list-read-word-by-word",
         ),
         pytest.param(
             "ODA to Kenya not including multilateral or humanitarian aid",
             ("multilateral or humanitarian aid",),
             "ODA to Kenya not including multilateral ;",
-            (LeftOut("or humanitarian aid", ("humanitarian", "aid"), 40, "humanitarian aid"),),
+            (LeftOut("or humanitarian aid", ("humanitarian", "aid"), (40,), "humanitarian aid"),),
             id="a-list-read-as-one-item",
         ),
         pytest.param(
             "ODA to Kenya, not including multilateral flows or humanitarian aid",
             ("multilateral flows", "humanitarian aid"),
             "ODA to Kenya, not including multilateral flows ;",
-            (LeftOut("or humanitarian aid", ("humanitarian aid",), 47, "humanitarian aid"),),
+            (LeftOut("or humanitarian aid", ("humanitarian aid",), (47,), "humanitarian aid"),),
             id="a-list-after-the-scope-noun",
         ),
         pytest.param(
             "ODA to Kenya not including multilateral and without IMF credit",
             ("multilateral", "IMF credit"),
             "ODA to Kenya not including multilateral ;",
-            (LeftOut("without IMF credit", ("IMF credit",), 40, "without IMF credit"),),
+            (LeftOut("without IMF credit", ("IMF credit",), (40,), "without IMF credit"),),
             id="an-own-cue",
         ),
         pytest.param(
             "ODA to Kenya not including multilateral ODA or net ODA",
             ("multilateral ODA", "net ODA"),
             "ODA to Kenya not including multilateral ODA ;",
-            (LeftOut("or net ODA", ("net ODA",), 44, "net ODA"),),
+            (LeftOut("or net ODA", ("net ODA",), (44,), "net ODA"),),
             id="a-list-after-the-scope-measure",
         ),
         pytest.param(
@@ -251,8 +258,8 @@ _SCOPE = "not including multilateral"
             ("debt relief", "multilateral", "loans"),
             "ODA to Kenya ; and not including multilateral ;",
             (
-                LeftOut("excluding debt relief", ("debt relief",), 13, "excluding debt relief"),
-                LeftOut("or loans", ("loans",), 46, "loans"),
+                LeftOut("excluding debt relief", ("debt relief",), (13,), "excluding debt relief"),
+                LeftOut("or loans", ("loans",), (46,), "loans"),
             ),
             id="two-spans",
         ),
@@ -261,8 +268,8 @@ _SCOPE = "not including multilateral"
             ("debt relief", "multilateral", "loans"),
             "ODA to Kenya ; and not including multilateral, ;",
             (
-                LeftOut("excluding debt relief", ("debt relief",), 13, "excluding debt relief"),
-                LeftOut("loans", ("loans",), 47, "loans"),
+                LeftOut("excluding debt relief", ("debt relief",), (13,), "excluding debt relief"),
+                LeftOut("loans", ("loans",), (47,), "loans"),
             ),
             id="a-coordinator-before-the-scope",
         ),
@@ -331,10 +338,76 @@ def test_items_under_one_cue_share_a_stretch(query, left_out, stretches):
     first word it leaves out; items under one cue are one stretch."""
     reading = admit_exclusions(query, _read(query[query.index(" e") + 1 :], left_out=left_out))
 
-    assert [(s.phrase, reading.text[s.at]) for s in reading.left_out if s.at is not None] == (
-        stretches
-    )
+    assert [(s.phrase, reading.text[s.at[0]]) for s in reading.left_out if s.at] == (stretches)
     assert all(stretch.phrase == stretch.shown for stretch in reading.left_out)
+
+
+@pytest.mark.parametrize(
+    ("query", "phrase", "item", "text", "stretch"),
+    [
+        pytest.param(
+            "ODA excluding standard grants from France",
+            "excluding standard grants from France",
+            "standard grants from France",
+            "ODA ; from France",
+            "excluding standard grants",
+            id="donor-after-the-item",
+        ),
+        pytest.param(
+            "ODA excluding grants to South Africa and Kenya in 2022",
+            "excluding grants to South Africa and Kenya",
+            "grants to South Africa and Kenya",
+            "ODA ; to South Africa and Kenya in 2022",
+            "excluding grants",
+            id="two-recipients-after-the-item",
+        ),
+        pytest.param(
+            "ODA to Kenya excluding France",
+            "excluding France",
+            "France",
+            "ODA to Kenya ;",
+            "excluding France",
+            id="the-item-is-the-place",
+        ),
+        pytest.param(
+            "ODA to Kenya in 2022 not from the United States",
+            "not from the United States",
+            "the United States",
+            "ODA to Kenya in 2022 ;",
+            "not from the United States",
+            id="the-item-is-the-place-after-its-cue",
+        ),
+        pytest.param(
+            "ODA excluding loans from the World Bank",
+            "excluding loans from the World Bank",
+            "loans from the World Bank",
+            "ODA ;",
+            "excluding loans from the World Bank",
+            id="no-place-after-the-item",
+        ),
+    ],
+)
+def test_a_stretch_ends_before_a_place_written_after_what_it_leaves_out(
+    query, phrase, item, text, stretch
+):
+    """A place the query writes after the words an item leaves out stays in the text, so
+    extraction reads it; a place an item names alone is what it leaves out."""
+    reading = admit_exclusions(query, _read(phrase, left_out=(item,)))
+
+    assert reading.text == text
+    assert [s.phrase for s in reading.left_out] == [stretch]
+
+
+def test_a_read_swallowing_a_trailing_place_compiles_as_the_read_stopping_before_it():
+    query = "ODA excluding standard grants from France"
+    swallowed = _read(
+        "excluding standard grants from France", left_out=("standard grants from France",)
+    )
+    stopped = _read("excluding standard grants", left_out=("standard grants",))
+
+    assert (
+        admit_exclusions(query, swallowed).compiled() == admit_exclusions(query, stopped).compiled()
+    )
 
 
 @pytest.mark.parametrize(
@@ -375,6 +448,74 @@ def test_a_stretch_is_judged_on_the_words_its_blank_removed(query, left_out, run
         (excluded_run(r.rule), getattr(r.rule, "property_dcid", None) or r.rule.code.property_dcid)
         for r in requirements
     } == runs
+
+
+def test_a_stretch_judges_only_the_items_inside_its_phrase():
+    """A source item written past the phrase is none of the stretch's words, so the stretch
+    is judged on the items inside it."""
+    query = "ODA to Kenya excluding humanitarian aid from the CRS"
+    read = ExclusionRead(
+        exclusions=[
+            Exclusion(
+                phrase="excluding humanitarian aid",
+                items=[
+                    *_items("humanitarian aid"),
+                    ExcludedItem(span="CRS", text="CRS", kind="source", publisher=True),
+                ],
+            )
+        ]
+    )
+    reading = admit_exclusions(query, read)
+    (requirements,) = exclusion_requirements([list(reading.left_out)], variables=["ODA"])
+
+    assert [s.things for s in reading.left_out] == [("humanitarian aid",)]
+    assert {
+        (excluded_run(r.rule), getattr(r.rule, "property_dcid", None) or r.rule.code.property_dcid)
+        for r in requirements
+    } == {("humanitarian aid", "crsPurpose")}
+
+
+def test_an_item_outside_every_occurrence_of_its_phrase_counts_once():
+    """`outside` counts each item the read places outside its phrase once, however often the
+    query writes the phrase."""
+    query = "ODA excluding data and OOF excluding data from the CRS"
+    read = ExclusionRead(
+        exclusions=[
+            Exclusion(
+                phrase="excluding data",
+                items=[ExcludedItem(span="CRS", text="CRS", kind="source", publisher=True)],
+            )
+        ]
+    )
+
+    assert admit_exclusions(query, read).outside == 1
+
+
+def test_requests_naming_different_sources_compile_apart_with_no_source_dictionary():
+    """With no source dictionary an item compiles by its English name, so two samples that
+    ask for different sources disagree and one asking for the same source agrees."""
+    query = "GDP of Kenya according to the IMF"
+
+    def compiled(name: str) -> tuple[object, ...]:
+        item = ExcludedItem(span="IMF", text=name, kind="organisation", publisher=True)
+        read = ExclusionRead(
+            exclusions=[],
+            requests=[SourceRequest(phrase="according to the IMF", items=[item])],
+        )
+        return admit_exclusions(query, read).compiled()
+
+    assert compiled("International Monetary Fund") != compiled("World Bank")
+    assert compiled("International Monetary Fund") == compiled("international monetary fund")
+
+
+def test_one_stretch_written_in_two_cases_is_one_record():
+    """A phrase the query writes twice in two cases leaves out one stretch, quoted as first
+    written, with a blank at each occurrence."""
+    query = "ODA to Kenya Excluding loans and OOF to Uganda excluding loans"
+    reading = admit_exclusions(query, _read("excluding loans"))
+
+    (stretch,) = reading.left_out
+    assert (stretch.phrase, len(stretch.at)) == ("Excluding loans", 2)
 
 
 @pytest.mark.parametrize(
@@ -425,7 +566,7 @@ def test_a_stretch_is_found_as_layer_1_keys_the_query_and_blanked_in_its_own_byt
     query = unicodedata.normalize("NFD", "AOD sin  ayuda à Kenia,\u00a0sin ayuda en 2022")
     reading = admit_exclusions(query, _read("sin ayuda"))
     assert reading.text == unicodedata.normalize("NFD", "AOD ; à Kenia,\u00a0; en 2022")
-    assert [reading.text[stretch.at] for stretch in reading.left_out if stretch.at] == [";"]
+    assert [[reading.text[at] for at in stretch.at] for stretch in reading.left_out] == [[";", ";"]]
 
 
 def test_a_stretch_in_a_query_nfkc_cannot_map_back_is_blanked_in_its_nfc_text():
@@ -436,21 +577,32 @@ def test_a_stretch_in_a_query_nfkc_cannot_map_back_is_blanked_in_its_nfc_text():
 
     assert reading.text == unicodedata.normalize("NFC", "ODA to \ud55c\uad6d ;")
     assert [(stretch.phrase, stretch.at) for stretch in reading.left_out] == [
-        ("excluding grants", len(reading.text) - 1)
+        ("excluding grants", (len(reading.text) - 1,))
     ]
 
 
-def test_a_stretch_read_twice_keeps_everything_it_leaves_out():
+@pytest.mark.parametrize(
+    ("second", "left_out"),
+    [
+        pytest.param("Kenya", [(("Kenya",), True)], id="the-same-items-absorbed"),
+        pytest.param(
+            "Uganda", [(("Kenya",), True), (("Uganda",), False)], id="other-items-disclosed"
+        ),
+    ],
+)
+def test_a_phrase_read_more_often_than_written_takes_its_occurrence_once(second, left_out):
+    """The first exclusion of "except Kenya" takes its one occurrence. A second one whose
+    items the first holds adds nothing, and one leaving out more is disclosed unblanked."""
     reading = admit_exclusions(
         "ODA except Kenya",
         ExclusionRead(
             exclusions=[
-                Exclusion(phrase="except Kenya", left_out=["Kenya"]),
-                Exclusion(phrase="except Kenya", left_out=["Uganda"]),
+                Exclusion(phrase="except Kenya", items=_items("Kenya")),
+                Exclusion(phrase="except Kenya", items=_items(second)),
             ]
         ),
     )
-    assert [stretch.things for stretch in reading.left_out] == [("Kenya", "Uganda")]
+    assert [(stretch.things, bool(stretch.at)) for stretch in reading.left_out] == left_out
 
 
 @dataclass
@@ -555,9 +707,7 @@ def test_a_read_kept_unblanked_keeps_the_speculative_parse():
     assert (
         sorted(door.calls) == [("ExclusionRead", _HIT_QUERY)] * 2 + [("Extraction", _HIT_QUERY)] * 2
     )
-    assert read.reading.left_out == (
-        LeftOut("excluding loans", ("loans",), None, "excluding loans"),
-    )
+    assert read.reading.left_out == (LeftOut("excluding loans", ("loans",), (), "excluding loans"),)
 
 
 def test_a_miss_keeps_the_speculative_parse_and_starts_no_second_one():
@@ -1006,7 +1156,7 @@ def _bound(*values: str) -> list[SlotBindingDraft]:
 def test_a_measure_axis_exclusion_is_met_only_by_an_answer_that_leaves_it_out(shape, bindings, met):
     """ "gross ODA, not net" answers gross and says nothing more. An answer that leaves "net"
     unmet still answers: it names no trace term and no refusal, and the door discloses it."""
-    exclusion = LeftOut(phrase="not net", things=("net",), at=0, shown="not net")
+    exclusion = LeftOut(phrase="not net", things=("net",), at=(0,), shown="not net")
     (requirements,) = exclusion_requirements([[exclusion]], variables=["ODA"])
 
     judgement = judge(requirements, [(shape, bindings)])
@@ -1035,7 +1185,7 @@ def test_an_exclusion_an_answer_cannot_be_shown_to_meet_gives_no_requirement(
 ):
     """Binding one DAC2a aid type says nothing of another it counts, so the phrase stays
     disclosed whatever the answer binds."""
-    exclusion = LeftOut(phrase=phrase, things=things, at=0, shown=phrase)
+    exclusion = LeftOut(phrase=phrase, things=things, at=(0,), shown=phrase)
     assert exclusion_requirements([[exclusion]], variables=[variable]) == [()]
 
 
@@ -1137,7 +1287,7 @@ def test_a_shape_axis_exclusion_is_met_by_an_answer_that_does_not_read_it(qualif
     exclusion = LeftOut(
         phrase="not in constant prices",
         things=("constant", "prices"),
-        at=0,
+        at=(0,),
         shown="not in constant prices",
     )
     (requirements,) = exclusion_requirements([[exclusion]], variables=["GDP"])
@@ -1210,7 +1360,7 @@ def test_a_run_naming_two_systems_is_left_out_only_on_every_property(shape, bind
     exclusion = LeftOut(
         phrase="excluding budget support",
         things=("budget support",),
-        at=0,
+        at=(0,),
         shown="excluding budget support",
     )
     (requirements,) = exclusion_requirements([[exclusion]], variables=["ODA"])
@@ -1232,7 +1382,7 @@ def test_a_run_naming_only_codes_the_answers_rows_lack_is_not_left_out(dataset, 
     education reads no police, so it cannot show the police left out, as a word naming no
     code shows nothing; an IATI answer binding education leaves the police out."""
     exclusion = LeftOut(
-        phrase="excluding police", things=("police",), at=0, shown="excluding police"
+        phrase="excluding police", things=("police",), at=(0,), shown="excluding police"
     )
     (requirements,) = exclusion_requirements([[exclusion]], variables=["ODA"])
     shape = replace(
@@ -1249,7 +1399,7 @@ def test_a_run_of_codes_the_answers_rows_hold_is_judged_beside_one_they_lack():
     `CRSPurposeCode110`. A CRS answer binding education is outside the police run and
     leaves the education run unmet."""
     phrase = "excluding education and police"
-    exclusion = LeftOut(phrase=phrase, things=("education", "police"), at=0, shown=phrase)
+    exclusion = LeftOut(phrase=phrase, things=("education", "police"), at=(0,), shown=phrase)
     (requirements,) = exclusion_requirements([[exclusion]], variables=["ODA"])
     shape = replace(_crs_shape(), meas_qual_dcid="Nominal", slot_keys=dataset_flow_slot_keys(CRS))
 
@@ -1273,7 +1423,7 @@ def test_a_stretch_warns_only_on_the_parts_it_qualifies(met, part, envelope):
     """ "ODA to Kenya and GDP of Kenya excluding humanitarian aid" qualifies GDP: the ODA part
     states nothing of it, and the GDP part warns unless its answer leaves it out."""
     stretch = LeftOut(
-        "excluding humanitarian aid", ("humanitarian aid",), 30, "excluding humanitarian aid"
+        "excluding humanitarian aid", ("humanitarian aid",), (30,), "excluding humanitarian aid"
     )
     prep = SimpleNamespace(
         exclusion_warnings=("w",), exclusions=(stretch,), exclusion_targets=((1,),)

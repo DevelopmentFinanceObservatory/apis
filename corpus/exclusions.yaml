@@ -220,3 +220,87 @@
       measure: {family: dac2a.oda_net_received}
       provenance: {origin: dfo, dataset: provenance/ONEDAC2aBilateral}
       entities: [{dcid: DACOfficialDonors, role: origin}, {dcid: country/KEN, role: destination}]
+
+- id: exclusion-oda-nigeria-not-world-bank
+  query: "ODA to Nigeria excluding the World Bank in 2022"
+  why: 'The World Bank is left out as a source. The bilateral answer reads no multilateral donor, so it counts neither IDA nor IBRD and carries no organisation warning.'
+  tags: {theme: aid, entity: country, direction: destination_only, door: raw_text, dataset: excluded}
+  expect:
+    definite:
+      measure: {family: dac2a.oda_net_received}
+      provenance: {origin: dfo, dataset: provenance/ONEDAC2aBilateral}
+      entities: [{dcid: DACOfficialDonors, role: origin}, {dcid: country/NGA, role: destination}]
+      exclusions: {sources: [dc/s/WorldBank], organisation_warnings: []}
+
+- id: exclusion-apd-kenya-sauf-snpc
+  query: "APD au Kenya en 2022 sauf le SNPC"
+  why: 'The French name of the CRS leaves the CRS out, so the answer is DAC2a and names no organisation as a party.'
+  tags: {theme: aid, entity: country, direction: destination_only, door: raw_text, dataset: excluded}
+  expect:
+    definite:
+      measure: {family: dac2a.oda_net_received}
+      provenance: {origin: dfo, dataset: provenance/ONEDAC2aBilateral}
+      entities: [{dcid: DACOfficialDonors, role: origin}, {dcid: country/KEN, role: destination}]
+      exclusions: {sources: [provenance/OECDCreditorReportingSystem], organisation_warnings: []}
+
+- id: exclusion-apd-kenya-sans-donnees-snpc
+  query: "APD au Kenya en 2022 sans les données du SNPC"
+  why: 'The read may miswrite "données", so its phrase is not found; its item "SNPC" still leaves the CRS out and applies the exclusion, so nothing is disclosed.'
+  tags: {theme: aid, entity: country, direction: destination_only, door: raw_text, dataset: excluded}
+  expect:
+    definite:
+      measure: {family: dac2a.oda_net_received}
+      provenance: {origin: dfo, dataset: provenance/ONEDAC2aBilateral}
+      entities: [{dcid: DACOfficialDonors, role: origin}, {dcid: country/KEN, role: destination}]
+      exclusions: {sources: [provenance/OECDCreditorReportingSystem], organisation_warnings: [], not_applied: []}
+
+- id: exclusion-crs-oda-kenya-excluding-loans
+  query: "CRS data on ODA to Kenya excluding loans"
+  why: 'The CRS is the source asked for, so "excluding loans" leaves out no source; the CRS answers and the loans exclusion is disclosed as not applied.'
+  tags: {theme: aid, entity: country, direction: destination_only, door: raw_text, dataset: named}
+  expect:
+    definite:
+      provenance: {origin: dfo, dataset: provenance/OECDCreditorReportingSystem}
+      exclusions: {sources: [], organisation_warnings: [], not_applied: [excluding loans]}
+
+- id: exclusion-oda-kenya-excluding-loans-from-crs
+  query: "ODA to Kenya excluding loans, from the CRS"
+  why: 'The source named after the exclusion is still the one asked for, so the CRS answers and only the loans exclusion is disclosed as not applied.'
+  tags: {theme: aid, entity: country, direction: destination_only, door: raw_text, dataset: named}
+  expect:
+    definite:
+      provenance: {origin: dfo, dataset: provenance/OECDCreditorReportingSystem}
+      exclusions: {sources: [], organisation_warnings: [], not_applied: [excluding loans]}
+
+- id: exclusion-apd-kenya-hors-prets-snpc
+  query: "APD au Kenya hors prêts, données du SNPC"
+  why: 'The SNPC, the French name of the CRS, is the source asked for, so "hors prêts" leaves out no source; the CRS answers and only the loans exclusion is not applied.'
+  tags: {theme: aid, entity: country, direction: destination_only, door: raw_text, dataset: named}
+  expect:
+    definite:
+      provenance: {origin: dfo, dataset: provenance/OECDCreditorReportingSystem}
+      exclusions: {sources: [], organisation_warnings: [], not_applied: [hors prêts]}
+
+- id: exclusion-aod-kenia-sin-crs
+  query: "AOD a Kenia en 2022 sin los datos del CRS"
+  why: '"sin los datos del CRS" leaves the CRS out as the publisher of the numbers, so the answer is DAC2a.'
+  tags: {theme: aid, entity: country, direction: destination_only, door: raw_text, dataset: excluded}
+  expect:
+    definite:
+      measure: {family: dac2a.oda_net_received}
+      provenance: {origin: dfo, dataset: provenance/ONEDAC2aBilateral}
+      entities: [{dcid: DACOfficialDonors, role: origin}, {dcid: country/KEN, role: destination}]
+      exclusions: {sources: [provenance/OECDCreditorReportingSystem], organisation_warnings: []}
+
+- id: exclusion-two-parts-each-own-dataset
+  query: "gross ODA to Kenya excluding data from the CRS, and net ODA to Ghana excluding data from DAC2a"
+  why: 'Each exclusion leaves out the dataset its own clause names: the CRS from gross ODA to Kenya alone, DAC2a from net ODA to Ghana alone.'
+  tags: {theme: aid, entity: country, direction: destination_only, door: raw_text, dataset: excluded, conjunction: two_variables}
+  expect:
+    parts:
+      - definite:
+          entities: [{dcid: DACOfficialDonors, role: origin}, {dcid: country/KEN, role: destination}]
+          exclusions: {sources: [provenance/OECDCreditorReportingSystem], organisation_warnings: []}
+      - definite:
+          entities: [{dcid: country/GHA, role: destination}]
+          exclusions: {sources: [provenance/OECDDAC2A], organisation_warnings: []}

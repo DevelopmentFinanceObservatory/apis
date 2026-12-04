@@ -25,12 +25,15 @@ from typing import TYPE_CHECKING, Literal
 from code_index.composites import provenance_datasets
 from code_index.query import CodeIndex
 from code_index.shared import get_index
+from code_index.types import WholeMarker
+from dfo_platform.roles import RoleNoun, role_key_axis, role_wording
 from materialise.roles import RoleAxis, roles_by_axis
 from origin_catalogue import UN_SYSTEM, Catalogue, current_catalogue, scoped_reads
 from search.engine.clients.graph import DetectedSV, EngineGraphClient
 from search.engine.departures import (
     organisation_read_as_party,
     organisation_read_as_source,
+    served_datasets,
     warning_key,
 )
 from search.engine.interpret import Detected, detect_measure
@@ -56,6 +59,7 @@ from search.engine.source_scope import (
 )
 from search.heading.departure_fact import PartyReason
 from search.models import (
+    AskedExclusion,
     GraphRef,
     IdentityBindingSet,
     IdentityBindingValue,
@@ -65,6 +69,7 @@ from search.models import (
     Spec,
     Warning,
 )
+from search.render.heading import heading_for
 
 if TYPE_CHECKING:
     from search.engine.region.result import RegionResult
@@ -160,14 +165,113 @@ def with_withheld_composites(scope: SourceScope, stated: Iterable[PartScope | No
 
 def idle_exclusion_warnings(scope: SourceScope | None) -> list[Warning]:
     """One `query_qualifier_dropped` warning per excluding mention of `scope` marked idle
-    (`with_idle_exclusions`), quoting the mention's words."""
-    return [
-        _dropped_warning(
-            f'The requested exclusion "{words}" was not applied: no data this question '
-            "reads comes from it."
-        )
-        for words in _idle_words(scope, "exclude")
+    (`with_idle_exclusions`), quoting the mention's words (`idle_exclusion_warning`)."""
+    return [idle_exclusion_warning(words) for words in idle_exclusion_words(scope)]
+
+
+def idle_exclusion_words(scope: SourceScope | None) -> list[str]:
+    """The words of each excluding mention of `scope` marked idle, in posted order, which a
+    part's `asked.exclusions` records (`models.AskedExclusion.idle_measure`)."""
+    return _idle_words(scope, "exclude")
+
+
+def idle_exclusion_warning(words: str) -> Warning:
+    """The `query_qualifier_dropped` warning that the exclusion `words` removed nothing, its
+    `params` the quoted words (`{exclusion}`), as an organisation warning's quote them."""
+    return Warning(
+        code=QUERY_QUALIFIER_DROPPED,
+        severity="degraded",
+        message=(
+            f'The requested exclusion "{words}" was not applied: no data this question reads '
+            "comes from it."
+        ),
+        params={"exclusion": words},
+    )
+
+
+def asked_exclusion_warnings(
+    spec: Spec, exclusions: Sequence[AskedExclusion], *, measure: str
+) -> list[Warning]:
+    """The warnings `spec`, a rebuilt part's answer reading `measure`, its measure_id
+    (`engine.asked.measure_id`), states for the exclusions its question asked
+    (`PartAsked.exclusions`), with no model call: one per mention that removed nothing from
+    an answer of the same measure (`idle_exclusion_warning`), then one for the
+    organisations the exclusions left out as a source that `spec` counts or may count as
+    parties (`organisation_exclusion_warning`)."""
+    found = [
+        idle_exclusion_warning(exclusion.phrase)
+        for exclusion in exclusions
+        if exclusion.idle_measure == measure
     ]
+    found += [
+        warning
+        for exclusion in exclusions
+        if exclusion.organisations
+        and (
+            warning := organisation_exclusion_warning(
+                spec,
+                phrase=exclusion.phrase,
+                organisations=[(o.name, frozenset(o.parties)) for o in exclusion.organisations],
+            )
+        )
+        is not None
+    ]
+    return found
+
+
+def organisation_exclusion_warning(
+    spec: Spec, *, phrase: str, organisations: Sequence[tuple[str, AbstractSet[str]]]
+) -> Warning | None:
+    """The `query_qualifier_dropped` warning of the exclusion quoted as `phrase`, which left
+    `organisations`, each by its name with its parties, out as a source, on `spec`, under
+    its `spec_id`, naming those `spec` counts or may count as a party, each with the roles in `spec`'s flow family it is counted in or that may
+    include it (`_role_nouns`). A reading counts an organisation where a total it binds is
+    shown to hold one of its parties (`parties_counted`), and may count it where it reads
+    every party on an axis whose dataset publishes one (`parties_eligible`). Its `params`
+    carry the quoted phrase (`exclusion`), the organisations (`organisations`) and, in their
+    order, each one's roles, " or "-joined (`roles`), and whether the reading counts it there
+    or those roles may include it, "counted" or "eligible" (`evidence`): an organisation
+    counted on one role and eligible on another is named twice, once with each. None where
+    `spec` counts none. The raw-text door and the dataset_resubmit door both state it, so a
+    part rebuilt on another dataset names that dataset's roles."""
+    read: list[tuple[str, tuple[RoleNoun, ...], bool]] = []
+    for name, parties in organisations:
+        if counted := parties_counted(spec, parties):
+            read.append((name, _role_nouns(spec, counted), True))
+        if eligible := parties_eligible(spec, parties):
+            read.append((name, _role_nouns(spec, eligible), False))
+    if not read:
+        return None
+    names = " and ".join(dict.fromkeys(name for name, _, _ in read))
+    roles = " or ".join(dict.fromkeys(noun.plural for _, nouns, _ in read for noun in nouns))
+    each = " and ".join(
+        f"this answer counts {name} among its {' or '.join(n.plural for n in nouns)}"
+        if counted
+        else f"this answer's {' or '.join(n.plural for n in nouns)} may include {name}"
+        for name, nouns, counted in read
+    )
+    return Warning(
+        code=QUERY_QUALIFIER_DROPPED,
+        severity="degraded",
+        message=(
+            f'The requested exclusion "{phrase}" left out {names} as a source of '
+            f"data only: {each}, and search does not leave out {roles}."
+        ),
+        spec_id=spec.spec_id,
+        params={
+            "exclusion": phrase,
+            "organisations": [name for name, _, _ in read],
+            "roles": [" or ".join(noun.singular for noun in nouns) for _, nouns, _ in read],
+            "evidence": ["counted" if counted else "eligible" for _, _, counted in read],
+        },
+    )
+
+
+def _role_nouns(spec: Spec, axes: Sequence[RoleAxis]) -> tuple[RoleNoun, ...]:
+    """The noun of each of `axes` in `spec`'s flow family (`dfo_platform.roles.role_wording`),
+    as its `open_role` assumptions name it: a creditor in a debt answer, a provider in aid."""
+    wording = role_wording(heading_for(spec).heading.family)
+    return tuple(wording.noun(axis) for axis in axes)
 
 
 def with_idle_inclusions(scope: SourceScope, served: frozenset[str]) -> SourceScope:
@@ -805,6 +909,107 @@ def _reads_as_party(region: RegionResult, contested: ContestedOrganisation) -> b
         )
     }
     return bound or normalise_source_text(contested.entity) in refused_on
+
+
+_FLOW_AXES: tuple[RoleAxis, ...] = ("origin", "destination")
+
+
+def parties_counted(spec: Spec, parties: AbstractSet[str]) -> tuple[RoleAxis, ...]:
+    """The flow axes on which `spec`'s data is shown to count one of `parties`, code-index
+    parties (`CodeIndex.parties`), in axis order. A dataset serving `spec` (`served_datasets`)
+    must publish the party on the axis, and `spec` must bind there the party itself, a party
+    above it (`CodeIndex.party_ancestors`), or a whole total whose marker in that dataset
+    covers its class (`PartyRow.marker_over`), the total's declared composition: "ODA to
+    Nigeria" from DAC2a binds Official Donors, Total, which holds IDA and IBRD, the World
+    Bank's donor rows. The party's class is that of each kind it takes in the dataset
+    (`PartyRow.kinds_over`, which reads a composite as its tables), and a marker with a year
+    window holds only where the years `spec`'s data serve meet it (`_marker_holds`). An axis
+    `spec` binds only other parties or totals without a marker that holds counts none, since
+    the index cannot show the party is among what it reads. An entity the answer's read plan
+    serves no point at on its role (`ResolvedSpec.unserved_entities`) binds nothing the data
+    count, and its axis stays bound. An axis `spec` leaves open or binds nothing on may count
+    a party, which `parties_eligible` reads."""
+    index = get_index()
+    datasets = served_datasets(spec)
+    bound = _bound_parties(spec)
+    open_roles = spec.definition.identity.open_roles or ()
+    counted: list[RoleAxis] = []
+    for axis, refs in bound.items():
+        if axis in open_roles:
+            continue
+        for dcid in parties:
+            row = index.parties.get(dcid)
+            if row is None or not row.publishes(axis, datasets):
+                continue
+            above = {dcid, *index.party_ancestors(dcid)}
+            if any(ref in above for ref in refs) or any(
+                (total := index.parties.get(ref)) is not None
+                and (marker := total.marker_over(dataset)) is not None
+                and _marker_holds(marker, spec)
+                and any(
+                    row.class_of(kind) in marker.covers for kind in row.kinds_over(axis, (dataset,))
+                )
+                for ref in refs
+                for dataset in datasets
+                if row.publishes(axis, (dataset,))
+            ):
+                counted.append(axis)
+                break
+    return tuple(axis for axis in _FLOW_AXES if axis in counted)
+
+
+def parties_eligible(spec: Spec, parties: AbstractSet[str]) -> tuple[RoleAxis, ...]:
+    """The flow axes on which `spec`'s data may count one of `parties`, in axis order: each
+    axis `spec` leaves open (`identity.open_roles`: "ODA to Nigeria by donor") or binds no
+    entity on, which reads every party there, where a dataset serving `spec` publishes one of
+    `parties` on that axis. The dataset's declaration makes the party eligible there; neither
+    the answer's rows nor a total's definition show the answer counts it (`parties_counted`).
+    An axis bound only to an entity the read plan serves no point at is bound, and reads no
+    party."""
+    index = get_index()
+    datasets = served_datasets(spec)
+    bound = _bound_parties(spec)
+    open_roles = spec.definition.identity.open_roles or ()
+    return tuple(
+        axis
+        for axis in _FLOW_AXES
+        if (axis in open_roles or axis not in bound)
+        and any(
+            (row := index.parties.get(dcid)) is not None and row.publishes(axis, datasets)
+            for dcid in parties
+        )
+    )
+
+
+def _bound_parties(spec: Spec) -> dict[RoleAxis, list[str]]:
+    """The entities `spec` binds on each flow axis it binds, less those its read plan serves
+    no point at (`ResolvedSpec.unserved_entities`), whose axis stays with no entity."""
+    unserved = frozenset(spec.resolved.unserved_entities)
+    bound: dict[RoleAxis, list[str]] = {}
+    for entity in spec.resolved.entities:
+        if (axis := role_key_axis(entity.role)) is None:
+            continue
+        refs = bound.setdefault(axis, [])
+        if (entity.role, entity.ref) not in unserved:
+            refs.append(entity.ref)
+    return bound
+
+
+def _marker_holds(marker: WholeMarker, spec: Spec) -> bool:
+    """Whether `marker` holds in a year `spec` reads: in every year for a marker with no
+    window, else where the years `spec`'s data serve (`ResolvedStatVars.data_date_range`)
+    meet the window. A spec stating no served years reads none the window can be shown to
+    hold in."""
+    if marker.years is None:
+        return True
+    served = spec.resolved.stat_vars.data_date_range
+    if served is None:
+        return False
+    years = [(date or "")[:4] for date in (served.start, served.end)]
+    if not all(year.isdigit() for year in years):
+        return False
+    first, last = marker.years
+    return int(years[0]) <= last and first <= int(years[1])
 
 
 def _join_words(words: Sequence[str]) -> str:

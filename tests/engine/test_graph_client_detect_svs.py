@@ -52,7 +52,6 @@ def test_detect_svs_cache_hit_skips_network(monkeypatch) -> None:
 def _index(content_hash: str) -> CodeIndex:
     stamp = IndexStamp(
         graph_endpoint="test",
-        exported_at="2026-10-11T00:00:00Z",
         code_counts={},
         statvar_shape_counts={},
         content_hash=content_hash,

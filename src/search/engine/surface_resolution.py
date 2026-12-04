@@ -124,11 +124,11 @@ async def corrected_surfaces(
     """The names in `surfaces` that correct their surface, each with the dcid it settles on,
     read in one resolver call. A name corrects its surface when it settles on one entity
     (`Resolved`) that the surface's own answer does not name: the surface matches no listed
-    name or alias of it, since the resolver admits a candidate only through one
-    (`gate.filter_listed_candidates`). "Germany" corrects "Germny", which resolves to
-    nothing. "Kenya" does not correct "Kenia", a listed alias, nor "Democratic Republic of
-    the Congo" "Congo", whose candidates it is among. A qualified surface is the only text
-    resolved, so it corrects nothing."""
+    name or alias of it, nor in the fallback a folded spelling of one, since the resolver
+    admits a candidate only through a listing (`gate.filter_listed_candidates`).
+    "Germany" corrects "Germny", which resolves to nothing. "Kenya" does not correct
+    "Kenia", a listed alias, nor "Democratic Republic of the Congo" "Congo", whose candidates
+    it is among. A qualified surface is the only text resolved, so it corrects nothing."""
     if not surfaces:
         return {}
     texts = list(dict.fromkeys(t for name, s in surfaces.items() for t in _texts(name, s)))

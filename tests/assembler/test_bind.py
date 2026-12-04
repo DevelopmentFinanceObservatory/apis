@@ -5,11 +5,9 @@ A hand-built frame exercises non-null status, which `Frame.build` currently sets
 
 from __future__ import annotations
 
-import datetime
-
 import pytest
 
-from assembler.bind import bind_all, bind_series, count_periods, frame_periods
+from assembler.bind import bind_all, bind_series
 from assembler.frame_view import compute_structural_view
 from assembler.ports import FrameRef, ResolvedFrame
 from assembler.resolve import resolve_selectors
@@ -320,15 +318,6 @@ def test_month_grain_period_sequence():
     assert periods == ["2020-11", "2020-12", "2021-01"]
 
 
-def test_count_periods_day_grain_clamps_a_calendar_invalid_day_instead_of_raising():
-    # The grammar accepts source dates such as 2024-02-30; leap-year arithmetic clamps it to Feb 29.
-    assert count_periods(start="2024-02-01", end="2024-02-30", grain="day") == 29
-
-
-def test_count_periods_day_grain_clamps_a_non_leap_february():
-    assert count_periods(start="2023-02-01", end="2023-02-30", grain="day") == 28
-
-
 def test_day_grain_binds_a_calendar_invalid_observed_day_alongside_the_calendar_backbone():
     """The observed grammar-valid date `2024-02-30` joins the calendar backbone.
 
@@ -359,24 +348,6 @@ def test_day_grain_binds_a_calendar_invalid_observed_day_alongside_the_calendar_
     assert points_by_period["2024-02-30"] == {"period": "2024-02-30", "value": 2.0}
     assert points_by_period["2024-03-01"] == {"period": "2024-03-01", "value": 3.0}
 
-    # The cap check must count the same four-point observed/calendar union as binding.
-    count = count_periods(
-        start="2024-02-28",
-        end="2024-03-01",
-        grain="day",
-        observed=frame_periods(resolved_frame=rf),
-    )
-    assert count == len(bound.points) == 4
-
-
-def test_count_periods_day_grain_never_undercounts_an_observed_non_calendar_day():
-    """Include observed non-calendar dates in the cap count.
-
-    This window binds four points, one more than its three calendar days.
-    """
-    observed = frozenset({"2024-02-28", "2024-02-30", "2024-03-01"})
-    assert count_periods(start="2024-02-28", end="2024-03-01", grain="day", observed=observed) == 4
-
 
 def test_period_sequence_never_includes_a_point_lexically_before_a_calendar_invalid_start():
     """Clamping `start="2024-02-30"` yields `2024-02-29`; a one-day window must exclude it."""
@@ -395,14 +366,6 @@ def test_period_sequence_never_includes_a_point_lexically_before_a_calendar_inva
     )
     periods = [p["period"] for p in bound.points]
     assert periods == ["2024-02-30"]
-
-    count = count_periods(
-        start="2024-02-30",
-        end="2024-02-30",
-        grain="day",
-        observed=frame_periods(resolved_frame=rf),
-    )
-    assert count == len(bound.points) == 1
 
 
 def test_day_grain_observed_union_excludes_a_non_calendar_day_outside_the_window():
@@ -425,16 +388,9 @@ def test_day_grain_observed_union_excludes_a_non_calendar_day_outside_the_window
     )
     periods = [p["period"] for p in bound.points]
     assert periods == ["2024-02-14", "2024-02-15", "2024-02-16"]
-    count = count_periods(
-        start="2024-02-14",
-        end="2024-02-16",
-        grain="day",
-        observed=frame_periods(resolved_frame=rf),
-    )
-    assert count == len(bound.points) == 3
 
 
-def test_count_periods_matches_bound_length_with_an_invalid_end():
+def test_day_grain_binds_an_observed_invalid_end():
     """A calendar-invalid end clamps to Feb 29 for arithmetic; the observed Feb 30 adds a point."""
     rf = build_resolved_frame(
         frame_ref=_FRAME_REF,
@@ -454,16 +410,9 @@ def test_count_periods_matches_bound_length_with_an_invalid_end():
     )
     periods = [p["period"] for p in bound.points]
     assert periods == ["2024-02-27", "2024-02-28", "2024-02-29", "2024-02-30"]
-    count = count_periods(
-        start="2024-02-27",
-        end="2024-02-30",
-        grain="day",
-        observed=frame_periods(resolved_frame=rf),
-    )
-    assert count == len(bound.points) == 4
 
 
-def test_count_periods_matches_bound_length_with_both_endpoints_invalid():
+def test_day_grain_binds_both_observed_invalid_endpoints():
     """Invalid endpoints `2024-02-30` and `2024-04-31` add to the 61 real days between them."""
     rf = build_resolved_frame(
         frame_ref=_FRAME_REF,
@@ -488,18 +437,10 @@ def test_count_periods_matches_bound_length_with_both_endpoints_invalid():
     assert periods[-1] == "2024-04-31"
     assert len(periods) == 63  # 61 real calendar days (Mar 1..Apr 30) + the 2 invalid endpoints
 
-    count = count_periods(
-        start="2024-02-30",
-        end="2024-04-31",
-        grain="day",
-        observed=frame_periods(resolved_frame=rf),
-    )
-    assert count == len(bound.points) == 63
 
-
-def test_count_periods_matches_bound_length_with_invalid_days_inside_and_outside_the_window():
-    """One observed non-calendar day falls inside `[start, end]` (adds to
-    the count); another falls outside it (must not)."""
+def test_day_grain_binds_observed_invalid_days_inside_the_window_only():
+    """One observed non-calendar day falls inside `[start, end]` and binds a point; another
+    falls outside it and binds none."""
     rf = build_resolved_frame(
         frame_ref=_FRAME_REF,
         role_keys=("recipient",),
@@ -519,21 +460,3 @@ def test_count_periods_matches_bound_length_with_invalid_days_inside_and_outside
     )
     periods = [p["period"] for p in bound.points]
     assert periods == ["2024-02-28", "2024-02-29", "2024-02-30", "2024-03-01", "2024-03-02"]
-
-    count = count_periods(
-        start="2024-02-28",
-        end="2024-03-02",
-        grain="day",
-        observed=frame_periods(resolved_frame=rf),
-    )
-    assert count == len(bound.points) == 5
-
-
-def test_count_periods_day_grain_never_enumerates_a_multi_millennium_window():
-    """Count the full year 0001-9999 window without enumerating each day.
-
-    The user-authored window has no span bound, so counting must use closed-form date arithmetic.
-    """
-    start, end = "0001-01-01", "9999-12-31"
-    expected = (datetime.date(9999, 12, 31) - datetime.date(1, 1, 1)).days + 1
-    assert count_periods(start=start, end=end, grain="day") == expected

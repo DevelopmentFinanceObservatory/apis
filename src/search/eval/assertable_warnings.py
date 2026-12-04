@@ -60,19 +60,31 @@ ASSERTABLE_WARNINGS: frozenset[tuple[str, str]] = frozenset(
         # publishers. A case lists it only for that emission, since bind can also drop a
         # qualifier on the parsed door.
         ("query_qualifier_dropped", "parsed"),
+        # region.source_choice.organisation_exclusion_warning emits query_qualifier_dropped
+        # with params for an organisation an exclusion left out as a source that the answer
+        # counts or may count as a party. The exclusion read is model output, two samples of it must agree
+        # before it is stored, and the warning follows from the read, the answer's bindings
+        # and the code index. A case asserts it only through `exclusions`, by its params.
+        ("query_qualifier_dropped", "raw_text"),
     }
 )
 
 
 def _required_codes(case: Case) -> Iterator[str]:
-    """Every warning code any status block of ``case`` requires, parts included."""
+    """Every warning code any status block of ``case`` requires, parts included: its
+    ``warnings``, and ``query_qualifier_dropped`` where its ``exclusions`` expects an
+    organisation warning."""
     expectations = case.expect.parts or [case.expect]
     for expectation in expectations:
         for status in expectation.accepted_statuses:
             block = expectation.for_status(status)
-            for code in (block.warnings if block is not None else None) or []:
+            if block is None:
+                continue
+            for code in block.warnings or []:
                 if isinstance(code, str):
                     yield code
+            if block.exclusions is not None and block.exclusions.organisation_warnings:
+                yield "query_qualifier_dropped"
 
 
 def warning_violations(case: Case) -> list[str]:

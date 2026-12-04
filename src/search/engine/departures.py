@@ -341,6 +341,7 @@ def spec_departure_facts(
     operations: Sequence[Operation],
     entity_words: Mapping[str, str] | None = NO_ENTITY_WORDS,
     members_in_words: bool = False,
+    named_sides: Collection[RoleAxis] | None = None,
 ) -> list[DepartureFact]:
     """The departures read off `spec` and the `operations` its part carries: operations
     not run, entities the data holds no values for, members the one group the answer reads
@@ -351,7 +352,11 @@ def spec_departure_facts(
     that role. Its size counts the members alone. A group read as its total
     departs nothing. A side read whole (`EntityGroup.whole_of`) departs as
     `whole_total_read`, which names the population and the way back to its members, in the
-    question's words where the part's door asks for members in them (`members_in_words`). An
+    question's words where the part's door asks for members in them (`members_in_words`),
+    and states that nothing was named on it where the request named nothing on the side: a
+    side absent from `named_sides` on a part the dataset_resubmit door rebuilt from its
+    question record (`RegionResult.named_sides`), else one whose population the request
+    holds no words for. An
     `aggregate` over that side still departs as not run: it may filter its members, which
     the total does not answer. With no `spec`, only the operations not run.
 
@@ -395,6 +400,7 @@ def spec_departure_facts(
                     words=words,
                     request_words=entity_words is not None,
                     members_in_words=members_in_words,
+                    named_sides=named_sides,
                 )
             )
             continue
@@ -466,11 +472,14 @@ def _whole_total_fact(
     words: Mapping[str, str],
     request_words: bool,
     members_in_words: bool,
+    named_sides: Collection[RoleAxis] | None = None,
 ) -> DepartureFact:
     """`whole_total_read` for `role`, which reads `group`'s whole population. The request's
     words for it (`words`, keyed by the group's label) are `asked`; with none on a door that
     holds the request's words (`request_words`), the request named nothing on the side, so
-    the fact is `inferred`. A union of totals (`EntityGroup.total` `None`) names each by its
+    the fact is `inferred`; where `named_sides` is given, a rebuilt part's, it is `inferred`
+    only for a side absent from it, since the population's label can differ on the dataset
+    the part now reads. A union of totals (`EntityGroup.total` `None`) names each by its
     code index label, as the group names a single total. `side_classes` is the group's
     (`spec_build.with_side_classes`). `members_in_words` is whether the door asks for the
     side's members in the question's words."""
@@ -492,7 +501,9 @@ def _whole_total_fact(
         ),
         whole_of=tuple(group.whole_of or ()),
         side_classes=tuple(group.side_classes or ()),
-        inferred=asked is None and request_words,
+        inferred=asked is None
+        and request_words
+        and (named_sides is None or axis not in named_sides),
         members_in_words=members_in_words,
     )
 

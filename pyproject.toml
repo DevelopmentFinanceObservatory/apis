@@ -272,7 +272,14 @@ dfo-analysis-engine = { workspace = true }
 # The registry refuses a part's `source_code` on search.resolve with
 # `source_code_not_held`, `source_code_ambiguous`, and
 # `source_code_shares_variable`.
-# The pin is spec-kit 7955fef, which keeps a relative growth a fraction under the unit
+# The pin is spec-kit 8cb1969, whose client contract is recorded at dfo-apis 70c2157aa,
+# where each answered Search part carries `asked.question`. It contains 47958e7, whose
+# frame grammar counts and lists the periods a window spans at a frame's grain
+# (`dfo_frame_grammar.count_periods`, `period_sequence`), which `assembler.bind` and
+# `assembler.pipeline.candidate` read, and whose client contract posts every part a
+# several-part choice leaves as the part's own `entry`. It contains cca44be, whose served document carries each Search
+# part's `sources`, `entry` and `asked`, and whose `search-sources-offered` scenario
+# replays a `follow_source` click on an offered row. It contains 7955fef, which keeps a relative growth a fraction under the unit
 # `RelativeChange`, removes `PercentChange`, `PercentagePoints` and `recipe_outdated`, and
 # holds analysis summary vectors recorded at engine 0.9.2. It contains b9cdf02, which declares
 # `pooled_parties` on rank summaries, and 8f0a748, whose `check_description` refuses a
@@ -384,8 +391,8 @@ dfo-analysis-engine = { workspace = true }
 # definition, options and snapshot routes.
 # Follow-up: move all ten to a real spec-kit tag once one is cut, so a future
 # force-push or GC on spec-kit's dev can't silently break this lock.
-dfo-spec-kit = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "7955fef0eff77934146f35ced98ced8a2202e277", subdirectory = "python/spec-kit" }
-dfo-spec-kit-client-contract = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "7955fef0eff77934146f35ced98ced8a2202e277", subdirectory = "python/client-contract" }
+dfo-spec-kit = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "8cb1969dcce21161611fc53654a42dc96e0f9bd1", subdirectory = "python/spec-kit" }
+dfo-spec-kit-client-contract = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "8cb1969dcce21161611fc53654a42dc96e0f9bd1", subdirectory = "python/client-contract" }
 # Pinned to a release tag; the evals repository protects v* tags from moving.
 dfo-evals = { git = "https://github.com/DevelopmentFinanceObservatory/evals.git", tag = "v0.1.0" }
 
@@ -402,6 +409,7 @@ markers = [
   # tests/engine/_request_log.py: how the request_log fixture compares a test's graph and
   # SDMX requests with the stored list.
   "unordered_requests: resolves parts concurrently; compare the distinct requests only",
+  "unordered_runs(*names): calls of these names run concurrently; compare each run of them in any order",
   "unrecorded_requests: races a cancellation against its reads; leave its requests unchecked",
   # tests/engine/conftest.py: keeps the related-measures reads on their own threads.
   "related_read_threads: runs related-measures reads on their own threads and wall-clock deadline",

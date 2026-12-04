@@ -14,6 +14,7 @@ from search.eval.checks import CHECKS, MODAL_ONLY_CHECKS, Result, ScoreContext, 
 from search.eval.checks.materialisation import _clipped
 from search.eval.gate import Observation, Outcome, judge
 from search.models import TimeWindow
+from series_coverage.coverage_types import SeriesSelection
 from series_coverage.loader import CoverageArtifactError
 from series_coverage.schema import ABSENT_ENTITY
 from tests.conftest import base_response, minimal_spec
@@ -903,7 +904,7 @@ def test_materialisation_role_bearing_latest_counts_the_series_holding_the_elect
         for i, end in enumerate(ends)
     )
     coverage = functools.partial(_ids_coverage, rows=rows)
-    assert coverage().index.elected_years(variables=[_IDS_SV])
+    assert coverage().index.elected_family_year(selections=[SeriesSelection(variables=[_IDS_SV])])
     resp = _role_response(
         count,
         (_KEN_DEBTOR,),

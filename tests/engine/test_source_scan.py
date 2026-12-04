@@ -4,10 +4,13 @@ code index."""
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import dataclasses
+import re
 import time
 from collections import Counter
 from collections.abc import Awaitable, Callable, Sequence
+from itertools import permutations, product
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
@@ -16,32 +19,57 @@ from unittest.mock import patch
 import pytest
 
 from code_index.shared import get_index
-from entity_resolution import Admission
+from entity_resolution import Admission, Entity, EntityResolver
+from entity_resolution.types import Ambiguous
 from materialise.roles import RoleAxis
 from origin_catalogue import CatalogueSnapshot, bound_catalogue, current_catalogue
 from origin_catalogue.artifact import load_catalogue
 from scripts.stage_origin_catalogue_fixture import stage_fixture
-from search.engine import config
+from search.engine import config, studio_router
 from search.engine.binders import GeminiBinder
 from search.engine.clients.graph import DetectedSV, Detection, settled_un
 from search.engine.clients.llm import FixedAgreement
 from search.engine.concurrency import scoped_concurrency
 from search.engine.conjoin import combine_regions
+from search.engine.core import resolve_events
 from search.engine.entry import raw_text
 from search.engine.envelope import now_ms
+from search.engine.errors import FamilyNotResolvableError
+from search.engine.events import (
+    DoneEvent,
+    Event,
+    FrameEvent,
+    ShapeEvent,
+    SlotOptionsEvent,
+    StepEvent,
+)
 from search.engine.exclusion_read import (
+    ExcludedItem,
     Exclusion,
     ExclusionRead,
     LeftOut,
     QueryReading,
+    SourceRequest,
     admit_exclusions,
 )
 from search.engine.extract import ExtractedEntity, Extraction, ExtractionResult
 from search.engine.fanout import _FanOutResult, _run_variables_streaming
 from search.engine.interpret import Detected
-from search.engine.region import RegionResult, source_choice
-from search.engine.region.codes import ORGANISATION_READ_AS_PARTY, ORGANISATION_READ_AS_SOURCE
-from search.engine.region.phase_rank_bind import _role_bearing_outranks
+from search.engine.interpretation import Interpretation, InterpretationSet
+from search.engine.region import RegionResult, phase_election, source_choice
+from search.engine.region.codes import (
+    ORGANISATION_READ_AS_PARTY,
+    ORGANISATION_READ_AS_SOURCE,
+)
+from search.engine.region.phase_election import _phase_settle
+from search.engine.region.phase_place_materialise import _election_refusal
+from search.engine.region.phase_rank_bind import (
+    _declined_terminal,
+    _phase_prune_and_rank,
+    _refusal_before_bind,
+    _role_bearing_outranks,
+)
+from search.engine.region.pipeline import _with_pass_facts
 from search.engine.region.result import AmbiguousEntity, RoleNotAdmittedEntity
 from search.engine.region.source_choice import (
     ContestedOrganisation,
@@ -56,6 +84,7 @@ from search.engine.region.source_choice import (
     read_as_source,
     read_organisations,
 )
+from search.engine.region.state import ResolveState
 from search.engine.response_cache import ResponseCache
 from search.engine.shape import ShapeDraft
 from search.engine.source_code import SeriesCodeMembers, SourceCodeRefusal
@@ -63,21 +92,47 @@ from search.engine.source_scan import (
     find_organisations,
     scan_sources,
     source_phrases,
+    sources_alone,
 )
 from search.engine.source_scope import (
+    SourceCollection,
     SourceDictionary,
+    SourceReference,
     SourceRefusal,
     SourceScope,
+    match_source_words,
     source_dictionary,
 )
 from search.heading.departure_fact import PartyReason
-from search.models import GraphRef, NoDataReason, RawTextInput, SourceMention
-from tests.engine._builders import conjoin_spec
+from search.models import (
+    GraphRef,
+    NoDataReason,
+    RawTextInput,
+    Resolution,
+    ResolvedEntity,
+    ResolveRequest,
+    ScopeSource,
+    SourceMention,
+    Spec,
+    Warning,
+)
+from tests.engine._binders import as_bound, elected_reply
+from tests.engine._builders import conjoin_spec, shape_five_tuple
 from tests.engine._conjoin_fixtures import _ECON_SHAPE, _PERSON_SHAPE, _region
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
+from tests.engine._harness import EMPTY_SDMX
+from tests.engine.test_bind_slot_reserve import _shape as _bare_shape
+from tests.engine.test_bind_slot_reserve import _state as _bare_state
+from tests.engine.test_dispositions import _events as _disposition_events
+from tests.engine.test_dispositions import _extraction as _disposition_extraction
+from tests.engine.test_dispositions import _ExtractOnlyLLM, _StubResolver
+from tests.engine.test_dispositions import _response as _disposition_answer
+from tests.engine.test_dispositions import _shape as _disposition_shape
+from tests.engine.test_measure_query_collapse_pipeline import _state as _election_state
 from tests.engine.test_raw_text_handle_close_order import _params, _stub_region
 from tests.engine.test_response_cache_flow import _make_scope
+from tests.engine.test_studio_router import _RouterAsk
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 
 _EVAL_FIXTURE_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "origin_catalogue_eval"
@@ -101,69 +156,402 @@ def _out(text: str) -> SourceMention:
     return SourceMention(text=text, polarity="exclude")
 
 
-# Each row: the query, the extraction's variables and entity spans, and each variable's
-# source mentions. Rows with an id after a corpus query carry that query's recorded
-# extraction.
+def _src(span: str, text: str | None = None, *, publisher: bool = False) -> ExcludedItem:
+    """An item the read calls a source: a dataset or table, by `span`, else `text`."""
+    return ExcludedItem(span=span, text=text or span, kind="source", publisher=publisher)
+
+
+def _org(span: str, text: str | None = None, *, publisher: bool = False) -> ExcludedItem:
+    """An item the read calls an organisation."""
+    return ExcludedItem(span=span, text=text or span, kind="organisation", publisher=publisher)
+
+
+def _other(span: str) -> ExcludedItem:
+    """An item the read calls neither a source nor an organisation."""
+    return ExcludedItem(span=span, text=span, kind="other", publisher=False)
+
+
+def _ask(phrase: str, *items: ExcludedItem) -> SourceRequest:
+    """A source request the read returns: its phrase and the items it names."""
+    return SourceRequest(phrase=phrase, items=list(items))
+
+
+def _pub(span: str, text: str | None = None) -> ExcludedItem:
+    """A source item the read marks as the publisher of the numbers."""
+    return _src(span, text, publisher=True)
+
+
+def _by(span: str, text: str | None = None) -> ExcludedItem:
+    """An organisation item the read marks as the publisher of the numbers."""
+    return _org(span, text, publisher=True)
+
+
+# Each row: the query, the extraction's variables and entity spans, the read's source
+# requests, and each variable's source mentions. The read decides which words ask for a
+# source; the rows hold what the scan derives from it.
 _SCANS = [
     # A table is a source wherever it stands.
-    ("education aid to Kenya from the CRS", ["education aid"], ["Kenya", "CRS"], [[_in("CRS")]]),
-    ("DAC2a ODA to Kenya", ["ODA"], ["Kenya"], [[_in("DAC2a")]]),
+    (
+        "education aid to Kenya from the CRS",
+        ["education aid"],
+        ["Kenya", "CRS"],
+        [_ask("from the CRS", _pub("CRS"))],
+        [[_in("CRS")]],
+    ),
+    ("DAC2a ODA to Kenya", ["ODA"], ["Kenya"], [_ask("DAC2a", _pub("DAC2a"))], [[_in("DAC2a")]]),
     (
         "GDP per capita current prices in Kenya from the April 2025 World Economic Outlook",
         ["GDP per capita"],
         ["Kenya"],
+        [_ask("from the April 2025 World Economic Outlook", _pub("World Economic Outlook"))],
         [[_in("World Economic Outlook")]],
     ),
-    # A short key matches only in capitals.
-    ("who gives the most health aid to Kenya", ["health aid"], ["Kenya"], [[]]),
-    # A hit inside a longer entity name is that name.
+    # The request names the source in any language: its own words where the dictionary
+    # holds them, else its English name.
+    (
+        "APD au Kenya, données du SNPC",
+        ["APD"],
+        ["Kenya"],
+        [_ask("données du SNPC", _pub("SNPC", "Creditor Reporting System"))],
+        [[_in("SNPC")]],
+    ),
+    (
+        "AOD a Kenia, datos del CRS",
+        ["AOD"],
+        ["Kenia"],
+        [_ask("datos del CRS", _pub("CRS", "Creditor Reporting System"))],
+        [[_in("CRS")]],
+    ),
+    # A short key matches only in capitals, whatever the read lists.
+    (
+        "who gives the most health aid to Kenya",
+        ["health aid"],
+        ["Kenya"],
+        [_ask("who", _by("who", "World Health Organization"))],
+        [[]],
+    ),
+    # A key inside a longer item names that item only where the item's words or English
+    # name name what the key does: "CRS" in "Catholic Relief Services (CRS)" does not.
     (
         "aid to Kenya from Catholic Relief Services (CRS)",
         ["aid"],
         ["Kenya", "Catholic Relief Services (CRS)"],
+        [
+            _ask(
+                "from Catholic Relief Services (CRS)",
+                _org("Catholic Relief Services (CRS)", "Catholic Relief Services"),
+            )
+        ],
         [[]],
     ),
-    ("ODA from DAC countries", ["ODA"], ["DAC countries"], [[]]),
-    # An organisation the entity pack names that nothing cues is read as the source, an
-    # entity or not; the door also builds the reading with it as a party.
+    # An item whose words no key holds names the source its English name names where the
+    # read marks it as the publisher; an unmarked organisation stays the extraction's entity.
+    (
+        "malaria data from the Organisation mondiale de la Santé",
+        ["malaria"],
+        [],
+        [
+            _ask(
+                "from the Organisation mondiale de la Santé",
+                _by("Organisation mondiale de la Santé", "World Health Organization"),
+            )
+        ],
+        [[_in("World Health Organization")]],
+    ),
+    (
+        "malaria funding by the Organisation mondiale de la Santé",
+        ["malaria funding"],
+        [],
+        [
+            _ask(
+                "the Organisation mondiale de la Santé",
+                _org("Organisation mondiale de la Santé", "World Health Organization"),
+            )
+        ],
+        [[]],
+    ),
+    # A request whose phrase the text does not write names nothing, wherever else the text
+    # writes its items' words.
+    (
+        "education aid to Kenya excluding the CRS",
+        ["education aid"],
+        ["Kenya"],
+        [_ask("from the CRS", _pub("CRS"))],
+        [[]],
+    ),
+    # A request the read takes from inside a group of countries' name is the entity's, which
+    # holds it past the request phrase.
+    ("ODA from DAC countries", ["ODA"], ["DAC countries"], [_ask("DAC", _org("DAC"))], [[]]),
+    (
+        "World Bank IDA disbursements to Kenya",
+        ["disbursements"],
+        ["World Bank IDA", "Kenya"],
+        [_ask("World Bank IDA", _org("World Bank IDA", "International Development Association"))],
+        [[]],
+    ),
+    # An entity that crosses the key's edge keeps its words, so "Northern Ireland" does not
+    # read as the Ireland Census.
+    (
+        "Northern Ireland census population",
+        ["population"],
+        ["Northern Ireland"],
+        [_ask("Northern Ireland census", _src("Northern Ireland census"))],
+        [[]],
+    ),
+    # An entity inside the hit is part of the hit's name. Examples are the place in a
+    # dataset's or publisher's name and "United Nations" in a UN agency's.
+    (
+        "households in Nakuru from the Kenya Census",
+        ["households"],
+        ["Nakuru", "Kenya"],
+        [_ask("from the Kenya Census", _pub("Kenya Census"))],
+        [[_in("Kenya Census")]],
+    ),
+    (
+        "population from the Uganda Bureau of Statistics",
+        ["population"],
+        ["Uganda"],
+        [_ask("from the Uganda Bureau of Statistics", _by("Uganda Bureau of Statistics"))],
+        [[_in("Uganda Bureau of Statistics")]],
+    ),
+    (
+        "child mortality in Kenya from the United Nations Children's Fund",
+        ["child mortality"],
+        ["Kenya", "United Nations"],
+        [
+            _ask(
+                "from the United Nations Children's Fund",
+                _by("United Nations Children's Fund"),
+            )
+        ],
+        [[_in("United Nations Children's Fund")]],
+    ),
+    # An entity holding the hit inside the request phrase is the hit.
+    (
+        "Kenya Census data on households",
+        ["households"],
+        ["Kenya Census data"],
+        [_ask("Kenya Census data", _pub("Kenya Census"))],
+        [[_in("Kenya Census")]],
+    ),
+    (
+        "households from the Kenya Census",
+        ["households"],
+        ["the Kenya Census"],
+        [_ask("from the Kenya Census", _pub("Kenya Census"))],
+        [[_in("Kenya Census")]],
+    ),
+    # The read decides whether a place before data words names a dataset.
+    (
+        "Statistics Canada data on trade",
+        ["trade"],
+        ["Canada"],
+        [_ask("Statistics Canada data", _by("Statistics Canada"))],
+        [[_in("Statistics Canada")]],
+    ),
+    (
+        "GDP from Statistics Canada",
+        ["GDP"],
+        [],
+        [_ask("from Statistics Canada", _by("Statistics Canada"))],
+        [[_in("Statistics Canada")]],
+    ),
+    (
+        "Statistics Canada trade",
+        ["trade"],
+        ["Canada"],
+        [_ask("Statistics Canada", _by("Statistics Canada"))],
+        [[_in("Statistics Canada")]],
+    ),
+    ("Nigeria statistics", ["poverty"], ["Nigeria"], [], [[]]),
+    ("statistics on Nigeria", ["statistics"], ["Nigeria"], [], [[]]),
+    (
+        "Nigeria statistics data on poverty",
+        ["poverty"],
+        ["Nigeria"],
+        [_ask("Nigeria statistics data", _by("Nigeria statistics"))],
+        [[_in("Nigeria statistics")]],
+    ),
+    (
+        "poverty in Nigeria according to Nigeria statistics",
+        ["poverty"],
+        ["Nigeria"],
+        [_ask("according to Nigeria statistics", _by("Nigeria statistics"))],
+        [[_in("Nigeria statistics")]],
+    ),
+    # A key the dictionary holds with its data words names the item it holds.
+    (
+        "OECD statistics on poverty",
+        ["poverty"],
+        ["OECD"],
+        [_ask("OECD statistics", _by("OECD"))],
+        [[_in("OECD statistics")]],
+    ),
+    (
+        "WHO data on malaria",
+        ["malaria"],
+        ["WHO"],
+        [_ask("WHO data", _by("WHO", "World Health Organization"))],
+        [[_in("WHO data")]],
+    ),
+    # A key running past the request phrase is no hit, and the item's English name names
+    # the source at its own words.
+    (
+        "OECD DAC ODA to Kenya",
+        ["DAC ODA"],
+        ["Kenya"],
+        [_ask("OECD", _by("OECD"))],
+        [[_in("OECD")]],
+    ),
+    # A hit naming a table stays the table's beside a measure sharing its words.
+    (
+        "Kenya census population",
+        ["census population"],
+        ["Kenya"],
+        [_ask("Kenya census", _pub("Kenya census"))],
+        [[_in("Kenya census")]],
+    ),
+    # An organisation holding an entity that names an organisation is the entity's, a party
+    # to the flow, unless the read marks it as the publisher.
+    (
+        "disbursements to Kenya from the European Union Eurostat",
+        ["disbursements"],
+        ["Kenya", "European Union"],
+        [_ask("the European Union Eurostat", _org("European Union Eurostat"))],
+        [[]],
+    ),
+    # An organisation the entity pack names that the read does not mark as the publisher is
+    # contested, an entity or not; the door also builds the reading with it as a party.
     (
         "Ghana debt service to the World Bank",
         ["debt service"],
         ["Ghana", "World Bank"],
+        [_ask("the World Bank", _org("World Bank"))],
         [[_in("World Bank")]],
     ),
-    ("World Bank core contributions", ["World Bank core contributions"], [], [[_in("World Bank")]]),
-    ("Ghana debt service to the World Bank", ["debt service"], ["Ghana"], [[_in("World Bank")]]),
-    ("World Bank GNI of Denmark", ["World Bank GNI"], ["Denmark"], [[_in("World Bank")]]),
-    ("which DAC donors met the 0.7% target in 2023", ["ODA as percentage of GNI"], ["DAC"], [[]]),
+    (
+        "World Bank core contributions",
+        ["World Bank core contributions"],
+        [],
+        [_ask("World Bank", _org("World Bank"))],
+        [[_in("World Bank")]],
+    ),
+    (
+        "Ghana debt service to the World Bank",
+        ["debt service"],
+        ["Ghana"],
+        [_ask("the World Bank", _org("World Bank"))],
+        [[_in("World Bank")]],
+    ),
+    (
+        "World Bank GNI of Denmark",
+        ["World Bank GNI"],
+        ["Denmark"],
+        [_ask("World Bank", _org("World Bank"))],
+        [[_in("World Bank")]],
+    ),
+    (
+        "which DAC donors met the 0.7% target in 2023",
+        ["ODA as percentage of GNI"],
+        ["DAC"],
+        [],
+        [[]],
+    ),
     (
         "OECD data on education aid to Kenya",
         ["education aid"],
         ["OECD", "Kenya"],
+        [_ask("OECD data", _by("OECD"))],
         [[_in("OECD")]],
     ),
-    ("GDP of Kenya according to the IMF", ["GDP"], ["Kenya", "IMF"], [[_in("IMF")]]),
-    ("Germany ODA per the DAC", ["ODA"], ["Germany", "DAC"], [[]]),
-    ("ODA per DAC member", ["ODA"], ["DAC"], [[]]),
-    ("ODA per the OECD member", ["ODA"], ["OECD"], [[]]),
-    ("ODA to Kenya reported to the DAC", ["ODA"], ["Kenya", "DAC"], [[_in("DAC")]]),
-    ("ODA from Germany as published by the DAC", ["ODA"], ["Germany", "DAC"], [[_in("DAC")]]),
-    ("IMF GDP current prices Kenya", ["GDP"], ["Kenya"], [[_in("IMF")]]),
-    # A whole measure, or words inside a longer code label, are the measure.
-    ("adolescent birth rate in Bangladesh", ["adolescent birth rate"], ["Bangladesh"], [[]]),
-    ("aid to UN peacekeeping from Norway", ["aid"], ["Norway"], [[]]),
-    # Measure words name no table: "imputed multilateral" ODA is a DAC2a aid type. The
-    # ONE table's own name does.
     (
-        "Imputed multilateral ODA from Norway",
-        ["imputed multilateral ODA"],
-        ["Norway"],
+        "GDP of Kenya according to the IMF",
+        ["GDP"],
+        ["Kenya", "IMF"],
+        [_ask("according to the IMF", _by("IMF"))],
+        [[_in("IMF")]],
+    ),
+    # The read marks the publisher in any wording: "per the DAC" names the DAC as the
+    # source of the numbers.
+    (
+        "Germany ODA per the DAC",
+        ["ODA"],
+        ["Germany", "DAC"],
+        [_ask("per the DAC", _by("DAC"))],
+        [[_in("DAC")]],
+    ),
+    # An unmarked organisation an entity of its words holds beside a measure is a party.
+    ("ODA per DAC member", ["ODA"], ["DAC"], [_ask("DAC", _org("DAC"))], [[]]),
+    (
+        "ODA to Kenya reported to the DAC",
+        ["ODA"],
+        ["Kenya", "DAC"],
+        [_ask("reported to the DAC", _by("DAC"))],
+        [[_in("DAC")]],
+    ),
+    (
+        "ODA from Germany as published by the DAC",
+        ["ODA"],
+        ["Germany", "DAC"],
+        [_ask("as published by the DAC", _by("DAC"))],
+        [[_in("DAC")]],
+    ),
+    (
+        "IMF GDP current prices Kenya",
+        ["GDP"],
+        ["Kenya"],
+        [_ask("IMF", _by("IMF"))],
+        [[_in("IMF")]],
+    ),
+    # A whole measure, or words inside a longer code label, are the measure, whatever the
+    # read lists.
+    (
+        "adolescent birth rate in Bangladesh",
+        ["adolescent birth rate"],
+        ["Bangladesh"],
+        [_ask("adolescent birth rate", _src("adolescent birth rate"))],
         [[]],
     ),
+    (
+        "aid to UN peacekeeping from Norway",
+        ["aid"],
+        ["Norway"],
+        [_ask("UN", _org("UN", "United Nations"))],
+        [[]],
+    ),
+    ("Imputed multilateral ODA from Norway", ["imputed multilateral ODA"], ["Norway"], [], [[]]),
     (
         "ONE Imputed Multilateral Sectors data for Kenya",
         ["Imputed Multilateral Sectors data"],
         ["Kenya"],
+        [
+            _ask(
+                "ONE Imputed Multilateral Sectors data",
+                _pub("ONE Imputed Multilateral Sectors"),
+            )
+        ],
+        [[_in("ONE Imputed Multilateral Sectors")]],
+    ),
+    # A key inside a longer item names it where the item's English name writes that key.
+    (
+        "ONE Imputed Multilateral Sectors data for Kenya",
+        ["Imputed Multilateral Sectors"],
+        ["Kenya"],
+        [
+            _ask(
+                "ONE Imputed Multilateral Sectors data",
+                _pub("ONE Imputed Multilateral Sectors data"),
+            )
+        ],
+        [[_in("ONE Imputed Multilateral Sectors")]],
+    ),
+    # A key holding the item may run past the request phrase where its other words are no
+    # measure's.
+    (
+        "ONE Imputed Multilateral Sectors data for Kenya",
+        ["Imputed Multilateral Sectors data"],
+        ["Kenya"],
+        [_ask("Imputed Multilateral Sectors data", _pub("Imputed Multilateral Sectors"))],
         [[_in("ONE Imputed Multilateral Sectors")]],
     ),
     # A source qualifies the measure holding its words, else the one it precedes, else the
@@ -172,31 +560,191 @@ _SCANS = [
         "CRS and imputed figures for education aid to Kenya",
         ["CRS education aid", "imputed education aid"],
         ["Kenya"],
+        [_ask("CRS", _pub("CRS"))],
         [[_in("CRS")], []],
     ),
     (
         "WEO inflation and population of Peru",
         ["inflation", "population"],
         ["Peru"],
+        [_ask("WEO", _pub("WEO"))],
         [[_in("WEO")], []],
     ),
     (
         "GDP from the WEO and population of Peru",
         ["GDP", "population"],
         ["Peru"],
+        [_ask("from the WEO", _pub("WEO"))],
         [[_in("WEO")], []],
     ),
-    # One mention per wording and polarity.
-    ("CRS aid to Kenya from the CRS", ["aid"], ["Kenya"], [[_in("CRS")]]),
+    # One mention per wording and polarity; each request takes its own phrase.
+    (
+        "CRS aid to Kenya from the CRS",
+        ["aid"],
+        ["Kenya"],
+        [_ask("CRS", _pub("CRS")), _ask("from the CRS", _pub("CRS"))],
+        [[_in("CRS")]],
+    ),
+    # A key the read does not list is no hit.
+    ("education aid to Kenya from the CRS", ["education aid"], ["Kenya", "CRS"], [], [[]]),
 ]
 
 
-@pytest.mark.parametrize(("query", "variables", "entity_spans", "mentions"), _SCANS)
+# The read's source requests for each query a test sends through the raw-text door, by the
+# text the door reads. A query missing here names no source.
+_REQUESTS: dict[str, list[SourceRequest]] = {
+    "Germany total ODA, as reported to the DAC": [_ask("as reported to the DAC", _by("DAC"))],
+    "total ODA by Germany as reported to the DAC": [_ask("as reported to the DAC", _by("DAC"))],
+    "total ODA from Germany reported to the DAC": [_ask("reported to the DAC", _by("DAC"))],
+    "ODA reported to the DAC by Germany": [_ask("reported to the DAC", _by("DAC"))],
+    "Germany total ODA, as reported to Eurostat": [
+        _ask("as reported to Eurostat", _by("Eurostat"))
+    ],
+    "GDP of Kenya from the April 2025 World Economic Outlook": [
+        _ask("World Economic Outlook", _pub("World Economic Outlook"))
+    ],
+    "World Bank debt service from Kenya to the IMF": [
+        _ask("World Bank", _org("World Bank")),
+        _ask("the IMF", _org("IMF")),
+    ],
+    "World Bank and IMF GDP of Kenya": [
+        _ask("World Bank and IMF", _org("World Bank"), _org("IMF"))
+    ],
+    "World Bank DT.AMT.BLAT.CD Kenya": [_ask("World Bank", _org("World Bank"))],
+    "World Bank NY.GNP.PCAP.CD Kenya": [_ask("World Bank", _org("World Bank"))],
+    "Global Fund disbursements to Kenya": [_ask("Global Fund", _org("Global Fund"))],
+    "WHO funding to Kenya and GDP of Kenya": [
+        _ask("WHO", _org("WHO", "World Health Organization"))
+    ],
+    "debt of Kenya from IDS and not CRS": [_ask("from IDS", _pub("IDS"))],
+    "ODA to Kenya without CRS but from DAC2a": [_ask("from DAC2a", _pub("DAC2a"))],
+    "GDP of Kenya excluding the WEO and IDS external debt of Kenya": [_ask("IDS", _pub("IDS"))],
+    "aid to Kenya from the DAC excluding the CRS": [_ask("from the DAC", _by("DAC"))],
+    "aid to Kenya excluding the imf, and IMF loans to Uganda": [_ask("IMF", _org("IMF"))],
+    "IOM DTM": [_ask("IOM DTM", _pub("IOM DTM"))],
+    "DAC2a to Kenya": [_ask("DAC2a", _pub("DAC2a"))],
+    "Kenya census data for Kenya": [_ask("Kenya census data", _pub("Kenya census"))],
+    "CRS for Africa": [_ask("CRS", _pub("CRS"))],
+    "data as published by the World Bank": [
+        _ask("data as published by the World Bank", _by("World Bank"))
+    ],
+    "World Bank data by country": [_ask("World Bank data", _by("World Bank"))],
+    "Kenya census": [_ask("Kenya census", _pub("Kenya census"))],
+    "the Kenya census": [_ask("Kenya census", _pub("Kenya census"))],
+    "show me the Kenya census": [_ask("the Kenya census", _pub("Kenya census"))],
+    "Kenya Census data": [_ask("Kenya Census data", _pub("Kenya Census"))],
+    "World Bank data": [_ask("World Bank data", _by("World Bank"))],
+    "Kenya census households": [_ask("Kenya census", _pub("Kenya census"))],
+    "Kenya census 2019": [_ask("Kenya census", _pub("Kenya census"))],
+    "Kenya census by county": [_ask("Kenya census", _pub("Kenya census"))],
+    "World Bank data by Kenya": [_ask("World Bank data", _by("World Bank"))],
+    "World Bank data excluding the IMF": [_ask("World Bank data", _by("World Bank"))],
+    "adolescent birth rate data for Georgia": [
+        _ask("adolescent birth rate data", _pub("adolescent birth rate"))
+    ],
+    "adolescent birth rate data": [
+        _ask("adolescent birth rate data", _pub("adolescent birth rate"))
+    ],
+    "Kenya census data for Atlantis": [_ask("Kenya census data", _pub("Kenya census"))],
+    "number of households in Kenya from the Kenya Census": [
+        _ask("from the Kenya Census", _pub("Kenya Census"))
+    ],
+    "Kenya census data for Kenya and the Gates Foundation": [
+        _ask("Kenya census data", _pub("Kenya census")),
+        _ask("the Gates Foundation", _org("Gates Foundation")),
+    ],
+    "what does the OECD publish": [_ask("the OECD", _by("OECD"))],
+    "CRS for Kenya": [_ask("CRS", _pub("CRS"))],
+    "Kenya census data for Nairobi": [_ask("Kenya census data", _pub("Kenya census"))],
+    "UNHCR data": [_ask("UNHCR data", _by("UNHCR"))],
+    "Kenya census and adolescent birth rate data": [
+        _ask(
+            "Kenya census and adolescent birth rate data",
+            _pub("Kenya census"),
+            _pub("adolescent birth rate"),
+        )
+    ],
+    "Kenya census and adolescent birth rate data for Kenya": [
+        _ask(
+            "Kenya census and adolescent birth rate data",
+            _pub("Kenya census"),
+            _pub("adolescent birth rate"),
+        )
+    ],
+    "Kenya census and adolescent birth rate data?": [
+        _ask(
+            "Kenya census and adolescent birth rate data",
+            _pub("Kenya census"),
+            _pub("adolescent birth rate"),
+        )
+    ],
+    "Kenya census and UNHCR data": [
+        _ask("Kenya census and UNHCR data", _pub("Kenya census"), _by("UNHCR"))
+    ],
+    "what about the data available through the Kenya Census data?": [
+        _ask("the Kenya Census data", _pub("Kenya Census"))
+    ],
+    "what Kenya Census data do you hold for Kenya?": [
+        _ask("Kenya Census data", _pub("Kenya Census"))
+    ],
+    "what Kenya Census data do you hold": [_ask("Kenya Census data", _pub("Kenya Census"))],
+    "what data do you have from the World Bank": [_ask("from the World Bank", _by("World Bank"))],
+    "what does Statistics Canada publish": [_ask("Statistics Canada", _by("Statistics Canada"))],
+    "what does Statistics Finland publish": [_ask("Statistics Finland", _by("Statistics Finland"))],
+    "ONE conversion tables": [_ask("ONE conversion tables", _pub("ONE conversion tables"))],
+    "OECD data on education aid to Kenya": [_ask("OECD data", _by("OECD"))],
+    "Ghana debt service to the World Bank": [_ask("the World Bank", _org("World Bank"))],
+    "World Bank data on aid to Ghana": [_ask("World Bank data", _by("World Bank"))],
+    "World Bank data on aid from the World Bank to Kenya": [
+        _ask("World Bank data", _by("World Bank")),
+        _ask("the World Bank", _org("World Bank")),
+    ],
+    "World Bank core contributions": [_ask("World Bank", _org("World Bank"))],
+    "World Bank GNI of Denmark": [_ask("World Bank", _org("World Bank"))],
+    "CRS DT.AMT.BLAT.CD to the World Bank": [
+        _ask("CRS", _pub("CRS")),
+        _ask("the World Bank", _org("World Bank")),
+    ],
+    "education aid to Kenya from the CRS": [_ask("from the CRS", _pub("CRS"))],
+}
+
+
+def _requests(query: str) -> list[SourceRequest]:
+    """The read's source requests for `query` (`_REQUESTS`)."""
+    return _REQUESTS.get(query, [])
+
+
+@pytest.fixture(autouse=True)
+def _door_reads_the_requests(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The door's read returns `_REQUESTS`' requests for its query beside whatever the test
+    has it leave out, and a prep built for a query takes them unless given its own."""
+    admit = raw_text.admit_exclusions
+    prepare = raw_text._prepare_extraction
+
+    def _admit(query: str, read: ExclusionRead, **kwargs: Any) -> QueryReading:
+        if not read.requests:
+            read = read.model_copy(update={"requests": _requests(query)})
+        return admit(query, read, **kwargs)
+
+    def _prepare(*args: Any, query: str, requests: Any = None, **kwargs: Any) -> Any:
+        return prepare(
+            *args,
+            query=query,
+            requests=_requests(query) if requests is None else requests,
+            **kwargs,
+        )
+
+    monkeypatch.setattr(raw_text, "admit_exclusions", _admit)
+    monkeypatch.setattr(raw_text, "_prepare_extraction", _prepare)
+
+
+@pytest.mark.parametrize(("query", "variables", "entity_spans", "requests", "mentions"), _SCANS)
 def test_scan_finds_the_sources_a_query_names(
     dictionary: SourceDictionary,
     query: str,
     variables: list[str],
     entity_spans: list[str],
+    requests: list[SourceRequest],
     mentions: list[list[SourceMention]],
 ):
     scanned = scan_sources(
@@ -205,20 +753,62 @@ def test_scan_finds_the_sources_a_query_names(
         measures=variables,
         entity_spans=entity_spans,
         index=get_index(),
+        requests=requests,
     )
     assert [list(found) for found in scanned.per_measure] == mentions
 
 
+class _CountedKeys(dict):
+    """A dictionary's keys that count each walk over them."""
+
+    walks = 0
+
+    def __iter__(self):
+        type(self).walks += 1
+        return super().__iter__()
+
+
+def test_every_scan_reads_the_dictionary_keys_built_with_it(dictionary: SourceDictionary):
+    """The dictionary walks its keys once, as it is built, and no scan walks them again."""
+    _CountedKeys.walks = 0
+    counted = SourceDictionary(
+        references=dictionary.references,
+        keys=_CountedKeys(dictionary.keys),
+        provenances=dictionary.provenances,
+        parents=dictionary.parents,
+        every=dictionary.every,
+    )
+    for query in ("Kenya census", "education aid to Kenya from the CRS"):
+        scan_sources(
+            query, dictionary=counted, measures=[], entity_spans=["Kenya"], index=get_index()
+        )
+
+    assert _CountedKeys.walks == 1
+
+
 @pytest.mark.parametrize(
-    ("query", "variables", "entity_spans", "source_entities"),
+    ("query", "variables", "entity_spans", "requests", "source_entities"),
     [
-        ("OECD data on education aid to Kenya", ["education aid"], ["OECD", "Kenya"], {"OECD"}),
-        ("education aid to Kenya from the CRS", ["education aid"], ["Kenya", "CRS"], {"CRS"}),
+        (
+            "OECD data on education aid to Kenya",
+            ["education aid"],
+            ["OECD", "Kenya"],
+            [_ask("OECD data", _by("OECD"))],
+            {"OECD"},
+        ),
+        (
+            "education aid to Kenya from the CRS",
+            ["education aid"],
+            ["Kenya", "CRS"],
+            [_ask("from the CRS", _pub("CRS"))],
+            {"CRS"},
+        ),
         # The source reading reads a contested organisation as the source, an entity or not.
         (
             "Ghana debt service to the World Bank",
             ["debt service"],
             ["Ghana", "World Bank"],
+            [_ask("the World Bank", _org("World Bank"))],
             {"World Bank"},
         ),
         # The second "World Bank" belongs to "World Bank IDA", so the source covers the
@@ -227,7 +817,45 @@ def test_scan_finds_the_sources_a_query_names(
             "World Bank data on World Bank IDA disbursements to Kenya",
             ["IDA disbursements"],
             ["World Bank", "World Bank IDA", "Kenya"],
+            [_ask("World Bank data", _by("World Bank"))],
             {"World Bank"},
+        ),
+        # A place inside a dataset's name is the dataset's, and one standing on its own stays.
+        (
+            "Kenya Census data",
+            [],
+            ["Kenya"],
+            [_ask("Kenya Census data", _pub("Kenya Census"))],
+            {"Kenya"},
+        ),
+        (
+            "households in Nakuru from the Kenya Census",
+            ["households"],
+            ["Nakuru", "Kenya"],
+            [_ask("from the Kenya Census", _pub("Kenya Census"))],
+            {"Kenya"},
+        ),
+        (
+            "population of Kenya from the Kenya Census",
+            ["population"],
+            ["Kenya"],
+            [_ask("from the Kenya Census", _pub("Kenya Census"))],
+            set(),
+        ),
+        (
+            "Kenya Census data on households",
+            ["households"],
+            ["Kenya Census data"],
+            [_ask("Kenya Census data", _pub("Kenya Census"))],
+            {"Kenya Census data"},
+        ),
+        ("Nigeria statistics on poverty", ["poverty"], ["Nigeria"], [], set()),
+        (
+            "what does Statistics Finland publish",
+            [],
+            ["Finland"],
+            [_ask("Statistics Finland", _by("Statistics Finland"))],
+            {"Finland"},
         ),
     ],
 )
@@ -236,6 +864,7 @@ def test_an_entity_a_source_covers_is_no_entity(
     query: str,
     variables: list[str],
     entity_spans: list[str],
+    requests: list[SourceRequest],
     source_entities: set[str],
 ):
     """One span gets one reading: an entity read as a source leaves the part's entities."""
@@ -245,6 +874,7 @@ def test_an_entity_a_source_covers_is_no_entity(
         measures=variables,
         entity_spans=entity_spans,
         index=get_index(),
+        requests=requests,
     )
     assert scanned.source_entities == source_entities
 
@@ -273,6 +903,1176 @@ def test_the_raw_text_door_reads_a_source_entity_as_the_source_alone(
     assert set(prep.per_variable_entity_roles[0]) == {"Kenya"}
     assert prep.entity_words == {"Kenya": "Kenya"}
     assert prep.per_variable_sources == [(_in("OECD"),)]
+
+
+@pytest.mark.parametrize(
+    ("query", "place"),
+    [
+        ("what about the data available through the Kenya Census data?", None),
+        (
+            "what Kenya Census data do you hold for Kenya?",
+            GraphRef(ref="country/KEN", label="Kenya"),
+        ),
+    ],
+)
+def test_a_catalogue_answer_scopes_to_no_place_a_source_name_holds(
+    catalogue: CatalogueSnapshot, query: str, place: GraphRef | None
+):
+    """A place whose every occurrence lies inside a source's name is that source's, so the
+    catalogue answer's `scope.place` leaves it out, and a place standing on its own stays."""
+    llm = _ExtractOnlyLLM(_disposition_extraction("catalogue", entities=["Kenya"]))
+    with bound_catalogue(catalogue):
+        response = _disposition_answer(_disposition_events(query, llm, _StubResolver()))
+
+    assert response.scope.place == place
+
+
+_KENYA_CENSUS = ScopeSource(
+    ref="dc/d/OpenDataForAfrica_KenyaCensus", label="Kenya Census", kind="dataset"
+)
+
+
+@pytest.mark.parametrize(
+    ("query", "kind", "variables", "entities", "sources"),
+    [
+        (
+            "what about the data available through the Kenya Census data?",
+            "catalogue",
+            [],
+            ["Kenya"],
+            [_KENYA_CENSUS],
+        ),
+        (
+            "what data do you have from the World Bank",
+            "catalogue",
+            [],
+            ["World Bank"],
+            [ScopeSource(ref="dc/s/WorldBank", label="World Bank", kind="source")],
+        ),
+        (
+            "what does Statistics Canada publish",
+            "catalogue",
+            [],
+            ["Canada"],
+            [ScopeSource(ref="dc/s/StatisticsCanada", label="Statistics Canada", kind="source")],
+        ),
+        (
+            "Kenya census and adolescent birth rate data",
+            "resolution",
+            ["Kenya census", "adolescent birth rate data"],
+            ["Kenya"],
+            [
+                _KENYA_CENSUS,
+                ScopeSource(
+                    ref="dc/d/WorldHealthOrganizationWho_AdolescentBirthRate",
+                    label="Adolescent Birth Rate",
+                    kind="dataset",
+                ),
+            ],
+        ),
+        (
+            "ONE conversion tables",
+            "resolution",
+            ["ONE conversion tables"],
+            [],
+            [
+                ScopeSource(
+                    ref="provenance/ONEConversionTablesDAC",
+                    label="ONE Conversion Tables (DAC)",
+                    kind="provenance",
+                ),
+                ScopeSource(
+                    ref="provenance/ONEConversionTablesIMF",
+                    label="ONE Conversion Tables (IMF)",
+                    kind="provenance",
+                ),
+            ],
+        ),
+    ],
+    ids=[
+        "catalogue-kind",
+        "organisation",
+        "place-and-data-words",
+        "two-parts",
+        "table-name-of-two-tables",
+    ],
+)
+def test_a_question_naming_sources_and_no_measure_is_a_catalogue_answer_scoped_to_them(
+    catalogue: CatalogueSnapshot,
+    query: str,
+    kind: str,
+    variables: list[str],
+    entities: list[str],
+    sources: list[ScopeSource],
+):
+    """A catalogue answer carries the sources the question names as `scope.sources`, and a
+    resolution whose text names sources alone and whose parts find no measure is that
+    catalogue answer."""
+    llm = _ExtractOnlyLLM(_disposition_extraction(kind, entities=entities, variables=variables))
+    with bound_catalogue(catalogue):
+        response = _disposition_answer(
+            _disposition_events(query, llm, _StubResolver(), graph=FakeGraph())
+        )
+
+    assert response.kind == "catalogue"
+    assert response.scope.sources == sources
+    assert response.scope.place is None
+
+
+_CATALOGUE_AFTER_RECALL = {
+    "table-name": [
+        "step(extract)",
+        "InterpretationEvent",
+        "step(recall)",
+        "step(shape)",
+        "ResponseEvent",
+        "DoneEvent",
+    ],
+    "two-parts": [
+        "step(extract)",
+        "InterpretationEvent",
+        "step(recall)",
+        "step(recall)",
+        "step(shape)",
+        "step(shape)",
+        "ResponseEvent",
+        "DoneEvent",
+    ],
+}
+
+
+@pytest.mark.parametrize(
+    ("query", "variables", "shape"),
+    [
+        ("Kenya census", ["Kenya census"], _CATALOGUE_AFTER_RECALL["table-name"]),
+        (
+            "Kenya census and adolescent birth rate data",
+            ["Kenya census", "adolescent birth rate data"],
+            _CATALOGUE_AFTER_RECALL["two-parts"],
+        ),
+    ],
+    ids=list(_CATALOGUE_AFTER_RECALL),
+)
+def test_a_resolution_answering_catalogue_streams_its_recall_then_the_answer(
+    catalogue: CatalogueSnapshot, query: str, variables: list[str], shape: list[str]
+):
+    """A resolution that answers catalogue once its recall ends keeps the interpretation and
+    the per-part step events it streamed, and the answer that follows has no parts, with
+    the recall's step timings on its diagnostics. The parts' legs run side by side, so
+    their step events interleave in any order and each part's own steps keep theirs."""
+    llm = _ExtractOnlyLLM(
+        _disposition_extraction("resolution", entities=["Kenya"], variables=variables)
+    )
+    with bound_catalogue(catalogue):
+        events = _disposition_events(query, llm, _StubResolver(), graph=FakeGraph())
+
+    seen = _disposition_shape(events)
+    assert seen[:2] == shape[:2]
+    assert seen[-2:] == shape[-2:]
+    assert sorted(seen[2:-2]) == sorted(shape[2:-2])
+    part_steps = [
+        ev for ev in events if isinstance(ev, StepEvent) and ev.variable_index is not None
+    ]
+    for index in range(len(variables)):
+        assert [ev.step for ev in part_steps if ev.variable_index == index] == ["recall", "shape"]
+    response = _disposition_answer(events)
+    assert response.kind == "catalogue"
+    assert "parts" not in response.model_dump()
+    assert response.diagnostics.timing_ms.by_step is not None
+    assert {"recall", "source_scan", "entity_check"} <= set(response.diagnostics.timing_ms.by_step)
+
+
+_OECD = ScopeSource(
+    ref="dc/s/OrganisationForEconomicCo-operationAndDevelopmentOecd",
+    label="Organisation for Economic Co-operation and Development (OECD)",
+    kind="source",
+)
+_WORLD_BANK_SOURCE = ScopeSource(ref="dc/s/WorldBank", label="World Bank", kind="source")
+_UNHCR = ScopeSource(
+    ref="undata/p/UNHCR",
+    label="United Nations High Commissioner for Refugees (UNHCR)",
+    kind="provenance",
+)
+
+
+def _gate_extraction(
+    kind: str,
+    variables: Sequence[str],
+    entities: Sequence[str | tuple[str, str]],
+    dates: Sequence[dict] = (),
+    dropped: Sequence[str] = (),
+) -> dict:
+    """An extraction whose entities are names, or (name, the query's words for it) pairs."""
+    return {
+        "kind": kind,
+        "variables": list(variables),
+        "entities": [
+            {"text": entity} if isinstance(entity, str) else {"text": entity[0], "span": entity[1]}
+            for entity in entities
+        ],
+        "dates": list(dates),
+        "dropped_qualifiers": list(dropped),
+    }
+
+
+def _refused_region(variable: str, recall: str) -> RegionResult:
+    """The refusal a part's recall ends in, built where the engine builds it: "declined"
+    where the binder declines every shape recall offered (`_declined_terminal`), "elected"
+    where the mint refuses the elected shape (`FamilyNotResolvableError`), "admission" where
+    no recalled shape admits the place, as the admission prune refuses, and "binder-fault"
+    as a binder contract breach or a refused bind reply refuses. A "before-bind-" prefix
+    refuses on the reason that follows it, as a part every reading of which refused on
+    that reason refuses before the bind (`_refusal_before_bind`)."""
+    shape = _bare_shape("Census", score=0.9, recalled=True)
+    state = _bare_state([shape])
+    state.variable = variable
+    match recall:
+        case "declined":
+            return _declined_terminal(state)
+        case "elected":
+            state.shape_draft = shape
+            return _election_refusal(state, FamilyNotResolvableError("a member at fault"))
+        case "admission":
+            return state.no_data("entity_role_not_admitted")
+        case "binder-fault":
+            return state.no_data("variable_not_resolved")
+        case str() if recall.startswith("before-bind-"):
+            reason = cast("NoDataReason", recall.removeprefix("before-bind-"))
+            state.interpretations = InterpretationSet(
+                interpretations=(Interpretation(shape=shape, reason=reason),)
+            )
+            return _refusal_before_bind(state)
+    raise AssertionError(recall)
+
+
+def _count_shape(shape_id: str, label: str, population_type: str) -> ShapeDraft:
+    return ShapeDraft(
+        shape_id=shape_id,
+        label=label,
+        pop_type_dcid=population_type,
+        meas_prop_dcid="count",
+        stat_type_dcid="measuredValue",
+        meas_qual_dcid=None,
+        meas_denom_dcid=None,
+        slot_keys=(),
+        representative_score=0.9,
+        recalled=True,
+    )
+
+
+# The shapes recall offers for "Kenya census". The binder elects person count as the
+# closest measure the data hold.
+_PERSON_COUNT = _count_shape("person_count_measuredvalue", "Population", "Person")
+_CENSUS_MENU = (
+    _PERSON_COUNT,
+    _count_shape("household_count_measuredvalue", "Households", "Household"),
+    _count_shape("birthevent_count_measuredvalue", "Births", "BirthEvent"),
+)
+_ADOLESCENT_BIRTH_RATE = _count_shape(
+    "adolescent_birth_rate", "Adolescent birth rate", "BirthEvent"
+)
+# A series labelled with its publisher's name, as UNHCR labels its refugee counts.
+_UNHCR_REFUGEES = _count_shape("unhcr_refugee_count", "UNHCR refugees", "Person")
+
+
+def _slug(text: str) -> str:
+    """A dcid-shaped token for `text`, as the constraint value of a definite spec."""
+    return re.sub(r"\W+", "_", text).strip("_") or "x"
+
+
+def _door_events(*args: Any, **kwargs: Any) -> list[Event]:
+    """The door's events for a request whose every leg answers or refuses. A leg that
+    degrades (`DoneEvent.degraded_leg`) fails the test, since it would stand in a
+    `variable_not_resolved` placeholder and let the test pass for the wrong reason."""
+    events = _disposition_events(*args, **kwargs)
+    (done,) = [ev for ev in events if isinstance(ev, DoneEvent)]
+    assert not done.degraded_leg
+    return events
+
+
+async def _elected_region(
+    variable: str,
+    recall: str,
+    *,
+    sources_alone: str | None = None,
+    emit: Callable[[Event], Awaitable[None]] | None = None,
+    variable_index: int = 0,
+    **_leg: Any,
+) -> RegionResult:
+    """The part's result where its binder elects a shape and the election settles
+    (`_phase_settle`) under the leg's `sources_alone` and `emit`, as `resolve_variable`
+    receives them. "elected-closest" elects person count from `_CENSUS_MENU`,
+    "elected-named" an adolescent birth rate shape and "elected-publisher" a series labelled
+    "UNHCR refugees". "elected-replay" elects person count from `_CENSUS_MENU` with
+    the adolescent birth rate shape beside it, then settles a copy of the part on that
+    shape, as a stand-in replay does (`phase_place_materialise._replayed_election`), which
+    the part adopts with "elected-replay-adopted" and drops otherwise. Ranking sends the
+    part's `frame` and `step(shape)` events, and the bind its `shape` and `step(bind)`
+    events. "elected-unheld" elects person count and installing it refuses the part
+    `qualifier_not_bound`, as a code no table of the part's scope holds refuses
+    (`phase_election._install_vetted`). "elected-named-relabelled" then labels the elected
+    shape "Fertility", as the aggregate class of a ratio family may relabel it before a
+    refusal (`phase_shared.on_ratio_class`). Any other part goes on to the mint, which
+    refuses the family (`FamilyNotResolvableError`), with a "-definite" suffix answers on
+    the shape that stands, with "-standin-definite" answers on a stand-in it never adopts,
+    as candidate collapse serves a lone structural stand-in (adolescent birth rate after
+    person count, person count after adolescent birth rate), or with a "-candidates" suffix
+    offers two readings: person count and adolescent birth rate after "elected-replay",
+    person count and household count otherwise. The result records whether the words name
+    a measure it rests on, as the pass's does (`pipeline._with_pass_facts`). On a text
+    naming more than sources (`sources_alone` unset) it records nothing."""
+    if recall.startswith("elected-named"):
+        menu, elected = (_ADOLESCENT_BIRTH_RATE,), _ADOLESCENT_BIRTH_RATE
+    elif recall.startswith("elected-publisher"):
+        menu, elected = (_UNHCR_REFUGEES,), _UNHCR_REFUGEES
+    elif recall.startswith("elected-replay"):
+        menu, elected = (*_CENSUS_MENU, _ADOLESCENT_BIRTH_RATE), _PERSON_COUNT
+    else:
+        menu, elected = _CENSUS_MENU, _PERSON_COUNT
+    state = _election_state(variable=variable, shapes_found=list(menu))
+    state.graph = FakeGraph()
+    state.emit = emit
+    state.sources_alone = sources_alone
+    state.variable_index = variable_index
+    assert await _phase_prune_and_rank(state) is None
+    if emit is not None:
+        await emit(ShapeEvent.model_construct(kind="shape", variable_index=variable_index))
+        await emit(StepEvent(variable_index=variable_index, step="bind", ran=True, ms=1))
+    index = [shape.shape_id for shape in state.capped_shapes].index(elected.shape_id)
+    state.bind_result = elected_reply(index, bindings=[], also_plausible=[])
+    if recall == "elected-unheld":
+        install = phase_election._install
+
+        def _unheld(state: ResolveState, settled: Any) -> RegionResult:
+            assert install(state, settled) is None
+            return state.no_data("qualifier_not_bound")
+
+        with patch.object(phase_election, "_install", _unheld):
+            refused = await _phase_settle(as_bound(state))
+        assert refused is not None
+        return _with_pass_facts(refused, state)
+    assert await _phase_settle(as_bound(state)) is None
+    if recall.startswith("elected-replay"):
+        assert state.pre_election is not None
+        replay = state.pre_election.fork()
+        replay.emit = None
+        named = [shape.shape_id for shape in replay.capped_shapes].index(
+            _ADOLESCENT_BIRTH_RATE.shape_id
+        )
+        replay.bind_result = elected_reply(named, bindings=[], also_plausible=[])
+        assert await _phase_settle(as_bound(replay)) is None
+        words_name = phase_election._words_name_the_election
+        assert not words_name(state) and words_name(replay)
+        if recall.startswith("elected-replay-adopted"):
+            state.adopt(replay)
+    if recall == "elected-named-relabelled":
+        words_name = phase_election._words_name_the_election
+        assert words_name(state)
+        state.shape_draft = dataclasses.replace(state.shape_draft, label="Fertility")
+        assert not words_name(state)
+    if recall.endswith("-candidates"):
+        offered = (
+            (_PERSON_COUNT, _ADOLESCENT_BIRTH_RATE)
+            if recall.startswith("elected-replay")
+            else _CENSUS_MENU[:2]
+        )
+        first, *others = (_offered_spec(shape, variable) for shape in offered)
+        region = _region(first, variable, status="candidates", extra_specs=tuple(others))
+    elif recall.endswith("-standin-definite"):
+        stand_in = _ADOLESCENT_BIRTH_RATE if elected is _PERSON_COUNT else _PERSON_COUNT
+        assert state.shape_draft.shape_id != stand_in.shape_id
+        region = _region(_offered_spec(stand_in, variable), variable)
+    elif recall.endswith("-definite"):
+        region = _region(_offered_spec(state.shape_draft, variable), variable)
+    else:
+        region = _election_refusal(state, FamilyNotResolvableError("a member at fault"))
+    return _with_pass_facts(region, state)
+
+
+def _offered_spec(shape: ShapeDraft, variable: str) -> Spec:
+    """The reading a part answers with or offers on `shape`: its five-tuple and label."""
+    offered = shape_five_tuple(shape.pop_type_dcid, shape.meas_prop_dcid).model_copy(
+        update={"shape_id": shape.shape_id, "label": shape.label}
+    )
+    return conjoin_spec(offered, _slug(variable), sv_dcid=shape.shape_id)
+
+
+_GEORGIA = Ambiguous(
+    candidates=(
+        Entity(dcid="country/GEO", name="Georgia", kind="country", graph_types=("Country",)),
+        Entity(dcid="geoId/13", name="Georgia", kind="place_other", graph_types=("State",)),
+    )
+)
+
+
+class _GateResolver(_StubResolver):
+    """`_StubResolver` that also resolves "Georgia" to the country and the US state."""
+
+    async def resolve(self, texts: list[str], *, deadline: float | None = None):
+        answers = await super().resolve(texts, deadline=deadline)
+        extra = {"Georgia": _GEORGIA}
+        return [extra.get(text, answer) for text, answer in zip(texts, answers, strict=True)]
+
+
+# Each row: the query, its extraction, how each part's recall ends ("search" runs it over the
+# offline graph, an "elected-" value elects a shape (`_elected_region`), any other value is a
+# `_refused_region` refusal), the stretches it leaves out, and the answer: its kind, its
+# `scope.sources` (`None` for a resolution) and, optionally, its parts' statuses.
+_GATE = {
+    "kenya-census": (
+        "Kenya census",
+        _gate_extraction("resolution", ["Kenya census"], ["Kenya"]),
+        "search",
+        [],
+        ("catalogue", [_KENYA_CENSUS]),
+    ),
+    "kenya-census-data": (
+        "Kenya Census data",
+        _gate_extraction("resolution", ["Kenya Census data"], ["Kenya"]),
+        "search",
+        [],
+        ("catalogue", [_KENYA_CENSUS]),
+    ),
+    "world-bank-data": (
+        "World Bank data",
+        _gate_extraction("resolution", ["World Bank data"], ["World Bank"]),
+        "search",
+        [],
+        ("catalogue", [_WORLD_BANK_SOURCE]),
+    ),
+    "bind-declined": (
+        "Kenya census",
+        _gate_extraction("resolution", ["Kenya census"], ["Kenya"]),
+        "declined",
+        [],
+        ("catalogue", [_KENYA_CENSUS]),
+    ),
+    "unclaimed-word": (
+        "Kenya census households",
+        _gate_extraction("resolution", ["Kenya census households"], ["Kenya"]),
+        "search",
+        [],
+        ("resolution", None),
+    ),
+    "date": (
+        "Kenya census 2019",
+        _gate_extraction(
+            "resolution",
+            ["Kenya census"],
+            ["Kenya"],
+            dates=[{"kind": "point", "start": "2019", "end": "2019"}],
+        ),
+        "search",
+        [],
+        ("resolution", None),
+    ),
+    "breakdown": (
+        "Kenya census by county",
+        _gate_extraction("resolution", ["Kenya census"], ["Kenya"], dropped=["by county"]),
+        "search",
+        [],
+        ("resolution", None),
+    ),
+    "breakdown-word": (
+        "World Bank data by Kenya",
+        _gate_extraction("resolution", ["World Bank data"], ["World Bank", "Kenya"]),
+        "search",
+        [],
+        ("resolution", None),
+    ),
+    "source-left-out": (
+        "World Bank data excluding the IMF",
+        _gate_extraction("resolution", ["World Bank data"], ["World Bank"]),
+        "search",
+        [
+            Exclusion(
+                phrase="excluding the IMF",
+                items=[
+                    ExcludedItem(
+                        span="IMF",
+                        text="International Monetary Fund",
+                        kind="organisation",
+                        publisher=False,
+                    )
+                ],
+            )
+        ],
+        ("resolution", None),
+    ),
+    "elected-shape-refused": (
+        "Kenya census",
+        _gate_extraction("resolution", ["Kenya census"], ["Kenya"]),
+        "elected",
+        [],
+        ("resolution", None),
+    ),
+    "ambiguous-place": (
+        "adolescent birth rate data for Georgia",
+        _gate_extraction("resolution", ["adolescent birth rate data"], ["Georgia"]),
+        "search",
+        [],
+        ("resolution", None),
+    ),
+    "admission-refused": (
+        "Kenya census",
+        _gate_extraction("resolution", ["Kenya census"], ["Kenya"]),
+        "admission",
+        [],
+        ("resolution", None),
+    ),
+    "binder-fault": (
+        "Kenya census",
+        _gate_extraction("resolution", ["Kenya census"], ["Kenya"]),
+        "binder-fault",
+        [],
+        ("resolution", None),
+    ),
+    "readings-refused-on-roles": (
+        "Kenya census",
+        _gate_extraction("resolution", ["Kenya census"], ["Kenya"]),
+        "before-bind-role_incompatible",
+        [],
+        ("resolution", None),
+    ),
+    "readings-refused-on-form": (
+        "Kenya census",
+        _gate_extraction("resolution", ["Kenya census"], ["Kenya"]),
+        "before-bind-denominator_not_available",
+        [],
+        ("resolution", None),
+    ),
+    "readings-refused-on-the-measure": (
+        "Kenya census",
+        _gate_extraction("resolution", ["Kenya census"], ["Kenya"]),
+        "before-bind-variable_not_resolved",
+        [],
+        ("catalogue", [_KENYA_CENSUS]),
+    ),
+    "unresolved-entity": (
+        "Kenya census data for Atlantis",
+        _gate_extraction("resolution", ["Kenya census data"], ["Kenya", "Atlantis"]),
+        "declined",
+        [],
+        ("resolution", None),
+    ),
+    "measure-from-dataset": (
+        "number of households in Kenya from the Kenya Census",
+        _gate_extraction("resolution", ["number of households"], ["Kenya"]),
+        "search",
+        [],
+        ("resolution", None),
+    ),
+    "organisation-outside-the-sources": (
+        "Kenya census data for Kenya and the Gates Foundation",
+        _gate_extraction("resolution", ["Kenya census data"], ["Kenya", "Gates Foundation"]),
+        "search",
+        [],
+        ("resolution", None),
+    ),
+    "source-entity-with-no-measure": (
+        "what does the OECD publish",
+        _gate_extraction("catalogue", [], ["OECD"]),
+        "search",
+        [],
+        ("catalogue", [_OECD]),
+    ),
+    "elected-closest-measure": (
+        "Kenya census",
+        _gate_extraction("resolution", ["census"], ["Kenya"]),
+        "elected-closest",
+        [],
+        ("catalogue", [_KENYA_CENSUS]),
+    ),
+    "elected-closest-measure-answers": (
+        "Kenya census",
+        _gate_extraction("resolution", ["census"], ["Kenya"]),
+        "elected-closest-definite",
+        [],
+        ("catalogue", [_KENYA_CENSUS]),
+    ),
+    "elected-closest-measure-refused-on-install": (
+        "Kenya census",
+        _gate_extraction("resolution", ["census"], ["Kenya"]),
+        "elected-unheld",
+        [],
+        ("catalogue", [_KENYA_CENSUS]),
+    ),
+    "elected-named-measure": (
+        "adolescent birth rate data",
+        _gate_extraction("resolution", ["adolescent birth rate data"], []),
+        "elected-named-definite",
+        [],
+        ("resolution", None),
+    ),
+    "table-beside-a-country": (
+        "CRS for Kenya",
+        _gate_extraction("resolution", ["CRS"], ["Kenya"]),
+        "search",
+        [],
+        ("resolution", None),
+    ),
+    "closest-measure-answers-beside-a-place": (
+        "Kenya census data for Nairobi",
+        _gate_extraction("resolution", ["Kenya census data"], ["Kenya", "Nairobi"]),
+        "elected-closest-definite",
+        [],
+        ("resolution", None, ["definite"]),
+    ),
+    "closest-measure-refused-beside-a-place": (
+        "Kenya census data for Nairobi",
+        _gate_extraction("resolution", ["Kenya census data"], ["Kenya", "Nairobi"]),
+        "elected-closest",
+        [],
+        ("resolution", None, ["no_data"]),
+    ),
+    "closest-measure-stands-beside-an-entity": (
+        "Kenya census data for Kenya and the Gates Foundation",
+        _gate_extraction("resolution", ["Kenya census data"], ["Kenya", "Gates Foundation"]),
+        "elected-closest-definite",
+        [],
+        ("resolution", None, ["definite"]),
+    ),
+    "paraphrased-measure": (
+        "Kenya census",
+        _gate_extraction("resolution", ["population"], ["Kenya"]),
+        "elected-closest-definite",
+        [],
+        ("catalogue", [_KENYA_CENSUS]),
+    ),
+    "publisher-named-series": (
+        "UNHCR data",
+        _gate_extraction("resolution", ["UNHCR data"], ["UNHCR"]),
+        "elected-publisher-definite",
+        [],
+        ("catalogue", [_UNHCR]),
+    ),
+}
+
+
+@pytest.mark.parametrize(
+    ("query", "extraction", "recall", "left_out", "answer"), _GATE.values(), ids=list(_GATE)
+)
+def test_a_resolution_answers_catalogue_only_when_its_text_names_sources_alone_and_no_measure_matches(
+    catalogue: CatalogueSnapshot,
+    query: str,
+    extraction: dict,
+    recall: str,
+    left_out: list[Exclusion],
+    answer: tuple,
+):
+    """A resolution answers catalogue when every word of its text lies in a source name or is
+    a function or source-phrase word, it leaves nothing out, and every part refuses finding
+    no measure in its words. A part refused on an ambiguous place, on a place no shape
+    admits, on a binder fault, or on a shape elected and then refused keeps the resolution.
+    With no measure, a source named as an entity is the source. A part whose binder elects
+    a shape its words do not name, as person count for "census", found no measure, whether
+    the mint would refuse or answer it, or installing the shape refuses the part, and the
+    words a part's tables give are the request's own, so an extraction that words "Kenya
+    census" as "population" converts too, and a publisher's name ("UNHCR") names no series
+    it labels. A place or organisation beside the source names asks for more than the
+    sources, so the part's own answer stands, whether it answers or refuses. A table named
+    for its measure ("adolescent birth rate data") elects that measure. An answer of three
+    items names the statuses of the parts."""
+    kind, sources, *statuses = answer
+
+    async def _read_exclusions(query, *, llm, sources=None):
+        return ExclusionRead(exclusions=left_out), None, FixedAgreement(True)
+
+    async def _refused(variable, **kwargs):
+        if recall.startswith("elected-"):
+            return await _elected_region(variable, recall, **kwargs)
+        return _refused_region(variable, recall)
+
+    with contextlib.ExitStack() as stack:
+        stack.enter_context(bound_catalogue(catalogue))
+        stack.enter_context(patch("search.engine.entry.raw_text.read_exclusions", _read_exclusions))
+        if recall != "search":
+            stack.enter_context(patch("search.engine.fanout.resolve_variable", _refused))
+        response = _disposition_answer(
+            _door_events(query, _ExtractOnlyLLM(extraction), _GateResolver(), graph=FakeGraph())
+        )
+
+    assert response.kind == kind
+    if sources is not None:
+        assert response.scope.sources == sources
+    if statuses:
+        assert [part.status for part in response.parts] == statuses[0]
+
+
+_HELD = {
+    "converted": (
+        "Kenya census",
+        ["census"],
+        ["elected-closest-definite"],
+        ("catalogue", None),
+        [["step(recall)", "step(shape)", "step(bind)", "step(answer)"]],
+    ),
+    "replay-dropped": (
+        "adolescent birth rate data",
+        ["adolescent birth rate data"],
+        ["elected-replay-refused-definite"],
+        ("catalogue", None),
+        [["step(recall)", "step(shape)", "step(bind)", "step(answer)"]],
+    ),
+    "replay-adopted": (
+        "adolescent birth rate data",
+        ["adolescent birth rate data"],
+        ["elected-replay-adopted-definite"],
+        ("resolution", ["definite"]),
+        [
+            [
+                "step(recall)",
+                "FrameEvent",
+                "step(shape)",
+                "ShapeEvent",
+                "step(bind)",
+                "step(answer)",
+                "SlotOptionsEvent",
+            ]
+        ],
+    ),
+    "replay-dropped-candidate-named": (
+        "adolescent birth rate data",
+        ["adolescent birth rate data"],
+        ["elected-replay-dropped-candidates"],
+        ("resolution", ["candidates"]),
+        [
+            [
+                "step(recall)",
+                "FrameEvent",
+                "step(shape)",
+                "ShapeEvent",
+                "step(bind)",
+                "step(answer)",
+                "SlotOptionsEvent",
+            ]
+        ],
+    ),
+    "named-election-candidates-none-named": (
+        "adolescent birth rate data",
+        ["adolescent birth rate data"],
+        ["elected-named-candidates"],
+        ("catalogue", None),
+        [["step(recall)", "step(shape)", "step(bind)", "step(answer)"]],
+    ),
+    "standin-named": (
+        "adolescent birth rate data",
+        ["adolescent birth rate data"],
+        ["elected-closest-standin-definite"],
+        ("resolution", ["definite"]),
+        [
+            [
+                "step(recall)",
+                "FrameEvent",
+                "step(shape)",
+                "ShapeEvent",
+                "step(bind)",
+                "step(answer)",
+                "SlotOptionsEvent",
+            ]
+        ],
+    ),
+    "named-election-standin-unnamed": (
+        "adolescent birth rate data",
+        ["adolescent birth rate data"],
+        ["elected-named-standin-definite"],
+        ("catalogue", None),
+        [["step(recall)", "step(shape)", "step(bind)", "step(answer)"]],
+    ),
+    "named-election-relabelled-refused": (
+        "adolescent birth rate data",
+        ["adolescent birth rate data"],
+        ["elected-named-relabelled"],
+        ("resolution", ["no_data"]),
+        [["step(recall)", "FrameEvent", "step(shape)", "ShapeEvent", "step(bind)"]],
+    ),
+    "measure-named": (
+        "adolescent birth rate data",
+        ["adolescent birth rate data"],
+        ["elected-named-definite"],
+        ("resolution", ["definite"]),
+        [
+            [
+                "step(recall)",
+                "FrameEvent",
+                "step(shape)",
+                "ShapeEvent",
+                "step(bind)",
+                "step(answer)",
+                "SlotOptionsEvent",
+            ]
+        ],
+    ),
+    "two-parts-both-definite": (
+        "Kenya census and UNHCR data",
+        ["Kenya census", "UNHCR data"],
+        ["elected-closest-definite", "elected-publisher-definite"],
+        ("catalogue", None),
+        [["step(recall)", "step(shape)", "step(bind)", "step(answer)"]] * 2,
+    ),
+    "another-part-answers": (
+        "Kenya census and adolescent birth rate data",
+        ["census", "adolescent birth rate data"],
+        ["elected-closest-definite", "elected-named-definite"],
+        ("resolution", ["definite", "definite"]),
+        [
+            [
+                "step(recall)",
+                "FrameEvent",
+                "step(shape)",
+                "ShapeEvent",
+                "step(bind)",
+                "step(answer)",
+                "SlotOptionsEvent",
+            ],
+            [
+                "step(recall)",
+                "FrameEvent",
+                "step(shape)",
+                "ShapeEvent",
+                "step(bind)",
+                "step(answer)",
+                "SlotOptionsEvent",
+            ],
+        ],
+    ),
+}
+
+
+def _leg_events(events: Sequence[Event], index: int) -> list[str]:
+    """The events of `events` leg `index` sent: its `step`, `frame` and `shape` events, and
+    the `slot_options` events `_leg` sends for it."""
+    return _disposition_shape(
+        [
+            ev
+            for ev in events
+            if (isinstance(ev, StepEvent | FrameEvent | ShapeEvent) and ev.variable_index == index)
+            or (isinstance(ev, SlotOptionsEvent) and ev.spec_id == f"leg{index}")
+        ]
+    )
+
+
+@pytest.mark.parametrize(
+    ("query", "variables", "recalls", "answer", "legs"), _HELD.values(), ids=list(_HELD)
+)
+def test_a_text_naming_sources_alone_holds_each_leg_frame_and_shape_until_its_words_name_the_measure(
+    catalogue: CatalogueSnapshot,
+    query: str,
+    variables: list[str],
+    recalls: list[str],
+    answer: tuple[str, list[str] | None],
+    legs: list[list[str]],
+):
+    """On a text naming sources alone, a leg's `frame` and `shape` events, and every event
+    after them, wait until its final result shows its words name the elected measure. A
+    copy of the part settled on a shape the words name releases nothing unless the part
+    adopts it. A leg whose words do not name its measure releases neither and goes on
+    answering: a catalogue answer sends its held `step` events alone, and drops the rest,
+    and a resolution another part keeps sends them all once the legs end, with the part's
+    own closest-measure answer. A part that answers rests on its readings: a candidates part
+    on every reading it offers, so one reading the words name keeps both, though the part
+    first elected a measure they do not name, and a part offering none they name converts,
+    though it first elected one they name; a definite answer on a stand-in the part never
+    adopted rests on the stand-in, whatever it elected. A refusal rests on the election as
+    it settled, whatever later relabels the shape. Each leg's events arrive in the order it
+    sent them."""
+
+    async def _leg(variable, *, variable_index, emit, **kwargs):
+        async def step(name):
+            await emit(StepEvent(variable_index=variable_index, step=name, ran=True, ms=1))
+
+        await step("recall")
+        region = await _elected_region(
+            variable, recalls[variable_index], emit=emit, variable_index=variable_index, **kwargs
+        )
+        if region.status != "no_data":
+            await step("answer")
+            await emit(
+                SlotOptionsEvent.model_construct(
+                    kind="slot_options", spec_id=f"leg{variable_index}"
+                )
+            )
+        return region
+
+    llm = _ExtractOnlyLLM(
+        _disposition_extraction("resolution", entities=["Kenya"], variables=variables)
+    )
+    with bound_catalogue(catalogue), patch("search.engine.fanout.resolve_variable", _leg):
+        events = _door_events(query, llm, _GateResolver(), graph=FakeGraph())
+
+    kind, statuses = answer
+    response = _disposition_answer(events)
+    assert response.kind == kind
+    if statuses is not None:
+        assert [part.status for part in response.parts] == statuses
+        # Every candidates part of these rows offers two readings.
+        assert all(
+            len(part.candidates.specs) == 2
+            for part in response.parts
+            if part.status == "candidates"
+        )
+    assert [_leg_events(events, i) for i in range(len(variables))] == legs
+
+
+def test_a_part_whose_leg_failed_stays_a_resolution(catalogue: CatalogueSnapshot):
+    """A leg that raised reads no measure for a reason other than the words, so its part
+    names no catalogue question."""
+
+    async def _recalled(variable, **kwargs):
+        if variable == "Kenya census":
+            raise RuntimeError("recall failed")
+        return _stub_region(variable)
+
+    query = "Kenya census and adolescent birth rate data"
+    llm = _ExtractOnlyLLM(
+        _disposition_extraction(
+            "resolution",
+            entities=["Kenya"],
+            variables=["Kenya census", "adolescent birth rate data"],
+        )
+    )
+    with bound_catalogue(catalogue), patch("search.engine.fanout.resolve_variable", _recalled):
+        response = _disposition_answer(
+            _disposition_events(query, llm, _StubResolver(), graph=FakeGraph())
+        )
+
+    assert response.kind == "resolution"
+
+
+def test_a_catalogue_answer_whose_source_scan_fails_names_no_source(
+    catalogue: CatalogueSnapshot,
+):
+    """The scan only scopes the answer, so one that fails leaves every entity a place
+    candidate and names no source. The run is not marked degraded."""
+    llm = _ExtractOnlyLLM(_disposition_extraction("catalogue", entities=["Kenya"]))
+
+    def _fails(*args, **kwargs):
+        raise RuntimeError("code index unreadable")
+
+    with bound_catalogue(catalogue), patch.object(raw_text, "scan_sources", _fails):
+        events = _disposition_events("Kenya Census data", llm, _StubResolver())
+
+    response = _disposition_answer(events)
+    assert response.kind == "catalogue"
+    assert response.scope.sources == []
+    assert response.scope.place == GraphRef(ref="country/KEN", label="Kenya")
+    (done,) = [ev for ev in events if isinstance(ev, DoneEvent)]
+    assert done.degraded_leg is False
+
+
+def test_a_source_hit_naming_no_reference_takes_no_place(catalogue: CatalogueSnapshot):
+    """A hit whose words name several references, one a publishing Source, names no source
+    on `scope.sources`, so the place inside it stays a place."""
+    publisher = SourceReference(ref="dc/s/OpenDataForAfrica", label="Open Data", kind="source")
+
+    def _with_publisher(dictionary, text):
+        named = match_source_words(dictionary, text)
+        if text.casefold() != "kenya census" or isinstance(named, SourceCollection):
+            return named
+        return (*named, publisher)
+
+    llm = _ExtractOnlyLLM(_disposition_extraction("catalogue", entities=["Kenya"]))
+    with (
+        bound_catalogue(catalogue),
+        patch("search.engine.source_scan.match_source_words", _with_publisher),
+    ):
+        response = _disposition_answer(
+            _disposition_events("what Kenya Census data do you hold", llm, _StubResolver())
+        )
+
+    assert response.scope.sources == []
+    assert response.scope.place == GraphRef(ref="country/KEN", label="Kenya")
+
+
+_KENYA_CENSUS_REF = "dc/d/OpenDataForAfrica_KenyaCensus"
+
+
+@pytest.mark.parametrize(
+    ("query", "entities", "dropped", "dated", "references"),
+    [
+        ("Kenya census", ["Kenya"], [], False, [_KENYA_CENSUS_REF]),
+        ("the Kenya census", ["Kenya"], [], False, [_KENYA_CENSUS_REF]),
+        ("show me the Kenya census", ["Kenya"], [], False, [_KENYA_CENSUS_REF]),
+        ("Kenya Census data", ["Kenya"], [], False, [_KENYA_CENSUS_REF]),
+        ("World Bank data", ["World Bank"], [], False, ["dc/s/WorldBank"]),
+        ("IOM DTM", [], [], False, ["undata/p/IOM_DTM"]),
+        ("Kenya census 2019", ["Kenya"], [], True, None),
+        ("CRS for Kenya", ["Kenya"], [], False, None),
+        ("DAC2a to Kenya", ["Kenya"], [], False, None),
+        ("Kenya census data for Nairobi", ["Kenya", "Nairobi"], [], False, None),
+        ("Kenya census data for Kenya", ["Kenya"], [], False, None),
+        ("CRS for Africa", ["Africa"], [], False, None),
+        ("data as published by the World Bank", ["World Bank"], [], False, ["dc/s/WorldBank"]),
+        ("World Bank data by country", ["World Bank"], ["by country"], False, None),
+    ],
+)
+def test_a_text_names_sources_alone_only_where_it_names_no_place_outside_them(
+    dictionary: SourceDictionary,
+    query: str,
+    entities: list[str],
+    dropped: list[str],
+    dated: bool,
+    references: list[str] | None,
+):
+    """A place inside a source's name is a word of the name, so "Kenya census" names the
+    Kenya Census alone, whatever words no field of the extraction holds stand beside it. A
+    date, or an entity or dropped qualifier outside the read's request phrases, a place
+    among them, asks for more than the sources (`None`). The rows' requests are
+    `_REQUESTS`'."""
+    alone = sources_alone(
+        query,
+        dictionary=dictionary,
+        entity_spans=entities,
+        index=get_index(),
+        requests=_requests(query),
+        dropped_qualifiers=dropped,
+        dated_or_operated=dated,
+    )
+
+    if references is None:
+        assert alone is None
+    else:
+        assert alone is not None
+        assert [reference.ref for reference in alone.references] == references
+
+
+@pytest.mark.parametrize("sources_alone_first", [True, False])
+def test_a_wording_naming_sources_alone_shares_no_layer2_entry_with_one_that_does_not(
+    catalogue: CatalogueSnapshot, sources_alone_first: bool
+):
+    """Two wordings of one extraction of several parts, one naming sources alone and one
+    ("... for Kenya") naming a place besides, key apart on layer 2, in either order, so the
+    first one's stored answer is not served to the other."""
+    cache = ResponseCache()
+    variables = ["Kenya census", "adolescent birth rate data"]
+    extraction = _disposition_extraction("resolution", entities=["Kenya"], variables=variables)
+    queries = [
+        "Kenya census and adolescent birth rate data",
+        "Kenya census and adolescent birth rate data for Kenya",
+    ]
+    if not sources_alone_first:
+        queries.reverse()
+    kinds = []
+    with bound_catalogue(catalogue):
+        for query in queries:
+            response = _disposition_answer(
+                _door_events(
+                    query,
+                    _ExtractOnlyLLM(extraction),
+                    _StubResolver(),
+                    graph=FakeGraph(),
+                    response_cache=cache,
+                )
+            )
+            kinds.append((query.endswith("for Kenya"), response.kind))
+
+    by_wording = dict(kinds)
+    assert by_wording[False] == "catalogue"
+    assert by_wording[True] != "catalogue"
+
+
+def test_a_resolution_of_several_parts_naming_sources_alone_keeps_its_layer2_entry(
+    catalogue: CatalogueSnapshot,
+):
+    """A request of several parts whose text names sources alone and stays a resolution
+    reads no text its layer-2 key lacks, so it stores its answer there, and a second
+    wording of the same extraction and read, keyed apart on layer 1 by its punctuation, is
+    served it."""
+
+    async def _leg(variable, *, variable_index, **kwargs):
+        recall = ("elected-closest-definite", "elected-named-definite")[variable_index]
+        return await _elected_region(variable, recall, variable_index=variable_index, **kwargs)
+
+    cache = ResponseCache()
+    extraction = _disposition_extraction(
+        "resolution", entities=["Kenya"], variables=["census", "adolescent birth rate data"]
+    )
+    queries = (
+        "Kenya census and adolescent birth rate data",
+        "Kenya census and adolescent birth rate data?",
+    )
+    with bound_catalogue(catalogue), patch("search.engine.fanout.resolve_variable", _leg):
+        responses = [
+            _disposition_answer(
+                _door_events(
+                    query,
+                    _ExtractOnlyLLM(extraction),
+                    _GateResolver(),
+                    graph=FakeGraph(),
+                    response_cache=cache,
+                )
+            )
+            for query in queries
+        ]
+
+    assert [response.kind for response in responses] == ["resolution", "resolution"]
+    assert cache.stats().hits == 1
+
+
+@pytest.mark.parametrize(
+    ("query", "variables", "entities", "resolved"),
+    [
+        (
+            "South Africa budget deficit",
+            ["budget deficit"],
+            ["South Africa"],
+            [["South Africa"]],
+        ),
+        (
+            "Ghana debt service to the World Bank",
+            ["debt service"],
+            ["Ghana", "World Bank"],
+            [["Ghana"]],
+        ),
+        (
+            "aid to Kenya from the Food and Agriculture Organization of the United Nations",
+            ["aid"],
+            ["Kenya", "United Nations"],
+            [["Kenya", "United Nations"]],
+        ),
+    ],
+    ids=["measure-holds-the-key", "contested-organisation", "contested-organisation-holds-a-place"],
+)
+def test_a_resolution_moved_to_studio_reads_its_sources_against_its_measures(
+    catalogue: CatalogueSnapshot,
+    monkeypatch: pytest.MonkeyPatch,
+    query: str,
+    variables: list[str],
+    entities: list[str],
+    resolved: list[list[str]],
+):
+    """A resolution Studio takes answers declined with its variables, which the source scan
+    reads as measures. A key the measure shares words with is the measure's and its place
+    stays a place, and an organisation that may be a party names no source."""
+    studio_router.clear_memo()
+    monkeypatch.setattr(studio_router, "_LANE", studio_router.router_lane())
+    monkeypatch.setattr(studio_router, "_ask", _RouterAsk(0.75))
+    llm = _ExtractOnlyLLM(
+        _disposition_extraction("resolution", entities=entities, variables=variables)
+    )
+    resolver = _StubResolver()
+    request = ResolveRequest(input=RawTextInput(query=query, studio_routing=True))
+
+    async def _collect() -> list[Event]:
+        return [
+            ev
+            async for ev in resolve_events(
+                request,
+                graph=FakeGraph(),
+                resolver=cast(EntityResolver, resolver),
+                llm=llm,
+                sdmx=EMPTY_SDMX,
+            )
+        ]
+
+    with bound_catalogue(catalogue):
+        response = _disposition_answer(asyncio.run(_collect()))
+    studio_router.clear_memo()
+
+    assert response.kind == "declined"
+    assert response.reason == "requires_analysis"
+    assert response.scope.sources == []
+    assert [[name for name in call if name != "World Bank"] for call in resolver.calls] == resolved
 
 
 _OWE_DEBT_AND_INTEREST = "what does Zambia owe the IMF in debt and interest"
@@ -390,37 +2190,83 @@ def test_the_party_reading_keeps_an_extracted_organisation_as_its_entity(
 
 
 @pytest.mark.parametrize(
-    ("query", "variables", "entity_spans", "contested"),
+    ("query", "variables", "entity_spans", "requests", "contested"),
     [
-        # Nothing cues the World Bank, an entity or not: it may be the creditor.
-        ("Ghana debt service to the World Bank", ["debt service"], ["Ghana"], ["World Bank"]),
+        # The read does not mark the World Bank as the publisher, an entity or not: it may
+        # be the creditor.
+        (
+            "Ghana debt service to the World Bank",
+            ["debt service"],
+            ["Ghana"],
+            [_ask("the World Bank", _org("World Bank"))],
+            ["World Bank"],
+        ),
         (
             "Ghana debt service to the World Bank",
             ["debt service"],
             ["Ghana", "World Bank"],
+            [_ask("the World Bank", _org("World Bank"))],
             ["World Bank"],
         ),
         (
             "World Bank IDA concessional flows to Kenya",
             ["IDA concessional flows"],
             ["World Bank", "Kenya"],
+            [_ask("World Bank", _org("World Bank"))],
             ["World Bank"],
         ),
-        ("World Bank GNI of Denmark", ["World Bank GNI"], ["Denmark"], ["World Bank"]),
-        ("IMF GDP current prices Kenya", ["GDP"], ["Kenya"], ["IMF"]),
-        # A data word or a source cue makes it the source, and a table names no party.
-        ("World Bank data on aid to Ghana", ["aid"], ["Ghana"], []),
-        ("GDP of Kenya according to the IMF", ["GDP"], ["Kenya"], []),
-        ("education aid to Kenya from the CRS", ["education aid"], ["Kenya"], []),
+        (
+            "World Bank GNI of Denmark",
+            ["World Bank GNI"],
+            ["Denmark"],
+            [_ask("World Bank", _org("World Bank"))],
+            ["World Bank"],
+        ),
+        (
+            "IMF GDP current prices Kenya",
+            ["GDP"],
+            ["Kenya"],
+            [_ask("IMF", _org("IMF"))],
+            ["IMF"],
+        ),
+        # The read's publisher mark makes it the source, and a table names no party.
+        (
+            "World Bank data on aid to Ghana",
+            ["aid"],
+            ["Ghana"],
+            [_ask("World Bank data", _by("World Bank"))],
+            [],
+        ),
+        (
+            "GDP of Kenya according to the IMF",
+            ["GDP"],
+            ["Kenya"],
+            [_ask("according to the IMF", _by("IMF"))],
+            [],
+        ),
+        (
+            "education aid to Kenya from the CRS",
+            ["education aid"],
+            ["Kenya"],
+            [_ask("from the CRS", _src("CRS"))],
+            [],
+        ),
         # The OECD is a source the entity pack does not name, so it is no party here.
-        ("OECD education aid to Kenya", ["education aid"], ["Kenya"], []),
+        (
+            "OECD education aid to Kenya",
+            ["education aid"],
+            ["Kenya"],
+            [_ask("OECD", _org("OECD"))],
+            [],
+        ),
     ],
 )
-def test_an_uncued_organisation_the_pack_names_is_contested(
+def test_an_unmarked_organisation_the_pack_names_is_contested(
     dictionary: SourceDictionary,
     query: str,
     variables: list[str],
     entity_spans: list[str],
+    requests: list[SourceRequest],
     contested: list[str],
 ):
     scanned = scan_sources(
@@ -429,6 +2275,7 @@ def test_an_uncued_organisation_the_pack_names_is_contested(
         measures=variables,
         entity_spans=entity_spans,
         index=get_index(),
+        requests=requests,
     )
     assert [hit.text for hit in scanned.hits if hit.contested] == contested
 
@@ -445,8 +2292,15 @@ def test_an_uncued_organisation_the_pack_names_is_contested(
         # A short name matches only in capitals; "who" is a word.
         ("who funds GAVI in Kenya", ["funds"], ["Kenya"], [("GAVI", (0,))]),
         ("WHO funding to Kenya and GDP of Kenya", ["funding", "GDP"], ["Kenya"], []),
-        # A source key, an entity's words and a longer entity are not recovered.
+        # A source the read requests, an entity's words and a longer entity are not
+        # recovered; an organisation the read does not request is.
         ("Ghana debt service to the World Bank", ["debt service"], ["Ghana"], []),
+        (
+            "Ghana debt service owed to the World Bank",
+            ["debt service"],
+            ["Ghana"],
+            [("World Bank", (0,))],
+        ),
         ("aid from the Global Fund to Malawi", ["aid"], ["Global Fund", "Malawi"], []),
         (
             "World Bank IDA concessional flows to Kenya",
@@ -493,12 +2347,14 @@ def test_find_organisations_reads_the_pack_names_no_source_or_entity_holds(
     entity_spans: list[str],
     found: list[tuple[str, tuple[int, ...]]],
 ):
+    """The rows' requests are `_REQUESTS`'."""
     mentions = find_organisations(
         query,
         dictionary=dictionary,
         entity_spans=entity_spans,
         measures=variables,
         index=get_index(),
+        requests=_requests(query),
     )
     assert [(mention.text, mention.targets) for mention in mentions] == found
 
@@ -652,13 +2508,25 @@ class _KeyingScope:
     def note_extraction(self, *agreed) -> None:
         pass
 
-    def note_health(self, *, timed_out: bool, degraded_leg: bool) -> None:
+    def note_health(
+        self,
+        *,
+        timed_out: bool = False,
+        degraded_leg: bool = False,
+        trailing_incomplete: bool = False,
+    ) -> None:
         pass
 
 
-def _layer2_key(query: str, extraction: Extraction, catalogue: CatalogueSnapshot) -> str | None:
-    """The layer-2 key the raw-text door looks `query` up under, `extraction` its parse and
-    no stretch of it left out."""
+def _layer2_key(
+    query: str,
+    extraction: Extraction,
+    catalogue: CatalogueSnapshot,
+    *,
+    exclusions: Sequence[Exclusion] = (),
+) -> str | None:
+    """The layer-2 key the raw-text door looks `query` up under, `extraction` its parse of
+    the blanked text and `exclusions` what the door's read finds it leaves out."""
     scope = _KeyingScope()
 
     async def _extract(query, *, llm):
@@ -670,8 +2538,8 @@ def _layer2_key(query: str, extraction: Extraction, catalogue: CatalogueSnapshot
     async def _combiner(regions, **kwargs):
         yield None
 
-    async def _read_exclusions(query, *, llm):
-        return ExclusionRead(exclusions=[]), None, FixedAgreement(True)
+    async def _read_exclusions(query, *, llm, sources=None):
+        return ExclusionRead(exclusions=list(exclusions)), None, FixedAgreement(True)
 
     async def _run() -> None:
         graph = FakeGraph()
@@ -1993,151 +3861,153 @@ def test_a_party_reading_the_pass_admits_no_flow_for_refuses_and_says_so(
     assert [warning.code for warning in disclosed.warnings] == [ORGANISATION_READ_AS_PARTY]
 
 
-def _left_out(query: str, *stretches: str, things: Sequence[str] = ()) -> QueryReading:
-    """`query` with each of `stretches` admitted, each leaving out `things`, else its words
-    less its first."""
+def _left_out(
+    query: str,
+    *stretches: str,
+    items: Sequence[ExcludedItem] | None = None,
+    sources: SourceDictionary,
+) -> QueryReading:
+    """`query` with each of `stretches` admitted under `sources`, the dictionary the door
+    reads the sources each names with, each leaving out `items`, else its words less its
+    first, read as no source."""
     return admit_exclusions(
         query,
         ExclusionRead(
             exclusions=[
-                Exclusion(phrase=stretch, left_out=list(things) or stretch.split()[1:])
+                Exclusion(
+                    phrase=stretch,
+                    items=list(items) if items is not None else _others(stretch.split()[1:]),
+                )
                 for stretch in stretches
             ]
         ),
+        sources=sources,
     )
 
 
-# Each row: the query, the stretch it leaves out, the extraction's variables and entity spans
-# of the blanked text, each variable's source mentions, and whether the stretch leaves out
-# sources alone.
+def _others(words: Sequence[str]) -> list[ExcludedItem]:
+    return [_other(word) for word in words]
+
+
+# Each row: the query, the stretch the read returns, the items it leaves out, the
+# extraction's variables and entity spans of the blanked text, each variable's source
+# mentions, and whether the stretch leaves out sources alone.
 _STRETCHES = [
-    (
+    pytest.param(
         "aid to Kenya excluding the CRS",
         "excluding the CRS",
+        [_src("CRS")],
         ["aid"],
         ["Kenya"],
         [[_out("CRS")]],
         True,
+        id="a-table",
     ),
-    (
-        "aid to Kenya, not from the CRS",
-        "not from the CRS",
-        ["aid"],
-        ["Kenya"],
-        [[_out("CRS")]],
-        True,
-    ),
-    (
-        "ODA to Kenya apart from DAC2a",
-        "apart from DAC2a",
-        ["ODA"],
-        ["Kenya"],
-        [[_out("DAC2a")]],
-        True,
-    ),
-    ("AOD a Kenia sin el CRS", "sin el CRS", ["AOD"], ["Kenia"], [[_out("CRS")]], True),
-    # A data word beside a source names nothing else.
-    (
-        "ODA to Kenya excluding CRS data",
-        "excluding CRS data",
-        ["ODA"],
-        ["Kenya"],
-        [[_out("CRS")]],
-        True,
-    ),
-    (
+    pytest.param(
         "GDP of Kenya excluding IMF figures",
         "excluding IMF figures",
+        [_org("IMF", "International Monetary Fund", publisher=True)],
         ["GDP"],
         ["Kenya"],
         [[_out("IMF")]],
         True,
+        id="an-organisation-as-publisher",
     ),
-    (
-        "ODA to Kenya excluding the CRS database",
-        "excluding the CRS database",
-        ["ODA"],
-        ["Kenya"],
+    pytest.param(
+        "AOD a Kenia sin el CRS",
+        "sin el CRS",
+        [_src("CRS", "Creditor Reporting System")],
+        ["AOD"],
+        ["Kenia"],
         [[_out("CRS")]],
         True,
+        id="spanish",
     ),
-    # Every source of a list goes, and a source outside the stretch stays asked for.
-    (
-        "ODA to Kenya excluding CRS and DAC2a",
-        "excluding CRS and DAC2a",
-        ["ODA"],
+    # The dictionary resolves the English name where the query's words name no source.
+    pytest.param(
+        "aide au Kenya hors Système de notification des pays créanciers",
+        "hors Système de notification des pays créanciers",
+        [_src("Système de notification des pays créanciers", "Creditor Reporting System")],
+        ["aid"],
         ["Kenya"],
-        [[_out("CRS"), _out("DAC2a")]],
+        [[_out("Creditor Reporting System")]],
         True,
+        id="by-its-english-name",
     ),
-    (
+    pytest.param(
         "ODA to Kenya, neither the CRS nor DAC2a",
         "neither the CRS nor DAC2a",
+        [_src("CRS"), _src("DAC2a")],
         ["ODA"],
         ["Kenya"],
         [[_out("CRS"), _out("DAC2a")]],
         True,
+        id="a-list",
     ),
-    (
+    # What the read does not leave out stays asked for.
+    pytest.param(
         "debt of Kenya from IDS and not CRS",
         "not CRS",
+        [_src("CRS")],
         ["debt"],
         ["Kenya"],
         [[_in("IDS"), _out("CRS")]],
         True,
+        id="beside-an-inclusion",
     ),
-    (
-        "ODA to Kenya excluding CRS and including DAC2a",
-        "excluding CRS",
-        ["ODA"],
-        ["Kenya"],
-        [[_out("CRS"), _in("DAC2a")]],
-        True,
-    ),
-    (
-        "ODA to Kenya without CRS, from DAC2a",
+    pytest.param(
+        "ODA to Kenya without CRS but from DAC2a",
         "without CRS",
+        [_src("CRS")],
         ["ODA"],
         ["Kenya"],
         [[_out("CRS"), _in("DAC2a")]],
         True,
+        id="a-contrast",
     ),
-    # An item of the list naming no source leaves the stretch to its disclosure.
-    (
+    # An item naming no source leaves the stretch to its disclosure.
+    pytest.param(
         "aid to Kenya excluding the CRS, Norway and DAC2a",
         "excluding the CRS, Norway and DAC2a",
+        [_src("CRS"), _other("Norway"), _src("DAC2a")],
         ["aid"],
         ["Kenya"],
         [[_out("CRS"), _out("DAC2a")]],
         False,
+        id="an-item-naming-no-source",
     ),
-    # A source word inside a longer thing left out is no source.
-    (
+    # A longer thing an organisation's name starts is no source.
+    pytest.param(
         "external debt of Kenya without IMF credit",
         "without IMF credit",
+        [_other("IMF credit")],
         ["external debt"],
         ["Kenya"],
         [[]],
         False,
+        id="a-longer-thing",
     ),
-    ("aid to Kenya, not imputed", "not imputed", ["aid"], ["Kenya"], [[]], False),
     # A source attaches from the stretch's blank, to the nearest measure before it.
-    (
+    pytest.param(
         "GDP of Kenya excluding the WEO and IDS external debt of Kenya",
         "excluding the WEO",
+        [_src("WEO")],
         ["GDP", "external debt"],
         ["Kenya"],
         [[_out("WEO")], [_in("IDS")]],
         True,
+        id="the-measure-before",
     ),
 ]
 
 
-@pytest.mark.parametrize(("query", "stretch", "measures", "spans", "mentions", "alone"), _STRETCHES)
-def test_a_stretch_is_read_for_the_sources_it_leaves_out(
-    dictionary: SourceDictionary, query, stretch, measures, spans, mentions, alone
+@pytest.mark.parametrize(
+    ("query", "stretch", "items", "measures", "spans", "mentions", "alone"), _STRETCHES
+)
+def test_a_stretch_leaves_out_the_sources_its_items_name(
+    dictionary: SourceDictionary, query, stretch, items, measures, spans, mentions, alone
 ):
-    reading = _left_out(query, stretch)
+    reading = _left_out(query, stretch, items=items, sources=dictionary)
     scan = scan_sources(
         reading.text,
         dictionary=dictionary,
@@ -2145,38 +4015,366 @@ def test_a_stretch_is_read_for_the_sources_it_leaves_out(
         entity_spans=spans,
         index=get_index(),
         left_out=reading.left_out,
+        requests=_requests(query),
     )
     assert [list(part) for part in scan.per_measure] == mentions
-    assert (stretch in scan.source_stretches) is alone
+    assert all(s in scan.source_stretches for s in reading.left_out) is alone
 
 
-# Each row: a query, its extraction's variable, entity and dropped phrase, and whether a
-# source the query asks for applies the phrase.
+# Each row: a query, the stretch the read returns for it, the items it leaves out, the text
+# the door's readers take, the stretches it admits, and the measure's source mentions. Only
+# the phrase is blanked; a source item written outside it still leaves its source out.
+_SHORT_STRETCHES = [
+    pytest.param(
+        "ODA to Nigeria in 2022 excluding data from the CRS",
+        "excluding data",
+        [_src("CRS", publisher=True)],
+        "ODA to Nigeria in 2022 ; from the CRS",
+        ["excluding data"],
+        [_out("CRS")],
+        id="a-source-past-the-phrase",
+    ),
+    pytest.param(
+        "ODA to Nigeria excluding data from the CRS and DAC2a in 2022",
+        "excluding data",
+        [_src("CRS", publisher=True), _src("DAC2a", publisher=True)],
+        "ODA to Nigeria ; from the CRS and DAC2a in 2022",
+        ["excluding data"],
+        [_out("CRS"), _out("DAC2a")],
+        id="each-source-of-a-list",
+    ),
+    # The words past the phrase reach extraction; an organisation there is still left out.
+    pytest.param(
+        "aid excluding loans to Kenya from the World Bank",
+        "excluding loans",
+        [_other("loans"), _org("World Bank")],
+        "aid ; to Kenya from the World Bank",
+        ["excluding loans"],
+        [_out("World Bank")],
+        id="a-place-between",
+    ),
+    # A source item names its source from any occurrence written as a source name.
+    pytest.param(
+        "APD au Kenya sauf un financement de l'UN",
+        "sauf un financement",
+        [_other("financement"), _org("UN", "United Nations")],
+        "APD au Kenya ; de l'UN",
+        ["sauf un financement"],
+        [_out("UN")],
+        id="a-source-named-wherever-written",
+    ),
+    pytest.param(
+        "ODA excluding the Creditor Reporting System, compared with CRS figures for Kenya",
+        "excluding the Creditor Reporting System",
+        [_src("CRS", "Creditor Reporting System")],
+        "ODA ;, compared with CRS figures for Kenya",
+        ["excluding the Creditor Reporting System"],
+        [_out("CRS")],
+        id="a-later-abbreviation-stays-in-the-text",
+    ),
+    pytest.param(
+        "ODA to Nigeria excluding data from the CRS and excluding data from DAC2a",
+        "excluding data",
+        [_src("CRS", publisher=True), _src("DAC2a", publisher=True)],
+        "ODA to Nigeria ; from the CRS and ; from DAC2a",
+        ["excluding data"],
+        [_out("CRS"), _out("DAC2a")],
+        id="two-occurrences",
+    ),
+    pytest.param(
+        "ODA to Kenya excluding the OECD; DAC2a data for Kenya",
+        "excluding the OECD",
+        [_org("OECD"), _src("DAC2a")],
+        "ODA to Kenya ;; DAC2a data for Kenya",
+        ["excluding the OECD"],
+        [_out("OECD"), _out("DAC2a")],
+        id="past-a-semicolon",
+    ),
+    # A span that starts inside the phrase counts as inside; nothing past the phrase is
+    # blanked, and a source it names is never included.
+    pytest.param(
+        "ODA to Nigeria excluding debt data from the CRS",
+        "excluding debt data",
+        [_src("debt data from the CRS", "Creditor Reporting System")],
+        "ODA to Nigeria ; from the CRS",
+        ["excluding debt data"],
+        [_out("Creditor Reporting System")],
+        id="a-span-running-past-the-phrase",
+    ),
+    pytest.param(
+        "health ODA excluding malaria control ODA",
+        "excluding malaria control",
+        [_other("malaria control ODA")],
+        "health ODA ; ODA",
+        ["excluding malaria control"],
+        [],
+        id="a-measure-word-past-the-phrase",
+    ),
+    pytest.param(
+        "ODA excluding grants to Kenya",
+        "excluding grants",
+        [_other("grants to Kenya")],
+        "ODA ; to Kenya",
+        ["excluding grants"],
+        [],
+        id="a-place-after-the-item",
+    ),
+    pytest.param(
+        "oda to kenya excluding the world bank, and World Bank loans to ghana",
+        "excluding the world bank",
+        [_org("World Bank")],
+        "oda to kenya ;, and World Bank loans to ghana",
+        ["excluding the world bank"],
+        [_out("world bank")],
+        id="a-later-clause-in-another-case",
+    ),
+    # A source left out is never included for the measure, wherever else it is written.
+    pytest.param(
+        "ODA to Kenya from the CRS excluding the CRS",
+        "excluding the CRS",
+        [_src("the CRS")],
+        "ODA to Kenya from the CRS ;",
+        ["excluding the CRS"],
+        [_out("the CRS")],
+        id="a-source-written-twice",
+    ),
+    pytest.param(
+        "ODA to Kenya excluding world bank data",
+        "excluding world bank data",
+        [_org("World Bank", publisher=True)],
+        "ODA to Kenya ;",
+        ["excluding world bank data"],
+        [_out("world bank")],
+        id="a-name-in-lower-case",
+    ),
+    # A residual include stays unless the stretch leaves out every source it names.
+    pytest.param(
+        "aid to Kenya from the DAC excluding the CRS",
+        "excluding the CRS",
+        [_src("the CRS")],
+        "aid to Kenya from the DAC ;",
+        ["excluding the CRS"],
+        [_in("DAC"), _out("the CRS")],
+        id="a-collection-less-one-member",
+    ),
+    # A source item belongs to its exclusion wherever the query writes it.
+    pytest.param(
+        "CRS data on ODA to Kenya excluding loans",
+        "excluding loans",
+        [_other("loans"), _src("CRS")],
+        "CRS data on ODA to Kenya ;",
+        ["excluding loans"],
+        [_out("CRS")],
+        id="a-source-written-before-the-phrase",
+    ),
+    # An item the read calls other, written only past the phrase, is disclosed on its own.
+    pytest.param(
+        "ODA to Kenya excluding, in 2020, loans",
+        "excluding",
+        [_other("loans")],
+        "ODA to Kenya ;, in 2020, loans",
+        ["loans", "excluding"],
+        [],
+        id="another-item-past-the-phrase",
+    ),
+]
+
+
+def test_an_include_the_exclusion_drops_still_covers_its_entity_words(
+    dictionary: SourceDictionary,
+):
+    """An include the stretch's exclusion drops is no mention, and its words still name a
+    source, so the entity extraction read there leaves the entities."""
+    query = "ODA to Nigeria excluding data from the World Bank"
+    reading = _left_out(
+        query, "excluding data", items=[_org("World Bank", publisher=True)], sources=dictionary
+    )
+    scan = scan_sources(
+        reading.text,
+        dictionary=dictionary,
+        measures=["ODA"],
+        entity_spans=["Nigeria", "World Bank"],
+        index=get_index(),
+        left_out=reading.left_out,
+        requests=_requests(query),
+    )
+
+    assert list(scan.per_measure[0]) == [_out("World Bank")]
+    assert scan.source_entities == {"World Bank"}
+
+
+def test_a_later_clause_keeps_the_source_a_stretch_leaves_out_of_another_measure(
+    dictionary: SourceDictionary,
+):
+    """The stretch leaves the IMF out of the measure of its own clause, and the later
+    clause's measure keeps its IMF include."""
+    query = "aid to Kenya excluding the imf, and IMF loans to Uganda"
+    reading = _left_out(query, "excluding the imf", items=[_org("IMF")], sources=dictionary)
+    scan = scan_sources(
+        reading.text,
+        dictionary=dictionary,
+        measures=["aid", "loans"],
+        entity_spans=["Kenya", "Uganda"],
+        index=get_index(),
+        left_out=reading.left_out,
+        requests=_requests(query),
+    )
+
+    assert reading.text == "aid to Kenya ;, and IMF loans to Uganda"
+    assert [list(mentions) for mentions in scan.per_measure] == [[_out("IMF")], [_in("IMF")]]
+
+
+@pytest.mark.parametrize(
+    ("query", "stretch", "items", "text", "admitted", "mentions"), _SHORT_STRETCHES
+)
+def test_the_phrase_decides_the_blank_and_the_items_decide_the_scope(
+    dictionary: SourceDictionary, query, stretch, items, text, admitted, mentions
+):
+    reading = _left_out(query, stretch, items=items, sources=dictionary)
+    scan = scan_sources(
+        reading.text,
+        dictionary=dictionary,
+        measures=["ODA" if "ODA" in query.upper() else ("APD" if "APD" in query else "aid")],
+        entity_spans=["Nigeria", "Kenya"],
+        index=get_index(),
+        left_out=reading.left_out,
+        requests=_requests(query),
+    )
+
+    assert reading.text == text
+    assert [s.phrase for s in reading.left_out] == admitted
+    assert list(scan.per_measure[0]) == mentions
+
+
+# Each row: a query, its extraction's variable, entity and dropped phrase, the read's source
+# requests, and whether a source the query asks for applies the phrase: whether the phrase
+# lies inside a request phrase, which the read gives as the words that only say where the
+# numbers come from.
 _SOURCE_PHRASE_ROWS = [
+    # A phrase holding the edition its request asks for stays unapplied; the same phrase read
+    # as the source whole is applied.
+    (
+        "GDP per capita in Kenya from the April 2025 World Economic Outlook",
+        "GDP per capita",
+        "Kenya",
+        "from the April 2025 World Economic Outlook",
+        [
+            _ask(
+                "from the April 2025 World Economic Outlook", _pub("World Economic Outlook")
+            ).model_copy(update={"edition": "April 2025"})
+        ],
+        False,
+    ),
+    (
+        "GDP per capita in Kenya from the April 2025 World Economic Outlook",
+        "GDP per capita",
+        "Kenya",
+        "from the April 2025 World Economic Outlook",
+        [_ask("from the April 2025 World Economic Outlook", _pub("World Economic Outlook"))],
+        True,
+    ),
+    # A dropped word sharing characters with the edition stays unapplied too.
+    (
+        "GDP per capita in Kenya from the April 2025 World Economic Outlook",
+        "GDP per capita",
+        "Kenya",
+        "April",
+        [
+            _ask(
+                "from the April 2025 World Economic Outlook", _pub("World Economic Outlook")
+            ).model_copy(update={"edition": "April 2025"})
+        ],
+        False,
+    ),
+    # An edition the phrase writes with other words between its own is found from its first
+    # word to its last, and one the phrase does not hold in order applies nothing.
+    (
+        "GDP of Kenya from the latest WEO vintage",
+        "GDP",
+        "Kenya",
+        "latest",
+        [
+            _ask("from the latest WEO vintage", _pub("WEO")).model_copy(
+                update={"edition": "latest vintage"}
+            )
+        ],
+        False,
+    ),
+    (
+        "GDP of Kenya from the 2019 WEO vintage",
+        "GDP",
+        "Kenya",
+        "from the 2019 WEO vintage",
+        [
+            _ask("from the 2019 WEO vintage", _pub("WEO")).model_copy(
+                update={"edition": "vintage of 2019"}
+            )
+        ],
+        False,
+    ),
     (
         "Germany total ODA, as reported to the DAC",
         "total ODA",
         "Germany",
         "as reported to the DAC",
+        [_ask("as reported to the DAC", _by("DAC"))],
         True,
     ),
-    ("Germany total ODA per the DAC", "total ODA", "Germany", "per the DAC", False),
+    # The read marks the publisher in any wording, "per" among them.
+    (
+        "Germany total ODA per the DAC",
+        "total ODA",
+        "Germany",
+        "per the DAC",
+        [_ask("per the DAC", _by("DAC"))],
+        True,
+    ),
     (
         "Germany total ODA, as published by the DAC",
         "total ODA",
         "Germany",
         "as published by the DAC",
+        [_ask("as published by the DAC", _by("DAC"))],
         True,
     ),
-    ("Germany total ODA including the DAC", "total ODA", "Germany", "including the DAC", True),
-    ("aide à l'éducation au Kenya selon le SNPC", "education aid", "Kenya", "selon le SNPC", True),
-    ("ODA to Kenya, the DAC2a figures", "ODA", "Kenya", "the DAC2a figures", True),
-    ("education aid to Kenya from the CRS", "education aid", "Kenya", "from the CRS", True),
+    (
+        "Germany total ODA including the DAC",
+        "total ODA",
+        "Germany",
+        "including the DAC",
+        [_ask("including the DAC", _by("DAC"))],
+        True,
+    ),
+    (
+        "aide à l'éducation au Kenya selon le SNPC",
+        "education aid",
+        "Kenya",
+        "selon le SNPC",
+        [_ask("selon le SNPC", _pub("SNPC", "Creditor Reporting System"))],
+        True,
+    ),
+    (
+        "ODA to Kenya, the DAC2a figures",
+        "ODA",
+        "Kenya",
+        "the DAC2a figures",
+        [_ask("the DAC2a figures", _pub("DAC2a"))],
+        True,
+    ),
+    (
+        "education aid to Kenya from the CRS",
+        "education aid",
+        "Kenya",
+        "from the CRS",
+        [_ask("from the CRS", _pub("CRS"))],
+        True,
+    ),
     (
         "Germany total ODA, preliminary figures as reported to the DAC",
         "total ODA",
         "Germany",
         "preliminary figures as reported to the DAC",
+        [_ask("as reported to the DAC", _by("DAC"))],
         False,
     ),
     (
@@ -2184,6 +4382,7 @@ _SOURCE_PHRASE_ROWS = [
         "total ODA",
         "Germany",
         "preliminary data from the DAC",
+        [_ask("from the DAC", _by("DAC"))],
         False,
     ),
     (
@@ -2191,6 +4390,7 @@ _SOURCE_PHRASE_ROWS = [
         "total ODA",
         "Germany",
         "net disbursements as reported to the DAC",
+        [_ask("as reported to the DAC", _by("DAC"))],
         False,
     ),
     (
@@ -2198,6 +4398,7 @@ _SOURCE_PHRASE_ROWS = [
         "ODA",
         "Germany",
         "on a grant-equivalent basis from the DAC",
+        [_ask("from the DAC", _by("DAC"))],
         False,
     ),
     (
@@ -2205,6 +4406,7 @@ _SOURCE_PHRASE_ROWS = [
         "total ODA",
         "Germany",
         "bilateral only, as reported to the DAC",
+        [_ask("as reported to the DAC", _by("DAC"))],
         False,
     ),
     (
@@ -2212,6 +4414,7 @@ _SOURCE_PHRASE_ROWS = [
         "ODA",
         "Germany",
         "for humanitarian purposes reported to the DAC",
+        [_ask("reported to the DAC", _by("DAC"))],
         False,
     ),
     (
@@ -2219,6 +4422,7 @@ _SOURCE_PHRASE_ROWS = [
         "total ODA",
         "Germany",
         "excluding debt relief as reported to the DAC",
+        [_ask("as reported to the DAC", _by("DAC"))],
         False,
     ),
     (
@@ -2226,6 +4430,7 @@ _SOURCE_PHRASE_ROWS = [
         "total ODA",
         "Germany",
         "revised figures from the DAC",
+        [_ask("from the DAC", _by("DAC"))],
         False,
     ),
     (
@@ -2233,6 +4438,7 @@ _SOURCE_PHRASE_ROWS = [
         "total ODA",
         "Germany",
         "in constant prices from the DAC",
+        [_ask("from the DAC", _by("DAC"))],
         False,
     ),
     (
@@ -2240,6 +4446,7 @@ _SOURCE_PHRASE_ROWS = [
         "total ODA",
         "Germany",
         "in euros according to the DAC",
+        [_ask("according to the DAC", _by("DAC"))],
         False,
     ),
     (
@@ -2247,6 +4454,7 @@ _SOURCE_PHRASE_ROWS = [
         "total ODA",
         "Germany",
         "forecasts according to the DAC",
+        [_ask("according to the DAC", _by("DAC"))],
         False,
     ),
     (
@@ -2254,6 +4462,7 @@ _SOURCE_PHRASE_ROWS = [
         "total ODA",
         "Germany",
         "not reported to the DAC",
+        [],
         False,
     ),
     (
@@ -2261,6 +4470,7 @@ _SOURCE_PHRASE_ROWS = [
         "total ODA",
         "Germany",
         "reported outside the DAC",
+        [],
         False,
     ),
     (
@@ -2268,23 +4478,47 @@ _SOURCE_PHRASE_ROWS = [
         "total ODA",
         "Germany",
         "compared with the DAC",
+        [_ask("the DAC", _by("DAC"))],
         False,
     ),
-    ("Germany total ODA relative to the DAC", "total ODA", "Germany", "relative to the DAC", False),
+    (
+        "Germany total ODA relative to the DAC",
+        "total ODA",
+        "Germany",
+        "relative to the DAC",
+        [_ask("the DAC", _by("DAC"))],
+        False,
+    ),
     (
         "Germany total ODA as a share of the DAC",
         "total ODA",
         "Germany",
         "as a share of the DAC",
+        [_ask("the DAC", _by("DAC"))],
         False,
     ),
-    ("Germany total ODA, other than the DAC", "total ODA", "Germany", "other than the DAC", False),
-    ("Germany total ODA, DAC data for 2020", "total ODA", "Germany", "DAC data for 2020", False),
+    (
+        "Germany total ODA, other than the DAC",
+        "total ODA",
+        "Germany",
+        "other than the DAC",
+        [],
+        False,
+    ),
+    (
+        "Germany total ODA, DAC data for 2020",
+        "total ODA",
+        "Germany",
+        "DAC data for 2020",
+        [_ask("DAC data", _by("DAC"))],
+        False,
+    ),
     (
         "education aid to Kenya, the CRS commitments",
         "education aid",
         "Kenya",
         "the CRS commitments",
+        [_ask("the CRS", _pub("CRS"))],
         False,
     ),
     (
@@ -2292,6 +4526,7 @@ _SOURCE_PHRASE_ROWS = [
         "education aid",
         "Kenya",
         "from the CRS gross disbursements",
+        [_ask("from the CRS", _pub("CRS"))],
         False,
     ),
     (
@@ -2299,6 +4534,7 @@ _SOURCE_PHRASE_ROWS = [
         "education aid",
         "Kenya",
         "preliminary figures from the CRS",
+        [_ask("from the CRS", _pub("CRS"))],
         False,
     ),
     (
@@ -2306,6 +4542,7 @@ _SOURCE_PHRASE_ROWS = [
         "education aid",
         "Kenya",
         "commitments from the CRS",
+        [_ask("from the CRS", _pub("CRS"))],
         False,
     ),
     (
@@ -2313,6 +4550,7 @@ _SOURCE_PHRASE_ROWS = [
         "education aid",
         "Kenya",
         "humanitarian projects in the CRS",
+        [_ask("in the CRS", _pub("CRS"))],
         False,
     ),
     (
@@ -2320,6 +4558,7 @@ _SOURCE_PHRASE_ROWS = [
         "education aid",
         "Kenya",
         "private donors in the CRS",
+        [_ask("in the CRS", _pub("CRS"))],
         False,
     ),
     (
@@ -2327,6 +4566,7 @@ _SOURCE_PHRASE_ROWS = [
         "education aid",
         "Kenya",
         "flows not in the CRS",
+        [],
         False,
     ),
     (
@@ -2334,6 +4574,7 @@ _SOURCE_PHRASE_ROWS = [
         "education aid",
         "Kenya",
         "flows missing from the CRS",
+        [],
         False,
     ),
     (
@@ -2341,6 +4582,7 @@ _SOURCE_PHRASE_ROWS = [
         "education aid",
         "Kenya",
         "2019 edition of the CRS",
+        [_ask("the CRS", _pub("CRS"))],
         False,
     ),
     (
@@ -2348,6 +4590,7 @@ _SOURCE_PHRASE_ROWS = [
         "education aid",
         "Kenya",
         "grants as reported to the CRS",
+        [_ask("as reported to the CRS", _pub("CRS"))],
         False,
     ),
     (
@@ -2355,6 +4598,7 @@ _SOURCE_PHRASE_ROWS = [
         "education aid",
         "Kenya",
         "loans from the CRS",
+        [_ask("from the CRS", _pub("CRS"))],
         False,
     ),
     (
@@ -2362,6 +4606,7 @@ _SOURCE_PHRASE_ROWS = [
         "education aid",
         "Kenya",
         "bilateral data from the CRS",
+        [_ask("from the CRS", _pub("CRS"))],
         False,
     ),
     (
@@ -2369,6 +4614,7 @@ _SOURCE_PHRASE_ROWS = [
         "GDP",
         "Kenya",
         "the 2025 edition of the World Economic Outlook",
+        [_ask("the World Economic Outlook", _pub("World Economic Outlook"))],
         False,
     ),
     (
@@ -2376,6 +4622,7 @@ _SOURCE_PHRASE_ROWS = [
         "GDP",
         "Kenya",
         "the latest vintage of the World Economic Outlook",
+        [_ask("the World Economic Outlook", _pub("World Economic Outlook"))],
         False,
     ),
     (
@@ -2383,6 +4630,7 @@ _SOURCE_PHRASE_ROWS = [
         "GDP",
         "Kenya",
         "staff projections from the World Economic Outlook",
+        [_ask("from the World Economic Outlook", _pub("World Economic Outlook"))],
         False,
     ),
     (
@@ -2390,6 +4638,7 @@ _SOURCE_PHRASE_ROWS = [
         "GDP",
         "Kenya",
         "October update of the World Economic Outlook",
+        [_ask("the World Economic Outlook", _pub("World Economic Outlook"))],
         False,
     ),
     (
@@ -2397,6 +4646,7 @@ _SOURCE_PHRASE_ROWS = [
         "GDP",
         "Kenya",
         "from the April 2025 World Economic Outlook",
+        [_ask("World Economic Outlook", _pub("World Economic Outlook"))],
         False,
     ),
     (
@@ -2404,6 +4654,7 @@ _SOURCE_PHRASE_ROWS = [
         "education aid",
         "Kenya",
         "chiffres provisoires selon le SNPC",
+        [_ask("selon le SNPC", _pub("SNPC", "Creditor Reporting System"))],
         False,
     ),
     (
@@ -2411,6 +4662,7 @@ _SOURCE_PHRASE_ROWS = [
         "education aid",
         "Kenya",
         "engagements selon le SNPC",
+        [_ask("selon le SNPC", _pub("SNPC", "Creditor Reporting System"))],
         False,
     ),
     (
@@ -2418,6 +4670,7 @@ _SOURCE_PHRASE_ROWS = [
         "education aid",
         "Kenia",
         "datos preliminares según el CRS",
+        [_ask("según el CRS", _pub("CRS"))],
         False,
     ),
     (
@@ -2425,6 +4678,7 @@ _SOURCE_PHRASE_ROWS = [
         "education aid",
         "Kenia",
         "compromisos según el CRS",
+        [_ask("según el CRS", _pub("CRS"))],
         False,
     ),
     (
@@ -2432,20 +4686,72 @@ _SOURCE_PHRASE_ROWS = [
         "ODA",
         "Kenya",
         "imputed shares from the DAC2a",
+        [_ask("from the DAC2a", _pub("DAC2a"))],
         False,
     ),
-    ("CRS education aid to Kenya", "education aid", "Kenya", "according to the CRS", False),
-    ("aid to Kenya in fragile states", "aid", "Kenya", "in fragile states", False),
+    (
+        "CRS education aid to Kenya",
+        "education aid",
+        "Kenya",
+        "according to the CRS",
+        [_ask("CRS", _pub("CRS"))],
+        False,
+    ),
+    ("aid to Kenya in fragile states", "aid", "Kenya", "in fragile states", [], False),
+    (
+        "Kenya census households",
+        "households",
+        "Kenya",
+        "census",
+        [_ask("Kenya census", _pub("Kenya census"))],
+        True,
+    ),
+    (
+        "GDP of Kenya according to the IMF",
+        "GDP",
+        "Kenya",
+        "according to the IMF",
+        [_ask("according to the IMF", _by("IMF"))],
+        True,
+    ),
+    (
+        "GDP of Kenya, World Bank figures",
+        "GDP",
+        "Kenya",
+        "World Bank figures",
+        [_ask("World Bank figures", _by("World Bank"))],
+        True,
+    ),
+    # A request in any language applies its own phrase.
+    (
+        "APD au Kenya, données du SNPC",
+        "APD",
+        "Kenya",
+        "données du SNPC",
+        [_ask("données du SNPC", _pub("SNPC", "Creditor Reporting System"))],
+        True,
+    ),
+    (
+        "AOD a Kenia, datos del CRS",
+        "AOD",
+        "Kenia",
+        "datos del CRS",
+        [_ask("datos del CRS", _pub("CRS"))],
+        True,
+    ),
 ]
 
 
-@pytest.mark.parametrize(("query", "variable", "entity", "dropped", "applied"), _SOURCE_PHRASE_ROWS)
+@pytest.mark.parametrize(
+    ("query", "variable", "entity", "dropped", "requests", "applied"), _SOURCE_PHRASE_ROWS
+)
 def test_a_dropped_phrase_naming_only_a_source_is_applied_by_it(
     catalogue: CatalogueSnapshot,
     query: str,
     variable: str,
     entity: str,
     dropped: str,
+    requests: list[SourceRequest],
     applied: bool,
 ):
     extraction = Extraction(
@@ -2456,16 +4762,165 @@ def test_a_dropped_phrase_naming_only_a_source_is_applied_by_it(
     )
     with bound_catalogue(catalogue):
         prep = raw_text._prepare_extraction(
-            extraction, ExtractionResult(extraction=extraction, qualifiers={}), query=query
+            extraction,
+            ExtractionResult(extraction=extraction, qualifiers={}),
+            query=query,
+            requests=requests,
         )
     assert bool(prep.qualifier_warnings) is not applied
     assert bool(prep.qualifier_facts) is not applied
 
 
+_LOANS = "CRS data on ODA to Kenya excluding loans"
+_DAC = "aid to Kenya from the DAC excluding the CRS"
+
+
+@pytest.mark.parametrize(
+    ("query", "measure", "stretch", "items", "requests", "mentions"),
+    [
+        pytest.param(
+            _LOANS,
+            "ODA",
+            "excluding loans",
+            [_other("loans"), _src("CRS", publisher=True)],
+            [_ask("CRS data", _pub("CRS"))],
+            [_in("CRS")],
+            id="requested",
+        ),
+        pytest.param(
+            _LOANS,
+            "ODA",
+            "excluding loans",
+            [_other("loans"), _src("CRS", publisher=True)],
+            [],
+            [_out("CRS")],
+            id="not-requested",
+        ),
+        # A collection asked for names its members only through itself, so an unblanked
+        # exclusion of one member still leaves it out.
+        pytest.param(
+            _DAC,
+            "aid",
+            "excluding CRS",
+            [_src("CRS")],
+            [_ask("from the DAC", _by("DAC"))],
+            [_in("DAC"), _out("CRS")],
+            id="collection-requested",
+        ),
+    ],
+)
+def test_a_requested_source_outlives_an_excluded_item_written_outside_its_phrase(
+    dictionary: SourceDictionary, query, measure, stretch, items, requests, mentions
+):
+    """A read that places the CRS among the items of "excluding loans" leaves it out from
+    words the query writes outside the phrase; the CRS the query asks for is asked for, so it
+    stays, and only without that request does the misplaced item leave it out. A request
+    keeps an excluded item only where it names the same references."""
+    reading = _left_out(query, stretch, items=items, sources=dictionary)
+    scan = scan_sources(
+        reading.text,
+        dictionary=dictionary,
+        measures=[measure],
+        entity_spans=["Kenya"],
+        index=get_index(),
+        left_out=reading.left_out,
+        requests=requests,
+    )
+    assert list(scan.per_measure[0]) == mentions
+
+
+_CENSUS_2019 = "Kenya census 2019"
+_CENSUS_2019_ASKED = _ask(_CENSUS_2019, _pub("Kenya census")).model_copy(update={"edition": "2019"})
+
+
+@pytest.mark.parametrize(
+    ("query", "variables", "entity_spans", "requests", "unread"),
+    [
+        # A source the read asks for nowhere is unread; an entity inside it is a word of its
+        # name.
+        (_CENSUS_2019, ["population"], ["Kenya"], [], ("Kenya census",)),
+        (_CENSUS_2019, ["population"], ["Kenya"], [_CENSUS_2019_ASKED], ()),
+        # A key an entity holds, or crosses the edge of, is the entity's.
+        (
+            "aid to Kenya from Catholic Relief Services (CRS)",
+            ["aid"],
+            ["Kenya", "Catholic Relief Services (CRS)"],
+            [],
+            (),
+        ),
+        ("Northern Ireland census population", ["population"], ["Northern Ireland"], [], ()),
+        # An organisation the door added as an entity is read.
+        (
+            "Ghana debt service owed to the World Bank",
+            ["debt service"],
+            ["Ghana", "World Bank"],
+            [],
+            (),
+        ),
+        (
+            "Ghana debt service owed to the World Bank",
+            ["debt service"],
+            ["Ghana"],
+            [],
+            ("World Bank",),
+        ),
+        # A key a measure holds is the measure's.
+        ("adolescent birth rate in Kenya", ["adolescent birth rate"], ["Kenya"], [], ()),
+    ],
+)
+def test_a_source_nothing_reads_is_unread(
+    dictionary: SourceDictionary, query, variables, entity_spans, requests, unread
+):
+    scan = scan_sources(
+        query,
+        dictionary=dictionary,
+        measures=variables,
+        entity_spans=entity_spans,
+        index=get_index(),
+        requests=requests,
+    )
+    assert scan.unread == unread
+
+
+@pytest.mark.parametrize(
+    ("query", "variable", "entities", "requests", "warned"),
+    [
+        (_CENSUS_2019, "population", ["Kenya"], [], ["Kenya census"]),
+        (_CENSUS_2019, "population", ["Kenya"], [_CENSUS_2019_ASKED], []),
+        # The door adds the organisation it finds as an entity, so nothing departs.
+        ("Ghana debt service owed to the World Bank", "debt service", ["Ghana"], [], []),
+    ],
+)
+def test_a_source_the_read_misses_departs_as_not_applied(
+    catalogue: CatalogueSnapshot, query, variable, entities, requests, warned
+):
+    """A read that requests no source the text names leaves the answer without it, so the
+    door discloses its words as a qualifier it did not apply."""
+    extraction = Extraction(
+        kind="resolution",
+        variables=[variable],
+        entities=[ExtractedEntity(text=entity, span=entity) for entity in entities],
+    )
+    with bound_catalogue(catalogue):
+        prep = raw_text._prepare_extraction(
+            extraction,
+            ExtractionResult(extraction=extraction, qualifiers={}),
+            query=query,
+            requests=requests,
+        )
+    assert prep.dropped_qualifier_phrases == warned
+    assert len(prep.qualifier_warnings) == len(warned)
+
+
 def test_a_source_the_query_leaves_out_applies_no_phrase(catalogue: CatalogueSnapshot):
     """The stretch that leaves out the CRS is the exclusion's to judge, and the source it
     leaves out is no source the answer serves."""
-    reading = _left_out("education aid to Kenya excluding the CRS", "excluding the CRS")
+    reading = _left_out(
+        "education aid to Kenya excluding the CRS",
+        "excluding the CRS",
+        items=[_src("CRS")],
+        sources=source_dictionary(catalogue),
+    )
     with bound_catalogue(catalogue):
         scan = scan_sources(
             reading.text,
@@ -2533,16 +4988,528 @@ def test_raw_door_warns_for_a_source_phrase_only_where_its_mention_does_not_appl
     assert bool(prep.qualifier_facts) is warned
 
 
-def test_raw_door_reads_a_stretch_that_leaves_out_a_publisher(catalogue: CatalogueSnapshot):
-    reading = _left_out(
-        "education aid to Kenya excluding the World Bank", "excluding the World Bank"
+_CRS_TABLE = "provenance/OECDCreditorReportingSystem"
+_DAC2A_TABLE = "provenance/OECDDAC2A"
+_IDA = "InternationalDevelopmentAssociation"
+_OFFICIAL_DONORS = "DACOfficialDonors"
+
+
+def _reading(index: int, table: str, donor: str | None) -> tuple[Spec, str]:
+    """A reading of ODA to Nigeria from `table` with `donor` bound as its origin, else with
+    the origin left open ("by donor"), and the table, which serves it."""
+    spec = conjoin_spec(_PERSON_SHAPE, f"reading{index}", sv_dcid=f"sv{index}")
+    entities = [
+        ResolvedEntity(ref="country/NGA", role="destination"),
+        *([ResolvedEntity(ref=donor, role="origin")] if donor is not None else []),
+    ]
+    resolved = spec.resolved.model_copy(update={"entities": entities})
+    spec = spec.model_copy(update={"resolved": resolved})
+    if donor is None:
+        identity = spec.definition.identity.model_copy(update={"open_roles": ["origin"]})
+        spec = spec.model_copy(
+            update={"definition": spec.definition.model_copy(update={"identity": identity})}
+        )
+    return spec, table
+
+
+def _read(*entries: tuple[str, Sequence[ExcludedItem]]) -> ExclusionRead:
+    """A read returning each of `entries`, a phrase and the items it leaves out."""
+    return ExclusionRead(
+        exclusions=[Exclusion(phrase=phrase, items=list(items)) for phrase, items in entries]
     )
+
+
+_WB = _org("World Bank")
+_WB_DATA = _org("World Bank", publisher=True)
+_CRS_DATA = _src("CRS", "Creditor Reporting System", publisher=True)
+_DAC2A_DATA = _src("DAC2a", publisher=True)
+_NINE = ["CRS", "DAC2a", "DAC1", "IDS", "WEO", "IMF", "OECD", "FAO", "ILO"]
+
+
+# Each row: the query, the read's phrases and items, the entities extraction returns from
+# the blanked text, the source mentions the part's scope compiles, the readings the part
+# answers with as (table, origin), how many the response shows, the part warnings that name
+# an organisation as a party, as (position of the reading, organisations named), and the
+# stretches the response says it did not apply.
+_DOOR_ROWS = [
+    pytest.param(
+        "ODA to Nigeria excluding data from the World Bank",
+        _read(("excluding data from the World Bank", [_WB_DATA])),
+        ["Nigeria"],
+        [_out("World Bank")],
+        [(_DAC2A_TABLE, _OFFICIAL_DONORS)],
+        6,
+        [],
+        [],
+        id="publisher-wording",
+    ),
+    pytest.param(
+        "ODA to Nigeria excluding the World Bank",
+        _read(("excluding the World Bank", [_WB])),
+        ["Nigeria"],
+        [_out("World Bank")],
+        [(_DAC2A_TABLE, _OFFICIAL_DONORS), (_DAC2A_TABLE, "country/FRA")],
+        6,
+        [(0, ["World Bank"])],
+        [],
+        id="bare-organisation",
+    ),
+    pytest.param(
+        "ODA to Nigeria excluding the World Bank and IMF",
+        _read(("excluding the World Bank and IMF", [_WB, _org("IMF")])),
+        ["Nigeria"],
+        [_out("World Bank"), _out("IMF")],
+        [(_DAC2A_TABLE, _IDA)],
+        6,
+        [(0, ["World Bank"])],
+        [],
+        id="only-the-organisation-counted",
+    ),
+    pytest.param(
+        "ODA to Nigeria excluding the World Bank",
+        _read(("excluding the World Bank", [_WB])),
+        ["Nigeria"],
+        [_out("World Bank")],
+        [
+            (_DAC2A_TABLE, "country/FRA"),
+            (_DAC2A_TABLE, "country/DEU"),
+            (_DAC2A_TABLE, _OFFICIAL_DONORS),
+        ],
+        2,
+        [],
+        [],
+        id="counted-only-past-the-cap",
+    ),
+    # An answer that leaves the donor axis open counts every donor DAC2a publishes.
+    pytest.param(
+        "ODA to Nigeria by donor excluding the World Bank",
+        _read(("excluding the World Bank", [_WB])),
+        ["Nigeria"],
+        [_out("World Bank")],
+        [(_DAC2A_TABLE, None)],
+        6,
+        [(0, ["World Bank"])],
+        [],
+        id="the-donor-axis-open",
+    ),
+    # A stretch the part reports as not applied raises no organisation warning beside it.
+    pytest.param(
+        "ODA excluding debt relief and the World Bank to Nigeria",
+        _read(("excluding debt relief and the World Bank", [_other("debt relief"), _WB])),
+        ["Nigeria"],
+        [_out("World Bank")],
+        [(_DAC2A_TABLE, _OFFICIAL_DONORS)],
+        6,
+        [],
+        ["excluding debt relief and the World Bank"],
+        id="more-than-sources",
+    ),
+    # Each cue's items carry their own flags, whatever order the read returns them in.
+    pytest.param(
+        "ODA to Nigeria excluding data from the CRS and excluding the World Bank",
+        _read(("excluding data from the CRS", [_CRS_DATA]), ("excluding the World Bank", [_WB])),
+        ["Nigeria"],
+        [_out("CRS"), _out("World Bank")],
+        [(_DAC2A_TABLE, _OFFICIAL_DONORS)],
+        6,
+        [(0, ["World Bank"])],
+        [],
+        id="two-cues",
+    ),
+    pytest.param(
+        "ODA to Nigeria excluding data from the CRS and excluding the World Bank",
+        _read(("excluding the World Bank", [_WB]), ("excluding data from the CRS", [_CRS_DATA])),
+        ["Nigeria"],
+        [_out("CRS"), _out("World Bank")],
+        [(_DAC2A_TABLE, _OFFICIAL_DONORS)],
+        6,
+        [(0, ["World Bank"])],
+        [],
+        id="two-cues-reversed",
+    ),
+    pytest.param(
+        "ODA to Nigeria excluding the CRS and not including DAC2a",
+        _read(("excluding the CRS", [_src("CRS"), _src("DAC2a")])),
+        ["Nigeria"],
+        [_out("CRS"), _out("DAC2a")],
+        [("provenance/OECDDAC2B", _OFFICIAL_DONORS)],
+        6,
+        [],
+        [],
+        id="a-second-cue-past-a-short-phrase",
+    ),
+    pytest.param(
+        "ODA to Nigeria sans le SNPC et DAC2a",
+        _read(
+            ("sans le SNPC et DAC2a", [_src("SNPC", "Creditor Reporting System"), _src("DAC2a")])
+        ),
+        ["Nigeria"],
+        [_out("SNPC"), _out("DAC2a")],
+        [("provenance/OECDDAC2B", _OFFICIAL_DONORS)],
+        6,
+        [],
+        [],
+        id="french",
+    ),
+    pytest.param(
+        "AOD a Nigeria sin el CRS ni DAC2a",
+        _read(("sin el CRS ni DAC2a", [_src("CRS", "Creditor Reporting System"), _src("DAC2a")])),
+        ["Nigeria"],
+        [_out("CRS"), _out("DAC2a")],
+        [("provenance/OECDDAC2B", _OFFICIAL_DONORS)],
+        6,
+        [],
+        [],
+        id="spanish",
+    ),
+    # A phrase the model miswrote is not found, so nothing is blanked, and its source item,
+    # written in the query, still leaves the CRS out, which applies it: nothing is disclosed.
+    pytest.param(
+        "APD au Nigeria en 2022 sans les données du SNPC",
+        _read(
+            (
+                "sans les donn3 du SNPC",
+                [_src("SNPC", "Creditor Reporting System", publisher=True)],
+            )
+        ),
+        ["Nigeria"],
+        [_out("SNPC")],
+        [(_DAC2A_TABLE, _OFFICIAL_DONORS)],
+        6,
+        [],
+        [],
+        id="a-phrase-not-found",
+    ),
+    # An item the query writes nowhere names no source, so the stretch is disclosed.
+    pytest.param(
+        "ODA to Nigeria excluding OECD data",
+        _read(("excluding OECD data", [_org("OECD", publisher=True), _src("DAC2a")])),
+        ["Nigeria"],
+        [_out("OECD")],
+        [(_DAC2A_TABLE, _OFFICIAL_DONORS)],
+        6,
+        [],
+        ["excluding OECD data"],
+        id="an-unwritten-item",
+    ),
+    # The party is found by the item's English name, whatever article its span carries.
+    pytest.param(
+        "ODA to Nigeria excluding the World Bank",
+        _read(("excluding the World Bank", [_org("the World Bank", "World Bank")])),
+        ["Nigeria"],
+        [_out("the World Bank")],
+        [(_DAC2A_TABLE, _OFFICIAL_DONORS)],
+        6,
+        [(0, ["the World Bank"])],
+        [],
+        id="a-span-with-its-article",
+    ),
+    # A span the dictionary does not hold resolves by the English name, less its data words.
+    pytest.param(
+        "AOD au Nigeria sauf les données de la Banque mondiale",
+        _read(
+            (
+                "sauf les données de la Banque mondiale",
+                [_org("Banque mondiale", "the World Bank data", publisher=True)],
+            )
+        ),
+        ["Nigeria"],
+        [_out("World Bank")],
+        [(_DAC2A_TABLE, _OFFICIAL_DONORS)],
+        6,
+        [],
+        [],
+        id="an-english-name-with-data-words",
+    ),
+    # A span or name is read less the English words around a source's name.
+    pytest.param(
+        "ODA to Nigeria excluding the CRS database",
+        _read(("excluding the CRS database", [_src("the CRS database")])),
+        ["Nigeria"],
+        [_out("CRS")],
+        [(_DAC2A_TABLE, _OFFICIAL_DONORS)],
+        6,
+        [],
+        [],
+        id="a-span-with-a-data-word",
+    ),
+    pytest.param(
+        "AOD au Nigeria sans le SNPC",
+        _read(("sans le SNPC", [_src("le SNPC", "the Creditor Reporting System")])),
+        ["Nigeria"],
+        [_out("Creditor Reporting System")],
+        [(_DAC2A_TABLE, _OFFICIAL_DONORS)],
+        6,
+        [],
+        [],
+        id="a-span-with-a-french-article",
+    ),
+    # A short name counts in capitals alone, so the French article names no source.
+    pytest.param(
+        "AOD au Nigeria sauf un don",
+        _read(("sauf un don", [_other("don"), _org("un", "United Nations")])),
+        ["Nigeria"],
+        [],
+        [(_DAC2A_TABLE, _OFFICIAL_DONORS)],
+        6,
+        [],
+        ["sauf un don"],
+        id="a-short-name-in-lower-case",
+    ),
+    # A source past the part's cap of mentions is not applied, so it alone is disclosed.
+    pytest.param(
+        f"ODA to Nigeria excluding {', '.join(_NINE[:-1])} and {_NINE[-1]}",
+        _read((f"excluding {', '.join(_NINE[:-1])} and {_NINE[-1]}", [_src(n) for n in _NINE])),
+        ["Nigeria"],
+        [_out(name) for name in _NINE[:8]],
+        [("provenance/OECDDAC2B", _OFFICIAL_DONORS)],
+        6,
+        [],
+        [_NINE[-1]],
+        id="a-ninth-source",
+    ),
+    pytest.param(
+        f"ODA to Nigeria excluding {', '.join(_NINE[:-1])} and le BIT",
+        _read(
+            (
+                f"excluding {', '.join(_NINE[:-1])} and le BIT",
+                [*(_src(n) for n in _NINE[:-1]), _src("le BIT", "ILO")],
+            )
+        ),
+        ["Nigeria"],
+        [_out(name) for name in _NINE[:8]],
+        [("provenance/OECDDAC2B", _OFFICIAL_DONORS)],
+        6,
+        [],
+        ["le BIT"],
+        id="a-ninth-source-in-its-own-words",
+    ),
+    # A stretch leaving out more than sources is disclosed whole, its capped source once.
+    pytest.param(
+        f"ODA to Nigeria excluding {', '.join(_NINE)} and debt relief",
+        _read(
+            (
+                f"excluding {', '.join(_NINE)} and debt relief",
+                [*(_src(n) for n in _NINE), _other("debt relief")],
+            )
+        ),
+        ["Nigeria"],
+        [_out(name) for name in _NINE[:8]],
+        [("provenance/OECDDAC2B", _OFFICIAL_DONORS)],
+        6,
+        [],
+        [f"excluding {', '.join(_NINE)} and debt relief"],
+        id="a-capped-source-in-a-mixed-stretch",
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    ("query", "read", "entities", "mentions", "readings", "shown", "named", "disclosed"),
+    _DOOR_ROWS,
+)
+def test_raw_door_reads_each_stretch_once_for_scope_and_warnings(
+    monkeypatch,
+    catalogue: CatalogueSnapshot,
+    query,
+    read,
+    entities,
+    mentions,
+    readings,
+    shown,
+    named,
+    disclosed,
+):
+    """One record per stretch decides the blank, the part's source scope and the warnings.
+    Every source the read leaves out is left out, so none is asked for. A stretch leaving out
+    more than sources, or a source the part's cap drops, is disclosed as not applied. An
+    organisation left out by its bare name warns on each reading the response shows that
+    counts it as a donor, under that reading's `spec_id` and naming only what it counts;
+    publisher wording warns nothing."""
+    _, scope, response, ids = _answer_through_raw_door(
+        monkeypatch, catalogue, query, read, entities=entities, readings=readings, shown=shown
+    )
+
+    _assert_scope(scope, mentions)
+    assert _named_as_party(response, ids, mentions) == named
+    assert [w.code for w in response.diagnostics.warnings] == [
+        "query_qualifier_dropped" for _ in disclosed
+    ]
+    assert [
+        d.asked for d in response.parts[0].departures if d.code == "measure_not_applied"
+    ] == disclosed
+
+
+@pytest.mark.parametrize(
+    ("dropped", "not_applied"),
+    [
+        pytest.param("sans les données du SNPC", [], id="the-phrase-its-sources-applied"),
+        pytest.param("sauf les prêts", ["sauf les prêts"], id="another-phrase"),
+    ],
+)
+def test_a_dropped_phrase_holding_an_applied_unplaced_exclusion_is_applied(
+    monkeypatch, catalogue: CatalogueSnapshot, dropped, not_applied
+):
+    """The read miswrote "sans les données du SNPC", so nothing is blanked and extraction
+    drops the query's own words. Those words hold the SNPC, which left the CRS out, so the
+    part says nothing was left unapplied; a dropped phrase holding no such source still
+    departs."""
+    query = "APD au Nigeria en 2022 sans les données du SNPC"
+    if dropped not in query:
+        query = f"{query} {dropped}"
+    read = _read(
+        ("sans les donn3 du SNPC", [_src("SNPC", "Creditor Reporting System", publisher=True)])
+    )
+    _, scope, response, _ = _answer_through_raw_door(
+        monkeypatch, catalogue, query, read, dropped=[dropped]
+    )
+
+    _assert_scope(scope, [_out("SNPC")])
+    assert [
+        d.asked for d in response.parts[0].departures if d.code == "measure_not_applied"
+    ] == not_applied
+
+
+def test_an_idle_organisation_exclusion_warns_only_that_it_removed_nothing(
+    monkeypatch, catalogue: CatalogueSnapshot
+):
+    """An exclusion of the World Bank that removed nothing from the answer warns that it was
+    not applied (`source_choice.idle_exclusion_warnings`) and no second time as a party
+    the answer counts."""
+    query = "ODA to Nigeria excluding the World Bank"
+    _, scope, response, _ = _answer_through_raw_door(
+        monkeypatch, catalogue, query, _read(("excluding the World Bank", [_WB])), idle=True
+    )
+
+    assert scope is not None and scope.idle
+    assert [w.spec_id for w in response.parts[0].warnings if w.spec_id is not None] == []
+
+
+def test_a_no_data_part_warns_on_the_alternate_it_shows():
+    """A no_data part whose sentence shows an alternate reading (`only_alternate_has_data`)
+    shows that reading, so an organisation exclusion warns on it."""
+    alternate, _ = _reading(0, _DAC2A_TABLE, _OFFICIAL_DONORS)
+    region = dataclasses.replace(
+        _region(alternate, "ODA"),
+        status="no_data",
+        specs=(),
+        gate="only_alternate_has_data",
+        alternate_match=alternate,
+        no_data_bound_role_dcids={
+            "destination": ("country/NGA",),
+            "origin": (_OFFICIAL_DONORS,),
+        },
+    )
+
+    assert raw_text._shown_specs(region, max_candidates=6) == (alternate,)
+
+
+def test_an_organisation_warning_quotes_the_phrase_up_to_the_qualifier_cap(
+    monkeypatch, catalogue: CatalogueSnapshot
+):
+    """The warning quotes the stretch up to `max_dropped_qualifier_length` characters, as
+    every dropped qualifier is quoted."""
+    filler = ", ".join(["the World Bank"] * 20)
+    query = f"ODA to Nigeria excluding {filler}"
+    phrase = query.removeprefix("ODA to Nigeria ")
+    _, _, response, _ = _answer_through_raw_door(
+        monkeypatch, catalogue, query, _read((phrase, [_WB]))
+    )
+    cap = config.settings().max_dropped_qualifier_length
+
+    (warning,) = [w for w in response.parts[0].warnings if w.spec_id is not None]
+    assert len(phrase) > cap
+    assert warning.params is not None and warning.params["exclusion"] == phrase[:cap]
+
+
+# Each row: a query and the reads a model may return for it, cut short, whole, or as
+# separate phrases in either order.
+_SPAN_VARIANTS = [
+    pytest.param(
+        "ODA to Nigeria excluding data from the CRS and DAC2a",
+        [
+            _read(("excluding data", [_CRS_DATA, _DAC2A_DATA])),
+            _read(("excluding data from the CRS", [_CRS_DATA, _DAC2A_DATA])),
+            _read(("excluding data from the CRS and DAC2a", [_CRS_DATA, _DAC2A_DATA])),
+            _read(("excluding data from the CRS", [_CRS_DATA]), ("DAC2a", [_DAC2A_DATA])),
+            _read(("DAC2a", [_DAC2A_DATA]), ("excluding data from the CRS", [_CRS_DATA])),
+        ],
+        id="one-cue",
+    ),
+    pytest.param(
+        "ODA to Nigeria excluding the CRS and not including DAC2a",
+        [
+            _read(("excluding the CRS", [_src("CRS"), _src("DAC2a")])),
+            _read(("excluding the CRS and not including DAC2a", [_src("CRS"), _src("DAC2a")])),
+            _read(("excluding the CRS", [_src("CRS")]), ("not including DAC2a", [_src("DAC2a")])),
+            _read(("not including DAC2a", [_src("DAC2a")]), ("excluding the CRS", [_src("CRS")])),
+        ],
+        id="two-cues",
+    ),
+    pytest.param(
+        "ODA to Nigeria excluding data from the CRS and excluding the World Bank",
+        [
+            _read(("excluding data", [_CRS_DATA, _WB])),
+            _read(("excluding data from the CRS and excluding the World Bank", [_CRS_DATA, _WB])),
+            _read(
+                ("excluding data from the CRS", [_CRS_DATA]), ("excluding the World Bank", [_WB])
+            ),
+            _read(
+                ("excluding the World Bank", [_WB]), ("excluding data from the CRS", [_CRS_DATA])
+            ),
+        ],
+        id="a-publisher-and-a-bare-name",
+    ),
+]
+
+
+@pytest.mark.parametrize(("query", "reads"), _SPAN_VARIANTS)
+def test_short_whole_and_separate_spans_answer_alike(
+    monkeypatch, catalogue: CatalogueSnapshot, query, reads
+):
+    """However the read cuts or splits a list it leaves out, the door scopes and warns
+    alike."""
+    answers = []
+    for read in reads:
+        _, scope, response, _ = _answer_through_raw_door(
+            monkeypatch, catalogue, query, read, readings=[(_DAC2A_TABLE, _OFFICIAL_DONORS)]
+        )
+        assert scope is not None
+        answers.append(
+            (
+                [(m.text, m.polarity) for m in scope.mentions],
+                [(w.code, w.spec_id) for w in response.parts[0].warnings],
+                [w.code for w in response.diagnostics.warnings],
+            )
+        )
+
+    assert all(answer == answers[0] for answer in answers)
+
+
+def _answer_through_raw_door(
+    monkeypatch: pytest.MonkeyPatch,
+    catalogue: CatalogueSnapshot,
+    query: str,
+    read: ExclusionRead,
+    *,
+    entities: Sequence[str] = ("Nigeria",),
+    readings: Sequence[tuple[str, str]] = ((_DAC2A_TABLE, _OFFICIAL_DONORS),),
+    shown: int = 6,
+    idle: bool = False,
+    dropped: Sequence[str] = (),
+) -> tuple[QueryReading, SourceScope | None, Resolution, list[str]]:
+    """`query` with `read` admitted, read by the raw-text door with `entities` extracted from
+    the blanked text, and answered with `readings`, as (table, origin), of which the response
+    shows `shown`, under the part's source scope, every excluding mention of it idle where
+    `idle`, the extraction dropping `dropped`: the reading, the part's source scope, the response and the readings' spec ids."""
+    if not read.requests:
+        read = read.model_copy(update={"requests": _requests(query)})
+    reading = admit_exclusions(query, read, sources=source_dictionary(catalogue))
     extraction = Extraction(
         kind="resolution",
-        variables=["education aid"],
-        entities=[
-            ExtractedEntity(text="Kenya", span="Kenya", role="recipient", cue="to"),
-        ],
+        variables=["ODA"],
+        entities=[ExtractedEntity(text=words, span=words) for words in entities],
+        dropped_qualifiers=list(dropped),
     )
     with bound_catalogue(catalogue):
         prep = raw_text._prepare_extraction(
@@ -2550,10 +5517,332 @@ def test_raw_door_reads_a_stretch_that_leaves_out_a_publisher(catalogue: Catalog
             ExtractionResult(extraction=extraction, qualifiers={}),
             query=reading.text,
             left_out=reading.left_out,
+            requests=reading.requests,
         )
-    assert prep.entities == ["Kenya"]
-    assert prep.per_variable_sources == [(_out("World Bank"),)]
-    assert prep.exclusions == ()
+        scope = prep.per_variable_source_scopes[0]
+        if idle and scope is not None:
+            scope = dataclasses.replace(scope, idle=frozenset(range(len(scope.mentions))))
+        specs = [_reading(i, table, donor) for i, (table, donor) in enumerate(readings)]
+        tables = {spec.spec_id: table for spec, table in specs}
+        monkeypatch.setattr(
+            source_choice, "served_datasets", lambda spec: frozenset({tables[spec.spec_id]})
+        )
+        first, *rest = [spec for spec, _ in specs]
+        status = "candidates" if rest else "definite"
+        region = dataclasses.replace(
+            _region(first, "ODA", status=status, extra_specs=tuple(rest)), source_scope=scope
+        )
+        answered = prep.onto(region, 0, max_candidates=shown)
+        response, _ = combine_regions(
+            [answered],
+            extra_warnings=prep.surviving([answered]),
+            start_ms=now_ms(),
+            engine_build="test",
+            max_candidates=shown,
+        )
+    assert isinstance(scope, SourceScope | None)
+    return reading, scope, response, [spec.spec_id for spec, _ in specs]
+
+
+def _assert_scope(scope: SourceScope | None, mentions: Sequence[SourceMention]) -> None:
+    """`scope` compiles `mentions`, by words and polarity, and allows no source one of them
+    leaves out; no mentions compile no scope."""
+    if not mentions:
+        assert scope is None
+        return
+    assert scope is not None
+    assert [(m.text, m.polarity) for m in scope.mentions] == [
+        (m.text, m.polarity) for m in mentions
+    ]
+    assert scope.allowed
+    assert not any(
+        scope.allowed & expansion
+        for mention, expansion in zip(scope.mentions, scope.expansions, strict=True)
+        if mention.polarity == "exclude"
+    )
+
+
+_TWO_PARTS = (
+    "gross ODA to Kenya excluding data from the CRS, and net ODA to Ghana excluding data from DAC2a"
+)
+
+
+# The two measures a two-part query writes, by its first word.
+_TWO_PART_VARIABLES = {
+    "gross": ["gross ODA", "net ODA"],
+    "APD": ["APD brute", "APD nette"],
+    "AOD": ["AOD bruta", "AOD neta"],
+}
+
+
+def _answer_two_parts(
+    monkeypatch: pytest.MonkeyPatch,
+    catalogue: CatalogueSnapshot,
+    query: str,
+    read: ExclusionRead,
+    variables: Sequence[str],
+) -> tuple[list[SourceScope | None], list[RegionResult], list[Warning]]:
+    """`query` with `read` admitted, read by the raw-text door as `variables`, gross ODA to
+    Kenya and net ODA to Ghana, each part answered with DAC2a's Official Donors under its source scope:
+    each part's scope, each part's region as the door finishes it and the envelope's
+    warnings. The parts' readings are alike, so they are compared before the response
+    merges them."""
+    reading = admit_exclusions(query, read, sources=source_dictionary(catalogue))
+    extraction = Extraction(
+        kind="resolution",
+        variables=list(variables),
+        entities=[ExtractedEntity(text=words, span=words) for words in ("Kenya", "Ghana")],
+    )
+    monkeypatch.setattr(source_choice, "served_datasets", lambda _spec: frozenset({_DAC2A_TABLE}))
+    with bound_catalogue(catalogue):
+        prep = raw_text._prepare_extraction(
+            extraction,
+            ExtractionResult(extraction=extraction, qualifiers={}),
+            query=reading.text,
+            left_out=reading.left_out,
+        )
+        scopes = [
+            scope if isinstance(scope, SourceScope) else None
+            for scope in prep.per_variable_source_scopes
+        ]
+        answered = [
+            prep.onto(
+                dataclasses.replace(
+                    _region(_reading(i, _DAC2A_TABLE, _OFFICIAL_DONORS)[0], variable),
+                    source_scope=scope,
+                ),
+                i,
+                max_candidates=6,
+            )
+            for i, (variable, scope) in enumerate(zip(prep.unique, scopes, strict=True))
+        ]
+        return scopes, answered, prep.surviving(answered)
+
+
+@pytest.mark.parametrize(
+    ("query", "read", "mentions", "warned"),
+    [
+        pytest.param(
+            _TWO_PARTS,
+            _read(("excluding data", [_CRS_DATA]), ("excluding data", [_DAC2A_DATA])),
+            [[_out("CRS")], [_out("DAC2a")]],
+            [[], []],
+            id="one-phrase-per-exclusion",
+        ),
+        # One exclusion alone takes every occurrence of its words, with all its items.
+        pytest.param(
+            _TWO_PARTS,
+            _read(("excluding data", [_CRS_DATA, _DAC2A_DATA])),
+            [[_out("CRS"), _out("DAC2a")], [_out("CRS"), _out("DAC2a")]],
+            [[], []],
+            id="one-exclusion-for-both",
+        ),
+        # A short phrase inside a longer one's occurrence belongs to it, so the short
+        # exclusion takes the free occurrence and nothing warns.
+        pytest.param(
+            _TWO_PARTS,
+            _read(("excluding data from the CRS", [_CRS_DATA]), ("excluding data", [_DAC2A_DATA])),
+            [[_out("CRS")], [_out("DAC2a")]],
+            [[], []],
+            id="a-short-phrase-beside-a-long-one",
+        ),
+        # Items written before their cue belong to their exclusion all the same.
+        pytest.param(
+            "gross ODA to Kenya with CRS data excluded, and net ODA to Ghana with DAC2a data "
+            "excluded",
+            _read(("data excluded", [_CRS_DATA]), ("data excluded", [_DAC2A_DATA])),
+            [[_out("CRS")], [_out("DAC2a")]],
+            [[], []],
+            id="post-positive-english",
+        ),
+        pytest.param(
+            "APD brute au Kenya avec les données du CRS exclues, et APD nette au Ghana avec les "
+            "données de DAC2a exclues",
+            _read(("exclues", [_CRS_DATA]), ("exclues", [_DAC2A_DATA])),
+            [[_out("CRS")], [_out("DAC2a")]],
+            [[], []],
+            id="post-positive-french",
+        ),
+        pytest.param(
+            "AOD bruta a Kenia con los datos del CRS excluidos, y AOD neta a Ghana con los "
+            "datos de DAC2a excluidos",
+            _read(
+                ("datos del CRS excluidos", [_CRS_DATA]),
+                ("datos de DAC2a excluidos", [_DAC2A_DATA]),
+            ),
+            [[_out("CRS")], [_out("DAC2a")]],
+            [[], []],
+            id="post-positive-spanish",
+        ),
+        pytest.param(
+            _TWO_PARTS,
+            _read(
+                ("excluding data from the CRS", [_CRS_DATA]),
+                ("excluding data from DAC2a", [_DAC2A_DATA]),
+            ),
+            [[_out("CRS")], [_out("DAC2a")]],
+            [[], []],
+            id="whole-phrases",
+        ),
+        pytest.param(
+            "gross ODA to Kenya excluding the World Bank, and net ODA to Ghana excluding DAC2a",
+            _read(("excluding the World Bank", [_WB]), ("excluding DAC2a", [_src("DAC2a")])),
+            [[_out("World Bank")], [_out("DAC2a")]],
+            [["World Bank"], []],
+            id="an-organisation-in-one-part",
+        ),
+        pytest.param(
+            "APD brute au Kenya sauf la Banque mondiale, et APD nette au Ghana sans le SNPC",
+            _read(
+                ("sauf la Banque mondiale", [_org("Banque mondiale", "World Bank")]),
+                ("sans le SNPC", [_src("SNPC", "Creditor Reporting System")]),
+            ),
+            [[_out("World Bank")], [_out("SNPC")]],
+            [["World Bank"], []],
+            id="french",
+        ),
+        pytest.param(
+            "AOD bruta a Kenia sin el CRS, y AOD neta a Ghana excepto el Banco Mundial",
+            _read(
+                ("sin el CRS", [_src("CRS", "Creditor Reporting System")]),
+                ("excepto el Banco Mundial", [_org("Banco Mundial", "World Bank")]),
+            ),
+            [[_out("CRS")], [_out("World Bank")]],
+            [[], ["World Bank"]],
+            id="spanish",
+        ),
+    ],
+)
+def test_each_part_leaves_out_the_sources_its_own_clause_names(
+    monkeypatch, catalogue: CatalogueSnapshot, query, read, mentions, warned
+):
+    """Two exclusions the read words alike stay apart: the k-th takes the k-th occurrence of
+    its words, whatever order the question writes its items and cues in, so each part's
+    source scope leaves out its own clause's source alone, and an organisation left out by
+    its bare name warns on the part whose clause names it alone."""
+    variables = _TWO_PART_VARIABLES[query.split()[0]]
+    scopes, regions, surviving = _answer_two_parts(monkeypatch, catalogue, query, read, variables)
+
+    for scope, expected in zip(scopes, mentions, strict=True):
+        _assert_scope(scope, expected)
+    assert [
+        [
+            name
+            for w in region.warnings
+            if w.spec_id is not None and w.params is not None
+            for name in cast(list[str], w.params["organisations"])
+        ]
+        for region in regions
+    ] == warned
+    assert surviving == []
+
+
+def test_the_cap_drops_the_same_source_whatever_order_the_read_returns(
+    monkeypatch, catalogue: CatalogueSnapshot
+):
+    """Nine sources left out pass the part's cap of eight mentions. The sources come in the
+    order the query writes them, so a read returning the items reversed compiles alike,
+    scopes alike and discloses the same dropped source, the last written."""
+    query = f"ODA to Nigeria excluding {', '.join(_NINE[:-1])} and {_NINE[-1]}"
+    phrase = query.removeprefix("ODA to Nigeria ")
+    answers = []
+    for items in (_NINE, _NINE[::-1]):
+        reading, scope, response, _ = _answer_through_raw_door(
+            monkeypatch,
+            catalogue,
+            query,
+            _read((phrase, [_src(name) for name in items])),
+            readings=[("provenance/OECDDAC2B", _OFFICIAL_DONORS)],
+        )
+        assert scope is not None
+        answers.append(
+            (
+                reading.compiled(),
+                [(m.text, m.polarity) for m in scope.mentions],
+                [d.asked for d in response.parts[0].departures if d.code == "measure_not_applied"],
+            )
+        )
+
+    assert answers[0] == answers[1]
+    assert answers[0][1] == [(name, "exclude") for name in _NINE[:8]]
+    assert answers[0][2] == [_NINE[-1]]
+
+
+def _door_layer2_key(catalogue: CatalogueSnapshot, query: str, read: ExclusionRead) -> str:
+    """The layer-2 key the raw-text door looks `query` up under, read as ODA to Nigeria with
+    `read` admitted."""
+    extraction = Extraction(
+        kind="resolution",
+        variables=["ODA"],
+        entities=[ExtractedEntity(text="Nigeria", span="Nigeria")],
+    )
+    key = _layer2_key(query, extraction, catalogue, exclusions=read.exclusions)
+    assert key is not None
+    return key
+
+
+def test_each_reading_of_an_excluded_source_keys_layer2_apart(catalogue: CatalogueSnapshot):
+    """One wording read with the World Bank as an organisation by its bare name, which warns
+    where an answer counts IDA or IBRD, as the publisher of the numbers and as a table keys
+    three ways, so no reading serves another's warning or its absence."""
+    query = "ODA to Nigeria excluding the World Bank"
+    keys = {
+        _door_layer2_key(catalogue, query, _read(("excluding the World Bank", [item])))
+        for item in (_WB, _WB_DATA, _src("World Bank"))
+    }
+
+    assert len(keys) == 3
+
+
+@pytest.mark.parametrize(
+    "wordings",
+    [
+        pytest.param(
+            [
+                ("ODA to Nigeria excluding the CRS", "excluding the CRS", [_src("CRS")]),
+                ("ODA to Nigeria without the CRS", "without the CRS", [_src("CRS")]),
+            ],
+            id="one-source",
+        ),
+        pytest.param(
+            [
+                (
+                    "ODA to Nigeria excluding the World Bank's data",
+                    "excluding the World Bank's data",
+                    [_WB_DATA],
+                ),
+                ("ODA to Nigeria without World Bank data", "without World Bank data", [_WB_DATA]),
+            ],
+            id="a-publisher",
+        ),
+    ],
+)
+def test_wordings_leaving_out_alike_share_a_layer2_key(catalogue: CatalogueSnapshot, wordings):
+    """Two wordings that blank alike and leave the same sources out of the same part, read
+    alike, key alike: the response quotes neither stretch."""
+    keys = {
+        _door_layer2_key(catalogue, query, _read((phrase, items)))
+        for query, phrase, items in wordings
+    }
+
+    assert len(keys) == 1
+
+
+def _named_as_party(
+    response: Resolution, ids: Sequence[str], mentions: Sequence[SourceMention]
+) -> list[tuple[int, list[str]]]:
+    """The part warnings of `response` that name an organisation as a party, as the position
+    in `ids` of the reading each stands under and the organisations its `params` name, each
+    one of the excluded `mentions`."""
+    (part,) = response.parts
+    excluded = {m.text for m in mentions if m.polarity == "exclude"}
+    named = [
+        (ids.index(w.spec_id), list(cast(list[str], w.params["organisations"])))
+        for w in part.warnings
+        if w.code == "query_qualifier_dropped" and w.spec_id is not None and w.params
+    ]
+    assert all(set(names) <= excluded for _, names in named)
+    return named
 
 
 @pytest.mark.parametrize(
@@ -2661,6 +5950,13 @@ def test_the_raw_text_door_reads_a_series_code_the_query_writes(
             (0, 1),
             id="before-every-measure",
         ),
+        pytest.param(
+            "ODA excluding debt relief to Kenya and OOF excluding debt relief to Uganda",
+            "excluding debt relief",
+            ["ODA", "OOF"],
+            (0, 1),
+            id="one-stretch-after-each-measure",
+        ),
     ],
 )
 def test_a_stretch_qualifies_the_measure_it_attaches_to(
@@ -2668,7 +5964,7 @@ def test_a_stretch_qualifies_the_measure_it_attaches_to(
 ):
     """A stretch qualifies every measure, but the measures of one clause when its blank lies
     in that clause, so only those parts disclose it."""
-    reading = _left_out(query, stretch)
+    reading = _left_out(query, stretch, sources=dictionary)
     scan = scan_sources(
         reading.text,
         dictionary=dictionary,
@@ -2676,6 +5972,7 @@ def test_a_stretch_qualifies_the_measure_it_attaches_to(
         entity_spans=["Kenya"],
         index=get_index(),
         left_out=reading.left_out,
+        requests=_requests(query),
     )
     assert scan.stretch_targets == (targets,)
 
@@ -2687,7 +5984,7 @@ def test_a_stretch_the_query_does_not_write_qualifies_every_measure(dictionary: 
         measures=["ODA", "GDP"],
         entity_spans=["Kenya"],
         index=get_index(),
-        left_out=[LeftOut("excluding the CRS", ("CRS",), None, "excluding the CRS")],
+        left_out=[LeftOut("excluding the CRS", ("CRS",), (), "excluding the CRS")],
     )
     assert (scan.stretch_targets, scan.per_measure, scan.source_stretches) == (
         ((0, 1),),
@@ -2700,7 +5997,7 @@ def test_a_stretch_departs_only_on_the_part_it_qualifies(catalogue: CatalogueSna
     """ "excluding humanitarian aid" qualifies GDP alone: the envelope warns while the GDP
     part does not leave it out, and only the GDP part says the search did not apply it."""
     query = "ODA to Kenya and GDP of Kenya excluding humanitarian aid"
-    reading = _left_out(query, "excluding humanitarian aid")
+    reading = _left_out(query, "excluding humanitarian aid", sources=source_dictionary(catalogue))
     extraction = Extraction(
         kind="resolution",
         variables=["ODA", "GDP"],
@@ -2714,7 +6011,7 @@ def test_a_stretch_departs_only_on_the_part_it_qualifies(catalogue: CatalogueSna
             left_out=reading.left_out,
         )
     regions = [
-        prep.onto(_region(conjoin_spec(shape, "x"), variable), i)
+        prep.onto(_region(conjoin_spec(shape, "x"), variable), i, max_candidates=10)
         for i, (shape, variable) in enumerate(((_PERSON_SHAPE, "ODA"), (_ECON_SHAPE, "GDP")))
     ]
 
@@ -2756,3 +6053,95 @@ def test_a_refusal_on_the_organisation_s_words_says_it_was_read_as_a_party(entit
     disclosed = read_as_party(refused, dataclasses.replace(_WORLD_BANK, entity=entity), reading)
 
     assert [warning.code for warning in disclosed.warnings] == [ORGANISATION_READ_AS_PARTY]
+
+
+_FAO = "Food and Agriculture Organization of the United Nations"
+
+_GRID_SOURCES = {
+    "CRS": "the CRS",
+    "DAC2a": "DAC2a",
+    "World Bank": "the World Bank",
+    _FAO: f"the {_FAO}",
+}
+"""Each source the grid names, by its mention's words, and as the query writes it."""
+
+_GRID_IDS = {"CRS": "crs", "DAC2a": "dac2a", "World Bank": "wb", _FAO: "fao"}
+
+_COUNTED_AS_DONORS = frozenset({"World Bank", _FAO})
+"""The grid's organisations whose donor rows Official Donors, Total holds in DAC2a."""
+
+
+def _record_grid() -> list[Any]:
+    """Each ordered pair of sources, with each kind and publisher flag a read may give both
+    items."""
+    rows = []
+    for (first, second), kind, publisher in product(
+        permutations(_GRID_SOURCES, 2), ("source", "organisation", "other"), (False, True)
+    ):
+        query = f"ODA to Nigeria excluding {_GRID_SOURCES[first]} and {_GRID_SOURCES[second]}"
+        items = [
+            ExcludedItem(span=name, text=name, kind=kind, publisher=publisher)
+            for name in (first, second)
+        ]
+        excluded = [] if kind == "other" else [first, second]
+        bare = kind == "organisation" and not publisher
+        warned = [name for name in excluded if bare and name in _COUNTED_AS_DONORS]
+        flag = "publisher" if publisher else "bare"
+        rows.append(
+            pytest.param(
+                query,
+                items,
+                excluded,
+                warned,
+                id=f"{_GRID_IDS[first]}-{_GRID_IDS[second]}-{kind}-{flag}",
+            )
+        )
+    return rows
+
+
+@pytest.mark.parametrize(("query", "items", "excluded", "warned"), _record_grid())
+def test_each_item_record_decides_scope_and_warning(
+    monkeypatch, catalogue: CatalogueSnapshot, query, items, excluded, warned
+):
+    """A source or organisation item the dictionary resolves is left out and an item the
+    read calls other is not; only an organisation named by its bare name warns on a reading
+    that counts it as a donor, naming only it."""
+    phrase = query.removeprefix("ODA to Nigeria ")
+    reading, scope, response, ids = _answer_through_raw_door(
+        monkeypatch, catalogue, query, _read((phrase, items))
+    )
+    mentions = [_out(name) for name in excluded]
+
+    _assert_scope(scope, mentions)
+    named = _named_as_party(response, ids, mentions)
+    assert sorted(name for _, names in named for name in names) == sorted(warned)
+    assert [s.sources_alone for s in reading.left_out] == [bool(excluded)]
+
+
+def test_a_bare_organisation_exclusion_keys_apart_from_a_publisher_exclusion(
+    catalogue: CatalogueSnapshot,
+):
+    """ "Excluding the World Bank" and "excluding data from the World Bank" blank to one
+    text, and only the first warns that an answer counts the World Bank as a donor, so the
+    raw-text door's layer-2 key states the first stretch and keys the two apart."""
+    extraction = Extraction(
+        kind="resolution",
+        variables=["ODA"],
+        entities=[ExtractedEntity(text="Nigeria", span="Nigeria")],
+    )
+    bare, publisher = (
+        _layer2_key(
+            query,
+            extraction,
+            catalogue,
+            exclusions=[Exclusion(phrase=phrase, items=[item])],
+        )
+        for query, phrase, item in (
+            ("ODA to Nigeria excluding the World Bank", "excluding the World Bank", _WB),
+            ("ODA to Nigeria excluding data from the World Bank", "excluding data", _WB_DATA),
+        )
+    )
+
+    assert bare is not None
+    assert publisher is not None
+    assert bare != publisher

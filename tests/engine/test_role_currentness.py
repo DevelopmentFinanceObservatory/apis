@@ -373,7 +373,6 @@ def test_a_population_over_five_thousand_members_refreshes_its_roles(monkeypatch
 
 _STAMP = IndexStamp(
     graph_endpoint="test",
-    exported_at="2026-01-01T00:00:00Z",
     code_counts={},
     statvar_shape_counts={},
     content_hash="test-hash",

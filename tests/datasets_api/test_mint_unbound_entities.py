@@ -379,7 +379,10 @@ def test_a_mint_binding_no_place_serves_the_default_scope_search_resolves(
     every_place = full_list == "answers" or stat_var == _WORLD
     # Search takes the default place scope from the same rule over the same mixer.
     scope = read_default_presence(
-        graph=_graph(), availability=ScopeAvailability(data=_SUBJECT_DATA), stat_vars=[stat_var]
+        graph=_graph(),
+        availability=ScopeAvailability(data=_SUBJECT_DATA),
+        stat_vars=[stat_var],
+        consulted=[stat_var],
     ).scope(stat_var)
     minted: list[httpx.Request] = []
 

@@ -45,6 +45,7 @@ from datasets_api.analysis import (
 )
 from datasets_api.analysis_roots import (
     LiveRootSource,
+    Needs,
     frame_from_frame_layout,
     frame_ref_for,
     frame_ref_under,
@@ -220,10 +221,19 @@ def _served(monkeypatch: pytest.MonkeyPatch, **served: str) -> None:
     )
 
 
-def _as_resolved(self: object, resolved: ResolvedRoot, **_: object) -> ResolvedRoot:
-    """`LiveRootSource._carried_out` for a test whose `_at_version` or `_read_of` returns the
-    resolved root itself."""
-    return resolved
+def _plans_as_resolved(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Plan each root as a test's `_at_version` or `_read_of` returns it, the resolved root
+    itself, which the final step returns as it is (`LiveRootSource._planned`,
+    `LiveRootSource._final`). A head only a settle names still waits on it (`Needs`)."""
+
+    def planned(self: LiveRootSource, root: Any, **kw: Any) -> Any:
+        try:
+            return self._resolution(root, effects=[], **kw)
+        except analysis_roots._SettleNeeded as needed:
+            return Needs(kind="head", served=needed.served)
+
+    monkeypatch.setattr(LiveRootSource, "_planned", planned)
+    monkeypatch.setattr(LiveRootSource, "_final", lambda self, resolved: resolved)
 
 
 def test_a_dataset_s_newest_roots_settle_its_head_once_and_read_it_as_pinned_roots(
@@ -250,7 +260,7 @@ def test_a_dataset_s_newest_roots_settle_its_head_once_and_read_it_as_pinned_roo
     monkeypatch.setattr(analysis_roots, "fresh_head_version", lambda *_, **__: None)
     monkeypatch.setattr(analysis_roots, "settle_head", settle)
     monkeypatch.setattr(LiveRootSource, "_at_version", at_version)
-    monkeypatch.setattr(LiveRootSource, "_carried_out", _as_resolved)
+    _plans_as_resolved(monkeypatch)
     roots = LiveRootSource(deps=Unwired("deps"), recipes=Unwired("recipes"))  # ty: ignore[invalid-argument-type]
 
     roots.resolve(SpecRoot(spec_id=_SPEC), latest=False, trace_id=None)
@@ -280,7 +290,7 @@ def test_a_source_given_settled_versions_names_every_unsettled_head_and_reads_no
         "_at_version",
         lambda self, root, **_: ResolvedRoot(frame=pair, dataset=pair, record={}, rendering={}),
     )
-    monkeypatch.setattr(LiveRootSource, "_carried_out", _as_resolved)
+    _plans_as_resolved(monkeypatch)
     monkeypatch.setattr(analysis_roots, "fresh_head_version", lambda *_, **__: None)
     monkeypatch.setattr(analysis_roots, "settle_head", Unwired("settle_head"))
     roots = LiveRootSource(
@@ -511,7 +521,7 @@ def test_a_spec_root_records_the_default_enrichment_of_the_version_it_reads(
         )
 
     monkeypatch.setattr(LiveRootSource, "_read_of", stored_rendering)
-    monkeypatch.setattr(LiveRootSource, "_carried_out", _as_resolved)
+    _plans_as_resolved(monkeypatch)
     roots = LiveRootSource(deps=Unwired("deps"), recipes=Unwired("recipes"))  # ty: ignore[invalid-argument-type]
 
     resolved = roots.resolve(SpecRoot(spec_id=_SPEC), latest=False, trace_id=None)
@@ -1146,7 +1156,7 @@ def test_a_spec_root_that_selects_columns_is_one_read_of_the_posted_list(
         )
 
     monkeypatch.setattr(LiveRootSource, "_read_of", stored_rendering)
-    monkeypatch.setattr(LiveRootSource, "_carried_out", _as_resolved)
+    _plans_as_resolved(monkeypatch)
     roots = LiveRootSource(deps=Unwired("deps"), recipes=Unwired("recipes"))  # ty: ignore[invalid-argument-type]
 
     resolved = roots.resolve(
@@ -1988,7 +1998,7 @@ def test_a_stored_head_revoked_under_one_posted_id_refuses_that_id_alone(
             frame=pair, dataset=pair, record={}, rendering=dict(root.rendering)
         ),
     )
-    monkeypatch.setattr(LiveRootSource, "_carried_out", _as_resolved)
+    _plans_as_resolved(monkeypatch)
     roots = LiveRootSource(deps=Unwired("deps"), recipes=Unwired("recipes"))  # ty: ignore[invalid-argument-type]
 
     with pytest.raises(SnapshotRevoked):

@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import asyncio
+import gc
 import logging
 import threading
 import time
+import weakref
 
 import pytest
 
+import dfo_platform.heap as heap
 from graph_generation.provider import GraphGeneration
 from graph_generation.source import GenerationReadResult, GenerationSourceError
 
@@ -130,6 +133,35 @@ def test_token_change_clears_registered_caches_exactly_once() -> None:
 
     provider.refresh_now()
     assert clear_calls[0] == 1
+
+
+class _CachedEntry:
+    """A cache entry in a reference cycle, as a cached graph read may form."""
+
+    def __init__(self) -> None:
+        self.cycle = self
+
+
+def test_token_change_leaves_a_refreeze_that_collects_the_cleared_caches() -> None:
+    """A token change clears the caches and marks a heap refreeze due, so the next recheck
+    tick collects their frozen cycles before the hourly refreeze."""
+    clock = _FakeClock()
+    source = _ScriptedSource(
+        [GenerationReadResult(token="rev-a"), GenerationReadResult(token="rev-b")]
+    )
+    provider = GraphGeneration(source=source, clock=clock, poll_interval=1_000_000.0)
+    cache = {"entry": _CachedEntry()}
+    cleared = weakref.ref(cache["entry"])
+    provider.register("cache", stats=lambda: {"entries": len(cache)}, clear=cache.clear)
+    provider.refresh_now()
+    heap.freeze_heap()
+
+    provider.refresh_now()  # The token changes from rev-a to rev-b.
+    gc.collect()
+    assert cleared() is not None
+    heap.refreeze_if_due()
+
+    assert cleared() is None
 
 
 def test_token_change_contains_one_raising_clear_and_clears_the_rest(

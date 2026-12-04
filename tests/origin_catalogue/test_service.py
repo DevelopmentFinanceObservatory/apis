@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import gc
 import json
+import weakref
 from pathlib import Path
 
 import pytest
 
 import origin_catalogue.service as service_module
+from dfo_platform.heap import freeze_heap, unfreeze_heap
 from origin_catalogue.artifact import (
     CatalogueArtifactError,
     CatalogueTooLargeError,
@@ -123,6 +126,7 @@ def test_reload_over_budget_keeps_the_last_good_snapshot(tmp_path: Path) -> None
         + build.manifest.un_mirror.resident_bytes
         + build.manifest.arc_tables.resident_bytes
         + build.manifest.families.resident_bytes
+        + build.manifest.walk_pages.resident_bytes
     )
     now = [0.0]
     service = CatalogueService(
@@ -145,6 +149,104 @@ def test_snapshot_current_waits_for_a_published_build(tmp_path: Path) -> None:
     publish_sample(uri, build_id="build-b")
     assert service.snapshot_current().build_id == "build-b"
     assert service.snapshot().build_id == "build-b"
+
+
+class _CycledBuild:
+    """A loaded build in a reference cycle, as a view or cache it holds may form. A
+    `CatalogueSnapshot` has slots and no weak reference, so this stands in for it."""
+
+    def __init__(self, snapshot: CatalogueSnapshot) -> None:
+        self.build_id = snapshot.build_id
+        self.built_at = snapshot.built_at
+        self.probe_cycle = [self]
+
+
+def _cycled_service(tmp_path: Path, now: list[float]) -> tuple[CatalogueService, str]:
+    uri = _uri(tmp_path)
+    publish_sample(uri)
+    service = CatalogueService(
+        artifact_uri=uri,
+        recheck_seconds=10,
+        clock=lambda: now[0],
+        loader=lambda u: _CycledBuild(load_catalogue(u)),  # ty: ignore[invalid-argument-type]
+    )
+    return service, uri
+
+
+def test_a_recheck_swap_collects_a_frozen_cycle_holding_the_replaced_build(
+    tmp_path: Path,
+) -> None:
+    """Under a frozen heap (`dfo_platform.heap.freeze_heap`), a reference cycle that holds
+    the replaced build is collected by the recheck that swaps it, and the heap is frozen."""
+    now = [0.0]
+    service, uri = _cycled_service(tmp_path, now)
+    replaced = weakref.ref(service.snapshot())
+    publish_sample(uri, build_id="build-b")
+    freeze_heap()
+    try:
+        now[0] = 11.0
+        service.snapshot()
+        service.close()
+
+        assert service.snapshot().build_id == "build-b"
+        assert replaced() is None
+        # The frozen generation outnumbers the tracked objects the collector walks.
+        assert gc.get_freeze_count() > len(gc.get_objects())
+    finally:
+        unfreeze_heap()
+
+
+class _CachedEntry:
+    """A cache entry in a reference cycle, as a member group or page may form."""
+
+    def __init__(self) -> None:
+        self.cycle = self
+
+
+def test_a_recheck_swap_collects_a_frozen_cache_its_swap_callback_drops(tmp_path: Path) -> None:
+    """The refreeze runs after the `on_swap` callbacks, so a cyclic cache entry a callback
+    drops is collected rather than frozen again."""
+    now = [0.0]
+    uri = _uri(tmp_path)
+    publish_sample(uri)
+    service = CatalogueService(artifact_uri=uri, recheck_seconds=10, clock=lambda: now[0])
+    cache = {"entry": _CachedEntry()}
+    dropped = weakref.ref(cache["entry"])
+    service.on_swap(cache.clear)
+    publish_sample(uri, build_id="build-b")
+    freeze_heap()
+    try:
+        now[0] = 11.0
+        service.snapshot()
+        service.close()
+
+        assert service.snapshot().build_id == "build-b"
+        assert dropped() is None
+    finally:
+        unfreeze_heap()
+
+
+def test_a_swap_through_snapshot_current_leaves_the_collection_to_the_next_recheck(
+    tmp_path: Path,
+) -> None:
+    """`snapshot_current` runs on a request path, so its swap skips the full collection,
+    and the next recheck, whose pointer has not moved, runs it."""
+    now = [0.0]
+    service, uri = _cycled_service(tmp_path, now)
+    replaced = weakref.ref(service.snapshot())
+    publish_sample(uri, build_id="build-b")
+    freeze_heap()
+    try:
+        assert service.snapshot_current().build_id == "build-b"
+        assert replaced() is not None
+
+        now[0] = 11.0
+        service.snapshot()
+        service.close()
+
+        assert replaced() is None
+    finally:
+        unfreeze_heap()
 
 
 def test_get_catalogue_service_requires_the_uri(monkeypatch: pytest.MonkeyPatch) -> None:

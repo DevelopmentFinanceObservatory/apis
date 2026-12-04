@@ -45,7 +45,7 @@ from materialise.recipes import (
     resolve_entity_currencies,
 )
 from search.engine.clients.graph import Facet
-from search.engine.degraded_reads import note_lost_read
+from search.engine.degraded_reads import note_lost_read, note_unsettled_scope
 from search.engine.departures import (
     conversion_period_fact,
     deflator_omission_fact,
@@ -473,6 +473,7 @@ def _decide_group(
                 coverage=coverage,
                 settle=False,
                 deadline=deadline,
+                on_unsettled_scope=note_unsettled_scope,
             )
         except (FacetNotAvailableError, DefaultFacetUndefinedError) as exc:
             last_unavailable = exc

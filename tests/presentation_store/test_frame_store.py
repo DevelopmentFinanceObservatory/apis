@@ -344,6 +344,9 @@ class _FakeGraphReader:
     def generation_stamp(self) -> GenerationStamp:
         return self._generation.stamp()
 
+    def source_key(self) -> str:
+        return "frame-store-graph"
+
     def node_label(self, dcid: str) -> str | None:
         raise NotImplementedError("not exercised by LiveFrameStore")
 
@@ -3512,7 +3515,6 @@ def _code_index(rows: Sequence[CodeRow]) -> CodeIndex:
     return CodeIndex(
         stamp=IndexStamp(
             graph_endpoint="test",
-            exported_at="2026-01-01T00:00:00Z",
             code_counts={},
             statvar_shape_counts={},
             content_hash="test",

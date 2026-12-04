@@ -8,6 +8,7 @@ import pytest
 
 from statvar_members.enumerate import (
     _EXTRA_CANDIDATE_PROBE_BUDGET,
+    _REPROBE_BUDGET,
     CANDIDATE_CAP,
     Member,
     MemberEnumerationTooLarge,
@@ -15,11 +16,15 @@ from statvar_members.enumerate import (
     MemberRoleDisagreement,
     MultiValuedConstraint,
     NotAStatisticalVariable,
+    SlotBinding,
+    _Confirmer,
     enumerate_members,
+    group_of_arcs,
 )
 from statvar_members.types import UNRESOLVED_NODE, FiveTuple
 
 from .conftest import (
+    _KENYA_LIFE_EXPECTANCY_ARCS,
     FakeMemberArcReader,
     FakeSubjectPage,
     FlakyMemberArcReader,
@@ -147,8 +152,8 @@ def test_value_bound_slot_matching_nothing_returns_an_empty_group():
 
 
 def test_a_multi_valued_constraint_matching_the_ask_raises():
-    # The bound value matches the first of two gender values. A Member cannot
-    # represent the second, so the candidate must raise instead of losing it.
+    # The bound value matches one of two gender values and no root dominates the
+    # candidate, so the walk refuses it.
     reader = FakeMemberArcReader(
         arcs={
             "LifeExpectancy_Person_Male": {
@@ -203,6 +208,540 @@ def test_a_multi_valued_constraint_not_matching_the_ask_is_excluded_not_raised()
     )
 
     assert group.members == ()
+
+
+def _count_arcs(**constraints: tuple[str, ...]) -> dict[str, tuple[str, ...]]:
+    return {
+        "typeOf": ("StatisticalVariable",),
+        "populationType": ("Person",),
+        "measuredProperty": ("count",),
+        "statType": ("measuredValue",),
+        "measurementQualifier": (),
+        "measurementDenominator": (),
+        "constraintProperties": tuple(constraints),
+        "observationProperties": (),
+        **constraints,
+    }
+
+
+_CONFLICTED = "Count_Person_Female_RaceConflict"
+_COUNT_FAMILY = {
+    "Count_Person": _count_arcs(),
+    "Count_Person_Female": _count_arcs(gender=("Female",)),
+    _CONFLICTED: _count_arcs(gender=("Female",), race=("RaceA", "RaceB")),
+}
+
+
+def _walk(walk: str, arcs: dict, slots: dict[str, SlotBinding]):
+    """Walk `arcs` through the graph walk, through `group_of_arcs`, or through a graph walk
+    whose first batch read drops `_CONFLICTED`'s `race` arc."""
+    if walk == "arcs":
+        return group_of_arcs(_COUNT_FIVE_TUPLE, arcs, slots=slots)
+    reader = (
+        FlakyMemberArcReader(arcs=arcs, drop_first_batch={_CONFLICTED: "race"})
+        if walk == "graph-dropping-the-conflict"
+        else FakeMemberArcReader(arcs=arcs)
+    )
+    return enumerate_members(five_tuple=_COUNT_FIVE_TUPLE, slots=slots, graph=reader)
+
+
+@pytest.mark.parametrize("walk", ["graph", "arcs", "graph-dropping-the-conflict"])
+@pytest.mark.parametrize(
+    ("gender", "root"), [(_UNBOUND, "Count_Person"), (("value", "Female"), "Count_Person_Female")]
+)
+def test_a_multi_valued_member_a_confirmed_root_dominates_is_set_aside(walk, gender, root):
+    """A batch read that drops the conflicted arc makes the candidate an absence suspect, and
+    the re-read that shows both values sets it aside as the first read would have."""
+    slots: dict[str, SlotBinding] = {"gender": gender, "race": _UNBOUND}
+
+    group = _walk(walk, _COUNT_FAMILY, slots)
+
+    assert [member.stat_var for member in group.members] == [root]
+    assert group.root_confirmed is True
+    assert group.multi_valued_candidates == (_CONFLICTED,)
+    assert _CONFLICTED not in group.family
+
+
+_GENDER_CONFLICTED = "Count_Person_Female_GenderConflict"
+
+
+@pytest.mark.parametrize("walk", ["graph", "arcs"])
+@pytest.mark.parametrize(
+    ("arcs", "slots", "conflict"),
+    [
+        # The ask is the conflicted member's own identity, so it would be the root.
+        (
+            _COUNT_FAMILY,
+            {"gender": ("value", "Female"), "race": ("value", "RaceA")},
+            (_CONFLICTED, "race"),
+        ),
+        # Every member conflicts, so no confirmed root dominates any of them.
+        (
+            {
+                _CONFLICTED: _COUNT_FAMILY[_CONFLICTED],
+                "Count_Person_Male_RaceConflict": _count_arcs(
+                    gender=("Male",), race=("RaceA", "RaceB")
+                ),
+            },
+            {"gender": _UNBOUND, "race": _UNBOUND},
+            (_CONFLICTED, "race"),
+        ),
+        # A root confirms, and the conflicted member holds the root's own keys, so it may be
+        # a twin of the root.
+        (
+            {
+                "Count_Person_Female": _COUNT_FAMILY["Count_Person_Female"],
+                _GENDER_CONFLICTED: _count_arcs(gender=("Female", "Male")),
+            },
+            {"gender": ("value", "Female"), "race": _UNBOUND},
+            (_GENDER_CONFLICTED, "gender"),
+        ),
+        # The same twin with the bound value listed second.
+        (
+            {
+                "Count_Person_Female": _COUNT_FAMILY["Count_Person_Female"],
+                _GENDER_CONFLICTED: _count_arcs(gender=("Male", "Female")),
+            },
+            {"gender": ("value", "Female"), "race": _UNBOUND},
+            (_GENDER_CONFLICTED, "gender"),
+        ),
+        # The conflicted member is the only root, so leaving it out would answer from the
+        # deeper race split.
+        (
+            {
+                _GENDER_CONFLICTED: _count_arcs(gender=("Female", "Male")),
+                "Count_Person_Female_RaceA": _count_arcs(gender=("Female",), race=("RaceA",)),
+            },
+            {"gender": ("value", "Female"), "race": _UNBOUND},
+            (_GENDER_CONFLICTED, "gender"),
+        ),
+        # A `set`-bound slot lets no root prove the family, so the conflicted race split
+        # beside its siblings would leave the family short.
+        (
+            {
+                "Count_Person_Female": _COUNT_FAMILY["Count_Person_Female"],
+                "Count_Person_Male": _count_arcs(gender=("Male",)),
+                _CONFLICTED: _COUNT_FAMILY[_CONFLICTED],
+            },
+            {"gender": ("set", ("Female", "Male")), "race": _UNBOUND},
+            (_CONFLICTED, "race"),
+        ),
+    ],
+    ids=[
+        "own-identity",
+        "every-member-conflicts",
+        "twin-of-a-confirmed-root",
+        "twin-with-the-bound-value-second",
+        "conflicted-root-above-deeper-members",
+        "deeper-member-under-a-set-bound-slot",
+    ],
+)
+def test_a_multi_valued_member_no_confirmed_root_dominates_still_raises(
+    walk, arcs, slots, conflict
+):
+    with pytest.raises(MultiValuedConstraint) as excinfo:
+        _walk(walk, arcs, slots)
+
+    assert (excinfo.value.stat_var, excinfo.value.property) == conflict
+
+
+@pytest.mark.parametrize("walk", ["graph", "arcs"])
+def test_a_multi_valued_member_outside_the_elected_role_class_is_not_listed(walk):
+    flow = "Count_Person_Female_RaceConflict_ToDestination"
+    arcs = {
+        **_COUNT_FAMILY,
+        flow: {
+            **_count_arcs(gender=("Female",), race=("RaceA", "RaceB")),
+            "observationProperties": ("destination",),
+        },
+    }
+
+    group = _walk(walk, arcs, {"gender": ("value", "Female"), "race": _UNBOUND})
+
+    assert [member.stat_var for member in group.members] == ["Count_Person_Female"]
+    assert group.multi_valued_candidates == (_CONFLICTED,)
+
+
+class _RecordingReader(FlakyMemberArcReader):
+    """Records the dcids of each forward read."""
+
+    def __init__(self, **kwargs) -> None:
+        super().__init__(**kwargs)
+        self.reads: list[tuple[str, ...]] = []
+
+    def node_arcs_many(self, dcids, **kwargs):
+        self.reads.append(tuple(dcids))
+        return super().node_arcs_many(dcids, **kwargs)
+
+
+_DESTINATION_ROOT = "Count_Person_Female_ToDestination"
+_ORIGIN_CONFLICT = "Count_Person_GenderConflict_FromOrigin"
+
+
+@pytest.mark.parametrize(
+    ("walk", "read_alone"),
+    [("graph", False), ("graph-dropping-the-roles", True), ("arcs", False)],
+)
+def test_a_root_keyed_conflict_outside_the_elected_role_class_leaves_the_root(walk, read_alone):
+    """The origin-only candidate holds the root's constraint keys and both genders, but its
+    roles place no destination, so whichever gender it held the election would not read it.
+    A batch read that drops its roles shows nothing about them, so the walk reads it alone
+    before setting it aside."""
+    arcs = {
+        _DESTINATION_ROOT: {
+            **_count_arcs(gender=("Female",)),
+            "observationProperties": ("destination",),
+        },
+        _ORIGIN_CONFLICT: {
+            **_count_arcs(gender=("Female", "Male")),
+            "observationProperties": ("origin",),
+        },
+    }
+    slots: dict[str, SlotBinding] = {"gender": ("value", "Female")}
+    reader = _RecordingReader(
+        arcs=arcs,
+        drop_first_batch=(
+            {_ORIGIN_CONFLICT: "observationProperties"}
+            if walk == "graph-dropping-the-roles"
+            else None
+        ),
+    )
+
+    if walk == "arcs":
+        group = group_of_arcs(_COUNT_FIVE_TUPLE, arcs, slots=slots, role_keys=("destination",))
+    else:
+        group = enumerate_members(
+            five_tuple=_COUNT_FIVE_TUPLE, slots=slots, graph=reader, role_keys=("destination",)
+        )
+
+    assert [member.stat_var for member in group.members] == [_DESTINATION_ROOT]
+    assert group.family == (_DESTINATION_ROOT,)
+    assert group.multi_valued_candidates == ()
+    assert ((_ORIGIN_CONFLICT,) in reader.reads) is read_alone
+
+
+class _VanishingReader(FlakyMemberArcReader):
+    """Reads `vanish` in a batch, but finds no node for it read alone."""
+
+    def __init__(self, *, vanish: str, **kwargs) -> None:
+        super().__init__(**kwargs)
+        self._vanish = vanish
+
+    def node_arcs_many(self, dcids, **kwargs):
+        if list(dcids) == [self._vanish]:
+            return {self._vanish: None}
+        return super().node_arcs_many(dcids, **kwargs)
+
+
+@pytest.mark.parametrize(
+    ("roles", "drop_roles", "budget", "outcome"),
+    [
+        (("destination",), False, 0, "refused"),
+        (("origin",), True, 0, "undismissed"),
+        (("origin",), True, 1, "undismissed"),
+    ],
+    ids=["roles-place-the-destination", "roles-past-the-budget", "no-node-read-alone"],
+)
+def test_a_root_keyed_conflict_the_election_may_read_still_blocks(
+    monkeypatch: pytest.MonkeyPatch,
+    roles: tuple[str, ...],
+    drop_roles: bool,
+    budget: int,
+    outcome: str,
+):
+    """A conflict whose roles place the destination may be a twin of the root, and so may
+    one whose roles no read showed. The walk refuses the first, a settled refusal. Past the
+    role budget the second's roles rest on a batch read, so the walk leaves it undismissed
+    for a later walk to read, and so it leaves a conflict a batch read showed but whose read
+    alone finds no node."""
+    monkeypatch.setattr("statvar_members.enumerate._ROLE_PROBE_BUDGET", budget)
+    arcs = {
+        _DESTINATION_ROOT: {
+            **_count_arcs(gender=("Female",)),
+            "observationProperties": ("destination",),
+        },
+        _ORIGIN_CONFLICT: {
+            **_count_arcs(gender=("Female", "Male")),
+            "observationProperties": roles,
+        },
+    }
+    reader = _VanishingReader(
+        vanish=_ORIGIN_CONFLICT if outcome == "undismissed" else "",
+        arcs=arcs,
+        drop_always={_ORIGIN_CONFLICT: "observationProperties"} if drop_roles else None,
+    )
+
+    def walk():
+        return enumerate_members(
+            five_tuple=_COUNT_FIVE_TUPLE,
+            slots={"gender": ("value", "Female")},
+            graph=reader,
+            role_keys=("destination",),
+        )
+
+    if outcome == "refused":
+        with pytest.raises(MultiValuedConstraint) as excinfo:
+            walk()
+        assert excinfo.value.stat_var == _ORIGIN_CONFLICT
+        assert excinfo.value.conflict_role_reads == int(drop_roles)
+        return
+    group = walk()
+    assert [member.stat_var for member in group.members] == [_DESTINATION_ROOT]
+    assert group.undismissed_candidates == (_ORIGIN_CONFLICT,)
+    assert group.undismissed_rereadable
+    assert group.multi_valued_candidates == ()
+
+
+class _BatchDropsReader(FakeMemberArcReader):
+    """Drops the arcs `properties` names of `dropped` from every batch read; a read of it
+    alone shows them. Records the dcids each read alone names."""
+
+    def __init__(self, *, dropped: str, properties: tuple[str, ...], **kwargs) -> None:
+        super().__init__(**kwargs)
+        self._dropped = dropped
+        self._properties = properties
+        self.alone: list[str] = []
+
+    def node_arcs_many(self, dcids, **kwargs):
+        read = super().node_arcs_many(dcids, **kwargs)
+        if len(dcids) == 1:
+            self.alone.append(dcids[0])
+        arcs = read.get(self._dropped)
+        if len(dcids) > 1 and arcs is not None:
+            read[self._dropped] = {**arcs, **dict.fromkeys(self._properties, ())}
+        return read
+
+
+@pytest.mark.parametrize(
+    ("type_of", "qualifier", "outcome"),
+    [
+        (("StatisticalVariable",), (), MultiValuedConstraint),
+        (("Topic",), (), None),
+        ((), (), NotAStatisticalVariable),
+        (("StatisticalVariable",), ("Annual",), None),
+    ],
+    ids=[
+        "a-stat-var-refuses",
+        "no-stat-var-drops-out",
+        "no-type-refuses-as-no-stat-var",
+        "no-member-drops-out",
+    ],
+)
+def test_a_root_keyed_conflict_read_alone_is_confirmed_with_its_type_trusted(
+    type_of: tuple[str, ...], qualifier: tuple[str, ...], outcome: type[Exception] | None
+):
+    """Batch reads drop the conflict's `typeOf`, roles and qualifier, so the walk reads it
+    alone. Its roles there place the destination, so as a StatVar it may be a twin of the
+    root and refuses. A read alone naming another type shows it is no StatVar, so it drops
+    out, and one naming no type refuses as no StatVar, as a trusted read of a winner does.
+    One whose qualifier the ask does not name is no member, so it drops out too."""
+    arcs = {
+        _DESTINATION_ROOT: {
+            **_count_arcs(gender=("Female",)),
+            "observationProperties": ("destination",),
+        },
+        _ORIGIN_CONFLICT: {
+            **_count_arcs(gender=("Female", "Male")),
+            "typeOf": type_of,
+            "measurementQualifier": qualifier,
+            "observationProperties": ("destination",),
+        },
+    }
+
+    def walk():
+        return enumerate_members(
+            five_tuple=_COUNT_FIVE_TUPLE,
+            slots={"gender": ("value", "Female")},
+            graph=_BatchDropsReader(
+                dropped=_ORIGIN_CONFLICT,
+                properties=("typeOf", "observationProperties", "measurementQualifier"),
+                arcs=arcs,
+            ),
+            role_keys=("destination",),
+        )
+
+    if outcome is not None:
+        with pytest.raises(outcome) as excinfo:
+            walk()
+        assert excinfo.value.stat_var == _ORIGIN_CONFLICT
+        return
+    group = walk()
+    assert [member.stat_var for member in group.members] == [_DESTINATION_ROOT]
+    assert group.undismissed_candidates == ()
+    assert group.multi_valued_candidates == ()
+    assert group.conflict_role_reads == 1
+
+
+_FEMALE_RACE = "Count_Person_Female_RaceA_ToDestination"
+
+
+@pytest.mark.parametrize(
+    ("root", "qualifier", "budget", "outcome"),
+    [
+        (_DESTINATION_ROOT, (), None, "refused"),
+        (_DESTINATION_ROOT, ("Annual",), None, "dropped"),
+        (_DESTINATION_ROOT, ("Annual",), 0, "undismissed"),
+        (_FEMALE_RACE, (), None, "refused"),
+        (_FEMALE_RACE, ("Annual",), None, "dropped"),
+        (_FEMALE_RACE, ("Annual",), 0, "undismissed"),
+    ],
+    ids=[
+        "root-conflict-refuses",
+        "root-no-member-drops-out",
+        "root-past-the-budget",
+        "rootless-conflict-refuses",
+        "rootless-no-member-drops-out",
+        "rootless-past-the-budget",
+    ],
+)
+def test_a_conflict_refuses_only_on_a_trusted_read(
+    monkeypatch: pytest.MonkeyPatch,
+    root: str,
+    qualifier: tuple[str, ...],
+    budget: int | None,
+    outcome: str,
+):
+    """Batch reads show the conflict's roles but drop its qualifier, so it looks a member
+    with two genders, under a confirmed root or with none. Before it refuses the walk, the
+    walk reads it alone: a conflict there refuses, settled; a qualifier the ask does not name
+    shows it is no member, and it drops out. Past the budget it rests on its batch reads, so
+    the walk leaves it undismissed for a later walk to read."""
+    if budget is not None:
+        monkeypatch.setattr("statvar_members.enumerate._CONFLICT_PROBE_BUDGET", budget)
+    arcs = {
+        _DESTINATION_ROOT: {
+            **_count_arcs(gender=("Female",)),
+            "observationProperties": ("destination",),
+        },
+        _FEMALE_RACE: {
+            **_count_arcs(gender=("Female",), race=("RaceA",)),
+            "observationProperties": ("destination",),
+        },
+        _ORIGIN_CONFLICT: {
+            **_count_arcs(gender=("Female", "Male")),
+            "measurementQualifier": qualifier,
+            "observationProperties": ("destination",),
+        },
+    }
+    reader = _BatchDropsReader(
+        dropped=_ORIGIN_CONFLICT,
+        properties=("measurementQualifier",),
+        arcs={dcid: arcs[dcid] for dcid in (root, _ORIGIN_CONFLICT)},
+    )
+
+    def walk():
+        return enumerate_members(
+            five_tuple=_COUNT_FIVE_TUPLE,
+            slots={"gender": ("value", "Female"), "race": _UNBOUND},
+            graph=reader,
+            role_keys=("destination",),
+        )
+
+    if outcome == "refused":
+        with pytest.raises(MultiValuedConstraint) as excinfo:
+            walk()
+        assert excinfo.value.stat_var == _ORIGIN_CONFLICT
+        assert reader.alone.count(_ORIGIN_CONFLICT) == 1
+        return
+    group = walk()
+    assert [member.stat_var for member in group.members] == [root]
+    assert group.root_confirmed is (root == _DESTINATION_ROOT)
+    assert group.multi_valued_candidates == ()
+    if outcome == "dropped":
+        assert group.undismissed_candidates == ()
+        assert reader.alone.count(_ORIGIN_CONFLICT) == 1
+        return
+    assert group.undismissed_candidates == (_ORIGIN_CONFLICT,)
+    assert group.undismissed_rereadable
+    assert _ORIGIN_CONFLICT not in reader.alone
+
+
+def test_a_conflict_past_the_role_budget_leaves_later_ones_to_their_held_reads(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """The role budget is spent before the first root-keyed conflict, whose roles stay
+    unread on a batch read, so the walk leaves it for a later walk. The walk goes on past it:
+    the second, also batch-read, counts among the conflicts that needed a read alone, and
+    the third, held complete, needed none and is the settled refusal."""
+    monkeypatch.setattr("statvar_members.enumerate._ROLE_PROBE_BUDGET", 0)
+    unread, later, held = (
+        "Count_Person_GenderConflict_A",
+        "Count_Person_GenderConflict_B",
+        "Count_Person_GenderConflict_C",
+    )
+    arcs = {
+        "Count_Person_Female": _count_arcs(gender=("Female",)),
+        unread: _count_arcs(gender=("Female", "Male")),
+        later: _count_arcs(gender=("Female", "Male")),
+        held: _count_arcs(gender=("Female", "Male")),
+    }
+
+    class _HeldReader(FakeMemberArcReader):
+        def arcs_complete(self, dcid: str) -> bool:
+            return dcid == held
+
+    with pytest.raises(MultiValuedConstraint) as excinfo:
+        enumerate_members(
+            five_tuple=_COUNT_FIVE_TUPLE,
+            slots={"gender": ("value", "Female")},
+            graph=_HeldReader(arcs=arcs),
+        )
+
+    assert (excinfo.value.stat_var, excinfo.value.conflict_role_reads) == (held, 2)
+
+
+def test_a_firm_read_of_a_conflict_replaces_one_resting_on_an_unresolved_value():
+    confirmer = _Confirmer(
+        five_tuple=_COUNT_FIVE_TUPLE, slots={"gender": ("value", "Female"), "race": _UNBOUND}
+    )
+
+    confirmer.confirm(_CONFLICTED, _count_arcs(gender=("Female",), race=("RaceA", UNRESOLVED_NODE)))
+    confirmer.confirm(_CONFLICTED, _count_arcs(gender=("Female",), race=("RaceA", "RaceB")))
+
+    assert not confirmer.conflicts[_CONFLICTED].error.rests_on_unresolved_value
+
+
+def test_a_conflict_keeps_the_keys_of_its_fullest_read():
+    """A read naming fewer constraint keys than another read of the same node would make the
+    candidate look root-keyed, so the keys of every conflicted read are joined."""
+    confirmer = _Confirmer(
+        five_tuple=_COUNT_FIVE_TUPLE, slots={"gender": ("value", "Female"), "race": _UNBOUND}
+    )
+    full = _count_arcs(gender=("Female", "Male"), race=("RaceA",))
+    shrunken = {**full, "constraintProperties": ("gender",)}
+
+    confirmer.confirm(_GENDER_CONFLICTED, shrunken)
+    confirmer.confirm(_GENDER_CONFLICTED, full)
+
+    assert confirmer.settle(
+        (_GENDER_CONFLICTED,), root_confirmed=True, proven_complete=True, role_keys=()
+    ).multi_valued == (_GENDER_CONFLICTED,)
+
+
+def test_a_multi_valued_member_another_constraint_rejects_is_rejected_not_set_aside():
+    """Its two races come first, but its gender fails the Female ask, so it is no member.
+    A graph walk's reverse filter never reads it, so the arcs walk carries the case."""
+    rejected = "Count_Person_Male_RaceConflict"
+    arcs = {**_COUNT_FAMILY, rejected: _count_arcs(race=("RaceA", "RaceB"), gender=("Male",))}
+
+    group = _walk("arcs", arcs, {"gender": ("value", "Female"), "race": _UNBOUND})
+
+    assert group.multi_valued_candidates == (_CONFLICTED,)
+    assert rejected not in group.family
+
+
+@pytest.mark.parametrize("walk", ["graph", "arcs"])
+@pytest.mark.parametrize("genders", [("Male", "Female"), ("Female", "Male")])
+def test_a_bound_property_with_two_values_admits_whatever_their_order(walk, genders):
+    conflicted = "Count_Person_GenderConflict_RaceA"
+    arcs = {
+        "Count_Person_Female": _COUNT_FAMILY["Count_Person_Female"],
+        conflicted: _count_arcs(gender=genders, race=("RaceA",)),
+    }
+
+    group = _walk(walk, arcs, {"gender": ("value", "Female"), "race": _UNBOUND})
+
+    assert group.multi_valued_candidates == (conflicted,)
 
 
 def test_five_tuple_with_no_statvars_at_all_returns_an_empty_group_not_an_exception():
@@ -1042,11 +1581,12 @@ def test_reverification_keeps_stable_winners_beyond_the_fallback_budget():
 
 
 def test_reverification_reports_only_suspicious_winners_beyond_fallback_budget():
-    """A batch degradation makes all 33 winners suspicious. The first 32
-    recover through their single-dcid fallbacks; the unprobed remainder is
-    still reported inconsistent."""
+    """A batch degradation makes every winner suspicious, one more than the fallback budget.
+    The first `_REPROBE_BUDGET` recover through their single-dcid fallbacks; the unprobed
+    remainder is still reported inconsistent, resting on its batch reads, so a later walk
+    can settle it."""
     arcs = {
-        f"Count_Person_Bucket{i:02d}": {
+        f"Count_Person_Bucket{i:03d}": {
             "typeOf": ("StatisticalVariable",),
             "populationType": ("Person",),
             "measuredProperty": ("count",),
@@ -1055,9 +1595,9 @@ def test_reverification_reports_only_suspicious_winners_beyond_fallback_budget()
             "measurementDenominator": (),
             "constraintProperties": ("bucket",),
             "observationProperties": (),
-            "bucket": (f"Bucket{i:02d}",),
+            "bucket": (f"Bucket{i:03d}",),
         }
-        for i in range(33)
+        for i in range(_REPROBE_BUDGET + 1)
     }
     reader = FlakyMemberArcReader(
         arcs=arcs,
@@ -1068,12 +1608,13 @@ def test_reverification_reports_only_suspicious_winners_beyond_fallback_budget()
         five_tuple=_COUNT_FIVE_TUPLE,
         slots={"bucket": _UNBOUND},
         graph=reader,
-        member_cap=40,
+        member_cap=_REPROBE_BUDGET + 8,
     )
 
-    assert len(group.members) == 32
-    assert group.inconsistent_candidates == ("Count_Person_Bucket32",)
-    assert reader.calls["node_arcs_many"] == 34
+    assert len(group.members) == _REPROBE_BUDGET
+    assert group.inconsistent_candidates == (f"Count_Person_Bucket{_REPROBE_BUDGET:03d}",)
+    assert group.undismissed_rereadable
+    assert reader.calls["node_arcs_many"] == _REPROBE_BUDGET + 2
 
 
 def test_candidate_missing_statistical_variable_raises_not_a_statistical_variable():
@@ -1501,7 +2042,7 @@ class _ProbeBudgetTrackingReader(FakeMemberArcReader):
         deadline: float | None = None,
     ) -> dict[str, dict[str, tuple[str, ...]] | None]:
         self.probe_budgets.append(individual_probe_budget)
-        self.calls["node_arcs_many"] += 1
+        self.count("node_arcs_many")
         result: dict[str, dict[str, tuple[str, ...]] | None] = {}
         probed = 0
         for dcid in dcids:
@@ -1546,3 +2087,42 @@ def test_extra_candidates_beyond_the_probe_budget_are_not_individually_probed():
         "Count_Person_Male",
         "Count_Person_Female",
     }
+
+
+@pytest.mark.parametrize(
+    ("missing", "budget", "too_large"),
+    [
+        ({"drop_always": {"LifeExpectancy_Person": "statType"}}, 0, False),
+        ({"drop_always": {"LifeExpectancy_Person": "statType"}}, _REPROBE_BUDGET, True),
+        ({"empty_always": ["LifeExpectancy_Person"]}, _REPROBE_BUDGET, True),
+    ],
+    ids=["root-past-the-reprobe-budget", "root-read-alone-contradicts", "root-read-as-no-node"],
+)
+def test_a_root_a_later_read_may_confirm_holds_back_the_member_cap(
+    monkeypatch: pytest.MonkeyPatch, missing: dict[str, object], budget: int, too_large: bool
+):
+    """Without the root `LifeExpectancy_Person`, the gender and age series are all members,
+    past a cap of two. A batch read that drops the root's `statType` arc, past the re-probe
+    budget, leaves a root a later read may confirm, which would dominate them, so the walk
+    returns its group with the root undismissed in place of the cap refusal. A read alone
+    that drops the arc too contradicts the reverse index, and a read with no probe budget
+    that finds no node settles the root's absence, so the cap refuses."""
+    monkeypatch.setattr("statvar_members.enumerate._REPROBE_BUDGET", budget)
+    reader = FlakyMemberArcReader(arcs=_KENYA_LIFE_EXPECTANCY_ARCS, **missing)
+
+    def walk():
+        return enumerate_members(
+            five_tuple=_KENYA_FIVE_TUPLE,
+            slots={"gender": _UNBOUND, "age": _UNBOUND},
+            graph=reader,
+            member_cap=2,
+        )
+
+    if too_large:
+        with pytest.raises(MemberEnumerationTooLarge):
+            walk()
+        return
+    group = walk()
+    assert len(group.members) > 2
+    assert group.undismissed_candidates == ("LifeExpectancy_Person",)
+    assert group.undismissed_rereadable

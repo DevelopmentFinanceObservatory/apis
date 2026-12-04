@@ -14,7 +14,7 @@ import pytest
 from dc_graph import SubjectPage
 from dc_graph.errors import GraphReadError
 from graph_release import rebuild
-from graph_release.declarations import Declarations
+from graph_release.declarations import WITHHOLD_DATASETS_ENV, Declarations, withhold_setting
 from graph_release.dfo import build_dfo_parts, dfo_inputs
 from graph_release.format import (
     DFO,
@@ -32,6 +32,8 @@ from tests.graph_release.recorded import (
     SLICE_DECLARATIONS,
     NoEntityPopulation,
     RecordedMixer,
+    iati_platform_parts,
+    slice_declarations_with_iati,
     slice_platform_parts,
 )
 from tests.graph_release.support import build_test_release
@@ -306,3 +308,42 @@ def test_the_graph_client_takes_the_lone_node_setting_only_from_a_tree_that_has_
 
     assert code == rebuild.GRAPH_UNAVAILABLE_EXIT
     assert {k: v for k, v in built[0].items() if k == "duplicate_lone_node_reads"} == expected
+
+
+class _RecordedGraphClient(RecordedMixer):
+    """`RecordedMixer` constructed and entered as `rebuild.main` builds a `GraphClient`."""
+
+    def __init__(self, **_kwargs):
+        super().__init__()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_exc):
+        return None
+
+
+def test_a_rebuild_with_the_builders_setting_replays_a_withheld_release(
+    tmp_path: Path, monkeypatch
+):
+    """A release the builder built with IATI withheld, from a graph that holds an IATI member's
+    series, rebuilds under the same `GRAPH_RELEASE_WITHHOLD_DATASETS` byte for byte."""
+    declared = slice_declarations_with_iati()
+    parts = iati_platform_parts(observed=True)
+    built = build_dfo_parts(
+        dfo_inputs(parts, withhold_setting(declared, "IATI")), SLICE_BASE_PARTIES
+    )
+    source = tmp_path / "deployed"
+    build_test_release(source.as_uri(), tables=parts.tables(), blobs=built.blobs())
+    stored = open_release(source.as_uri(), local_dir=tmp_path / "stored").manifest
+    monkeypatch.setattr(rebuild, "GraphClient", _RecordedGraphClient)
+    monkeypatch.setattr(rebuild, "DECLARATIONS", declared)
+    monkeypatch.setenv(rebuild.GRAPH_BASE_URL_ENV, "https://graph.invalid/core/api")
+    monkeypatch.setenv(WITHHOLD_DATASETS_ENV, "IATI")
+    dest = tmp_path / "rebuilt"
+
+    code = rebuild.main(["--source", str(source), "--dest", str(dest)])
+
+    assert code == 0
+    rebuilt = open_release(dest.as_uri(), local_dir=tmp_path / "opened").manifest
+    assert rebuilt.release_id == stored.release_id

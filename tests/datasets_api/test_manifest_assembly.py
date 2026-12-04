@@ -49,6 +49,7 @@ from datasets_api.render import DerivedVersion
 from datasets_api.versions import ArtifactRecord, NullVersionRecordWriter, VersionRecord
 from description.citation import citation_line
 from dfo_platform.roles import FlowFamily, role_wording
+from graph_release.context import current_release
 from materialise import (
     EnrichmentLookup,
     MaterialisationResult,
@@ -918,7 +919,7 @@ def test_assemble_manifest_carries_code_index_stamp_beside_graph_revision():
 
     assert manifest.trace["code_index_stamp"] == {
         "content_hash": code_index.stamp.content_hash,
-        "exported_at": code_index.stamp.exported_at,
+        "exported_at": current_release().exported_at,
         "graph_endpoint": code_index.stamp.graph_endpoint,
     }
     assert manifest.trace["graph_revision"] == "rev1"
@@ -1320,7 +1321,6 @@ def _fixture_code_index(*, code_system: str = "syntheticAxis") -> CodeIndex:
     return CodeIndex(
         stamp=IndexStamp(
             graph_endpoint="https://fixture.example.org",
-            exported_at="2026-09-15T00:00:00Z",
             code_counts={code_system: 0},
             statvar_shape_counts={},
             content_hash="sha256:fixture",

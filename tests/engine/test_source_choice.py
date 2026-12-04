@@ -15,6 +15,7 @@ import pytest
 
 from code_index.scope_conventions import BASIS_MEASURES
 from code_index.shared import get_index
+from dfo_platform.roles import role_wording
 from origin_catalogue import BASE, UN_SYSTEM, Catalogue, DatasetRef, ProvenanceRow, SourceRef
 from origin_catalogue.context import current_source_scope
 from search.engine.clients.graph import (
@@ -27,11 +28,14 @@ from search.engine.clients.graph import (
 )
 from search.engine.conjoin import _build_part, _unbound_terms
 from search.engine.core import resolve_async
+from search.engine.entry import raw_text
 from search.engine.entry.parsed import _dedupe_parts_with_indices
+from search.engine.exclusion_read import ExcludedSource, LeftOut
 from search.engine.fanout import restated_sources
 from search.engine.options import surface as surface_module
 from search.engine.options.resolve import ResolvedOptionsTarget
 from search.engine.quantity_read import QuantityOutput
+from search.engine.region import source_choice as source_choice_module
 from search.engine.region.arcs import standard_bindings_from_arcs
 from search.engine.region.facets import _resolved_facets
 from search.engine.region.named_source import with_named_source
@@ -40,6 +44,8 @@ from search.engine.region.result import RegionResult, source_refusal_result
 from search.engine.region.source_choice import (
     allows_un_system,
     idle_exclusion_warnings,
+    parties_counted,
+    parties_eligible,
     with_idle_exclusions,
     with_withheld_composites,
 )
@@ -74,6 +80,7 @@ from search.models import (
     Slot,
     SlotKey,
     SourceMention,
+    Spec,
 )
 from search.observations import provenance_facet_ref
 from series_coverage.shared import CoverageSnapshot
@@ -966,6 +973,273 @@ def test_a_part_excluding_a_source_that_publishes_none_of_its_shapes_answers_and
     assert answered.spec.resolved.facets["provenance"].ref == _WDI
     assert "query_qualifier_dropped" in [w.code for w in answered.warnings]
     assert answered.restatement.sources == [excluded]
+
+
+_IDA = "InternationalDevelopmentAssociation"
+_IBRD = "InternationalBankForReconstructionAndDevelopment"
+_NIGERIA = ("destination", "country/NGA")
+
+
+@pytest.mark.parametrize(
+    ("served", "bound", "unserved", "open_roles", "counted", "eligible"),
+    [
+        pytest.param(
+            _DAC2A,
+            [("origin", "DACOfficialDonors"), _NIGERIA],
+            (),
+            None,
+            ("origin",),
+            (),
+            id="whole-total",
+        ),
+        pytest.param(
+            _DAC2A, [("origin", _IDA), _NIGERIA], (), None, ("origin",), (), id="the-party"
+        ),
+        pytest.param(
+            _DAC2A, [("origin", "country/FRA"), _NIGERIA], (), None, (), (), id="another-donor"
+        ),
+        # An axis bound to nothing, or left open, reads every party the dataset publishes,
+        # which makes them eligible and shows none of them counted.
+        pytest.param(_DAC2A, [_NIGERIA], (), None, (), ("origin",), id="no-donor-bound"),
+        pytest.param(
+            _DAC2A,
+            [_NIGERIA],
+            (),
+            ["origin"],
+            (),
+            ("origin",),
+            id="the-donor-axis-open",
+        ),
+        pytest.param(
+            _CRS,
+            [("origin", "DACOfficialDonors"), _NIGERIA],
+            (),
+            None,
+            (),
+            (),
+            id="no-marker-there",
+        ),
+        pytest.param(
+            _DAC2A,
+            [("origin", "country/FRA"), ("origin", _IDA), _NIGERIA],
+            (("origin", _IDA),),
+            None,
+            (),
+            (),
+            id="the-party-unserved",
+        ),
+        # A donor bound with no data served for it leaves the donor axis bound, to nothing
+        # the data count.
+        pytest.param(
+            _DAC2A,
+            [("origin", _IDA), _NIGERIA],
+            (("origin", _IDA),),
+            None,
+            (),
+            (),
+            id="the-only-donor-unserved",
+        ),
+    ],
+)
+def test_an_excluded_organisation_an_answer_counts_as_a_party_is_disclosed(
+    monkeypatch, served, bound, unserved, open_roles, counted, eligible
+):
+    """ "ODA to Nigeria excluding the World Bank" leaves out the World Bank's datasets, and
+    the World Bank's donor rows, IDA and IBRD, stay in DAC2a. An answer counts them where it
+    binds one of them that its read plan serves, or a whole total whose marker in its dataset
+    covers them, and may count them where it binds no donor or leaves the donor axis open,
+    so that it reads every donor the dataset publishes, on the axis the dataset publishes
+    them on. Either way it warns `query_qualifier_dropped`, saying which in `evidence`, with
+    no `measure_not_applied` departure. An answer that binds another donor, or only IDA with
+    no data served for it, counts neither and says nothing."""
+    monkeypatch.setattr(source_choice_module, "served_datasets", lambda _spec: frozenset({served}))
+    monkeypatch.setattr(
+        source_choice_module,
+        "heading_for",
+        lambda _spec: SimpleNamespace(heading=SimpleNamespace(family="aid")),
+    )
+    spec = SimpleNamespace(
+        spec_id="spec_a",
+        definition=SimpleNamespace(identity=SimpleNamespace(open_roles=open_roles)),
+        resolved=SimpleNamespace(
+            entities=[SimpleNamespace(role=role, ref=ref) for role, ref in bound],
+            unserved_entities=unserved,
+        ),
+    )
+    stretch = LeftOut(
+        "excluding the World Bank", ("World Bank",), (15,), "excluding the World Bank"
+    )
+    parties = frozenset({_IDA, _IBRD})
+    world_bank = ExcludedSource(
+        "World Bank",
+        "World Bank",
+        "the World Bank",
+        ("dc/s/WorldBank",),
+        organisation=True,
+        publisher=False,
+        parties=parties,
+    )
+    excluded = raw_text._OrganisationExclusion(stretch, (world_bank,), (0,))
+    scope = _excluding_scope("World Bank")
+
+    warnings = excluded.warnings([cast(Spec, spec)], scope=scope)
+
+    assert parties_counted(cast(Spec, spec), parties) == counted
+    assert parties_eligible(cast(Spec, spec), parties) == eligible
+    assert [(w.code, w.spec_id, (w.params or {})["evidence"]) for w in warnings] == (
+        [("query_qualifier_dropped", "spec_a", ["counted" if counted else "eligible"])]
+        if counted or eligible
+        else []
+    )
+
+
+@pytest.mark.parametrize(
+    ("family", "nouns"),
+    [
+        pytest.param("debt_service", ("creditor", "debtor"), id="debt"),
+        pytest.param("aid", ("provider", "recipient"), id="aid"),
+        pytest.param(None, ("provider", "recipient"), id="no-family"),
+    ],
+)
+def test_a_party_takes_the_role_noun_of_its_answers_flow_family(monkeypatch, family, nouns):
+    """A party counted on an axis is named by the role of the answer's flow family, as its
+    `open_role` assumptions are: a creditor in a debt answer, else a provider."""
+    monkeypatch.setattr(
+        source_choice_module,
+        "heading_for",
+        lambda _spec: SimpleNamespace(heading=SimpleNamespace(family=family)),
+    )
+
+    named = source_choice_module._role_nouns(cast(Spec, None), ("origin", "destination"))
+
+    assert tuple(noun.singular for noun in named) == nouns
+
+
+def test_an_organisation_warning_names_each_organisation_in_its_own_role(monkeypatch):
+    """A warning about two organisations names each with the role the reading counts it in,
+    and none in a role it is not counted in."""
+    axes = {"World Bank": ("origin",), "IMF": ("destination",)}
+    monkeypatch.setattr(
+        source_choice_module, "parties_counted", lambda _spec, parties: axes[min(parties)]
+    )
+    monkeypatch.setattr(source_choice_module, "parties_eligible", lambda _spec, parties: ())
+    monkeypatch.setattr(
+        source_choice_module,
+        "_role_nouns",
+        lambda _spec, counted: tuple(role_wording("aid").noun(axis) for axis in counted),
+    )
+    sources = tuple(
+        ExcludedSource(
+            name,
+            name,
+            name,
+            (f"dc/s/{name}",),
+            organisation=True,
+            publisher=False,
+            parties=frozenset({name}),
+        )
+        for name in axes
+    )
+    phrase = "excluding the World Bank and IMF"
+    excluded = raw_text._OrganisationExclusion(
+        LeftOut(phrase, tuple(axes), (15,), phrase), sources, (0,)
+    )
+    scope = SourceScope(
+        allowed=frozenset({_DAC2A}),
+        named=True,
+        mentions=tuple(SourceMention(text=name, polarity="exclude") for name in axes),
+        references=(cast(SourceReference, object()),) * 2,
+        expansions=(frozenset(),) * 2,
+    )
+
+    (warning,) = excluded.warnings([cast(Spec, SimpleNamespace(spec_id="spec_a"))], scope=scope)
+
+    assert warning.params == {
+        "exclusion": phrase,
+        "organisations": ["World Bank", "IMF"],
+        "roles": ["provider", "recipient"],
+        "evidence": ["counted", "counted"],
+    }
+
+
+def test_an_organisation_counted_on_one_role_and_eligible_on_another_is_named_for_each(
+    monkeypatch,
+):
+    """A reading that counts the IMF among its providers and whose recipients may include it
+    names the IMF twice, once with each role and its evidence."""
+    monkeypatch.setattr(
+        source_choice_module, "parties_counted", lambda _spec, _parties: ("origin",)
+    )
+    monkeypatch.setattr(
+        source_choice_module, "parties_eligible", lambda _spec, _parties: ("destination",)
+    )
+    monkeypatch.setattr(
+        source_choice_module,
+        "_role_nouns",
+        lambda _spec, counted: tuple(role_wording("aid").noun(axis) for axis in counted),
+    )
+    imf = ExcludedSource(
+        "IMF",
+        "IMF",
+        "IMF",
+        ("dc/s/IMF",),
+        organisation=True,
+        publisher=False,
+        parties=frozenset({"IMF"}),
+    )
+    phrase = "excluding the IMF"
+    excluded = raw_text._OrganisationExclusion(
+        LeftOut(phrase, ("IMF",), (15,), phrase), (imf,), (0,)
+    )
+
+    (warning,) = excluded.warnings(
+        [cast(Spec, SimpleNamespace(spec_id="spec_a"))], scope=_excluding_scope("IMF")
+    )
+
+    assert warning.params == {
+        "exclusion": phrase,
+        "organisations": ["IMF", "IMF"],
+        "roles": ["provider", "recipient"],
+        "evidence": ["counted", "eligible"],
+    }
+
+
+def _excluding_scope(words: str, *, idle: bool = False) -> SourceScope:
+    """A source scope whose one mention leaves out `words` and resolved, idle where `idle`."""
+    return SourceScope(
+        allowed=frozenset({_DAC2A}),
+        named=True,
+        mentions=(SourceMention(text=words, polarity="exclude"),),
+        references=(cast(SourceReference, object()),),
+        expansions=(frozenset(),),
+        idle=frozenset({0}) if idle else frozenset(),
+    )
+
+
+@pytest.mark.parametrize(
+    ("served", "counted"),
+    [
+        pytest.param(("2000", "2010"), ("destination",), id="inside-the-window"),
+        pytest.param(("1960", "1970"), (), id="before-the-window"),
+        pytest.param(None, (), id="no-served-years"),
+    ],
+)
+def test_a_windowed_whole_total_counts_a_party_only_in_its_years(monkeypatch, served, counted):
+    """All Recipients, Total holds every official recipient in DAC2a from 1984 alone, so an
+    answer binding it counts Nigeria only where the years its data serve meet that window."""
+    monkeypatch.setattr(source_choice_module, "served_datasets", lambda _spec: frozenset({_DAC2A}))
+    date_range = None if served is None else SimpleNamespace(start=served[0], end=served[1])
+    spec = SimpleNamespace(
+        spec_id="spec_a",
+        definition=SimpleNamespace(identity=SimpleNamespace(open_roles=None)),
+        resolved=SimpleNamespace(
+            entities=[SimpleNamespace(role="destination", ref="DACAllRecipients")],
+            unserved_entities=(),
+            stat_vars=SimpleNamespace(data_date_range=date_range),
+        ),
+    )
+
+    assert parties_counted(cast(Spec, spec), frozenset({"country/NGA"})) == counted
 
 
 _NUMERATE = "Percent_Person_Numerate"

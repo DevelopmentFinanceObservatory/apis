@@ -41,7 +41,7 @@ from search.engine.interpretation import Interpretation
 from search.engine.qualifier_match import CodedQualifier, declared_measures_named
 from search.engine.quantity import serves_every_form
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region import candidate_collapse, phase_rank_bind
+from search.engine.region import candidate_collapse, phase_rank_bind, pipeline
 from search.engine.region.candidate_collapse import _record_unheld_values, _unheld_requirement
 from search.engine.region.phase_rank_bind import (
     _logged_verdicts,
@@ -62,8 +62,9 @@ from search.engine.retrieval.retrieve import NoDataDraft
 from search.engine.shape import ShapeDraft, SlotKeyDraft
 from search.engine.source_code import SeriesCodeMembers
 from search.models import GraphRef, Operation, ResolvedQualifier
+from tests.engine import test_candidates_measure_partition_absent as measure_partition_absent
 from tests.engine._assemble_fixtures import _make_spec
-from tests.engine._binders import FakeAsk, FixedBinder, elected_reply
+from tests.engine._binders import FakeAsk, FixedBinder, ReplyBinder, elected_reply
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._quantity import NO_QUANTITY
 
@@ -271,7 +272,7 @@ class _SlowRecordingLLM(_RecordingLLM):
 
 
 @pytest.mark.parametrize(
-    ("binder", "served_by"),
+    ("binder", "served_by", "books_jev"),
     [
         pytest.param(
             FallbackBinder(
@@ -279,24 +280,40 @@ class _SlowRecordingLLM(_RecordingLLM):
                 fallback=GeminiBinder(),
             ),
             "gemini",
+            True,
             id="jev-failed",
+        ),
+        pytest.param(
+            FallbackBinder(
+                primary=JevBinder(ask=FakeAsk(fail=RuntimeError("defect"))),
+                fallback=GeminiBinder(),
+            ),
+            "gemini",
+            False,
+            id="jev-defect",
         ),
         pytest.param(
             FallbackBinder(primary=JevBinder(ask=FakeAsk()), fallback=GeminiBinder()),
             "jev",
+            True,
             id="jev",
         ),
         pytest.param(
             ShadowBinder(served=GeminiBinder(), shadow=JevBinder(ask=FakeAsk()), sample=1.0),
             "gemini",
+            False,
             id="shadow",
         ),
     ],
 )
-def test_every_binder_runs_the_house_policies_once_per_election(caplog, binder, served_by):
+def test_every_binder_runs_the_house_policies_once_per_election(
+    caplog, binder, served_by, books_jev
+):
     """`_phase_bind` holds the house policies to one run on a call that elects a shape,
     which it asserts, under the fallback, Jev and the shadow, whose Jev call answers
-    before Gemini's and elects on its own copy of the policy step."""
+    before Gemini's and elects on its own copy of the policy step. A bind that sent a Jev
+    request, failed or answered, books it as `jev_bind`. A defect raised outside a request
+    and the shadow's detached Jev call book none."""
     caplog.set_level(logging.INFO, logger="search.engine.binders")
     caplog.set_level(logging.INFO, logger="search.engine.region.phase_rank_bind")
     state = _state(llm=_SlowRecordingLLM(), binder=binder)
@@ -306,6 +323,7 @@ def test_every_binder_runs_the_house_policies_once_per_election(caplog, binder, 
     assert state.bind_decision is not None
     assert state.bind_decision.binder == served_by
     assert state.bind_decision.policy_choice is not None
+    assert ("jev_bind" in state.timing) is books_jev
     if isinstance(binder, ShadowBinder):
         # The shadow line joins the part's bind_decision line on its part and pass.
         (shadow,), (decision,) = (
@@ -1068,3 +1086,31 @@ def test_gross_national_income_on_another_property_is_met_by_its_label(read_word
     )
 
     assert unmet == (() if read_words else (requirement,))
+
+
+def test_a_part_sends_its_quantity_read_before_recall_ends_and_once(monkeypatch, caplog):
+    """A part sends its Jev quantity read when recall starts
+    (`phase_rank_bind.start_quantity_read`), and the read after the shape step takes its
+    answer, since its shapes divide by nothing, so the part sends one quantity request."""
+    caplog.set_level(logging.INFO, logger="search.engine.binders.fallback")
+    ask = FakeAsk()
+    binder = FallbackBinder(primary=JevBinder(ask=ask), fallback=ReplyBinder())
+    at_recall_end: list[int] = []
+    recall = pipeline._phase_recall
+
+    async def recalling(state: ResolveState) -> None:
+        await recall(state)
+        at_recall_end.append(sum(_is_quantity(questions) for _state, questions in ask.requests))
+
+    monkeypatch.setattr(pipeline, "_phase_recall", recalling)
+
+    measure_partition_absent._run(monkeypatch, binder=binder)
+
+    assert at_recall_end == [1]
+    assert sum(_is_quantity(questions) for _state, questions in ask.requests) == 1
+    early = [r.getMessage() for r in caplog.records if r.getMessage().startswith("early_")]
+    assert [line.split(" ")[1:4] for line in early] == [["part=0", "pool=ours", "outcome=served"]]
+
+
+def _is_quantity(questions: dict) -> bool:
+    return "q|gate" in questions

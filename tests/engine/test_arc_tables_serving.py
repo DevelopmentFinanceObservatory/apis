@@ -60,6 +60,7 @@ from search.engine.region.phase_place_materialise import (
     _cover_unbound,
     _group_stat_vars,
     _lacks_presence,
+    _place_contexts,
     _read_taker_stat_vars,
     _stand_in_members,
 )
@@ -79,6 +80,7 @@ from search.engine.region.state import (
     EngineOptions,
     ResolveState,
     _elected_stat_vars,
+    presence_stat_vars,
 )
 from search.engine.retrieval import bound_values
 from search.engine.retrieval.bound_values import (
@@ -92,6 +94,7 @@ from search.engine.retrieval.bound_values import (
     held_family_exact,
     held_family_memo,
     narrowed_to,
+    read_held_families,
     shape_member_facts,
     shape_query,
 )
@@ -640,27 +643,59 @@ def test_a_read_refuses_with_no_release_bound() -> None:
 
 def test_a_held_decode_keys_on_the_bound_release(tmp_path: Path, bind_catalogue) -> None:
     """A request bound to a release whose family holds other DFO members decodes that family
-    afresh while a request bound to the first still holds its decode."""
+    afresh while a request bound to the first still holds its decode, and a request bound to a
+    release serving the first's views shares the first's decode."""
     bind_catalogue(_recorded_catalogue(with_dfo=False))
     first = _origin_release(tmp_path / "a", revision="rev-a")
+    alike = _origin_release(tmp_path / "c", revision="rev-c")
     origin = first.origin
     dropped = origin.families[_FLOWS].members[0]
     arcs = {dcid: rows for dcid, rows in origin.arcs.items() if dcid != dropped}
+    second = _origin_release(tmp_path / "b", revision="rev-b")
+    # The origin view a release whose `edges` part drops the member would build and key.
     second = dataclasses.replace(
-        _origin_release(tmp_path / "b", revision="rev-b"),
+        second,
         origin=dataclasses.replace(origin, arcs=arcs, families=summarise_table(arcs)),
+        inputs={**second.inputs, "origin": "without-the-member"},
     )
-    assert first.release_id != second.release_id
+    assert len({first.release_id, alike.release_id, second.release_id}) == 3
 
     with bound_release(first), held_family_memo():
         held = _held_members(_FLOWS)
     # `held` keeps the first request's decode alive, so `_held_decodes` still holds it.
     with bound_release(second), held_family_memo():
         swapped = list(_held_members(_FLOWS).arcs)
+    with bound_release(alike), held_family_memo():
+        shared = _held_members(_FLOWS)
 
     assert dropped in held.arcs
     assert dropped not in swapped
     assert swapped == [dcid for dcid in held.arcs if dcid != dropped]
+    assert shared is held
+
+
+def test_a_request_reads_each_held_family_off_the_loop_once(
+    tmp_path: Path, bind_catalogue, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`read_held_families` skips a family the request's memo holds under the key
+    `_held_members` stores it under, so a second phase's read of the same family reads
+    nothing."""
+    bind_catalogue(_recorded_catalogue(with_dfo=False))
+    release = _origin_release(tmp_path, revision="rev-a")
+    shape = cast("ShapeDraft", SimpleNamespace(held_family=_FLOWS, twin_families=()))
+    to_thread = asyncio.to_thread
+    reads: list[object] = []
+
+    async def counted(func, /, *args, **kwargs):
+        reads.append(func)
+        return await to_thread(func, *args, **kwargs)
+
+    monkeypatch.setattr(bound_values.asyncio, "to_thread", counted)
+    with bound_release(release), held_family_memo():
+        asyncio.run(read_held_families([shape]))
+        asyncio.run(read_held_families([shape]))
+
+    assert len(reads) == 1
 
 
 def _held_debt_shape(
@@ -849,6 +884,13 @@ def _value_state(shape: ShapeDraft) -> ResolveState:
             lambda shape: list(_stand_in_members(shape, [_imf()])),
             [_IMF_GG],
             id="stand-in-members",
+        ),
+        # The members the answer serves lead the presence read, ahead of the recalled
+        # member the availability check probes, so the read waits for them first.
+        pytest.param(
+            lambda shape: presence_stat_vars(shape, [_imf()], RoleKeys()),
+            [_IMF_GG, _BONDS],
+            id="presence-read-served-first",
         ),
         pytest.param(_sibling_walk_seeds, [(_BONDS,)], id="sibling-walk-seeds-recalled"),
         pytest.param(
@@ -1490,6 +1532,59 @@ def test_an_alternate_whose_bindings_no_member_holds_together_is_dropped_unread(
     )
 
     assert (read.candidates, read.blocking) == ([], None)
+
+
+@pytest.mark.parametrize(
+    ("group", "consulted"),
+    [
+        pytest.param([], [_IMF_GG, _TOTAL], id="takers-alone"),
+        pytest.param([0], [_IMF_GG, _TOTAL, _BONDS], id="with-an-alternate"),
+    ],
+)
+def test_the_election_read_consults_every_stat_var_a_decision_can_read(
+    client: LiveGraphClient,
+    bind_catalogue,
+    monkeypatch: pytest.MonkeyPatch,
+    group: list[int],
+    consulted: list[str],
+) -> None:
+    """Two takers of the held debt family, one bound to the IMF and one binding nothing. The
+    presence read consults the members each serves. It probes the recalled bondholder member,
+    which no decision over the takers reads, unless the shape recalled through it stands as
+    an alternate beside them, whose D the status rule reads over its recalled members."""
+    shape = _held_debt_shape(client, bind_catalogue)
+    roles = cast("PlaceAssignment", SimpleNamespace(sets={}, role_keys=RoleKeys()))
+    takers = [(shape, [_imf()], roles), (shape, [], roles)]
+    reads: list[dict[str, object]] = []
+
+    def read_default_presence(**kwargs: object) -> ConsultedPresence:
+        reads.append({name: list(kwargs[name]) for name in ("consulted", "stat_vars")})
+        return _presence_of([])
+
+    async def no_places(*_args: object) -> list[object]:
+        return []
+
+    monkeypatch.setattr(phase_place_materialise, "read_default_presence", read_default_presence)
+    monkeypatch.setattr(phase_place_materialise, "_unsettled_places", no_places)
+    state = SimpleNamespace(
+        capped_shapes=[shape],
+        taker_stat_vars={},
+        default_presence=None,
+        countries_listing=None,
+        graph=None,
+        sdmx=None,
+        deadline=None,
+    )
+
+    async def elect() -> None:
+        # The phases read held families off the event loop before electing.
+        await read_held_families([shape])
+        await _place_contexts(cast("ResolveState", state), takers, group=group)
+
+    with held_family_memo():
+        asyncio.run(elect())
+
+    assert reads == [{"consulted": consulted, "stat_vars": [_IMF_GG, _BONDS, _TOTAL]}]
 
 
 def test_each_default_scope_taker_is_elected_once_off_the_event_loop(

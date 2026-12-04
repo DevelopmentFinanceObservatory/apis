@@ -13,7 +13,7 @@ import sys
 
 import pytest
 
-from code_index.shared import get_measure_index
+from code_index.shared import get_index, get_measure_index
 from search.engine.qualifier_match import CodedQualifier
 from search.engine.quantity import (
     DenominatorRead,
@@ -30,6 +30,7 @@ from search.engine.region import resolve_variable
 from search.engine.region.alternate_guard import (
     AlternateJudge,
     QueryPins,
+    _index_members,
     _price_basis_vocabulary,
     inadmissible_alternates,
     inadmissible_reason,
@@ -2261,3 +2262,20 @@ def test_the_price_basis_vocabulary_cache_holds_no_measure_index():
 
     assert vocabulary
     assert sys.getrefcount(index) == before
+
+
+def test_index_member_readings_follow_the_rows_they_read():
+    """Two unstamped shapes of one five-tuple can read different families' rows
+    (`shape_family`), so the per-index readings of one family's rows never answer for the
+    other's."""
+    index = get_index()
+    families = next(
+        families
+        for families in index.families_by_five_tuple.values()
+        if len({tuple(row.dcid for row in family.rows) for family in families}) > 1
+    )
+    first, second = families[0].rows, families[1].rows
+
+    read = [[member.dcid for member in _index_members(rows, index)] for rows in (first, second)]
+
+    assert read == [[row.dcid for row in rows] for rows in (first, second)]

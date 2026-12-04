@@ -46,6 +46,7 @@ from dfo_platform.build import build_commit
 from dfo_platform.executor import submit_with_context
 from materialise import GraphReader
 from origin_catalogue import current_catalogue
+from origin_catalogue.read_identity import reader_identity
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.concurrency import create_owned_task
@@ -209,6 +210,7 @@ async def build_place_options_events(
     deadline = start_ms / 1000.0 + settings().request_timeout_s
     # The request's bound origin catalogue, which every compute below reads, keys the entries.
     catalogue = current_catalogue()
+    read = reader_identity(materialise_graph)
 
     def _request(scope: Literal["peers", "children"] | None) -> OptionsRequest:
         # `for` is an aliased reserved word, so build the model from wire keys.
@@ -285,6 +287,7 @@ async def build_place_options_events(
                 build_commit=build_commit(),
                 coverage=coverage,
                 catalogue=catalogue,
+                read=read,
             ),
         )
     return [

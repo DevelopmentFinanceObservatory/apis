@@ -70,7 +70,6 @@ def _coverage(ingestion: Ingestion | None) -> CoverageSnapshot:
 def _index(*rows: StatVarRow) -> CodeIndex:
     stamp = IndexStamp(
         graph_endpoint="test",
-        exported_at="2026-10-11T00:00:00Z",
         code_counts={},
         statvar_shape_counts={},
         content_hash="index-hash",

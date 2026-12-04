@@ -11,7 +11,14 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Literal
 
-from search.models import DEPARTURE_ORDER, DepartureCode, OperationVerb, PartyClass, RoleAxis
+from search.models import (
+    DEPARTURE_ORDER,
+    DepartureCode,
+    OperationVerb,
+    PartyClass,
+    RoleAxis,
+    UndirectedRule,
+)
 
 PartyReason = Literal["named_as_party", "named_source", "source_unresolved", "no_own_data"]
 """Why a part reads an organisation the query names as a party to the flow and not as the
@@ -25,13 +32,6 @@ type ContributionRecipient = Literal["party", "total", "residual"]
 (`code_index.types.PartyKind`): a multilateral organisation, the DAC's total over
 multilateral agencies, or the DAC's line for the agencies it does not name."""
 
-type UndirectedRule = Literal["complement", "operation", "declaration", "coverage"]
-"""Why a place named without a direction is read on one flow axis
-(`region.undirected.settle_undirected_axis`): the part names its other places on the other
-axis (`complement`), its operation runs over the other axis (`operation`), a dataset
-declares the place a provider (`declaration`), or only that axis holds data there
-(`coverage`)."""
-
 
 @dataclass(frozen=True, slots=True)
 class UndirectedReading:
@@ -42,6 +42,18 @@ class UndirectedReading:
 
     axis: RoleAxis
     rule: UndirectedRule
+    listed_by: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class StatedDirection:
+    """The `direction_inferred` departure an answer states, with what a rebuilt part needs to
+    state it again (`engine.asked.restated_direction`): the places the answer binds for the
+    words it names (`RegionResult.entity_refs`), and the datasets, by dcid, that declare them
+    a provider where the reading is `declaration` (`UndirectedReading.listed_by`)."""
+
+    fact: DepartureFact
+    places: tuple[str, ...]
     listed_by: tuple[str, ...] = ()
 
 

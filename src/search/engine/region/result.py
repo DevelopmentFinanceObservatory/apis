@@ -38,8 +38,9 @@ from search.engine.shape import ShapeDraft
 from search.engine.source_code import SourceCodeRefusal
 from search.engine.source_scope import AmbiguousSource, SourceRefusal, SourceScope
 from search.engine.spec_build import RoleAxisFactInput
-from search.heading.departure_fact import DepartureFact
+from search.heading.departure_fact import DepartureFact, StatedDirection
 from search.models import (
+    AskedExclusion,
     Assumption,
     EntityRoleKey,
     GraphRef,
@@ -50,9 +51,11 @@ from search.models import (
     Operation,
     Ordering,
     ParsedPart,
+    PartAsked,
     PartOrigin,
     PartScope,
     ResolvedQualifier,
+    ResubmitIdentityEntry,
     RoleAxis,
     SlotOptions,
     Spec,
@@ -211,6 +214,25 @@ class RegionResult:
     # Entity names that resolved to exactly one graph node, with that node's dcid,
     # populated only for `entity_ambiguous`. Each of the part's options pins them.
     resolved_entity_dcids: Mapping[str, str] = field(default_factory=dict)
+    # Whether a no-data outcome found no measure in the part's words: shape derivation found
+    # no shape (`phase_intake`), or the bind, or the source scope before it, declined every
+    # shape recall offered (`phase_rank_bind._declined_terminal`, `_refusal_before_bind`).
+    # `_refusal_before_bind` sets it on a `variable_not_resolved` refusal alone. Entity checks,
+    # the admission prune, readings refused on their roles, form or codes, a binder fault, a
+    # shape elected and then refused, and every result built outside those exits leave it
+    # unset.
+    no_measure_matched: bool = False
+    # Whether the part, on a text naming sources alone (`ResolveState.sources_alone`), rests
+    # only on measures the request's words for its tables do not name
+    # (`phase_election.elected_measure_unnamed`), whatever its outcome: "Kenya census"
+    # elects the population count as the closest measure the data hold. A result with specs
+    # rests on them, so one reading the words name clears it; a refusal rests on the
+    # election its pass settled or the stand-in it adopted. The entry door reads it with
+    # `no_measure_matched` to answer such a text as a catalogue question
+    # (`raw_text._answers_as_catalogue`). Set by `pipeline._run_phases` from the result the
+    # pass returns (`_with_pass_facts`); a UN pass that did not finish clears it, as it
+    # clears `no_measure_matched`.
+    elected_measure_unnamed: bool = False
     # Resolved entities without an admitted role in resolution order, populated
     # only for `entity_role_not_admitted`.
     role_not_admitted_entities: tuple[RoleNotAdmittedEntity, ...] = ()
@@ -311,9 +333,20 @@ class RegionResult:
     # (`posted_identity`).
     named_measure: frozenset[tuple[str, str]] = frozenset()
     # The first answer a dataset_resubmit identity entry switched this part from
-    # (`ResubmitIdentityEntry.origin`), echoed onto its part. None on every other door and
-    # on an entry that posts none.
+    # (`ResubmitIdentityEntry.origin`), echoed onto its part while its answer is one of that
+    # origin's offers (`sources.wire.keeps_origin`). None on every other door, on an entry
+    # that posts none, and on one whose edit leaves the origin's offers.
     origin: PartOrigin | None = None
+    # What a dataset_resubmit identity entry's part that is its own origin keeps of the
+    # `asked` its entry echoes (`ResubmitIdentityEntry.asked`, else its origin's): the
+    # excluded datasets, the exclusions, each measure value's kind, and the window the door
+    # read (`dataset_resubmit._part_origin`, `engine.asked.carried_asked`). Its part's `asked` reads them
+    # (`engine.asked.part_asked`). None on every other door and part.
+    carried_asked: PartAsked | None = None
+    # The identity entry a dataset_resubmit door answered this part from, which a no_data
+    # answer posts again as its entry (`Part.entry`), so the part stays editable. None on
+    # every other door and entry kind.
+    posted_entry: ResubmitIdentityEntry | None = None
     # The member provenances the part's source mentions exclude (`SourceScope.excluded`), or
     # those a dataset resubmit entry echoes (`ResubmitIdentityEntry.excluded_sources`), on
     # every result of the part. A scope rebuilt over its answer reads them
@@ -335,6 +368,38 @@ class RegionResult:
     # candidates part reads each reading with its echo (`render.assumptions.assumptions_for`);
     # a reading absent here echoed none. Empty on every other door.
     reading_assumption_echoes: Mapping[str, tuple[Assumption, ...]] = field(default_factory=dict)
+    # What each reading of a dataset resubmit candidates entry keeps of the `asked` its
+    # candidate echoed (`ResubmitCandidate.asked`, `engine.asked.carried_asked`), keyed by
+    # the rebuilt reading's spec_id, which its pick entry reads
+    # (`CandidatesPart.reading_entries`). Empty on every other result.
+    reading_carried_asked: Mapping[str, PartAsked] = field(default_factory=dict)
+    # The exclusions of the question that left organisations out as a source only, which
+    # the raw-text door read for this part (`raw_text._OrganisationExclusion.asked`) and its
+    # `asked.exclusions` records. Empty on every other door, whose parts keep their echo's.
+    asked_exclusions: tuple[AskedExclusion, ...] = ()
+    # The words of each excluding mention of the part's scope that removed nothing from its
+    # answer (`source_choice.idle_exclusion_words`), which its `asked.exclusions` records
+    # under the answer's spec_id. Empty where none was idle.
+    idle_exclusions: tuple[str, ...] = ()
+    # The words of the question some declared dataset notes (`question_noted_words`), which
+    # its `asked.question` records, and the note each dataset a reading is served from
+    # declares on them, which the result's warnings state (`pipeline._stating_noted_words`).
+    # Empty on a refusal, which states no note.
+    noted_words: tuple[str, ...] = ()
+    noted_warnings: tuple[Warning, ...] = ()
+    # The parties each whole population a text of the part names ("all donors"), by the
+    # text (`ResolveState.whole_named`), which its `asked.question` records. Empty on the
+    # dataset_resubmit door.
+    whole_named: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    # The `direction_inferred` departure of a definite answer, with the places and declaring
+    # datasets a rebuilt part restates it from (`StatedDirection`), which its `asked.question`
+    # records. None where the answer states none.
+    stated_direction: StatedDirection | None = None
+    # The flow sides the question named something on, set on a part the dataset_resubmit
+    # door rebuilt from its `asked.question` (`engine.asked.rebuilt_question`): a side read
+    # whole that is absent here states that nothing was named on it. None on a question
+    # door, whose part reads that from its words (`departures.spec_departure_facts`).
+    named_sides: frozenset[RoleAxis] | None = None
     # Unawaited coverage probe for streamed slot options, sent after `response`.
     # It leaves `specs[].slot_options` and the buffered response unchanged.
     # Its events and warnings feed the terminal `done` event.
@@ -567,6 +632,7 @@ def unserved_scope_refusal(region: RegionResult) -> RegionResult | None:
         unapplied_qualifier_warnings=region.unapplied_qualifier_warnings,
         name_corrections=region.name_corrections,
         origin=region.origin,
+        posted_entry=region.posted_entry,
         degraded=True,
     )
 

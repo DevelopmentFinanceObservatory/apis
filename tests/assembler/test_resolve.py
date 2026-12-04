@@ -7,14 +7,14 @@ import pytest
 import assembler.series_id as series_id_module
 from assembler.errors import BindingInvalid, ResourceExhausted
 from assembler.frame_view import compute_structural_view
-from assembler.limits import MAX_SERIES_PER_COMPONENT
+from assembler.limits import COMPONENT_SERIES_LIMIT
 from assembler.ports import FrameRef, ResolvedFrame
 from assembler.resolve import (
     _group_by_coordinate,
     resolve_selectors,
 )
 from assembler.series_id import mint_series_id
-from assembler.testing import FIXTURE_RETRIEVED_ON, build_resolved_frame
+from assembler.testing import FIXTURE_RETRIEVED_ON, build_resolved_frame, with_null_cells
 
 _FRAME_REF = FrameRef(spec_id="spec_" + "a" * 32, content_version="cv_" + "b" * 32)
 
@@ -321,7 +321,7 @@ def test_a_bound_facet_split_resolves_when_another_facet_varies_with_it():
     assert {dict(s.coordinates)["provenance"] for s in series} == {"src_a", "src_b"}
 
 
-def test_unbound_facets_do_not_multiply_the_series_estimate():
+def test_unbound_facets_do_not_multiply_the_series():
     """12 StatVars at 2 places, each StatVar from one of 3 sources, is 24 series."""
     rows = [
         _row(
@@ -368,9 +368,8 @@ def test_empty_cross_product_refuses():
     assert excinfo.value.pointer == "/select"
 
 
-def test_series_count_estimate_refuses_before_touching_frame_rows():
+def test_a_select_resolving_past_the_series_limit_refuses():
     # 26 recipients exceed the 24-series limit when recipient is unbound.
-    # The estimate refuses from the structural view before grouping rows.
     rows = [_row(recipient=f"country/{i:03d}", period="2020") for i in range(26)]
     rf = _resolved_frame(rows)
     selectors = [{"bindings": [{"dimension": "stat_var", "values": ["dcid:X"]}]}]
@@ -409,11 +408,11 @@ def test_series_count_estimate_refuses_before_touching_frame_rows():
         ),
     ],
 )
-def test_the_estimate_refusal_names_the_dimensions_it_multiplies(stat_vars, selectors, named):
-    """Five variables at six recipients estimate 30 series; one variable at 26 recipients
-    estimates 26. The refusal names the limit the estimate tests, `MAX_SERIES_PER_COMPONENT`,
-    each dimension with the count the estimate gives it, and the number of values a
-    component takes."""
+def test_the_series_refusal_names_the_dimensions_it_multiplies(stat_vars, selectors, named):
+    """Five variables at six recipients resolve 30 series; one variable at 26 recipients
+    resolves 26. The refusal names the limit it tests, `MAX_SERIES_PER_COMPONENT`, each
+    dimension with the count of values the series hold, and the number of values a component
+    takes."""
     recipients = 6 if stat_vars > 1 else 26
     rows = [
         _row(stat_var=f"dcid:X{index:02d}", recipient=f"country/{place:03d}", period="2020")
@@ -427,24 +426,103 @@ def test_the_estimate_refusal_names_the_dimensions_it_multiplies(stat_vars, sele
         "MAX_SERIES_PER_COMPONENT",
     )
     for words in named:
-        assert words.format(listed=MAX_SERIES_PER_COMPONENT) in excinfo.value.detail
+        assert words.format(listed=COMPONENT_SERIES_LIMIT.cap) in excinfo.value.detail
 
 
-def test_series_count_estimate_runs_before_any_row_grouping(monkeypatch):
-    """The structural estimate refuses before `_group_by_coordinate` reads frame rows."""
-    import assembler.resolve as resolve_module
+def _donor_rows(*, donors, stat_vars):
+    """`donors` recipients, the one at position `i` holding the variables `stat_vars(i)`."""
+    return [
+        _row(stat_var=stat_var, recipient=f"country/{place:03d}", period="2020")
+        for place in range(donors)
+        for stat_var in stat_vars(place)
+    ]
 
-    def _group_by_coordinate_must_not_run(**kwargs):
-        raise AssertionError("_group_by_coordinate must not run once the estimate refuses")
 
-    monkeypatch.setattr(resolve_module, "_group_by_coordinate", _group_by_coordinate_must_not_run)
+def test_a_select_whose_rows_resolve_within_the_limit_resolves_whatever_its_dimensions_count():
+    """15 recipients each hold one of two variables. Both dimensions left unbound count 15
+    and 2 values, 30 together, and the rows resolve 15 series, within the limit of 24."""
+    rows = _donor_rows(donors=15, stat_vars=lambda place: (f"dcid:X{place % 2}",))
+    series = resolve_selectors(
+        resolved_frame=_resolved_frame(rows), selectors=[{"bindings": []}], window=None
+    )
+    assert len(series) == 15
 
-    rows = [_row(recipient=f"country/{i:03d}", period="2020") for i in range(26)]
-    rf = _resolved_frame(rows)
-    selectors = [{"bindings": [{"dimension": "stat_var", "values": ["dcid:X"]}]}]
+
+def test_a_select_resolving_30_series_refuses_with_the_count_and_each_dimension():
+    rows = _donor_rows(donors=15, stat_vars=lambda _place: ("dcid:X0", "dcid:X1"))
     with pytest.raises(ResourceExhausted) as excinfo:
-        resolve_selectors(resolved_frame=rf, selectors=selectors, window=None)
+        resolve_selectors(
+            resolved_frame=_resolved_frame(rows), selectors=[{"bindings": []}], window=None
+        )
+    assert (excinfo.value.pointer, excinfo.value.limit_name) == (
+        "/select",
+        "MAX_SERIES_PER_COMPONENT",
+    )
+    detail = excinfo.value.detail
+    assert detail.startswith("the selection resolves to 30 series, over the maximum of 24")
+    assert "stat_var (2 values) and recipient (15 values) multiply" in detail
+
+
+def test_a_null_on_an_unbound_dimension_resolves_one_series_more_than_its_values_count():
+    """24 recipients and a row with no recipient: the view counts 24 values, and the rows
+    resolve 25 series, one over the limit."""
+    rows = _donor_rows(donors=25, stat_vars=lambda _place: ("dcid:X",))
+    resolved_frame = with_null_cells(_resolved_frame(rows), column="recipient", value="country/024")
+    (recipient,) = (
+        one for one in resolved_frame.structural_view.dimensions if one.name == "recipient"
+    )
+    assert (recipient.total_count, recipient.holds_null) == (24, True)
+    with pytest.raises(ResourceExhausted) as excinfo:
+        resolve_selectors(
+            resolved_frame=resolved_frame,
+            selectors=[{"bindings": [{"dimension": "stat_var", "values": ["dcid:X"]}]}],
+            window=None,
+        )
     assert excinfo.value.limit_name == "MAX_SERIES_PER_COMPONENT"
+    assert excinfo.value.detail.startswith("the selection resolves to 25 series")
+
+
+def test_a_null_on_an_unbound_facet_adds_no_series():
+    """GDP in USDollar and population with no unit, at three recipients: the view counts one
+    unit and states a null, and one recipient resolves two series, one per variable, since an
+    unbound facet never splits a series."""
+    rows = [
+        _row(
+            stat_var=stat_var,
+            recipient=f"country/C{place:02d}",
+            period="2020",
+            unit="USDollar" if stat_var == "dcid:GDP" else "Unstated",
+        )
+        for stat_var in ("dcid:GDP", "dcid:Pop")
+        for place in range(3)
+    ]
+    resolved_frame = with_null_cells(_resolved_frame(rows), column="unit", value="Unstated")
+    view = {one.name: one for one in resolved_frame.structural_view.dimensions}
+    assert (view["unit"].total_count, view["unit"].holds_null) == (1, True)
+    assert view["stat_var"].total_count == 2
+
+    series = resolve_selectors(
+        resolved_frame=resolved_frame,
+        selectors=[{"bindings": [{"dimension": "recipient", "values": ["country/C00"]}]}],
+        window=None,
+    )
+
+    assert sorted((dict(one.coordinates)["unit"] or "") for one in series) == ["", "USDollar"]
+
+
+def test_a_select_past_the_limit_that_binds_a_value_the_frame_lacks_refuses_that_binding():
+    """The bindings resolve before the series are counted, so the unknown value refuses
+    first, though the select would resolve 26 series without it."""
+    rows = _donor_rows(donors=26, stat_vars=lambda _place: ("dcid:X",))
+    with pytest.raises(BindingInvalid) as excinfo:
+        resolve_selectors(
+            resolved_frame=_resolved_frame(rows),
+            selectors=[
+                {"bindings": [{"dimension": "stat_var", "values": ["dcid:X", "dcid:Absent"]}]}
+            ],
+            window=None,
+        )
+    assert excinfo.value.pointer == "/select/stat_var"
 
 
 def test_resolve_by_id_finds_a_batch_extended_id_for_a_collision(monkeypatch):

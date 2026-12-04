@@ -111,10 +111,11 @@ def _client(
     operation_store=None,
     task_client=None,
     task_creates=None,
+    now=None,
 ):
     """Builds a definition-door client with live version stores by default. Tests can inject
-    artifact stores, a `CodeIndex`, coverage fixtures, and the operation store, task client and
-    task create pool a head check from a GET is submitted to."""
+    artifact stores, a `CodeIndex`, coverage fixtures, the operation store, task client and
+    task create pool a head check from a GET is submitted to, and the clock every door reads."""
     version_store = FakeVersionRecordDatasetStore() if with_version_store else None
     if version_store is not None and artifact_store is None:
         artifact_store = _RenderableArtifactStore(
@@ -132,6 +133,7 @@ def _client(
         operation_store=operation_store,
         task_client=task_client,
         task_creates=task_creates,
+        now=now,
     )
 
 
@@ -1210,7 +1212,6 @@ def test_head_hit_with_no_stored_frame_re_materialises_instead_of_rendering_on_d
 
 _GROUPBY_CODE_STAMP = IndexStamp(
     graph_endpoint="https://example.test/core/api",
-    exported_at="2026-09-09T00:00:00Z",
     code_counts={},
     statvar_shape_counts={},
     content_hash="deadbeef",

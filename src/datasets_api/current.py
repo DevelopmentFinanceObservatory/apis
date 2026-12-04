@@ -685,6 +685,7 @@ def _record_head_hit_derived(
         capability_version=deps.capability_version,
         build=deps.materialiser_build,
         code_index_stamp=deps.code_index.stamp,
+        exported_at=current_release().exported_at,
         declarations=deps.code_index.declarations,
         settings=deps.settings,
     )
@@ -2395,8 +2396,9 @@ def serve_stored_head(
     recheck window answers `current`. Past the window, a head whose import is not replaced and
     whose `materialised_at` is younger than `head_serve_stale_max_age_seconds` answers too, past
     `head_max_age` included, and its check runs on the worker as an operation
-    (`submit_head_check`): `pending` while it is pending or running or its task create is handed
-    to `deps.task_creates`, `stale` when it could not be submitted. The read records the check's
+    (`submit_head_check`): `pending` while it runs or its task is created or its submission is
+    younger than the time the create is given, `stale` when it could not be recorded or its task
+    is still not created after that time (`head_check_state`). The read records the check's
     row, and the door joins the create before its response leaves. No head, a replaced import, a
     head past that ceiling, a missing rendering, an uncounted year coverage (`_serve_head`), or
     a check that failed for good hand the call to the work executor, as `serve_fresh_head` does,
@@ -2464,7 +2466,7 @@ def stored_head_version(
     exists. A head confirmed inside the recheck window is `current`. Past the window and inside
     `head_serve_stale_max_age_seconds` since its materialisation, the head's check is submitted
     as the GET submits it (`request_head_check`), its task create handed to
-    `deps.task_creates`: `pending` while it runs, `stale` when it could not be submitted. No
+    `deps.task_creates`, with the freshness the GET states for it (`head_check_state`). No
     head, a head keyed on an import the bound release no longer carries,
     and a head past that ceiling queue the rebuild, the head check operation the worker runs
     through `serve_current` (`head_check_operation`), in place of a rebuild in the request.

@@ -24,6 +24,12 @@ from code_index.shared import get_index
 from code_index.types import PartyRow, WholeMarker
 from datasets_api.render import _RenderReads
 from dc_graph import GraphClient
+from graph_generation.config import (
+    GRAPH_CACHE_MAX_AGE_SECONDS,
+    GRAPH_CACHE_UNKNOWN_GENERATION_MAX_AGE_SECONDS,
+)
+from graph_generation.fake import FakeGeneration
+from graph_generation.stamp import GenerationStamp
 from graph_release.context import bound_release, current_release
 from materialise.enrichment import (
     PARTY_FIELDS,
@@ -36,7 +42,7 @@ from materialise.enrichment import (
     read_party_kinds,
     row_party_cell,
 )
-from tests.graph_release.support import release_at_revision
+from tests.graph_release.support import KEYED_ALIKE_CHANGES, release_keyed_alike
 
 from .conftest import FakeGraphReader
 
@@ -446,7 +452,6 @@ def _ledger_parties() -> dict[str, PartyRow]:
     index = CodeIndex(
         stamp=IndexStamp(
             graph_endpoint="https://fixture.example.org",
-            exported_at="2026-10-01T00:00:00Z",
             code_counts={},
             statvar_shape_counts={},
             content_hash="sha256:fixture",
@@ -649,6 +654,34 @@ def test_cache_evicts_the_least_recently_used_ref_at_the_ceiling(monkeypatch):
 
     assert graph.calls["node_arcs_many"] == 4
     assert result == {"country/TGO": {"label": "Togo"}}
+
+
+class _UnknownGenerationReader(FakeGraphReader):
+    """A reader whose generation provider has no token, as one stale past `stale_after`."""
+
+    def generation_stamp(self) -> GenerationStamp:
+        return GenerationStamp(token=None)
+
+
+@pytest.mark.parametrize("known", [True, False], ids=["known", "unknown"])
+def test_an_entry_lives_for_its_generation_stamp_s_lifetime(known: bool):
+    """A ref stored under a known generation serves until `GRAPH_CACHE_MAX_AGE_SECONDS`
+    passes, and one stored under the unknown generation only until the shorter
+    `GRAPH_CACHE_UNKNOWN_GENERATION_MAX_AGE_SECONDS`, as every generation-keyed cache keeps it
+    (`graph_generation.ttu_from_stamp_key`)."""
+    reader = FakeGraphReader if known else _UnknownGenerationReader
+    graph = reader(arcs={"country/KEN": {"name": ("Kenya",)}})
+    clock = [0.0]
+    lookup = EnrichmentLookup(graph, timer=lambda: clock[0])
+    lookup.lookup(["country/KEN"])
+
+    clock[0] = GRAPH_CACHE_UNKNOWN_GENERATION_MAX_AGE_SECONDS + 1.0
+    lookup.lookup(["country/KEN"])
+    assert graph.calls["node_arcs_many"] == (1 if known else 2)
+
+    clock[0] += GRAPH_CACHE_MAX_AGE_SECONDS
+    lookup.lookup(["country/KEN"])
+    assert graph.calls["node_arcs_many"] == (2 if known else 3)
 
 
 def test_lookup_larger_than_the_ceiling_returns_every_requested_ref(monkeypatch):
@@ -872,21 +905,45 @@ def test_a_rows_cells_give_its_party_whole_cell(ref, period, provenance, expecte
     )
 
 
-def test_a_name_read_under_one_release_is_read_again_under_the_next(monkeypatch):
-    """The bound release answers a DFO variable's name, so a name cached under one release is
-    not served under another."""
-    first, second = release_at_revision("rev-1"), release_at_revision("rev-2")
-    names = {first.release_id: "Debt flows", second.release_id: "Debt flows, renamed"}
+@pytest.mark.parametrize("moved", [False, True], ids=["same-generation", "generation-moved"])
+@pytest.mark.parametrize(
+    ("changed", "shared"), KEYED_ALIKE_CHANGES.values(), ids=KEYED_ALIKE_CHANGES
+)
+def test_a_name_read_under_one_release_is_read_again_under_the_next(
+    monkeypatch, changed, shared, moved
+):
+    """The bound release answers a DFO variable's name and the mixer a place's, so a name
+    cached under one release and graph generation is served under a release serving the same
+    views at the same generation, and read again under one serving other views or once the
+    generation moves, as it does when a DC serving revision renames a place under a release
+    serving the same views."""
+    first = release_keyed_alike("rev-1")
+    second = release_keyed_alike("rev-2", changed=changed)
+    generation = FakeGeneration(token="gen-1")
     graph = FakeGraphReader(arcs={})
+    renamed_by = {second.release_id} if changed else set()
+    reads = []
 
     def node_arcs_many(dcids, **_kwargs):
-        return {dcid: {"name": (names[current_release().release_id],)} for dcid in dcids}
+        reads.append(tuple(dcids))
+        renamed = current_release().release_id in renamed_by or generation.stamp().key != "gen-1"
+        name = "Debt flows, renamed" if renamed else "Debt flows"
+        return {dcid: {"name": (name,)} for dcid in dcids}
 
     monkeypatch.setattr(graph, "node_arcs_many", node_arcs_many)
+    monkeypatch.setattr(graph, "generation_stamp", generation.stamp)
     lookup = EnrichmentLookup(graph)
     read = []
     for release in (first, second, first):
         with bound_release(release):
             read.append(lookup.lookup([_DEBT])[_DEBT]["label"])
+        if moved:
+            generation.advance("gen-2")
 
-    assert read == ["Debt flows", "Debt flows, renamed", "Debt flows"]
+    old, new = "Debt flows", "Debt flows, renamed"
+    assert (read, len(reads)) == {
+        (True, False): ([old, old, old], 1),
+        (True, True): ([old, new, new], 2),
+        (False, False): ([old, new, old], 2),
+        (False, True): ([old, new, new], 3),
+    }[shared, moved]

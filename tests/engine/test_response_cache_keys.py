@@ -14,6 +14,7 @@ from search.engine.extract import ExtractedDate, ExtractedEntity
 from search.engine.qualifier_match import CodedQualifier, QualifierMatch, recall_text
 from search.engine.response_cache_flow import compute_layer2_signals
 from search.engine.response_cache_keys import (
+    KeyedExclusion,
     layer1_key,
     layer2_key,
     normalise_query,
@@ -138,7 +139,11 @@ def _layer2_key(
     measure_qualifiers: list[tuple[str, ...]] | None = None,
     open_axes: list[frozenset[str]] | None = None,
     stated_scopes: list[dict[str, object] | None] | None = None,
-    exclusions: list[tuple[LeftOut, tuple[int, ...]]] | None = None,
+    exclusions: list[KeyedExclusion] | None = None,
+    sources_alone: tuple[str, ...] | None = None,
+    source_requests: frozenset[tuple[str, str, tuple[tuple[frozenset[str], str, bool], ...]]] = (
+        frozenset()
+    ),
 ) -> str:
     """`layer2_key` with every raw-text signal defaulting to empty, for a
     test that means to vary exactly one argument."""
@@ -190,6 +195,8 @@ def _layer2_key(
         open_axes=open_axes if open_axes is not None else (),
         stated_scopes=stated_scopes if stated_scopes is not None else (),
         exclusions=exclusions if exclusions is not None else (),
+        sources_alone=sources_alone,
+        source_requests=source_requests,
     )
 
 
@@ -207,6 +214,22 @@ def test_two_wordings_with_identical_extraction_share_layer2_key() -> None:
     key_a = _layer2_key()
     key_b = _layer2_key()
     assert key_a == key_b
+
+
+def test_the_table_words_of_a_text_naming_sources_alone_key_layer2_apart() -> None:
+    """Two wordings naming sources alone whose words for the parts' tables differ keep
+    separate entries, as does a wording that names something besides the sources. The
+    same table words share one."""
+    variables = ["census", "adolescent birth rate data"]
+    named = _layer2_key(
+        variables=variables, sources_alone=("Kenya census", "adolescent birth rate")
+    )
+    unnamed = _layer2_key(variables=variables, sources_alone=("Kenya census", ""))
+    besides = _layer2_key(variables=variables)
+    assert len({named, unnamed, besides}) == 3
+    assert named == _layer2_key(
+        variables=variables, sources_alone=("Kenya census", "adolescent birth rate")
+    )
 
 
 def test_role_alone_changes_layer2_key() -> None:
@@ -693,7 +716,8 @@ def test_what_a_query_leaves_out_changes_layer2_key() -> None:
     it qualifies; a query leaving out nothing keys as one that omits the field."""
 
     def stretch(phrase: str, *things: str, parts: tuple[int, ...] = (0,), shown: str | None = None):
-        return LeftOut(phrase=phrase, things=things, at=0, shown=shown or phrase), parts
+        left_out = LeftOut(phrase=phrase, things=things, at=(0,), shown=shown or phrase)
+        return KeyedExclusion(left_out, parts, quoted=True)
 
     variables = ["ODA", "OOF"]
     keys = {
@@ -710,6 +734,9 @@ def test_what_a_query_leaves_out_changes_layer2_key() -> None:
     }
     assert len(keys) == 7
     assert _layer2_key(exclusions=[]) == _layer2_key()
+    assert _layer2_key(exclusions=[stretch("excluding loans and grants", "loans", "grants")]) == (
+        _layer2_key(exclusions=[stretch("excluding loans and grants", "grants", "loans")])
+    )
 
 
 def test_the_scope_a_query_states_changes_layer2_key() -> None:
@@ -810,6 +837,27 @@ def test_source_mentions_change_layer2_key() -> None:
         _layer2_key(variables=two, sources=[(crs,), (crs,)]),
     }
     assert len(keys) == 6
+
+
+def test_the_read_s_source_requests_change_layer2_key() -> None:
+    """Two reads whose mentions compile alike key apart where one marks the World Bank as
+    the publisher and the other does not, since the flag decides whether the organisation
+    is contested; a read with no request keys as one that omits the field."""
+
+    def request(*, publisher: bool, phrase: str = "the world bank", edition: str = ""):
+        return frozenset(
+            {(phrase, edition, ((frozenset({"dc/s/WorldBank"}), "organisation", publisher),))}
+        )
+
+    keys = {
+        _layer2_key(source_requests=frozenset()),
+        _layer2_key(source_requests=request(publisher=False)),
+        _layer2_key(source_requests=request(publisher=True)),
+        _layer2_key(source_requests=request(publisher=True, phrase="world bank data")),
+        _layer2_key(source_requests=request(publisher=True, edition="2024")),
+    }
+    assert len(keys) == 5
+    assert _layer2_key(source_requests=frozenset()) == _layer2_key()
 
 
 def test_an_entitys_members_flag_changes_the_parsed_key() -> None:

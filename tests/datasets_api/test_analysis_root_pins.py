@@ -28,6 +28,7 @@ from datasets_api.analysis import (
     HeadFrameUnreadable,
     HeadsUnsettled,
     PinnedFileReplaced,
+    PinnedRootRevoked,
     RenderNeeded,
     RootExpired,
     RootNotStored,
@@ -154,7 +155,9 @@ class _Rig:
             io.BytesIO(self.artifacts.get(artifact_digest=digest, tier=Tier.working))
         )
         sink = io.BytesIO()
-        pq.write_table(table, sink, compression="gzip")
+        # Uncompressed, so the new file's digest is the same on every platform: pyarrow's gzip
+        # writes other bytes on Linux than on macOS.
+        pq.write_table(table, sink, compression="none")
         stored = self.artifacts.put(sink.getvalue(), tier=Tier.working)
         assert stored.digest != digest
         with self.store.transaction() as tx:
@@ -223,7 +226,12 @@ def _refused_newest(rig: _Rig, response: Any, *, status: int = 410) -> None:
     assert response.status_code == status, response.text
     problem = response.json()
     assert problem["retry_mode"] == "correct_and_retry"
-    assert problem["fix"] == {"call": "fetch", "advice": "newest", "spec_id": rig.spec_id}
+    assert problem["fix"] == {
+        "call": "fetch",
+        "advice": "newest",
+        "spec_id": rig.spec_id,
+        "content_version": rig.content_version,
+    }
 
 
 def _refused_fix(
@@ -638,7 +646,15 @@ def test_a_verification_of_a_pinned_sum_whose_frame_is_gone_refuses_with_the_pin
     body = verified.json()
     assert body["outcome"] == "roots_unavailable", body
     assert [(root["code"], root["fix"]) for root in body["unavailable_roots"]] == [
-        ("artifact_expired", {"call": "fetch", "advice": "newest", "spec_id": rig.spec_id})
+        (
+            "artifact_expired",
+            {
+                "call": "fetch",
+                "advice": "newest",
+                "spec_id": rig.spec_id,
+                "content_version": rig.content_version,
+            },
+        )
     ]
 
 
@@ -687,7 +703,12 @@ def test_a_verification_names_a_pinned_and_an_unpinned_root_of_one_version_apart
 
     assert verified.status_code == 200, verified.text
     assert [root.get("fix") for root in verified.json()["unavailable_roots"]] == [
-        {"call": "fetch", "advice": "newest", "spec_id": rig.spec_id},
+        {
+            "call": "fetch",
+            "advice": "newest",
+            "spec_id": rig.spec_id,
+            "content_version": rig.content_version,
+        },
         None,
     ]
 
@@ -876,10 +897,19 @@ def test_a_root_pinned_to_a_recorded_sum_whose_frame_aged_out_reads_its_served_f
             "newest",
             id="not-stored",
         ),
+        pytest.param(
+            PinnedRootRevoked(
+                SnapshotRevoked(id="s", content_version="cv", reason=None),
+                artifact_digest="d",
+            ),
+            "newest",
+            id="revoked",
+        ),
     ],
 )
 def test_a_pinned_refusal_says_what_its_fix_advises(refusal: Any, advice: str) -> None:
     assert refusal.fix["advice"] == advice
+    assert refusal.fix["content_version"] == "cv"
 
 
 _OTHER = "sha256:" + "f" * 64
@@ -961,7 +991,15 @@ def test_a_verification_names_a_pinned_root_whose_version_was_taken_down_with_it
 
     assert verified.status_code == 200, verified.text
     assert [(root["code"], root.get("fix")) for root in verified.json()["unavailable_roots"]] == [
-        ("snapshot_revoked", {"call": "fetch", "advice": "newest", "spec_id": rig.spec_id}),
+        (
+            "snapshot_revoked",
+            {
+                "call": "fetch",
+                "advice": "newest",
+                "spec_id": rig.spec_id,
+                "content_version": rig.content_version,
+            },
+        ),
         ("snapshot_revoked", None),
     ]
 
@@ -1132,7 +1170,12 @@ def test_a_change_between_keying_and_the_run_is_read_as_the_unpinned_root_reads_
         assert "fix" not in unpinned.json()
         assert (pinned.status_code, pinned.json()["code"]) == (410, "snapshot_revoked")
         assert pinned.json()["retry_mode"] == "correct_and_retry"
-        assert pinned.json()["fix"] == {"call": "fetch", "advice": "newest", "spec_id": rig.spec_id}
+        assert pinned.json()["fix"] == {
+            "call": "fetch",
+            "advice": "newest",
+            "spec_id": rig.spec_id,
+            "content_version": rig.content_version,
+        }
     else:
         assert unpinned.status_code == pinned.status_code == 200, pinned.text
         assert pinned.json()["ref"]["members"] == unpinned.json()["ref"]["members"]
@@ -1379,7 +1422,7 @@ def test_a_request_marks_an_unserved_recorded_read_once(monkeypatch: pytest.Monk
     """Two Spec roots read from the stored head, posted under two ids of one dataset, find
     the stated sum's recorded version serving neither its frame nor its file, so each renders
     it again at the head's version and marks the recorded read for render ahead
-    (`LiveRootSource._mark_unserved`). The request marks it once."""
+    (`LiveRootSource._unserved_marked`). The request marks it once."""
     rig = _Rig()
     assert rig.run(_SUMMED, group_by=("time_period",)).status_code == 200
     _, file, frame = _recorded_sum(rig, _SUMMED)
@@ -1508,8 +1551,10 @@ def test_a_takedown_met_when_the_root_is_located_names_the_pin_s_fix(
     refuses `snapshot_revoked` with the fetch of the newest version, as it does at resolve."""
     rig = _Rig()
     pin = _pinned(rig, _COLUMNS)
+    located: list[str] = []
 
     def taken_down(self: Any, root: Any) -> Any:
+        located.append(root.dataset.content_version)
         raise SnapshotRevoked(
             id=root.dataset.spec_id,
             content_version=root.dataset.content_version,
@@ -1521,7 +1566,12 @@ def test_a_takedown_met_when_the_root_is_located_names_the_pin_s_fix(
     refused = rig.run(_COLUMNS, pin=pin if pinned else None, group_by=("recipient",))
 
     assert (refused.status_code, refused.json()["code"]) == (410, "snapshot_revoked")
-    fix = {"call": "fetch", "advice": "newest", "spec_id": rig.spec_id}
+    fix = {
+        "call": "fetch",
+        "advice": "newest",
+        "spec_id": rig.spec_id,
+        "content_version": located[0],
+    }
     assert refused.json().get("fix") == (fix if pinned else None)
 
 
@@ -1690,10 +1740,10 @@ def _disturbed(rig: Any, disturbance: str, pin: str, version: str) -> list[str]:
     return []
 
 
-# The points where a disturbance lands: the start of each resolution pass, of each look-up of
-# the pin and of the version's records within a pass, of each source's location of a root,
+# The points where a disturbance lands: the start of each plan of a root, of each look-up of
+# the pin and of the version's records within a plan, of each source's location of a root,
 # and of each read of a located root.
-_DISTURBED_AT = ("_resolution", "_check_pin", "_recorded_lookup", "_located", "read")
+_DISTURBED_AT = ("_planned", "_pinned_link", "_recorded_lookup", "_located", "read")
 # The shapes whose answer reads the pinned file. The others read a rendering derived from the
 # pin's version, which the pin vouches for at resolution.
 _READS_THE_PIN = {"file-read", "keyed-then-run", "anchor", "verification"}
@@ -1707,6 +1757,18 @@ _SHAPES = [
     "verification",
 ]
 _DISTURBANCES = ["replace-link", "revoke-version", "age-file", "age-frame"]
+# The points each shape's undisturbed request reaches, as resolution reaches them now. A
+# refactor that renames or folds a method `_DISTURBED_AT` names reaches fewer, and the test
+# would disturb fewer pass boundaries while it still passed.
+_POINTS_AT_LEAST = {
+    "file-read": 8,
+    "implied-sum": 10,
+    "cut-from-base": 8,
+    "stored-frame-sum": 8,
+    "keyed-then-run": 11,
+    "anchor": 8,
+    "verification": 15,
+}
 
 
 def _at_points(monkeypatch: pytest.MonkeyPatch, on_point: Callable[[int], None]) -> None:
@@ -1787,7 +1849,7 @@ def test_a_pinned_root_disturbed_between_any_two_passes_reads_its_file_or_refuse
     with monkeypatch.context() as undisturbed:
         response, _, _, _, points = _disturbed_at(shape, disturbance, None, undisturbed)
     assert response.status_code == 200, response.text
-    assert points > 0
+    assert points >= _POINTS_AT_LEAST[shape]
     for at in range(points):
         with monkeypatch.context() as patched:
             response, pin, others, fetched, _ = _disturbed_at(shape, disturbance, at, patched)
