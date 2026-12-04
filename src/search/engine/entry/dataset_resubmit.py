@@ -77,7 +77,9 @@ that origin's offers, the spec_ids the origin carries (`PartOrigin.offers`,
 `sources.wire.keeps_origin`), as after a source click. Any other edit makes the part its
 own origin, carrying the excluded datasets, exclusions, measure kinds and latest window of
 the `asked` the entry echoes (`_part_origin`). The decision mints nothing and is applied
-after the part memo lookup, outside the memo's key.
+after the part memo lookup, outside the memo's key. A definite part then reads its
+question's record (`PartAsked.question`) back onto its region (`asked.restored_question`),
+so it states the departures a question states, against the identity it now answers.
 
 Four task-creation sites register trailing handles with the request scope, whose
 `core.resolve_events` cleanup cancels and awaits unclaimed tasks on exit. Parsed
@@ -90,7 +92,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import logging
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable
 from contextlib import aclosing
 
 from code_index.shared import get_index
@@ -103,7 +105,13 @@ from materialise import GraphReader
 from materialise.member_conversion import request_conversion_reader
 from materialise.rate_tables import RateTableCache
 from origin_catalogue import current_catalogue
-from search.engine.asked import carried_asked, restated_response_warnings, restated_warnings
+from search.engine.asked import (
+    carried_asked,
+    refuse_inconsistent_populations,
+    restated_response_warnings,
+    restated_warnings,
+    restored_question,
+)
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.llm import SupportsLLM
 from search.engine.clients.sdmx import EngineSdmxClient
@@ -136,7 +144,7 @@ from search.engine.region.composite_answer import (
 )
 from search.engine.region.place_options import PlaceOptionsPool
 from search.engine.region.promote_relaunch import bind_relaunches
-from search.engine.region.resubmit_request import served_posted_identity
+from search.engine.region.resubmit_request import confirmed_named_sets, served_posted_identity
 from search.engine.region.result import (
     any_degraded,
     unserved_scope_refusal,
@@ -149,6 +157,8 @@ from search.engine.response_cache_flow import PartMemoScope
 from search.engine.retrieval.bound_values import identity_dataset
 from search.engine.sources.wire import keeps_origin, listed_sources
 from search.models import (
+    AskedQuestion,
+    AskedSet,
     BaseIdentity,
     DatasetResubmitInput,
     EntityGroup,
@@ -458,6 +468,96 @@ def _check_variable_text(entry: ResubmitEntry, *, index: int) -> None:
         )
 
 
+type _QuestionEdit = Callable[[str, AskedQuestion], AskedQuestion]
+
+
+def _with_question(asked: PartAsked | None, pointer: str, edit: _QuestionEdit) -> PartAsked | None:
+    """`asked` with its question record (`PartAsked.question`) as `edit` returns it, given the
+    record's JSON pointer, `asked` itself where it records none."""
+    if asked is None or asked.question is None:
+        return asked
+    return asked.model_copy(update={"question": edit(f"{pointer}/question", asked.question)})
+
+
+def _with_origin_question(
+    origin: PartOrigin | None, pointer: str, edit: _QuestionEdit
+) -> PartOrigin | None:
+    """`origin` with its `asked` question record as `edit` returns it (`_with_question`)."""
+    if origin is None:
+        return None
+    return origin.model_copy(
+        update={"asked": _with_question(origin.asked, f"{pointer}/asked", edit)}
+    )
+
+
+def _with_questions(entry: ResubmitEntry, index: int, edit: _QuestionEdit) -> ResubmitEntry:
+    """`entry` with each question record it posts, in its `asked`, its origin's or its
+    candidates', as `edit` returns it, given the record's JSON pointer."""
+    at = f"/input/entries/{index}"
+    if isinstance(entry, ResubmitIdentityEntry):
+        return entry.model_copy(
+            update={
+                "asked": _with_question(entry.asked, f"{at}/asked", edit),
+                "origin": _with_origin_question(entry.origin, f"{at}/origin", edit),
+            }
+        )
+    if isinstance(entry, ResubmitCandidatesEntry):
+        candidates = [
+            candidate.model_copy(
+                update={
+                    "asked": _with_question(candidate.asked, f"{at}/candidates/{k}/asked", edit)
+                }
+            )
+            for k, candidate in enumerate(entry.candidates)
+        ]
+        return entry.model_copy(update={"candidates": candidates})
+    if isinstance(entry, ResubmitPlaceholderEntry):
+        return entry.model_copy(
+            update={"origin": _with_origin_question(entry.origin, f"{at}/origin", edit)}
+        )
+    return entry
+
+
+def _posted_sets(inp: DatasetResubmitInput) -> list[AskedSet]:
+    """Every set the question records of `inp` name, in entry order, each record refused
+    first where the code index cannot place its whole populations on one flow side
+    (`asked.refuse_inconsistent_populations`). It reads nothing, so it runs on the loop.
+
+    Raises:
+        EngineInputError: request_invalid, 422, for an inconsistent population.
+    """
+    posted: list[AskedSet] = []
+
+    def collect(pointer: str, question: AskedQuestion) -> AskedQuestion:
+        refuse_inconsistent_populations(question, pointer=pointer)
+        posted.extend(question.named_sets)
+        return question
+
+    for i, entry in enumerate(inp.entries):
+        _with_questions(entry, i, collect)
+    return posted
+
+
+def _with_confirmed_sets(
+    inp: DatasetResubmitInput,
+    posted: list[AskedSet],
+    *,
+    graph: EngineGraphClient,
+    deadline: float | None,
+) -> DatasetResubmitInput:
+    """`inp` with each of its recorded sets, `posted` in entry order (`_posted_sets`), as the
+    graph or the membership registry confirms it, and any other dropped
+    (`resubmit_request.confirmed_named_sets`), in one read for the whole request."""
+    confirmed = iter(confirmed_named_sets(posted, graph=graph, deadline=deadline))
+
+    def keep_confirmed(_pointer: str, question: AskedQuestion) -> AskedQuestion:
+        kept = [held for _ in question.named_sets if (held := next(confirmed)) is not None]
+        return question.model_copy(update={"named_sets": kept})
+
+    entries = [_with_questions(entry, i, keep_confirmed) for i, entry in enumerate(inp.entries)]
+    return inp.model_copy(update={"entries": entries})
+
+
 def _placeholder_region(entry: ResubmitPlaceholderEntry, index: int) -> RegionResult:
     """Build a no-data or unsupported region inline with zero graph and LLM calls, stating
     the warnings the entry carries, the restated part's own."""
@@ -527,6 +627,11 @@ async def handle(
             _unsupported_detail(entry.code, index=i)
         elif isinstance(entry, ResubmitCandidatesEntry):
             check_candidates_ceiling(entry, index=i)
+    # Question records refuse before any task starts, and their sets are confirmed once.
+    if posted_sets := _posted_sets(inp):
+        inp = await asyncio.to_thread(
+            _with_confirmed_sets, inp, posted_sets, graph=graph, deadline=params.deadline
+        )
     # Parsed entries share one resolver call (`dataset_entries.resolve_parsed_entries`).
     check_entity_count(
         [entry.part for entry in inp.entries if isinstance(entry, ResubmitParsedEntry)],
@@ -688,6 +793,12 @@ async def handle(
         )
         # After the memo lookup, since the memo keys the payload, which holds no exclusion.
         answered = _with_asked_warnings(answered, origin=origin, carried=carried)
+        # The question's words for the part's departures, read against the rebuilt answer.
+        answered = restored_question(
+            answered,
+            origin.asked if origin is not None else carried,
+            compare=origin is None,
+        )
         # Refused before a composite's components are read.
         if (refused := unserved_scope_refusal(answered)) is not None:
             await _cancel_trailing_tasks([answered])

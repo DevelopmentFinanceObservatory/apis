@@ -29,7 +29,7 @@ from origin_catalogue import (
     unit_held_reads,
 )
 from search.catalogue.check import REFUSING_DEPARTURES
-from search.engine.asked import named_measure_values
+from search.engine.asked import named_measure_values, noted_warnings
 from search.engine.bind import SlotBindingDraft
 from search.engine.binders import Binder, GeminiBinder
 from search.engine.clients.graph import EngineGraphClient, late_families_of
@@ -104,6 +104,7 @@ from search.engine.region.phase_rank_bind import (
     _phase_prune_and_rank,
     drop_quantity_read,
     exclusion_records,
+    question_noted_words,
     start_quantity_read,
 )
 from search.engine.region.phase_shared import _unsupported, settle_unjudged_refusal
@@ -112,6 +113,7 @@ from search.engine.region.place_roles import (
     bound_entity_refs,
     group_request_names,
     stated_party_words,
+    undirected_set,
 )
 from search.engine.region.reading import noting_refusals_once
 from search.engine.region.related_read import cancel_related_reads, settle_related_reads
@@ -157,7 +159,7 @@ from search.engine.source_scope import (
     source_label,
 )
 from search.engine.spec_build import measure_label_for_partition
-from search.heading.departure_fact import DepartureFact
+from search.heading.departure_fact import DepartureFact, StatedDirection
 from search.models import (
     Entry,
     EntryPath,
@@ -1581,6 +1583,38 @@ def _stating_idle_exclusions(result: RegionResult, state: ResolveState) -> Regio
     )
 
 
+def _stating_noted_words(result: RegionResult, state: ResolveState) -> RegionResult:
+    """`result`, the outcome of the pass `state` resolved, stating the note each dataset a
+    reading of it is served from declares on the words of the part some declared dataset
+    notes (`phase_rank_bind.question_noted_words`, `asked.noted_warnings`): a definite
+    answer's unscoped, each note once however many of its specs are served from a dataset
+    declaring it, and each reading's of a candidates part under its spec_id, so a reading
+    served from a dataset noting none of the words states none. The words and the
+    stated notes ride on the result (`RegionResult.noted_words`,
+    `RegionResult.noted_warnings`), which its `asked.question` records once, as words. A
+    refusal states no note."""
+    if result.status not in ("definite", "candidates"):
+        return result
+    words = question_noted_words(state)
+    if not words:
+        return result
+    scoped = result.status == "candidates"
+    # An unscoped note is the same warning on every spec that serves it, so it is stated once.
+    noted = tuple(
+        {
+            (warning.message, warning.spec_id): warning
+            for spec in result.specs
+            for warning in noted_warnings(spec, words, spec_id=spec.spec_id if scoped else None)
+        }.values()
+    )
+    return dataclasses.replace(
+        result,
+        warnings=(*result.warnings, *noted),
+        noted_words=words,
+        noted_warnings=noted,
+    )
+
+
 async def _run_phases(state: ResolveState) -> RegionResult:
     """Run `_PHASES` in order until one returns the terminal result. Once the pass's menu
     stands (`ResolveState.capped_shapes`), every later read goes through the catalogue scoped
@@ -1679,6 +1713,10 @@ async def _run_phases(state: ResolveState) -> RegionResult:
                             inferred_facts=(
                                 tuple(state.inferred_facts) if result.status == "definite" else ()
                             ),
+                            whole_named=dict(state.whole_named),
+                            stated_direction=(
+                                _stated_direction(state) if result.status == "definite" else None
+                            ),
                         ),
                         state,
                     )
@@ -1688,7 +1726,8 @@ async def _run_phases(state: ResolveState) -> RegionResult:
                     if (refused := unserved_scope_refusal(answered)) is not None:
                         await _cancel_trailing_tasks([answered])
                         return _with_pass_facts(refused, state)
-                    return _with_pass_facts(await _with_composite_preview(answered, state), state)
+                    previewed = await _with_composite_preview(answered, state)
+                    return _with_pass_facts(_stating_noted_words(previewed, state), state)
                 if state.capped_shapes and state.scope is not None and not scoped:
                     reads.enter_context(scoped_reads(state.scope.provenances))
                     scoped = True
@@ -1697,6 +1736,24 @@ async def _run_phases(state: ResolveState) -> RegionResult:
         _cancel_queued_reads(state)
         enter_phase("end_related_reads", pool=state.pool)
         await _end_related_reads(state)
+
+
+def _stated_direction(state: ResolveState) -> StatedDirection | None:
+    """The `direction_inferred` departure the pass `state` resolved states, with the places
+    its binding holds for the words it names (`place_roles.bound_entity_refs`) and, for a
+    `declaration` reading, the datasets that declare them a provider, which a rebuilt part
+    restates it from (`asked.restated_direction`). None where it states none."""
+    fact = next((f for f in state.inferred_facts if f.code == "direction_inferred"), None)
+    place_set = undirected_set(state)
+    if fact is None or place_set is None:
+        return None
+    reading = state.undirected
+    listed = reading.listed_by if reading is not None and fact.read_by == "declaration" else ()
+    return StatedDirection(
+        fact=fact,
+        places=bound_entity_refs(state).get(place_set.name, place_set.dcids()),
+        listed_by=listed,
+    )
 
 
 def _with_pass_facts(result: RegionResult, state: ResolveState) -> RegionResult:

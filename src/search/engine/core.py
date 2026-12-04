@@ -44,6 +44,7 @@ from materialise.rate_tables import RateTableCache
 from origin_catalogue import STALE_AFTER, current_catalogue
 from origin_catalogue.service import CatalogueSettings
 from search.engine.artifact_checks import index_drift_warning, pair_stale_warning, with_warning
+from search.engine.asked import noting_left_out_once
 from search.engine.assemble import (
     build_no_data_part,
     skills_index_incomplete_warning,
@@ -590,6 +591,7 @@ async def resolve_events(
         async with scoped_concurrency():
             with (
                 held_family_memo(),
+                noting_left_out_once(),
                 place_scope.waiting_once(),
                 recording_fallbacks() as fallbacks,
                 recording_degraded_reads() as request_reads,

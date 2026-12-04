@@ -38,7 +38,7 @@ from search.engine.shape import ShapeDraft
 from search.engine.source_code import SourceCodeRefusal
 from search.engine.source_scope import AmbiguousSource, SourceRefusal, SourceScope
 from search.engine.spec_build import RoleAxisFactInput
-from search.heading.departure_fact import DepartureFact
+from search.heading.departure_fact import DepartureFact, StatedDirection
 from search.models import (
     AskedExclusion,
     Assumption,
@@ -381,6 +381,25 @@ class RegionResult:
     # answer (`source_choice.idle_exclusion_words`), which its `asked.exclusions` records
     # under the answer's spec_id. Empty where none was idle.
     idle_exclusions: tuple[str, ...] = ()
+    # The words of the question some declared dataset notes (`question_noted_words`), which
+    # its `asked.question` records, and the note each dataset a reading is served from
+    # declares on them, which the result's warnings state (`pipeline._stating_noted_words`).
+    # Empty on a refusal, which states no note.
+    noted_words: tuple[str, ...] = ()
+    noted_warnings: tuple[Warning, ...] = ()
+    # The parties each whole population a text of the part names ("all donors"), by the
+    # text (`ResolveState.whole_named`), which its `asked.question` records. Empty on the
+    # dataset_resubmit door.
+    whole_named: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    # The `direction_inferred` departure of a definite answer, with the places and declaring
+    # datasets a rebuilt part restates it from (`StatedDirection`), which its `asked.question`
+    # records. None where the answer states none.
+    stated_direction: StatedDirection | None = None
+    # The flow sides the question named something on, set on a part the dataset_resubmit
+    # door rebuilt from its `asked.question` (`engine.asked.rebuilt_question`): a side read
+    # whole that is absent here states that nothing was named on it. None on a question
+    # door, whose part reads that from its words (`departures.spec_departure_facts`).
+    named_sides: frozenset[RoleAxis] | None = None
     # Unawaited coverage probe for streamed slot options, sent after `response`.
     # It leaves `specs[].slot_options` and the buffered response unchanged.
     # Its events and warnings feed the terminal `done` event.
