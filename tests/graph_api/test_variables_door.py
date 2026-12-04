@@ -7,6 +7,7 @@ one build per key shared by the startup warm-up and concurrent first requests.""
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import contextvars
 import gc
 import hashlib
@@ -59,6 +60,7 @@ from tests.origin_catalogue.support import (
     POPULATION,
     UN_VARIABLE,
     UN_VARIABLE_FEMALE,
+    UN_WHO,
     WDI,
     WDI_DATASET,
     sample_un_mirror,
@@ -298,6 +300,20 @@ def test_a_cursor_reused_under_other_filters_is_refused(client):
     _assert_refused(response, 400, "request_invalid", "/cursor")
 
 
+def test_a_cursor_from_another_listing_refuses_before_its_filters_are_read(serve, snapshot):
+    """The walk's dataset is not held under the new listing, so reading the filter first would
+    refuse 404 at `/dataset`. The cursor refuses first, so the client restarts."""
+    with serve(snapshot) as client:
+        page = _page(client, dataset=UN_WHO, limit=1)
+    variables._LATEST.clear()
+    members._catalogue_lists.cache_clear()
+    with serve(replace(snapshot, un_system_enabled=False)) as client:
+        response = _get(client, dataset=UN_WHO, limit=1, cursor=page["next_cursor"])
+
+    assert page["next_cursor"] is not None
+    _assert_refused(response, 400, "request_invalid", "/cursor")
+
+
 @pytest.mark.parametrize(
     ("params", "status", "code", "pointer"),
     [
@@ -412,6 +428,7 @@ def test_a_page_is_public_with_an_etag_and_names_its_builds(client):
         "origin_catalogue",
         "coverage_index",
         "code_index",
+        "graph_release",
     }
 
 
@@ -460,17 +477,51 @@ def test_no_dataset_lists_a_code_index_variable_the_members_route_does_not_list(
             }
             listed: dict[str, set[str]] = {}
             for dataset in datasets:
-                try:
+                # A Dataset the members route refuses the variables route refuses too.
+                with contextlib.suppress(members.RelationLacked):
                     listed[dataset] = set(members._variables(dataset, index).rows)
-                except members.RelationLacked:
-                    listed[dataset] = set()
         with bound_index(index), serve(catalogue) as client:
-            walked = {d: set(_walk(client, dataset=d)[0]) & indexed for d in datasets}
+            walked = {d: set(_walk(client, dataset=d)[0]) & indexed for d in listed}
     finally:
         members._catalogue_lists.cache_clear()
 
     assert walked[LEDGER] == {"Ledger_A", "Ledger_B"}
     assert {d: v - listed[d] for d, v in walked.items() if v - listed[d]} == {}
+
+
+@pytest.mark.parametrize(
+    ("split", "refused"),
+    [
+        pytest.param({}, set(), id="whole-ledger"),
+        pytest.param(
+            {"north": "dc/d/LedgerNorthOnly", "south": "dc/d/LedgerSouthOnly"},
+            {"dc/d/LedgerNorthOnly", "dc/d/LedgerSouthOnly"},
+            id="split-ledger",
+        ),
+    ],
+)
+def test_an_entry_holding_some_members_of_a_declared_dataset_is_no_dataset_ref(
+    serve, tmp_path, split, refused
+):
+    """A Dataset holding some members of the Ledger and not all is refused at `/dataset` naming
+    the Ledger, as the members route refuses it, and the table does not hold it. A Dataset
+    holding every member stays a ref, as does the Ledger's own id where it lists the Ledger's
+    variables."""
+    index = _ledger_code_index()
+    catalogue = _ledger_catalogue(tmp_path, index, **split)
+    with bound_index(index), serve(catalogue) as client:
+        _, table = _table(client)
+        answers = {entry: _get(client, dataset=entry) for entry in {LEDGER, *split.values()}}
+    held = set(json.loads(pq.read_schema(io.BytesIO(table.content)).metadata[b"datasets_held"]))
+
+    assert held.isdisjoint(refused)
+    for entry, response in answers.items():
+        if entry in refused:
+            _assert_refused(response, 400, "request_invalid", "/dataset")
+            assert LEDGER in response.json()["detail"]
+        else:
+            assert response.status_code == 200, response.text
+            assert entry in held
 
 
 def test_the_rows_are_built_once_per_key(client, monkeypatch):

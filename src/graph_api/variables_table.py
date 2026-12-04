@@ -9,16 +9,20 @@ Columns, in order (`TABLE_SCHEMA`):
 
 The schema's key-value metadata holds:
 
-- `built_from`: a JSON object naming the build of each table the rows read.
+- `built_from`: a JSON object naming the build of each table the rows read, by
+  `VariablesBuiltFrom`: `origin_catalogue`, `coverage_index` and `code_index` as
+  `/capabilities` names their builds, and `graph_release`, the id of the graph release whose
+  arcs gave the labels.
 - `gaps`: a JSON array of the unfiltered list's gap codes, those `GET /api/graph/variables`
   answers with no filter.
 - `origins_served`: a JSON array of the origin groups the deployment serves, in the order
   `dfo`, `data_commons`, `un`. With the UN origin off it holds no `un`, and a client filtering
   the table to `un` answers as `origin=un` does, with no rows, incomplete, and the gap
   `origin_not_served`.
-- `sources_held` and `datasets_held`: JSON arrays, sorted, of every source dcid and dataset
-  entry ref the JSON route's `source=` and `dataset=` filters accept. Any other ref answers 404
-  `node_not_held` there, so a client refuses it the same way. A held ref that no row names is
+- `sources_held` and `datasets_held`: JSON arrays, sorted, of every source dcid and Dataset ref
+  the JSON route's `source=` and `dataset=` filters accept. A source-index entry holding some
+  members of a declared code index dataset and not all is no Dataset ref and is absent. The
+  route refuses any other ref, so a client refuses it too. A held ref that no row names is
   a filter with no rows.
 - `complete`: `true`, since the table holds the whole unfiltered list.
 
@@ -34,15 +38,18 @@ from __future__ import annotations
 
 import json
 from collections.abc import Collection, Mapping, Sequence
-from typing import Final
+from typing import Final, Literal
 
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from graph_api.node_models import BuiltFromTable
 from series_coverage.served_variables import OriginGroup, VariableRow
 
 TABLE_MEDIA_TYPE: Final = "application/vnd.apache.parquet"
+
+VariablesBuiltFrom = Literal["origin_catalogue", "coverage_index", "code_index", "graph_release"]
+"""The builds the StatVar list reads: the origin catalogue, coverage index and code index, as
+`/capabilities` names them, and the graph release whose arcs label the rows."""
 
 _STRINGS: Final = pa.list_(pa.field("element", pa.string(), nullable=False))
 
@@ -65,7 +72,7 @@ _PAGE_BYTES: Final = 1 << 20
 def encode_table(
     rows: Sequence[VariableRow],
     *,
-    built_from: Mapping[BuiltFromTable, str],
+    built_from: Mapping[VariablesBuiltFrom, str],
     gaps: Sequence[str],
     origins_served: Sequence[OriginGroup],
     sources_held: Collection[str],

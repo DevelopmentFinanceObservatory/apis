@@ -668,15 +668,15 @@ Lists every StatVar DFO Search serves, one item per StatVar in dcid order. The l
 
 - `origin`: one of `dfo`, `data_commons` or `un`. Keeps that origin group's StatVars. Any other value is refused at `/origin`.
 - `source`: a source dcid `GET /api/graph/sources` lists. Keeps the StatVars naming it in `sources`, those any of its Datasets holds.
-- `dataset`: a source-index entry, a Dataset or a Provenance with no Dataset, as `GET /api/graph/sources` and the members route's `datasets` list name it. Keeps the StatVars naming it. A base Data Commons Dataset holds the StatVars with data at the catalogue's scan places, which can be fewer than the graph holds for it. A DFO Dataset holds what `GET /api/graph/node/{dcid}/members?relation=variables` lists for it, and the coverage variables on its facets.
+- `dataset`: a Dataset ref, a value an item's `datasets` holds. Keeps the StatVars naming it. A Dataset ref is a source-index entry, a Dataset or a Provenance with no Dataset, as `GET /api/graph/sources` and the members route's `datasets` list name it, unless the entry holds some member provenances of a declared code index Dataset and not all of them (`series_coverage.served_variables.split_dataset`). The code index records which variables a declared Dataset holds and not which member holds each, so such an entry is no ref, and its variables are listed under the declared Dataset's id, as `GET /api/graph/node/{dcid}/members?relation=variables` lists them and refuses the entry. A base Data Commons Dataset holds the StatVars with data at the catalogue's scan places, which can be fewer than the graph holds for it. A DFO Dataset holds what `GET /api/graph/node/{dcid}/members?relation=variables` lists for it, and the coverage variables on its facets.
 - `limit`: items per page, a whole number from 1 to 5000 (`VARIABLES_PAGE_MAX`), default 1000 (`VARIABLES_PAGE_DEFAULT`). It accepts what a declared `int` query parameter accepts, pydantic's whole-number spellings such as ` 2 `, `+2`, `02`, `2.0` and `1_000`. Any other value, `1.5` and `abc` included, is refused at `/limit`.
-- `cursor`: the `next_cursor` of the previous page, bound to the filters and the page's `listing` and continuing after the last item's dcid. A cursor issued under another listing is refused at `/cursor`. A client restarts the walk when `/cursor` refuses or `listing` changes.
+- `cursor`: the `next_cursor` of the previous page, bound to the filters and the page's `listing` and continuing after the last item's dcid. A cursor issued under another listing is refused at `/cursor`, before the filters are read, so a walk whose filter names a ref the new listing lacks is refused there too. A client restarts the walk when `/cursor` refuses or `listing` changes.
 
 The filters combine.
 
 #### Page
 
-`items` holds the page. Each item is `{ref, label, origins, datasets, sources}`, holding the StatVar's dcid, its name, the origin groups serving it, the sorted Dataset refs holding it, each a source-index entry or the code index's Dataset id where the catalogue holds none of its provenances and each a value `dataset` takes, and the sorted sources `GET /api/graph/sources` lists the source-index entries under, each a value `source` takes. `label` comes from memory, from the UN tables' names for a UN variable, else the bound release's or the arc tables' arcs (`Catalogue.held_arcs`). It is `null` where its owner holds no name, and where no in-memory table holds the variable. `next_cursor`, `complete`, `total`, `gaps` and `built_from` (`origin_catalogue`, `coverage_index`, `code_index`) read as on the members route. `origins_served` lists the origin groups the deployment serves, in the order `dfo`, `data_commons`, `un`, as the Parquet table's `origins_served` metadata does. It holds no `un` with the UN origin off. The UN switch is part of the build key but no table build, so `built_from` cannot show it, and two listings that differ only in the switch differ in `origins_served`. `listing` names the listing the page read. It is the digest the `GET /api/graph/variables/table` `ETag` names for the same build (`_Variables.digest`), the sha256 hex of the Parquet bytes. The digest covers the rows and the table's `sources_held`, `datasets_held`, `origins_served` and `built_from` metadata, so two instances naming the same builds whose packaged source registries differ answer different listings. A walk reads one listing while every page's `listing` stays the same.
+`items` holds the page. Each item is `{ref, label, origins, datasets, sources}`, holding the StatVar's dcid, its name, the origin groups serving it, the sorted Dataset refs holding it, each a source-index entry that is a ref, or the code index's Dataset id where no one ref holds every member provenance, and each a value `dataset` takes, and the sorted sources `GET /api/graph/sources` lists the refs' source-index entries under, each a value `source` takes. `label` comes from memory, from the UN tables' names for a UN variable, else the bound release's or the arc tables' arcs (`Catalogue.held_arcs`). It is `null` where its owner holds no name, and where no in-memory table holds the variable. `next_cursor`, `complete`, `total`, `gaps` and `built_from` read as on the members route. `built_from` names the `origin_catalogue`, `coverage_index` and `code_index` builds, and `graph_release`, the id of the graph release whose arcs give the labels, each a string. `origins_served` lists the origin groups the deployment serves, in the order `dfo`, `data_commons`, `un`, as the Parquet table's `origins_served` metadata does. It holds no `un` with the UN origin off. The UN switch is part of the build key but no table build, so `built_from` cannot show it, and two listings that differ only in the switch differ in `origins_served`. `listing` names the listing the page read. It is the digest the `GET /api/graph/variables/table` `ETag` names for the same build (`_Variables.digest`), the sha256 hex of the Parquet bytes. The digest covers the rows and the table's `sources_held`, `datasets_held`, `origins_served` and `built_from` metadata, so two instances naming the same builds whose packaged source registries differ answer different listings. A walk reads one listing while every page's `listing` stays the same.
 
 Gaps:
 
@@ -687,8 +687,8 @@ Every page answers `public, no-cache` with an `ETag`, so a cache revalidates eac
 
 #### Refusals
 
-- `400 request_invalid` at `/origin`, `/limit`, `/cursor` (a cursor that does not decode or was issued under other filters or another listing), or `/dataset` for a member provenance of a Dataset, naming the Dataset.
-- `404 node_not_held` at `/source` or `/dataset` for a source or entry the origin catalogue does not list.
+- `400 request_invalid` at `/origin`, `/limit`, `/cursor` (a cursor that does not decode or was issued under other filters or another listing), or `/dataset` for a member provenance of a Dataset or a source-index entry that is no Dataset ref, naming the Dataset that lists its variables.
+- `404 node_not_held` at `/source` or `/dataset` for a source or ref the origin catalogue does not list.
 - `404 not_found` with `cause.code` `origin_not_served` where the deployment's catalogue is not a loaded `CatalogueSnapshot`, as the origin usage routes refuse.
 
 #### Response example (`origin=un&limit=1`)
@@ -706,17 +706,18 @@ The response comes from the app `tests/graph_api/test_variables_door.py` builds 
       "sources": ["undata/p/WHO"]
     }
   ],
-  "next_cursor": "eyJiIjoiNGJjNzE3NzQ3YzlhMWU2ZCIsImsiOiJ1bmRhdGEvd2hvL01PUlRfVTVfUkFURSIsImQiOiJ1bmRhdGEvd2hvL01PUlRfVTVfUkFURSJ9",
+  "next_cursor": "eyJiIjoiNDg4MTNhODgzODcxN2FkMSIsImsiOiJ1bmRhdGEvd2hvL01PUlRfVTVfUkFURSIsImQiOiJ1bmRhdGEvd2hvL01PUlRfVTVfUkFURSJ9",
   "complete": false,
   "total": 2,
   "gaps": ["labels_not_held"],
   "built_from": {
     "origin_catalogue": "build-a",
     "coverage_index": "coverage-0",
-    "code_index": "4cca1fe7ac6b4a9c7b91f7d445f7917f77ae0dac6d6bf8200d68fbc364b2ceb5"
+    "code_index": "4cca1fe7ac6b4a9c7b91f7d445f7917f77ae0dac6d6bf8200d68fbc364b2ceb5",
+    "graph_release": "99b05c3daac4562f228fd4862711fa900b55746ebe0589064c607327b8c11ed8"
   },
   "origins_served": ["dfo", "data_commons", "un"],
-  "listing": "3d8092d4d69351796fe2e4d17c3ff1bf3b4a344deabb9a3a43c4358a6bcb44c4"
+  "listing": "b03e423d70eacc39be160c995cb0a01cd45aa8681c1500152156fb8774de4529"
 }
 ```
 
@@ -740,7 +741,7 @@ The file is built with the rows, from the same builds, and held in memory beside
 | `datasets` | list<string> | the item's `datasets` |
 | `sources` | list<string> | the item's `sources` |
 
-The key-value metadata holds `built_from` (a JSON object, as on the JSON route), `gaps` (a JSON array of the gaps the unfiltered JSON route answers, `labels_not_held` where a row's label is `null` because no in-memory table names it), `origins_served` (a JSON array of the origin groups the deployment serves, in the order `dfo`, `data_commons`, `un`), `sources_held` and `datasets_held` (JSON arrays, sorted, of every source dcid and dataset entry ref the JSON route's `source` and `dataset` filters accept, where any other ref answers 404 `node_not_held` and a held ref no row names is a filter with no rows) and `complete` (`true`). The table is unfiltered, so a client filters `origins`, `datasets` and `sources` itself, keeping the rows the JSON route's `origin`, `dataset` and `source` keep. With the UN origin off, `origins_served` is `["dfo", "data_commons"]`, and a client filtering to `un` answers as `origin=un` does, with no rows, `complete: false` and the gap `origin_not_served`. The file is Parquet with Snappy compression and dictionary-encoded columns, which hyparquet and pyarrow both read. On the dfo-dev build it is 5.1 MB, or 3.5 MB with gzip. Every writer option is pinned, so every instance of one image writes identical bytes for identical rows and a digest one instance gave revalidates on another bound to the same builds.
+The key-value metadata holds `built_from` (a JSON object, as on the JSON route), `gaps` (a JSON array of the gaps the unfiltered JSON route answers, `labels_not_held` where a row's label is `null` because no in-memory table names it), `origins_served` (a JSON array of the origin groups the deployment serves, in the order `dfo`, `data_commons`, `un`), `sources_held` and `datasets_held` (JSON arrays, sorted, of every source dcid and Dataset ref the JSON route's `source` and `dataset` filters accept, so a source-index entry that is no Dataset ref is absent, where any other ref answers 404 `node_not_held` and a held ref no row names is a filter with no rows) and `complete` (`true`). The table is unfiltered, so a client filters `origins`, `datasets` and `sources` itself, keeping the rows the JSON route's `origin`, `dataset` and `source` keep. With the UN origin off, `origins_served` is `["dfo", "data_commons"]`, and a client filtering to `un` answers as `origin=un` does, with no rows, `complete: false` and the gap `origin_not_served`. The file is Parquet with Snappy compression and dictionary-encoded columns, which hyparquet and pyarrow both read. On the dfo-dev build it is 5.1 MB, or 3.5 MB with gzip. Every writer option is pinned, so every instance of one image writes identical bytes for identical rows and a digest one instance gave revalidates on another bound to the same builds.
 
 #### Refusals
 

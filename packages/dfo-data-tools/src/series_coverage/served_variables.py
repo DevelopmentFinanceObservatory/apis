@@ -17,26 +17,32 @@ StatVar in two groups is one StatVar of the union.
 
 `variable_rows` gives one `VariableRow` per StatVar of the union, sorted by dcid. `origins`
 names the groups holding it, in `ORIGIN_GROUPS` order. `datasets` names, sorted and once each,
-the source-index entries (`origin_catalogue.entry_ref`, a provenance's parent Dataset, else the
-provenance) that hold it:
+the Dataset refs that hold it. A provenance's ref is its source-index entry
+(`origin_catalogue.entry_ref`, its parent Dataset, else the provenance), unless that entry
+holds some member provenances of a declared code index dataset and not all of them
+(`split_dataset`). Such an entry is no Dataset ref, since the code index records variables by
+dataset and not by member, and `GET /api/graph/node/{dcid}/members?relation=variables` refuses
+it naming the declared dataset. A provenance under it takes the declared dataset it is a member
+of (`CodeIndex.dataset_of`), or itself. `VariableRows.split_entries` maps each such entry to its
+declared dataset. The refs holding a variable come from:
 
 - a base variable's admitted provenances (`BaseVariable.provenances`);
 - a UN variable's agency: the admitted UN provenance rows whose `segment` is its id segment,
   as `Catalogue.variable_provenances` maps a UN variable no base table holds;
 - for a variable the code index lists under a dataset (`CodeIndex.variables_by_provenance`),
-  the one entry holding every member provenance of that dataset (`CodeIndex.provenances_of`),
-  or else the code index's dataset id itself. The code index records variables by dataset and
-  not by member, so an entry holding some members and not all takes none of them. This is the
-  map `GET /api/graph/node/{dcid}/members?relation=variables` reads, so each Dataset's rows
-  are the code index variables that route lists for it;
+  the one entry holding every member provenance of that dataset (`CodeIndex.provenances_of`)
+  where that entry is a ref, or else the code index's dataset id itself. This is the map
+  `GET /api/graph/node/{dcid}/members?relation=variables` reads, so each Dataset's rows are
+  the code index variables that route lists for it;
 - the admitted provenance of each coverage facet holding it, where its group serves it.
 
 `sources` names, sorted and once each, the sources the caller lists any of those entries under
 (`dataset_sources`), so a row names a source exactly when the source's entries and the row's
-share one. A code index dataset id that no one entry holds takes the sources every one of its
-member provenances sits under. That is, for each member the sources of the entry holding it,
-intersected across the members, and none if any member is unadmitted or sits under no source.
-A row names only a source `dataset_sources` names.
+share one. A ref that is no source-index entry, a code index dataset id or a provenance under
+a split entry, takes the sources every one of its member provenances sits under. That is, for
+each member the sources of the entry holding it, intersected across the members, and none if
+any member is unadmitted or sits under no source. A row names only a source `dataset_sources`
+names.
 
 `label` is the `dc_graph.display_name` of the variable's `name` arcs, read from memory as
 `graph_api.origin_usage` reads them: `UnVariable.arcs` for a UN variable, else
@@ -54,7 +60,7 @@ encode each distinct value once.
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Final, Literal, cast
 
@@ -62,7 +68,7 @@ import pyarrow as pa
 
 from code_index.query import CodeIndex
 from dc_graph import display_name
-from origin_catalogue.catalogue import CatalogueSnapshot, entry_ref
+from origin_catalogue.catalogue import CatalogueSnapshot, ProvenanceRow, entry_ref
 from origin_catalogue.origins import BASE, DFO, UN_ID_PREFIX, UN_SYSTEM, OriginId
 from series_coverage.index import CoverageIndex
 from series_coverage.schema import FACET_COLUMN, VARIABLE_COLUMN
@@ -95,10 +101,13 @@ class VariableRow:
 @dataclass(frozen=True, slots=True)
 class VariableRows:
     """Every served StatVar's row, sorted by `ref`. `unlabelled` counts the rows whose variable
-    no in-memory table holds, so only a graph read could give them a label."""
+    no in-memory table holds, so only a graph read could give them a label. `split_entries`
+    maps each source-index entry that is no Dataset ref (`split_dataset`) to the declared
+    dataset it holds some members of and not all."""
 
     rows: tuple[VariableRow, ...]
     unlabelled: int
+    split_entries: Mapping[str, str]
 
 
 def served_variables(
@@ -116,6 +125,28 @@ _ORIGIN_SUBSETS: Final[tuple[tuple[OriginGroup, ...], ...]] = tuple(
 )
 
 
+def split_dataset(index: CodeIndex, entry: str, provenances: Sequence[str]) -> str | None:
+    """The declared dataset whose member provenances (`CodeIndex.provenances_of`) the
+    source-index entry `entry` holds some of and not all, `provenances` being the entry's own.
+    Each provenance reads as the dataset it is a member of (`CodeIndex.dataset_of`), the first
+    such dataset in `provenances` order answers, and a dataset with the entry's own id never
+    does. `None` where the entry holds every member of each dataset it holds one of. The code
+    index records which variables a dataset holds and not which member holds each, so such an
+    entry is no Dataset ref and its variables are listed under the declared dataset."""
+    held = frozenset(provenances)
+    for dataset in dict.fromkeys(index.dataset_of(provenance) for provenance in provenances):
+        if dataset != entry and not held.issuperset(index.provenances_of(dataset)):
+            return dataset
+    return None
+
+
+def provenance_ref(row: ProvenanceRow, index: CodeIndex, split_entries: Mapping[str, str]) -> str:
+    """The Dataset ref of the provenance `row`: its source-index entry, unless `split_entries`
+    names the entry, and then the declared dataset it is a member of, or itself."""
+    entry = entry_ref(row)
+    return entry if entry not in split_entries else index.dataset_of(row.id)
+
+
 def variable_rows(
     *,
     catalogue: CatalogueSnapshot,
@@ -130,7 +161,8 @@ def variable_rows(
     `graph_release.context.ReleaseNotBound` with none bound."""
     covered = _covered_provenances(catalogue, coverage)
     served = _served(catalogue, covered)
-    datasets = _variable_datasets(catalogue, index, covered, served)
+    split = _split_entries(catalogue, index)
+    datasets = _variable_datasets(catalogue, index, split, covered, served)
 
     dfo, data_commons, un = (served[group] for group in ORIGIN_GROUPS)
     un_variables = catalogue.un.mirror.variables if catalogue.un_system_enabled else {}
@@ -139,7 +171,9 @@ def variable_rows(
     entries_of: dict[frozenset[str], tuple[str, ...]] = {frozenset(): ()}
     sources_of: dict[tuple[str, ...], tuple[str, ...]] = {(): ()}
     no_entries: frozenset[str] = frozenset()
-    declared = _declared_sources(catalogue, index, dataset_sources)
+    entries = {entry_ref(row) for row in catalogue.provenance_rows()} - split.keys()
+    named = set[str]().union(*set(datasets.values()))
+    declared = _declared_sources(catalogue, index, named - entries, dataset_sources)
     rows: list[VariableRow] = []
     unlabelled = 0
     for dcid in sorted(dfo | data_commons | un):
@@ -178,19 +212,36 @@ def variable_rows(
                 sources=sources,
             )
         )
-    return VariableRows(rows=tuple(rows), unlabelled=unlabelled)
+    return VariableRows(rows=tuple(rows), unlabelled=unlabelled, split_entries=split)
+
+
+def _split_entries(catalogue: CatalogueSnapshot, index: CodeIndex) -> dict[str, str]:
+    """Each source-index entry holding some members of a declared dataset and not all, mapped to
+    that dataset (`split_dataset`), over the admitted provenance rows by entry."""
+    provenances: dict[str, list[str]] = defaultdict(list)
+    for row in catalogue.provenance_rows():
+        provenances[entry_ref(row)].append(row.id)
+    return {
+        entry: declared
+        for entry, ids in provenances.items()
+        if (declared := split_dataset(index, entry, ids)) is not None
+    }
 
 
 def _variable_datasets(
     catalogue: CatalogueSnapshot,
     index: CodeIndex,
+    split: Mapping[str, str],
     covered: Mapping[str, Iterable[str]],
     served: Mapping[OriginGroup, frozenset[str]],
 ) -> dict[str, frozenset[str]]:
-    """Each variable's source-index entries. The variables of one base provenance tuple, one
-    UN segment or one code index dataset share one frozenset, so a variable named once costs
-    no set of its own."""
+    """Each variable's Dataset refs. The variables of one base provenance tuple, one UN segment
+    or one code index dataset share one frozenset, so a variable named once costs no set of
+    its own."""
     found: dict[str, frozenset[str]] = {}
+
+    def ref(row: ProvenanceRow) -> str:
+        return provenance_ref(row, index, split)
 
     def hold(dcid: str, refs: frozenset[str]) -> None:
         held = found.get(dcid)
@@ -203,18 +254,21 @@ def _variable_datasets(
     for dcid, variable in catalogue.tables.base_variables.items():
         refs = by_provenances.get(variable.provenances)
         if refs is None:
-            refs = by_provenances[variable.provenances] = _entries(catalogue, variable.provenances)
+            refs = by_provenances[variable.provenances] = _refs(
+                catalogue, variable.provenances, ref
+            )
         hold(dcid, refs)
-    for dcid, refs in _un_datasets(catalogue).items():
+    for dcid, refs in _un_datasets(catalogue, ref).items():
         hold(dcid, refs)
     for dataset, dcids in index.variables_by_provenance.items():
-        refs = _declared_entry(catalogue, index.provenances_of(dataset)) or frozenset((dataset,))
+        entry = _declared_entry(catalogue, index.provenances_of(dataset))
+        refs = entry if entry and entry.isdisjoint(split) else frozenset((dataset,))
         for dcid in dcids:
             hold(dcid, refs)
     provenances = catalogue.tables.provenances
     for dcid, held_by in covered.items():
         refs = frozenset(
-            entry_ref(row)
+            ref(row)
             for provenance in held_by
             if dcid in served[GROUP_OF[(row := provenances[provenance]).data_commons.id]]
         )
@@ -224,15 +278,15 @@ def _variable_datasets(
 
 
 def _declared_sources(
-    catalogue: CatalogueSnapshot, index: CodeIndex, dataset_sources: Mapping[str, Iterable[str]]
+    catalogue: CatalogueSnapshot,
+    index: CodeIndex,
+    refs: Iterable[str],
+    dataset_sources: Mapping[str, Iterable[str]],
 ) -> dict[str, frozenset[str]]:
-    """The sources of each code index dataset id that `_variable_datasets` uses as its own entry
-    because no one entry holds every member. They are the sources every member provenance sits
-    under."""
+    """The sources of each of `refs`, the Dataset refs that are no source-index entry. They are
+    the sources every member provenance (`CodeIndex.provenances_of`) sits under."""
     found: dict[str, frozenset[str]] = {}
-    for dataset in index.variables_by_provenance:
-        if _declared_entry(catalogue, index.provenances_of(dataset)):
-            continue
+    for dataset in refs:
         common: frozenset[str] | None = None
         for member in index.provenances_of(dataset):
             row = catalogue.provenance(member) if catalogue.is_admitted(member) else None
@@ -281,10 +335,14 @@ def _served(
     return {group: frozenset(by_group[group]) for group in ORIGIN_GROUPS}
 
 
-def _entries(catalogue: CatalogueSnapshot, provenances: Iterable[str]) -> frozenset[str]:
-    """The source-index entries of the admitted provenances among `provenances`."""
+def _refs(
+    catalogue: CatalogueSnapshot,
+    provenances: Iterable[str],
+    ref: Callable[[ProvenanceRow], str],
+) -> frozenset[str]:
+    """The Dataset refs, by `ref`, of the admitted provenances among `provenances`."""
     return frozenset(
-        entry_ref(row)
+        ref(row)
         for provenance in provenances
         if catalogue.is_admitted(provenance)
         and (row := catalogue.provenance(provenance)) is not None
@@ -303,16 +361,18 @@ def _declared_entry(catalogue: CatalogueSnapshot, members: Iterable[str]) -> fro
     return frozenset(entries) if len(entries) == 1 else frozenset()
 
 
-def _un_datasets(catalogue: CatalogueSnapshot) -> dict[str, frozenset[str]]:
-    """Each UN variable's entries, those of the admitted UN provenance rows of its id segment,
-    built in one pass over the provenance rows."""
+def _un_datasets(
+    catalogue: CatalogueSnapshot, ref: Callable[[ProvenanceRow], str]
+) -> dict[str, frozenset[str]]:
+    """Each UN variable's Dataset refs, by `ref`, those of the admitted UN provenance rows of
+    its id segment, built in one pass over the provenance rows."""
     if not catalogue.un_system_enabled:
         return {}
     rows_of: dict[str, list[str]] = defaultdict(list)
     for row in catalogue.tables.provenances.values():
         if row.segment is not None:
             rows_of[row.segment].append(row.id)
-    by_segment = {segment: _entries(catalogue, ids) for segment, ids in rows_of.items()}
+    by_segment = {segment: _refs(catalogue, ids, ref) for segment, ids in rows_of.items()}
     none: frozenset[str] = frozenset()
     return {
         dcid: by_segment.get(dcid.removeprefix(UN_ID_PREFIX).split("/", 1)[0], none)
@@ -330,6 +390,8 @@ __all__ = [
     "OriginGroup",
     "VariableRow",
     "VariableRows",
+    "provenance_ref",
     "served_variables",
+    "split_dataset",
     "variable_rows",
 ]

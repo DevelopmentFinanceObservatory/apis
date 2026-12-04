@@ -268,6 +268,8 @@ def test_each_dataset_s_rows_hold_what_the_members_route_lists(tmp_path):
         listed = {dataset: members._variables(dataset, index).rows for dataset in datasets}
 
     rows = {row.ref: row for row in out.rows}
+    # Each Dataset holds every member of each declared dataset it holds one of.
+    assert out.split_entries == {}
     assert listed[LEDGER] == ("Ledger_A", "Ledger_B")
     assert listed[_PLAIN_PARENT] == ("Plain_A",)
     assert rows["Plain_A"].datasets == (_PLAIN_PARENT,)
@@ -302,6 +304,7 @@ def test_a_dataset_holding_some_members_of_a_declared_dataset_takes_none_of_its_
     )
 
     rows = {row.ref: row for row in out.rows}
+    assert out.split_entries == {north: LEDGER, south: LEDGER}
     assert rows["Ledger_A"].datasets == rows["Ledger_B"].datasets == (LEDGER,)
     assert rows["Ledger_A"].sources == rows["Ledger_B"].sources == ledger_sources
     assert rows["Solo_A"].datasets == (SOLO,)

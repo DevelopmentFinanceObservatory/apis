@@ -5,20 +5,27 @@ The list is the set `GET /api/search/catalogue` counts as `indicators`
 under the DFO, base Data Commons and UN System origins, and the coverage variables with an
 observation on a facet of an admitted provenance, less the withheld ones. Its unfiltered `total`
 is that count for the catalogue build and graph release the request binds. `complete` speaks for
-that inventory under the builds `built_from` names: Search can also admit a base Data Commons
-indicator through a live lookup, and the inventory does not list such a variable.
+that inventory under the builds `built_from` names: the origin catalogue, coverage index and
+code index builds (`origin_catalogue`, `coverage_index`, `code_index`), and the id of the
+graph release whose arcs give the labels (`graph_release`). Search can also admit a base Data
+Commons indicator through a live lookup, and the inventory does not list such a variable.
 
 Each item, from `series_coverage.served_variables.variable_rows`, holds the StatVar's dcid
 (`ref`), its `label`, the origin groups serving it (`origins`: `dfo`, `data_commons`, `un`), the
-source-index entries holding it (`datasets`), each a ref `GET /api/graph/sources` lists and
-`dataset=` accepts, and the sources `GET /api/graph/sources` lists those entries under
-(`sources`), each a value `source=` accepts. Labels come from memory with no graph read, from
-the UN tables' names for a UN variable, else the bound release's or the arc tables'
-(`Catalogue.held_arcs`). A label is `null` where its owner holds no name, and where no
-in-memory table holds the variable, such as a coverage variable no arc table names. The second
-kind adds the permanent gap `labels_not_held` to every page, filtered or not. The gap
-describes the build, as the Parquet table's `gaps` metadata does, so a filtered page carries it
-exactly when the unfiltered list does.
+Dataset refs holding it (`datasets`), each a ref `dataset=` accepts, and the sources
+`GET /api/graph/sources` lists those refs' entries under (`sources`), each a value `source=`
+accepts. A Dataset ref is a source-index entry `GET /api/graph/sources` lists, unless the entry
+holds some member provenances of a declared code index dataset and not all of them
+(`series_coverage.served_variables.split_dataset`). Such an entry is no ref, and its variables are
+listed under the declared dataset's id, as
+`GET /api/graph/node/{dcid}/members?relation=variables` lists them.
+
+Labels come from memory with no graph read, from the UN tables' names for a UN variable, else
+the bound release's or the arc tables' (`Catalogue.held_arcs`). A label is `null` where its
+owner holds no name, and where no in-memory table holds the variable, such as a coverage
+variable no arc table names. The second kind adds the permanent gap `labels_not_held` to every
+page, filtered or not. The gap describes the build, as the Parquet table's `gaps` metadata
+does, so a filtered page carries it exactly when the unfiltered list does.
 
 Three filters narrow the list, and combine:
 
@@ -27,7 +34,7 @@ Three filters narrow the list, and combine:
   `origin_not_served`, since Search would serve UN variables with it on.
 - `source`: a source dcid `GET /api/graph/sources` lists. Keeps the variables naming it in
   `sources`, those held by any of its Datasets.
-- `dataset`: a source-index entry. Keeps the variables naming it. A base Data Commons Dataset
+- `dataset`: a Dataset ref. Keeps the variables naming it. A base Data Commons Dataset
   holds the variables with data at the catalogue's scan places, which can be fewer than the
   graph holds for that Dataset. A DFO Dataset holds the variables
   `GET /api/graph/node/{dcid}/members?relation=variables` lists for it, and the coverage
@@ -56,10 +63,12 @@ the table's `sources_held`, `datasets_held`, `origins_served` and `built_from`. 
 naming the same builds can differ in their packaged source registries, and so in `sources` and
 the filters they accept, and their listings then differ. The cursor (`graph_api.cursor`) is
 bound to the filters and the listing and continues after the last item's dcid, so a cursor
-issued under another listing refuses at `/cursor`. A client restarts the walk when `/cursor`
-refuses or `listing` changes. During a rollout, or until every instance has refreshed after a
-build change (up to about six minutes), instances can serve different listings, so a walk can
-meet a refused cursor more than once, and a client waits and restarts. `built_from` names the
+issued under another listing refuses at `/cursor`. The door reads a cursor before the filters,
+so a walk whose filter names a ref the new listing lacks refuses at `/cursor` too. A client
+restarts the walk when `/cursor` refuses or `listing` changes. During a rollout, or until every
+instance has refreshed after a build change (up to about six minutes), instances can serve
+different listings, so a walk can meet a refused cursor more than once, and a client waits and
+restarts. `built_from` names the
 builds each page read and `origins_served` the origin groups its build served, the UN switch
 being part of the build key. `complete` is true when the page ends a whole list, and `total` is
 the list's length, `null` where the list is partial.
@@ -68,8 +77,9 @@ The door refuses 400 `request_invalid` at `/origin` for an origin outside the th
 `/limit` for a limit that is no whole number from 1 to `VARIABLES_PAGE_MAX` (it accepts what a
 declared `int` query parameter accepts, `page_limit`), at `/cursor` for a cursor that does not
 decode or was issued under other filters or another listing, and at `/dataset` for a member
-provenance of a Dataset, naming the Dataset. It refuses 404 `node_not_held` at `/source` or
-`/dataset` for a source or entry the catalogue does not list. A deployment whose catalogue is
+provenance of a Dataset or a source-index entry that is no Dataset ref, naming the Dataset
+that lists its variables. It refuses 404 `node_not_held` at `/source` or `/dataset` for a
+source or ref the catalogue does not list. A deployment whose catalogue is
 not a loaded `CatalogueSnapshot` holds no tables to list from and refuses 404 `not_found` with
 the cause `origin_not_served`, as the schema door's origin usage routes do.
 
@@ -106,7 +116,7 @@ import threading
 import time
 import traceback
 from collections import OrderedDict, defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from concurrent.futures import Future
 from dataclasses import dataclass, field
 from typing import Annotated, NamedTuple
@@ -130,14 +140,14 @@ from graph_api.doors.members import (
     limit_openapi,
     page_limit,
 )
-from graph_api.node_models import BuiltFromTable
-from graph_api.variables_table import TABLE_MEDIA_TYPE, encode_table
+from graph_api.variables_table import TABLE_MEDIA_TYPE, VariablesBuiltFrom, encode_table
 from graph_release.context import served_origin_key
-from origin_catalogue import CatalogueSnapshot, current_catalogue, entry_ref
+from origin_catalogue import CatalogueSnapshot, current_catalogue
 from series_coverage.served_variables import (
     ORIGIN_GROUPS,
     OriginGroup,
     VariableRow,
+    provenance_ref,
     variable_rows,
 )
 from series_coverage.shared import CoverageSnapshot, ServedCoverage
@@ -169,7 +179,7 @@ class VariableItem(ResponseModel):
     )
     origins: list[OriginGroup] = Field(description="the origin groups serving the StatVar")
     datasets: list[str] = Field(
-        description="the source-index entries holding the StatVar, each a value `dataset` takes"
+        description="the Dataset refs holding the StatVar, each a value `dataset` takes"
     )
     sources: list[str] = Field(
         description="the sources listing any of the StatVar's datasets, each a value `source` takes"
@@ -188,7 +198,7 @@ class VariablesPage(ResponseModel):
     complete: bool = Field(description="whether the walk reached the end of a whole list")
     total: int | None = Field(description="the list's length; null where the list is partial")
     gaps: list[str] = Field(description="the code of each way the list or its labels fall short")
-    built_from: dict[BuiltFromTable, str] = Field(
+    built_from: dict[VariablesBuiltFrom, str] = Field(
         description="the build of each table the list read"
     )
     origins_served: list[OriginGroup] = Field(
@@ -247,9 +257,10 @@ class _Selection(NamedTuple):
 class _Variables:
     """Every served StatVar's row in dcid order, the rows of each origin group, dataset and
     source, the gaps of the unfiltered list (every filtered page carries them), the origin
-    groups the deployment serves (every page and the table name them), the sources and
-    entries the source index lists, the Parquet table of every row and the sha256 hex of its
-    identity bytes, and the filtered lists asked for most recently."""
+    groups the deployment serves (every page and the table name them), the sources the source
+    index lists and the entries it lists that are Dataset refs, each entry that is none mapped
+    to the declared dataset listing its variables, the Parquet table of every row and the
+    sha256 hex of its identity bytes, and the filtered lists asked for most recently."""
 
     rows: tuple[VariableRow, ...]
     by_group: dict[OriginGroup, tuple[VariableRow, ...]]
@@ -259,6 +270,7 @@ class _Variables:
     origins_served: tuple[OriginGroup, ...]
     sources: frozenset[str]
     entries: frozenset[str]
+    split_entries: Mapping[str, str]
     table: FrozenBody
     digest: str
     selections: OrderedDict[_Filters, _Selection] = field(default_factory=OrderedDict)
@@ -313,7 +325,7 @@ class _Bound:
     coverage: CoverageSnapshot
     index: CodeIndex
     key: _ListingKey
-    built_from: dict[BuiltFromTable, str]
+    built_from: dict[VariablesBuiltFrom, str]
 
 
 def _bind(served: ServedCoverage) -> _Bound:
@@ -324,13 +336,14 @@ def _bind(served: ServedCoverage) -> _Bound:
         raise VariablesNotServed()
     index = get_index()
     coverage = served.snapshot()
+    release = served_origin_key()
     return _Bound(
         catalogue=catalogue,
         coverage=coverage,
         index=index,
         key=_ListingKey(
             catalogue=catalogue.build_id,
-            release=served_origin_key(),
+            release=release,
             coverage=coverage.manifest.build_id,
             code_index=index.stamp.content_hash,
             un_system_enabled=catalogue.un_system_enabled,
@@ -339,6 +352,7 @@ def _bind(served: ServedCoverage) -> _Bound:
             "origin_catalogue": catalogue.build_id,
             "coverage_index": coverage.manifest.build_id,
             "code_index": index.stamp.content_hash,
+            "graph_release": release,
         },
     )
 
@@ -383,7 +397,7 @@ def _build(bound: _Bound) -> _Variables:
         group for group in ORIGIN_GROUPS if group != "un" or catalogue.un_system_enabled
     )
     sources = frozenset(lists.datasets_by_source)
-    entries = frozenset(lists.provenances_by_dataset)
+    entries = frozenset(lists.provenances_by_dataset) - built.split_entries.keys()
     body = encode_table(
         built.rows,
         built_from=bound.built_from,
@@ -418,6 +432,7 @@ def _build(bound: _Bound) -> _Variables:
         origins_served=origins_served,
         sources=sources,
         entries=entries,
+        split_entries=built.split_entries,
         table=table,
         digest=digest,
     )
@@ -550,34 +565,54 @@ def _origin(value: str | None) -> OriginGroup | None:
 
 
 def _check_filters(
-    catalogue: CatalogueSnapshot, variables: _Variables, source: str | None, dataset: str | None
+    bound: _Bound, variables: _Variables, source: str | None, dataset: str | None
 ) -> None:
     """Refuse a `source` the source index does not list with 404. Refuse a `dataset` that is no
-    source-index entry with 400 naming the entry for a member provenance of one, and with 404
-    for anything else."""
+    Dataset ref with 400 naming the ref listing its variables, for a source-index entry holding
+    some members of a declared dataset and not all, and for a member provenance of a ref. Refuse
+    anything else with 404."""
     if source is not None and source not in variables.sources:
         raise FilterNotHeld("/source", source)
     if dataset is None or dataset in variables.by_dataset or dataset in variables.entries:
         return
-    row = catalogue.provenance(dataset)
-    if row is not None and (entry := entry_ref(row)) != dataset:
+    if (declared := variables.split_entries.get(dataset)) is not None:
         raise ListRequestInvalid(
-            "/dataset", f"{dataset!r} is a member of {entry!r}; its variables are listed under it"
+            "/dataset",
+            f"{dataset!r} holds some members of {declared!r} and not all; its variables are "
+            "listed under it",
+        )
+    row = bound.catalogue.provenance(dataset)
+    if (
+        row is not None
+        and (ref := provenance_ref(row, bound.index, variables.split_entries)) != dataset
+    ):
+        raise ListRequestInvalid(
+            "/dataset", f"{dataset!r} is a member of {ref!r}; its variables are listed under it"
         )
     raise FilterNotHeld("/dataset", dataset)
 
 
+def _position(token: str | None, binding: cursor.Binding) -> cursor.Position | None:
+    """The position the cursor `token` names under `binding`. Refuses at `/cursor` a cursor that
+    does not decode or was issued under other filters or another listing."""
+    if token is None:
+        return None
+    try:
+        return cursor.decode(token, binding)
+    except cursor.CursorInvalid as exc:
+        raise ListRequestInvalid("/cursor", str(exc)) from None
+
+
 def _page(
-    rows: tuple[VariableRow, ...], binding: cursor.Binding, after: str | None, limit: int
+    rows: tuple[VariableRow, ...],
+    binding: cursor.Binding,
+    after: cursor.Position | None,
+    limit: int,
 ) -> tuple[tuple[VariableRow, ...], str | None]:
-    """The rows that follow the cursor `after`, and the cursor past them."""
+    """The rows that follow the position `after`, and the cursor past them."""
     start = 0
     if after is not None:
-        try:
-            position = cursor.decode(after, binding)
-        except cursor.CursorInvalid as exc:
-            raise ListRequestInvalid("/cursor", str(exc)) from None
-        start = bisect.bisect_right(rows, position.dcid, key=lambda row: row.ref)
+        start = bisect.bisect_right(rows, after.dcid, key=lambda row: row.ref)
     page = rows[start : start + limit]
     next_cursor = None
     if start + limit < len(rows):
@@ -591,9 +626,9 @@ def _page_json(
     filters: _Filters,
     *,
     binding: cursor.Binding,
-    after: str | None,
+    after: cursor.Position | None,
     limit: int,
-    built_from: dict[BuiltFromTable, str],
+    built_from: dict[VariablesBuiltFrom, str],
     accept_encoding: str,
 ) -> EncodedJSON:
     """The page body of `VariablesPage`'s shape as plain JSON, encoded and gzip-encoded for
@@ -651,7 +686,6 @@ async def list_variables(
     limit = page_limit(request, default=VARIABLES_PAGE_DEFAULT, maximum=VARIABLES_PAGE_MAX)
     bound = _bind(deps.coverage)
     variables = await _variables(bound)
-    _check_filters(bound.catalogue, variables, source, dataset)
     named = (("origin", origin), ("source", source), ("dataset", dataset))
     binding = cursor.Binding(
         node=_PATH,
@@ -664,12 +698,16 @@ async def list_variables(
         # another build, even one naming the same builds, refuses.
         listing=variables.digest,
     )
+    # A cursor from another listing refuses before the filters are read, as its filter can name
+    # a ref this listing lacks, so the client restarts the walk.
+    position = _position(cursor_token, binding)
+    _check_filters(bound, variables, source, dataset)
     encoded = await asyncio.to_thread(
         _page_json,
         variables,
         (group, source, dataset),
         binding=binding,
-        after=cursor_token,
+        after=position,
         limit=limit,
         built_from=bound.built_from,
         accept_encoding=", ".join(request.headers.getlist("accept-encoding")),

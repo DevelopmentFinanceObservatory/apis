@@ -125,6 +125,7 @@ from graph_api.node_models import BuiltFromTable
 from graph_api.reader import GraphNodeReader
 from materialise.graph import GraphDeadlineExceededError, GraphReadError
 from origin_catalogue import Catalogue, current_catalogue, load_registry
+from series_coverage.served_variables import split_dataset
 
 logger = logging.getLogger(__name__)
 
@@ -471,10 +472,9 @@ def _variables(dcid: str, index: CodeIndex) -> _Listing[str]:
         if dcid not in index.variables_by_provenance and catalogue.provenance(dcid) is None:
             raise RelationLacked(dcid, "variables")
         provenances = (dcid,)
+    if (declared := split_dataset(index, dcid, provenances)) is not None:
+        raise RelationLacked(dcid, "variables", listed_under=declared)
     datasets = tuple(dict.fromkeys(index.dataset_of(p) for p in provenances))
-    for dataset in datasets:
-        if dataset != dcid and not set(index.provenances_of(dataset)) <= set(provenances):
-            raise RelationLacked(dcid, "variables", listed_under=dataset)
     unions = _variable_unions(catalogue, index)
     if (union := unions.get(dcid)) is None:
         held: list[Sequence[str]] = []

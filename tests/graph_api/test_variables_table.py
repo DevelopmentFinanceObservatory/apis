@@ -15,7 +15,7 @@ from series_coverage.served_variables import VariableRow
 # Regenerate the SDK fixture with
 #   uv run python -m tests.graph_api.test_variables_table <sdk>/typescript/test/data/stat-var-table.parquet
 # and update the digest.
-_SDK_FIXTURE_SHA256 = "191de5079e4398bd3fee385446e8e0c68fec7a3f91241544a38c12a4af7bbe7e"
+_SDK_FIXTURE_SHA256 = "dacd395a9025dd536cd0f194cbca6d2d75e84c52cc749f796b8461c48afd22c9"
 
 _ROWS = [
     VariableRow(
@@ -57,6 +57,7 @@ def sdk_fixture_bytes() -> bytes:
             "origin_catalogue": "cat-fixture",
             "coverage_index": "cov-fixture",
             "code_index": "idx-fixture",
+            "graph_release": "rel-fixture",
         },
         gaps=["labels_not_held"],
         origins_served=["dfo", "data_commons", "un"],
