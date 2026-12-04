@@ -19,9 +19,8 @@ from typing import Annotated
 
 from fastapi import Path
 
-from datasets_api.openapi_examples import KENYA_ODA_CONTENT_VERSION
 from dfo_platform.examples import openapi_example
-from search.engine.openapi_examples import KENYA_ODA_SPEC_ID
+from dfo_platform.sample_data import KENYA_ODA_CONTENT_VERSION, KENYA_ODA_SPEC_ID
 
 _UNKNOWN_COMPONENT_ID = "cmp_" + "0" * 26
 _UNKNOWN_SHARE_ID = "0" * 8

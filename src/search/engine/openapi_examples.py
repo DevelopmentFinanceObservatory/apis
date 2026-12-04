@@ -1,45 +1,16 @@
 """The request examples the Search routes publish in the OpenAPI document.
 
 They ask for net bilateral ODA disbursements from DAC donors to Kenya (OECD DAC2a), which
-`POST /api/search/resolve` resolves to `KENYA_ODA_SPEC_ID` with `KENYA_ODA_DEFINITION`. The
-Datasets routes reuse that spec for their own examples.
+`POST /api/search/resolve` resolves to `KENYA_ODA_SPEC_ID` with the definition in `dfo_platform.sample_data`, which the Datasets and
+Presentation routes share for their own examples.
 """
 
 from __future__ import annotations
 
-from typing import Any
-
 from dfo_platform.examples import openapi_example
+from dfo_platform.sample_data import KENYA_ODA_IDENTITY
 
 KENYA_ODA_QUERY = "ODA to Kenya"
-
-KENYA_ODA_SPEC_ID = "spec_e3f476869a3320fc0d376c259f6fe230"
-
-KENYA_ODA_IDENTITY: dict[str, Any] = {
-    "identity_version": "spec1",
-    "shape": {
-        "kind": "statvar_schema",
-        "population_type": "FinancialFlow",
-        "measured_property": "amount",
-        "stat_type": "measuredValue",
-        "measurement_qualifier": "Nominal",
-    },
-    "slots": [
-        {"property": "dac2aAidType", "binding": {"state": "value", "ref": "DAC2aAidType206"}},
-        {"property": "dacTypeOfFinance", "binding": {"state": "unbound"}},
-        {"property": "financialFlowType", "binding": {"state": "value", "ref": "Disbursement"}},
-        {"property": "nettingBasis", "binding": {"state": "value", "ref": "Net"}},
-    ],
-    "entities": {"destination": ["country/KEN"], "origin": ["DACOfficialDonors"]},
-    "requested_window": {"kind": "all"},
-    "facets": {"provenance": {"state": "value", "ref": "provenance/ONEDAC2aBilateral"}},
-}
-
-KENYA_ODA_DEFINITION: dict[str, Any] = {
-    "schema_version": 1,
-    "spec_id": KENYA_ODA_SPEC_ID,
-    "identity": KENYA_ODA_IDENTITY,
-}
 
 RESOLVE_BODY = openapi_example(
     "Resolve a question about ODA to Kenya",
