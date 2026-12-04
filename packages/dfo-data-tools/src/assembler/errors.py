@@ -52,7 +52,10 @@ class AssemblerRefusal(Exception):
     the *submitted intent* -- a raise site working against the resolved
     component subtree (a constraint check, say) is responsible for
     translating its own component-relative pointer into an intent-relative
-    one before raising. `detail` is the
+    one before raising. The one exception is a `SchemaInvalid` raised on
+    minted output, which points into the envelope a write would serve
+    (`/component/...`, `/description/...`), so a caller can tell a minted
+    fault from a fault in its intent. `detail` is the
     human-readable explanation the wire's `detail` field carries through
     unchanged.
     """
@@ -103,7 +106,8 @@ class ResourceExhausted(AssemblerRefusal):
 
 
 class SchemaInvalid(AssemblerRefusal):
-    """The intent fails its catalogue schema. Missing required fields carry
+    """The intent, or the envelope minted from it, fails its catalogue schema. A failure in
+    the minted envelope points into it (`assembler.mint.validate`). Missing required fields carry
     `minimal_intent` for missing required fields. Other errors carry `legal_fields`.
     A missing or unknown type gets the catalogue's closed type union as `minimal_intent`."""
 

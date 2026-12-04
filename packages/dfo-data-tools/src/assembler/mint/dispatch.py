@@ -27,7 +27,7 @@ from assembler.mint.provenance import (
     drawn_rows,
 )
 from assembler.mint.source_refs import check_source_refs
-from assembler.mint.validate import _validate, component_registry
+from assembler.mint.validate import COMPONENT_PATH, _validate, component_registry
 from assembler.ports import ResolvedFrame
 from assembler.resolve import ResolvedSeries
 
@@ -76,6 +76,7 @@ def mint_component(
         _validate(
             schema=release.component_schemas[member],
             instance=component,
+            at=COMPONENT_PATH,
             legal_fields=tuple(
                 sorted(
                     cast(
@@ -141,6 +142,7 @@ def mint_component(
     _validate(
         schema=release.component_schemas[member],
         instance=component,
+        at=COMPONENT_PATH,
         legal_fields=tuple(
             sorted(
                 cast(Mapping[str, object], release.component_schemas[member].get("properties", {}))
@@ -216,6 +218,7 @@ def stamp_envelope(
     _validate(
         schema=release.envelope_schema,
         instance=envelope,
+        at=(),
         legal_fields=tuple(
             sorted(cast("Mapping[str, object]", release.envelope_schema.get("properties", {})))
         ),
