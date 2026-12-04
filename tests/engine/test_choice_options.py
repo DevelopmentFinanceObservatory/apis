@@ -10,22 +10,28 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import time
 from contextlib import nullcontext as _no_catalogue
 
 import pytest
 from fastapi.testclient import TestClient
 
 import origin_catalogue.service as catalogue_service_module
+from entity_resolution import Admission
 from origin_catalogue import DFO, ProvenanceRow, SourceRef
+from search.engine.binders import GeminiBinder
+from search.engine.concurrency import scoped_concurrency
 from search.engine.config import SEARCH_MAX_PARTS
-from search.engine.entry import placeholder_replay
+from search.engine.entry import dataset_resubmit, placeholder_replay
+from search.engine.entry.params import EntryParams
+from search.engine.events import DoneEvent
 from search.engine.extract import ExtractedEntity, Extraction
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region.result import RegionResult
-from search.models import ParsedPart, ResubmitPlaceholderEntry
+from search.models import DatasetResubmitInput, ParsedPart, ResubmitPlaceholderEntry
 from series_coverage.schema import RoleNames
 from tests.engine._binders import elected_reply
-from tests.engine._fake_coverage import patch_coverage
+from tests.engine._fake_coverage import empty_coverage_snapshot, patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import materialise_double_from_obs, with_member_arcs
 from tests.engine._quantity import NO_QUANTITY
@@ -1423,4 +1429,100 @@ def test_a_replay_that_called_the_model_or_read_degraded_restates_the_stub(
     rebuilt = asyncio.run(
         placeholder_replay.replayed_regions([(0, entry)], pac=False, deadline=0.0, **clients)
     )
-    assert rebuilt == {}
+    assert rebuilt.regions == {}
+    # A stub that stands on a degraded read is lost; one whose leg reached the model is not.
+    assert rebuilt.lost == (frozenset({0}) if degraded else frozenset())
+
+
+def _done_after_replay(outcome, monkeypatch: pytest.MonkeyPatch) -> DoneEvent:
+    """The `DoneEvent` of a click posting one entity_ambiguous placeholder whose form's
+    replay gives `outcome`: an exception it raises, or the region it returns."""
+
+    async def replayed(entries, **_kwargs):
+        if isinstance(outcome, BaseException):
+            raise outcome
+        ((index, _),) = entries
+        return {index: outcome}
+
+    monkeypatch.setattr(placeholder_replay, "resolve_parsed_entries", replayed)
+    entry = ResubmitPlaceholderEntry(
+        variable_text=_FERTILITY,
+        status="no_data",
+        reason="entity_ambiguous",
+        form=ParsedPart.model_validate(
+            {"variable_text": _FERTILITY, "entities": [{"text": "Congo"}]}
+        ),
+    )
+    graph = FakeGraph()
+    params = EntryParams(
+        deadline=time.monotonic() + 30,
+        max_candidates=5,
+        pac=False,
+        stream_option_coverage=False,
+        include_option_coverage=False,
+        stream_observations=False,
+        include_observations=False,
+        include_skills=False,
+        skills_index=None,
+        coverage=empty_coverage_snapshot(),
+        binder=GeminiBinder(),
+    )
+
+    async def drain() -> list[DoneEvent]:
+        async with scoped_concurrency():
+            events = dataset_resubmit.handle(
+                DatasetResubmitInput(entries=[entry]),
+                graph=graph,
+                resolver=make_resolver(graph),
+                admission=Admission(graph=graph),
+                llm=FakeLLM(),
+                sdmx=FakeSdmxClient(observations={}, availability={}),
+                materialise_graph=None,
+                materialise_sdmx=None,
+                start_ms=0,
+                params=params,
+            )
+            return [event async for event in events if isinstance(event, DoneEvent)]
+
+    (done,) = asyncio.run(drain())
+    return done
+
+
+@pytest.mark.parametrize(
+    ("outcome", "degraded"),
+    [
+        (TimeoutError("the replay ran past the deadline"), True),
+        (_replay_region("entity_not_resolved", degraded=False), False),
+    ],
+    ids=["timed-out", "reason-mismatch"],
+)
+def test_a_stub_standing_on_a_failed_replay_marks_the_leg_degraded(
+    outcome, degraded, monkeypatch: pytest.MonkeyPatch
+):
+    """A replay that ran out of time leaves a stub a later read may not repeat, so the
+    click reports a degraded leg and no cache stores it; a replay that refused for another
+    reason is deterministic, and its stub stays cacheable."""
+    assert _done_after_replay(outcome, monkeypatch).degraded_leg is degraded
+
+
+def test_the_replay_budget_ends_at_the_first_form_past_it(monkeypatch: pytest.MonkeyPatch):
+    """The budget keeps forms in entry order up to the first that would pass it: a smaller
+    form after that one is not replayed either."""
+    monkeypatch.setattr(placeholder_replay.settings(), "max_entities", 2)
+
+    def placeholder(*names: str) -> ResubmitPlaceholderEntry:
+        return ResubmitPlaceholderEntry(
+            variable_text=_FERTILITY,
+            status="no_data",
+            reason="entity_ambiguous",
+            form=ParsedPart.model_validate(
+                {"variable_text": _FERTILITY, "entities": [{"text": name} for name in names]}
+            ),
+        )
+
+    entries = [
+        (0, placeholder("Congo")),
+        (1, placeholder("Kenya", "Norway")),
+        (2, placeholder("Congo")),
+    ]
+    assert [index for index, _ in placeholder_replay.within_budget(entries)] == [0]

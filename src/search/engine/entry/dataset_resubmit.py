@@ -137,6 +137,7 @@ from search.engine.entry.multi import _stream_combined_regions
 from search.engine.entry.params import EntryParams
 from search.engine.entry.placeholder_replay import (
     CHOICE_REASONS,
+    Replayed,
     choice_region,
     replayed_regions,
     replays_form,
@@ -934,7 +935,7 @@ async def handle(
     )
 
     parsed_regions_by_index: dict[int, RegionResult] = {}
-    replayed: dict[int, RegionResult] = {}
+    replayed = Replayed(regions={}, lost=frozenset())
     try:
         try:
             # Parsed entries share one fan-out. Promote tasks keep running.
@@ -990,7 +991,10 @@ async def handle(
     regions: list[RegionResult] = []
     for i, entry in enumerate(inp.entries):
         if isinstance(entry, ResubmitPlaceholderEntry):
-            region = replayed.get(i) or choices.get(i) or _placeholder_region(entry, i)
+            region = replayed.regions.get(i) or choices.get(i) or _placeholder_region(entry, i)
+            if i in replayed.lost:
+                # A stub that stands on a failed read is not what a later read may give.
+                region = dataclasses.replace(region, degraded=True)
         elif isinstance(entry, ResubmitParsedEntry):
             region = parsed_regions_by_index[i]
         else:

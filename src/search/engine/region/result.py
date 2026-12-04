@@ -290,7 +290,7 @@ class RegionResult:
     # The readings of a `role_not_resolved` refusal's unstated directions, each mapping
     # every request text of every set whose direction the question leaves untold to one
     # flow axis (`place_roles.direction_readings`). Empty for every other outcome, past
-    # `place_roles.MAX_DIRECTION_READINGS` readings, and when no reading holds data.
+    # `search.models.request.MAX_DIRECTION_READINGS` readings, and when no reading holds data.
     role_assignments: tuple[Mapping[str, RoleAxis], ...] = ()
     # The denominator the question named and the one the flagged match divides by, set on a
     # `denominator_not_available` refusal after election. `None` on every other outcome.

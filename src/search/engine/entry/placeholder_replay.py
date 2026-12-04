@@ -78,11 +78,9 @@ def within_budget(
             or entity_count([*forms, entry.form]) > settings().max_entities
         ):
             logger.warning(
-                "placeholder entry %d (%s) restated as a stub: past the replay budget",
-                index,
-                entry.reason,
+                "placeholder entries from %d restated as stubs: past the replay budget", index
             )
-            continue
+            break
         kept.append((index, entry))
         forms.append(entry.form)
     return kept
@@ -126,6 +124,16 @@ class _WithheldModel:
         raise self._refuse()
 
 
+@dataclasses.dataclass(frozen=True, slots=True)
+class Replayed:
+    """What `replayed_regions` rebuilt: the regions by posted index, and the indices whose
+    replay failed, ran out of time or read degraded, whose stub is marked degraded so no
+    cache stores the response (`RegionResult.degraded`)."""
+
+    regions: dict[int, RegionResult]
+    lost: frozenset[int]
+
+
 # The failures a replay expects from its reads, logged without a traceback.
 _EXPECTED_FAILURES = (TimeoutError, EngineInfraError, EngineInputError)
 
@@ -145,16 +153,19 @@ async def replayed_regions(
     pac: bool,
     deadline: float,
     coverage: CoverageSnapshot,
-) -> dict[int, RegionResult]:
+) -> Replayed:
     """The regions `entries`' forms resolve to again, by posted index, each carrying its
     entry's own facts (`_restated`). Each form replays in its own fan-out under its own
     `_WithheldModel`, concurrently, its legs under the request semaphore and `deadline`.
     An entry missing from the result is restated as its stub: its replay reached a model
     call, refused for a reason other than its entry's, stood on a degraded read, failed or
-    ran out of time. A failure the reads expect (`_EXPECTED_FAILURES`) is logged at warning
-    and any other with its traceback."""
+    ran out of time. The last two leave a stub a later read may not repeat, so their
+    indices are `Replayed.lost`. A failure the reads expect (`_EXPECTED_FAILURES`) is
+    logged at warning and any other with its traceback."""
 
-    async def replay(index: int, entry: ResubmitPlaceholderEntry) -> RegionResult | None:
+    async def replay(
+        index: int, entry: ResubmitPlaceholderEntry
+    ) -> tuple[RegionResult | None, bool]:
         assert entry.form is not None, "a replayed placeholder carries its form"
         model = _WithheldModel()
         try:
@@ -188,7 +199,7 @@ async def replayed_regions(
                 exc,
                 exc_info=not isinstance(exc, _EXPECTED_FAILURES),
             )
-            return None
+            return None, True
         region = regions[index]
         if model.reached or region.degraded or region.no_data_reason != entry.reason:
             logger.warning(
@@ -200,15 +211,15 @@ async def replayed_regions(
                 else f"answered {region.status} {region.no_data_reason}"
                 + (" on a degraded read" if region.degraded else ""),
             )
-            return None
-        return _restated(region, entry)
+            return None, region.degraded and not model.reached
+        return _restated(region, entry), False
 
     replays = await asyncio.gather(*(replay(index, entry) for index, entry in entries))
-    return {
-        index: region
-        for (index, _), region in zip(entries, replays, strict=True)
-        if region is not None
-    }
+    indexed = list(zip((index for index, _ in entries), replays, strict=True))
+    return Replayed(
+        regions={index: region for index, (region, _) in indexed if region is not None},
+        lost=frozenset(index for index, (_, lost) in indexed if lost),
+    )
 
 
 def _restated(region: RegionResult, entry: ResubmitPlaceholderEntry) -> RegionResult:
@@ -238,16 +249,24 @@ def choice_region(entry: ResubmitPlaceholderEntry, index: int) -> RegionResult |
     untold places, its untold names in the form's order. Two untold places written alike
     are told apart by no label here, which only the graph holds
     (`RegionResult.untold_labels`). None, logged, where the facts no longer bear the
-    refusal out: a unit text that does not refuse, or a reading that does not direct
-    exactly the untold places; the part is then restated as its stub. Raises the parsed
-    door's `request_invalid` for a form that door refuses (`parsed.interpret_parts`), with
-    no read, so the door's first validation loop calls it."""
+    refusal out: a form the parsed door refuses (`parsed.interpret_parts`), a unit text that
+    does not refuse, or a reading that does not direct exactly the untold places; the part
+    is then restated as its stub. It reads nothing, so the door's first validation loop
+    calls it."""
     form = entry.form
     assert form is not None and entry.reason in CHOICE_REASONS, (
         "choice_region restates a choice refusal's posted form"
     )
     pointer = f"/input/entries/{index}/form"
-    interpretation = interpret_parts([form], pointer_prefixes=[pointer])
+    try:
+        interpretation = interpret_parts([form], pointer_prefixes=[pointer])
+    except EngineInputError as exc:
+        logger.warning(
+            "placeholder entry %d restated as a stub: the parsed door refuses its form: %s",
+            index,
+            exc,
+        )
+        return None
     region = RegionResult(
         variable_text=entry.variable_text,
         status="no_data",

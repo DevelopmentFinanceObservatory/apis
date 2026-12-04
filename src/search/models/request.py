@@ -1051,11 +1051,13 @@ class ResubmitCandidatesEntry(StrictModel):
 
 
 class ResubmitPlaceholderEntry(StrictModel):
-    """One part restated as a stub from a no_data/unsupported outcome the
-    client already holds -- zero graph round-trips, zero LLM calls. Carried
-    forward unresolved so its sibling parts' composed sentence and fold can
-    still be computed across the whole dataset. The rebuilt part states the
-    warnings the entry carries, so a verbatim replay reproduces the part.
+    """One no_data or unsupported part the client already holds, posted back beside its
+    siblings with no model call, so their composed sentence and fold can still be computed
+    across the whole dataset. A no_data entry carrying `form` resolves again from that
+    form, its reads alone deciding the refusal; a `unit_not_resolved` or
+    `role_not_resolved` entry carrying `form` rebuilds its choice from the facts posted
+    beside it, with no read. Any other entry, and one whose rebuild no longer holds, is
+    restated as a stub. The rebuilt part states the warnings the entry carries.
     """
 
     entry_kind: Literal["placeholder"] = Field(
