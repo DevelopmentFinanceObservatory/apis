@@ -142,6 +142,12 @@ departure code is a `Warning.code` or a refusal code, so the platform
 code registry does not list them."""
 DEPARTURE_ORDER: tuple[DepartureCode, ...] = get_args(DepartureCode)
 """`DepartureCode` in precedence order. `_PartBase.departures` follows it."""
+type UndirectedRule = Literal["complement", "operation", "declaration", "coverage"]
+"""Why a place named without a direction is read on one flow axis
+(`region.undirected.settle_undirected_axis`): the part names its other places on the other
+axis (`complement`), its operation runs over the other axis (`operation`), a dataset
+declares the place a provider (`declaration`), or only that axis holds data there
+(`coverage`)."""
 ScopeAxis = Literal["sector", "region", "measure_basis", "provider", "donor", "recipient"]
 """Every axis a scope choice settles (see `models.scope.ScopeChoice`), in the order its
 default is derived: a provider scope fixes the basis a measure basis default follows. The

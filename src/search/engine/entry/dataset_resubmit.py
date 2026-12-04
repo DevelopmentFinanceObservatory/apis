@@ -77,7 +77,9 @@ that origin's offers, the spec_ids the origin carries (`PartOrigin.offers`,
 `sources.wire.keeps_origin`), as after a source click. Any other edit makes the part its
 own origin, carrying the excluded datasets, exclusions, measure kinds and latest window of
 the `asked` the entry echoes (`_part_origin`). The decision mints nothing and is applied
-after the part memo lookup, outside the memo's key.
+after the part memo lookup, outside the memo's key. A definite part then reads its
+question's record (`PartAsked.question`) back onto its region (`asked.restored_question`),
+so it states the departures a question states, against the identity it now answers.
 
 Four task-creation sites register trailing handles with the request scope, whose
 `core.resolve_events` cleanup cancels and awaits unclaimed tasks on exit. Parsed
@@ -103,7 +105,12 @@ from materialise import GraphReader
 from materialise.member_conversion import request_conversion_reader
 from materialise.rate_tables import RateTableCache
 from origin_catalogue import current_catalogue
-from search.engine.asked import carried_asked, restated_response_warnings, restated_warnings
+from search.engine.asked import (
+    carried_asked,
+    restated_response_warnings,
+    restated_warnings,
+    restored_question,
+)
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.llm import SupportsLLM
 from search.engine.clients.sdmx import EngineSdmxClient
@@ -688,6 +695,12 @@ async def handle(
         )
         # After the memo lookup, since the memo keys the payload, which holds no exclusion.
         answered = _with_asked_warnings(answered, origin=origin, carried=carried)
+        # The question's words for the part's departures, read against the rebuilt answer.
+        answered = restored_question(
+            answered,
+            origin.asked if origin is not None else carried,
+            compare=origin is None,
+        )
         # Refused before a composite's components are read.
         if (refused := unserved_scope_refusal(answered)) is not None:
             await _cancel_trailing_tasks([answered])

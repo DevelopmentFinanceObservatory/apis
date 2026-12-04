@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, cast
 from code_index.shared import get_index
 from dfo_platform import Cause
 from dfo_platform.roles import FlowFamily
-from search.engine.asked import part_asked
+from search.engine.asked import QuestionInputs, part_asked
 from search.engine.closest_match import spec_closest_match_fact, substituted_readings_fact
 from search.engine.departures import (
     NO_ENTITY_WORDS,
@@ -300,12 +300,14 @@ def part_departure_facts(
     operations: Sequence[Operation],
     entity_words: Mapping[str, str] | None = NO_ENTITY_WORDS,
     members_in_words: bool = False,
+    named_sides: Collection[RoleAxis] | None = None,
 ) -> tuple[DepartureFact, ...]:
     """A part's departure facts in `DEPARTURE_ORDER`, without repeats. They are `raised`,
     the facts whose warnings the part or its envelope holds, and those read off the `spec`
     it answers with and the `operations` it carries (`departures.spec_departure_facts`,
-    which asks a group in `entity_words` and words a whole side's way back to its members as
-    `members_in_words` says). A part answering with no Spec reads only its
+    which asks a group in `entity_words`, words a whole side's way back to its members as
+    `members_in_words` says, and reads the sides the request named off `named_sides` where
+    given). A part answering with no Spec reads only its
     operations. The `entity_unavailable` facts of one role merge into one
     (`departures.merged_entity_facts`), the Spec's first, so its entities lead in the
     answer's entity order, and the years a side's total and its members miss merge into
@@ -319,6 +321,7 @@ def part_departure_facts(
                         operations=operations,
                         entity_words=entity_words,
                         members_in_words=members_in_words,
+                        named_sides=named_sides,
                     ),
                     *raised,
                 ]
@@ -407,6 +410,7 @@ def _definite_departure_facts(
     operations: Sequence[Operation],
     entity_words: Mapping[str, str] | None,
     members_in_words: bool,
+    named_sides: Collection[RoleAxis] | None,
 ) -> tuple[DepartureFact, ...]:
     """A definite part's departure facts (`part_departure_facts`), with the byline's price
     basis as `shown` on a price-basis fact that lacks it, and the `closest_match` fact of its
@@ -419,6 +423,7 @@ def _definite_departure_facts(
             operations=operations,
             entity_words=entity_words,
             members_in_words=members_in_words,
+            named_sides=named_sides,
         )
     ]
     return _with_closest_match(
@@ -473,9 +478,10 @@ def build_definite_part(
     carried_asked: PartAsked | None = None,
     asked_exclusions: Sequence[AskedExclusion] = (),
     idle_exclusions: Sequence[str] = (),
-    noted_words: Sequence[str] = (),
+    question: QuestionInputs | None = None,
     noted_warnings: Collection[Warning] = (),
     stated_warnings: Sequence[Warning] = (),
+    named_sides: Collection[RoleAxis] | None = None,
 ) -> DefinitePart:
     """Build a definite part around its answering spec.
 
@@ -510,10 +516,12 @@ def build_definite_part(
     ``asked_exclusions`` and ``idle_exclusions`` the exclusions its question asked
     (`RegionResult.asked_exclusions`, `RegionResult.idle_exclusions`), and
     ``stated_warnings`` the response's warnings whose phrase it leaves unapplied, which its
-    `asked` records (`asked.reading_warnings`). ``noted_words`` are the question's words its
-    datasets note and ``noted_warnings`` the notes it states on them
-    (`RegionResult.noted_words`, `RegionResult.noted_warnings`), which its `asked` records
-    as words alone.
+    `asked` records (`asked.reading_warnings`). ``question`` is what the question gave the
+    part's departures and notes (`asked.QuestionInputs`), which its `asked.question` records,
+    None on a part no question answered, and ``noted_warnings`` the notes it states
+    (`RegionResult.noted_warnings`), which its `asked` records as the question's words
+    alone. ``named_sides`` are the flow sides a rebuilt part's question named
+    (`RegionResult.named_sides`), None on a question door.
     """
     # A definite spec must carry at least one confirmed StatVar.
     assert spec.resolved.members, "definite Spec has empty stat_vars"
@@ -544,7 +552,7 @@ def build_definite_part(
             idle=idle_exclusions,
             warnings=warnings,
             stated=stated_warnings,
-            noted=noted_words,
+            question=question,
             noted_stated=noted_warnings,
         ),
         departures=definite_departures(
@@ -554,6 +562,7 @@ def build_definite_part(
             operations=operations,
             entity_words=entity_words,
             members_in_words=members_in_words,
+            named_sides=named_sides,
         ),
         assumptions=assumptions_for(
             spec,
@@ -575,6 +584,7 @@ def definite_departures(
     operations: Sequence[Operation],
     entity_words: Mapping[str, str] | None = NO_ENTITY_WORDS,
     members_in_words: bool = False,
+    named_sides: Collection[RoleAxis] | None = None,
 ) -> list[Departure]:
     """The `departures` of a definite part answering with `spec`: the facts
     `_definite_departure_facts` reads off it, its `raised` facts and its reading's match,
@@ -590,6 +600,7 @@ def definite_departures(
             operations=operations,
             entity_words=entity_words,
             members_in_words=members_in_words,
+            named_sides=named_sides,
         ),
         family=heading.heading.family,
         shown=[spec],

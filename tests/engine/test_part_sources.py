@@ -2148,6 +2148,48 @@ def test_a_verbatim_replay_and_a_click_keep_every_parts_warnings(
         assert _all_warnings(sibling) == _all_warnings(nutrition), row.key
 
 
+_IN_KENYA = ExtractedEntity(text="Kenya", span="Kenya", role=None, cue=None)
+
+
+def _departures(part: Part) -> list[tuple[str, str | None, str | None, str | None, str]]:
+    """Every departure `part` states, field by field."""
+    return [
+        (d.code, d.binding_ref, d.asked, d.shown, d.text) for d in getattr(part, "departures", ())
+    ]
+
+
+def test_a_verbatim_replay_and_a_click_keep_every_parts_direction():
+    """ "ODA in Kenya and basic nutrition aid in Kenya in 2024", Kenya named with no
+    direction, so each part reads it as the recipient, the only side holding data. Posting
+    every part's entry verbatim states each part's departure again, and a click on any row
+    of either part leaves the other part's as it was, with no model call."""
+    first = _resolve(
+        "ODA in Kenya and basic nutrition aid in Kenya in 2024",
+        _DefaultSeatLLM("ODA", "basic nutrition aid", date=_IN_2024, entities=(_IN_KENYA,)),
+        _oda_and_nutrition(),
+    )
+    parts = list(first.parts)
+    assert [[code for code, *_ in _departures(part)] for part in parts] == [
+        ["direction_inferred"],
+        ["direction_inferred"],
+    ]
+
+    verbatim = _respond_without_model([cast("ResubmitEntry", part.entry) for part in parts])
+
+    assert [_departures(part) for part in verbatim] == [_departures(part) for part in parts]
+    clicks = 0
+    for clicked, part in enumerate(parts):
+        for row in part.sources:
+            if row.request is None:
+                continue
+            after = _respond_without_model(list(cast("DatasetResubmitInput", row.request).entries))
+            for index, sibling in enumerate(parts):
+                if index != clicked:
+                    assert _departures(after[index]) == _departures(sibling), row.key
+            clicks += 1
+    assert clicks
+
+
 class _DroppingLLM(_DefaultSeatLLM):
     """`_DefaultSeatLLM`, its extraction dropping `phrase` as no part's qualifier."""
 

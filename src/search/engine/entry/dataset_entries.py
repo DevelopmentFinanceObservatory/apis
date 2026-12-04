@@ -20,7 +20,12 @@ from dc_sdmx import SdmxClient as MaterialiseSdmxClient
 from entity_resolution import Admission, EntityResolver
 from materialise import GraphReader
 from materialise.rate_tables import RateTableCache
-from search.engine.asked import carried_asked, restated_response_warnings, restated_warnings
+from search.engine.asked import (
+    carried_asked,
+    restated_response_warnings,
+    restated_warnings,
+    restored_question,
+)
 from search.engine.binders import Binder
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.llm import SupportsLLM
@@ -123,6 +128,12 @@ def _candidates_collapsed_warning(*, posted: int, resolved: int, survivors: int)
     )
 
 
+def _set_entity_words(survivors: list[RegionResult]) -> dict[str, str]:
+    """The question's words a rebuilt candidates set quotes for its groups: those of each
+    survivor whose question record restored them (`asked.restored_question`)."""
+    return {name: words for r in survivors for name, words in (r.entity_words or {}).items()}
+
+
 def _build_candidates_region(
     entry: ResubmitCandidatesEntry, promoted: list[RegionResult], *, index: int
 ) -> RegionResult:
@@ -168,15 +179,19 @@ def _build_candidates_region(
             ]
         )
         survivors.append(
-            dataclasses.replace(
-                r,
-                assumption_echo=echo,
-                carried_asked=asked,
-                warnings=(*r.warnings, *warned),
-                unapplied_qualifier_warnings=(
-                    *r.unapplied_qualifier_warnings,
-                    *(() if asked is None else restated_response_warnings(r.spec, asked)),
+            restored_question(
+                dataclasses.replace(
+                    r,
+                    assumption_echo=echo,
+                    carried_asked=asked,
+                    warnings=(*r.warnings, *warned),
+                    unapplied_qualifier_warnings=(
+                        *r.unapplied_qualifier_warnings,
+                        *(() if asked is None else restated_response_warnings(r.spec, asked)),
+                    ),
                 ),
+                asked,
+                compare=True,
             )
         )
     timing_by_step = _merge_timing_by_step(promoted)
@@ -213,6 +228,12 @@ def _build_candidates_region(
             ),
             reading_carried_asked={
                 r.spec.spec_id: r.carried_asked for r in survivors if r.carried_asked is not None
+            },
+            # The readings answer one question, so the set quotes its words where any
+            # reading's record holds them, and states each reading's unpublished wholes.
+            entity_words=_set_entity_words(survivors),
+            unpublished_whole_facts={
+                key: facts for r in survivors for key, facts in r.unpublished_whole_facts.items()
             },
         )
     if len(survivors) == 1:

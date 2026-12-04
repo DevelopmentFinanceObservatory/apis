@@ -1356,7 +1356,6 @@ _COPIED_FIELDS = frozenset(
         "measure_elected_properties",
         "defaulted_properties",
         "slot_defaults",
-        "noted_words",
         "query_qualifiers",
         "would_refuse",
         "word_verdicts",
@@ -3705,6 +3704,23 @@ def dataset_noted_words(
         for dataset in datasets
         for noted in dataset.noted_words
         if noted.word in common and part_states(state, noted.word)
+    )
+
+
+def question_noted_words(state: ResolveState) -> tuple[str, ...]:
+    """Each word some declared dataset notes (`DatasetDeclaration.noted_words`) that the part
+    states (`place_roles.part_states`), once, in the code index's dataset order. The answer
+    states the note each dataset it is served from declares on them (`asked.noted_warnings`),
+    and its `asked.question` records them, so a rebuilt part states the notes of the
+    datasets it then reads: a switch from a dataset noting none of the words to one noting
+    "aid" states that dataset's note."""
+    return tuple(
+        dict.fromkeys(
+            noted.word
+            for dataset in get_index().datasets.values()
+            for noted in dataset.noted_words
+            if part_states(state, noted.word)
+        )
     )
 
 

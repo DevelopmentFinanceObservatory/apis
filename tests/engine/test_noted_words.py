@@ -20,7 +20,7 @@ import pytest
 
 from code_index.declarations import DATASETS
 from code_index.types import CodeRow, NotedWord, StatedWord
-from search.engine.asked import measure_id, part_asked
+from search.engine.asked import QuestionInputs, measure_id, part_asked
 from search.engine.binders import GeminiBinder
 from search.engine.extract import DateRequest
 from search.engine.quantity_read import QuantityOutput
@@ -247,8 +247,8 @@ def test_aid_on_the_climate_table_is_read_and_its_note_stated(query, variable, e
 def test_a_table_noting_no_word_answers_as_before(query, variable, recalled, entities, status):
     """DAC1 answers "ODA" and the CRS keeps "health aid", and neither states the note. The
     CRS part refuses on "aid", as it does with no table noting the word. The DAC1 answer's
-    `asked` records no noted words, and its dump leaves the key out, so a revision that
-    predates the field accepts its entries."""
+    `asked` records "oda", the word of its question the climate table notes, so a switch to
+    that table states its note."""
     result = _resolve(query, variable, ((recalled, 0.8),), recalled, entities)
 
     assert result.status == status, result
@@ -258,7 +258,8 @@ def test_a_table_noting_no_word_answers_as_before(query, variable, recalled, ent
         assert [qualifier.text for qualifier in result.unbound_qualifiers] == ["aid"]
     else:
         asked = _first_asked(result)
-        assert "noted_words" not in asked.model_dump(mode="json", exclude_none=True)
+        assert asked.question is not None
+        assert asked.question.noted_words == ["oda"]
 
 
 _DAC2A = "provenance/OECDDAC2A"
@@ -378,11 +379,12 @@ class _NoCall:
         raise AssertionError(f"no model call expected; got {schema.__name__!r}")
 
 
-def _climate_aid_shared(*, oecd_opt_in: bool):
+def _climate_aid_shared(*, oecd_opt_in: bool, one_notes: bool = True):
     """The test index with ONE's climate finance total published by the OECD's
     climate-related development finance too, which notes "aid" in its own words, its rows,
     and the coverage records of each row's every dataset, from Germany, to Kenya where the
-    row declares a recipient, in 2021."""
+    row declares a recipient, in 2021. Unless `one_notes`, ONE's table states "aid" of its
+    rows and notes no word."""
     shared = dataclasses.replace(_CLIMATE_TOTAL, datasets=(_CLIMATE, _OECD_CLIMATE))
     rows = tuple(shared if row is _CLIMATE_TOTAL else row for row in _ROWS_WITH_ODA)
     oecd = dataclasses.replace(
@@ -392,9 +394,21 @@ def _climate_aid_shared(*, oecd_opt_in: bool):
         opt_in=oecd_opt_in,
         noted_words=tuple(NotedWord(word=word, note=_OECD_NOTE) for word in _NOTED),
     )
+    datasets = (
+        _DATASETS
+        if one_notes
+        else (
+            *_DATASETS[:2],
+            dataclasses.replace(
+                _DATASETS[2],
+                noted_words=(),
+                stated_words=(StatedWord(word="aid", measured_property="amount"),),
+            ),
+        )
+    )
     index = _index(
         (*_CODES, _ODA_FLOW),
-        datasets=(*_DATASETS, oecd),
+        datasets=(*datasets, oecd),
         rows=rows,
         systems={**_SYSTEMS, "crsTypeOfFlow": (False, "type of flow")},
     )
@@ -447,7 +461,7 @@ def _first_asked(result) -> PartAsked:
         origin=None,
         excluded=(),
         warnings=result.warnings,
-        noted=result.noted_words,
+        question=QuestionInputs.of(result),
         noted_stated=result.noted_warnings,
     )
 
@@ -473,11 +487,11 @@ def _provenance_click(pinned: str):
 
 
 def _legacy(asked: PartAsked, identity) -> PartAsked:
-    """`asked` as an entry issued before `PartAsked.noted_words` records it: the note as
-    a ``slot_defaulted`` reading warning, and no words."""
+    """`asked` as an entry issued before `PartAsked.question` records the question's words:
+    the note as a ``slot_defaulted`` reading warning, and no words."""
     return asked.model_copy(
         update={
-            "noted_words": None,
+            "question": None,
             "warnings": [
                 AskedWarning(
                     code="slot_defaulted",
@@ -534,7 +548,8 @@ def test_a_source_click_states_the_note_of_the_publisher_it_reads(
         assert _notes(first) == [_NOTE]
         identity = first.spec.definition.identity
         asked = _first_asked(first)
-        assert asked.noted_words == ["aid"]
+        assert asked.question is not None
+        assert asked.question.noted_words == ["aid"]
         assert [item.code for item in asked.warnings if item.code == SLOT_DEFAULTED] == []
         origin = PartOrigin(
             identity=identity,
@@ -559,6 +574,58 @@ def test_a_source_click_states_the_note_of_the_publisher_it_reads(
     assert isinstance(part, DefinitePart), part
     assert (part.origin == origin) is kept
     assert _notes(part) == notes
+
+
+def test_a_click_from_a_table_noting_no_word_states_the_publishers_note(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """ "climate aid to Kenya" answers from ONE's climate finance table, here stating "aid"
+    of its rows and noting no word, so the answer states no note, while its `asked` records
+    the word "aid", which the OECD's opt-in table publishing the same total notes. A click
+    pinning the answer to the OECD's table states the OECD's note, as the question answered
+    from that table does."""
+    shared, rows, index, records, role_names = _climate_aid_shared(
+        oecd_opt_in=True, one_notes=False
+    )
+    with serving_index(index):
+        # The dataset_resubmit door reads the process coverage service.
+        coverage = patch_coverage(
+            monkeypatch,
+            records,
+            role_names=role_names,
+            facet_metadata={
+                dataset: FacetMetadata(provenance_id=dataset, observation_period="P1Y")
+                for dataset in (_CRS, _DAC1, _CLIMATE, _OECD_CLIMATE)
+            },
+        )
+        first, graph = _first_answer(shared, rows, coverage)
+        assert first.status == "definite", first
+        assert _notes(first) == []
+        identity = first.spec.definition.identity
+        asked = _first_asked(first)
+        assert asked.question is not None
+        assert asked.question.noted_words == ["aid"]
+        origin = PartOrigin(
+            identity=identity, entity_groups=first.spec.resolved.entity_groups, asked=asked
+        )
+        click = ResubmitIdentityEntry(
+            variable_text="climate aid",
+            identity=_provenance_click(_OECD_CLIMATE)(identity),
+            entity_groups=first.spec.resolved.entity_groups,
+            origin=origin,
+        )
+        response = offline_resolve(
+            ResolveRequest(input=DatasetResubmitInput(entries=[click])),
+            graph=graph,
+            llm=_NoCall(),
+            sdmx=FakeSdmxClient(observations={}),
+        )
+
+    assert isinstance(response, Resolution), response
+    (part,) = response.parts
+    assert isinstance(part, DefinitePart), part
+    assert part.origin == origin
+    assert _notes(part) == [_OECD_NOTE]
 
 
 @pytest.mark.parametrize(
@@ -603,8 +670,8 @@ def test_a_first_answer_states_the_notes_of_the_tables_it_serves(
 
 
 def test_every_noted_word_fits_an_asked_noted_word_list():
-    """A part records each word its datasets note that its question uses
-    (`PartAsked.noted_words`), which must hold every word the code index declares."""
+    """A part records each word some dataset notes that its question uses
+    (`AskedQuestion.noted_words`), which must hold every word the code index declares."""
     words = {noted.word for dataset in DATASETS for noted in dataset.noted_words}
 
     assert words
@@ -622,16 +689,17 @@ _OTHER_CLIMATE_TOTAL = dataclasses.replace(
 )
 
 
-def _noted_word_candidates():
+def _noted_word_candidates(other_notes: tuple[NotedWord, ...] = ()):
     """ "climate aid to Kenya" answered as candidates, ONE's climate finance noting "aid"
-    and another publisher's stating it, and the rows and graph it was answered over. The
-    caller serves the index for the door's own reads."""
+    and another publisher's stating it and noting `other_notes`, and the rows and graph it
+    was answered over. The caller serves the index for the door's own reads."""
     rows = (*_ROWS_WITH_ODA, _OTHER_CLIMATE_TOTAL)
     other = dataclasses.replace(
         _dataset(_CLIMATE, 3),
         id=_OTHER_CLIMATE,
         label="Other climate finance",
         stated_words=(StatedWord(word="aid", measured_property="amount"),),
+        noted_words=other_notes,
     )
     index = _index(
         (*_CODES, _ODA_FLOW),
@@ -665,15 +733,25 @@ def _scoped_notes(warnings) -> list[tuple[str, str | None]]:
     return [(w.message, w.spec_id) for w in warnings if w.code == SLOT_DEFAULTED]
 
 
+_OTHER_NOTE = "The other publisher counts pledges as well as disbursements."
+
+
 @pytest.mark.parametrize("rebuilt", [False, True], ids=["first-answer", "rebuilt"])
+@pytest.mark.parametrize(
+    "other_notes", [False, True], ids=["other-notes-none", "other-notes-climate"]
+)
 def test_a_candidates_part_states_a_note_on_the_reading_it_is_true_of(
-    rebuilt: bool, monkeypatch: pytest.MonkeyPatch
+    rebuilt: bool, other_notes: bool, monkeypatch: pytest.MonkeyPatch
 ):
     """ "climate aid to Kenya" offers ONE's climate finance, which notes "aid", beside
     another publisher's, whose rows state the word. The note is stated under ONE's reading
     alone, on the first answer and on the set its readings' entries rebuild through the
-    dataset_resubmit door with no model call, so the other reading carries no note."""
-    index, records, recipient, graph = _noted_word_candidates()
+    dataset_resubmit door with no model call, so the other reading carries no note. Where
+    the other publisher notes "climate", a word of the question ONE's table does not
+    note, its reading states its own note under its spec_id."""
+    index, records, recipient, graph = _noted_word_candidates(
+        (NotedWord(word="climate", note=_OTHER_NOTE),) if other_notes else ()
+    )
     with serving_index(index):
         # The dataset_resubmit door reads the process coverage service.
         coverage = patch_coverage(
@@ -712,8 +790,11 @@ def test_a_candidates_part_states_a_note_on_the_reading_it_is_true_of(
         )
         assert first.status == "candidates", first
         one = _reading_of(first, _CLIMATE_TOTAL.dcid)
+        noted = [(_NOTE, one)]
+        if other_notes:
+            noted.append((_OTHER_NOTE, _reading_of(first, _OTHER_CLIMATE_TOTAL.dcid)))
         if not rebuilt:
-            assert _scoped_notes(first.warnings) == [(_NOTE, one)]
+            assert _scoped_notes(first.warnings) == noted
             return
         entry = ResubmitCandidatesEntry(
             variable_text="climate aid",
@@ -739,4 +820,4 @@ def test_a_candidates_part_states_a_note_on_the_reading_it_is_true_of(
     (part,) = response.parts
     assert isinstance(part, CandidatesPart), part
     assert one in {spec.spec_id for spec in part.candidates.specs}
-    assert _scoped_notes(part.warnings) == [(_NOTE, one)]
+    assert _scoped_notes(part.warnings) == noted

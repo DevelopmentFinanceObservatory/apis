@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, cast
 
 from code_index.composites import provenance_datasets
 from code_index.shared import get_index
-from search.engine.asked import part_asked
+from search.engine.asked import QuestionInputs, part_asked
 from search.engine.deadline import _await_bounded
 from search.engine.envelope import now_ms, with_step_timing
 from search.engine.spec_id import identity_spec_id
@@ -230,7 +230,7 @@ def _reading_asked(region: RegionResult | None, spec: Spec) -> PartAsked | None:
         organisations=region.asked_exclusions,
         idle=region.idle_exclusions,
         warnings=region.warnings,
-        noted=region.noted_words,
+        question=QuestionInputs.of(region),
         noted_stated=region.noted_warnings,
     )
 
