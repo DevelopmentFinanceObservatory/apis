@@ -1,8 +1,11 @@
 """Validates minted components and envelopes against catalogue JSON Schemas.
 
-A refusal points into the envelope a write would serve, so a pointer rooted at the component
-(`/component/title`) or the envelope (`/description/gaps`) says the minted output failed, and
-only a pointer into the intent (`/title`) says the caller's intent did.
+A refusal points into the envelope a write or render mints, from the envelope's root. A
+pointer with a segment below `/component`, `/description` or `/provenance`
+(`/component/title/text`) names a member of minted output, since intent validation refuses an
+unknown intent key at the key itself. A bare `/component`, `/description` or `/provenance`, an
+envelope scalar such as `/revision`, or `/` (the envelope's own root, for a missing or extra
+envelope field) can come from either the intent or the minted envelope.
 """
 
 from __future__ import annotations
@@ -48,9 +51,9 @@ def _validate(
 ) -> None:
     """Validates minted output. `at` is the path of `instance` in the envelope: `("component",)`
     for a minted component, `()` for the envelope itself. A failure's pointer is the failing
-    member's path from the envelope's root, so it never reads as a pointer into the intent.
-    Failures carry schema field names because the payload has no submitted-intent field for a
-    precise pointer."""
+    member's path from the envelope's root, `/` for a failure at that root. Failures carry the
+    schema's field names as `legal_fields` because the payload has no submitted-intent field
+    for a precise pointer."""
     validator = (
         jsonschema.Draft202012Validator(schema, registry=registry)
         if registry is not None
