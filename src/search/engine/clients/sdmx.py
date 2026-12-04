@@ -513,8 +513,26 @@ def _split_facet_ids_for_request(
 # ---------------------------------------------------------------------------
 
 
-SDMX_TOTAL_SEMAPHORE = ClaimedSlots(
-    config.settings().sdmx_total_concurrency, reserve=AWAITED_RESERVE
+def total_slots(total: int, chunk: int) -> ClaimedSlots:
+    """GET slots for a cap of `total` GETs in flight, `chunk` the width of one chunked call.
+    The reserve is `min(AWAITED_RESERVE, total - chunk, (total - 1) // 2)`: `AWAITED_RESERVE`,
+    or the slots beyond `chunk` when that is fewer, or the most that leaves a GET no caller
+    waits on a slot when that is fewer. Config validation requires `total` above `chunk` and at
+    least 3, so the reserve is at least 1. With `value = total - reserve`, `ClaimedSlots`
+    admits an ordinary GET while fewer than `value` are held, so the ordinary slots never fall
+    below `chunk`. It admits a claimed GET no caller waits on while fewer than `value` are held
+    and fewer than `total - 2 * reserve` (at least 1) are held by such claims. It admits a
+    claimed GET a caller waits on beyond `value` only while fewer than the slots those claims
+    hold plus `reserve` are held, and never beyond `total`. So `total` is reached only when
+    claims no caller waits on hold slots, and 16 ordinary GETs at the defaults block a waited
+    GET until one finishes."""
+    reserve = min(AWAITED_RESERVE, total - chunk, (total - 1) // 2)
+    return ClaimedSlots(total - reserve, reserve=reserve)
+
+
+SDMX_TOTAL_SEMAPHORE = total_slots(
+    config.settings().sdmx_total_concurrency,
+    config.settings().sdmx_chunk_concurrency,
 )
 """Process-wide SDMX GET limit shared by Search's two ``SdmxClient`` instances.
 
@@ -523,10 +541,10 @@ Both live and materialise clients receive this semaphore, sized by
 reloads. Tests can replace this attribute. ``threading.BoundedSemaphore``
 has no resize method.
 
-Search's GETs take its ``SEARCH_SDMX_TOTAL_CONCURRENCY`` slots. A default place scope read
-(``materialise.place_scope``) runs its GET under a claim, so one its callers have left takes a
-slot only within ``AWAITED_RESERVE`` of the total, and one a caller waits on can take up to
-``AWAITED_RESERVE`` slots past the total (``dc_sdmx.ClaimedSlots``).
+``SEARCH_SDMX_TOTAL_CONCURRENCY`` is the most GETs in flight, the reserve included: an
+explicit 16 means 16 in flight. A default place scope read
+(``materialise.place_scope``) runs its GET under a claim (``dc_sdmx.ClaimedSlots``); see
+``total_slots`` for what each kind of GET is admitted to.
 """
 
 
