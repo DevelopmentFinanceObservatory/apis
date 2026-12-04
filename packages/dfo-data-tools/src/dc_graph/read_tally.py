@@ -8,7 +8,8 @@ thread its context was carried to: `asyncio.to_thread`, `submit_with_context`,
 `Executor.submit` or `loop.run_in_executor` drops it. A read sent with no phase named counts
 under `UNPHASED`.
 
-Each request counts once when it is sent, retries included. Its time runs from sending it to
+A read of one dcid that confirms an empty answer from a batch (a probe, `note_probe`) also
+counts as a probe, across phases. Each request counts once when it is sent, retries included. Its time runs from sending it to
 its response headers, as the response log line measures it, and is summed per phase: reads
 running at once each add their own time, so a phase's figure can exceed its wall time. A
 request that ends in a transport error counts with no time.
@@ -49,6 +50,7 @@ class ReadTally:
     _lock: Lock = field(default_factory=Lock, repr=False, compare=False)
     _requests: dict[str, int] = field(default_factory=dict)
     _ms: dict[str, float] = field(default_factory=dict)
+    _probes: int = 0
 
     def sent(self, phase: str) -> None:
         """Count one request sent under `phase`."""
@@ -59,6 +61,17 @@ class ReadTally:
         """Add `ms`, one request's time to its response headers, to `phase`."""
         with self._lock:
             self._ms[phase] = self._ms.get(phase, 0.0) + ms
+
+    def probed(self) -> None:
+        """Count one probe."""
+        with self._lock:
+            self._probes += 1
+
+    @property
+    def probes(self) -> int:
+        """The probes counted so far."""
+        with self._lock:
+            return self._probes
 
     def by_phase(self) -> dict[str, PhaseReads]:
         """Each phase's reads so far, in the order its first request was sent."""
@@ -97,6 +110,12 @@ def note_sent() -> tuple[ReadTally, str] | None:
     return tally, phase
 
 
+def note_probe() -> None:
+    """Count a probe on the bound tally, if one is bound."""
+    if (tally := _tally.get()) is not None:
+        tally.probed()
+
+
 def note_answered(sent: tuple[ReadTally, str], ms: float) -> None:
     """Add a request's `ms` to the tally and phase `note_sent` counted it on."""
     tally, phase = sent
@@ -108,6 +127,7 @@ __all__ = [
     "PhaseReads",
     "ReadTally",
     "note_answered",
+    "note_probe",
     "note_sent",
     "set_read_phase",
     "tallying_reads",

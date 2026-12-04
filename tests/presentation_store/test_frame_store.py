@@ -17,7 +17,7 @@ from contextvars import ContextVar, copy_context
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta, timezone
 from types import SimpleNamespace
-from typing import Any, Never, cast
+from typing import Any, Final, Never, cast
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -78,7 +78,7 @@ from datasets_api.allowance import (
 )
 from datasets_api.analysis import overlap_policy_key
 from datasets_api.config import DEFAULT_FRAME1_DECODE_MAX_BYTES
-from datasets_api.description_record import served_record
+from datasets_api.description_record import collapse_steps, served_record
 from datasets_api.manifest import version_document
 from datasets_api.recipe_store import RecipeRecord, RunWarnings
 from datasets_api.reference_store import ReferenceWrite
@@ -367,6 +367,7 @@ class _FakeGraphReader:
         dcids,
         *,
         properties,
+        individual_probe_budget: int | None = None,
         deadline: float | None = None,
     ):
         self.calls += 1
@@ -533,6 +534,18 @@ class _LegacyReferenceWriter:
 
 
 # -- Fixtures -----------------------------------------------------------
+
+
+def _record_stub() -> DescriptionRecord:
+    """A dataset version's record holding no variables, steps, caveats or source-unit counts,
+    for a test that needs a record held and none of its words."""
+    return DescriptionRecord.model_construct(
+        computed=None,
+        variables=None,
+        caveats=[],
+        steps=[],
+        series=SeriesFacts.model_construct(by_source_unit=None),
+    )
 
 
 def _frame1_with(**members: object) -> bytes:
@@ -1747,9 +1760,7 @@ def test_a_cached_frame_rereads_its_words_once_its_stamps_change_or_age(
         snapshots=snapshots,
         artifacts=artifacts,
         graph=graph,
-        description_reader=_RecordReader(
-            DescriptionRecord.model_construct(computed=None, variables=None, caveats=[], steps=[])
-        ),
+        description_reader=_RecordReader(_record_stub()),
         now=clock,
     )
     bind_catalogue(FakeCatalogue(build_id="build-1"))
@@ -1804,9 +1815,7 @@ def test_a_failed_refresh_of_stale_words_keeps_the_cached_words_until_a_later_re
         snapshots=snapshots,
         artifacts=artifacts,
         graph=graph,
-        description_reader=_RecordReader(
-            DescriptionRecord.model_construct(computed=None, variables=None, caveats=[], steps=[])
-        ),
+        description_reader=_RecordReader(_record_stub()),
         now=clock,
     )
     first = store.load(frame_ref=frame_ref)
@@ -1858,9 +1867,7 @@ def test_a_failed_refresh_keeps_its_retry_wait_through_a_citation_retry(
         snapshots=snapshots,
         artifacts=artifacts,
         graph=graph,
-        description_reader=_RecordReader(
-            DescriptionRecord.model_construct(computed=None, variables=None, caveats=[], steps=[])
-        ),
+        description_reader=_RecordReader(_record_stub()),
         now=_Clock(),
     )
 
@@ -1897,9 +1904,7 @@ def _stale_words_store(
         snapshots=snapshots,
         artifacts=artifacts,
         graph=graph,
-        description_reader=_RecordReader(
-            DescriptionRecord.model_construct(computed=None, variables=None, caveats=[], steps=[])
-        ),
+        description_reader=_RecordReader(_record_stub()),
         now=_Clock(),
     )
     first = store.load(frame_ref=frame_ref)
@@ -2002,9 +2007,7 @@ def test_a_load_caches_its_frame_only_over_the_entry_it_read():
         snapshots=snapshots,
         artifacts=artifacts,
         graph=graph,
-        description_reader=_RecordReader(
-            DescriptionRecord.model_construct(computed=None, variables=None, caveats=[], steps=[])
-        ),
+        description_reader=_RecordReader(_record_stub()),
         now=_Clock(),
     )
     entered, release = threading.Event(), threading.Event()
@@ -3191,6 +3194,58 @@ def test_load_names_a_comparison_of_one_variable_by_the_entities_its_sides_hold(
     )
 
 
+_SUMMED_AID = tuple(f"dc/summed/aid{n:02d}" for n in range(64))
+_SUMMED_GRANTS = tuple(f"dc/summed/grants{n:02d}" for n in range(64))
+
+
+def _joined_sums_steps() -> list[dict[str, object]]:
+    """A join of two summed versions as its publish posts it: each side's sum of 64 members
+    (`collapse_steps`) and its retrieve, then the join, so the sums are `s1` and `s3`."""
+    steps = collapse_steps([], trace={}, variables=_SUMMED_AID)
+    steps = collapse_steps(
+        [*steps, Step.model_validate(_RETRIEVE_AID | {"id": "s2"})],
+        trace={},
+        variables=_SUMMED_GRANTS,
+    )
+    return [
+        *(step.model_dump(mode="json") for step in steps),
+        _RETRIEVE_INCOME | {"id": "s4"},
+        {"id": "s5", "op": "join", "inputs": {"left": "s2", "right": "s4"}},
+    ]
+
+
+@pytest.mark.parametrize(
+    "recipients", [1, frame_store._LABEL_RESOLUTION_CAP - 2], ids=["one-row", "at-cap"]
+)
+def test_load_reads_the_variables_a_step_summed_after_every_row_ref(recipients: int):
+    """The variables each sum step of a computed version's record names join the frame's one
+    label read after its own refs, under their own cap, so a frame whose rows fill the first
+    cap (its recipients, variable and provenance) still reads every row ref and every summed
+    variable, and labels each."""
+    countries = [f"country/R{n:03d}" for n in range(recipients)]
+    rows: list[list[object]] = [
+        ["dcid:ops_joined", country, "2015", 1.0, "USDollar", "src_oecd_dac"]
+        for country in countries
+    ]
+    summed = (*_SUMMED_AID, *_SUMMED_GRANTS)
+    store, frame_ref, graph, _ = _computed_frame_store(
+        rows=rows,
+        steps=_joined_sums_steps(),
+        graph_labels={ref: f"Member {ref}" for ref in (*summed, *countries)},
+    )
+
+    resolved = store.load(frame_ref=frame_ref)
+
+    (read,) = [call for call in graph.node_arcs_many_calls if summed[0] in call]
+    # The provenance cell is the cap's last row ref, named by its own read.
+    assert {*countries, "ops_joined"} <= set(read)
+    assert set(summed) <= set(read)
+    assert read.index(summed[0]) > max(read.index(ref) for ref in countries)
+    assert {ref: resolved.labels.get(ref) for ref in summed} == {
+        ref: f"Member {ref}" for ref in summed
+    }
+
+
 _STEPS_WITHOUT_STAT_VAR: list[dict[str, object]] = [
     _RETRIEVE_AID,
     _RETRIEVE_INCOME,
@@ -3951,13 +4006,24 @@ def _invalid_stored_record() -> None:
 
 
 _LEDGER = "provenance/Ledger"
+
+
 # A code index whose one dataset, the ledger, declares overlapping accounts among its members.
-_LEDGER_INDEX = SimpleNamespace(
-    datasets={_LEDGER: SimpleNamespace(members_report_overlapping_accounts=True)},
-    provenances_of=lambda dataset: (
-        ("provenance/North", "provenance/South") if dataset == _LEDGER else ()
-    ),
-)
+class _LedgerIndex:
+    """The shared code index, with `_LEDGER` as its one dataset, whose members report
+    overlapping accounts from the North and South provenances."""
+
+    datasets: Final = {_LEDGER: SimpleNamespace(members_report_overlapping_accounts=True)}
+
+    @staticmethod
+    def provenances_of(dataset: str) -> tuple[str, ...]:
+        return ("provenance/North", "provenance/South") if dataset == _LEDGER else ()
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(get_index(), name)
+
+
+_LEDGER_INDEX = cast("CodeIndex", _LedgerIndex())
 
 
 _COMBINED_TWO = {
@@ -4283,7 +4349,7 @@ def test_a_failed_record_read_fails_the_load_before_the_frame_is_fetched():
     """A store outage on the record read raises, so no frame loads without the record its
     version holds; the next load reads the record and fetches the frame once."""
     snapshots, artifacts, frame_ref, digest = _happy_path_fixture()
-    record = DescriptionRecord.model_construct(computed=None, variables=None, caveats=[], steps=[])
+    record = _record_stub()
     reader = _FailingOnceDescriptionReader(record, raise_first=_store_unavailable)
     store = _store(snapshots=snapshots, artifacts=artifacts, description_reader=reader)
 
@@ -4300,7 +4366,7 @@ def test_load_caches_a_frame_with_no_record_when_its_stored_record_fails_validat
     """A stored record that fails validation is logged once as an error, and the frame loads
     and is cached with none, since reading it again returns the same record."""
     snapshots, artifacts, frame_ref, _ = _happy_path_fixture()
-    record = DescriptionRecord.model_construct(computed=None, variables=None, caveats=[], steps=[])
+    record = _record_stub()
     reader = _FailingOnceDescriptionReader(record, raise_first=_invalid_stored_record)
     store = _store(snapshots=snapshots, artifacts=artifacts, description_reader=reader)
 
@@ -4489,9 +4555,7 @@ def test_a_root_frame_s_full_citation_is_read_only_once_the_frame_holds_a_record
 
     undescribed = store.load(frame_ref=frame_ref)
     reads_undescribed = list(_citation_requests(graph))
-    reader.record = DescriptionRecord.model_construct(
-        computed=None, variables=None, caveats=[], steps=[]
-    )
+    reader.record = _record_stub()
     clock.pass_recheck()
     timings = PhaseTimings()
     with collecting(timings):

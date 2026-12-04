@@ -84,7 +84,7 @@ from datasets_api import routing  # noqa: F401 -- registers the route converter
 from datasets_api.codes_snapshot import SpecNotFound
 from datasets_api.deps import Deps, DepsCell
 from datasets_api.derived import served_run_warnings
-from datasets_api.description_record import named_refs, served_record, title_named, unlabelled
+from datasets_api.description_record import graph_named_refs, served_record
 from datasets_api.doors.snapshot import read_under_served_id
 from datasets_api.headers import no_store_headers
 from datasets_api.publish_models import OcvContentVersion, OpsSpecId
@@ -292,11 +292,7 @@ def _vocabulary(
     degraded = False
     labels: dict[str, str] = {}
     indexed = _record_vocabulary(index)
-    named = sorted(
-        _graph_named(record, index=index, indexed=indexed).union(
-            *(title_named(held, index=index, indexed=indexed) for held in inputs)
-        )
-    )
+    named = sorted(graph_named_refs(record, inputs=inputs, index=index, indexed=indexed))
     if named:
         try:
             fields = enrichment.lookup(named, deadline=deadline)
@@ -351,22 +347,6 @@ def _vocabulary(
         }
         vocabulary = words(labels | titles)
     return vocabulary, degraded
-
-
-def _graph_named(record: DescriptionRecord, *, index: CodeIndex, indexed: Vocabulary) -> set[str]:
-    """The dcids the record names whose label the code index does not give (`named_refs`):
-    places, organisations and variables. A fixed or open property is read too when no role,
-    code system or measure axis (`indexed`) names it (`unlabelled`)."""
-    variables = record.variables
-    properties = (
-        []
-        if variables is None
-        else [
-            *(fixed.property for fixed in variables.fixed),
-            *(dimension.property for dimension in variables.dimensions or []),
-        ]
-    )
-    return unlabelled(named_refs(record), properties, index=index, indexed=indexed)
 
 
 def read_values_page(

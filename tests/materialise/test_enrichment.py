@@ -749,7 +749,7 @@ def test_refs_evicted_by_a_concurrent_store_are_still_returned(monkeypatch):
 def test_budget_bounds_individual_probes_and_the_graph_logs_the_unprobed_count(monkeypatch, caplog):
     # Both absent refs remain suspects after the batch retry. With budget 1,
     # only AAA gets an individual probe; the graph logs BBB as unprobed.
-    monkeypatch.setattr(enrichment_module, "_INDIVIDUAL_PROBE_BUDGET", 1)
+    monkeypatch.setattr(enrichment_module, "INDIVIDUAL_PROBE_BUDGET", 1)
     responses = [
         json.dumps({"data": {"country/AAA": {}, "country/BBB": {}}}),  # initial batch
         json.dumps({"data": {"country/AAA": {}, "country/BBB": {}}}),  # group retry

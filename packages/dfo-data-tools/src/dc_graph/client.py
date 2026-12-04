@@ -45,7 +45,7 @@ from dc_graph.errors import (
     ReadErrorFactory,
 )
 from dc_graph.presence import presence_is_checked
-from dc_graph.read_tally import note_answered, note_sent
+from dc_graph.read_tally import note_answered, note_probe, note_sent
 from dc_graph.visible_arcs import dfo_visible
 from dfo_platform.cloud_run_auth import cloud_run_auth
 from dfo_platform.executor import submit_with_context
@@ -1760,9 +1760,11 @@ class GraphClient:
         the read error. The first failure cancels the reads not yet sent and raises. The wait
         ends at `deadline`, narrowed by a bound request deadline, whether the probes still
         queue behind other callers' or are in flight: it cancels the probes not yet sent and
-        raises the deadline error. Each probe's read carries the same deadline."""
+        raises the deadline error. Each probe's read carries the same deadline and counts on
+        the bound read tally (`note_probe`)."""
 
         def probe(dcid: str) -> dict | None:
+            note_probe()
             probe_data = read_again([dcid])
             if dcid not in probe_data:
                 omitted = GraphOmittedDcidsError(

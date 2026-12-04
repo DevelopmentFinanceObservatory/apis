@@ -40,7 +40,7 @@ from typing import Any, cast
 import pytest
 
 from assembler.bind import bind_all
-from assembler.errors import ResourceExhausted
+from assembler.errors import ResourceExhausted, SchemaInvalid
 from assembler.mint import mint_component
 from assembler.mint.card_description import DescribedRevision, with_card_description
 from assembler.pipeline import get_component, render_component, write_component
@@ -51,6 +51,7 @@ from assembler.resolve import resolve_selectors
 from assembler.testing import build_resolved_frame, malaria_ethiopia_frame_ref
 from assembler.write_token import COMPONENT_WRITE_TOKEN_PREFIX, mint_write_token, write_token_digest
 from code_index.shared import get_index, get_measure_index
+from datasets_api.description_record import CHOICE_RANKING, collapse_steps, graph_named_refs
 from description import blocks as description_blocks
 from description.caveats_text import REPORTERS_SUMMED_TEXT
 from description.facts import (
@@ -64,6 +65,7 @@ from description.facts import (
     Evidence,
     FixedValue,
     InputVersion,
+    LabelEvidence,
     SeriesFacts,
     SourceEvidence,
     SourceUnitCount,
@@ -71,7 +73,7 @@ from description.facts import (
     StatusCounts,
     VariableFacts,
 )
-from description.steps import Step, VersionRef
+from description.steps import Choice, Step, StepRef, VersionRef
 from description.stored import clipped
 from description.vocabulary import (
     SourceDocumentFacts,
@@ -2840,3 +2842,302 @@ def test_a_cards_headline_lead_and_export_state_the_same_figures(
     assert _shown_values(created.resolved_payload) == shown
     assert _description(created.resolved_payload)["lead"] == lead
     assert [(row["recipient"], row["time_period"], row["value"]) for row in rows] == exported
+
+
+# -- the variables a sum step names, labelled by the frame store's read -----------------------
+
+
+_SUMMED_AID = tuple(f"dc/summed/aid{n:02d}" for n in range(64))
+_SUMMED_GRANTS = tuple(f"dc/summed/grants{n:02d}" for n in range(64))
+_KEPT_READ = datetime.date(2026, 9, 28)
+
+
+def _graph_named(refs: Sequence[str]) -> dict[str, str]:
+    return {ref: f"Member {ref.rsplit('/', 1)[-1]}" for ref in refs}
+
+
+def _kept(record: DescriptionRecord, refs: Sequence[str]) -> DescriptionRecord:
+    """`record` with the labels its mint read for `refs`, kept as evidence."""
+    kept = [
+        LabelEvidence(ref=ref, label=f"Kept {ref.rsplit('/', 1)[1]}", read=_KEPT_READ)
+        for ref in refs
+    ]
+    return record.model_copy(
+        update={"evidence": record.evidence.model_copy(update={"labels": kept})}
+    )
+
+
+def _summed_root_record(frame_ref: FrameRef) -> DescriptionRecord:
+    """A dataset version's record whose one step sums the 64 aid members, as a
+    multi-contributor collapse writes it (`collapse_steps`)."""
+    record = _record(_frame(frame_ref=frame_ref), source="src_oecd_dac")
+    steps = collapse_steps([], trace={}, variables=_SUMMED_AID)
+    return record.model_copy(update={"steps": steps})
+
+
+def _joined_record(frame_ref: FrameRef) -> DescriptionRecord:
+    """A computed version's record joining two summed versions: each side's sum and its
+    retrieve, then the join, as its publish posts them, so the sums are steps `s1` and `s3`."""
+    malaria = malaria_ethiopia_frame_ref()
+    record = _computed_record(_frame(frame_ref=frame_ref))
+    aid = VersionRef(id=malaria.spec_id, content_version=malaria.content_version, label="Aid")
+    grants = VersionRef(id=_GNI.spec_id, content_version=_GNI.content_version, label="Grants")
+    steps = collapse_steps([], trace={}, variables=_SUMMED_AID)
+    steps = collapse_steps(
+        [*steps, Step(id="s2", op="retrieve", input=aid)], trace={}, variables=_SUMMED_GRANTS
+    )
+    steps += [
+        Step(id="s4", op="retrieve", input=grants),
+        Step(id="s5", op="join", inputs={"left": "s2", "right": "s4"}),
+    ]
+    return record.model_copy(update={"steps": steps})
+
+
+def _chosen_and_summed_record(frame_ref: FrameRef) -> DescriptionRecord:
+    """`_summed_root_record` whose version first chose its source over two others."""
+    record = _summed_root_record(frame_ref)
+    chose = Step(
+        id="s1",
+        op="choose_source",
+        policy="facet_default_by_coverage",
+        choice=Choice(
+            chosen=StepRef(ref="dc/base/ChosenImport"),
+            others=[StepRef(ref="dc/base/OtherImport"), StepRef(ref="dc/base/ThirdImport")],
+            ranking=list(CHOICE_RANKING),
+        ),
+    )
+    return record.model_copy(
+        update={"steps": collapse_steps([chose], trace={}, variables=_SUMMED_AID)}
+    )
+
+
+def _vocabulary_without_labels() -> Vocabulary:
+    """The code index's words alone."""
+    return build_vocabulary(
+        index=get_index(),
+        measure_index=get_measure_index(),
+        labels={},
+        sources={},
+        graph_generation=None,
+        catalogue_build=None,
+    )
+
+
+def _summed_refs(description: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
+    """Each variable a served sum step names, by ref."""
+    return {
+        served["ref"]: served
+        for step in description["steps"]
+        if step["op"] == "sum_variables"
+        for served in step["summed"]["variables"]
+    }
+
+
+@pytest.mark.parametrize(
+    ("fixture", "record_of", "summed"),
+    [
+        pytest.param(
+            "_thin_spec_fixture", _summed_root_record, _SUMMED_AID, id="single-summed-root"
+        ),
+        pytest.param(
+            "_thin_spec_fixture",
+            _chosen_and_summed_record,
+            _SUMMED_AID,
+            id="chosen-source-summed-root",
+        ),
+        pytest.param(
+            "_ops_happy_path_fixture",
+            _joined_record,
+            (*_SUMMED_AID, *_SUMMED_GRANTS),
+            id="join-of-two-summed-roots",
+        ),
+    ],
+)
+def test_a_card_over_summed_variables_labels_each_from_the_frame_store_s_read(
+    revision_store, release_registry, fixture, record_of, summed
+):
+    """A card drawn from a version whose steps sum 64 variables, or join two such sums, draws
+    with each summed variable named by today's label from the `LiveFrameStore`'s one label
+    read. The graph names every ref the Datasets description door would read for the record
+    (`graph_named_refs`), so a label gap means the frame store's read and the card's
+    description name different refs: the card names no `label` as a gap."""
+    from presentation_api.vocabulary import LiveVocabularySource
+    from tests.presentation_store import test_frame_store
+
+    snapshots, artifacts, frame_ref, _ = getattr(test_frame_store, fixture)()
+    record = record_of(frame_ref)
+    reader = test_frame_store._RecordReader(record)
+    for one in record.computed.inputs if record.computed is not None else ():
+        assert one.id is not None
+        held = FrameRef(spec_id=one.id, content_version=one.content_version)
+        reader.inputs[(one.id, one.content_version)] = _record(_frame(frame_ref=held))
+    graph = test_frame_store._documenting_graph()
+    door_reads = graph_named_refs(
+        record,
+        inputs=list(reader.inputs.values()),
+        index=get_index(),
+        indexed=_vocabulary_without_labels(),
+    )
+    graph._labels.update(_graph_named(sorted(door_reads)))
+    frame_store = test_frame_store._store(
+        snapshots=snapshots, artifacts=artifacts, graph=graph, description_reader=reader
+    )
+
+    created = write_component(
+        intent=_intent(_frame(frame_ref=frame_ref), "line_chart", title="Summed members"),
+        component_id=None,
+        write_token=None,
+        frame_store=frame_store,
+        revision_store=revision_store,
+        release_registry=release_registry,
+        vocabulary_source=LiveVocabularySource(),
+        clock=_clock,
+    )
+    description = _description(created.resolved_payload)
+
+    served = _summed_refs(description)
+    assert {ref: one["label"] for ref, one in served.items()} == _graph_named(summed)
+    assert not any("at_mint" in one for one in served.values())
+    assert not [gap for gap in description["gaps"] if gap.endswith(".label")]
+
+
+def test_a_card_over_summed_variables_words_them_at_mint_when_the_label_read_fails(
+    revision_store, release_registry
+):
+    """When the frame store's label read fails, a card over a summed version names each summed
+    variable by the label its record kept at mint, marked `at_mint`, in the served reference
+    and in the step's sentence, with no gap."""
+    from presentation_api.vocabulary import LiveVocabularySource
+    from tests.presentation_store import test_frame_store
+
+    snapshots, artifacts, frame_ref, _ = test_frame_store._thin_spec_fixture()
+    graph = test_frame_store._documenting_graph()
+    graph.raise_for = frozenset({_SUMMED_AID[0]})
+    frame_store = test_frame_store._store(
+        snapshots=snapshots,
+        artifacts=artifacts,
+        graph=graph,
+        description_reader=test_frame_store._RecordReader(
+            _kept(_summed_root_record(frame_ref), _SUMMED_AID)
+        ),
+    )
+
+    created = write_component(
+        intent=_intent(_frame(frame_ref=frame_ref), "line_chart", title="Summed members"),
+        component_id=None,
+        write_token=None,
+        frame_store=frame_store,
+        revision_store=revision_store,
+        release_registry=release_registry,
+        vocabulary_source=LiveVocabularySource(),
+        clock=_clock,
+    )
+    description = _description(created.resolved_payload)
+
+    served = _summed_refs(description)
+    assert {ref: (one["label"], one.get("at_mint")) for ref, one in served.items()} == {
+        ref: (f"Kept {ref.rsplit('/', 1)[1]}", True) for ref in _SUMMED_AID
+    }
+    (step,) = [step for step in description["steps"] if step["op"] == "sum_variables"]
+    assert "Kept aid00, Kept aid01, Kept aid02" in step["text"]
+    assert not [
+        gap for gap in description["gaps"] if gap.startswith("steps.") and gap.endswith(".label")
+    ]
+
+
+def test_a_card_whose_summed_variables_no_label_names_past_the_gaps_cap_is_refused(
+    revision_store, release_registry, caplog
+):
+    """A card over a join of two summed versions whose 128 variables neither the graph nor the
+    record's evidence labels holds more gaps than the kit allows: the mint refuses it as
+    `schema_invalid` at the description's `gaps` and the composer logs the count."""
+    from presentation_api.vocabulary import LiveVocabularySource
+    from tests.presentation_store import test_frame_store
+
+    snapshots, artifacts, frame_ref, _ = test_frame_store._ops_happy_path_fixture()
+    frame_store = test_frame_store._store(
+        snapshots=snapshots,
+        artifacts=artifacts,
+        graph=test_frame_store._documenting_graph(),
+        description_reader=test_frame_store._RecordReader(_joined_record(frame_ref)),
+    )
+
+    with (
+        caplog.at_level("WARNING", logger="description.compose"),
+        pytest.raises(SchemaInvalid) as refused,
+    ):
+        write_component(
+            intent=_intent(_frame(frame_ref=frame_ref), "line_chart", title="Summed members"),
+            component_id=None,
+            write_token=None,
+            frame_store=frame_store,
+            revision_store=revision_store,
+            release_registry=release_registry,
+            vocabulary_source=LiveVocabularySource(),
+            clock=_clock,
+        )
+
+    assert refused.value.pointer == "/description/gaps"
+    (logged,) = [record for record in caplog.records if record.name == "description.compose"]
+    assert logged.args is not None
+    gaps, label_paths, cap = cast("tuple[int, int, int]", logged.args[3:])
+    assert gaps > cap
+    assert label_paths >= len(_SUMMED_AID) + len(_SUMMED_GRANTS)
+
+
+def test_a_card_over_summed_variables_the_graph_holds_no_name_for_probes_at_most_the_budget(
+    revision_store, release_registry, monkeypatch, caplog
+):
+    """When the graph answers every summed variable empty, the frame store's label read reads
+    at most its probe budget of them again alone, logs the read's probes at INFO, and the card
+    still draws, naming each summed variable by the label its record kept at mint."""
+    from presentation_api.vocabulary import LiveVocabularySource
+    from presentation_store import frame_store as frame_store_module
+    from tests.dc_graph.lone_name_mixer import lone_name_client, wire_nodes
+    from tests.presentation_store import test_frame_store
+
+    budget = 8
+    monkeypatch.setattr(frame_store_module, "_LABEL_PROBE_BUDGET", budget)
+    summed = (*_SUMMED_AID, *_SUMMED_GRANTS)
+    snapshots, artifacts, frame_ref, _ = test_frame_store._ops_happy_path_fixture()
+    requests: list[dict] = []
+    graph = lone_name_client(
+        {"country/ETH": "Ethiopia", "MalariaGrantDisbursements": "Malaria grants"}, requests
+    )
+    frame_store = test_frame_store._store(
+        snapshots=snapshots,
+        artifacts=artifacts,
+        graph=graph,
+        description_reader=test_frame_store._RecordReader(_kept(_joined_record(frame_ref), summed)),
+    )
+
+    with caplog.at_level("INFO", logger="presentation_store.frame_store"):
+        created = write_component(
+            intent=_intent(_frame(frame_ref=frame_ref), "line_chart", title="Summed members"),
+            component_id=None,
+            write_token=None,
+            frame_store=frame_store,
+            revision_store=revision_store,
+            release_registry=release_registry,
+            vocabulary_source=LiveVocabularySource(),
+            clock=_clock,
+        )
+    description = _description(created.resolved_payload)
+
+    probed = [
+        nodes
+        for payload in requests
+        if len(nodes := wire_nodes(payload)) == 1 and nodes[0] in summed
+    ]
+    assert len(probed) == budget
+    (read,) = [
+        record for record in caplog.records if record.getMessage().startswith("Label read of")
+    ]
+    assert read.args is not None and read.args[-1] == budget
+    served = _summed_refs(description)
+    assert {ref: (one["label"], one.get("at_mint")) for ref, one in served.items()} == {
+        ref: (f"Kept {ref.rsplit('/', 1)[1]}", True) for ref in summed
+    }
+    assert not [
+        gap for gap in description["gaps"] if gap.startswith("steps.") and gap.endswith(".label")
+    ]

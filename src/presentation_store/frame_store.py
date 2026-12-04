@@ -62,6 +62,12 @@ is left out, and an input record holding `steps: null` is held, and either leave
 record not final, so a later load reads the inputs again. A
 failed input read raises as a failed record read does.
 
+The other refs a card's description of the version labels, such as the variables a step summed
+or chose between (`datasets_api.description_record.graph_named_refs`, without dimension
+values), join the label read after the frame's own refs, under their own cap
+(`_DESCRIPTION_LABEL_CAP`), so they take no row's place. A card words a ref past the cap with
+the label its record kept at mint.
+
 A version's warnings carry by ref the entities, group members, series and provenances they
 count: the bound entities and members that served nothing, the entities a conversion left out,
 and the series and provenances the registry withheld. A stored warning's message may name
@@ -225,7 +231,12 @@ from datasets_api.allowance import AllowanceExhausted, SharedAllowanceLedger
 from datasets_api.codes_snapshot import SpecNotFound
 from datasets_api.config import DEFAULT_FRAME1_DECODE_MAX_BYTES
 from datasets_api.derived import recipe_citation, served_run_warnings
-from datasets_api.description_record import composed_variables, served_record, title_named
+from datasets_api.description_record import (
+    composed_variables,
+    graph_named_refs,
+    served_record,
+    title_named,
+)
 from datasets_api.doors.publish import PUBLISH_MAX_ROWS
 from datasets_api.manifest import (
     HEALED_FIELDS,
@@ -247,6 +258,7 @@ from datasets_api.retention_admission import (
 )
 from datasets_api.subject_ids import served_subject_ids
 from dc_graph import label_or_self_name
+from dc_graph.read_tally import tallying_reads
 from description.citation import figures_processed
 from description.compose import version_title
 from description.facts import ComposedVariable, DescriptionRecord
@@ -259,6 +271,7 @@ from dfo_platform.columns import PROVENANCE_COLUMN, REPORTING_ORGANISATION_COLUM
 from dfo_platform.executor import submit_with_context
 from dfo_platform.timings import phase
 from graph_generation import GenerationStamp
+from materialise.enrichment import INDIVIDUAL_PROBE_BUDGET
 from materialise.formats import (
     FRAME1_MEDIA_TYPE,
     STORED_FRAME_DECODE_ERRORS,
@@ -322,6 +335,18 @@ _UNIT_LABEL_CAP = 100
 `_LABEL_RESOLUTION_CAP` dimension refs, so unit refs cannot crowd out stat_var, entity, or
 provenance labels. A unit ref is a string `unit` cell or a string side of a composed unit. A
 unit ref beyond this cap keeps its raw ref."""
+
+_DESCRIPTION_LABEL_CAP = 300
+"""Distinct refs a card's description labels (`graph_named_refs`), such as the variables a
+step summed or chose between, that `_resolve_labels` adds to the same batch after the
+`_LABEL_RESOLUTION_CAP` dimension refs, so they cannot crowd out a row's label. A ref beyond
+this cap is worded by the label its record kept at mint."""
+
+_LABEL_PROBE_BUDGET = INDIVIDUAL_PROBE_BUDGET
+"""The most refs `_resolve_labels`'s one label read reads again alone after a batch and its
+group retry answer them empty (`GraphReader.node_arcs_many`'s `individual_probe_budget`), the
+budget the Datasets description door's label read takes (`EnrichmentLookup`). A ref past the
+budget is left unlabelled, and a card words it by the label its record kept at mint."""
 
 _CITATION_READ_CAP = 300
 """Distinct source refs `_cited_manifest` sends to `read_source_citations` in one `load()` call:
@@ -692,13 +717,16 @@ def _capped_refs(
     rows: Sequence[Sequence[object]],
     leading_refs: Sequence[str] = (),
     worded: Sequence[str] = (),
+    described: Sequence[str] = (),
     named: frozenset[str] = frozenset(),
 ) -> dict[str, str]:
     """The refs to label in `rows`, each mapped to the bare dcid a graph read takes: stat_var,
-    entity, and provenance refs up to `_LABEL_RESOLUTION_CAP`, then unit dcid refs up to
-    `_UNIT_LABEL_CAP`, each in row order. `leading_refs`, then the bare dcids in `worded`,
-    then a composed unit's StatVar sides, count under the first cap ahead of the columns' own
-    refs, and a composed unit's string sides as unit refs. A ref in `named` is left out."""
+    entity, and provenance refs up to `_LABEL_RESOLUTION_CAP`, then the bare dcids in
+    `described` that no earlier ref reads, up to `_DESCRIPTION_LABEL_CAP` in their order, then
+    unit dcid refs up to `_UNIT_LABEL_CAP`, each in row order. `leading_refs`, then the bare
+    dcids in `worded`, then a composed unit's StatVar sides, count under the first cap ahead of
+    the columns' own refs, and a composed unit's string sides as unit refs. A ref in `named` is
+    left out."""
     index_by_column = {column: position for position, column in enumerate(columns)}
     facets = facet_dimension_names()
     ref_columns = tuple(
@@ -742,6 +770,11 @@ def _capped_refs(
 
     # Preserve row order when enforcing each cap. Later refs keep raw-ref fallbacks.
     capped = dict(tuple(distinct.items())[:_LABEL_RESOLUTION_CAP])
+    read = set(capped.values())
+    described_refs = dict.fromkeys(
+        ref for ref in described if ref not in read and STAT_VAR_REF_PREFIX + ref not in named
+    )
+    capped.update((ref, ref) for ref in tuple(described_refs)[:_DESCRIPTION_LABEL_CAP])
     unit_refs = dict.fromkeys(
         part for part in unit_parts if isinstance(part, str) and part not in capped
     )
@@ -2040,20 +2073,30 @@ class LiveFrameStore:
         row, the provenances they count (`warned_provenances`), and the refs
         each of `inputs` names in its title (`datasets_api.description_record.title_named`) and the
         entities `record`'s steps record on their sides (`bound_entities`) under their bare dcids,
-        then add the name of each variable `record` and `composed` name
-        (`_computed_labels`), under the ref its `stat_var` cells hold, and read the description
-        of the World Development Indicators variable `record` resolved to
-        (`_world_bank_descriptions`). The returned flag says both reads succeeded."""
+        and after the frame's own refs the other refs a card's description of `record` labels
+        (`graph_named_refs` without dimension values), then add the name of each variable
+        `record` and `composed` name (`_computed_labels`), under the ref its `stat_var` cells
+        hold, and read the description of the World Development Indicators variable `record`
+        resolved to (`_world_bank_descriptions`). The returned flag says both reads succeeded."""
         worded = set(_step_entities(record))
-        if inputs:
+        card_refs: set[str] = set()
+        if record is not None:
             indexed = self._vocabulary(labels={})
             worded = worded.union(
                 *(title_named(held, index=self._code_index, indexed=indexed) for held in inputs)
+            )
+            card_refs = graph_named_refs(
+                record,
+                inputs=inputs,
+                index=self._code_index,
+                indexed=indexed,
+                dimension_values=False,
             )
         labels, resolved = self._resolve_ref_labels(
             doc,
             leading_refs=[*_composed_sides(composed), *warned],
             worded=sorted(worded),
+            described=sorted(card_refs - worded),
             named=frozenset(_named_refs(record, composed=composed)),
             warned_provenances=warned_provenances,
             deadline=deadline,
@@ -2101,6 +2144,7 @@ class LiveFrameStore:
         leading_refs: Sequence[str],
         named: frozenset[str],
         worded: Sequence[str] = (),
+        described: Sequence[str] = (),
         warned_provenances: Sequence[str] = (),
         deadline: float,
     ) -> tuple[dict[str, str], bool]:
@@ -2112,6 +2156,8 @@ class LiveFrameStore:
         `leading_refs`, then a composed unit's StatVar sides, count as stat_var refs ahead of the
         columns' own refs, and a composed unit's string sides as unit refs. A ref in `named` is left
         out of the read. Each bare dcid in `worded` counts under the first cap after `leading_refs`.
+        Each bare dcid in `described` that no earlier ref reads counts under
+        `_DESCRIPTION_LABEL_CAP`, after the first cap.
         `dcid:spec_...` family refs use stored definitions and `CodeIndex`. Other refs use one graph
         batch that stops at the absolute monotonic `deadline`. Missing readers, lookup/store
         failures, and over-cap refs remain unlabelled without failing the load. A graph failure, the
@@ -2128,6 +2174,7 @@ class LiveFrameStore:
             rows=rows,
             leading_refs=leading_refs,
             worded=worded,
+            described=described,
             named=named | coded.keys(),
         )
         warned = {ref: ref.removeprefix(STAT_VAR_REF_PREFIX) for ref in warned_provenances}
@@ -2250,15 +2297,33 @@ class LiveFrameStore:
         graph: GraphReader, bare_to_refs: Mapping[str, list[str]], deadline: float
     ) -> tuple[dict[str, str], bool]:
         """Each ref of `bare_to_refs` labelled from one `node_arcs_many` of its bare dcid's
-        `name`, and whether the read succeeded."""
+        `name`, which reads at most `_LABEL_PROBE_BUDGET` dcids again alone, and whether the
+        read succeeded. The read's wall time, its ref count, its requests and its probes are
+        logged at INFO, whether it succeeded or not."""
         if not bare_to_refs:
             return {}, True
-        try:
-            arcs_by_bare = graph.node_arcs_many(
-                list(bare_to_refs), properties=("name",), deadline=deadline
-            )
-        except GraphReadError:
-            return {}, False
+        started = time.monotonic()
+        read_ok = False
+        with tallying_reads() as tally:
+            try:
+                arcs_by_bare = graph.node_arcs_many(
+                    list(bare_to_refs),
+                    properties=("name",),
+                    individual_probe_budget=_LABEL_PROBE_BUDGET,
+                    deadline=deadline,
+                )
+                read_ok = True
+            except GraphReadError:
+                return {}, False
+            finally:
+                logger.info(
+                    "Label read of %d refs %s in %.0f ms with %d requests and %d probes",
+                    len(bare_to_refs),
+                    "answered" if read_ok else "failed",
+                    (time.monotonic() - started) * 1000,
+                    sum(reads.requests for reads in tally.by_phase().values()),
+                    tally.probes,
+                )
         labels: dict[str, str] = {}
         for bare, arcs in arcs_by_bare.items():
             label = None if arcs is None else label_or_self_name(arcs.get("name", ()), bare)
