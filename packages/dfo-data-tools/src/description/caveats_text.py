@@ -17,6 +17,10 @@
 - `reporters_combined` counts the reporting organisations the frame sets side by side: "This
   frame sets figures from 3 reporting organisations side by side; their accounts overlap, so
   do not add them together."
+- `change_left_out` says why a stat card leaves its change out, as its provenance warning
+  does: "The change is left out: 2020 has no value." for `basis_unobserved`, and "The change
+  from 2020 to 2022 is left out: it cannot be computed from their values." for
+  `change_undefined`.
 
 Every noun comes from data: series and entities by the labels the caveat is served with,
 periods by the version's grain, and parties by the role wording of the step's parameters, as
@@ -74,6 +78,8 @@ def caveat_text(
         return REPORTERS_SUMMED_TEXT
     if kind == "reporters_combined":
         return reporters_combined_text(caveat["count"])
+    if kind == "change_left_out":
+        return _change_left_out(caveat["periods"], caveat.get("reason"), grain)
     series = [ref["label"] for ref in caveat.get("series", [])]
     entities = [ref["label"] for ref in caveat.get("entities", [])]
     periods = _periods(caveat.get("periods", []), grain)
@@ -106,6 +112,24 @@ def caveat_text(
     if count is not None:
         return f"{counted(count, 'value', 'values')} missing{scope}."
     return f"No data{scope}."
+
+
+def _change_left_out(periods: Sequence[str], reason: str | None, grain: str | None) -> str:
+    """Why a stat card leaves its change out, in the words of its `change_left_out` warning:
+    the basis `periods` hold no value (`basis_unobserved`), or the change from the first to
+    the second cannot be computed from their values (`change_undefined`). A caveat stating no
+    reason names its periods alone."""
+    if reason == "basis_unobserved":
+        verb = "has" if len(periods) == 1 else "have"
+        return f"The change is left out: {series_text(periods)} {verb} no value."
+    if reason == "change_undefined":
+        if len(periods) == 2:
+            return (
+                f"The change from {periods[0]} to {periods[1]} is left out: it cannot be "
+                "computed from their values."
+            )
+        return f"The change over {periods[0]} is left out: it cannot be computed from its value."
+    return f"The change is left out{_periods(periods, grain)}."
 
 
 def _left_out(

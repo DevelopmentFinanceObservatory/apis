@@ -54,6 +54,7 @@ from search.engine.region.whole_totals import (
 )
 from search.engine.retrieval.bound_values import declared_datasets
 from search.engine.retrieval.derive import derive_shapes
+from search.engine.retrieval.whole_reading import total_label
 from search.engine.shape import ShapeDraft, role_names_by_axis
 from search.models import EntityRoleKey, NoDataReason, RoleAxis, elect_no_data_reason
 from search.render.no_data import UnlistedPopulation
@@ -136,7 +137,10 @@ async def _phase_resolve_places(state: ResolveState) -> None:
     dataset publishes a total for carries that total (`PlaceSet.total`), found by the group's
     id or the region's node. Every
     other resolved name is a set of its node alone. The node of a group or region carries the
-    graph's label for it, read in one batch. A set takes the members reading when the door
+    graph's label for it, read in one batch, and a group with no node the registry's label
+    (`entity_resolution.Group.label`, the registry's `Membership.label`), the label a
+    resubmit confirms it under (`resubmit_request.confirmed_named_sets`,
+    `resubmit_named_groups`). A set takes the members reading when the door
     asks for the name's members (`ResolveState.member_entities`) or the resolver read the name
     as its members (`reading`). Recall's country dcids are snapshotted for the availability
     floor. The party each word of the part names on an unnamed axis gets a set of its node
@@ -234,7 +238,7 @@ async def _phase_resolve_places(state: ResolveState) -> None:
             name=name,
             kind="group",
             node=None if node is None else PlaceNode.of_entity(node),
-            label=None if node is None else labels.get(node.dcid),
+            label=group.label if node is None else labels.get(node.dcid),
             members=tuple(member.dcid for member in group.members),
             # The resolver states no type for a member the graph gives none.
             member_type=group.members[0].graph_type or None,
@@ -272,7 +276,8 @@ def oecd_reading(place_set: PlaceSet, *, membership: MembershipPolicy) -> PlaceS
     """The OECD's reading of `place_set` (`PlaceSet.oecd`), None for a set no row of
     `scope_conventions.REGION_READINGS` names or whose DAC group the membership policy holds
     no members for: the set with the members of the group the row's DAC total sums
-    (`code_index.declarations.TOTAL_GROUPS`), that total and the group's registry id."""
+    (`code_index.declarations.TOTAL_GROUPS`), that total, and the group's registry id and
+    label, the label a resubmit confirms it under (`resubmit_request._registry_named_group`)."""
     if place_set.node is None or place_set.members is None:
         return None
     row = oecd_region_reading(place_set.node.dcid)
@@ -286,6 +291,7 @@ def oecd_reading(place_set: PlaceSet, *, membership: MembershipPolicy) -> PlaceS
         return None
     return replace(
         place_set,
+        label=membership.get(total.totals).label,
         members=held,
         member_type="Country",
         total=total.dcid,
@@ -328,7 +334,7 @@ def _whole_total_sets(state: ResolveState) -> dict[str, PlaceSet]:
     the totals of every party on each side the part totals (`place_roles.totalled_axes`,
     `whole_totals.population_totals`), and the containing totals of those sides
     (`whole_totals.containing_totals`). Each is its node, named by the code index's label
-    for the party.
+    for the party (`whole_reading.total_label`).
 
     A total of a side the part totals binds where the code index marks it on a side its
     dataset publishes (`place_roles.whole_total_candidates`), and a named one binds as a
@@ -339,14 +345,10 @@ def _whole_total_sets(state: ResolveState) -> dict[str, PlaceSet]:
     it."""
     named = [dcid for dcids in state.whole_named.values() for dcid in dcids]
     axes = totalled_axes(state)
-    rows = get_index().parties
-
-    def label(dcid: str) -> str:
-        row = rows.get(dcid)
-        return row.label if row is not None and row.label else dcid
-
     return {
-        dcid: PlaceSet(name=label(dcid), kind="place", node=PlaceNode(dcid=dcid, graph_types=()))
+        dcid: PlaceSet(
+            name=total_label(dcid), kind="place", node=PlaceNode(dcid=dcid, graph_types=())
+        )
         for dcid in dict.fromkeys((*named, *population_totals(axes), *containing_totals(axes)))
     }
 
@@ -355,7 +357,7 @@ async def _party_word_sets(state: ResolveState) -> dict[str, PlaceSet]:
     """The place set of the party of each word the part states on an axis the request leaves
     unnamed (`place_roles.stated_party_words`), by the party's dcid: its node, carrying every
     type one batched graph read gives it (`node_types_batch`), and named by the code
-    index's label for the party (`code_index.types.PartyRow.label`). No read runs when the
+    index's label for the party (`whole_reading.total_label`). No read runs when the
     part states no such word.
 
     The index declares each party, so one the graph gives no type has left the graph since
@@ -369,15 +371,9 @@ async def _party_word_sets(state: ResolveState) -> dict[str, PlaceSet]:
     if untyped:
         logger.warning("declared parties with no graph type: %s", ", ".join(untyped))
         note_degraded_read("party word types")
-    rows = get_index().parties
-
-    def label(dcid: str) -> str:
-        row = rows.get(dcid)
-        return row.label if row is not None and row.label else dcid
-
     return {
         dcid: PlaceSet(
-            name=label(dcid), kind="place", node=PlaceNode(dcid=dcid, graph_types=types[dcid])
+            name=total_label(dcid), kind="place", node=PlaceNode(dcid=dcid, graph_types=types[dcid])
         )
         for dcid in parties
         if dcid in types

@@ -188,8 +188,9 @@ def _entity_refs(region: RegionResult, restatement: ParsedPart | None) -> list[E
     """The binding of each row of the part's `restatement`, one per row in row order
     (`Part.entity_refs`), looked up by the row's identity (`ParsedEntity.identity`) in
     `RegionResult.entity_refs`: a self-flow's two rows state the same refs, and "Congo" to
-    "Congo" states each end's. A row the region binds nothing for states []."""
-    if restatement is None:
+    "Congo" states each end's. A row the region binds nothing for states []. A part rebuilt
+    with no place read (`RegionResult.refs_unread`) states no row."""
+    if restatement is None or region.refs_unread:
         return []
     return [
         EntityRefs(text=entity.text, refs=list(region.entity_refs.get(entity.identity, ())))
@@ -227,6 +228,18 @@ def _asked_restatement(region: RegionResult, asked: Mapping[str, str]) -> Parsed
         return region.restatement
     entities = [_asked_row(entity, asked) for entity in region.restatement.entities or ()]
     return region.restatement.model_copy(update={"entities": entities})
+
+
+def asked_form(region: RegionResult) -> ParsedPart | None:
+    """The region's parsed form with each ambiguous row as the parsed door reads it back
+    (`_asked_row`, from the region's `_asked_words`): the base its options are built on, so
+    posting it resolves the same names to the same refusal."""
+    form = region.parsed_form
+    if form is None or not (asked := _asked_words(region)):
+        return form
+    return form.model_copy(
+        update={"entities": [_asked_row(entity, asked) for entity in form.entities or ()]}
+    )
 
 
 def _no_data_entity_terms(

@@ -304,8 +304,10 @@ def asked_question(spec: Spec, question: QuestionInputs) -> AskedQuestion:
     """The record of what `question` gave the departures and notes of the part answering
     with `spec` (`AskedQuestion`):
 
-    - the question's words for each group label of `spec` (`EntityGroup.label`) that
-      `question.entity_words` holds;
+    - the question's words for each label a set of the question can take
+      (`question.entity_words`, `place_roles.group_request_names`): the graph's, the
+      registry's, its OECD reading's and its total's, those of `spec`'s groups first, so a
+      resubmit that reads a set another way still finds its words;
     - the flow sides it named: each side whose identity entities include a place a text of
       the part bound (`QuestionInputs.entity_refs`), each side it asked every member of, and
       the side of each whole population it named;
@@ -327,6 +329,7 @@ def asked_question(spec: Spec, question: QuestionInputs) -> AskedQuestion:
     labels = [
         *(group.label for group in (spec.resolved.entity_groups or {}).values()),
         *(group.label for _role, group, _members in spec.resolved.named_sets),
+        *question.entity_words,
     ]
     named_words = {
         label: words

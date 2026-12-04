@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import functools
 from dataclasses import replace
+from typing import cast
 
 import pytest
 from httpx import Response
@@ -20,7 +21,7 @@ from httpx import Response
 from artifact_store import Tier
 from code_index import CodeIndex
 from code_index.shared import get_index
-from dataset_store.snapshot import ArtifactNotFound, Revocation, SnapshotRevoked
+from dataset_store.snapshot import ArtifactNotFound, Revocation, SnapshotRevoked, StoredVersion
 from datasets_api.codes_snapshot import ObservationsUnavailable
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.deps import DepsCell
@@ -53,7 +54,9 @@ from ._snapshot_doubles import (
     _store_and_locate,
     _version,
     make_client_for_door,
+    version_body,
 )
+from ._version_facts import facts_from_body
 from .conftest import FakeDatasetStore
 from .test_pin_door import FakeArtifactReferenceWriter
 
@@ -128,6 +131,15 @@ def _served_spec_id() -> str:
     return _bound()[1]
 
 
+def _minted_under(subject_id: str, *, base: str | None = None) -> StoredVersion:
+    """Version cv1 recorded under `subject_id`, its stored definition minted under it."""
+    body = version_body()
+    body["definition"] = {**cast("dict", body["definition"]), "spec_id": subject_id}
+    return replace(
+        _version(facts=facts_from_body(body), base_content_version=base), subject_id=subject_id
+    )
+
+
 def _recorded(case: str, store: FakeArtifactStore, *, tier: Tier = Tier.working, base=None):
     """A reader holding version cv1, with one artifact, as `case` names: recorded under the
     served or the posted id, or under both and revoked under one (`both-revoked-<id>`).
@@ -137,8 +149,7 @@ def _recorded(case: str, store: FakeArtifactStore, *, tier: Tier = Tier.working,
     recorded = {"served": (served,), "posted": (posted,)}.get(case, (served, posted))
     reader = FakeSnapshotReader(
         versions={
-            (subject_id, "cv1"): replace(_version(base_content_version=base), subject_id=subject_id)
-            for subject_id in recorded
+            (subject_id, "cv1"): _minted_under(subject_id, base=base) for subject_id in recorded
         },
         locations={(subject_id, "cv1"): [location] for subject_id in recorded},
     )
@@ -177,6 +188,28 @@ def test_the_snapshot_door_answers_under_the_posted_id(case: str):
     assert artifact["url"] == (
         f"/api/datasets/{_POSTED.spec_id}/cv1/files/{location.artifact_digest}"
     )
+
+
+@_CASES
+def test_the_definition_route_answers_under_the_posted_id(case: str):
+    """The definition route reads the version as the snapshot route does, and states the id
+    the request named beside the stored definition."""
+    reader, _subject_id, _location = _recorded(case, FakeArtifactStore())
+    door = build_snapshot_door(
+        deps=fake_deps_cell(spec_reader=_spec_reader(), snapshot_reader=reader, now=lambda: _NOW)
+    )
+
+    resp = make_client_for_door(door).get(f"/api/datasets/{_POSTED.spec_id}/cv1/definition")
+
+    if _revoked(case):
+        assert resp.status_code == 410, resp.text
+        assert resp.json()["code"] == "snapshot_revoked"
+        return
+    minted_under = _served_spec_id() if case == "served" else _POSTED.spec_id
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert (body["spec_id"], body["definition"]["spec_id"]) == (_POSTED.spec_id, minted_under)
+    assert body["definition"]["identity"] == version_body()["definition"]["identity"]
 
 
 @_CASES
@@ -388,7 +421,7 @@ def test_a_version_revocation_wins_over_its_base_revocation_under_another_id(own
     assert pinned.value.reason == "own takedown"
 
 
-_DOORS = pytest.mark.parametrize("door", ["snapshot", "files", "pin", "observations"])
+_DOORS = pytest.mark.parametrize("door", ["snapshot", "definition", "files", "pin", "observations"])
 
 
 def _outcome(door: str, *, spec_store: FakeDatasetStore, recorded_under: str) -> tuple[str, list]:
@@ -411,8 +444,10 @@ def _outcome(door: str, *, spec_store: FakeDatasetStore, recorded_under: str) ->
     spec_reader = LiveSpecReader(store=spec_store)
     deps = {"spec_reader": spec_reader, "snapshot_reader": reader, "now": lambda: _NOW}
     path = f"/api/datasets/{_POSTED.spec_id}/cv1"
-    if door == "snapshot":
-        resp = make_client_for_door(build_snapshot_door(deps=fake_deps_cell(**deps))).get(path)
+    if door in ("snapshot", "definition"):
+        resp = make_client_for_door(build_snapshot_door(deps=fake_deps_cell(**deps))).get(
+            path if door == "snapshot" else f"{path}/definition"
+        )
         return ("found" if resp.status_code == 200 else resp.json()["code"]), store.signings
     if door == "files":
         files = build_files_door(deps=fake_deps_cell(artifact_store=store, **deps))
@@ -519,6 +554,7 @@ def _quarantined_responses(cell: DepsCell) -> dict[str, Response]:
     observations = make_client_for_door(build_observations_door(deps=cell))
     return {
         "snapshot": snapshot.get("/api/datasets/spec_a/cv1"),
+        "definition": snapshot.get("/api/datasets/spec_a/cv1/definition"),
         "files": files.get("/api/datasets/spec_a/cv1/files/sha256:d"),
         "observations": observations.get("/api/datasets/spec_a/cv1/observations"),
         "pin": make_client_for_door(pin).post(
@@ -530,7 +566,9 @@ def _quarantined_responses(cell: DepsCell) -> dict[str, Response]:
     }
 
 
-@pytest.mark.parametrize("route", ["snapshot", "files", "observations", "pin", "refresh"])
+@pytest.mark.parametrize(
+    "route", ["snapshot", "definition", "files", "observations", "pin", "refresh"]
+)
 def test_a_version_route_refuses_a_quarantined_id_as_identity_quarantined(route: str):
     """Every version-addressed route reads the path id through the spec reader, which raises
     `IdentityQuarantined`; the code registry maps it 500 on each of these routes."""

@@ -488,8 +488,3 @@ def test_translate_pointer_maps_bar_chart_value_axis_like_y_axis():
 def test_translate_pointer_maps_bar_chart_category_axis():
     """Bar-chart `category_axis` pointers map to intent fields."""
     assert _translate_pointer(component_pointer="/component/category_axis/window") == "/window"
-
-
-def test_translate_pointer_keeps_stat_card_change_basis_its_own_name():
-    """`change.basis` maps directly to its intent field."""
-    assert _translate_pointer(component_pointer="/component/change/basis") == "/change/basis"

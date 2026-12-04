@@ -1,9 +1,9 @@
 """Versioned checks for resolved-payload constraints beyond JSON Schema.
 
-Checks receive `component` and, when needed, binding-time facts such as
-`observed_periods` and `unit_keys`. Their pointers address the component subtree. The
-pipeline translates failures to intent-relative pointers. Bar baseline
-checks bind by component type because only bars encode magnitude from zero.
+Checks receive `component` and, when needed, the binding-time `unit_keys`. Their
+pointers address the component subtree. The pipeline translates failures to
+intent-relative pointers. Bar baseline checks bind by component type because only
+bars encode magnitude from zero.
 """
 
 from __future__ import annotations
@@ -154,26 +154,6 @@ def _comparable_units_required(context: Mapping[str, object]) -> ConstraintFailu
     return None
 
 
-def _stat_change_basis_observed(context: Mapping[str, object]) -> ConstraintFailure | None:
-    """Both change basis periods must have observed, non-missing, non-suppressed values.
-
-    The binding-time observed-period set supplies this fact."""
-    component = _mapping(context, "component")
-    change = component.get("change")
-    if change is None:
-        return None
-    change = cast("Mapping[str, object]", change)
-    observed_periods = cast("Sequence[str]", context.get("observed_periods") or ())
-    for period in cast("Sequence[str]", change.get("basis", ())):
-        if period not in observed_periods:
-            return ConstraintFailure(
-                pointer="/component/change/basis",
-                detail=f"change basis period {period} has no observed point",
-                fix="choose a basis period both sides of the change actually hold",
-            )
-    return None
-
-
 def _bar_zero_in_domain(context: Mapping[str, object]) -> ConstraintFailure | None:
     """Bars encode magnitude from zero. Log scales lack a zero value.
 
@@ -224,12 +204,6 @@ CONSTRAINT_REGISTRY: tuple[ConstraintSpec, ...] = (
         check=_comparable_units_required,
     ),
     ConstraintSpec(
-        constraint_id="stat_change_basis_observed",
-        encoding_classes=(),
-        component_types=("stat_card",),
-        check=_stat_change_basis_observed,
-    ),
-    ConstraintSpec(
         constraint_id="bar_zero_in_domain",
         encoding_classes=(),
         component_types=("bar_chart",),
@@ -239,6 +213,5 @@ CONSTRAINT_REGISTRY: tuple[ConstraintSpec, ...] = (
 """Blocking set for the launch catalogue (line_chart, bar_chart, table,
 stat_card). The three axis-shaped constraints key on the `"position"`
 encoding class and auto-attach to any member that carries it.
-`stat_change_basis_observed` and `bar_zero_in_domain` key on their one
-component type, since both reason about a property specific to that
-type."""
+`bar_zero_in_domain` keys on its one component type, since it reasons about
+a property specific to bars."""

@@ -125,9 +125,7 @@ def test_the_line_chart_schema_refuses_a_span_period(
     ).resolved_payload
     component = copy.deepcopy(payload["component"])
     component["series"][0]["points"][0]["period"] = period
-    minted = MintedComponent(
-        component=component, provenance=payload["provenance"], observed_periods=frozenset()
-    )
+    minted = MintedComponent(component=component, provenance=payload["provenance"])
 
     with pytest.raises(SchemaInvalid) if refused else contextlib.nullcontext():
         stamp_envelope(

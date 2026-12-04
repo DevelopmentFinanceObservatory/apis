@@ -4,7 +4,8 @@ catalogue build and one coverage index build.
 - Indicators (global only): the StatVars search can serve, meaning the
   origin catalogue's base variables, its DFO variables, the coverage
   variables it does not withhold, and the UN variables (none with the UN
-  origin off).
+  origin off), as `series_coverage.served_variables.served_variables` gives
+  them.
 - Datasets (global only): distinct source-index entries (`entry_ref`) over
   the admitted provenances.
 - Publishers: distinct `ProvenanceRow.source.ref` over the admitted
@@ -27,7 +28,7 @@ catalogue build and one coverage index build.
   and the coverage variables search serves on a facet of one of them. The un
   group (`UN_SYSTEM`) holds the UN variables of the origin catalogue's
   `un_variables.parquet`, the UN provenances and the coverage variables
-  search serves on a facet of one of them; with the UN origin off it admits
+  search serves on a facet of one of them. With the UN origin off it admits
   no UN provenance and holds nothing. A coverage variable therefore follows
   the origin of its facet's provenance. Something more than one group holds,
   such as a publisher with a dfo and a base provenance, counts in each, so
@@ -46,7 +47,7 @@ import functools
 from collections import Counter, defaultdict
 from collections.abc import Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass
-from typing import Final, Literal, cast
+from typing import Final, cast
 
 import numpy as np
 import pyarrow as pa
@@ -55,7 +56,6 @@ from code_index.multilaterals import COUNTRY_PREFIX
 from code_index.shared import dataset_of
 from code_index.types import PartyRow
 from origin_catalogue.catalogue import CatalogueSnapshot, ProvenanceRow, entry_ref
-from origin_catalogue.origins import BASE, DFO, UN_SYSTEM, OriginId
 from search.catalogue.artifact import (
     AidCounts,
     Counts,
@@ -73,17 +73,9 @@ from series_coverage.schema import (
     FIRST_YEAR_COLUMN,
     LAST_YEAR_COLUMN,
 )
+from series_coverage.served_variables import GROUP_OF, ORIGIN_GROUPS, OriginGroup, served_variables
 
 _ROLES: Final[tuple[Role, ...]] = ("donor", "recipient")
-
-type _Group = Literal["dfo", "data_commons", "un"]
-
-_GROUP_OF: Final[dict[OriginId, _Group]] = {
-    DFO.id: "dfo",
-    BASE.id: "data_commons",
-    UN_SYSTEM.id: "un",
-}
-"""The `OriginCounts` group of each origin."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -106,14 +98,11 @@ class _BaseByCountry:
 @dataclass(frozen=True, slots=True)
 class _CoverageByCountry:
     """What the coverage rows naming each country, as donor or recipient,
-    hold. `covered` holds, by origin group, the variables with a coverage
-    row on a facet of an admitted provenance of that group.
-    `overlap` counts the variables that are also base variables with data
+    hold. `overlap` counts the variables that are also base variables with data
     there.
     `aid_donors` counts the donors of aid to the country and
     `aid_recipients` the recipients of its own aid."""
 
-    covered: Mapping[_Group, frozenset[str]]
     variables: Mapping[str, int]
     overlap: Mapping[str, int]
     sources: Mapping[str, frozenset[str]]
@@ -168,20 +157,10 @@ def catalogue_counts(
         )
         for country in countries
     }
-    tables = catalogue.tables
-    un_variables = catalogue.un.mirror.variables.keys() if catalogue.un_system_enabled else set()
-    held_variables: dict[_Group, Collection[str]] = {
-        "dfo": tables.dfo_variables,
-        "data_commons": tables.base_variables.keys(),
-        "un": un_variables,
-    }
-    group_indicators = {
-        group: set(held_variables[group]) | (held.covered[group] - tables.withheld_variables)
-        for group in _GROUP_OF.values()
-    }
-    group_rows: dict[_Group, list[ProvenanceRow]] = {group: [] for group in _GROUP_OF.values()}
+    group_indicators = served_variables(catalogue, coverage)
+    group_rows: dict[OriginGroup, list[ProvenanceRow]] = {group: [] for group in ORIGIN_GROUPS}
     for row in provenances:
-        group_rows[_GROUP_OF[row.data_commons.id]].append(row)
+        group_rows[GROUP_OF[row.data_commons.id]].append(row)
     counts = Counts(
         indicators=len(set().union(*group_indicators.values())),
         datasets=len({entry_ref(row) for row in provenances}),
@@ -222,9 +201,9 @@ def _coverage_by_country(
     datasets: Collection[str],
     parties: Mapping[str, PartyRow],
 ) -> _CoverageByCountry:
-    """Every country's coverage summary from six grouped passes over the
-    index: each role by facet and by variable, the variables by facet, and
-    the donor and recipient pairs by facet."""
+    """Every country's coverage summary from five grouped passes over the
+    index: each role by facet and by variable, and the donor and recipient
+    pairs by facet."""
     provenance_of = {
         facet_id: meta.provenance_id for facet_id, meta in coverage.facet_metadata.items()
     }
@@ -291,22 +270,8 @@ def _coverage_by_country(
         if donor_counted and recipient_counted:
             flows.add((donor, recipient))
 
-    covered: dict[_Group, set[str]] = defaultdict(set)
-    by_variable_facet = coverage.grouped(by=("variable", "facet_id"))
-    for variable, facet in zip(
-        _strings(by_variable_facet["variable"]),
-        _strings(by_variable_facet[FACET_COLUMN]),
-        strict=True,
-    ):
-        provenance = provenance_of.get(facet)
-        if provenance is None or not catalogue.is_admitted(provenance):
-            continue
-        origin = catalogue.tables.provenances[provenance].data_commons
-        covered[_GROUP_OF[origin.id]].add(variable)
-
     variables, overlap = _variables_by_country(coverage, catalogue=catalogue, base=base)
     return _CoverageByCountry(
-        covered={group: frozenset(covered[group]) for group in _GROUP_OF.values()},
         variables=variables,
         overlap=overlap,
         sources={place: frozenset(named) for place, named in sources.items()},

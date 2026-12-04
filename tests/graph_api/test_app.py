@@ -50,6 +50,23 @@ def test_graph_surface_constructs_under_an_empty_environment(monkeypatch: pytest
     assert surface.prefix == "/api/graph"
 
 
+def test_only_the_variables_routes_are_public():
+    """Any origin may read the variables page and table, and every other graph route keeps
+    the listed origins. Before the lifespan each read answers 503, which carries the CORS
+    headers as a 200 would."""
+    surface = graph_surface(graph=FakeGraphNodeReader())
+    client = TestClient(create_app([surface]), raise_server_exceptions=False)
+    origin = {"origin": "https://elsewhere.example"}
+
+    assert surface.public_paths == {"/api/graph/variables", "/api/graph/variables/table"}
+    for path in sorted(surface.public_paths):
+        assert client.get(path, headers=origin).headers["access-control-allow-origin"] == "*"
+    assert (
+        "access-control-allow-origin"
+        not in client.get("/api/graph/sources", headers=origin).headers
+    )
+
+
 def test_request_before_the_lifespan_refuses_503():
     """Before startup, dependency validation returns retryable 503 for every door."""
     client = TestClient(
@@ -489,6 +506,19 @@ class TestOpenAPIResponseModels:
         adapter = TypeAdapter(NodeResponse)
         rebuilt = adapter.dump_python(adapter.validate_python(resp.json()), mode="json")
         assert resp.content == JSONResponse(rebuilt).body
+
+    @pytest.mark.parametrize(
+        ("path", "maximum"),
+        [("/api/graph/variables", 5000), ("/api/graph/node/{dcid}/members", 1000)],
+        ids=["variables", "members"],
+    )
+    def test_a_list_operation_declares_its_limit_bounds(self, path, maximum):
+        spec = make_client().app.openapi()
+
+        (limit,) = (p for p in spec["paths"][path]["get"]["parameters"] if p["name"] == "limit")
+        assert limit["in"] == "query"
+        assert limit["schema"]["type"] == "integer"
+        assert (limit["schema"]["minimum"], limit["schema"]["maximum"]) == (1, maximum)
 
     def test_capabilities_operation_declares_a_non_empty_200_schema(self):
         client = make_client()

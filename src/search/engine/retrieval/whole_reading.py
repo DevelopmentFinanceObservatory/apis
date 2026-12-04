@@ -25,13 +25,22 @@ from search.engine.retrieval.bound_values import identity_dataset
 from search.models import BaseIdentity, IdentityWindow, RoleAxis
 
 
+def total_label(total: str) -> str:
+    """The code index's label for the party `total` (`PartyRow.label`), else its dcid. It
+    names a party's own place set and a group bound as the one total party `total`, on a
+    first answer, on a resubmit and on a minted sources row alike, whatever named the
+    group."""
+    row = get_index().parties.get(total)
+    return row.label if row is not None and row.label else total
+
+
 @dataclass(frozen=True, slots=True)
 class WholeReading:
     """One side of a flow read as its whole population.
 
     `members` are the parties the side binds: one whole total, or the members of one whole
     total set. `total` is the one whole total, `None` for a set. `label` names the population:
-    the total's graph label, or the set's phrase. `whole_of` is the classes of party the
+    the total's label (`total_label`), or the set's phrase. `whole_of` is the classes of party the
     population covers, sorted: the total's marker's, or the union of the set members'. A
     containing total (`region.whole_totals.containing_reading`) covers no class: `whole_of`
     is empty and `group_id` names the membership registry's group the total holds.
@@ -185,7 +194,7 @@ def _reading(
         axis=first.sole_axis(),
         members=(first.dcid,),
         total=first.dcid,
-        label=first.label or first.dcid,
+        label=total_label(first.dcid),
         whole_of=tuple(sorted(covered)),
     )
 

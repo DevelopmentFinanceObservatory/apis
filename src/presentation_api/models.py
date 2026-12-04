@@ -213,7 +213,9 @@ class FactSummaryModel(BaseModel):
     )
     change: dict[str, object] | None = Field(
         description="the stat_card's derived comparison between its two basis periods, null "
-        "for every other member and for a stat_card whose intent carries no change"
+        "for every other member, for a stat_card whose intent carries no change, and for a "
+        "stat_card that leaves out the change its intent asks for, which its envelope names "
+        "in a change_left_out warning or caveat"
     )
     source_refs: list[str] | None = Field(
         description="every distinct raw provenance ref a source_card's frame carries. It is "
@@ -244,7 +246,9 @@ _RESOLVED_PAYLOAD_DESCRIPTION = (
 
 _PERIOD_MODE_DESCRIPTION = (
     "whether the span of periods this revision draws stays put when the card "
-    "is drawn on newer data. A stat card with a change follows its change basis alone. "
+    "is drawn on newer data. A stat card with a change follows its change basis alone: "
+    "rolling when the basis states a relative period or the card leaves its change out, "
+    "and fixed otherwise. "
     "Any other card is rolling when its window states a relative period or omits a side, "
     "when it has no window, when it picks one period from the data (a stat card without a "
     "change, an entity-mode bar chart) short of its window's end, or when its last drawn "
