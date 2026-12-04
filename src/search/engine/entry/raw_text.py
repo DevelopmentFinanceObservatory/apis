@@ -264,6 +264,12 @@ def _folded_words(text: str) -> list[str]:
     return [token.text.casefold() for token in word_tokens(text)]
 
 
+def _holds_words(phrase: str, words: str) -> bool:
+    """Whether `phrase` holds `words` as consecutive whole words, ignoring case."""
+    held, run = _folded_words(phrase), _folded_words(words)
+    return bool(run) and any(held[i : i + len(run)] == run for i in range(len(held) - len(run) + 1))
+
+
 async def _query_words_of(
     name: str,
     query: str,
@@ -1079,9 +1085,12 @@ class _ExtractionPrep:
     entities (`_with_organisations`), the one every reader after `_prepare_extraction` takes:
     the name corrections, the layer-2 key and `unclaimed`.
     `sources_alone` holds the sources `text` names when it names them and nothing else
-    (`source_scan.sources_alone`, read over `extraction`'s entities and the stretches the
-    query leaves out), which a resolution whose parts elect no shape answers as a catalogue
-    question (`_answers_as_catalogue`), and `None` for any other text.
+    (`source_scan.sources_alone`, read over `extraction`'s entities, dropped qualifiers,
+    dates and operations, the read's requests and the stretches the query leaves out),
+    which a resolution whose parts elect no shape answers as a catalogue question
+    (`_answers_as_catalogue`), and `None` for any other text. `unread_sources` are the words
+    of each source the text names that nothing read (`SourceScan.unread`), which depart
+    among the dropped phrases.
     """
 
     date_request: DateRequest | None
@@ -1125,6 +1134,7 @@ class _ExtractionPrep:
     per_variable_party_readings: list[PartyReading | None] | None = None
     sources_alone: SourcesAlone | None = None
     requests: tuple[SourceRequest, ...] = ()
+    unread_sources: tuple[str, ...] = ()
 
     def _unmet_exclusions(
         self, regions: Sequence[RegionResult], *, parts: Sequence[int]
@@ -1547,6 +1557,7 @@ def _prepare_extraction(
                 measures=unique,
                 index=get_index(),
                 codes=codes,
+                requests=requests,
             )
         ],
         query=query,
@@ -1709,6 +1720,14 @@ def _prepare_extraction(
         for phrase in dropped_qualifier_phrases
         if breakdown_axis(phrase, query=query) is None
     ]
+    # A source the text names that nothing read, not the read, an exclusion, an entity, a
+    # measure nor a code label (`SourceScan.unread`), departs as a dropped phrase does, unless
+    # a dropped phrase already holds its words, so no read that misses a source is silent.
+    dropped_qualifier_phrases += [
+        words
+        for words in scan.unread
+        if not any(_holds_words(phrase, words) for phrase in [*dropped, *dropped_qualifier_phrases])
+    ]
     qualifier_warnings = [
         Warning(
             code=QUERY_QUALIFIER_DROPPED,
@@ -1824,8 +1843,11 @@ def _prepare_extraction(
             codes=codes,
             measures=unique,
             requests=requests,
+            dropped_qualifiers=extraction.dropped_qualifiers,
+            dated_or_operated=bool(extraction.dates or extraction.operations),
         ),
         requests=tuple(requests),
+        unread_sources=scan.unread,
     )
 
 
@@ -2744,7 +2766,8 @@ async def handle(
         expected_results=len(prep.unique),
     )
 
-    # Include entities, roles, dates, qualifiers, operations, sources, the unit text peeled
+    # Include entities, roles, dates, qualifiers, operations, sources, the read's source
+    # requests, the unit text peeled
     # from each variable, the scope each part's words state, raw-text signals and the
     # extraction's warnings in the cache key so semantically distinct queries retain
     # separate entries.
@@ -2780,6 +2803,8 @@ async def handle(
             measure_qualifiers=prep.per_variable_measure_qualifiers,
             open_axes=prep.per_variable_open_axes,
             stated_scopes=prep.per_variable_scope_intakes,
+            source_requests=door_read.reading.requested,
+            unread_sources=prep.unread_sources,
             llm_usage=extract_usage,
         )
     _log_unclaimed_words(prep)

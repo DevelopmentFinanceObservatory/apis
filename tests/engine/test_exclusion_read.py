@@ -32,6 +32,7 @@ from search.engine.exclusion_read import (
     ExclusionRead,
     LeftOut,
     QueryReading,
+    SourceRequest,
     admit_exclusions,
 )
 from search.engine.extract import EXTRACTION_CALLS, ExtractedEntity, Extraction
@@ -420,6 +421,23 @@ def test_an_item_outside_every_occurrence_of_its_phrase_counts_once():
     )
 
     assert admit_exclusions(query, read).outside == 1
+
+
+def test_requests_naming_different_sources_compile_apart_with_no_source_dictionary():
+    """With no source dictionary an item compiles by its English name, so two samples that
+    ask for different sources disagree and one asking for the same source agrees."""
+    query = "GDP of Kenya according to the IMF"
+
+    def compiled(name: str) -> tuple[object, ...]:
+        item = ExcludedItem(span="IMF", text=name, kind="organisation", publisher=True)
+        read = ExclusionRead(
+            exclusions=[],
+            requests=[SourceRequest(phrase="according to the IMF", items=[item])],
+        )
+        return admit_exclusions(query, read).compiled()
+
+    assert compiled("International Monetary Fund") != compiled("World Bank")
+    assert compiled("International Monetary Fund") == compiled("international monetary fund")
 
 
 def test_one_stretch_written_in_two_cases_is_one_record():

@@ -127,11 +127,10 @@ class SourceHit:
     the stretch's blank. `contested` marks an included organisation the entity pack names
     that the read does not mark as the publisher, which may be a party instead, whether or
     not an entity of the same words covers it. `phrase` is the characters of the request
-    phrase an included source came from (`ExclusionRead.requests`), its item's own words
-    where the text does not write the phrase as read, and `edition` the characters inside
-    it of the edition, release, vintage or year of the source the request asks for
-    (`SourceRequest.edition`), None where it asks for the source whole or the text does not
-    write the edition inside the phrase."""
+    phrase an included source came from (`ExclusionRead.requests`), and `edition` the
+    characters inside it of the edition, release, vintage or year of the source the request
+    asks for (`SourceRequest.edition`, `_edition_span`), None where it asks for the source
+    whole."""
 
     start: int
     end: int
@@ -317,16 +316,37 @@ def item_refs(dictionary: SourceDictionary, span: str, name: str) -> frozenset[s
 
 
 def _item_occurrence(
-    span: str, words: Sequence[_Word], phrase: tuple[int, int] | None
+    span: str, words: Sequence[_Word], phrase: tuple[int, int]
 ) -> tuple[int, int] | None:
     """Where the text writes an item's words `span`: its first occurrence inside the request
     phrase's characters `phrase`, else its first anywhere, else `None`."""
     found = _occurrences(span, words)
-    if phrase is not None:
-        inside = [(s, e) for s, e in found if phrase[0] <= s and e <= phrase[1]]
-        if inside:
-            return inside[0]
+    inside = [(s, e) for s, e in found if phrase[0] <= s and e <= phrase[1]]
+    if inside:
+        return inside[0]
     return found[0] if found else None
+
+
+def _edition_span(
+    edition: str, words: Sequence[_Word], phrase: tuple[int, int]
+) -> tuple[int, int] | None:
+    """The characters inside the request phrase's characters `phrase` that hold the
+    `edition` a request asks for (`SourceRequest.edition`): from the first of its words to
+    the last, found in order and each after the one before, so "latest vintage" holds "latest
+    WEO vintage" in "the latest WEO vintage". `None` for a request asking for its source
+    whole. An edition the phrase does not hold in order takes the whole phrase, so no
+    dropped qualifier inside it counts as applied (`source_phrases`)."""
+    wanted = _folded(edition)
+    if not wanted:
+        return None
+    inside = [word for word in words if phrase[0] <= word.start and word.end <= phrase[1]]
+    found: list[_Word] = []
+    for word in inside:
+        if len(found) < len(wanted) and word.folded == wanted[len(found)]:
+            found.append(word)
+    if len(found) < len(wanted):
+        return phrase
+    return (found[0].start, found[-1].end)
 
 
 def _whole_refs(dictionary: SourceDictionary, *texts: str) -> frozenset[str]:
@@ -418,8 +438,9 @@ def find_source_hits(
 
     Each request takes the first occurrence of its phrase that no earlier request took, and
     each of its source and organisation items the occurrence of its words inside it, else
-    its first anywhere (`_item_occurrence`). A request whose words the text does not write,
-    as one inside a blanked stretch, names nothing."""
+    its first anywhere (`_item_occurrence`). A request whose phrase the text does not write,
+    as one inside a blanked stretch, names nothing, wherever else the text writes its
+    items' words."""
     words = _words(query)
     codes = code_spans(query, index) if codes is None else codes
     entities = [
@@ -481,13 +502,10 @@ def find_source_hits(
         phrase = next(
             (span for span in _occurrences(request.phrase, words) if span not in taken), None
         )
-        if phrase is not None:
-            taken.add(phrase)
-        edition = None
-        if phrase is not None and request.edition.strip():
-            edition = _item_occurrence(request.edition, words, phrase)
-            if edition is not None and not (phrase[0] <= edition[0] and edition[1] <= phrase[1]):
-                edition = None
+        if phrase is None:
+            continue
+        taken.add(phrase)
+        edition = _edition_span(request.edition, words, phrase)
         for item in request.items:
             if item.kind == "other":
                 continue
@@ -497,14 +515,14 @@ def find_source_hits(
             for start, end, text in _item_keys(
                 runs,
                 at,
-                phrase or at,
+                phrase,
                 item,
                 query=query,
                 dictionary=dictionary,
                 measures=measure_occurrences,
             ):
                 if (start, end) not in hits and (
-                    hit := read(start, end, text, item, phrase or at, edition)
+                    hit := read(start, end, text, item, phrase, edition)
                 ) is not None:
                     hits[start, end] = hit
     return [hits[span] for span in sorted(hits)]
@@ -530,6 +548,7 @@ def find_organisations(
     measures: Sequence[str],
     index: CodeIndex,
     codes: Sequence[tuple[int, int]] | None = None,
+    requests: Sequence[SourceRequest] = (),
 ) -> list[OrganisationMention]:
     """The organisations `query` names that are no source and no entity, in query order,
     each with the measures it qualifies (`_attach`).
@@ -537,17 +556,27 @@ def find_organisations(
     At each word the longest run of whole words the entity pack stores as an
     organisation's name or alias (`entity_resolution.pack.organisations_named`) is one,
     then the scan moves past it, where the query writes it as a name
-    (`_names_an_organisation`). A run is passed over where it overlaps a source key the
-    query writes (`_key_runs`) or an entity's words, lies inside a longer code label, or is a
-    whole measure: "Global Fund" in "Global Fund disbursements to Kenya" is one, "World
-    Bank" is a source key and "IDA" in the entity "World Bank IDA" is that entity's."""
+    (`_names_an_organisation`). A run is passed over where it overlaps a source the read's
+    `requests` name (`find_source_hits`) or an entity's words, lies inside a longer code
+    label, or is a whole measure: "Global Fund" in "Global Fund disbursements to Kenya" is
+    one, "World Bank" in "Ghana debt service to the World Bank" is one where the read
+    requests no World Bank and a source where it does, and "IDA" in the entity "World Bank
+    IDA" is that entity's."""
     words = _words(query)
+    codes = code_spans(query, index) if codes is None else codes
     taken = [
-        (words[first].start, words[first + len(key) - 1].end)
-        for first, key in _key_runs(words, dictionary)
+        (hit.start, hit.end)
+        for hit in find_source_hits(
+            query,
+            dictionary=dictionary,
+            entity_spans=entity_spans,
+            measures=measures,
+            index=index,
+            codes=codes,
+            requests=requests,
+        )
     ]
     taken += [span for spans in _entity_occurrences(entity_spans, words).values() for span in spans]
-    codes = code_spans(query, index) if codes is None else codes
     measure_words = [_folded(measure) for measure in measures]
     measure_spans = [next(iter(_occurrences(measure, words)), None) for measure in measures]
     longest = longest_name_words()
@@ -706,7 +735,9 @@ class SourceScan:
     the stretch's other sources, which apply. `hit_mentions` runs parallel to `hits`: for
     each measure a hit's mention qualifies, by its position, the position of that mention in
     the measure's `per_measure`, which hits of one wording and polarity share. A measure
-    whose mentions were full when the hit came holds none of it."""
+    whose mentions were full when the hit came holds none of it. `unread` holds the words of
+    each source the text names that nothing read (`unread_source_keys`), in text order, which
+    the answer discloses as not applied."""
 
     per_measure: list[tuple[SourceMention, ...]]
     source_entities: frozenset[str]
@@ -715,6 +746,58 @@ class SourceScan:
     dropped_sources: tuple[tuple[LeftOut, tuple[int, ...]], ...] = ()
     hits: tuple[SourceHit, ...] = ()
     hit_mentions: tuple[Mapping[int, int], ...] = ()
+    unread: tuple[str, ...] = ()
+
+
+def unread_source_keys(
+    query: str,
+    *,
+    dictionary: SourceDictionary,
+    covered: Sequence[tuple[int, int]],
+    entity_spans: Sequence[str],
+    measures: Sequence[str],
+    codes: Sequence[tuple[int, int]],
+    left_out: Sequence[LeftOut] = (),
+) -> tuple[str, ...]:
+    """The words of each dictionary key `query` writes (`_key_runs`) that nothing read: it
+    shares characters with none of `covered` (the characters of the sources the scan found
+    and of the excluded items it read), no measure, no stretch's phrase or items
+    (`left_out`) and no code label (`codes`), and no occurrence of an entity's words
+    (`entity_spans`, which hold the organisations the door added) other than one lying
+    inside it, which is a word of the source's name. They come in text order without
+    repeats. These name a source the read asked for nowhere: "Kenya census 2019" read with no
+    request names the Kenya census, the entity "Kenya" a word of its name, and the answer
+    says it did not apply it. "CRS" in an entity "Catholic Relief Services (CRS)" is the
+    entity's, and "Ireland census" in "Northern Ireland census" the entity "Northern
+    Ireland"'s."""
+    words = _words(query)
+    spans = [
+        *covered,
+        *codes,
+        *(
+            span
+            for text in (
+                *measures,
+                *(stretch.phrase for stretch in left_out),
+                *(thing for stretch in left_out for thing in stretch.things),
+            )
+            for span in _occurrences(text, words)
+        ),
+    ]
+    entities = [span for text in entity_spans for span in _occurrences(text, words)]
+
+    def read(start: int, end: int) -> bool:
+        return any(s < end and start < e for s, e in spans) or any(
+            s < end and start < e and not (start <= s and e <= end and e - s < end - start)
+            for s, e in entities
+        )
+
+    unread = (
+        query[words[first].start : words[first + len(key) - 1].end]
+        for first, key in _key_runs(words, dictionary)
+        if not read(words[first].start, words[first + len(key) - 1].end)
+    )
+    return tuple(dict.fromkeys(unread))
 
 
 def scan_sources(
@@ -746,11 +829,15 @@ def scan_sources(
     never included for that measure, wherever else the query writes it: "World Bank data on
     debt to Kenya excluding IDS" keeps the World Bank and leaves IDS out. A source the
     `requests` name is asked for, so an excluded item the query writes outside its
-    stretch's phrase (`ExcludedSource.inside` unset), or a stretch with no blank, leaves no
-    such source out: a read placing the CRS among the items of "excluding loans" in "CRS
-    data on ODA to Kenya excluding loans" keeps the CRS. `parties` are
+    stretch's phrase (`ExcludedSource.inside` unset) leaves out no source whose hit names
+    the same references: a read placing the CRS among the items of "excluding loans" in "CRS
+    data on ODA to Kenya excluding loans" keeps the CRS. A collection asked for keeps no
+    exclusion of one of its members: "aid to Kenya from the DAC excluding the CRS" leaves
+    the CRS out. `parties` are
     organisation words read as parties, and `requests` the read's source requests
-    (`find_source_hits`)."""
+    (`find_source_hits`). A source the text names that nothing reads is unread
+    (`SourceScan.unread`, `unread_source_keys`)."""
+    codes = code_spans(query, index) if codes is None else codes
     hits = find_source_hits(
         query,
         dictionary=dictionary,
@@ -761,9 +848,12 @@ def scan_sources(
         parties=parties,
         requests=requests,
     )
+    found = [(hit.start, hit.end) for hit in hits]
     # A source a request names outside every blank is asked for: an excluded item the query
-    # writes outside its stretch's phrase yields to it, as one the read placed there wrongly.
-    requested = frozenset().union(*(refs_named(dictionary, hit.text) for hit in hits))
+    # writes outside its stretch's phrase yields to a hit naming what it names, as one the
+    # read placed there wrongly. Each hit counts by its own references, so a collection asked
+    # for ("from the DAC") keeps an exclusion of one member ("excluding the CRS").
+    requested = {refs_named(dictionary, hit.text) for hit in hits}
     owners: dict[int, int] = {}
     # The words the query writes for each excluded source's hit, which a disclosure quotes.
     written: dict[int, str] = {}
@@ -780,7 +870,7 @@ def scan_sources(
             every = tuple(range(len(measures)))
             unplaced: set[int] = set()
             for source in stretch.sources:
-                if set(source.refs) <= requested:
+                if not source.inside and frozenset(source.refs) in requested:
                     continue
                 spans = _occurrences(source.span, query_words)
                 at = spans[0][0] if spans else None
@@ -802,7 +892,7 @@ def scan_sources(
             attached_to = _stretch_attach(_folded(stretch.shown), at, query, measures)
             targets.update(attached_to)
             for source in stretch.sources:
-                if not source.inside and set(source.refs) <= requested:
+                if not source.inside and frozenset(source.refs) in requested:
                     continue
                 if not source.inside:
                     excluded_words.extend(
@@ -878,6 +968,24 @@ def scan_sources(
         stretch_targets=tuple(stretch_targets),
         hits=tuple(read),
         hit_mentions=tuple(hit_mentions),
+        unread=unread_source_keys(
+            query,
+            dictionary=dictionary,
+            covered=[
+                *found,
+                *((hit.start, hit.end) for hit in excluded_words),
+                *(
+                    span
+                    for stretch in left_out
+                    for source in stretch.sources
+                    for span in _occurrences(source.span, query_words)
+                ),
+            ],
+            entity_spans=entity_spans,
+            measures=measures,
+            codes=codes,
+            left_out=left_out,
+        ),
     )
 
 
@@ -948,21 +1056,28 @@ def sources_alone(
     codes: Sequence[tuple[int, int]] | None = None,
     measures: Sequence[str] = (),
     requests: Sequence[SourceRequest] = (),
+    dropped_qualifiers: Sequence[str] = (),
+    dated_or_operated: bool = False,
 ) -> SourcesAlone | None:
     """The sources `query` names when it names them and nothing else, else `None`.
 
-    `query` is read with no measure (`find_source_hits` with `measures=()`), and each of its
-    words must lie in the request phrase (`SourceHit.phrase`) of a hit that names a reference
-    (`hit_references`): the read gives a request phrase as the words that only say where the
-    numbers come from, so a word outside every one asks for more. A place outside them fails
-    like any other word, since a listing answers no place: "CRS for Kenya" asks for data at
-    Kenya. A place inside one is a word of the source's name: "Kenya" in "Kenya census". A
-    text with a stretch it leaves out (`left_out`) names none. "Kenya census" and "World
-    Bank data" name a source alone; "Kenya census households", "Kenya census 2019", "Kenya
-    census by county" and "World Bank data excluding IDA" ask for more. `measures` are the
-    request's measures, which the hits are not read against; each part's
+    `query` is read with no measure (`find_source_hits` with `measures=()`), and the
+    extraction must ask for nothing beyond the request phrases (`SourceHit.phrase`) of the
+    hits that name a reference (`hit_references`), which the read gives as the words that
+    only say where the numbers come from: no date or operation (`dated_or_operated`), and no
+    entity (`entity_spans`), dropped qualifier (`dropped_qualifiers`) or measure
+    (`measures`) whose words the text writes outside every request phrase. A dropped
+    qualifier the text does not write, which the extraction copies verbatim, asks for more
+    too; an entity named in words the text does not write, or a measure, as "population"
+    read from "Kenya census", does not. A place outside the phrases
+    fails, since a listing answers no place: "CRS for Kenya" asks for data at Kenya. A place
+    inside one is a word of the source's name: "Kenya" in "Kenya census". Words no field of
+    the extraction holds ask for nothing: "show me the Kenya census" lists. A text with a
+    stretch it leaves out (`left_out`) names none. "Kenya census" and "World Bank data" name
+    a source alone; "Kenya census households", "Kenya census 2019", "Kenya census by
+    county" and "World Bank data excluding IDA" ask for more. Each part's
     `SourcesAlone.table_words` reads the hits it covers (`_table_words`)."""
-    if left_out:
+    if left_out or dated_or_operated:
         return None
     hits = [
         hit
@@ -980,9 +1095,17 @@ def sources_alone(
     references = named_references(hits, dictionary=dictionary)
     if not references:
         return None
+    words = _words(query)
     phrases = [hit.phrase for hit in hits if hit.phrase is not None]
-    if any(
-        not any(s <= word.start and word.end <= e for s, e in phrases) for word in _words(query)
+
+    def outside(spans: Sequence[tuple[int, int]]) -> bool:
+        return any(not any(s <= start and end <= e for s, e in phrases) for start, end in spans)
+
+    written = {text: _occurrences(text, words) for text in dropped_qualifiers}
+    if (
+        any(not spans or outside(spans) for spans in written.values())
+        or any(outside(spans) for spans in _entity_occurrences(entity_spans, words).values())
+        or any(outside(_occurrences(measure, words)) for measure in measures)
     ):
         return None
     return SourcesAlone(
@@ -1033,9 +1156,9 @@ def source_phrases(phrases: Sequence[str], *, query: str, hits: Sequence[SourceH
     that only say where the numbers come from: "from the CRS", "données du SNPC", "as
     reported to the DAC". A phrase asking for more than the source, as "commitments from the
     CRS", lies inside no request phrase, and the source applies none of it; nor does it apply
-    a phrase holding the edition its request asks for (`SourceHit.edition`), so "from the
-    April 2025 World Economic Outlook" stays unapplied where the answer holds one WEO
-    release. A hit lies in the
+    a phrase sharing characters with the edition its request asks for (`SourceHit.edition`),
+    so "from the April 2025 World Economic Outlook" and "April" alone stay unapplied where
+    the answer holds one WEO release. A hit lies in the
     phrase the part it qualifies dropped, so a source another part names applies nothing
     here, and a source the query leaves out applies nothing."""
     words = _words(query)
@@ -1051,7 +1174,7 @@ def source_phrases(phrases: Sequence[str], *, query: str, hits: Sequence[SourceH
         if any(
             s <= start
             and end <= e
-            and (edition is None or not (start <= edition[0] and edition[1] <= end))
+            and (edition is None or not (start < edition[1] and edition[0] < end))
             for (s, e), edition in spans
         )
     }

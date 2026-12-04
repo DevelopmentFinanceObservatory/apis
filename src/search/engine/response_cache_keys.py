@@ -18,6 +18,7 @@ import hashlib
 import re
 import unicodedata
 from collections.abc import Mapping, Sequence
+from collections.abc import Set as AbstractSet
 from dataclasses import asdict
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
@@ -365,6 +366,10 @@ def layer2_key(
     open_axes: Sequence[frozenset[str]] = (),
     stated_scopes: Sequence[Mapping[str, object] | None] = (),
     exclusions: Sequence[KeyedExclusion] = (),
+    source_requests: AbstractSet[
+        tuple[str, str, tuple[tuple[frozenset[str], str, bool], ...]]
+    ] = frozenset(),
+    unread_sources: Sequence[str] = (),
 ) -> str:
     """Key the effective extraction and raw-text signals over the shared scope.
 
@@ -400,6 +405,15 @@ def layer2_key(
     The blanked text no longer holds them, and each moves the source scope, departures or
     warnings of the parts it qualifies, so the key states, per part, what the stretches
     qualifying it leave out (`_exclusions_document`), and adds nothing when there is none.
+    `source_requests` are the door read's source requests as they compile
+    (`exclusion_read.QueryReading.requested`): each phrase and edition with its items'
+    references, kinds and publisher flags. The publisher flag decides whether an
+    organisation is contested or the source, and the phrase and edition decide which dropped
+    qualifiers a source applies and whether the text names sources alone, though the derived
+    mentions can match, so the key states them, and adds nothing when there is none.
+    `unread_sources` are the words of each source the text names that nothing read
+    (`source_scan.SourceScan.unread`), each of which departs as not applied; the key states
+    them only when there is one.
 
     The raw-text signals cover role contradictions, query-text qualifier matches,
     ties and two-reading spans, every place a row of any system names a query-text word
@@ -442,6 +456,20 @@ def layer2_key(
     }
     if exclusions:
         document["exclusions"] = _exclusions_document(exclusions, parts=len(variables))
+    if unread_sources:
+        document["unread_sources"] = list(unread_sources)
+    if source_requests:
+        document["source_requests"] = sorted(
+            (
+                [
+                    phrase,
+                    edition,
+                    [[sorted(refs), kind, publisher] for refs, kind, publisher in items],
+                ]
+                for phrase, edition, items in source_requests
+            ),
+            key=repr,
+        )
     if query_text_value_source is not None:
         document["query_text_value_source"] = " ".join(query_text_value_source.split())
     if sources_alone is not None:
