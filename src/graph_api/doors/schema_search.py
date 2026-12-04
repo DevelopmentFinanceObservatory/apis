@@ -83,6 +83,7 @@ from graph_api.doors.node import published_membership
 from graph_api.doors.resolve import run_resolve
 from graph_api.doors.schema import GRAPH_RATE_LIMITED_RETRY_AFTER_SECONDS
 from graph_api.node_view import CENTRE_MAX_BYTES, NodeViewReader
+from graph_api.openapi_examples import SCHEMA_SEARCH_BASE, SCHEMA_SEARCH_Q, SCHEMA_SEARCH_UN
 from graph_api.resolve_models import RESOLVE_TEXT_MAX_LENGTH, ResolveRequest
 from graph_api.routing import DcidConvertor
 from graph_api.schema_document import declared_by, resolved_entry
@@ -650,9 +651,9 @@ async def _search(
 async def get_schema_search(
     deps: GraphDepsDep,
     request: Request,
-    q: Annotated[SearchQuery, Query()],
-    base: bool = False,
-    un: bool = False,
+    q: Annotated[SearchQuery, Query(openapi_examples=SCHEMA_SEARCH_Q)],
+    base: Annotated[bool, Query(openapi_examples=SCHEMA_SEARCH_BASE)] = False,
+    un: Annotated[bool, Query(openapi_examples=SCHEMA_SEARCH_UN)] = False,
 ) -> JSONResponse:
     started = time.monotonic()
     search = deps.schema_search

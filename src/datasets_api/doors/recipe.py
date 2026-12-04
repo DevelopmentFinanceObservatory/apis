@@ -38,7 +38,7 @@ import logging
 from collections.abc import Callable
 from typing import Annotated
 
-from fastapi import APIRouter, Path
+from fastapi import APIRouter, Body, Path
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -47,6 +47,12 @@ from datasets_api.config import DatasetsBuildSettings
 from datasets_api.deps import DepsCell
 from datasets_api.doors.publish import classify_publish_exception, write_frame_recipe
 from datasets_api.headers import no_store_headers
+from datasets_api.openapi_examples import (
+    DERIVED_CONTENT_VERSION,
+    DERIVED_SPEC_ID,
+    RECIPE_BODY,
+    REPLAY_KEY,
+)
 from datasets_api.principals import Grant, Principals, PublishNotPermitted, granted_route_class
 from datasets_api.publish_models import (
     OcvContentVersion,
@@ -176,9 +182,11 @@ def build_recipe_door(
         response_model=RecipeWriteResponse,
     )
     async def put_recipe(
-        spec_id: Annotated[OpsSpecId, Path()],
-        content_version: Annotated[OcvContentVersion, Path()],
-        body: PostedRecipe,
+        spec_id: Annotated[OpsSpecId, Path(openapi_examples=DERIVED_SPEC_ID)],
+        content_version: Annotated[
+            OcvContentVersion, Path(openapi_examples=DERIVED_CONTENT_VERSION)
+        ],
+        body: Annotated[PostedRecipe, Body(openapi_examples=RECIPE_BODY)],
     ) -> JSONResponse:
         written, server_timing = await run(
             write_frame_recipe,
@@ -203,8 +211,10 @@ def build_recipe_door(
         response_model=Recipe,
     )
     async def get_recipe(
-        spec_id: Annotated[OpsSpecId, Path()],
-        content_version: Annotated[OcvContentVersion, Path()],
+        spec_id: Annotated[OpsSpecId, Path(openapi_examples=DERIVED_SPEC_ID)],
+        content_version: Annotated[
+            OcvContentVersion, Path(openapi_examples=DERIVED_CONTENT_VERSION)
+        ],
     ) -> JSONResponse:
         recipe, server_timing = await run(
             _read_recipe,
@@ -218,7 +228,9 @@ def build_recipe_door(
         "/api/datasets/recipes/replays/{replay_key}",
         response_model=ReplayedFrameResponse,
     )
-    async def get_replay(replay_key: Annotated[ReplayKey, Path()]) -> JSONResponse:
+    async def get_replay(
+        replay_key: Annotated[ReplayKey, Path(openapi_examples=REPLAY_KEY)],
+    ) -> JSONResponse:
         frame, server_timing = await run(
             _read_replay, replay_key=replay_key, recipe_store=deps.get().recipe_store
         )

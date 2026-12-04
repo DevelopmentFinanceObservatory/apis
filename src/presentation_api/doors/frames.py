@@ -21,9 +21,9 @@ import asyncio
 from collections.abc import Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from typing import cast
+from typing import Annotated, cast
 
-from fastapi import APIRouter, FastAPI
+from fastapi import APIRouter, FastAPI, Path, Query
 from fastapi.responses import JSONResponse
 
 from assembler.errors import BindingInvalid, FrameUnavailable
@@ -50,6 +50,7 @@ from presentation_api.newest_frames import (
     newest_not_ready_spec,
     resolve_bare_spec,
 )
+from presentation_api.openapi_examples import CONTENT_VERSION, FRAME_DIMENSION, FRAME_QUERY, SPEC_ID
 from presentation_api.path_params import (
     PathParamInvalid,
     require_content_version,
@@ -199,10 +200,10 @@ def build_frames_door(
         responses={200: {"model": FrameViewResponse, "description": _VIEW_DESCRIPTION}},
     )
     async def get_frame(
-        spec_id: str,
-        content_version: str,
-        dimension: str | None = None,
-        query: str | None = None,
+        spec_id: Annotated[str, Path(openapi_examples=SPEC_ID)],
+        content_version: Annotated[str, Path(openapi_examples=CONTENT_VERSION)],
+        dimension: Annotated[str | None, Query(openapi_examples=FRAME_DIMENSION)] = None,
+        query: Annotated[str | None, Query(openapi_examples=FRAME_QUERY)] = None,
     ) -> JSONResponse:
         require_spec_id(spec_id)
         require_content_version(content_version)
@@ -232,9 +233,9 @@ def build_frames_door(
         },
     )
     async def get_newest_frame(
-        spec_id: str,
-        dimension: str | None = None,
-        query: str | None = None,
+        spec_id: Annotated[str, Path(openapi_examples=SPEC_ID)],
+        dimension: Annotated[str | None, Query(openapi_examples=FRAME_DIMENSION)] = None,
+        query: Annotated[str | None, Query(openapi_examples=FRAME_QUERY)] = None,
     ) -> JSONResponse:
         if not BARE_SPEC_ID.fullmatch(spec_id):
             raise PathParamInvalid(name="spec_id", value=spec_id)

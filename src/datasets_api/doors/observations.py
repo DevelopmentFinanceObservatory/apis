@@ -91,6 +91,7 @@ from datasets_api.manifest import (
     stored_series_conversions,
 )
 from datasets_api.manifest_models import Manifest
+from datasets_api.openapi_examples import ContentVersionPath, SpecIdPath
 from datasets_api.refusals import classify_datasets_refusal
 from datasets_api.render import (
     refuse_frame1_past_decode_bound,
@@ -583,7 +584,7 @@ def build_observations_door(*, deps: DepsCell) -> DoorContribution:
         "/api/datasets/{id:dfo_spec_id}/{content_version}/observations",
         response_model=SpecObservations,
     )
-    async def get_observations(id: str, content_version: str) -> JSONResponse:
+    async def get_observations(id: SpecIdPath, content_version: ContentVersionPath) -> JSONResponse:
         current = deps.get()
         with door_call("observations", logger=logger, delivers=True) as call:
             observations = await current.read_executor.run(

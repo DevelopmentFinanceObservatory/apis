@@ -184,9 +184,9 @@ from collections.abc import Awaitable, Callable, Iterator, Mapping
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Body, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
@@ -261,6 +261,7 @@ from datasets_api.headers import NO_STORE_HEADERS
 from datasets_api.ledger import CallerClass, admitting_as
 from datasets_api.manifest_models import WarningModel
 from datasets_api.move_facts import serving_facts_stamp
+from datasets_api.openapi_examples import ANALYSIS_BODY, ANCHOR_BODY
 from datasets_api.operations.renewal import renew_on_hit
 from datasets_api.operations.task_create_pool import joining_creates
 from datasets_api.pricing import Price, class_cap
@@ -1547,7 +1548,11 @@ class _AnalysisRoutes:
 
         return answering
 
-    async def post_analysis(self, body: AnalysisRequest, request: Request) -> JSONResponse:
+    async def post_analysis(
+        self,
+        body: Annotated[AnalysisRequest, Body(openapi_examples=ANALYSIS_BODY)],
+        request: Request,
+    ) -> JSONResponse:
         """Compute a recipe tree and store its frame. Answers the stored frame's format 2 ref,
         `pending` while a root builds, or the refusal with its fix. With `verify`, compute it
         again at the versions its roots name, storing nothing, for the `verify` grant's holder."""
@@ -1609,7 +1614,11 @@ class _AnalysisRoutes:
 
         return answering
 
-    async def post_anchor(self, body: AnchorRequest, request: Request) -> JSONResponse:
+    async def post_anchor(
+        self,
+        body: Annotated[AnchorRequest, Body(openapi_examples=ANCHOR_BODY)],
+        request: Request,
+    ) -> JSONResponse:
         """The latest period of the roots over the populations, and the series it leaves
         out. Stores nothing."""
         return await self._run(self._anchored(body), name="analysis_anchor", request=request)

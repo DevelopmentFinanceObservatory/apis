@@ -101,7 +101,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Annotated, Literal, cast
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Body
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -120,6 +120,7 @@ from datasets_api.doors.definition import (
 )
 from datasets_api.headers import no_store_headers
 from datasets_api.manifest_models import Manifest
+from datasets_api.openapi_examples import REFRESH_BODY
 from datasets_api.operations.submit import OPERATION_SUBMIT_RETRY_AFTER_MS, OperationSubmitted
 from datasets_api.principals import Grant, Principals, RefreshNotPermitted, granted_route_class
 from datasets_api.recorded_rendering import (
@@ -739,7 +740,9 @@ def build_refresh_door(
     router = APIRouter(route_class=granted_route_class(require_refresh))
 
     @router.post("/api/datasets/frames/refresh", response_model=FrameRefreshResponse)
-    async def refresh_frame(body: RefreshFrameRequest) -> JSONResponse:
+    async def refresh_frame(
+        body: Annotated[RefreshFrameRequest, Body(openapi_examples=REFRESH_BODY)],
+    ) -> JSONResponse:
         """Whether the named dataset frame is still its rendering's current frame. Answers
         `current`, `moved` with the current frame, or `pending` with the queued rebuild."""
         if body.spec_id.startswith(_DERIVED_SPEC_ID_PREFIX):

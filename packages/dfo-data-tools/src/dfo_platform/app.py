@@ -19,10 +19,10 @@ from contextlib import (
     asynccontextmanager,
 )
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Annotated, Any
 
 from dfo_spec_kit.registry import REGISTRY
-from fastapi import APIRouter, FastAPI, Request, Response
+from fastapi import APIRouter, FastAPI, Path, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse
@@ -54,6 +54,7 @@ from dfo_platform.config import CallerSettings
 from dfo_platform.config import executor_max_workers as _default_executor_max_workers
 from dfo_platform.cors import PlatformCORSMiddleware
 from dfo_platform.doors import RouteKey, route_keys
+from dfo_platform.examples import openapi_example
 from dfo_platform.executor import SaturationTrackingExecutor, current_thread_is_owned_by
 from dfo_platform.heap import freeze_heap, heap_freeze_enabled, unfreeze_heap
 from dfo_platform.problem import (
@@ -174,6 +175,7 @@ class Surface:
 
 
 _CODES_TAG = "Codes"
+_CODE_EXAMPLE = openapi_example("The refusal of a malformed request", "request_invalid")
 
 
 def _surface_operation_id(surface_name: str) -> Callable[[APIRoute], str]:
@@ -1087,7 +1089,9 @@ def _code_registry_route(ctx: _AppContext) -> Callable[[str], Any]:
     render through the envelope and carry `PLATFORM_CAPABILITY_VERSION`.
     """
 
-    async def get_code(code: str) -> CodeRegistryEntry | JSONResponse:
+    async def get_code(
+        code: Annotated[str, Path(openapi_examples=_CODE_EXAMPLE)],
+    ) -> CodeRegistryEntry | JSONResponse:
         catalogue_entry = ctx.registry.get(code)
         registry_entry = REGISTRY[code] if code in REGISTRY else None  # noqa: SIM401 -- CodeRegistry has no .get()
         if catalogue_entry is None and registry_entry is None:

@@ -78,8 +78,9 @@ import functools
 import logging
 from collections.abc import Sequence
 from datetime import UTC, datetime
+from typing import Annotated
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Body, Request
 from fastapi.responses import JSONResponse
 
 from artifact_store import ArtifactNotFoundError, ArtifactStore, Tier
@@ -102,6 +103,7 @@ from datasets_api.codes_snapshot import (
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.deps import DepsCell
 from datasets_api.doors.snapshot import read_under_served_id
+from datasets_api.openapi_examples import PIN_BODY, ContentVersionPath, SpecIdPath
 from datasets_api.pin_models import PinnedCoordinates, PinRequest, PinResponse
 from datasets_api.principals import (
     Grant,
@@ -363,7 +365,10 @@ def build_pin_door(
         ),
     )
     async def post_pin(
-        id: str, content_version: str, body: PinRequest, request: Request
+        id: SpecIdPath,
+        content_version: ContentVersionPath,
+        body: Annotated[PinRequest, Body(openapi_examples=PIN_BODY)],
+        request: Request,
     ) -> JSONResponse:
         current = deps.get()
         granted: Principal = request.state.principal

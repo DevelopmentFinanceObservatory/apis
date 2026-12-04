@@ -22,7 +22,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Literal
 
-from fastapi import APIRouter, Path, Query
+from fastapi import APIRouter, Query
 from fastapi.responses import Response
 
 from assembler.pipeline.export_component import (
@@ -34,6 +34,7 @@ from datasets_api.artifact_delivery import artifact_content_disposition
 from dfo_platform import ProblemSpec, refused
 from materialise.formats import ExcelIllegalCharacterError
 from presentation_api.codes import retryable_for
+from presentation_api.openapi_examples import BUNDLE, FORMAT, ComponentIdPath, RevisionPath
 from presentation_api.path_params import require_component_id
 from presentation_api.routes import COMPONENT_DATA_PATH
 
@@ -113,10 +114,12 @@ def add_component_data_route(
         },
     )
     async def read_component_data(
-        component_id: str,
-        revision: int = Path(ge=1),
-        format_: Literal["csv", "xlsx", "parquet"] = Query("csv", alias="format"),
-        bundle: bool = Query(True),
+        component_id: ComponentIdPath,
+        revision: RevisionPath,
+        format_: Literal["csv", "xlsx", "parquet"] = Query(
+            "csv", alias="format", openapi_examples=FORMAT
+        ),
+        bundle: bool = Query(True, openapi_examples=BUNDLE),
     ) -> Response:
         require_component_id(component_id)
 

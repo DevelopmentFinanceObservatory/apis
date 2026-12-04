@@ -184,7 +184,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Annotated, Literal, Self, cast
 
-from fastapi import APIRouter, Depends, FastAPI, Header, Path, Query, Request
+from fastapi import APIRouter, Body, Depends, FastAPI, Header, Path, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from pydantic import (
@@ -296,6 +296,23 @@ from presentation_api.models import (
     ShareWriteResponse,
 )
 from presentation_api.newest_frames import NewestFrames
+from presentation_api.openapi_examples import (
+    BUNDLE,
+    COMPONENT_ID,
+    CONTENT_VERSION,
+    CREATE_SHARE_BODY,
+    CREATED_AFTER,
+    CREATED_BEFORE,
+    FORMAT,
+    HISTORY_LIMIT,
+    REPLACE_SHARE_BODY,
+    REVISION,
+    SAMPLE_LIMIT,
+    SHARE_IMPORT_BODY,
+    SLOT,
+    SPEC_ID,
+    ShareIdPath,
+)
 from presentation_api.path_params import (
     PathParamInvalid,
     require_component_id,
@@ -830,7 +847,11 @@ def _replay_create(
     return _created(share, token=token, deps=deps)
 
 
-async def create_share(body: CreateShareBody, request: Request, deps: SharesDepsDep) -> Response:
+async def create_share(
+    body: Annotated[CreateShareBody, Body(openapi_examples=CREATE_SHARE_BODY)],
+    request: Request,
+    deps: SharesDepsDep,
+) -> Response:
     caller = resolve_caller(request, deps.caller)
 
     def job() -> Response:
@@ -887,8 +908,8 @@ async def create_share(body: CreateShareBody, request: Request, deps: SharesDeps
 
 
 async def replace_share(
-    share_id: str,
-    body: ShareCardsBody,
+    share_id: ShareIdPath,
+    body: Annotated[ShareCardsBody, Body(openapi_examples=REPLACE_SHARE_BODY)],
     request: Request,
     deps: SharesDepsDep,
     write_token: WriteTokenHeader = None,
@@ -935,7 +956,7 @@ def _holds_token(share_id: str, *, presented: str | None, deps: SharesDeps) -> b
 
 
 async def delete_share(
-    share_id: str, deps: SharesDepsDep, write_token: WriteTokenHeader = None
+    share_id: ShareIdPath, deps: SharesDepsDep, write_token: WriteTokenHeader = None
 ) -> Response:
     require_share_id(share_id)
 
@@ -955,7 +976,7 @@ async def delete_share(
     return await _run(deps, job)
 
 
-async def read_share(share_id: str, deps: SharesDepsDep) -> Response:
+async def read_share(share_id: ShareIdPath, deps: SharesDepsDep) -> Response:
     require_share_id(share_id)
 
     def job() -> Response:
@@ -966,7 +987,10 @@ async def read_share(share_id: str, deps: SharesDepsDep) -> Response:
 
 
 async def post_share_snapshot(
-    share_id: str, request: Request, deps: SharesDepsDep, write_token: WriteTokenHeader = None
+    share_id: ShareIdPath,
+    request: Request,
+    deps: SharesDepsDep,
+    write_token: WriteTokenHeader = None,
 ) -> Response:
     require_share_id(share_id)
 
@@ -996,7 +1020,11 @@ async def post_share_snapshot(
     return await _run(deps, job)
 
 
-async def put_share_import(share_id: str, body: ShareImport, deps: SharesDepsDep) -> Response:
+async def put_share_import(
+    share_id: ShareIdPath,
+    body: Annotated[ShareImport, Body(openapi_examples=SHARE_IMPORT_BODY)],
+    deps: SharesDepsDep,
+) -> Response:
     require_share_id(share_id)
 
     def job() -> Response:
@@ -1017,7 +1045,7 @@ async def put_share_import(share_id: str, body: ShareImport, deps: SharesDepsDep
 
 
 async def read_share_history(
-    share_id: str,
+    share_id: ShareIdPath,
     deps: SharesDepsDep,
     limit: Annotated[
         int,
@@ -1025,6 +1053,7 @@ async def read_share_history(
             ge=1,
             le=HISTORY_PAGE_MAX,
             description=f"the most entries the page holds, 1 to {HISTORY_PAGE_MAX}",
+            openapi_examples=HISTORY_LIMIT,
         ),
     ] = HISTORY_PAGE_DEFAULT,
     before: Annotated[
@@ -1067,15 +1096,22 @@ async def read_share_sample(
             ge=1,
             le=SHARE_SAMPLE_MAX,
             description=f"the most shares the sample draws, 1 to {SHARE_SAMPLE_MAX}",
+            openapi_examples=SAMPLE_LIMIT,
         ),
     ] = SHARE_SAMPLE_DEFAULT,
     created_after: Annotated[
         AwareDatetime | None,
-        Query(description="draw only shares made at or after this ISO 8601 timestamp"),
+        Query(
+            description="draw only shares made at or after this ISO 8601 timestamp",
+            openapi_examples=CREATED_AFTER,
+        ),
     ] = None,
     created_before: Annotated[
         AwareDatetime | None,
-        Query(description="draw only shares made before this ISO 8601 timestamp"),
+        Query(
+            description="draw only shares made before this ISO 8601 timestamp",
+            openapi_examples=CREATED_BEFORE,
+        ),
     ] = None,
 ) -> Response:
     def job() -> Response:
@@ -1230,18 +1266,22 @@ def _slot_response(
     return Response(content=data.body, media_type=data.media_type, headers=headers)
 
 
-type _FrameQuery = Annotated[
-    str | None,
-    Query(
-        description="with spec_id and content_version both set, serve the slot on that frame, "
-        "one the share's history lists for the slot's card, as the history's frame states it"
-    ),
+_FRAME_QUERY_DESCRIPTION = (
+    "with spec_id and content_version both set, serve the slot on that frame, one the share's "
+    "history lists for the slot's card, as the history's frame states it"
+)
+type _SpecIdQuery = Annotated[
+    str | None, Query(description=_FRAME_QUERY_DESCRIPTION, openapi_examples=SPEC_ID)
+]
+type _ContentVersionQuery = Annotated[
+    str | None, Query(description=_FRAME_QUERY_DESCRIPTION, openapi_examples=CONTENT_VERSION)
 ]
 type _CardIdQuery = Annotated[
     str | None,
     Query(
         description="with revision, spec_id and content_version, serve the frame only while "
-        "the slot holds this card, as the slot's card read states its component_id"
+        "the slot holds this card, as the slot's card read states its component_id",
+        openapi_examples=COMPONENT_ID,
     ),
 ]
 type _RevisionQuery = Annotated[
@@ -1250,6 +1290,7 @@ type _RevisionQuery = Annotated[
         ge=1,
         description="with component_id, spec_id and content_version, serve the frame only "
         "while the slot holds this card revision, as the slot's card read states its revision",
+        openapi_examples=REVISION,
     ),
 ]
 
@@ -1307,13 +1348,13 @@ def _named_state(named: NamedFrame) -> _SlotState:
 
 
 async def read_share_slot_data(
-    share_id: str,
+    share_id: ShareIdPath,
     deps: SharesDepsDep,
-    slot: Annotated[int, Path(ge=1)],
-    format_: Annotated[SlotFormat, Query(alias="format")] = "json",
-    bundle: Annotated[bool, Query()] = False,
-    spec_id: _FrameQuery = None,
-    content_version: _FrameQuery = None,
+    slot: Annotated[int, Path(ge=1, openapi_examples=SLOT)],
+    format_: Annotated[SlotFormat, Query(alias="format", openapi_examples=FORMAT)] = "json",
+    bundle: Annotated[bool, Query(openapi_examples=BUNDLE)] = False,
+    spec_id: _SpecIdQuery = None,
+    content_version: _ContentVersionQuery = None,
     component_id: _CardIdQuery = None,
     revision: _RevisionQuery = None,
     if_none_match: Annotated[str | None, Header()] = None,
@@ -1377,11 +1418,11 @@ async def read_share_slot_data(
 
 
 async def read_share_slot_card(
-    share_id: str,
+    share_id: ShareIdPath,
     deps: SharesDepsDep,
-    slot: Annotated[int, Path(ge=1)],
-    spec_id: _FrameQuery = None,
-    content_version: _FrameQuery = None,
+    slot: Annotated[int, Path(ge=1, openapi_examples=SLOT)],
+    spec_id: _SpecIdQuery = None,
+    content_version: _ContentVersionQuery = None,
     component_id: _CardIdQuery = None,
     revision: _RevisionQuery = None,
     if_none_match: Annotated[str | None, Header()] = None,

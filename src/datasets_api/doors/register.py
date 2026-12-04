@@ -18,9 +18,10 @@ from __future__ import annotations
 
 import functools
 import logging
+from typing import Annotated
 
 from dfo_spec_kit.identity import IdentityError
-from fastapi import APIRouter
+from fastapi import APIRouter, Body
 from fastapi.responses import JSONResponse, Response
 
 from datasets_api.backpressure import Backpressure
@@ -30,6 +31,7 @@ from datasets_api.models import (
     DefinitionResponse,
     RegisterRequest,
 )
+from datasets_api.openapi_examples import REGISTER_BODY
 from datasets_api.refusals import classify_datasets_refusal
 from datasets_api.timings import door_call, phase, run_with_timings
 from dfo_platform import ProblemSpec
@@ -84,7 +86,9 @@ def build_register_door(*, deps: DepsCell) -> DoorContribution:
     router = APIRouter()
 
     @router.post("/api/datasets/register", response_model=DefinitionResponse)
-    async def register(body: RegisterRequest) -> Response:
+    async def register(
+        body: Annotated[RegisterRequest, Body(openapi_examples=REGISTER_BODY)],
+    ) -> Response:
         current = deps.get()
         trace_id = get_trace_id()
         definition = body.definition

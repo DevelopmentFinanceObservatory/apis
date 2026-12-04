@@ -81,7 +81,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Query, Request, Response
+from fastapi import APIRouter, Path, Query, Request, Response
 from pydantic import ConfigDict, Field, TypeAdapter, ValidationError
 
 from code_index.query import CodeIndex, code_order
@@ -90,6 +90,7 @@ from code_index.types import CodeRow
 from dc_graph import display_name
 from dfo_platform import ProblemSpec
 from dfo_platform.doors import DoorContribution, path_registry_endpoints
+from dfo_platform.examples import openapi_example
 from dfo_platform.static_response import gapped_public_json
 from dfo_platform.wire import ResponseModel
 from entity_resolution.membership import (
@@ -122,6 +123,7 @@ from graph_api.doors.node import (
 from graph_api.doors.sources import build_source_catalogue
 from graph_api.kinds import code_system_of
 from graph_api.node_models import BuiltFromTable
+from graph_api.openapi_examples import AS_OF, MEMBERS_DCID, MEMBERS_PROJECTION, MEMBERS_RELATION
 from graph_api.reader import GraphNodeReader
 from materialise.graph import GraphDeadlineExceededError, GraphReadError
 from origin_catalogue import Catalogue, current_catalogue, load_registry
@@ -266,6 +268,7 @@ def limit_openapi(*, default: int, maximum: int) -> dict[str, Any]:
                 "in": "query",
                 "required": False,
                 "description": f"items per page, 1 to {maximum}",
+                "examples": openapi_example(f"{default} items, the default", default),
                 "schema": {
                     "type": "integer",
                     "minimum": 1,
@@ -694,13 +697,13 @@ async def _graph_labels(
 
 
 async def list_members(
-    dcid: str,
+    dcid: Annotated[str, Path(openapi_examples=MEMBERS_DCID)],
     request: Request,
     deps: GraphDepsDep,
-    relation: MembersRelation,
+    relation: Annotated[MembersRelation, Query(openapi_examples=MEMBERS_RELATION)],
     cursor_token: Annotated[str | None, Query(alias="cursor")] = None,
-    projection: Projection | None = None,
-    as_of: date | None = None,
+    projection: Annotated[Projection | None, Query(openapi_examples=MEMBERS_PROJECTION)] = None,
+    as_of: Annotated[date | None, Query(openapi_examples=AS_OF)] = None,
     source: str | None = None,
     unit: str | None = None,
     measurement_method: str | None = None,
