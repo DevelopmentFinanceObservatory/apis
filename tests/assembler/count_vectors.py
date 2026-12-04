@@ -637,6 +637,161 @@ def _cases() -> _Cases:
     cases.ask(
         "rolling/table-per-period-window-with-a-gap-year", top_one_gap, "table", stat_var, back_four
     )
+
+    # A table over a frame that keeps a selection in each period counts the points the
+    # selection kept, so 24 series over 100 months (2,400 series times periods, over the rows
+    # limit) list 100 rows. The same rows on a frame with no selection per period refuse.
+    monthly = [
+        _row(
+            recipient=f"country/C{index % 24:02d}",
+            period=f"{2020 + index // 12}-{index % 12 + 1:02d}",
+        )
+        for index in range(100)
+    ]
+    per_period_months = cases.frame("per-period-months", rows=monthly, top_one_per_period=True)
+    every_month = cases.frame("every-month", rows=monthly)
+    cases.ask(
+        "per-period/table-under-the-rows-limit-by-the-selection",
+        per_period_months,
+        "table",
+        stat_var,
+    )
+    cases.ask(
+        "per-period/table-over-the-rows-limit-without-the-selection", every_month, "table", stat_var
+    )
+    latest_hundred = {
+        "start": {"anchor": "latest", "offset": -99},
+        "end": {"anchor": "latest", "offset": 0},
+    }
+    cases.ask(
+        "rolling/table-per-period-latest-hundred-months",
+        per_period_months,
+        "table",
+        stat_var,
+        latest_hundred,
+    )
+
+    # Every recipient keeps every month on a per-period frame, so the kept points are the rows:
+    # 10 recipients over 240 months keep 2,400, over the rows limit, and 8 keep 1,920.
+    for recipients, name in ((10, "over"), (8, "under")):
+        kept = cases.frame(
+            f"per-period-kept-{recipients}-recipients",
+            rows=[
+                _row(
+                    recipient=f"country/C{index:02d}",
+                    period=f"{2000 + month // 12}-{month % 12 + 1:02d}",
+                )
+                for index in range(recipients)
+                for month in range(240)
+            ],
+            top_one_per_period=True,
+        )
+        cases.ask(f"per-period/table-kept-points-{name}-the-rows-limit", kept, "table", stat_var)
+
+    # A relative window on a frame with no rolling anchor counts from the newest period the
+    # selected series hold, not from the frame's coverage end: KEN reaches 2024 and ETH 2022.
+    selection_end = cases.frame(
+        "rolling-selection-ends-before-coverage",
+        rows=[
+            _row(period="2020"),
+            _row(period="2021"),
+            _row(period="2022"),
+            _row(recipient="country/KEN", period="2020"),
+            _row(recipient="country/KEN", period="2024"),
+        ],
+    )
+    cases.ask("rolling/table-anchored-at-the-selection-end", selection_end, "table", eth, relative)
+    cases.ask(
+        "rolling/table-anchored-at-the-newest-period-of-both-series",
+        selection_end,
+        "table",
+        stat_var,
+        relative,
+    )
+    selection_gap = cases.frame(
+        "rolling-selection-gap-before-coverage",
+        rows=[
+            _row(period="2015"),
+            _row(period="2021"),
+            _row(recipient="country/KEN", period="2015"),
+            _row(recipient="country/KEN", period="2024"),
+        ],
+    )
+    cases.ask(
+        "rolling/table-window-in-the-selection-gap-anchored-at-the-selection-end",
+        selection_gap,
+        "table",
+        eth,
+        in_a_gap,
+    )
+    cases.ask(
+        "rolling/table-window-found-at-the-selection-end", selection_gap, "table", eth, relative
+    )
+
+    # A day frame can hold a day the calendar lacks (2023-02-30); a window that spans it counts
+    # it as one more period, so the points cap of 500 falls between windows of 498 and 500
+    # calendar days.
+    calendar_invalid = cases.frame(
+        "day-calendar-invalid",
+        rows=[
+            _row(period="2023-02-28"),
+            _row(period="2023-02-30"),
+            _row(period="2023-03-01"),
+        ],
+    )
+    cases.ask("day-invalid/table-the-frame-coverage", calendar_invalid, "table", eth)
+    cases.ask(
+        "day-invalid/table-499-periods-counted",
+        calendar_invalid,
+        "table",
+        eth,
+        {"start": "2023-01-01", "end": "2024-05-12"},
+    )
+    cases.ask(
+        "day-invalid/table-501-periods-counted",
+        calendar_invalid,
+        "table",
+        eth,
+        {"start": "2023-01-01", "end": "2024-05-14"},
+    )
+    cases.ask(
+        "day-invalid/table-500-periods-after-the-invalid-day",
+        calendar_invalid,
+        "table",
+        eth,
+        {"start": "2023-03-01", "end": "2024-07-12"},
+    )
+
+    # An enrichment column's cell that differs between a member's rows makes the member two
+    # series. Eight members at the line chart's cap of 8 series are nine series when one of
+    # them holds two types.
+    typed = cases.frame(
+        "enrichment-one-member-two-types",
+        role_keys=("recipient", "recipient_type"),
+        rows=[
+            _row(
+                recipient=f"country/C{index:02d}",
+                period=period,
+                recipient_type="Region" if index == 0 and period == "2021" else "Country",
+            )
+            for index in range(8)
+            for period in ("2020", "2021")
+        ],
+    )
+    cases.ask("enrichment/eight-members-nine-series-line-chart", typed, "line_chart", stat_var)
+    cases.ask("enrichment/eight-members-nine-series-table", typed, "table", stat_var)
+    cases.ask(
+        "enrichment/type-bound-to-one-cell",
+        typed,
+        "line_chart",
+        {**stat_var, "recipient_type": "Country"},
+    )
+    cases.ask(
+        "enrichment/the-two-type-member-alone",
+        typed,
+        "line_chart",
+        {**stat_var, "recipient": "country/C00"},
+    )
     return cases
 
 
