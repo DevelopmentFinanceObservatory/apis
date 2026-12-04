@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import AsyncGenerator, Callable, Iterable, Mapping, Sequence
+from collections.abc import Set as AbstractSet
 from contextlib import aclosing
 from dataclasses import asdict, dataclass, replace
 from functools import cached_property
@@ -505,6 +506,10 @@ class CacheScope:
         measure_qualifiers: Sequence[tuple[str, ...]] = (),
         open_axes: Sequence[frozenset[RoleAxis]] = (),
         stated_scopes: Sequence[ScopeIntake] = (),
+        source_requests: AbstractSet[
+            tuple[str, str, tuple[tuple[frozenset[str], str, bool], ...]]
+        ] = frozenset(),
+        unread_sources: Sequence[str] = (),
         llm_usage: dict[str, int] | None = None,
     ) -> ResolveResponse | None:
         """Look up layer 2 by effective extraction and raw-text signals.
@@ -529,7 +534,10 @@ class CacheScope:
         no wording of the extraction with other words serves it or is served its entry.
         `exclusions` are the stretches blanked or disclosed, each with the positions in
         `variables` of the parts it qualifies and whether the response can quote it
-        (`KeyedExclusion`). This lookup
+        (`KeyedExclusion`), and `source_requests` the door read's compiled source requests
+        (`exclusion_read.QueryReading.requested`), and `unread_sources` the words of each
+        source the text names that nothing read (`source_scan.SourceScan.unread`). This
+        lookup
         never waits on a layer-1 lease. The first miss owns the layer-2 lease (`_acquire`).
         A binder that reads the query's own text looks up nothing here (`CacheScope`).
 
@@ -572,6 +580,8 @@ class CacheScope:
             scope=self._scope,
             separate=separate,
             exclusions=exclusions,
+            source_requests=source_requests,
+            unread_sources=unread_sources,
             extraction_warnings=extraction_warnings,
             measure_qualifiers=measure_qualifiers,
             open_axes=open_axes,
