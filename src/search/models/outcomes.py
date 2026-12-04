@@ -266,7 +266,9 @@ class NoData(StrictModel):
             "has no observation at the resolved entity (it exists, but not data "
             'here); "facet_not_available" means observations exist at the entity, '
             'none under the requested facet values; "role_incompatible" means the '
-            "role is real, and the StatVar does not declare it; "
+            "role is real, and the StatVar does not declare it, or the query puts a whole "
+            "population on the side of the flow it cannot take, such as recipients as the "
+            "providing side, which refuses before any StatVar is chosen; "
             '"role_signature_incompatible" means the resolved StatVars carry '
             "incompatible role signatures and no partition into candidates was "
             'possible; "source_code_not_held" means no variable held under the part\'s '

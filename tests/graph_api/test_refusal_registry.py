@@ -16,6 +16,7 @@ from graph_api.doors.members import build_members_door
 from graph_api.doors.node import build_node_door
 from graph_api.doors.resolve import build_resolve_door
 from graph_api.doors.schema import build_schema_door
+from graph_api.doors.schema_search import build_schema_search_door
 from graph_api.doors.sources import build_sources_door
 from tests.code_registry import (
     problem_statuses,
@@ -26,28 +27,28 @@ from tests.code_registry import (
 
 from .conftest import FakeGraphNodeReader
 
-# Routes that serve no registry endpoint: they refuse only with platform codes.
+# Routes that bind no registry endpoint: they answer from a body built at startup or from the
+# frozen source catalogue, so only the platform's own refusals, which the `default` response
+# names, reach them.
 _UNBOUND_PATHS = frozenset(
     {
         "/api/graph/healthz",
         "/api/graph/capabilities",
         "/api/graph/json-schema",
         "/api/graph/sources",
-        "/api/graph/schema",
-        "/api/graph/schema/terms",
-        "/api/graph/schema/terms/un_system",
-        "/api/graph/schema/usage",
-        "/api/graph/schema/usage/base",
-        "/api/graph/schema/usage/un_system",
-        "/api/graph/schema/search",
-        "/api/graph/schema/check",
     }
 )
 
 
 @pytest.fixture(scope="module")
 def doors() -> tuple[DoorContribution, ...]:
-    return build_resolve_door(), build_sources_door(), build_members_door(), build_node_door()
+    return (
+        build_resolve_door(),
+        build_sources_door(),
+        build_members_door(),
+        build_node_door(),
+        build_schema_search_door(),
+    )
 
 
 def _statuses(code: str, endpoint: str) -> set[int]:
@@ -96,18 +97,36 @@ def test_every_graph_exemplar_goes_out_at_its_registered_status(doors):
     assert sorted(unmapped) == []
 
 
-def test_the_schema_node_route_serves_every_code_its_endpoint_maps_and_no_other():
-    """Each exemplar the schema door declares for `graph.schema_node`, classified by the surface
-    with that endpoint bound as a request binds it, goes out at a code and status the registry
-    maps there, and every pair mapped there has an exemplar. The endpoint has one route,
-    `GET /api/graph/schema/node/{dcid}`."""
+# Request validation answers the `request_invalid` of `POST /api/graph/schema/check` and of
+# `GET /api/graph/schema/search` before the door runs, so no door exemplar serves it.
+_ANSWERED_BY_VALIDATION: dict[str, frozenset[tuple[str, int]]] = {
+    "graph.schema": frozenset({("request_invalid", 400)}),
+    "graph.schema_check": frozenset({("request_invalid", 400)}),
+}
+
+
+@pytest.mark.parametrize("endpoint", ["graph.schema", "graph.schema_check", "graph.schema_node"])
+def test_each_schema_route_serves_every_code_its_endpoint_maps_and_no_other(endpoint: str):
+    """Each exemplar the schema door declares for `endpoint`, classified by the surface with that
+    endpoint bound as a request binds it, goes out at a code and status the registry maps there,
+    and every pair mapped there has an exemplar or is answered by request validation.
+    `graph.schema` also binds `GET /api/graph/schema/search`, whose door's exemplars count
+    toward it."""
     surface = graph_surface(graph=FakeGraphNodeReader())
     door = build_schema_door()
-    (endpoint,) = door.endpoint_exemplars
+    assert set(door.endpoint_exemplars) == {
+        "graph.schema",
+        "graph.schema_check",
+        "graph.schema_node",
+    }
+    exemplars = door.endpoint_exemplars[endpoint]
+    if endpoint == "graph.schema":
+        exemplars = (*exemplars, *build_schema_search_door().exception_exemplars)
     served: set[tuple[str, int]] = set()
-    for exemplar in door.endpoint_exemplars[endpoint]:
+    for exemplar in exemplars:
         with bound_registry_endpoint(endpoint):
             spec = surface.classify(exemplar)
         assert spec is not None, repr(exemplar)
         served.add((spec.code, spec.status))
-    assert served == registered_status_codes(endpoint)
+    validated = _ANSWERED_BY_VALIDATION.get(endpoint, frozenset())
+    assert served | validated == registered_status_codes(endpoint)
