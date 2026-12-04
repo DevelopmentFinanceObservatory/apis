@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import unicodedata
 from collections.abc import Collection, Sequence
-from typing import Annotated, Literal
+from typing import Annotated, Literal, get_args
 
 from pydantic import (
     Field,
@@ -734,6 +734,13 @@ class WholeRequest(StrictModel):
 _RESUBMIT_MAX_PUBLISHERS = 500
 # The warnings a restated placeholder part states again.
 MAX_PLACEHOLDER_WARNINGS = 32
+# The most readings of an unstated direction a `role_not_resolved` refusal offers. Two sets
+# on a shape with a role on each axis give 2, three give 6, four 14. Past this the refusal
+# offers none and its message stands.
+MAX_DIRECTION_READINGS = 6
+# An entity's identity within its part (`ParsedEntity.identity`), which a placeholder's
+# choice facts name; each must be one of its form's.
+_EntityIdentity = Annotated[str, Field(min_length=1)]
 # The spec_ids an origin's equivalent sources answer: one per declared dataset publishing
 # its quantity, at most `MAX_EXCLUDED_DATASETS`, kept across two listings.
 MAX_ORIGIN_OFFERS = 64
@@ -1044,11 +1051,13 @@ class ResubmitCandidatesEntry(StrictModel):
 
 
 class ResubmitPlaceholderEntry(StrictModel):
-    """One part restated as a stub from a no_data/unsupported outcome the
-    client already holds -- zero graph round-trips, zero LLM calls. Carried
-    forward unresolved so its sibling parts' composed sentence and fold can
-    still be computed across the whole dataset. The rebuilt part states the
-    warnings the entry carries, so a verbatim replay reproduces the part.
+    """One no_data or unsupported part the client already holds, posted back beside its
+    siblings with no model call, so their composed sentence and fold can still be computed
+    across the whole dataset. A no_data entry carrying `form` resolves again from that
+    form, its reads alone deciding the refusal; a `unit_not_resolved` or
+    `role_not_resolved` entry carrying `form` rebuilds its choice from the facts posted
+    beside it, with no read. Any other entry, and one whose rebuild no longer holds, is
+    restated as a stub. The rebuilt part states the warnings the entry carries.
     """
 
     entry_kind: Literal["placeholder"] = Field(
@@ -1125,6 +1134,60 @@ class ResubmitPlaceholderEntry(StrictModel):
             "states none"
         ),
     )
+    restatement: ParsedPart | None = Field(
+        default=None,
+        exclude_if=_is_none,
+        description=(
+            "the restated part's own Part.restatement, which the rebuilt part carries "
+            "again unchanged, so the part stays editable as a parsed entry after a click "
+            "on another part. None, the default, restates none"
+        ),
+    )
+    form: ParsedPart | None = Field(
+        default=None,
+        exclude_if=_is_none,
+        description=(
+            "the restated no_data part's resolution inputs, written by the API when the "
+            "part's refusal is decided by reads alone or offers a choice. The engine resolves "
+            "a read-decided part again from them with no model call, and builds a choice "
+            "part's options from them and the facts below with no read. None, the default, "
+            "restates the part as a stub"
+        ),
+    )
+    bound_roles: list[EntityRoleKey] = Field(
+        default_factory=list,
+        exclude_if=_is_empty_list,
+        max_length=len(get_args(EntityRoleKey)),
+        description=(
+            "for a unit_not_resolved part, the roles its places were bound on when its unit "
+            "text was read, which settle a currency named beside a place. [], the default, "
+            "binds none"
+        ),
+    )
+    direction_readings: list[
+        Annotated[dict[_EntityIdentity, RoleAxis], Field(max_length=_PARSED_MAX_PART_ENTITIES)]
+    ] = Field(
+        default_factory=list,
+        exclude_if=_is_empty_list,
+        max_length=MAX_DIRECTION_READINGS,
+        description=(
+            "for a role_not_resolved part, each reading it offers of the directions its "
+            "question leaves untold: each untold entity of `form`, by its identity, to one "
+            "flow axis. [], the default, offers none"
+        ),
+    )
+    untold_groups: list[
+        Annotated[list[_EntityIdentity], Field(min_length=1, max_length=_PARSED_MAX_PART_ENTITIES)]
+    ] = Field(
+        default_factory=list,
+        exclude_if=_is_empty_list,
+        max_length=_PARSED_MAX_PART_ENTITIES,
+        description=(
+            "for a role_not_resolved part, the identities of `form`'s entities whose direction "
+            "its question leaves untold, one list per place they name, in query order. [], the "
+            "default, names none"
+        ),
+    )
 
     @model_validator(mode="after")
     def _check_status_reason_code_pairing(self) -> ResubmitPlaceholderEntry:
@@ -1138,6 +1201,32 @@ class ResubmitPlaceholderEntry(StrictModel):
                 raise ValueError("code is required when status is unsupported")
             if self.reason is not None:
                 raise ValueError("reason must not be posted when status is unsupported")
+            if self.form is not None:
+                raise ValueError("form must not be posted when status is unsupported")
+        return self
+
+    @model_validator(mode="after")
+    def _check_choice_facts(self) -> ResubmitPlaceholderEntry:
+        """Each choice fact belongs to its own reason and names only `form`'s entities."""
+        if self.bound_roles and self.reason != "unit_not_resolved":
+            raise ValueError("bound_roles is posted only for a unit_not_resolved part")
+        if (self.direction_readings or self.untold_groups) and self.reason != "role_not_resolved":
+            raise ValueError(
+                "direction_readings and untold_groups are posted only for a role_not_resolved part"
+            )
+        if self.form is None:
+            if self.bound_roles or self.direction_readings or self.untold_groups:
+                raise ValueError("a choice fact is posted only beside its form")
+            return self
+        if self.reason == "unit_not_resolved" and self.form.unit_text is None:
+            raise ValueError("a unit_not_resolved part's form states its unit_text")
+        if self.direction_readings and not self.untold_groups:
+            raise ValueError("direction_readings are posted only beside their untold_groups")
+        identities = {entity.identity for entity in self.form.entities or ()}
+        named = {text for group in self.untold_groups for text in group}
+        named |= {text for reading in self.direction_readings for text in reading}
+        if unknown := sorted(named - identities):
+            raise ValueError(f"{unknown} name no entity of form")
         return self
 
 
@@ -1214,8 +1303,10 @@ class DatasetResubmitInput(StrictModel):
     def _uncoded_entries_capped(cls, entries: list[ResubmitEntry]) -> list[ResubmitEntry]:
         """Refuse more than `_PARSED_MAX_PARTS` entries when one is a candidates entry,
         which promotes up to `_RESUBMIT_MAX_CANDIDATES` identities, or a parsed entry whose
-        part names no series code. Identity and placeholder entries promote at most one
-        identity and call no model, so they count as coded."""
+        part names no series code. Identity entries promote at most one identity, and a
+        placeholder calls no model: its form replays within a budget of `caps.max_parts`
+        forms and `caps.max_entities` entities, past which it is restated as a stub. Both
+        count as coded."""
         if len(entries) <= _PARSED_MAX_PARTS:
             return entries
         for i, entry in enumerate(entries):

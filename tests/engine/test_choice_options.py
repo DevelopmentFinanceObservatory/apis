@@ -8,18 +8,32 @@ elect their one shape through a scripted bind."""
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
+import time
+from contextlib import nullcontext as _no_catalogue
+
 import pytest
 from fastapi.testclient import TestClient
 
 import origin_catalogue.service as catalogue_service_module
+from entity_resolution import Admission
 from origin_catalogue import DFO, ProvenanceRow, SourceRef
+from search.engine.binders import GeminiBinder
+from search.engine.concurrency import scoped_concurrency
+from search.engine.config import SEARCH_MAX_PARTS
+from search.engine.entry import dataset_resubmit, placeholder_replay
+from search.engine.entry.params import EntryParams
+from search.engine.events import DoneEvent
 from search.engine.extract import ExtractedEntity, Extraction
 from search.engine.quantity_read import QuantityOutput
+from search.engine.region.result import RegionResult
+from search.models import DatasetResubmitInput, ParsedPart, ResubmitPlaceholderEntry
 from series_coverage.schema import RoleNames
 from tests.engine._binders import elected_reply
-from tests.engine._fake_coverage import patch_coverage
+from tests.engine._fake_coverage import empty_coverage_snapshot, patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient
-from tests.engine._harness import materialise_double_from_obs
+from tests.engine._harness import materialise_double_from_obs, with_member_arcs
 from tests.engine._quantity import NO_QUANTITY
 from tests.engine._search_app import search_app
 from tests.fixtures import FakeGraph, FakeLLM, _load_json, make_resolver
@@ -102,7 +116,9 @@ def _fertility_client(llm: FakeLLM | _ShapeZeroLLM | None = None) -> TestClient:
             resolver=make_resolver(graph),
             llm=llm or FakeLLM(),
             sdmx=FakeSdmxClient(),
-            materialise_graph=materialise_graph,
+            # The member arcs serve the mint's walk, which elects a resubmitted
+            # identity's members.
+            materialise_graph=with_member_arcs(materialise_graph, graph),
             materialise_sdmx=materialise_sdmx,
         ),
         raise_server_exceptions=False,
@@ -713,6 +729,123 @@ def test_an_ambiguous_currency_offers_each_alternative_and_each_option_binds_it(
     _assert_options_settle(client, no_data)
 
 
+def _resubmitted(client: TestClient, request: dict) -> list[dict]:
+    """The parts a dataset_resubmit `request` answers."""
+    response = client.post("/api/search/resolve", json={"input": request})
+    assert response.status_code == 200, response.text
+    return response.json()["parts"]
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [
+        {"variable_text": _FERTILITY, "entities": [{"text": "Congo"}]},
+        {"variable_text": _FERTILITY, "entities": [{"text": "Kenya"}], "unit_text": "kwachas"},
+    ],
+    ids=["entity", "currency"],
+)
+@pytest.mark.parametrize("sibling_posts", ["entry", "source"])
+def test_a_choice_stays_open_beside_a_siblings_entry(asked, sibling_posts):
+    """A part that asks for a choice keeps its options when another part's entry or one of
+    its source requests posts it beside them, and each option chosen there settles it."""
+    client = _fertility_client()
+    response = client.post(
+        "/api/search/resolve",
+        json={
+            "input": {
+                "kind": "parsed",
+                "parts": [asked, {"variable_text": _FERTILITY, "entities": [{"text": "Kenya"}]}],
+            }
+        },
+    )
+    assert response.status_code == 200, response.text
+    choosing, sibling = response.json()["parts"]
+    options = choosing["no_data"]["options"]
+    assert len(options) == 2
+    if sibling_posts == "entry":
+        request = {"kind": "dataset_resubmit", "entries": [choosing["entry"], sibling["entry"]]}
+    else:
+        request = next(row["request"] for row in sibling["sources"] if "request" in row)
+        assert request["entries"][0] == choosing["entry"]
+
+    rebuilt, kept = _resubmitted(client, request)
+    assert kept["status"] == "definite"
+
+    assert rebuilt["no_data"]["reason"] == choosing["no_data"]["reason"]
+    assert rebuilt["no_data"]["options"] == options
+    for option in rebuilt["no_data"]["options"]:
+        (chosen,) = option["data_query"]["parts"]
+        entries = [{"entry_kind": "parsed", "part": chosen}, request["entries"][1]]
+        answered, _ = _resubmitted(client, {"kind": "dataset_resubmit", "entries": entries})
+        again = answered.get("no_data") or {}
+        assert not set(option["mentions"]) & _asked(again), (option["label"], again)
+        assert not again.get("unit_alternatives"), (option["label"], again)
+
+
+# What a placeholder restates as a stub (C138): the outcome's own payload and the sentence
+# rendered from it, the timing of the rebuild, and the refs of rows the region bound.
+_STUB_FIELDS = frozenset(
+    {"no_data", "unsupported", "rendered_sentence", "sentence_plan", "timing_ms", "entity_refs"}
+)
+
+
+def _refused_alone(asked: dict) -> tuple[dict, dict]:
+    """The one part the parsed door answers for `asked`, and that part rebuilt from its
+    entry posted alone."""
+    client = _fertility_client()
+    response = client.post(
+        "/api/search/resolve", json={"input": {"kind": "parsed", "parts": [asked]}}
+    )
+    assert response.status_code == 200, response.text
+    (part,) = response.json()["parts"]
+    assert part["entry"]["entry_kind"] == "placeholder"
+    (rebuilt,) = _resubmitted(client, {"kind": "dataset_resubmit", "entries": [part["entry"]]})
+    return part, rebuilt
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [
+        {"variable_text": _FERTILITY, "entities": [{"text": "Kenya"}], "source_code": "NOT.A.CODE"},
+        {"variable_text": "number of unicorns", "entities": [{"text": "Kenya"}]},
+    ],
+    ids=["source-code-not-held", "variable-not-resolved"],
+)
+def test_a_read_decided_refusal_s_entry_rebuilds_it_exactly(asked):
+    """A refusal the reads decided posts its form, and its entry posted alone rebuilds
+    the part exactly, its timing aside: reason, terms, message, refs and entry."""
+    part, rebuilt = _refused_alone(asked)
+    assert "form" in part["entry"]
+
+    def untimed(answered: dict) -> dict:
+        return {key: value for key, value in answered.items() if key != "timing_ms"}
+
+    assert untimed(rebuilt) == untimed(part)
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [{"variable_text": _FERTILITY, "entities": [{"text": "Kenya"}], "unit_text": "per capita"}],
+    ids=["unsupported-unit"],
+)
+def test_a_placeholder_entry_restates_its_part_with_its_restatement(asked):
+    """A refused part whose placeholder carries no form, posted alone, comes back as its
+    stub with the same status, reason or code, warnings and restatement, its source code
+    and unit text included, so the part stays editable after a click on another part."""
+    part, rebuilt = _refused_alone(asked)
+    assert "form" not in part["entry"]
+
+    def kept(answered: dict) -> dict:
+        return {key: value for key, value in answered.items() if key not in _STUB_FIELDS}
+
+    assert kept(rebuilt) == kept(part)
+    assert rebuilt["restatement"] == part["restatement"]
+    assert (rebuilt.get("no_data") or {}).get("reason") == (part.get("no_data") or {}).get("reason")
+    assert (rebuilt.get("unsupported") or {}).get("code") == (part.get("unsupported") or {}).get(
+        "code"
+    )
+
+
 def _entities(*names: str, role_text: str | None = None) -> list[dict]:
     return [
         {"text": name} if role_text is None else {"text": name, "role_text": role_text}
@@ -919,3 +1052,477 @@ def test_an_untold_direction_tells_apart_two_places_written_alike():
     for option in no_data["options"]:
         response = client.post("/api/search/resolve", json={"input": option["data_query"]})
         assert response.status_code == 200, (option["label"], response.text)
+
+
+class _Closable:
+    """Answers as `inner` until `closed`, then refuses every model call and counts it."""
+
+    def __init__(self, inner: FakeLLM | _ShapeZeroLLM) -> None:
+        self.inner = inner
+        self.closed = False
+        self.calls = 0
+
+    async def generate_structured(self, *, prompt, system, schema):
+        if self.closed:
+            self.calls += 1
+            raise AssertionError(f"a model call after the first answer: {schema.__name__}")
+        return await self.inner.generate_structured(prompt=prompt, system=system, schema=schema)
+
+
+_KENYA_FERTILITY = {"variable_text": _FERTILITY, "entities": [{"text": "Kenya"}]}
+_SHARED_TABLES = "Shared Tables"
+
+
+def _shared_tables_catalogue():
+    """Two publishers' tables sharing one name, so the name refuses source_ambiguous."""
+    rows = [
+        ProvenanceRow(
+            id=f"dc/base/{publisher}Tables",
+            data_commons=DFO,
+            source=SourceRef(ref=f"dc/s/{publisher}", label=publisher),
+            name=_SHARED_TABLES,
+            url="https://example.org",
+        )
+        for publisher in ("Alpha", "Beta")
+    ]
+    service = fake_catalogue_service(FakeCatalogue(provenances={row.id: row for row in rows}))
+    return catalogue_service_module._singleton.poisoned_for_test(service)
+
+
+def _flow_client_over(llm: _Closable) -> TestClient:
+    """`_flow_client`'s graph answered through `llm`."""
+    graph = FakeGraph(
+        nodes={
+            **{dcid: {"label": name, "type": "Country"} for name, dcid in _PLACES.items()},
+            _FLOW_SV: _FLOW_NODE,
+        },
+        detect={
+            text: {"svs": [_FLOW_SV], "cosine_scores": [0.9]} for text in ("aid", "aid to Norway")
+        },
+        resolve=dict(_PLACES),
+        obs={},
+    )
+    return _client(graph, llm)  # ty: ignore[invalid-argument-type]
+
+
+# Each option kind's first answer: the client over a closable model, the request, and the
+# fields a rebuilt part states afresh. A choice kind rebuilt from its posted facts binds no
+# place, so it states no entity refs (C141a).
+_CHOICE_CASES = {
+    "entity-parsed": (
+        lambda llm: _fertility_client(llm),
+        FakeLLM,
+        {
+            "kind": "parsed",
+            "parts": [
+                {"variable_text": _FERTILITY, "entities": [{"text": "Congo"}]},
+                _KENYA_FERTILITY,
+            ],
+        },
+        "entity_ambiguous",
+    ),
+    "entity-raw-text": (
+        lambda llm: _fertility_client(llm),
+        lambda: _congo_extraction_llm("Congo"),
+        {"kind": "raw_text", "query": "fertility rate in Congo"},
+        "entity_ambiguous",
+    ),
+    "currency-parsed": (
+        lambda llm: _fertility_client(llm),
+        FakeLLM,
+        {
+            "kind": "parsed",
+            "parts": [{**_KENYA_FERTILITY, "unit_text": "kwachas"}, _KENYA_FERTILITY],
+        },
+        "unit_not_resolved",
+    ),
+    "role-parsed": (
+        _flow_client_over,
+        _ShapeZeroLLM,
+        {
+            "kind": "parsed",
+            "parts": [
+                {"variable_text": "aid", "entities": _entities("Norway", "Kenya")},
+                {"variable_text": "aid", "entities": [{"text": "Kenya", "role_text": "to"}]},
+            ],
+        },
+        "role_not_resolved",
+    ),
+    "role-raw-text": (
+        _flow_client_over,
+        lambda: _ExtractionLLM(
+            "aid",
+            ExtractedEntity(text="Norway", span="Norway"),
+            ExtractedEntity(text="Kenya", span="Kenya"),
+        ),
+        {"kind": "raw_text", "query": "aid between Norway and Kenya"},
+        "role_not_resolved",
+    ),
+    "source-parsed": (
+        lambda llm: _fertility_client(llm),
+        _ShapeZeroLLM,
+        {
+            "kind": "parsed",
+            "parts": [
+                {**_KENYA_FERTILITY, "sources": [{"text": _SHARED_TABLES}]},
+                _KENYA_FERTILITY,
+            ],
+        },
+        "source_ambiguous",
+    ),
+}
+
+
+def _first_answer(case: str) -> tuple[TestClient, _Closable, list[dict]]:
+    """The client of `case`, its model, and the parts its first answer states, each with
+    the options its kind offers."""
+    make_client, make_llm, request, reason = _CHOICE_CASES[case]
+    llm = _Closable(make_llm())
+    client = make_client(llm)
+    response = client.post("/api/search/resolve", json={"input": request})
+    assert response.status_code == 200, response.text
+    parts = response.json()["parts"]
+    assert parts[0]["no_data"]["reason"] == reason
+    assert parts[0]["no_data"]["options"]
+    return client, llm, parts
+
+
+def _rebuilt_as(part: dict, reason: str) -> dict:
+    """`part` as a rebuild states it: its timing aside, and for a choice kind rebuilt from
+    its facts, its entity refs aside."""
+    stated_afresh = {"timing_ms", *(("entity_refs",) if reason in _CHOICE_KINDS else ())}
+    return {key: value for key, value in part.items() if key not in stated_afresh}
+
+
+_CHOICE_KINDS = frozenset({"unit_not_resolved", "role_not_resolved"})
+
+
+# A raw-text case answers one part, and the role sibling names no source, so only these
+# cases have a sibling listing a source request.
+_SOURCE_LISTING_CASES = ("entity-parsed", "currency-parsed", "source-parsed")
+
+
+@pytest.mark.parametrize(
+    ("case", "sibling_posts"),
+    [
+        *((case, "entry") for case in _CHOICE_CASES),
+        *((case, "source") for case in _SOURCE_LISTING_CASES),
+    ],
+)
+def test_a_choice_part_s_entry_rebuilds_it_beside_a_sibling_with_no_model_call(case, sibling_posts):
+    """Every option kind's entry, posted verbatim beside its sibling's entry or in one of
+    its sibling's source requests, rebuilds the part exactly, entry, restatement and
+    options included, with no model call; the sibling keeps its spec_id."""
+    with _shared_tables_catalogue() if case.startswith("source") else _no_catalogue():
+        client, llm, parts = _first_answer(case)
+        choosing, *siblings = parts
+        if sibling_posts == "entry":
+            request = {"kind": "dataset_resubmit", "entries": [p["entry"] for p in parts]}
+        else:
+            requests = [
+                row["request"]
+                for p in siblings
+                for row in p.get("sources") or ()
+                if "request" in row
+            ]
+            assert requests, f"{case}: no sibling lists a source request"
+            request = requests[0]
+        assert request["entries"][0] == choosing["entry"]
+        assert choosing["entry"]["entry_kind"] == "placeholder"
+        assert "form" in choosing["entry"]
+
+        llm.closed = True
+        rebuilt, *kept = _resubmitted(client, request)
+
+        assert llm.calls == 0
+        reason = choosing["no_data"]["reason"]
+        assert _rebuilt_as(rebuilt, reason) == _rebuilt_as(choosing, reason)
+        if reason in _CHOICE_KINDS:
+            assert rebuilt["entity_refs"] == []
+        if sibling_posts == "entry":
+            for sibling, again in zip(siblings, kept, strict=True):
+                assert (again.get("spec") or {}).get("spec_id") == (sibling.get("spec") or {}).get(
+                    "spec_id"
+                )
+
+
+def test_a_choice_part_posted_as_a_parsed_entry_calls_the_model():
+    """The control: a currency choice posted as a parsed entry of its restatement binds
+    again, so the closed model refuses it, which the rows above would catch."""
+    client, llm, parts = _first_answer("currency-parsed")
+    choosing = parts[0]
+    llm.closed = True
+    entries = [{"entry_kind": "parsed", "part": choosing["restatement"]}, parts[1]["entry"]]
+    _resubmitted(client, {"kind": "dataset_resubmit", "entries": entries})
+    assert llm.calls > 0
+
+
+def test_a_replay_that_fails_restates_the_part_as_its_stub(monkeypatch: pytest.MonkeyPatch):
+    """A resolver read that fails while a sibling's click replays a part's form restates
+    that part as the stub of its reason, and the click answers."""
+    client, llm, parts = _first_answer("entity-parsed")
+
+    async def failed(*args, **kwargs):
+        raise TimeoutError("the resolver read ran out of time")
+
+    monkeypatch.setattr(placeholder_replay, "resolve_parsed_entries", failed)
+    llm.closed = True
+    rebuilt, kept = _resubmitted(
+        client, {"kind": "dataset_resubmit", "entries": [p["entry"] for p in parts]}
+    )
+    assert llm.calls == 0
+    assert rebuilt["no_data"]["reason"] == "entity_ambiguous"
+    assert not rebuilt["no_data"].get("options")
+    assert rebuilt["entity_refs"] == []
+    assert rebuilt["restatement"] == parts[0]["restatement"]
+    assert kept["spec"]["spec_id"] == parts[1]["spec"]["spec_id"]
+
+
+def _stubbed(part: dict, reason: str) -> None:
+    """Assert `part` is the bare stub of `reason`: no options and no entity refs."""
+    assert part["no_data"]["reason"] == reason
+    assert not part["no_data"].get("options")
+    assert part["entity_refs"] == []
+
+
+def _with_form(entry: dict, form: dict) -> dict:
+    return {**entry, "form": form}
+
+
+def test_a_form_whose_replay_reaches_the_model_restates_the_stub():
+    """A placeholder whose form now resolves through a bind, as when data moved under the
+    session, comes back as the stub of its posted reason; the sibling keeps its answer."""
+    client, llm, (choosing, sibling) = _first_answer("entity-parsed")
+    llm.closed = True
+    entries = [_with_form(choosing["entry"], _KENYA_FERTILITY), sibling["entry"]]
+    rebuilt, kept = _resubmitted(client, {"kind": "dataset_resubmit", "entries": entries})
+    assert llm.calls == 0
+    _stubbed(rebuilt, "entity_ambiguous")
+    assert kept["spec"]["spec_id"] == sibling["spec"]["spec_id"]
+
+
+def test_a_form_that_refuses_for_another_reason_restates_the_stub():
+    """A form whose replay refuses for a reason other than its entry's, with no model call
+    and no degraded read, comes back as the stub of the posted reason."""
+    client, llm, (choosing, sibling) = _first_answer("entity-parsed")
+    llm.closed = True
+    form = {"variable_text": _FERTILITY, "entities": [{"text": "Atlantis"}]}
+    entries = [_with_form(choosing["entry"], form), sibling["entry"]]
+    rebuilt, _kept = _resubmitted(client, {"kind": "dataset_resubmit", "entries": entries})
+    assert llm.calls == 0
+    _stubbed(rebuilt, "entity_ambiguous")
+
+
+def test_one_failed_replay_leaves_the_other_replays_rebuilt():
+    """Each form replays apart: one that reaches the model and one whose pin the graph
+    does not hold each restate their stub, and the third rebuilds exactly."""
+    client, llm, (choosing, sibling) = _first_answer("entity-parsed")
+    llm.closed = True
+    unheld = {"variable_text": _FERTILITY, "entities": [{"text": "Congo", "dcid": "country/NOPE"}]}
+    entries = [
+        choosing["entry"],
+        _with_form(choosing["entry"], _KENYA_FERTILITY),
+        _with_form(choosing["entry"], unheld),
+        sibling["entry"],
+    ]
+    rebuilt, reached, failed, kept = _resubmitted(
+        client, {"kind": "dataset_resubmit", "entries": entries}
+    )
+    assert llm.calls == 0
+    assert _rebuilt_as(rebuilt, "entity_ambiguous") == _rebuilt_as(choosing, "entity_ambiguous")
+    _stubbed(reached, "entity_ambiguous")
+    _stubbed(failed, "entity_ambiguous")
+    assert kept["spec"]["spec_id"] == sibling["spec"]["spec_id"]
+
+
+def test_forms_past_the_replay_budget_restate_their_stub():
+    """Forms replay up to the parsed door's part cap (`caps.max_parts`), in entry order;
+    one past it comes back as its stub, and the click answers."""
+    client, llm, (choosing, sibling) = _first_answer("entity-parsed")
+    llm.closed = True
+    entries = [choosing["entry"]] * (SEARCH_MAX_PARTS + 1) + [sibling["entry"]]
+    *rebuilt, past, kept = _resubmitted(client, {"kind": "dataset_resubmit", "entries": entries})
+    assert llm.calls == 0
+    assert len(rebuilt) == SEARCH_MAX_PARTS
+    assert all(part["no_data"]["options"] == choosing["no_data"]["options"] for part in rebuilt)
+    _stubbed(past, "entity_ambiguous")
+    assert kept["spec"]["spec_id"] == sibling["spec"]["spec_id"]
+
+
+@pytest.mark.parametrize(
+    ("case", "edit"),
+    [
+        (
+            "currency-parsed",
+            lambda entry: {**entry, "form": {**entry["form"], "unit_text": "US dollars"}},
+        ),
+        (
+            "role-parsed",
+            lambda entry: {**entry, "direction_readings": [{"Norway": "origin"}]},
+        ),
+    ],
+    ids=["unit-text-resolves", "reading-misses-a-place"],
+)
+def test_choice_facts_the_form_no_longer_bears_out_restate_the_stub(case, edit):
+    """A unit text that no longer refuses, or a reading that does not direct every untold
+    place, restates the part as its stub, and the click answers."""
+    client, llm, parts = _first_answer(case)
+    choosing = parts[0]
+    llm.closed = True
+    entries = [edit(choosing["entry"]), *(part["entry"] for part in parts[1:])]
+    rebuilt, *_ = _resubmitted(client, {"kind": "dataset_resubmit", "entries": entries})
+    assert llm.calls == 0
+    _stubbed(rebuilt, choosing["no_data"]["reason"])
+
+
+def _replay_region(reason: str, *, degraded: bool) -> RegionResult:
+    return RegionResult(
+        variable_text=_FERTILITY,
+        status="no_data",
+        specs=(),
+        no_data_reason=reason,
+        warnings=(),
+        timing_by_step={},
+        degraded=degraded,
+    )
+
+
+@pytest.mark.parametrize(
+    ("reach", "degraded"), [(True, False), (False, True)], ids=["reached", "degraded"]
+)
+def test_a_replay_that_called_the_model_or_read_degraded_restates_the_stub(
+    reach, degraded, monkeypatch: pytest.MonkeyPatch
+):
+    """Each guard alone stubs a replay: one whose leg called the model, though the leg
+    then refused for the entry's own reason, and one whose read degraded."""
+    entry = ResubmitPlaceholderEntry(
+        variable_text=_FERTILITY,
+        status="no_data",
+        reason="entity_ambiguous",
+        form=ParsedPart.model_validate(
+            {"variable_text": _FERTILITY, "entities": [{"text": "Congo"}]}
+        ),
+    )
+
+    async def resolved(entries, *, binder, **_kwargs):
+        if reach:
+            with contextlib.suppress(Exception):
+                await binder.bind(None, llm=None)
+        ((index, _),) = entries
+        return {index: _replay_region("entity_ambiguous", degraded=degraded)}
+
+    monkeypatch.setattr(placeholder_replay, "resolve_parsed_entries", resolved)
+    clients = dict.fromkeys(
+        (
+            "graph",
+            "resolver",
+            "admission",
+            "sdmx",
+            "materialise_graph",
+            "materialise_sdmx",
+            "rate_cache",
+            "population_memo",
+            "place_options_pool",
+            "coverage",
+        )
+    )
+    rebuilt = asyncio.run(
+        placeholder_replay.replayed_regions([(0, entry)], pac=False, deadline=0.0, **clients)
+    )
+    assert rebuilt.regions == {}
+    # A stub that stands on a degraded read is lost; one whose leg reached the model is not.
+    assert rebuilt.lost == (frozenset({0}) if degraded else frozenset())
+
+
+def _done_after_replay(outcome, monkeypatch: pytest.MonkeyPatch) -> DoneEvent:
+    """The `DoneEvent` of a click posting one entity_ambiguous placeholder whose form's
+    replay gives `outcome`: an exception it raises, or the region it returns."""
+
+    async def replayed(entries, **_kwargs):
+        if isinstance(outcome, BaseException):
+            raise outcome
+        ((index, _),) = entries
+        return {index: outcome}
+
+    monkeypatch.setattr(placeholder_replay, "resolve_parsed_entries", replayed)
+    entry = ResubmitPlaceholderEntry(
+        variable_text=_FERTILITY,
+        status="no_data",
+        reason="entity_ambiguous",
+        form=ParsedPart.model_validate(
+            {"variable_text": _FERTILITY, "entities": [{"text": "Congo"}]}
+        ),
+    )
+    graph = FakeGraph()
+    params = EntryParams(
+        deadline=time.monotonic() + 30,
+        max_candidates=5,
+        pac=False,
+        stream_option_coverage=False,
+        include_option_coverage=False,
+        stream_observations=False,
+        include_observations=False,
+        include_skills=False,
+        skills_index=None,
+        coverage=empty_coverage_snapshot(),
+        binder=GeminiBinder(),
+    )
+
+    async def drain() -> list[DoneEvent]:
+        async with scoped_concurrency():
+            events = dataset_resubmit.handle(
+                DatasetResubmitInput(entries=[entry]),
+                graph=graph,
+                resolver=make_resolver(graph),
+                admission=Admission(graph=graph),
+                llm=FakeLLM(),
+                sdmx=FakeSdmxClient(observations={}, availability={}),
+                materialise_graph=None,
+                materialise_sdmx=None,
+                start_ms=0,
+                params=params,
+            )
+            return [event async for event in events if isinstance(event, DoneEvent)]
+
+    (done,) = asyncio.run(drain())
+    return done
+
+
+@pytest.mark.parametrize(
+    ("outcome", "degraded"),
+    [
+        (TimeoutError("the replay ran past the deadline"), True),
+        (_replay_region("entity_not_resolved", degraded=False), False),
+    ],
+    ids=["timed-out", "reason-mismatch"],
+)
+def test_a_stub_standing_on_a_failed_replay_marks_the_leg_degraded(
+    outcome, degraded, monkeypatch: pytest.MonkeyPatch
+):
+    """A replay that ran out of time leaves a stub a later read may not repeat, so the
+    click reports a degraded leg and no cache stores it; a replay that refused for another
+    reason is deterministic, and its stub stays cacheable."""
+    assert _done_after_replay(outcome, monkeypatch).degraded_leg is degraded
+
+
+def test_the_replay_budget_ends_at_the_first_form_past_it(monkeypatch: pytest.MonkeyPatch):
+    """The budget keeps forms in entry order up to the first that would pass it: a smaller
+    form after that one is not replayed either."""
+    monkeypatch.setattr(placeholder_replay.settings(), "max_entities", 2)
+
+    def placeholder(*names: str) -> ResubmitPlaceholderEntry:
+        return ResubmitPlaceholderEntry(
+            variable_text=_FERTILITY,
+            status="no_data",
+            reason="entity_ambiguous",
+            form=ParsedPart.model_validate(
+                {"variable_text": _FERTILITY, "entities": [{"text": name} for name in names]}
+            ),
+        )
+
+    entries = [
+        (0, placeholder("Congo")),
+        (1, placeholder("Kenya", "Norway")),
+        (2, placeholder("Congo")),
+    ]
+    assert [index for index, _ in placeholder_replay.within_budget(entries)] == [0]

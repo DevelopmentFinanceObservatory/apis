@@ -78,7 +78,7 @@ from search.engine.shape import (
     role_names_by_axis,
 )
 from search.heading.departure_fact import UndirectedRule
-from search.models import EntityRoleKey, Entry, RoleAxis
+from search.models import MAX_DIRECTION_READINGS, EntityRoleKey, Entry, RoleAxis
 from search.role_kinds import entity_kind_of, role_takes
 from search.scope.region import (
     REGION_RULE,
@@ -1875,12 +1875,6 @@ def _whole_text(state: ResolveState, texts: list[str]) -> bool:
         and texts[0] not in state.place_sets
         and (texts[0] in state.whole_named or texts[0] in state.whole_listed)
     )
-
-
-# The most readings of an unstated direction a `role_not_resolved` refusal offers. Two sets
-# on a shape with a role on each axis give 2, three give 6, four 14. Past this the refusal
-# offers none and its message stands.
-MAX_DIRECTION_READINGS = 6
 
 
 def direction_readings(state: ResolveState) -> tuple[dict[str, RoleAxis], ...]:

@@ -290,7 +290,7 @@ class RegionResult:
     # The readings of a `role_not_resolved` refusal's unstated directions, each mapping
     # every request text of every set whose direction the question leaves untold to one
     # flow axis (`place_roles.direction_readings`). Empty for every other outcome, past
-    # `place_roles.MAX_DIRECTION_READINGS` readings, and when no reading holds data.
+    # `search.models.request.MAX_DIRECTION_READINGS` readings, and when no reading holds data.
     role_assignments: tuple[Mapping[str, RoleAxis], ...] = ()
     # The denominator the question named and the one the flagged match divides by, set on a
     # `denominator_not_available` refusal after election. `None` on every other outcome.
@@ -461,6 +461,21 @@ class RegionResult:
     # posted part. `None` when `ParsedPart` bounds reject the inputs, on soft-deadline
     # placeholders, and on resubmit identity, candidate and placeholder regions.
     parsed_form: ParsedPart | None = None
+    # Whether the pass that produced this result may have waited on the binder's answer:
+    # False only where the terminal came from the door's source and series-code refusals
+    # (`source_refusal_result`, `source_code_refusal_result`, `empty_scope_result`) or from a
+    # phase that runs before the first binder call (`pipeline._BINDER_FREE_PHASES`). Such a
+    # refusal is decided by reads, so its parsed form resolves to it again with no model call
+    # (`sources.wire._part_entry`).
+    binder_awaited: bool = True
+    # The roles the places of a `unit_not_resolved` refusal were bound on when its unit text
+    # was read (`unit.bind.bind_unit_text`), which a rebuilt part reads its currencies under
+    # again. Empty for every other outcome.
+    unit_bound_roles: frozenset[EntityRoleKey] = frozenset()
+    # A dataset_resubmit placeholder's part rebuilt with no place read: a stub, or a choice
+    # its posted facts restate (`entry.placeholder_replay.choice_region`). Its part states
+    # no entity refs (`Part.entity_refs` empty), since it binds no place.
+    refs_unread: bool = False
     # The leg's part is compared with the others (`ParsedPart.separate`), so the fold
     # (`same_shape.fold_key`) keeps it its own part.
     separate: bool = False
@@ -655,6 +670,7 @@ def source_refusal_result(
         no_data_reason=refusal.reason,
         warnings=(),
         timing_by_step=dict(timing_by_step),
+        binder_awaited=False,
         source_terms=refusal.terms,
         ambiguous_sources=refusal.ambiguous,
     )
@@ -683,6 +699,7 @@ def source_code_refusal_result(
         no_data_reason=refusal.reason,
         warnings=warnings,
         timing_by_step=dict(timing_by_step),
+        binder_awaited=False,
         llm_usage=llm_usage,
         source_terms=(refusal.code,),
         ambiguous_sources=ambiguous,
@@ -703,6 +720,7 @@ def empty_scope_result(
         no_data_reason="qualifier_not_bound",
         warnings=(),
         timing_by_step=dict(timing_by_step),
+        binder_awaited=False,
         source_scope=scope,
     )
 
