@@ -1,14 +1,15 @@
 from __future__ import annotations
 
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import Field
 
 from dfo_platform import WarningSeverity
 
 from .base import StrictModel
+from .entity import EntityGroup
 from .identity import IdentityString
-from .vocab import MeasureAskedKind, WindowAskedKind
+from .vocab import MeasureAskedKind, RoleAxis, UndirectedRule, WindowAskedKind
 
 # The datasets the code index declares, the most a request excludes. A test pins the
 # relation.
@@ -29,6 +30,27 @@ MAX_MEASURE_ID_CHARS = 64
 # The reading warnings a part records, and the longest message one states.
 MAX_ASKED_WARNINGS = 8
 MAX_ASKED_WARNING_CHARS = 1000
+# The words of a question some declared dataset notes, and the longest one. A test pins both
+# against the words the code index's datasets declare (`DatasetDeclaration.noted_words`).
+MAX_NOTED_WORDS = 8
+MAX_NOTED_WORD_CHARS = 100
+# The group labels of an answer whose question words a part records, one per role of its
+# Spec and one per set it names, and the longest label or words it records. An entry over a bound is left out.
+MAX_ASKED_NAMES = 8
+MAX_ASKED_NAME_CHARS = 200
+# The totals a side read whole binds, a union of totals at most ("all donors" binds two).
+MAX_SIDE_ENTITIES = 8
+# The whole populations a part's texts name, and the parties each names.
+MAX_ASKED_POPULATIONS = 8
+MAX_POPULATION_PARTIES = 32
+# The places a part binds for the one text it names without a direction, and the datasets
+# that declare them a provider.
+MAX_UNDIRECTED_PLACES = 64
+MAX_DECLARING_DATASETS = 32
+# The sets a part's question named whose members a role binds beside other places, and the
+# members each holds, as many as a role binds.
+MAX_ASKED_SETS = 8
+MAX_SET_MEMBERS = 1024
 
 # The warning codes about how the question was read that no identity re-read raises, which
 # a part's `asked` carries so a rebuilt part states them again (`PartAsked.warnings`): the
@@ -154,6 +176,177 @@ class AskedMeasure(StrictModel):
     )
 
 
+type AskedName = Annotated[str, Field(min_length=1, max_length=MAX_ASKED_NAME_CHARS)]
+type AskedNotedWord = Annotated[str, Field(min_length=1, max_length=MAX_NOTED_WORD_CHARS)]
+
+
+class AskedSide(StrictModel):
+    """A flow side an answer reads as its whole population though the question named nothing
+    on it, with the totals its identity binds there."""
+
+    axis: RoleAxis = Field(description="the flow side: origin or destination")
+    entities: list[IdentityString] = Field(
+        min_length=1,
+        max_length=MAX_SIDE_ENTITIES,
+        description="the entity dcids the answer's identity binds on the side, sorted",
+    )
+
+
+class AskedSet(StrictModel):
+    """A set the question named ("Africa") whose every member a role of the answer binds
+    beside other places, so a member without values counts against the set."""
+
+    role: IdentityString = Field(description="the identity role key that binds the members")
+    group: EntityGroup = Field(description="the set: its label, and its graph node or registry id")
+    members: list[IdentityString] = Field(
+        min_length=1, max_length=MAX_SET_MEMBERS, description="the set's members, sorted"
+    )
+    named_alone: list[IdentityString] = Field(
+        default_factory=list,
+        max_length=MAX_SET_MEMBERS,
+        description="the members the question also named on their own on the role, sorted",
+    )
+
+
+class AskedPopulation(StrictModel):
+    """A whole population a text of the question named, such as "all donors"."""
+
+    words: AskedName = Field(description="the question's words for it")
+    parties: list[IdentityString] = Field(
+        min_length=1,
+        max_length=MAX_POPULATION_PARTIES,
+        description=(
+            "the parties it names: the totals of the whole set its phrase names, else the one "
+            "party its words resolved to"
+        ),
+    )
+
+
+class AskedDirection(StrictModel):
+    """The place a question named without a direction, and the flow side and reason the
+    answer read it on, as its direction_inferred departure states them."""
+
+    words: AskedName = Field(description="the question's words for the place")
+    places: list[IdentityString] = Field(
+        min_length=1,
+        max_length=MAX_UNDIRECTED_PLACES,
+        description="the places the answer binds for those words",
+    )
+    axis: RoleAxis = Field(description="the flow side the answer reads the place on")
+    read_by: UndirectedRule = Field(
+        description=(
+            "why: 'complement', the question names the other side; 'operation', its operation "
+            "looks across the other side; 'declaration', a dataset lists the place among its "
+            "providers; 'coverage', only that side holds data at the place"
+        )
+    )
+    listed_by: list[IdentityString] = Field(
+        default_factory=list,
+        max_length=MAX_DECLARING_DATASETS,
+        description=(
+            "for 'declaration', the datasets, by provenance dcid, that list the place among "
+            "their providers. [] for another reason"
+        ),
+    )
+    listed_label: AskedName | None = Field(
+        default=None,
+        description=(
+            "for 'declaration', the name of the dataset the answer cited, which a rebuilt part "
+            "cites where it serves none of listed_by. None for another reason"
+        ),
+    )
+
+
+class AskedQuestion(StrictModel):
+    """What a part's question gave its departures and dataset notes, beyond its identity. A
+    rebuilt part states its departures from it against the identity it then answers: a
+    switch to another dataset states what a fresh question answered from that dataset
+    would, and an untouched part states what it stated."""
+
+    members_in_words: bool = Field(
+        default=False,
+        description=(
+            "whether the question was asked in words, so a side read whole offers its members "
+            "with an each phrase ('for each donor'); false on the parsed door, which offers "
+            "open_roles"
+        ),
+    )
+    entity_words: dict[AskedName, AskedName] = Field(
+        default_factory=dict,
+        max_length=MAX_ASKED_NAMES,
+        description=(
+            "the question's words for each group the answer names, keyed by the group's label "
+            "(EntityGroup.label), which its departures quote ('official donors' for "
+            "'official donors (DAC)'). A group absent here is quoted by its label"
+        ),
+    )
+    named_sides: list[RoleAxis] = Field(
+        default_factory=list,
+        max_length=2,
+        description=(
+            "the flow sides the question named a place, a group or a population on, or asked "
+            "every member of. A side read whole that is absent here states that nothing was "
+            "named on it, on whichever dataset the part reads"
+        ),
+    )
+    whole_sides: list[AskedSide] = Field(
+        default_factory=list,
+        max_length=2,
+        description=(
+            "each side the answer reads whole that is absent from named_sides, with the "
+            "totals its identity binds there. An edit binding other totals on such a side "
+            "names it, so the rebuilt part no longer states that nothing was named there"
+        ),
+    )
+    dataset: IdentityString | None = Field(
+        default=None,
+        description=(
+            "the dataset the code index elects for the answer's family, whose totals "
+            "whole_sides holds. An edit compares a side's totals with whole_sides only while "
+            "the part reads this dataset; a measure edit to another dataset binds that "
+            "dataset's totals, which name nothing. None where the index elects none"
+        ),
+    )
+    named_sets: list[AskedSet] = Field(
+        default_factory=list,
+        max_length=MAX_ASKED_SETS,
+        description=(
+            "each set the question named whose every member a role binds beside other "
+            "places; a rebuilt part whose role still binds every member counts a member "
+            "without values against the set (entity_unavailable), as the first answer did"
+        ),
+    )
+    whole_named: list[AskedPopulation] = Field(
+        default_factory=list,
+        max_length=MAX_ASKED_POPULATIONS,
+        description=(
+            "each whole population a text of the question named; a part whose dataset "
+            "publishes no total of one states so (whole_total_unpublished)"
+        ),
+    )
+    undirected: AskedDirection | None = Field(
+        default=None,
+        description=(
+            "the place named without a direction that the answer states it read on one side "
+            "(direction_inferred); a rebuilt part states it while its identity still binds "
+            "the place on that side. None where the answer states none"
+        ),
+    )
+    noted_words: list[AskedNotedWord] | None = Field(
+        default=None,
+        min_length=1,
+        max_length=MAX_NOTED_WORDS,
+        description=(
+            "the words of the question some declared dataset notes, such as 'aid', which ONE "
+            "Data Climate Finance notes since its figures count other official flows as well "
+            "as ODA. The answer states the note each dataset it reads declares on these words, "
+            "so a switch to another publisher states that publisher's note, and a switch to a "
+            "dataset noting none of them states none. None when the question states no such "
+            "word"
+        ),
+    )
+
+
 class PartAsked(StrictModel):
     """What the request asked of an answer's measure and window, and the datasets it
     excluded, beside what the answer reads. Kept outside the identity and its `spec_id`."""
@@ -206,5 +399,16 @@ class PartAsked(StrictModel):
             "rebuilt part states again while it answers the same measure (AskedWarning). A "
             "switch and an edit carry them, as excluded_datasets. [] when the answer "
             "states none"
+        ),
+    )
+    question: AskedQuestion | None = Field(
+        default=None,
+        description=(
+            "what the question gave the answer's departures and dataset notes "
+            "(AskedQuestion), which a rebuilt part reads them from again, with no model call, "
+            "against the identity it then answers. Present on every part a raw-text or "
+            "parsed question answered, carried by a switch and an edit as excluded_datasets "
+            "are. None, and absent from the response, on a part a bare identity or candidate "
+            "post built, which states its departures without the question's words"
         ),
     )

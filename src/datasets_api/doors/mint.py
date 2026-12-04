@@ -181,7 +181,7 @@ async def _mint_response(body: MintRequest, *, deps: Deps, background: bool) -> 
             raise
         except OperationSubmitted as submitted:
             # A deferred 202 is a successful outcome, not a refusal.
-            submitted_resource = operation_submitted_resource(submitted, now=deps.now())
+            submitted_resource = operation_submitted_resource(submitted)
     if submitted_resource is not None:
         assert submitted_resource.operation.poll is not None
         return JSONResponse(

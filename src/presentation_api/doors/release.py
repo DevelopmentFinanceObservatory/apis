@@ -1,5 +1,5 @@
 """The release door serves the pinned catalogue's schemas, member types, constraint IDs,
-and retry modes. Clients resolve the envelope schema's component `$ref`s against
+retry modes, and chart limits. Clients resolve the envelope schema's component `$ref`s against
 `component_schemas`.
 
 The route is read-only and uses the in-memory release loaded at startup.
@@ -16,6 +16,7 @@ from fastapi import APIRouter, FastAPI
 from fastapi.responses import JSONResponse
 
 from assembler.catalogue import BakedReleaseRegistry, CatalogueRelease
+from assembler.limits import chart_limits
 from assembler.ports import ReleaseRegistry
 from dfo_platform import ProblemSpec
 from dfo_platform.doors import DoorContribution
@@ -51,6 +52,7 @@ def release_document(
         },
         "intent_schemas_tolerant": dict(release.intent_schemas_tolerant),
         "minimal_intents": dict(release.minimal_intents),
+        "limits": chart_limits(release),
     }
 
 

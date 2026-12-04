@@ -481,3 +481,72 @@ class TestFacetProbeSemaphore:
             )
         elapsed = time.monotonic() - start
         assert elapsed < 0.05
+
+
+@pytest.mark.parametrize(
+    ("total", "chunk"),
+    [(5, 4), (9, 8), (12, 8), (20, 8), (6, 2), (5, 1)],
+    ids=["small", "reserve-1", "mid", "default", "narrow-chunk", "chunk-1"],
+)
+def test_waited_gets_reach_the_configured_total_once_unwaited_claims_hold_the_ordinary_slots(
+    total: int, chunk: int
+) -> None:
+    """Reads whose callers left hold every ordinary slot, and GETs a caller waits on take the
+    reserve past them. The most in flight is the configured total, for the small setting and
+    the default alike: the cap is reachable, and no GET is admitted past it."""
+    from dc_sdmx import GetClaim, claiming
+    from search.engine.clients.sdmx import total_slots
+
+    slots = total_slots(total, chunk)
+    left = [GetClaim(waited=True) for _ in range(total)]
+    taken = 0
+    for claim in left:
+        with claiming(claim):
+            if not slots.acquire(blocking=False):
+                break
+        taken += 1
+        claim.waited = False
+    while True:
+        with claiming(GetClaim(waited=True)):
+            if not slots.acquire(blocking=False):
+                break
+        taken += 1
+
+    assert taken == slots.held() == total
+
+
+@pytest.mark.parametrize("total", [9, 10, 12, 20])
+def test_ordinary_sdmx_gets_keep_the_chunk_width(total: int) -> None:
+    """GETs under no claim take every ordinary slot, and that is never fewer than one chunked
+    call's width."""
+    from search.engine.clients.sdmx import total_slots
+
+    chunk = 8
+    slots = total_slots(total, chunk)
+    taken = 0
+    while slots.acquire(blocking=False):
+        taken += 1
+
+    assert taken >= chunk
+
+
+@pytest.mark.parametrize(("total", "chunk"), [(9, 8), (12, 8), (20, 8), (6, 2), (5, 1)])
+def test_unwaited_sdmx_gets_cannot_take_the_reserve(total: int, chunk: int) -> None:
+    """GETs no caller waits on stop a reserve short of the ordinary slots, so the reserve stays
+    free, and a GET a caller waits on still gets a slot."""
+    from dc_sdmx import GetClaim, claiming
+    from materialise.place_scope import AWAITED_RESERVE
+    from search.engine.clients.sdmx import total_slots
+
+    slots = total_slots(total, chunk)
+    taken = 0
+    while True:
+        with claiming(GetClaim(waited=False)):
+            if not slots.acquire(blocking=False):
+                break
+        taken += 1
+    reserve = min(AWAITED_RESERVE, total - chunk, (total - 1) // 2)
+
+    assert taken == total - 2 * reserve >= 1
+    with claiming(GetClaim(waited=True)):
+        assert slots.acquire(blocking=False)

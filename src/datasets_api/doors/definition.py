@@ -858,7 +858,7 @@ async def _get_definition_impl(id: str, request: Request, *, deps: Deps) -> Resp
                 record_manifest(answer.manifest)
             except OperationSubmitted as submitted:
                 # Treat a 202 submission as a successful `door_call` outcome.
-                submitted_resource = operation_submitted_resource(submitted, now=deps.now())
+                submitted_resource = operation_submitted_resource(submitted)
     if submitted_resource is not None:
         assert submitted_resource.operation.poll is not None
         return JSONResponse(

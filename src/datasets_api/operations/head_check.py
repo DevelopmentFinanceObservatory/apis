@@ -14,31 +14,41 @@ confirmation makes it current for every rendering it holds. A rebuild advances i
 that holds the check's rendering, and a reader of a rendering that version lacks takes the
 in-request path, which renders it from the stored frame.
 
-`create_or_get` shares the row across readers and instances. A `done` row resets under a new
-`submission_count`, so its task takes a new name and a head the last check confirmed is checked
-again once it passes the window once more. A new row or a reset leaves
-`1 / HEAD_CHECK_HEADROOM_SHARE` of `operation_backlog_max` free, so checks never fill the
+`create_or_join` shares the row across readers and instances. A `done` row, a retryable failed one
+and an abandoned one reset under a new `submission_count`, so its task takes a new name and a head
+the last check confirmed is checked again once it passes the window once more. A new row or a reset
+leaves `1 / HEAD_CHECK_HEADROOM_SHARE` of `operation_backlog_max` free, so checks never fill the
 backlog that callers waiting on an export need.
 
-The read that inserted or reset the row records it in the request (the `head_check` phase) and
-hands its task create to the surface's `TaskCreatePool` (`operations.task_create_pool`), which
-creates it on a pool thread waiting at most `HEAD_CHECK_ENQUEUE_TIMEOUT_SECONDS` while the read
-builds the rest of its answer, and states `pending`. The door joins the create before its
-response leaves (`task_create_pool.joining_creates`, the `head_check_join` phase), at most until
-that deadline, so the create runs while the request holds the instance's CPU. A read outside
-such a door creates the task in the request and states what the create left. A pool already full
-refuses the create, and the read states `stale`. A create that fails, times out, outlives the
-join, or never runs leaves the row undispatched. Nobody polls a check, so the poll's enqueue
-recovery never runs for it. A later read retries the create once the row has waited
+Every read records or joins the row in the request (the `head_check` phase). The read the store
+reports as the row's writer (`OperationStore.create_or_join`), since its transaction inserted or
+reset the row, hands its task create to the surface's `TaskCreatePool`
+(`operations.task_create_pool`), which creates it on a pool thread waiting at most
+`HEAD_CHECK_ENQUEUE_TIMEOUT_SECONDS` while the read builds the rest of its answer. The door joins
+the create before its response leaves (`task_create_pool.joining_creates`, the `head_check_join`
+phase), at most until that deadline, so the create runs while the request holds the instance's
+CPU. A read outside such a door creates the task in the request. A create that fails, times out,
+outlives the join, is refused by a full pool, or never runs leaves the row undispatched. A later
+read, or a poll of the check's id (`doors.meta`), retries the create once the row has waited
 `ENQUEUE_RECOVERY_SECONDS`, after claiming that retry in the store (`claim_dispatch_retry`), so
-one read per recovery interval retries it across instances, and during an outage each spec costs
-one short create per interval.
+one read or poll per recovery interval retries it across instances, and during an outage each
+spec costs one short create per interval.
+
+The freshness a read states is a function of the row it last saw and the database's clock in
+the statement that read it (`head_check_state`, `Operation.read_at`), the clock that stamped
+the row, so every read of one row at one instant states the same, in any request or instance,
+whatever its process clock. A check whose task is created, or whose submission is younger than
+`ENQUEUE_RECOVERY_SECONDS`, the time its create is given, states `pending`; one whose task is
+still not created past that time states `stale`, and so does a read that could record no check.
+A create that failed fast or that a full pool refused therefore states `pending` until its
+submission is `ENQUEUE_RECOVERY_SECONDS` old, as the poll's recovery treats the row, then `stale`
+until a retry creates the task.
 
 A check that failed for good (a deterministic refusal, `over_ceiling` for one) stays `failed`
 until retention deletes it, so the read sends the call to the work executor, which judges the
 head in the request and answers the refusal.
-A full backlog, a store error, or a full pool logs and answers `stale`, and a failed task create
-logs on the pool thread; none of them fails the read.
+A full backlog or a store error logs and answers `stale`, a full pool logs, and a failed task
+create logs on the pool thread; none of them fails the read.
 
 An analysis root under `latest: "stored"` judges the head by the same rules
 (`current.stored_head_version`), and a dataset with no servable head queues this same operation
@@ -50,7 +60,7 @@ from __future__ import annotations
 
 import functools
 import logging
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Literal
 
 from datasets_api.mint_models import MintOptions
@@ -58,11 +68,17 @@ from datasets_api.operation_store import (
     Operation,
     OperationBacklogFull,
     OperationStore,
-    compute_operation_id,
 )
-from datasets_api.operations.dispatch import ENQUEUE_RECOVERY_SECONDS, dispatch_if_due
+from datasets_api.operations.dispatch import (
+    ENQUEUE_RECOVERY_SECONDS,
+    dispatch_if_due,
+    retry_claimable,
+)
 from datasets_api.operations.task_client import TaskClient
-from datasets_api.operations.task_create_pool import TaskCreates, offered_creates
+from datasets_api.operations.task_create_pool import (
+    TaskCreates,
+    offered_creates,
+)
 from datasets_api.origin import catalogue_build_id
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.timings import phase
@@ -71,8 +87,9 @@ from series_coverage.index import Estimate
 logger = logging.getLogger(__name__)
 
 # What `x-dfo-freshness` states about a served head. `current`: confirmed inside the recheck
-# window. `pending`: past it, and its check is pending or running. `stale`: past it, and no
-# check is running.
+# window. `pending`: past it, and its check is running, or pending with its task created or its
+# submission younger than `ENQUEUE_RECOVERY_SECONDS`. `stale`: past it, and no check could be
+# recorded or its task is still not created that long after submission.
 type HeadFreshness = Literal["current", "pending", "stale"]
 
 # What a read learns of its head's check: the freshness it states, or `failed` for a check that
@@ -117,9 +134,8 @@ def submit_head_check(
 ) -> HeadCheckState:
     """Record or join the head check of `subject_id`, hand its task create to `task_creates`
     when this read wrote the row or claimed the retry of a lost create, and return what the
-    served head states: `pending` while the check is pending or running with its task created
-    or handed off, `stale` when it could not be submitted or its task is not created, and
-    `failed` when it failed."""
+    served head states: the row's `head_check_state`, or `stale` when no check could be
+    recorded."""
     try:
         state, _operation = request_head_check(
             subject_id=subject_id,
@@ -155,14 +171,13 @@ def request_head_check(
     backlog_max: int,
     task_creates: TaskCreates,
 ) -> tuple[HeadCheckState, Operation]:
-    """The state a read past the recheck window states for `subject_id`'s head and the check's
-    row as the read left it. The row is recorded or joined in the request (the `head_check`
-    phase), and its task create, when this read is due to make it, is handed to
-    `task_creates` and recorded for the door to join (`task_create_pool.offered_creates`), so
-    the create runs beside the rest of the read. A create still running states `pending`, one
-    already settled states what it left (`head_check_state`), and one `task_creates` refused
-    leaves the row undispatched and states `stale`. With no door to join it, the read creates
-    the task itself and states what the create left.
+    """The state a read past the recheck window states for `subject_id`'s head and the check's row
+    as the read last saw it, judged on the store's clock when it read the row. The row is recorded
+    or joined in the request (the `head_check` phase), and its task create, when this read is due to
+    make it, is handed to `task_creates` and recorded for the door to join
+    (`task_create_pool.offered_creates`), so the create runs beside the rest of the read. The read
+    states the row as it recorded it (`head_check_state`), whatever the create does after. With no
+    door to join it, the read creates the task itself and states the row the create left.
 
     Raises:
         OperationBacklogFull: The backlog leaves no room for a new row.
@@ -176,7 +191,7 @@ def request_head_check(
             backlog_max=backlog_max,
         )
     if not due:
-        return head_check_state(operation), operation
+        return head_check_state(operation, operation.read_at), operation
     create = functools.partial(
         dispatch_if_due,
         operation,
@@ -189,23 +204,18 @@ def request_head_check(
         # No door joins a handed-off create, so the read creates it, as `InlineTaskCreates`.
         with phase("head_check"):
             dispatched = create()
-        return head_check_state(dispatched), dispatched
+        return head_check_state(dispatched, dispatched.read_at), dispatched
     with phase("head_check"):
         future = task_creates.offer(create)
     if future is None:
         logger.warning(
             "Datasets head check for %r recorded but its task create was not queued; a later "
-            "read retries it; serving the head as stale",
+            "read retries it",
             subject_id,
         )
-        return "stale", operation
-    if future.done():
-        if future.cancelled() or future.exception() is not None:
-            return "stale", operation
-        dispatched = future.result()
-        return head_check_state(dispatched), dispatched
-    offered.add(future, timeout=HEAD_CHECK_ENQUEUE_TIMEOUT_SECONDS)
-    return "pending", operation
+    else:
+        offered.add(future, timeout=HEAD_CHECK_ENQUEUE_TIMEOUT_SECONDS)
+    return head_check_state(operation, operation.read_at), operation
 
 
 def head_check_operation(
@@ -251,44 +261,55 @@ def _record(
     backlog_max: int,
 ) -> tuple[Operation, bool]:
     """The head check row of `subject_id`, recorded or joined, and whether this read is due to
-    create its task: the row is `pending` with no recorded dispatch, and this read inserted or
-    reset it or claimed the retry of its lost create."""
-    identity = head_check_identity(subject_id)
-    options = HEAD_CHECK_OPTIONS.model_dump(mode="json")
-    build_id = catalogue_build_id()
-    before = operation_store.get(
-        compute_operation_id(
-            request_identity=identity, origin_catalogue_build_id=build_id, options=options
-        )
-    )
-    operation = operation_store.create_or_get(
-        request_identity=identity,
-        options=options,
+    create its task: this read inserted or reset the row, by the store's word
+    (`create_or_join`), or found it `pending` with no recorded dispatch and claimed the retry of
+    its lost create. A claim the store cannot answer is logged and leaves the row as read, so
+    the read answers from it."""
+    operation, wrote = operation_store.create_or_join(
+        request_identity=head_check_identity(subject_id),
+        options=HEAD_CHECK_OPTIONS.model_dump(mode="json"),
         coverage_stamp=coverage_stamp,
-        origin_catalogue_build_id=build_id,
+        origin_catalogue_build_id=catalogue_build_id(),
         estimate=_ZERO_ESTIMATE,
         headroom=backlog_max // HEAD_CHECK_HEADROOM_SHARE,
     )
-    if operation.state != "pending" or operation.dispatched_at is not None:
-        return operation, False
-    # A new row, or a reset under a new submission, is this read's to create a task for.
-    if before is None or before.submission_count != operation.submission_count:
+    if wrote:
         return operation, True
-    claimed = operation_store.claim_dispatch_retry(
-        operation.id, submission_count=operation.submission_count, retry_after=_RECOVERY
-    )
+    if not retry_claimable(operation):
+        return operation, False
+    try:
+        claimed = operation_store.claim_dispatch_retry(
+            operation.id, submission_count=operation.submission_count, retry_after=_RECOVERY
+        )
+    except DatasetsStoreUnavailable:
+        logger.warning(
+            "Datasets head check %r: claiming the retry of its lost task create failed; a later "
+            "read retries it",
+            operation.id,
+            exc_info=True,
+        )
+        return operation, False
     if claimed is None:
         return operation, False
     return claimed, True
 
 
-def head_check_state(operation: Operation) -> HeadCheckState:
-    """`failed` for a failed check; `stale` for one pending whose task create has not returned;
-    `pending` for one running, pending with its task created, or done since the head was
-    read."""
+def head_check_state(operation: Operation, now: datetime) -> HeadCheckState:
+    """What a read at `now` states of a head check row: `failed` for a failed check; `stale`
+    for one pending with no task created whose submission is more than
+    `ENQUEUE_RECOVERY_SECONDS` old, the instant its first retry becomes claimable; `pending`
+    for one running, done since the head was read, pending with its task created, or pending
+    with a submission younger than that, whose create may still be running. `now` is the
+    clock that stamped `submitted_at`, the database's on a live store, read in the statement
+    that read the row (`Operation.read_at`), so no process clock, early read or lock wait
+    moves the boundary."""
     if operation.state == "failed":
         return "failed"
-    if operation.state == "pending" and operation.dispatched_at is None:
+    if (
+        operation.state == "pending"
+        and operation.dispatched_at is None
+        and operation.submitted_at < now - _RECOVERY
+    ):
         return "stale"
     return "pending"
 

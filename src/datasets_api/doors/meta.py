@@ -58,10 +58,12 @@ nothing will finish it:
 A `running` row whose lease has ended while a later delivery is due polls as `running`, and the
 poll writes nothing: the task's next delivery claims the row.
 
-A poll of a `pending` row whose submission records no dispatch and is older than
-`ENQUEUE_RECOVERY_SECONDS` recovers the enqueue: `dispatch_if_due` creates the task again
-under the same name, `AlreadyExists` counting as success, and records `dispatched_at`. A
-failed create is logged, and the caller's next poll tries again.
+A poll of a `pending` row whose submission records no dispatch recovers the enqueue once the row
+has waited `ENQUEUE_RECOVERY_SECONDS`: it claims the retry in the store
+(`claim_dispatch_retry`), which one poll or read per interval wins across instances, and
+`dispatch_if_due` creates the task again under the same name, `AlreadyExists` counting as
+success, and records `dispatched_at`. A failed create is logged, and a poll past the next
+interval tries again.
 """
 
 from __future__ import annotations
@@ -101,7 +103,7 @@ from datasets_api.operation_store import (
     OperationBacklogFull,
     OperationStore,
 )
-from datasets_api.operations.dispatch import ENQUEUE_RECOVERY_SECONDS, dispatch_if_due
+from datasets_api.operations.dispatch import claim_and_dispatch
 from datasets_api.operations.submit import poll_interval_ms, retry_after_headers
 from datasets_api.operations.task_client import (
     TaskClient,
@@ -361,9 +363,11 @@ def _resolve_operation(
     operation = operation_store.get(operation_id)
     if operation is None:
         raise OperationNotFound(operation_id=operation_id)
-    polled_at = now()
+    # Each row is judged on the store's clock when the store read it (`Operation.read_at`),
+    # the clock that stamped it, so a poll on an instance whose clock is skewed answers as every
+    # other.
     if operation.abandoned(
-        polled_at, deadline=timedelta(seconds=settings.operation_deadline_seconds)
+        operation.read_at, deadline=timedelta(seconds=settings.operation_deadline_seconds)
     ):
         operation = operation_store.abandon(
             operation.id, attempt=operation.attempt_count
@@ -371,15 +375,16 @@ def _resolve_operation(
         if operation is None:
             raise OperationNotFound(operation_id=operation_id)
     if task_client is not None:
-        operation = dispatch_if_due(
-            operation,
-            operation_store=operation_store,
-            task_client=task_client,
-            older_than=polled_at - timedelta(seconds=ENQUEUE_RECOVERY_SECONDS),
+        # One caller per recovery interval retries a lost create, across polls and the reads
+        # that share the row (`operations.head_check`), so the claim goes first.
+        retried = claim_and_dispatch(
+            operation, operation_store=operation_store, task_client=task_client
         )
+        if retried is not None:
+            operation = retried
 
     if operation.state in ("pending", "running"):
-        return _progress(operation, now=polled_at)
+        return _progress(operation, now=operation.read_at)
     if operation.state == "failed":
         raise _failed(operation)
 
@@ -421,7 +426,7 @@ def _resolve_operation(
     if current is None:
         raise OperationNotFound(operation_id=operation.id)
     if current.state in ("pending", "running"):
-        return _progress(current, now=polled_at)
+        return _progress(current, now=current.read_at)
     if current.state == "failed":
         raise _failed(current)
     # Done again after a resubmit re-ran it: the next poll reads the new completion.

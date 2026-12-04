@@ -15,6 +15,7 @@ from datasets_api import kinds
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.mint_models import MintOptions
 from datasets_api.operation_store import LiveOperationStore, compute_operation_id
+from datasets_api.operations.dispatch import ENQUEUE_RECOVERY_SECONDS
 from datasets_api.operations.submit import (
     OPERATION_POLL_MAX_MS,
     OPERATION_SUBMIT_RETRY_AFTER_MS,
@@ -22,6 +23,7 @@ from datasets_api.operations.submit import (
     submit_over_budget,
 )
 from datasets_api.operations.task_client import ENQUEUE_TIMEOUT_SECONDS, FakeTaskClient
+from datasets_api.store_errors import DatasetsStoreUnavailable
 from dc_sdmx import SdmxClient
 from materialise.errors import OverCeilingError
 from materialise.trace import UNKNOWN_FAMILY
@@ -33,7 +35,11 @@ from tests.origin_catalogue.fake_catalogue import FakeCatalogue
 
 from ._app_factories import make_client
 from ._artifact_doubles import FakeArtifactStore
-from ._operation_store import FakeOperationDatasetStore
+from ._operation_store import (
+    CutInOperationStore,
+    FakeOperationDatasetStore,
+    losing_the_first_create,
+)
 from ._snapshot_doubles import FakeSnapshotReader
 from ._version_record_store import TEST_BASIS
 from .conftest import FakeDatasetStore
@@ -127,17 +133,39 @@ def test_over_budget_mint_returns_202_with_location_and_pending_status(
 def test_a_submission_joining_a_long_running_operation_gets_the_slow_pacing(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """The operation was created ten minutes ago, so the 202 carries the capped interval."""
+    """The operation was created ten minutes ago, so the 202 carries the capped interval. The
+    age is the row's on the store's clock when the joining submission read it."""
     _force_mint_over_budget(monkeypatch)
-    created = datetime.now(UTC) - timedelta(minutes=10)
-    operation_store = LiveOperationStore(store=FakeOperationDatasetStore(), now=lambda: created)
+    clock = {"t": datetime.now(UTC) - timedelta(minutes=10)}
+    operation_store = LiveOperationStore(store=FakeOperationDatasetStore(), now=lambda: clock["t"])
     client = _client(operation_store=operation_store, task_client=FakeTaskClient())
+    created = client.post("/api/datasets", json=_HAPPY_PATH_BODY)
+    assert created.status_code == 202, created.text
+    clock["t"] += timedelta(minutes=10)
 
     resp = client.post("/api/datasets", json=_HAPPY_PATH_BODY)
 
     assert resp.status_code == 202, resp.text
     assert resp.json()["operation"]["retry_after_ms"] == OPERATION_POLL_MAX_MS
     assert resp.headers["retry-after"] == str(OPERATION_POLL_MAX_MS // 1000)
+
+
+def test_a_new_submission_is_paced_on_the_stores_clock_whatever_the_instances(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """The store's clock runs ten minutes behind the instance's. The 202 of a submission that
+    created its row paces it as new, at the floor, since its age is read on the clock that
+    stamped it."""
+    _force_mint_over_budget(monkeypatch)
+    operation_store = LiveOperationStore(
+        store=FakeOperationDatasetStore(clock=lambda: datetime.now(UTC) - timedelta(minutes=10))
+    )
+    client = _client(operation_store=operation_store, task_client=FakeTaskClient())
+
+    resp = client.post("/api/datasets", json=_HAPPY_PATH_BODY)
+
+    assert resp.status_code == 202, resp.text
+    assert resp.json()["operation"]["retry_after_ms"] == OPERATION_SUBMIT_RETRY_AFTER_MS
 
 
 def test_over_budget_role_bearing_mint_with_no_bound_entity_is_submitted(
@@ -394,8 +422,11 @@ def test_enqueue_failure_never_fails_an_operation_a_worker_is_running() -> None:
 
 
 def test_resubmit_of_a_never_dispatched_pending_row_enqueues_it() -> None:
-    """A pending row with no recorded dispatch gets its task, under the same name, on resubmit."""
-    operation_store = _operation_store()
+    """A pending row with no recorded dispatch gets its task, under the same name, from the
+    first resubmit once its create has waited out the recovery interval, and from none
+    before."""
+    clock = {"t": datetime(2026, 1, 1, tzinfo=UTC)}
+    operation_store = LiveOperationStore(store=FakeOperationDatasetStore(), now=lambda: clock["t"])
     options = MintOptions()
     estimate = Estimate(rows=10, requests=1)
     stamp = "cov_stamp_1"
@@ -412,6 +443,11 @@ def test_resubmit_of_a_never_dispatched_pending_row_enqueues_it() -> None:
     assert operation.state == "pending"
 
     task_client = FakeTaskClient()
+    _submit(operation_store=operation_store, task_client=task_client, options=options, stamp=stamp)
+    assert task_client.enqueued == []
+
+    clock["t"] += timedelta(seconds=ENQUEUE_RECOVERY_SECONDS + 1)
+    _submit(operation_store=operation_store, task_client=task_client, options=options, stamp=stamp)
     _submit(operation_store=operation_store, task_client=task_client, options=options, stamp=stamp)
 
     assert task_client.enqueued == [(operation.id, 0)]
@@ -669,3 +705,64 @@ def test_over_row_ceiling_takes_priority_over_request_ceiling_reporting() -> Non
             members=_MEMBERS,
         )
     assert excinfo.value.ceiling_kind == "operation_rows"
+
+
+def test_two_submissions_racing_to_the_store_create_one_task() -> None:
+    """Submission A records the row and loses its create after submission B started and before
+    B's store call. B joins the row A wrote and creates no second task; a retry waits for the
+    recovery interval."""
+    operation_store = CutInOperationStore()
+    task_client = losing_the_first_create()
+    options = MintOptions()
+
+    def submission_a() -> None:
+        _submit(
+            operation_store=operation_store,
+            task_client=task_client,
+            options=options,
+            stamp="cov_stamp_1",
+        )
+
+    operation_store.cut_in = submission_a
+    submitted = _submit(
+        operation_store=operation_store,
+        task_client=task_client,
+        options=options,
+        stamp="cov_stamp_1",
+    )
+
+    assert task_client.enqueued == [(submitted.operation.id, 0)]
+
+
+def test_a_submission_joining_a_row_answers_202_when_the_retry_claim_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The joined row's create was lost long ago, and the store fails the retry claim. The
+    submission still answers with the row it recorded; a later caller retries the create."""
+    clock = {"t": datetime(2026, 1, 1, tzinfo=UTC)}
+    operation_store = LiveOperationStore(store=FakeOperationDatasetStore(), now=lambda: clock["t"])
+    options = MintOptions()
+    operation = operation_store.create_or_get(
+        request_identity={"subject_id": "spec_abc", "member_dcids": _MEMBER_DCIDS},
+        options=options.model_dump(mode="json"),
+        coverage_stamp="cov_stamp_1",
+        origin_catalogue_build_id="fake-catalogue",
+        estimate=Estimate(rows=10, requests=1),
+    )
+    clock["t"] += timedelta(seconds=ENQUEUE_RECOVERY_SECONDS + 1)
+
+    def unavailable(*_args: object, **_kwargs: object) -> None:
+        raise DatasetsStoreUnavailable("claiming the task create retry failed")
+
+    monkeypatch.setattr(operation_store, "claim_dispatch_retry", unavailable)
+    task_client = FakeTaskClient()
+
+    submitted = _submit(
+        operation_store=operation_store,
+        task_client=task_client,
+        options=options,
+        stamp="cov_stamp_1",
+    )
+
+    assert (submitted.operation.id, submitted.operation.state) == (operation.id, "pending")
+    assert task_client.enqueued == []

@@ -20,7 +20,6 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from dfo_platform.flags import lenient_bool
 from dfo_platform.schema_annotations import strip_schema_annotations
-from materialise.place_scope import AWAITED_RESERVE
 from materialise.recipe_bodies import RECIPE_CLASSES as _MATERIALISE_RECIPE_CLASSES
 from origin_catalogue.graph import (
     ARCS_CACHE_SIZE,
@@ -265,10 +264,13 @@ class SearchSettings(BaseSettings):
     # Both SDMX clients share the process-wide GET semaphore from clients/sdmx.py.
     # Three runs of 520 GETs showed little benefit past 16. P95 rises 65% at 24.
     # No errors occurred through 32.
-    # Must be at least sdmx_chunk_concurrency (8) so one call can use its full worker width,
-    # and above place_scope.AWAITED_RESERVE (4). Default place scope GETs a caller waits on
-    # may take those 4 slots past it (dc_sdmx.ClaimedSlots), so up to 20 GETs run at once.
-    sdmx_total_concurrency: int = 16
+    # Must exceed sdmx_chunk_concurrency (8) so one call can use its full worker width and a
+    # reserve of at least 1 remains. It is the most GETs in flight: the place scope's reserve
+    # (place_scope.AWAITED_RESERVE, 4, fewer where it would leave ordinary GETs under
+    # sdmx_chunk_concurrency) is part of it (clients.sdmx.total_slots). At 20, 16 slots stay
+    # ordinary and 4 serve GETs a caller waits on. An explicit value is the whole cap including
+    # the reserve: 16 means 16 in flight.
+    sdmx_total_concurrency: int = 20
 
     # Maximum role_series cache entries. 0 disables caching. A 26-facet, 8-role,
     # 40-point entry measured about 35 KB, or about 18 MB at the 512-entry default.
@@ -778,15 +780,14 @@ class SearchSettings(BaseSettings):
             raise ValueError(
                 f"SEARCH_SDMX_CHUNK_CONCURRENCY must be >= 1; got {self.sdmx_chunk_concurrency!r}"
             )
-        if self.sdmx_total_concurrency < self.sdmx_chunk_concurrency:
+        if self.sdmx_total_concurrency < 3:
             raise ValueError(
-                f"SEARCH_SDMX_TOTAL_CONCURRENCY ({self.sdmx_total_concurrency!r}) must be "
-                f">= SEARCH_SDMX_CHUNK_CONCURRENCY ({self.sdmx_chunk_concurrency!r})"
+                f"SEARCH_SDMX_TOTAL_CONCURRENCY must be >= 3; got {self.sdmx_total_concurrency!r}"
             )
-        if self.sdmx_total_concurrency <= AWAITED_RESERVE:
+        if self.sdmx_total_concurrency <= self.sdmx_chunk_concurrency:
             raise ValueError(
                 f"SEARCH_SDMX_TOTAL_CONCURRENCY ({self.sdmx_total_concurrency!r}) must be "
-                f"> the default place scope's reserved GET slots ({AWAITED_RESERVE})"
+                f"> SEARCH_SDMX_CHUNK_CONCURRENCY ({self.sdmx_chunk_concurrency!r})"
             )
         if self.sdmx_facet_cache_size < 0:
             raise ValueError(

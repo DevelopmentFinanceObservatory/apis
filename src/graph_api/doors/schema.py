@@ -46,7 +46,9 @@ build it checked against. The entry keeps, beside its frozen bodies, the build's
 index the request computed the entry's key from, which is the index the build read. The
 check's deadline is `GRAPH_SCHEMA_CHECK_TIMEOUT_SECONDS` from its start. It waits on the same
 flight as the GET routes until that deadline and answers their 503 and 504 the same way, so the
-first check after a graph change builds the document before it plans its reads.
+first check after a graph change builds the document before it plans its reads. The route
+binds the code registry endpoint `graph.schema_check`. The document, terms and usage routes
+bind `graph.schema`, beside `GET /api/graph/schema/search` in its own door.
 
 A body outside the request model's envelope and size bounds is refused 400 `request_invalid`:
 `rows` missing, empty or longer than `CHECK_MAX_ROWS`, an unknown member, a row past
@@ -1469,11 +1471,35 @@ def build_schema_door() -> DoorContribution:
         router=router,
         classify=classify_schema_exception,
         registry_endpoints=path_registry_endpoints(
-            router, {"/api/graph/schema/node/{dcid:dcid}": "graph.schema_node"}
+            router,
+            {
+                "/api/graph/schema": "graph.schema",
+                "/api/graph/schema/terms": "graph.schema",
+                "/api/graph/schema/terms/un_system": "graph.schema",
+                "/api/graph/schema/usage": "graph.schema",
+                "/api/graph/schema/usage/base": "graph.schema",
+                "/api/graph/schema/usage/un_system": "graph.schema",
+                "/api/graph/schema/node/{dcid:dcid}": "graph.schema_node",
+                "/api/graph/schema/check": "graph.schema_check",
+            },
         ),
-        # One exemplar of each refusal the node view route raises. The node door classifies
-        # `DcidTooLong` on the composed surface.
+        # One exemplar of each refusal each bound route raises. The node door classifies
+        # `DcidTooLong` on the composed surface, and request validation answers the check's
+        # `request_invalid`. The schema search door raises the rest of `graph.schema`'s.
         endpoint_exemplars={
+            "graph.schema": (
+                UnOriginNotServed(),
+                OriginUsageNotServed("base"),
+                SchemaBuildPending(),
+                SchemaBuildExpired(),
+                SchemaReadFailed(SchemaListingTruncatedError("exemplar")),
+                SchemaReadFailed(SchemaNoDfoDeclarationError(0)),
+                SchemaReadFailed(UnTermsRateLimitedError("exemplar")),
+                SchemaReadFailed(UnTermsListingEmptyError("Property")),
+                SchemaReadFailed(GraphDeadlineExceededError("exemplar")),
+                SchemaReadFailed(GraphReadError("exemplar", upstream_status=400)),
+                SchemaReadFailed(GraphReadError("exemplar", upstream_status=503)),
+            ),
             "graph.schema_node": (
                 DcidTooLong(DCID_MAX_LENGTH + 1),
                 UnOriginNotServed(),
@@ -1485,7 +1511,18 @@ def build_schema_door() -> DoorContribution:
                 SchemaReadFailed(GraphReadError("exemplar", upstream_status=400)),
                 SchemaReadFailed(GraphReadError("exemplar", upstream_status=429)),
                 SchemaReadFailed(GraphReadError("exemplar", upstream_status=503)),
-            )
+            ),
+            "graph.schema_check": (
+                SchemaCheckBusy(),
+                SchemaBuildPending(),
+                SchemaBuildExpired(),
+                SchemaReadFailed(SchemaListingTruncatedError("exemplar")),
+                SchemaReadFailed(SchemaNoDfoDeclarationError(0)),
+                SchemaReadFailed(GraphDeadlineExceededError("exemplar")),
+                SchemaReadFailed(GraphReadError("exemplar", upstream_status=400)),
+                SchemaReadFailed(GraphReadError("exemplar", upstream_status=429)),
+                SchemaReadFailed(GraphReadError("exemplar", upstream_status=503)),
+            ),
         },
         exception_types=(
             SchemaBuildPending,
@@ -1497,14 +1534,5 @@ def build_schema_door() -> DoorContribution:
             NodeViewTooLarge,
             NodeViewNotAdvancing,
             NodeViewTimedOut,
-        ),
-        exception_exemplars=(
-            SchemaCheckBusy(),
-            SchemaBuildPending(),
-            SchemaBuildExpired(),
-            SchemaReadFailed(SchemaListingTruncatedError("exemplar")),
-            SchemaReadFailed(SchemaNoDfoDeclarationError(0)),
-            SchemaReadFailed(UnTermsRateLimitedError("exemplar")),
-            SchemaReadFailed(UnTermsListingEmptyError("Property")),
         ),
     )

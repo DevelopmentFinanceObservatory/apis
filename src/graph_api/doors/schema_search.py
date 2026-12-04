@@ -69,7 +69,7 @@ from pydantic import StringConstraints
 
 from dc_graph import ArcTarget, display_name
 from dfo_platform import ProblemSpec
-from dfo_platform.doors import DoorContribution
+from dfo_platform.doors import DoorContribution, route_registry_endpoints
 from dfo_platform.problem import Cause
 from graph_api.deps import (
     DcpExecutorSaturated,
@@ -769,6 +769,8 @@ def build_schema_search_door() -> DoorContribution:
     )
     return DoorContribution(
         router=router,
+        # The schema routes' endpoint, which the schema door binds for the others.
+        registry_endpoints=route_registry_endpoints(router, "graph.schema"),
         classify=classify_schema_search_exception,
         exception_types=(SchemaSearchUnavailable, SchemaSearchRateLimited),
         exception_exemplars=(

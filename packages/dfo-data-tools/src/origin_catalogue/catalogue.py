@@ -693,9 +693,11 @@ class Catalogue(Protocol):
         ...
 
     def walk_current(self) -> bool:
-        """Whether the build's walk table answers for the bound graph release: the release
-        comes from the ingestion the build read (`release_walk_current`). `walk_arcs` and
-        `walk_page` answer only while it does."""
+        """Whether the build's walk table answers: the bound graph release comes from the
+        ingestion the build read (`release_walk_current`, which raises
+        `graph_release.context.ReleaseNotBound` with no release bound and an ingestion
+        recorded) and the build is within `STALE_AFTER`. `walk_arcs` and `walk_page` answer
+        only while it does."""
         ...
 
     def walk_arcs(self, dcid: str) -> tuple[UnArc, ...] | None:
@@ -926,7 +928,27 @@ class CatalogueSnapshot:
         return self.arc_answers.answer(dcid, rows)
 
     def walk_current(self) -> bool:
-        return release_walk_current(self.walk_pages, build_id=self.build_id)
+        """Whether the walk table answers: the bound release's ingestion is the one the pages
+        were read for (`release_walk_current`) and the build is within `STALE_AFTER`. The
+        release check runs first, so with no release bound a stale build that recorded an
+        ingestion raises `graph_release.context.ReleaseNotBound` too. The
+        public base graph publishes no revision, so age alone bounds how long its stored
+        members serve."""
+        release_current = release_walk_current(self.walk_pages, build_id=self.build_id)
+        if self.is_stale():
+            if _first_stale((self.build_id, _EXPIRED)):
+                logger.warning(
+                    "origin_catalogue_walk_stale %s",
+                    json.dumps(
+                        {
+                            "catalogue_build": self.build_id,
+                            "built_at": self.built_at.isoformat(),
+                            "stale_after_days": STALE_AFTER.days,
+                        }
+                    ),
+                )
+            return False
+        return release_current
 
     def walk_arcs(self, dcid: str) -> tuple[UnArc, ...] | None:
         rows = self.arcs.walk_arcs(dcid)
@@ -1025,7 +1047,8 @@ def release_walk_current(pages: WalkPages, *, build_id: str) -> bool:
     The check covers the DFO import alone. The pages and walk rows were read through our mixer
     from the public base Data Commons graph, which publishes no revision, so they serve under
     the same ISO-week base freshness as the `base` arc table: the ISO week in the build identity
-    bounds base staleness to a week."""
+    bounds base staleness to a week. `CatalogueSnapshot.walk_current` adds the build's age
+    bound, `STALE_AFTER`."""
     ours = pages.ingestion
     if ours is None:
         if _first_stale((build_id, None)):
@@ -1063,10 +1086,14 @@ def _first_stale(pair: tuple[str, str | None]) -> bool:
         return True
 
 
+_EXPIRED: Final = "expired"
+"""The release slot of the `_walk_stale_logged` pair for a build past `STALE_AFTER`."""
+
 _walk_stale_lock = threading.Lock()
 _walk_stale_logged: set[tuple[str, str | None]] = set()
 """The catalogue build and release pairs `release_walk_current` has logged, release `None` for
-a build with no ingestion."""
+a build with no ingestion, and `_EXPIRED` for a build past `STALE_AFTER` that
+`CatalogueSnapshot.walk_current` has logged."""
 
 
 def release_held_family(

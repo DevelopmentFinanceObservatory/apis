@@ -189,8 +189,8 @@ def _dimension_view(
     *, name: str, index: int, rows: Sequence[Sequence[object]], series: Set[Coordinates]
 ) -> DimensionView:
     """`values`, `total_count` and `truncated` cover the bindable, non-null values of every
-    row. `plural` counts the values `series` hold, a null included, so `{USDollar, None}` is
-    plural."""
+    row, and `holds_null` says whether any row holds a null. `plural` counts the values
+    `series` hold, a null included, so `{USDollar, None}` is plural."""
     distinct = sorted({_cell_text(row[index]) for row in rows if row[index] is not None})
     total_count = len(distinct)
     capped = tuple(distinct[:PER_DIMENSION_LISTING_CAP])
@@ -200,6 +200,7 @@ def _dimension_view(
         total_count=total_count,
         truncated=total_count > len(capped),
         plural=len({dict(key)[name] for key in series}) > 1,
+        holds_null=any(row[index] is None for row in rows),
     )
 
 

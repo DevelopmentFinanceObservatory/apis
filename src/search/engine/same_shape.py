@@ -39,6 +39,7 @@ from search.engine.region.option_coverage import (
     merged_served_filter,
 )
 from search.engine.region.un_system import member_labels
+from search.engine.region.whole_totals import whole_total_unpublished_facts
 from search.engine.retrieval.bound_values import (
     MeasurePartition,
     OpenAxisFact,
@@ -1454,6 +1455,16 @@ def _finalize_merged_region(
         for w in r.warnings
     )
     facet_warnings = (facet_warning,) if facet_warning is not None else ()
+    # The merged answer is one part whose `asked` records every member's question, so a
+    # side or whole population any member named reads as named, with the parties every
+    # member's text named, and its unpublished
+    # wholes are read against the merged Spec, as a rebuilt part reads them
+    # (`asked.restored_question`).
+    whole_named = {
+        text: tuple(dict.fromkeys(party for r in group for party in r.whole_named.get(text, ())))
+        for text in dict.fromkeys(text for r in group for text in r.whole_named)
+    }
+    unpublished = whole_total_unpublished_facts(merged_spec, whole_named)
     merged = dataclasses.replace(
         group[0],
         variable_text=" and ".join(r.variable_text for r in group if r.variable_text),
@@ -1469,6 +1480,12 @@ def _finalize_merged_region(
             p for r in group for p in r.admitted_qualifier_phrases
         ),
         every_member_axes=frozenset(axis for r in group for axis in r.every_member_axes),
+        entity_refs=_merged_entity_refs(group),
+        whole_named=whole_named,
+        unpublished_whole_facts=({merged_spec.spec_id: tuple(unpublished)} if unpublished else {}),
+        # The merged answer states every member's notes, so its `asked` records each word.
+        noted_words=tuple(dict.fromkeys(word for r in group for word in r.noted_words)),
+        noted_warnings=_dedupe_merged_warnings([w for r in group for w in r.noted_warnings]),
         # A fact survives with its warning, so every member's facts carry over.
         departure_facts={key: fact for r in group for key, fact in r.departure_facts.items()},
         measure_partition=measure_partition,
@@ -1483,6 +1500,16 @@ def _finalize_merged_region(
     return _with_merged_preview(
         merged, group, reads=preview_reads, preview_read=preview_read, composite=composite
     )
+
+
+def _merged_entity_refs(group: Sequence[RegionResult]) -> dict[str, tuple[str, ...]]:
+    """The places each entity text of any member of `group` binds
+    (`RegionResult.entity_refs`), a text two members share binding the places of both."""
+    refs: dict[str, dict[str, None]] = {}
+    for region in group:
+        for text, dcids in region.entity_refs.items():
+            refs.setdefault(text, {}).update(dict.fromkeys(dcids))
+    return {text: tuple(dcids) for text, dcids in refs.items()}
 
 
 def _with_merged_preview(

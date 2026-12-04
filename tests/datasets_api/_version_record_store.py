@@ -15,10 +15,16 @@ from contextlib import contextmanager
 from datetime import date, datetime
 
 from dataset_store import DEFAULT_TRANSACTION_BOUNDS
+from dataset_store.clock import utc_now
 from datasets_api.version_store import _ROLE_COLUMNS_SQL
 from datasets_api.versions import MaterialisationRecord, Trigger
 
-from ._operation_store import _OPERATION_SCHEMA, _lease_end, _to_sqlite_paramstyle
+from ._operation_store import (
+    _OPERATION_SCHEMA,
+    _lease_end,
+    _to_sqlite_paramstyle,
+    database_clock,
+)
 
 # The schema covers version records, artifacts and their heads, what analysis reads recorded of a
 # version, revocations, references, caller allowances,
@@ -495,6 +501,7 @@ class FakeVersionRecordDatasetStore:
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA foreign_keys = ON")
         self._conn.create_function("lease_end", 2, _lease_end, deterministic=True)
+        database_clock(self._conn, utc_now)
         self._conn.create_function("role_columns", 1, _role_columns, deterministic=True)
         self._conn.create_function("jsonb_contains", 2, _jsonb_contains, deterministic=True)
         self._conn.execute("ATTACH DATABASE ':memory:' AS datasets")
