@@ -505,18 +505,13 @@ class VersionDefinition(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     schema_version: Literal[1] = 1
-    spec_id: str = Field(
-        description=(
-            "the id the request named. For a posted id bound to a served id it differs from "
-            "`definition.spec_id`"
-        )
-    )
+    spec_id: str = Field(description="the id the request named")
     content_version: str
     definition: DefinitionModel = Field(
         description=(
-            "the definition the version was minted from, as the snapshot route states it. Its "
-            "`spec_id` is the id the version was minted under, the served id for a version "
-            "read under a posted id bound to one"
+            "the definition the version was minted from. Its `spec_id` is the id the version "
+            "was minted under: the served id when the version was recorded under it, otherwise "
+            "the requested id"
         )
     )
 

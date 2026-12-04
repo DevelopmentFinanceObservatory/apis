@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import functools
 from dataclasses import replace
+from typing import cast
 
 import pytest
 from httpx import Response
@@ -20,7 +21,7 @@ from httpx import Response
 from artifact_store import Tier
 from code_index import CodeIndex
 from code_index.shared import get_index
-from dataset_store.snapshot import ArtifactNotFound, Revocation, SnapshotRevoked
+from dataset_store.snapshot import ArtifactNotFound, Revocation, SnapshotRevoked, StoredVersion
 from datasets_api.codes_snapshot import ObservationsUnavailable
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.deps import DepsCell
@@ -55,6 +56,7 @@ from ._snapshot_doubles import (
     make_client_for_door,
     version_body,
 )
+from ._version_facts import facts_from_body
 from .conftest import FakeDatasetStore
 from .test_pin_door import FakeArtifactReferenceWriter
 
@@ -129,6 +131,15 @@ def _served_spec_id() -> str:
     return _bound()[1]
 
 
+def _minted_under(subject_id: str, *, base: str | None = None) -> StoredVersion:
+    """Version cv1 recorded under `subject_id`, its stored definition minted under it."""
+    body = version_body()
+    body["definition"] = {**cast("dict", body["definition"]), "spec_id": subject_id}
+    return replace(
+        _version(facts=facts_from_body(body), base_content_version=base), subject_id=subject_id
+    )
+
+
 def _recorded(case: str, store: FakeArtifactStore, *, tier: Tier = Tier.working, base=None):
     """A reader holding version cv1, with one artifact, as `case` names: recorded under the
     served or the posted id, or under both and revoked under one (`both-revoked-<id>`).
@@ -138,8 +149,7 @@ def _recorded(case: str, store: FakeArtifactStore, *, tier: Tier = Tier.working,
     recorded = {"served": (served,), "posted": (posted,)}.get(case, (served, posted))
     reader = FakeSnapshotReader(
         versions={
-            (subject_id, "cv1"): replace(_version(base_content_version=base), subject_id=subject_id)
-            for subject_id in recorded
+            (subject_id, "cv1"): _minted_under(subject_id, base=base) for subject_id in recorded
         },
         locations={(subject_id, "cv1"): [location] for subject_id in recorded},
     )
@@ -195,9 +205,11 @@ def test_the_definition_route_answers_under_the_posted_id(case: str):
         assert resp.status_code == 410, resp.text
         assert resp.json()["code"] == "snapshot_revoked"
         return
+    minted_under = _served_spec_id() if case == "served" else _POSTED.spec_id
     assert resp.status_code == 200, resp.text
-    assert resp.json()["spec_id"] == _POSTED.spec_id
-    assert resp.json()["definition"] == version_body()["definition"]
+    body = resp.json()
+    assert (body["spec_id"], body["definition"]["spec_id"]) == (_POSTED.spec_id, minted_under)
+    assert body["definition"]["identity"] == version_body()["definition"]["identity"]
 
 
 @_CASES
