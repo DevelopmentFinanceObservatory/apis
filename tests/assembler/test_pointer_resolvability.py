@@ -315,7 +315,7 @@ def test_schema_invalid_catch_all_pointer_escapes_pointer_metacharacters(
     assert _pointer_names_a_real_field(intent, excinfo.value.pointer)
 
 
-def test_series_estimate_resource_exhausted_pointer_resolves(
+def test_series_limit_resource_exhausted_pointer_resolves(
     frame_store, revision_store, release_registry
 ):
     """The series-count limit raises `ResourceExhausted` at `/select`."""

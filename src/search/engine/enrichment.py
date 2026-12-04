@@ -515,6 +515,7 @@ def late_departures(
         operations=part.operations,
         entity_words=entity_words,
         members_in_words=source.region.members_in_words,
+        named_sides=source.region.named_sides,
     )
     if learned == part.departures:
         return None

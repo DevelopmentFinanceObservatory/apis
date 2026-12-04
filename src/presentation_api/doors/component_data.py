@@ -4,7 +4,8 @@ as CSV, XLSX, or Parquet, bundled by default, through
 
 The route belongs to the components door: `build_components_door` registers it on its router, and
 it shares that door's executor, semaphore, timeout, and stores. The file of the card's shown values
-is bounded by `assembler.limits` (24 series of 500 points, or 2,000 table rows). A bundle of a card
+is bounded by the chart limits the release serves (`assembler.limits.chart_limits`): the series a
+component resolves, the points of each series, and a table's rows. A bundle of a card
 whose `select` lists the members of one dimension, when the frame holds one the card leaves out,
 also holds `data/<card-slug>-all-members.<format>`, the frame's rows at the periods the card shows
 for every member with a value there, totals included (`assembler.pipeline.export_component`). The

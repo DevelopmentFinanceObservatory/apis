@@ -25,7 +25,7 @@ from datasets_api.admission import refuse_async_over_ceiling
 from datasets_api.background_admission import admission_headroom
 from datasets_api.mint_models import MintOptions
 from datasets_api.operation_store import Operation, OperationStore
-from datasets_api.operations.dispatch import dispatch_if_due
+from datasets_api.operations.dispatch import claim_and_dispatch, dispatch_if_due
 from datasets_api.operations.task_client import TaskClient
 from datasets_api.origin import catalogue_build_id
 from datasets_api.schema import OperationEnvelope, OperationResource
@@ -80,9 +80,11 @@ def submit_over_budget(
     function records or reuses the operation, creates its task when the submission records no
     dispatch, and raises `OperationSubmitted` for a 202 response.
 
-    The create follows the committed store transaction. A create that fails or times out leaves
-    the dispatch unrecorded, and the operations poll creates the task again under the same name
-    once the enqueue recovery window has passed.
+    The create follows the committed store transaction and is made by the submission that wrote
+    the row (`OperationStore.create_or_join`). A create that fails or times out leaves the
+    dispatch unrecorded, and the poll or submission that claims the retry once the enqueue
+    recovery window has passed (`claim_and_dispatch`) creates the task again under the same
+    name.
     """
     if within_budget:
         return
@@ -90,7 +92,7 @@ def submit_over_budget(
         estimate, async_max_rows=async_max_rows, async_max_requests=async_max_requests
     )
     with phase("operation"):
-        accepted = operation_store.create_or_get(
+        accepted, wrote = operation_store.create_or_join(
             request_identity=_request_identity(subject_id, members),
             options=options.model_dump(mode="json"),
             coverage_stamp=coverage_stamp,
@@ -99,7 +101,12 @@ def submit_over_budget(
             headroom=admission_headroom(),
         )
     with phase("dispatch"):
-        dispatch_if_due(accepted, operation_store=operation_store, task_client=task_client)
+        # The submission that wrote the row creates its task. A row another submission wrote is
+        # that submission's to create, until its create has waited out the recovery interval.
+        if wrote:
+            dispatch_if_due(accepted, operation_store=operation_store, task_client=task_client)
+        else:
+            claim_and_dispatch(accepted, operation_store=operation_store, task_client=task_client)
     raise OperationSubmitted(operation=accepted)
 
 
@@ -156,12 +163,11 @@ def retry_after_headers(envelope: OperationEnvelope) -> dict[str, str]:
     return {"Retry-After": str(math.ceil(envelope.retry_after_ms / 1000))}
 
 
-def operation_submitted_resource(
-    submitted: OperationSubmitted, *, now: datetime
-) -> OperationResource:
+def operation_submitted_resource(submitted: OperationSubmitted) -> OperationResource:
     """Builds the 202 resource from the operation state the submission recorded, which may be a
-    running or failed row it joined. Progress stays unset in the submit response and appears on
-    polls.
+    running or failed row it joined, paced from the row's age on the store's clock when the
+    store read it (`Operation.read_at`). Progress stays unset in the submit response and
+    appears on polls.
     """
     operation = submitted.operation
     return OperationResource(
@@ -169,7 +175,7 @@ def operation_submitted_resource(
             operation_id=operation.id,
             status=operation.state,
             poll=f"/api/datasets/operations/{operation.id}",
-            retry_after_ms=poll_interval_ms(operation, now=now),
+            retry_after_ms=poll_interval_ms(operation, now=operation.read_at),
         )
     )
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -15,10 +16,16 @@ from fastapi.testclient import TestClient
 import presentation_api.app as presentation_app
 import presentation_api.doors.frames as frames_door
 import presentation_store.frame_store as frame_store_module
+from assembler.bind import selects_per_period
 from assembler.catalogue import CatalogueRelease
 from assembler.fakes import FakeFrameStore, FakeReleaseRegistry, FakeRevisionStore
-from assembler.ports import FrameRef, FrameUnavailable
-from assembler.testing import build_resolved_frame, malaria_ethiopia_rows
+from assembler.ports import FrameRef, FrameUnavailable, ResolvedFrame
+from assembler.testing import (
+    build_resolved_frame,
+    malaria_ethiopia_frame_ref,
+    malaria_ethiopia_rows,
+    with_null_cells,
+)
 from dataset_store.snapshot import SnapshotRevoked
 from datasets_api.allowance import AllowanceExhausted
 from datasets_api.doors.definition import SpecNotFound
@@ -37,6 +44,7 @@ from spec_registry.errors import (
     SpecRegistryStoreError,
     SpecRegistryUnavailable,
 )
+from tests.assembler._pipeline_support import computed_record
 from tests.presentation_api.conftest import BARE_SPEC_ID, FakeNewestSpecs
 from tests.presentation_store.test_frame_store import _posted_frame_fixture, _store
 
@@ -300,6 +308,76 @@ def test_a_published_ops_prefixed_frame_ref_serves_the_structural_view(
     body = resp.json()
     names = {dimension["name"] for dimension in body["dimensions"]}
     assert "recipient" in names
+
+
+def _view(resolved_frame: ResolvedFrame, release: CatalogueRelease) -> dict[str, object]:
+    """The structural view the frames door serves for `resolved_frame`."""
+    frame_store = FakeFrameStore()
+    frame_store.put(resolved_frame=resolved_frame)
+    app = create_app(
+        [
+            presentation_surface(
+                frame_store=frame_store,
+                revision_store=FakeRevisionStore(),
+                release_registry=FakeReleaseRegistry(release=release),
+            )
+        ]
+    )
+    with TestClient(app, raise_server_exceptions=False) as client:
+        response = client.get(_frame_url(resolved_frame.frame_ref))
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_each_dimension_states_whether_a_row_holds_a_null_there(release: CatalogueRelease):
+    """Ghana's rows lose their recipient. The malaria rows state no unit and no method."""
+    frame = with_null_cells(
+        build_resolved_frame(
+            frame_ref=malaria_ethiopia_frame_ref(),
+            role_keys=("recipient",),
+            rows=[
+                {**row, "recipient": recipient}
+                for recipient in ("country/ETH", "country/GHA")
+                for row in malaria_ethiopia_rows()
+            ],
+        ),
+        column="recipient",
+        value="country/GHA",
+    )
+    body = _view(frame, release)
+    assert {one["name"]: one["holds_null"] for one in body["dimensions"]} == {
+        "stat_var": False,
+        "recipient": True,
+        "unit": True,
+        "measurementMethod": True,
+        "provenance": False,
+    }
+
+
+@pytest.mark.parametrize(
+    ("params", "expected"),
+    [
+        pytest.param({"limit": 1, "order": "descending", "per_period": True}, True, id="top-one"),
+        pytest.param({"order": "descending", "per_period": True}, False, id="no-limit"),
+        pytest.param({"limit": 1, "order": "descending"}, False, id="whole-window"),
+    ],
+)
+def test_the_view_states_whether_the_frame_keeps_a_selection_in_each_period(
+    release: CatalogueRelease, params: dict[str, object], expected: bool
+):
+    frame_ref = FrameRef(spec_id="ops_" + "6" * 32, content_version="ocv_" + "6" * 32)
+    frame = dataclasses.replace(
+        build_resolved_frame(
+            frame_ref=frame_ref, role_keys=("recipient",), rows=malaria_ethiopia_rows()
+        ),
+        description_record=computed_record(
+            frame_ref=frame_ref,
+            steps=[{"id": "s2", "op": "rank", "input": "s1", "params": params}],
+        ),
+    )
+    body = _view(frame, release)
+    assert body["selects_per_period"] is expected
+    assert expected is selects_per_period(resolved_frame=frame)
 
 
 def test_the_backpressure_permit_covers_encoding_the_reply(

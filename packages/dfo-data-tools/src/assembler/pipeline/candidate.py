@@ -42,12 +42,11 @@ from dataclasses import dataclass
 from typing import Protocol, cast
 
 import jsonschema
-from dfo_frame_grammar import UNIT_COLUMN
+from dfo_frame_grammar import UNIT_COLUMN, count_periods
 
 from assembler.bind import (
     BoundSeries,
     bind_all,
-    count_periods,
     count_selected_points,
     frame_periods,
     selects_per_period,
@@ -66,10 +65,12 @@ from assembler.errors import (
 )
 from assembler.frame_view import dimension_columns, facet_dimension_names, hashable_cell
 from assembler.limits import (
+    COMPONENT_SERIES_LIMIT,
     MAX_ENVELOPE_BYTES,
-    MAX_POINTS_PER_SERIES,
-    MAX_SERIES_PER_COMPONENT,
-    MAX_TABLE_ROWS,
+    Limit,
+    line_chart_limit,
+    points_per_series_limit,
+    table_rows_limit,
 )
 from assembler.merge import merge_intent
 from assembler.mint import (
@@ -84,10 +85,8 @@ from assembler.mint.provenance import LeftOut, _with_left_out_warning
 from assembler.order import order_series
 from assembler.ports import FrameRef, FrameStore, NamedSeries, ResolvedFrame, RevisionRecord
 from assembler.resolve import (
-    COMPONENT_SERIES_LIMIT,
     ResolvedSeries,
-    SeriesLimit,
-    check_resolved_series,
+    _check_window,
     resolve_selectors,
     series_limit_exhausted,
 )
@@ -98,6 +97,7 @@ from assembler.rolling import (
     StoredSelect,
     _without_absent_values,
     admitted_left_out,
+    check_window_order,
     resolve_rolling,
 )
 from assembler.select import (
@@ -177,7 +177,7 @@ def _build_candidate(
     )
     if held_to_line_chart_cap:
         _refuse_line_chart_list_past_cap(
-            select=cast("Mapping[str, object]", merged["select"]), limit=_line_chart_limit(release)
+            select=cast("Mapping[str, object]", merged["select"]), limit=line_chart_limit(release)
         )
 
     if member == "note_narration":
@@ -223,7 +223,7 @@ def _build_candidate(
         # Tables use the cross-product of every arrayed dimension.
         check_single_arrayed_dimension(select=select)
     selectors = normalize_select(select=select)
-    series_limit = _line_chart_limit(release) if held_to_line_chart_cap else COMPONENT_SERIES_LIMIT
+    series_limit = line_chart_limit(release) if held_to_line_chart_cap else COMPONENT_SERIES_LIMIT
     if member == "line_chart" and resolved_frame.structural_view.span is not None:
         # The refusal reads the selected series, before the window, which a span frame's
         # line chart never reaches.
@@ -231,8 +231,9 @@ def _build_candidate(
             resolved_frame=resolved_frame,
             drawn="line_chart",
             select=select,
-            # A span frame's line chart never draws, so no line-chart cap is named, and an
-            # estimate past 24 names the bar chart's limit the span refusal points to.
+            # A span frame's line chart never draws, so no line-chart cap is named, and a
+            # select resolving past 24 series names the bar chart's limit the span refusal
+            # points to.
             series=resolve_selectors(
                 resolved_frame=resolved_frame, selectors=selectors, window=None
             ),
@@ -242,11 +243,67 @@ def _build_candidate(
     stored_select = (
         StoredSelect(load_frame=load_stored_frame) if load_stored_frame is not None else None
     )
+    stated_selectors = selectors
+
+    def rolling_offer(resolved: tuple[ResolvedSeries, ...]) -> str:
+        """The line chart's offer for the series its relative periods resolve over, drawn
+        for each other type as that type's own write resolves those periods. A write held to
+        the line chart's cap creates the chart or changes its select, so it is no render."""
+        if len(resolved) > COMPONENT_SERIES_LIMIT.cap:
+            return ""
+        try:
+            other = resolve_rolling(
+                intent=merged, resolved_frame=resolved_frame, selectors=stated_selectors
+            )
+        except AssemblerRefusal:
+            return ""
+        other_drawn = other.intent if other is not None else merged
+        other_window = cast("Mapping[str, object] | None", other_drawn.get("window"))
+        if other_window is not None:
+            other_window = complete_window(window=other_window, resolved_frame=resolved_frame)
+        try:
+            # The other type's own write refuses a window holding no observation for any of
+            # the series, so it is offered only where its window holds one.
+            _check_window(resolved_frame=resolved_frame, series=resolved, window=other_window)
+        except BindingInvalid:
+            return ""
+
+        def other_draw(
+            *,
+            as_member: str,
+            intent: Mapping[str, object],
+            stored_intent: Mapping[str, object],
+            described: DescribedRevision | None,
+            series: tuple[ResolvedSeries, ...],
+        ) -> _Candidate:
+            return _draw(
+                member=as_member,
+                drawn=intent,
+                stored_intent=stored_intent,
+                resolved_frame=resolved_frame,
+                series=series,
+                window=other_window,
+                rolling=other,
+                rendered_names=(),
+                is_render=False,
+                release=release,
+                clock=clock,
+                described=described,
+            )
+
+        return _line_chart_offer(drawn=other_drawn, series=resolved, draw=other_draw)
+
+    # A line chart's write held to its own cap refuses at that cap wherever its series are
+    # first resolved, here when its relative periods count from them, offering the types
+    # that draw the same select (`_line_chart_offer`). Any other write is held to
+    # `MAX_SERIES_PER_COMPONENT`.
     rolling = resolve_rolling(
         intent=merged,
         resolved_frame=resolved_frame,
         selectors=selectors,
         stored_select=stored_select,
+        limit=series_limit,
+        offer=rolling_offer if held_to_line_chart_cap else None,
     )
     drawn: Mapping[str, object] = merged
     # The series a render names when its intent states no relative period.
@@ -267,8 +324,12 @@ def _build_candidate(
         rendered_names = _one_per_label((*left_out_names, *absent))
     window = cast("Mapping[str, object] | None", drawn.get("window"))
     if window is not None:
+        if {"start", "end"} <= window.keys():
+            # A window stating one side runs to the frame's coverage on the other, so one
+            # stated past the coverage holds no observation (`resolve_selectors`), and is no
+            # window the caller stated inverted.
+            check_window_order(start=str(window["start"]), end=str(window["end"]))
         window = complete_window(window=window, resolved_frame=resolved_frame)
-    series = resolve_selectors(resolved_frame=resolved_frame, selectors=selectors, window=window)
 
     def draw(
         *,
@@ -276,6 +337,7 @@ def _build_candidate(
         intent: Mapping[str, object],
         stored_intent: Mapping[str, object],
         described: DescribedRevision | None,
+        series: tuple[ResolvedSeries, ...],
     ) -> _Candidate:
         return _draw(
             member=as_member,
@@ -292,14 +354,20 @@ def _build_candidate(
             described=described,
         )
 
-    if held_to_line_chart_cap:
-        _check_line_chart_series(
-            series=series,
-            selectors=selectors,
-            limit=series_limit,
-            others=lambda: _other_types_drawing(drawn=drawn, series=series, draw=draw),
-        )
-    return draw(as_member=member, intent=drawn, stored_intent=merged, described=described)
+    series = resolve_selectors(
+        resolved_frame=resolved_frame,
+        selectors=selectors,
+        window=window,
+        limit=series_limit,
+        offer=(
+            (lambda resolved: _line_chart_offer(drawn=drawn, series=resolved, draw=draw))
+            if held_to_line_chart_cap
+            else None
+        ),
+    )
+    return draw(
+        as_member=member, intent=drawn, stored_intent=merged, described=described, series=series
+    )
 
 
 def _draw(
@@ -340,7 +408,7 @@ def _draw(
         )
 
     effective_window, period_count = _window_periods(resolved_frame=resolved_frame, window=window)
-    _check_points(period_count=period_count)
+    _check_points(period_count=period_count, limit=points_per_series_limit(release))
     # A table over a frame keeping a selection in each period lists only the points the
     # selection kept (`without_unselected_points`), counted before a single row is built.
     # Any other table lists one row per (resolved coordinate, period in the window).
@@ -351,6 +419,7 @@ def _draw(
             series=series,
             window=effective_window,
             period_count=period_count,
+            limit=table_rows_limit(release),
         )
     bound = bind_all(resolved_frame=resolved_frame, series=series, window=effective_window)
     if selected:
@@ -556,8 +625,9 @@ def _window_periods(
     """The window a component draws (the frame's default when `window` is `None`) and the
     periods it spans at the frame's grain. A schema-valid window at the wrong grain, or one
     that leaves out a span frame's span, can pass lexical resolution and then fail
-    `count_periods`, which refuses `binding_invalid`. Matching day-grain windows clamp
-    invalid dates."""
+    `count_periods`, which refuses `binding_invalid`. A window stating both sides that starts
+    after it ends is refused before this (`check_window_order`). Matching day-grain windows
+    clamp invalid dates."""
     effective_window = window or default_window(resolved_frame=resolved_frame)
     grain = resolved_frame.structural_view.period_grain
     observed_periods = (
@@ -582,17 +652,32 @@ def _window_periods(
     return effective_window, period_count
 
 
-def _check_points(*, period_count: int) -> None:
-    """Refuses a window spanning more than `MAX_POINTS_PER_SERIES` periods."""
-    if period_count > MAX_POINTS_PER_SERIES:
+def _check_points(*, period_count: int, limit: Limit) -> None:
+    """Refuses a window spanning more than `limit.cap` periods (`points_per_series_limit`)."""
+    if period_count > limit.cap:
         raise ResourceExhausted(
             pointer="/window",
-            limit_name="MAX_POINTS_PER_SERIES",
+            limit_name=limit.name,
             detail=(
                 f"window spans {period_count} periods at this frame's grain, over the "
-                f"maximum of {MAX_POINTS_PER_SERIES} points per series"
+                f"maximum of {limit.cap} points per series"
             ),
         )
+
+
+def table_rows(
+    *,
+    resolved_frame: ResolvedFrame,
+    series: Sequence[ResolvedSeries],
+    window: Mapping[str, object],
+    period_count: int,
+) -> int:
+    """The rows a table of `series` over `window` lists, which `period_count` periods span. A
+    table over a frame keeping a selection in each period counts the points the selection
+    kept. Any other counts series times periods."""
+    if selects_per_period(resolved_frame=resolved_frame):
+        return count_selected_points(resolved_frame=resolved_frame, series=series, window=window)
+    return len(series) * period_count
 
 
 def _check_table_rows(
@@ -601,66 +686,53 @@ def _check_table_rows(
     series: Sequence[ResolvedSeries],
     window: Mapping[str, object],
     period_count: int,
+    limit: Limit,
 ) -> None:
-    """Refuses a table of `series` over `period_count` periods past `MAX_TABLE_ROWS`. A
-    table over a frame keeping a selection in each period counts the points the selection
-    kept. Any other counts series times periods, and its detail says how many series or
-    periods fit."""
+    """Refuses a table of `series` over `period_count` periods past `limit.cap`
+    (`table_rows_limit`), counting its rows as `table_rows` does. Its detail says how many
+    series or periods fit."""
+    cap = limit.cap
+    row_count = table_rows(
+        resolved_frame=resolved_frame, series=series, window=window, period_count=period_count
+    )
+    if row_count <= cap:
+        return
     if selects_per_period(resolved_frame=resolved_frame):
-        row_count = count_selected_points(
-            resolved_frame=resolved_frame, series=series, window=window
-        )
-        if row_count <= MAX_TABLE_ROWS:
-            return
         detail = (
             f"selection keeps {row_count} rows over {len(series)} series and {period_count} "
-            f"periods, over the maximum of {MAX_TABLE_ROWS}; bind fewer series or narrow "
-            "the window"
+            f"periods, over the maximum of {cap}; bind fewer series or narrow the window"
         )
     else:
-        row_count = len(series) * period_count
-        if row_count <= MAX_TABLE_ROWS:
-            return
         detail = (
             f"selection resolves to {len(series)} series x {period_count} periods = "
-            f"{row_count} rows, over the maximum of {MAX_TABLE_ROWS}; bind the select to at "
-            f"most {max(1, MAX_TABLE_ROWS // period_count)} series over these periods, or "
-            f"narrow the window to at most {max(1, MAX_TABLE_ROWS // len(series))} periods"
+            f"{row_count} rows, over the maximum of {cap}; bind the select to at "
+            f"most {max(1, cap // period_count)} series over these periods, or "
+            f"narrow the window to at most {max(1, cap // len(series))} periods"
         )
-    raise ResourceExhausted(pointer="/select", limit_name="MAX_TABLE_ROWS", detail=detail)
+    raise ResourceExhausted(pointer="/select", limit_name=limit.name, detail=detail)
 
 
-def _check_line_chart_series(
-    *,
-    series: Sequence[ResolvedSeries],
-    selectors: Sequence[Mapping[str, object]],
-    limit: SeriesLimit,
-    others: Callable[[], list[str]],
-) -> None:
-    """Refuses a line chart that resolves to more series than `limit.cap`
-    (`check_resolved_series`).
+def _line_chart_offer(
+    *, drawn: Mapping[str, object], series: tuple[ResolvedSeries, ...], draw: _Draw
+) -> str:
+    """The end of a line chart's series refusal (`resolve_selectors` at
+    `line_chart_limit`): the types `_other_types_drawing` finds drawing the same select, whose
+    own write passes on the same resolved `series`, or nothing when none does.
 
-    A listed array past the cap refuses before this (`_refuse_line_chart_list_past_cap`).
-    This counts the resolved series, so it also holds for a select that leaves a dimension
-    unbound. A write is held to the cap when it creates a line chart or changes its select.
-    A revision that keeps the stored select, a title edit say, and a render of a stored
-    revision skip the check, so a line chart stored over the cap renders and takes edits that
-    leave its series alone.
-
-    The detail offers the types `others` returns, those whose own write passes on the same
-    select (`_other_types_drawing`)."""
-
-    def offer() -> str:
-        drawing = others()
-        if not drawing:
-            return ""
-        drawn = "which draws" if len(drawing) == 1 else "either of which draws"
-        return (
-            f", or draw the same select as {' or as '.join(drawing)}, {drawn} all "
-            f"{len(series)} series"
-        )
-
-    check_resolved_series(series=series, selectors=selectors, limit=limit, offer=offer)
+    A listed array past the cap refuses before this (`_refuse_line_chart_list_past_cap`). The
+    resolved series count holds for a select that leaves a dimension unbound too. A write is
+    held to the cap when it creates a line chart or changes its select. A revision that keeps
+    the stored select, a title edit say, and a render of a stored revision are held to
+    `MAX_SERIES_PER_COMPONENT` alone, so a line chart stored over its cap renders and takes
+    edits that leave its series alone."""
+    drawing = _other_types_drawing(drawn=drawn, series=series, draw=draw)
+    if not drawing:
+        return ""
+    drawn_by = "which draws" if len(drawing) == 1 else "either of which draws"
+    return (
+        f", or draw the same select as {' or as '.join(drawing)}, {drawn_by} all "
+        f"{len(series)} series"
+    )
 
 
 class _Draw(Protocol):
@@ -671,6 +743,7 @@ class _Draw(Protocol):
         intent: Mapping[str, object],
         stored_intent: Mapping[str, object],
         described: DescribedRevision | None,
+        series: tuple[ResolvedSeries, ...],
     ) -> _Candidate: ...
 
 
@@ -681,13 +754,15 @@ _OTHER_TYPES = ("bar_chart", "table")
 def _other_types_drawing(
     *,
     drawn: Mapping[str, object],
-    series: Sequence[ResolvedSeries],
+    series: tuple[ResolvedSeries, ...],
     draw: _Draw,
 ) -> list[str]:
     """`a bar_chart` and `a table`, each where that type's write passes on the same resolved
     `series` and window and keeps every one: `draw`, the write's own draw (`_draw`), for an
-    intent of that type with `drawn`'s `frame_ref`, `select` and `window`. The series estimate
-    that resolved `series` is the one that type's write passes (`resolve_selectors`)."""
+    intent of that type with `drawn`'s `frame_ref`, `select` and `window`. Their writes are
+    held to `MAX_SERIES_PER_COMPONENT` (`resolve_selectors`), so past it neither draws."""
+    if len(series) > COMPONENT_SERIES_LIMIT.cap:
+        return []
     drawing = []
     for member in _OTHER_TYPES:
         intent = {
@@ -695,7 +770,13 @@ def _other_types_drawing(
             **{key: drawn[key] for key in ("frame_ref", "select", "window") if key in drawn},
         }
         try:
-            candidate = draw(as_member=member, intent=intent, stored_intent=intent, described=None)
+            candidate = draw(
+                as_member=member,
+                intent=intent,
+                stored_intent=intent,
+                described=None,
+                series=series,
+            )
         except AssemblerRefusal:
             continue
         if len(candidate.series) == len(series):
@@ -708,7 +789,7 @@ def _comparable_values(
 ) -> tuple[str, tuple[str, ...]] | None:
     """The first dimension, in frame order and other than a facet, with two or more values
     that each hold exactly one series alongside the values `one` holds on the other
-    dimensions select binds, with those values up to `MAX_SERIES_PER_COMPONENT`. Select
+    dimensions select binds, with those values up to `COMPONENT_SERIES_LIMIT`'s cap. Select
     with that dimension listing them resolves one series per value, so a bar chart draws one
     bar each. A dimension is a candidate only when select binds no other dimension to a
     list. `None` when no dimension qualifies."""
@@ -737,7 +818,7 @@ def _comparable_values(
                 )
         values = tuple(value for value, keys in series_by_value.items() if len(keys) == 1)
         if len(values) > 1:
-            return dimension, values[:MAX_SERIES_PER_COMPONENT]
+            return dimension, values[: COMPONENT_SERIES_LIMIT.cap]
     return None
 
 
@@ -903,13 +984,7 @@ def _validate_intent(
     )
 
 
-def _line_chart_limit(release: CatalogueRelease) -> SeriesLimit:
-    """The line chart's series cap, the `maxItems` of the catalogue's `line_chart` select
-    array."""
-    return SeriesLimit(name="MAX_LINE_CHART_SERIES", cap=release.line_chart_max_series)
-
-
-def _refuse_line_chart_list_past_cap(*, select: Mapping[str, object], limit: SeriesLimit) -> None:
+def _refuse_line_chart_list_past_cap(*, select: Mapping[str, object], limit: Limit) -> None:
     """Refuses the first of a line chart's select lists naming more distinct values than
     `limit.cap` at that list's pointer, with the advice a select resolving past the cap gets
     (`series_limit_exhausted`, as `check_resolved_series` raises it): the list's dimension,
@@ -917,7 +992,7 @@ def _refuse_line_chart_list_past_cap(*, select: Mapping[str, object], limit: Ser
     has passed schema validation and is in canonical form (`canonical_select`), so each list
     holds strings without repeats. A write checks it where it creates a line chart or
     changes its select, as it holds the resolved series to the cap
-    (`_check_line_chart_series`)."""
+    (`resolve_selectors` at `line_chart_limit`)."""
     for dimension, values in select.items():
         if not isinstance(values, list) or len(values) <= limit.cap:
             continue

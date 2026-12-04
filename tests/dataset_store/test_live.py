@@ -60,10 +60,12 @@ from datasets_api.doors.pin import pin_version_artifact
 from datasets_api.kinds.spec_id import served_spec_id
 from datasets_api.manifest_models import DERIVED_JUDGED, FactsKey, facts_row
 from datasets_api.operation_store import (
-    _LIVE,
     _UNTRACKED_LEASE,
     LiveOperationStore,
     OperationBacklogFull,
+    _live_at,
+    delete_terminal_operations,
+    fail_abandoned_operations,
 )
 from datasets_api.operations import worker as worker_module
 from datasets_api.operations.lease import LEASE_SECONDS
@@ -145,6 +147,10 @@ _DSN = SERVER_DSN
 # itself when built with no explicit `settings=`.
 _DEFAULT_SETTINGS = DatasetsBuildSettings()
 _OPERATION_DEADLINE = timedelta(seconds=_DEFAULT_SETTINGS.operation_deadline_seconds)
+
+
+# The backlog rule at the parameters `_live_params` gives.
+_LIVE = _live_at("%s", "%s", "%s")
 
 
 def _live_params(now: datetime) -> tuple[datetime, datetime, datetime, datetime]:
@@ -2763,6 +2769,181 @@ def test_operation_store_create_or_get_resets_a_done_row(live_store):
     reclaimed = operations.claim(op.id, submission_count=1, lease_seconds=30, final_delivery=False)
     assert reclaimed is not None
     assert reclaimed.attempt_count == claimed.attempt_count + 1
+
+
+def test_operation_store_create_or_join_reports_only_the_call_that_wrote(live_store):
+    """`create_or_join` reports a write to the call whose insert or reset returned the row,
+    and a join to every later call, on a new row and on a done one. With `reset_done` false
+    a done row is joined as it stands."""
+    run_id = uuid4().hex
+    t0 = datetime(2026, 1, 1, tzinfo=UTC)
+    operations = LiveOperationStore(store=live_store, now=lambda: t0, backlog_max=_RACE_BACKLOG_MAX)
+    submission = {
+        "request_identity": {"input": {"spec_id": f"spec-test-live-join-{run_id}"}},
+        "options": {"format": "parquet"},
+        "coverage_stamp": f"cov-test-live-join-{run_id}",
+        "origin_catalogue_build_id": "fake-catalogue",
+        "estimate": Estimate(rows=1, requests=1),
+    }
+
+    inserted, inserted_wrote = operations.create_or_join(**submission)
+    joined, joined_wrote = operations.create_or_join(**submission)
+    claimed = operations.claim(
+        inserted.id, submission_count=0, lease_seconds=30, final_delivery=False
+    )
+    assert claimed is not None
+    subject_id = f"spec-test-live-join-{run_id}"
+    _insert_version_record(live_store, subject_id=subject_id, content_version="cv1")
+    assert operations.complete(
+        inserted.id,
+        attempt=claimed.attempt_count,
+        subject_id=subject_id,
+        content_version="cv1",
+        confirmed_at=t0,
+        family=UNKNOWN_FAMILY,
+        basis=TEST_BASIS,
+    )
+    kept, kept_wrote = operations.create_or_join(**submission, reset_done=False)
+    reset, reset_wrote = operations.create_or_join(**submission)
+    rejoined, rejoined_wrote = operations.create_or_join(**submission)
+
+    assert (inserted_wrote, joined_wrote, reset_wrote, rejoined_wrote) == (
+        True,
+        False,
+        True,
+        False,
+    )
+    assert [op.submission_count for op in (inserted, joined, reset, rejoined)] == [0, 0, 1, 1]
+    assert (kept.state, kept.submission_count, kept_wrote) == ("done", 0, False)
+
+
+def test_operation_store_with_no_clock_stamps_and_reads_on_the_databases(live_store):
+    """A store built with no `now` reads PostgreSQL's clock in each transaction: the new row's
+    stamps are that instant, a read carries its own, and no retry is claimable yet."""
+    run_id = uuid4().hex
+    operations = LiveOperationStore(store=live_store, backlog_max=_RACE_BACKLOG_MAX)
+
+    op, wrote = operations.create_or_join(
+        request_identity={"input": {"spec_id": f"spec-test-live-db-clock-{run_id}"}},
+        options={"format": "parquet"},
+        coverage_stamp=f"cov-test-live-db-clock-{run_id}",
+        origin_catalogue_build_id="fake-catalogue",
+        estimate=Estimate(rows=1, requests=1),
+    )
+    read = operations.get(op.id)
+
+    assert wrote
+    assert op.read_at is not None and op.read_at.tzinfo is not None
+    assert op.submitted_at == op.updated_at == op.read_at
+    assert read is not None and read.read_at is not None and read.read_at >= op.read_at
+    assert (
+        operations.claim_dispatch_retry(
+            op.id, submission_count=0, retry_after=timedelta(seconds=30)
+        )
+        is None
+    )
+
+
+@pytest.mark.parametrize(
+    ("final_delivery", "reset"),
+    [pytest.param(False, False, id="later_delivery_due"), pytest.param(True, True, id="abandoned")],
+)
+def test_operation_store_keeping_done_rows_resets_only_an_abandoned_claim(
+    live_store, final_delivery: bool, reset: bool
+):
+    """With `reset_done` false, a claim whose lease ended while a later delivery is due is
+    joined, and one nothing will finish resets."""
+    run_id = uuid4().hex
+    clock = {"t": datetime(2026, 1, 1, tzinfo=UTC)}
+    operations = LiveOperationStore(
+        store=live_store, now=lambda: clock["t"], backlog_max=_RACE_BACKLOG_MAX
+    )
+    op = _new_operation(operations, run_id, "keep-done")
+    assert operations.mark_dispatched(op.id, submission_count=0)
+    assert operations.claim(
+        op.id, submission_count=0, lease_seconds=30, final_delivery=final_delivery
+    )
+    clock["t"] += timedelta(seconds=31)
+
+    joined, wrote = operations.create_or_join(
+        request_identity=op.request_identity,
+        options=op.options,
+        coverage_stamp=op.coverage_stamp,
+        origin_catalogue_build_id="fake-catalogue",
+        estimate=op.estimate,
+        reset_done=False,
+    )
+
+    assert wrote is reset
+    assert (joined.state, joined.submission_count) == (("pending", 1) if reset else ("running", 0))
+
+
+@pytest.mark.parametrize("clock", ["injected", "database"])
+def test_operation_ageing_fails_abandoned_rows_and_deletes_terminal_ones(live_store, clock: str):
+    """The ageing statements read the store's clock in SQL on PostgreSQL: a pending row past
+    the deadline fails, and a failed row older than the window is deleted."""
+    run_id = uuid4().hex
+    t0 = datetime.now(UTC) - timedelta(days=3)
+    operations = LiveOperationStore(store=live_store, now=lambda: t0, backlog_max=_RACE_BACKLOG_MAX)
+    op = _new_operation(operations, run_id, "ageing")
+    later = t0 + timedelta(days=2)
+    if clock == "injected":
+        failed = fail_abandoned_operations(
+            store=live_store, deadline=timedelta(days=1), now=lambda: later
+        )
+        deleted = delete_terminal_operations(
+            store=live_store, older_than=timedelta(hours=1), now=lambda: later + timedelta(hours=2)
+        )
+    else:
+        failed = fail_abandoned_operations(store=live_store, deadline=timedelta(days=1))
+        deleted = delete_terminal_operations(store=live_store, older_than=timedelta(0))
+
+    assert failed >= 1 and deleted >= 1
+    assert operations.get(op.id) is None
+
+
+def test_operation_store_create_or_join_reports_one_writer_of_two_racing_calls(live_store):
+    """Two connections released together create one new row: exactly one call is told it
+    wrote it."""
+    run_id = uuid4().hex
+    t0 = datetime(2026, 1, 1, tzinfo=UTC)
+    submission = {
+        "request_identity": {"input": {"spec_id": f"spec-test-live-join-race-{run_id}"}},
+        "options": {"format": "parquet"},
+        "coverage_stamp": f"cov-test-live-join-race-{run_id}",
+        "origin_catalogue_build_id": "fake-catalogue",
+        "estimate": Estimate(rows=1, requests=1),
+    }
+    start = threading.Barrier(2, timeout=10)
+    results: list[tuple[str, int, bool]] = []
+    errors: list[BaseException] = []
+
+    def create() -> None:
+        pool = _pool(size=1)
+        try:
+            operations = LiveOperationStore(
+                store=LiveDatasetStore(connections=pool),
+                now=lambda: t0,
+                backlog_max=_RACE_BACKLOG_MAX,
+            )
+            start.wait()
+            operation, wrote = operations.create_or_join(**submission)
+            results.append((operation.id, operation.submission_count, wrote))
+        except BaseException as exc:
+            errors.append(exc)
+        finally:
+            pool.close_all()
+
+    threads = [threading.Thread(target=create) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(30)
+
+    assert errors == []
+    assert len(results) == 2
+    assert len({(operation_id, count) for operation_id, count, _wrote in results}) == 1
+    assert sorted(wrote for _id, _count, wrote in results) == [False, True]
 
 
 def _materialisation_count(live_store, subject_id: str) -> int:

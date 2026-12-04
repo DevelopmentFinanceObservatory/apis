@@ -37,7 +37,7 @@ from artifact_publication.uri import (
 from dc_graph.client import SubjectPage
 from dc_graph.errors import GraphReadError
 from dc_sdmx.results import SdmxDataResult, SdmxObservation
-from graph_release import job, serving_revision
+from graph_release import job, serving_revision, verify
 from graph_release.declarations import (
     DECLARATIONS,
     WITHHOLD_DATASETS_ENV,
@@ -420,6 +420,21 @@ def test_a_build_of_the_serving_release_records_its_inputs_and_publishes_nothing
     assert read_uri_bytes_and_generation(pointer_uri(builder.root)) == before
     assert builder.state()["last_built"]["inputs"]["builder_code_hash"] == "another-builder"
     assert _outcome(builder.tick()) == "inputs_built"
+
+
+def test_verify_passes_the_release_a_build_finds_unchanged_under_new_inputs(builder, monkeypatch):
+    # The deploy verifies, builds once when verify fails, and verifies again. A builder change
+    # that changes no part keeps the release, whose manifest holds the inputs that first built it.
+    monkeypatch.setenv("GRAPH_RELEASE_URI", builder.root)
+    monkeypatch.setattr(job, "release_declarations", lambda _settings: SLICE_DECLARATIONS)
+    builder.tick()
+    assert verify.main() == verify.OPENED
+
+    monkeypatch.setattr(job, "builder_code_hash", lambda: "another-builder")
+    assert verify.main() == verify.STALE_INPUTS
+    assert _outcome(builder.tick()) == "release_unchanged"
+    assert verify.main() == verify.OPENED
+    builder.capsys.readouterr()
 
 
 def test_only_a_publish_starts_the_search_catalogue_job(builder, monkeypatch):

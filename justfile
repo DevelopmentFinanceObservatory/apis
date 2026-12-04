@@ -279,6 +279,18 @@ test *ARGS:
     fi
     exit "$status"
 
+# Regenerate tests/fixtures/chart_count_vectors.json, the counts dfo-apis' resolver and
+# limit checks give a set of small frames and chart requests. Needs a dfo-spec-kit checkout.
+count-vectors:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    dir=$(just _spec-kit-dir)
+    if [ -z "$dir" ]; then
+        echo "ERROR: no dfo-spec-kit checkout found; set DFO_SPEC_KIT_DIR." >&2
+        exit 1
+    fi
+    DFO_SPEC_KIT_DIR="$dir" uv run {{SYNC_ARGS}} python -m tests.assembler.count_vectors
+
 # Run the whole suite in parallel without testmon's selection.
 test-all:
     #!/usr/bin/env bash

@@ -7,7 +7,7 @@ from __future__ import annotations
 from typing import Literal, Self
 
 from dfo_frame_grammar import DeflationBasis
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, model_validator
 from pydantic_core import PydanticCustomError
 
 from datasets_api.manifest_models import RetentionModel
@@ -35,6 +35,7 @@ __all__ = [
     "NewestFrameStructuralViewResponse",
     "NewestFrameViewResponse",
     "ReleaseDocumentResponse",
+    "ReleaseLimits",
     "ShareCardModel",
     "ShareFrameModel",
     "ShareHistoryResponse",
@@ -667,7 +668,15 @@ class FrameDimensionSummary(BaseModel):
 
     name: str = Field(description="this dimension's own column name")
     values: list[str] = Field(description="this dimension's own values, capped")
-    total_count: int = Field(description="this dimension's own value count before capping")
+    total_count: int = Field(
+        description=(
+            "this dimension's own count of non-null values before capping; a null is no "
+            "value, so where `holds_null` is true and a select leaves this dimension unbound, "
+            "the rows holding a null resolve one series more than `total_count`, unless the "
+            "dimension is a facet (`unit`, `measurementMethod`, `provenance`): an unbound "
+            "facet never splits a series, so its null adds none"
+        )
+    )
     truncated: bool = Field(description="whether this dimension's values list was capped")
     plural: bool = Field(
         description=(
@@ -675,6 +684,9 @@ class FrameDimensionSummary(BaseModel):
             "counting as one; the estimates continuing a series hold its method, so they "
             "leave measurementMethod not plural"
         )
+    )
+    holds_null: bool = Field(
+        description="whether any row of this frame holds a null in this dimension's column"
     )
 
 
@@ -705,6 +717,15 @@ class FrameStructuralViewResponse(BaseModel):
         description="this frame's own [start, end] period coverage, null if it has none"
     )
     series_count: int = Field(description="how many distinct series this frame resolves")
+    selects_per_period: bool = Field(
+        description=(
+            "whether this frame keeps a selection of entities in each period, as a rank over "
+            "each period with a limit upstream keeps each period's top or bottom entities; "
+            "a table over such a frame lists only the rows each period kept, plus a missing "
+            "row per series in a period the frame holds no row in, and its row count must "
+            "be read from the frame's rows"
+        )
+    )
 
 
 class FrameDimensionValuesResponse(BaseModel):
@@ -780,6 +801,47 @@ NewestFrameViewResponse = (
 # -- release (presentation_api.doors.release) -------------------------------
 
 
+class ReleaseLimits(BaseModel):
+    """The cap of each limit a chart's select and window can reach, keyed by limit name.
+    The catalogue's schemas own `MAX_LINE_CHART_SERIES`, `MAX_TABLE_ROWS` and
+    `MAX_POINTS_PER_SERIES`; a release builds only when its `line_chart` intent schema caps
+    its select array, its `table` component schema caps `rows`, and its `line_chart` and
+    `bar_chart` component schemas cap a series' `points` and their `series` alike. The
+    assembler's policy owns `MAX_SERIES_PER_COMPONENT`, no looser than the chart schemas'
+    `series` cap (`CatalogueRelease.chart_max_series`)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    MAX_LINE_CHART_SERIES: StrictInt = Field(
+        gt=0,
+        description="series a line chart draws, the `maxItems` of the select array in the "
+        "catalogue's `line_chart` intent schema, which a release must state to build; "
+        "checked where a write creates a line chart or changes its select",
+    )
+    MAX_SERIES_PER_COMPONENT: StrictInt = Field(
+        gt=0,
+        description="series any component may resolve, the assembler's policy; a release "
+        "builds only when its `line_chart` and `bar_chart` component schemas hold at least "
+        "this many `series`. It counts the series a select resolves, one per distinct key "
+        "among the frame rows its bindings match, checked once every binding resolves on "
+        "every write and render but a line chart's write held to MAX_LINE_CHART_SERIES",
+    )
+    MAX_TABLE_ROWS: StrictInt = Field(
+        gt=0,
+        description="rows a table lists, the `maxItems` of `rows` in the catalogue's `table` "
+        "component schema, which a release must state to build: its series times the periods "
+        "of its window, or, on a frame keeping a selection in each period, the points the "
+        "selection keeps",
+    )
+    MAX_POINTS_PER_SERIES: StrictInt = Field(
+        gt=0,
+        description="periods a window spans at the frame's grain, for every component type, "
+        "tables included: the `maxItems` of a series' `points` in the catalogue's "
+        "`line_chart` and `bar_chart` component schemas, which a release must state alike "
+        "to build",
+    )
+
+
 class ReleaseDocumentResponse(BaseModel):
     """`GET /api/presentation/release`'s body. It carries the pinned
     catalogue release's own identity and the vocabulary a client needs
@@ -819,4 +881,9 @@ class ReleaseDocumentResponse(BaseModel):
     )
     minimal_intents: dict[str, dict[str, object]] = Field(
         description="each member type's own minimal legal intent"
+    )
+    limits: ReleaseLimits = Field(
+        description="the chart limits a write is checked against, keyed by the `limit_name` "
+        "a refusal of each states. A write over one is refused `resource_exhausted` with that "
+        "`limit_name`"
     )

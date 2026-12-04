@@ -275,10 +275,14 @@ dfo-analysis-engine = { workspace = true }
 # The pin is spec-kit 6356224, whose code registry is at format version 2: each HTTP
 # mapping lists the operations (method and published path) its code is raised on, and
 # `graph.schema`, `graph.schema_check`, `graph.schema_node` and `search.catalogue`
-# carry the codes their routes raise. It contains cca44be, whose served document carries
-# each Search part's `sources`,
-# `entry` and `asked`, and whose `search-sources-offered` scenario replays a `follow_source`
-# click on an offered row. It contains 7955fef, which keeps a relative growth a fraction under the unit
+# carry the codes their routes raise. Its client contract is recorded at dfo-apis
+# 70c2157aa. It contains 47958e7, whose frame grammar counts and lists the periods a window
+# spans at a frame's grain (`dfo_frame_grammar.count_periods`, `period_sequence`), which
+# `assembler.bind` and `assembler.pipeline.candidate` read. Its client contract posts
+# every part a several-part choice leaves as the part's own `entry`, recorded at
+# dfo-apis 0b7678a17. It contains cca44be, whose served document carries each Search
+# part's `sources`, `entry` and `asked`, and whose `search-sources-offered` scenario
+# replays a `follow_source` click on an offered row. It contains 7955fef, which keeps a relative growth a fraction under the unit
 # `RelativeChange`, removes `PercentChange`, `PercentagePoints` and `recipe_outdated`, and
 # holds analysis summary vectors recorded at engine 0.9.2. It contains b9cdf02, which declares
 # `pooled_parties` on rank summaries, and 8f0a748, whose `check_description` refuses a

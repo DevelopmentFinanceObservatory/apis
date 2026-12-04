@@ -46,8 +46,9 @@ from dfo_frame_grammar import (
 from assembler.bind import _label, selects_per_period
 from assembler.errors import BindingInvalid
 from assembler.frame_view import dimension_columns, facet_dimension_names, hashable_cell
+from assembler.limits import COMPONENT_SERIES_LIMIT, Limit
 from assembler.ports import LeftOutSeries, NamedSeries, ResolvedFrame, RollingAnchor
-from assembler.resolve import resolve_selectors
+from assembler.resolve import ResolvedSeries, resolve_selectors
 
 __all__ = [
     "ROLLING_ANCHOR_UNHELD",
@@ -60,6 +61,7 @@ __all__ = [
     "RollingPeriodInvalid",
     "StoredSelect",
     "admitted_left_out",
+    "check_window_order",
     "period_fields",
     "period_mode",
     "resolve_rolling",
@@ -98,13 +100,35 @@ class RollingPeriodInvalid(BindingInvalid):
     (`dfo_frame_grammar.FrameError.category`), or one of `ROLLING_WINDOW_SIDE_OMITTED`,
     `ROLLING_WINDOW_INVERTED`, `ROLLING_SPAN_FRAME`, and `ROLLING_ANCHOR_UNHELD`, which
     `assembler.pipeline.candidate` raises for a bar chart none of whose series holds a value
-    at its relative `window.end`."""
+    at its relative `window.end`. `ROLLING_WINDOW_INVERTED` also refuses an absolute window
+    stating both sides that starts after it ends (`check_window_order`)."""
 
     def __init__(self, *, code: str, pointer: str, detail: str) -> None:
         super().__init__(
             pointer=pointer, dimension="", legal_values=(), truncated=False, detail=detail
         )
         self.code = code
+
+
+def check_window_order(*, start: str, end: str) -> None:
+    """Refuses an absolute window stating both sides whose `start` begins after its `end` ends, as
+    `RollingPeriodInvalid` `ROLLING_WINDOW_INVERTED` at `/window`, the code a relative window
+    resolving so takes. Bounds at two grains, or that are not periods, pass: the window's
+    period count refuses them.
+
+    Raises:
+        RollingPeriodInvalid: the window starts after it ends.
+    """
+    try:
+        lower, upper = parse_time_period(start), parse_time_period(end)
+    except FrameError:
+        return
+    if lower.grain == upper.grain and lower.start > upper.end:
+        raise RollingPeriodInvalid(
+            code=ROLLING_WINDOW_INVERTED,
+            pointer=_WINDOW_POINTER,
+            detail=f"the window ends before it starts: it starts at {start} and ends at {end}",
+        )
 
 
 @dataclass(frozen=True)
@@ -161,11 +185,15 @@ def resolve_rolling(
     resolved_frame: ResolvedFrame,
     selectors: Sequence[Mapping[str, object]],
     stored_select: StoredSelect | None = None,
+    limit: Limit = COMPONENT_SERIES_LIMIT,
+    offer: Callable[[tuple[ResolvedSeries, ...]], str] | None = None,
 ) -> ResolvedRolling | None:
     """Resolve the relative periods `intent` holds on `resolved_frame`.
 
     Returns `None` when `intent` holds no relative period. `stored_select` is set for a
-    render of a stored revision, and the select binds by its rules.
+    render of a stored revision, and the select binds by its rules. Where the periods count
+    from the selected series, those series are held to `limit`, the limit the write
+    enforces, with `offer` ending the refusal (`resolve_selectors`).
 
     Raises:
         RollingPeriodInvalid: a window states one side as relative and omits the other, the
@@ -214,7 +242,11 @@ def resolve_rolling(
         left_out = admitted_left_out(anchor=resolved_frame.anchor, select=select)
     else:
         anchor, left_out = _anchor_of_selection(
-            resolved_frame=resolved_frame, selectors=selectors, pointer=pointer
+            resolved_frame=resolved_frame,
+            selectors=selectors,
+            pointer=pointer,
+            limit=limit,
+            offer=offer,
         )
 
     resolved = dict(intent)
@@ -486,10 +518,19 @@ def _anchor_of_selection(
     resolved_frame: ResolvedFrame,
     selectors: Sequence[Mapping[str, object]],
     pointer: str,
+    limit: Limit,
+    offer: Callable[[tuple[ResolvedSeries, ...]], str] | None,
 ) -> tuple[str, tuple[NamedSeries, ...]]:
-    """The anchor over the selected series, and those with no row at it. A frame keeping a
-    selection in each period pools the selected series into one."""
-    series = resolve_selectors(resolved_frame=resolved_frame, selectors=selectors, window=None)
+    """The anchor over the selected series, and those with no row at it, the series held to
+    `limit` with `offer` (`resolve_selectors`). A frame keeping a selection in each period
+    pools the selected series into one."""
+    series = resolve_selectors(
+        resolved_frame=resolved_frame,
+        selectors=selectors,
+        window=None,
+        limit=limit,
+        offer=offer,
+    )
     population = {
         one.id: [
             cast(str, row[TIME_PERIOD_COLUMN]) for row in one.rows if row.get(STATUS_COLUMN) is None

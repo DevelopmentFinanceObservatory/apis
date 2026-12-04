@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import time
 from collections.abc import Sequence
 from types import SimpleNamespace
@@ -21,13 +22,13 @@ import pytest
 from code_index.shared import get_index
 from search.engine import core as search_core
 from search.engine import enrichment
-from search.engine.asked import measure_id
+from search.engine.asked import measure_id, noting_left_out_once
 from search.engine.config import settings as search_settings
 from search.engine.entry import raw_text
 from search.engine.envelope import make_query_echo
 from search.engine.errors import EngineInputError
 from search.engine.events import FacetOptionsEvent, ResponseEvent, serialize_sse
-from search.engine.exclusion_read import ExcludedSource, LeftOut
+from search.engine.exclusion_read import ExcludedItem, ExcludedSource, LeftOut, SourceRequest
 from search.engine.extract import ExtractedEntity, Extraction
 from search.engine.region import RegionResult, option_coverage, phase_election
 from search.engine.sources import mint as mint_module
@@ -36,6 +37,7 @@ from search.engine.sources.mint import GreyedSource, MintedSource, SourceOffer
 from search.engine.sources.wire import with_sources
 from search.engine.spec_id import identity_spec_id
 from search.models import (
+    MAX_PLACEHOLDER_WARNINGS,
     AskedExclusion,
     AskedOrganisation,
     BaseIdentity,
@@ -46,6 +48,7 @@ from search.models import (
     IdentityBindingSet,
     IdentityBindingValue,
     IdentityWindowRange,
+    NoData,
     NoDataPart,
     OriginPublisher,
     ParsedEntity,
@@ -63,9 +66,11 @@ from search.models import (
     ResubmitEntry,
     ResubmitIdentityEntry,
     ResubmitParsedEntry,
+    ResubmitPlaceholderEntry,
     SlotOption,
     SourceMention,
     Spec,
+    Warning,
 )
 from tests.conftest import base_response, minimal_spec
 from tests.engine._fake_coverage import patch_coverage
@@ -1371,10 +1376,29 @@ def test_a_no_data_part_beside_the_edited_part_lists_its_rows_again(
     assert [option.input for option in edited[1].dataset_options] == offered
 
 
-def test_a_question_naming_a_dataset_offers_the_others_as_equivalent_rows():
+def test_a_question_naming_a_dataset_offers_the_others_as_equivalent_rows(
+    monkeypatch: pytest.MonkeyPatch,
+):
     """ "ODA to Kenya from the CRS in 2024" answers the CRS. It lists no default row: its
     equivalent rows offer the other datasets of its quantity, DAC2a and IATI among them,
-    each as a minted identity whose request answers its row."""
+    each as a minted identity whose request answers its row. The door's read asks for the
+    CRS, as a live read of the query does."""
+    admit = raw_text.admit_exclusions
+    crs = SourceRequest(
+        phrase="from the CRS",
+        items=[
+            ExcludedItem(
+                span="CRS", text="Creditor Reporting System", kind="source", publisher=True
+            )
+        ],
+    )
+    monkeypatch.setattr(
+        raw_text,
+        "admit_exclusions",
+        lambda query, read, **kwargs: admit(
+            query, read.model_copy(update={"requests": [crs]}), **kwargs
+        ),
+    )
     graph = _graph("ODA", _DAC2A_NET_ODA, _CRS_DISBURSEMENTS, _IATI_DISBURSEMENTS)
     llm = _DefaultSeatLLM("ODA", date=_IN_2024, entities=(_TO_KENYA,))
     (named,) = _definite(_resolve("ODA to Kenya from the CRS in 2024", llm, graph).parts)
@@ -2148,6 +2172,48 @@ def test_a_verbatim_replay_and_a_click_keep_every_parts_warnings(
         assert _all_warnings(sibling) == _all_warnings(nutrition), row.key
 
 
+_IN_KENYA = ExtractedEntity(text="Kenya", span="Kenya", role=None, cue=None)
+
+
+def _departures(part: Part) -> list[tuple[str, str | None, str | None, str | None, str]]:
+    """Every departure `part` states, field by field."""
+    return [
+        (d.code, d.binding_ref, d.asked, d.shown, d.text) for d in getattr(part, "departures", ())
+    ]
+
+
+def test_a_verbatim_replay_and_a_click_keep_every_parts_direction():
+    """ "ODA in Kenya and basic nutrition aid in Kenya in 2024", Kenya named with no
+    direction, so each part reads it as the recipient, the only side holding data. Posting
+    every part's entry verbatim states each part's departure again, and a click on any row
+    of either part leaves the other part's as it was, with no model call."""
+    first = _resolve(
+        "ODA in Kenya and basic nutrition aid in Kenya in 2024",
+        _DefaultSeatLLM("ODA", "basic nutrition aid", date=_IN_2024, entities=(_IN_KENYA,)),
+        _oda_and_nutrition(),
+    )
+    parts = list(first.parts)
+    assert [[code for code, *_ in _departures(part)] for part in parts] == [
+        ["direction_inferred"],
+        ["direction_inferred"],
+    ]
+
+    verbatim = _respond_without_model([cast("ResubmitEntry", part.entry) for part in parts])
+
+    assert [_departures(part) for part in verbatim] == [_departures(part) for part in parts]
+    clicks = 0
+    for clicked, part in enumerate(parts):
+        for row in part.sources:
+            if row.request is None:
+                continue
+            after = _respond_without_model(list(cast("DatasetResubmitInput", row.request).entries))
+            for index, sibling in enumerate(parts):
+                if index != clicked:
+                    assert _departures(after[index]) == _departures(sibling), row.key
+            clicks += 1
+    assert clicks
+
+
 class _DroppingLLM(_DefaultSeatLLM):
     """`_DefaultSeatLLM`, its extraction dropping `phrase` as no part's qualifier."""
 
@@ -2206,3 +2272,32 @@ def test_a_replay_and_a_click_keep_the_responses_not_applied_qualifier():
     assert offered
     for row in offered:
         assert _response_warnings(replayed(cast("DatasetResubmitInput", row.request))) == stated
+
+
+def test_a_placeholder_entry_logs_the_warnings_it_leaves_out_once_per_request(
+    caplog: pytest.LogCaptureFixture,
+):
+    """A no_data part stating more warnings than a placeholder entry carries posts the
+    first `MAX_PLACEHOLDER_WARNINGS` of them and logs the count left out at WARNING, once
+    in a request however many entries leave some out."""
+    warnings = [
+        Warning(code="slot_defaulted", severity="info", message=f"note {n}") for n in range(40)
+    ]
+    part = NoDataPart(
+        status="no_data",
+        no_data=NoData(reason="entity_not_resolved"),
+        variable_text="aid",
+        warnings=warnings,
+    )
+
+    with caplog.at_level(logging.WARNING, logger="search.engine.asked"), noting_left_out_once():
+        entries = [wire_module.with_entry(part, None).entry for _ in range(2)]
+
+    for entry in entries:
+        assert isinstance(entry, ResubmitPlaceholderEntry)
+        assert entry.warnings == warnings[:MAX_PLACEHOLDER_WARNINGS]
+    assert [
+        (log.record, log.field, log.left_out)
+        for log in caplog.records
+        if log.name == "search.engine.asked"
+    ] == [("placeholder entry", "warnings", 40 - MAX_PLACEHOLDER_WARNINGS)]
