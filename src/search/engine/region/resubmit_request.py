@@ -618,28 +618,32 @@ def resubmit_named_groups(
     a client that posts back only a group's label and dcid gets the group it was served. A
     posted `total` that is not the one so bound drops the group. Any other group is read as
     its members, and is kept only when it posts a dcid and that dcid's members are the
-    identity's entities on the role: the membership policy's members for a group or region it
-    holds (`_policy_members`), the graph's members of the node otherwise (`_graph_members`). A
-    group posted under a retired group id refuses (`_refuse_retired_group_id`), on any role
-    and in any years, before any other check. A kept group with a dcid
-    takes the graph's type and label for the node, as a first answer does
-    (`place_roles.request_named_groups`), or the total's label where it is read as its
-    total. The posted type is ignored, and the posted label
-    stands only where the graph gives none. A group posting no dcid is kept when its total
-    ties it to the role, under the total's label as a first answer names it
-    (`whole_reading.total_label`), or when it
-    posts a `group_id` the membership registry holds and the registry's members are the
-    role's entities, which restores the registry's label and the total the code index
-    declares for it (`_registry_named_group`). A posted `group_id` the registry does not
-    hold refuses (`_registry_group`). A group posting no dcid on a role binding exactly a whole total
-    set's members is kept as that set (`whole_reading.plain_whole_set`), as a first answer
-    states it. Any other group posting no dcid drops, since nothing ties its label to the
-    role's entities, and so does a group on a role the identity binds no entity on. The
-    posted dcids' types and labels are read side by side, one batch each, under the
-    fail-open budget (`degraded_reads.fail_open_reads`), and their members after the types,
-    under the request's deadline. Each dropped group is
-    logged at info with the reason. A lost label or type read, or a `GraphInfraError` on the
-    members read, drops the groups it covers, logged at warning and noted as a lost read
+    identity's entities on the role: the membership policy's members for a group or region
+    it holds (`_policy_members`), the graph's members of the node otherwise
+    (`_graph_members`). A group posted under a retired group id refuses
+    (`_refuse_retired_group_id`), on any role and in any years, before any other check.
+
+    A group read as its total takes the total's label (`whole_reading.total_label`), as a
+    first answer names it, with or without a dcid. A kept group with a dcid read as its
+    members takes the graph's label for the node, as a first answer does
+    (`place_roles.request_named_groups`), and the posted label stands only where the graph
+    gives the node none, since nothing else names it. A kept group with a dcid takes the
+    graph's type for the node, and the posted type is ignored. A group posting no dcid is
+    kept when its total ties it to the role, or when it posts a `group_id` the membership
+    registry holds and the registry's members are the role's entities, which restores the
+    registry's label and the total the code index declares for it (`_registry_named_group`).
+    A posted `group_id` the registry does not hold refuses (`_registry_group`). A group
+    posting no dcid on a role binding exactly a whole total set's members is kept as that
+    set (`whole_reading.plain_whole_set`), as a first answer states it. Any other group
+    posting no dcid drops, since nothing ties its label to the role's entities, and so does
+    a group on a role the identity binds no entity on.
+
+    The posted dcids' types, and the labels of those read as their members, are read side by
+    side, one batch each, under the fail-open budget (`degraded_reads.fail_open_reads`), and
+    the members after the types, under the request's deadline. Each dropped group is logged
+    at info with the reason. A lost type read, or a `GraphInfraError` on the members read,
+    drops the groups it covers; a lost label read drops the groups read as their members and
+    keeps those read as their total. Each lost read is logged at warning and noted
     (`degraded_reads.note_lost_read`), and the role's entities still bind.
 
     A role whose entities the identity's dataset reads as the whole population of its side
@@ -723,6 +727,7 @@ def resubmit_named_groups(
     if not kept:
         return tuple(named)
     dcids = sorted({dcid for dcid, _, _, _ in kept})
+    # A group read as its total takes the total's label, so only the others read a label.
     read_as_members = sorted({dcid for dcid, _, _, total in kept if total is None})
     membership = shared_membership_policy()
     group_members = _policy_members(read_as_members, membership)
@@ -730,8 +735,12 @@ def resubmit_named_groups(
     budget = settings().fail_open_read_budget_s
 
     def read_labels() -> dict[str, str] | None:
-        with fail_open_reads("named group labels", budget_s=budget, about={"dcids": dcids}):
-            return graph.node_labels_batch(dcids)
+        if not read_as_members:
+            return {}
+        with fail_open_reads(
+            "named group labels", budget_s=budget, about={"dcids": read_as_members}
+        ):
+            return graph.node_labels_batch(read_as_members)
         return None
 
     with ThreadPoolExecutor(max_workers=1, thread_name_prefix="group-labels") as pool:
@@ -752,14 +761,21 @@ def resubmit_named_groups(
                 note_lost_read("named group members", exc)
                 return tuple(named)
         labels = labels_read.result()
-    if types is None or labels is None:
+    if types is None:
         return tuple(named)
     for dcid, group, members, total in kept:
+        if total is not None:
+            label = total_label(total)
+        elif labels is not None:
+            label = labels.get(dcid, group.label)
+        else:
+            # The lost label read is logged and noted where it failed (`fail_open_reads`).
+            continue
         held = members if total is not None else group_members[dcid]
         if held == members:
             named.append(
                 NamedGroup(
-                    label=labels.get(dcid, group.label) if total is None else total_label(total),
+                    label=label,
                     dcid=dcid,
                     member_dcids=members,
                     entity_type=types.get(dcid),
@@ -790,10 +806,13 @@ def confirmed_named_sets(
     type for the node. A set posting only a `group_id` is kept when the registry's members
     under the default projection are the posted members, and takes the registry's label, as
     a first answer names a group with no node (`phase_intake._phase_resolve_places`). A
-    kept set carries no other posted field of its group, and a set posting neither, or one
-    the graph gives no label for, drops. The reads run as `resubmit_named_groups` runs them:
-    labels and types under the fail-open budget, members under the request's deadline, and
-    a lost read drops the sets it covers. Each dropped set is logged at info."""
+    kept set whose node the graph gives no label keeps its posted label, as
+    `resubmit_named_groups` keeps a group's, since the first answer named it by the
+    question's words and nothing else holds them. A kept set carries no other posted field
+    of its group, and a set posting neither a dcid nor a `group_id` drops. The reads run as
+    `resubmit_named_groups` runs them: labels and types under the fail-open budget, members
+    under the request's deadline, and a lost read drops the sets it covers. Each dropped set
+    is logged at info."""
     confirmed: list[AskedSet | None] = [None] * len(recorded)
     by_ref: dict[str, list[int]] = {}
     for index, item in enumerate(recorded):
@@ -825,12 +844,14 @@ def confirmed_named_sets(
             logger.warning("resubmit dropped sets %s: members read failed: %s", rest, exc)
             note_lost_read("named set members", exc)
     for dcid, indices in by_ref.items():
-        label = labels.get(dcid)
         for index in indices:
             item = recorded[index]
-            if label is None or members.get(dcid) != frozenset(item.members):
+            if members.get(dcid) != frozenset(item.members):
                 logger.info("resubmit dropped set %s: the graph does not confirm it", dcid)
                 continue
+            # A node the graph gives no label keeps the posted one, as `resubmit_named_groups`
+            # keeps it: the first answer named it by the question's words, held nowhere else.
+            label = labels.get(dcid, item.group.label)
             confirmed[index] = item.model_copy(
                 update={"group": EntityGroup(ref=dcid, label=label, entity_type=types.get(dcid))}
             )

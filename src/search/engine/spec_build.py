@@ -407,11 +407,11 @@ def role_entity_groups(
     """The group each role's entities stand for, keyed by identity role key.
 
     A role takes a group when its bound dcids are exactly the group's members, or exactly
-    the group's total (`NamedGroup.total`), which the group then names
-    (`EntityGroup.total`) with the members the total holds (`total_members`), under the
-    total's label (`whole_reading.total_label`). A group read as a whole population states the classes it covers
-    (`EntityGroup.whole_of`). A role whose entities were capped, widened or edited reads as
-    its members instead. Of groups with the same members, one with a node wins over one
+    the group's total (`NamedGroup.total`), which the group then names (`EntityGroup.total`)
+    with the members the total holds (`total_members`), under the total's label
+    (`whole_reading.total_label`). A group read as a whole population states the classes it
+    covers (`EntityGroup.whole_of`). A role whose entities were capped, widened or edited
+    reads as its members instead. Of groups with the same members, one with a node wins over one
     without, then the first by dcid, then label, whatever order the request named them in.
     """
     groups = tuple(groups)

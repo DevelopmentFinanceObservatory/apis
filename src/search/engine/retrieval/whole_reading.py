@@ -26,9 +26,10 @@ from search.models import BaseIdentity, IdentityWindow, RoleAxis
 
 
 def total_label(total: str) -> str:
-    """The label of a group bound as the one total party `total`: the code index's label
-    for the party (`PartyRow.label`), else its dcid. A group tied to a total takes it on a
-    first answer and on a resubmit alike, whatever named the group."""
+    """The code index's label for the party `total` (`PartyRow.label`), else its dcid. It
+    names a party's own place set and a group bound as the one total party `total`, on a
+    first answer, on a resubmit and on a minted sources row alike, whatever named the
+    group."""
     row = get_index().parties.get(total)
     return row.label if row is not None and row.label else total
 

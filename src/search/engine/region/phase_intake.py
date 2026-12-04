@@ -54,6 +54,7 @@ from search.engine.region.whole_totals import (
 )
 from search.engine.retrieval.bound_values import declared_datasets
 from search.engine.retrieval.derive import derive_shapes
+from search.engine.retrieval.whole_reading import total_label
 from search.engine.shape import ShapeDraft, role_names_by_axis
 from search.models import EntityRoleKey, NoDataReason, RoleAxis, elect_no_data_reason
 from search.render.no_data import UnlistedPopulation
@@ -333,7 +334,7 @@ def _whole_total_sets(state: ResolveState) -> dict[str, PlaceSet]:
     the totals of every party on each side the part totals (`place_roles.totalled_axes`,
     `whole_totals.population_totals`), and the containing totals of those sides
     (`whole_totals.containing_totals`). Each is its node, named by the code index's label
-    for the party.
+    for the party (`whole_reading.total_label`).
 
     A total of a side the part totals binds where the code index marks it on a side its
     dataset publishes (`place_roles.whole_total_candidates`), and a named one binds as a
@@ -344,14 +345,10 @@ def _whole_total_sets(state: ResolveState) -> dict[str, PlaceSet]:
     it."""
     named = [dcid for dcids in state.whole_named.values() for dcid in dcids]
     axes = totalled_axes(state)
-    rows = get_index().parties
-
-    def label(dcid: str) -> str:
-        row = rows.get(dcid)
-        return row.label if row is not None and row.label else dcid
-
     return {
-        dcid: PlaceSet(name=label(dcid), kind="place", node=PlaceNode(dcid=dcid, graph_types=()))
+        dcid: PlaceSet(
+            name=total_label(dcid), kind="place", node=PlaceNode(dcid=dcid, graph_types=())
+        )
         for dcid in dict.fromkeys((*named, *population_totals(axes), *containing_totals(axes)))
     }
 
@@ -360,7 +357,7 @@ async def _party_word_sets(state: ResolveState) -> dict[str, PlaceSet]:
     """The place set of the party of each word the part states on an axis the request leaves
     unnamed (`place_roles.stated_party_words`), by the party's dcid: its node, carrying every
     type one batched graph read gives it (`node_types_batch`), and named by the code
-    index's label for the party (`code_index.types.PartyRow.label`). No read runs when the
+    index's label for the party (`whole_reading.total_label`). No read runs when the
     part states no such word.
 
     The index declares each party, so one the graph gives no type has left the graph since
@@ -374,15 +371,9 @@ async def _party_word_sets(state: ResolveState) -> dict[str, PlaceSet]:
     if untyped:
         logger.warning("declared parties with no graph type: %s", ", ".join(untyped))
         note_degraded_read("party word types")
-    rows = get_index().parties
-
-    def label(dcid: str) -> str:
-        row = rows.get(dcid)
-        return row.label if row is not None and row.label else dcid
-
     return {
         dcid: PlaceSet(
-            name=label(dcid), kind="place", node=PlaceNode(dcid=dcid, graph_types=types[dcid])
+            name=total_label(dcid), kind="place", node=PlaceNode(dcid=dcid, graph_types=types[dcid])
         )
         for dcid in parties
         if dcid in types

@@ -435,6 +435,8 @@ class TestGroupRoleBearingExpansion:
             )
         }
         assert spec.resolved.group_totals == ({"origin": party} if members else {})
+        # The question's words are kept under the total's label, which names a total read.
+        assert result.entity_words.get(total_label) == name
         codes = [fact.code for fact in spec_departure_facts(spec, operations=())]
         assert ("group_read_as_members" in codes) is members
         # The group's text states what it bound: the total, or the members it reads as led

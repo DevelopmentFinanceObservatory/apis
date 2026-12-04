@@ -13,9 +13,10 @@ from pydantic import ValidationError
 from entity_resolution import Entity, Group
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region import resolve_spec_resubmit, resolve_variable
-from search.engine.region.resubmit_request import resubmit_named_groups
+from search.engine.region.resubmit_request import confirmed_named_sets, resubmit_named_groups
 from search.engine.spec_id import build_spec_identity
 from search.models import (
+    AskedSet,
     BaseIdentity,
     DatasetResubmitInput,
     EntityGroup,
@@ -527,3 +528,67 @@ def test_a_group_on_a_role_bound_to_its_total_is_read_as_that_total(
 
     expected = [] if kept is None else [(*kept, frozenset(role_entities))]
     assert [(g.dcid, g.label, g.total, g.member_dcids) for g in named] == expected
+
+
+class _LabelsTimeOut(FakeGraph):
+    """`_AFRICA_GRAPH`'s nodes, whose label read runs out of time. Records each read."""
+
+    def __init__(self) -> None:
+        super().__init__(nodes=_AFRICA_GRAPH._nodes)
+        self.label_reads: list[list[str]] = []
+
+    def node_labels_batch(self, dcids):
+        self.label_reads.append(list(dcids))
+        raise TimeoutError("the label read ran out of time")
+
+
+@pytest.mark.parametrize(
+    ("role_entities", "kept", "label_reads"),
+    [
+        pytest.param(("DACAfrica",), [("africa", "Africa (DAC)", "DACAfrica")], [], id="total"),
+        pytest.param(_AFRICA_MEMBERS, [], [["africa"]], id="members"),
+    ],
+)
+def test_a_lost_label_read_keeps_a_group_read_as_its_total(
+    role_entities, kept, label_reads, declare_regions
+):
+    """A group read as its total takes the total's label, so its dcid stays out of the label
+    read and a lost label read keeps it. A group read as its members needs the graph's
+    label, and the lost read drops it."""
+    declare_regions({"africa": _AFRICA_MEMBERS})
+    shape, entity = _ROLE_ENTITIES["destination"]
+    _spec_id, identity = build_spec_identity(
+        shape, [], entities=[entity(dcid) for dcid in role_entities], open_roles=()
+    )
+    payload = ResubmitIdentityPayload(
+        identity=identity,
+        entity_groups={"destination": EntityGroup(ref="africa", label="Posted")},
+    )
+    graph = _LabelsTimeOut()
+
+    named = resubmit_named_groups(payload, graph=graph, deadline=None)
+
+    assert [(g.dcid, g.label, g.total) for g in named] == kept
+    assert graph.label_reads == label_reads
+
+
+def test_a_node_the_graph_gives_no_label_keeps_the_posted_label_on_both_doors(declare_regions):
+    """A group posted beside the identity and a set posted in the question record, both on a
+    node the graph gives no label, keep the posted label: the first answer named the node
+    by the question's words, which nothing else holds."""
+    declare_regions({"africa": _AFRICA_MEMBERS})
+    graph = FakeGraph(nodes={**_AFRICA_GRAPH._nodes, "africa": {}})
+    posted = EntityGroup(ref="africa", label="the continent")
+    shape, entity = _ROLE_ENTITIES["destination"]
+    _spec_id, identity = build_spec_identity(
+        shape, [], entities=[entity(dcid) for dcid in _AFRICA_MEMBERS], open_roles=()
+    )
+    payload = ResubmitIdentityPayload(identity=identity, entity_groups={"destination": posted})
+    recorded = AskedSet(role="destination", group=posted, members=list(_AFRICA_MEMBERS))
+
+    (group,) = resubmit_named_groups(payload, graph=graph, deadline=None)
+    (item,) = confirmed_named_sets([recorded], graph=graph, deadline=None)
+
+    assert (group.dcid, group.label) == ("africa", "the continent")
+    assert item is not None
+    assert (item.group.ref, item.group.label) == ("africa", "the continent")
