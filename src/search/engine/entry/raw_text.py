@@ -84,6 +84,7 @@ from search.engine.exclusion_read import (
     ExcludedSource,
     LeftOut,
     QueryReading,
+    SourceRequest,
     admit_exclusions,
     read_exclusions,
     stored_exclusion_read,
@@ -259,13 +260,6 @@ def _whole_word_ranges(words: str, text: str) -> list[tuple[int, int]]:
 
 def _folded_words(text: str) -> list[str]:
     return [token.text.casefold() for token in word_tokens(text)]
-
-
-def _holds_run(words: Sequence[str], run: Sequence[str]) -> bool:
-    """Whether `words` hold `run` as consecutive whole words."""
-    return any(
-        tuple(words[i : i + len(run)]) == tuple(run) for i in range(len(words) - len(run) + 1)
-    )
 
 
 async def _query_words_of(
@@ -893,6 +887,7 @@ async def _disposition_response(
     timing: dict[str, int],
     scope: CacheScope | None,
     warnings: Sequence[Warning] = (),
+    requests: Sequence[SourceRequest] = (),
     timed_out: bool = False,
     degraded_leg: bool = False,
 ) -> AsyncGenerator[Event]:
@@ -902,13 +897,13 @@ async def _disposition_response(
     too, once its recall ends (`_answers_as_catalogue`), its legs' `timed_out` and `degraded_leg`
     joining the answer's own.
 
-    `scope.sources` are the sources `text` names, read against `measures`
-    (`source_scan.named_references`). These are the extraction's variables, which a
-    resolution moved to Studio keeps, so "South Africa budget deficit" names no South Africa
-    Budget there. With no measure there is no flow, so an organisation the entity pack also
-    names reads as a source: "what data do you have from the World Bank" is scoped to the
-    World Bank. Beside a measure such an organisation may be a party and no data word marks
-    it a source, so it names none: "Ghana debt service to the World Bank".
+    `scope.sources` are the sources the read's `requests` name in `text`, read against
+    `measures` (`source_scan.named_references`). These are the extraction's variables, which
+    a resolution moved to Studio keeps. With no measure there is no flow, so an organisation
+    the entity pack also names reads as a source: "what data do you have from the World
+    Bank" is scoped to the World Bank. Beside a measure such an organisation, unless the read
+    marks it as the publisher, may be a party, so it names none: "Ghana debt service to the
+    World Bank".
 
     `scope.place` is best effort: a resolver failure or timeout leaves it unset,
     still answers, and keeps the answer out of the response cache. It reads only the
@@ -930,6 +925,7 @@ async def _disposition_response(
             measures=measures,
             entity_spans=entity_spans,
             index=get_index(),
+            requests=requests,
         )
     except Exception as exc:
         logger.warning(
@@ -1120,6 +1116,7 @@ class _ExtractionPrep:
     name_corrections: tuple[NameCorrection, ...] = ()
     per_variable_party_readings: list[PartyReading | None] | None = None
     sources_alone: SourcesAlone | None = None
+    requests: tuple[SourceRequest, ...] = ()
 
     def _unmet_exclusions(
         self, regions: Sequence[RegionResult], *, parts: Sequence[int]
@@ -1515,9 +1512,11 @@ def _prepare_extraction(
     *,
     query: str,
     left_out: Sequence[LeftOut] = (),
+    requests: Sequence[SourceRequest] = (),
 ) -> _ExtractionPrep:
     """Prepare deduped extraction fields, qualifiers, and warnings for `handle`.
-    ``query`` is the text with each of the ``left_out`` stretches blanked. `handle` adds the
+    ``query`` is the text with each of the ``left_out`` stretches blanked, and ``requests``
+    the read's source requests (`exclusion_read.QueryReading.requests`). `handle` adds the
     name corrections, read from `_ExtractionPrep.extraction`.
 
     An organisation the query names that is no source and that no entity covers
@@ -1556,6 +1555,7 @@ def _prepare_extraction(
         left_out=left_out,
         codes=codes,
         dictionary=dictionary,
+        requests=requests,
     )
     per_variable_sources = scan.per_measure
     # Each stretch qualifies the measures of the clause its blank lies in, else every one.
@@ -1809,6 +1809,7 @@ def _prepare_extraction(
             source_codes=per_variable_source_codes,
             catalogue=catalogue,
             dictionary=dictionary,
+            requests=requests,
         ),
         sources_alone=sources_alone(
             query,
@@ -1818,7 +1819,9 @@ def _prepare_extraction(
             left_out=left_out,
             codes=codes,
             measures=unique,
+            requests=requests,
         ),
+        requests=tuple(requests),
     )
 
 
@@ -1919,6 +1922,7 @@ def _party_readings(
     source_codes: Sequence[str | None],
     catalogue: Catalogue,
     dictionary: SourceDictionary,
+    requests: Sequence[SourceRequest] = (),
 ) -> list[PartyReading | None] | None:
     """Each part's readings with the contested sources of `scan` (`SourceHit.contested`) it
     holds as entities, parallel to `unique`, or `None` when no source is contested. A part
@@ -1955,6 +1959,7 @@ def _party_readings(
             source_codes=source_codes,
             catalogue=catalogue,
             dictionary=dictionary,
+            requests=requests,
         )
 
     readings: list[PartyReading | None] = []
@@ -1998,6 +2003,7 @@ def _readings_with(
     source_codes: Sequence[str | None],
     catalogue: Catalogue,
     dictionary: SourceDictionary,
+    requests: Sequence[SourceRequest] = (),
 ) -> list[LegReading]:
     """Each part's reading with the contested sources `parties` read as parties, parallel to
     `unique`.
@@ -2019,6 +2025,7 @@ def _readings_with(
         codes=codes,
         dictionary=dictionary,
         parties=frozenset(normalise_source_text(hit.text) for hit in parties),
+        requests=requests,
     )
     extracted, _ = _split_entities(party, scan, query=query)
     legs = _leg_readings(
@@ -2044,10 +2051,11 @@ def _scan(
     codes: Sequence[tuple[int, int]],
     dictionary: SourceDictionary,
     parties: AbstractSet[str] = frozenset(),
+    requests: Sequence[SourceRequest] = (),
 ) -> SourceScan:
-    """The sources `query` names, read against `extraction`'s entities, with the contested
-    organisations whose normalised words are among `parties` read as parties
-    (`scan_sources`)."""
+    """The sources the read's `requests` name in `query`, read against `extraction`'s
+    entities, with the contested organisations whose normalised words are among `parties`
+    read as parties (`scan_sources`)."""
     return scan_sources(
         query,
         dictionary=dictionary,
@@ -2057,6 +2065,7 @@ def _scan(
         left_out=left_out,
         codes=codes,
         parties=parties,
+        requests=requests,
     )
 
 
@@ -2228,6 +2237,7 @@ async def _catalogue_answer_events(
             _as_catalogue(prep.extraction),
             text=prep.text,
             measures=(),
+            requests=prep.requests,
             resolver=resolver,
             start_ms=start_ms,
             params=params,
@@ -2627,6 +2637,7 @@ async def handle(
         door_read.timing,
     )
     text, left_out = door_read.reading.text, door_read.reading.left_out
+    requests = door_read.reading.requests
     if scope is not None:
         scope.note_extraction(*door_read.agreed)
     # Record extraction once before the per-variable fan-out.
@@ -2677,6 +2688,7 @@ async def handle(
                 timing=timing,
                 scope=scope,
                 warnings=unapplied,
+                requests=requests,
             )
         ) as events:
             async for ev in events:
@@ -2708,7 +2720,9 @@ async def handle(
             )
         }
     )
-    prep = _prepare_extraction(extraction, extract_result, query=text, left_out=left_out)
+    prep = _prepare_extraction(
+        extraction, extract_result, query=text, left_out=left_out, requests=requests
+    )
     # The prep's extraction holds the organisations the query names. Nothing reads the
     # extraction it was prepared from.
     extraction = prep.extraction
