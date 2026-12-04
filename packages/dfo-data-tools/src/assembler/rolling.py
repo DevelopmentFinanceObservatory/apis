@@ -61,6 +61,7 @@ __all__ = [
     "RollingPeriodInvalid",
     "StoredSelect",
     "admitted_left_out",
+    "check_change_basis",
     "check_window_order",
     "period_fields",
     "period_mode",
@@ -128,6 +129,46 @@ def check_window_order(*, start: str, end: str) -> None:
             code=ROLLING_WINDOW_INVERTED,
             pointer=_WINDOW_POINTER,
             detail=f"the window ends before it starts: it starts at {start} and ends at {end}",
+        )
+
+
+def check_change_basis(*, basis: Sequence[str], resolved_frame: ResolvedFrame) -> None:
+    """Refuses a stat card's change basis, its periods resolved to labels, that the frame's
+    shape cannot hold, as `BindingInvalid` at `/change/basis`: a period that is no period
+    label, one at another grain than the frame's, a span other than the frame's own span,
+    or one beginning before the frame's first period or ending after its last. A period
+    inside the frame's coverage at its grain passes whether or not it holds a value, which
+    the card leaves its change out over (`assembler.mint.builders`), and `period_mode`
+    reports a card that leaves its change out `"rolling"`.
+
+    Raises:
+        BindingInvalid: a basis period the frame's shape cannot hold.
+    """
+    view = resolved_frame.structural_view
+    coverage = view.coverage
+    if coverage is None:
+        return
+    first, last = parse_time_period(coverage[0]), parse_time_period(coverage[1])
+    for period in basis:
+        try:
+            parsed = parse_time_period(period)
+        except FrameError:
+            fault = "is not a period label (YYYY, YYYY-MM or YYYY-MM-DD)"
+        else:
+            if parsed.grain != view.period_grain:
+                fault = f"is a {parsed.grain}, and this frame's periods are {view.period_grain}s"
+            elif parsed.start != parsed.end and period != view.span:
+                fault = "is a span this frame does not hold"
+            elif parsed.start < first.start or parsed.end > last.end:
+                fault = f"lies outside this frame's periods, {coverage[0]} to {coverage[1]}"
+            else:
+                continue
+        raise BindingInvalid(
+            pointer=_BASIS_POINTER,
+            dimension="",
+            legal_values=(),
+            truncated=False,
+            detail=f"change basis period {period!r} {fault}",
         )
 
 
@@ -284,7 +325,9 @@ def period_mode(*, intent: Mapping[str, object], component: Mapping[str, object]
     stored `intent` and the `component` it minted (`resolved_payload.component`).
 
     A stat card with a `change` draws the change's two periods, so it is `"rolling"` when its
-    `change.basis` holds a relative period and `"fixed"` otherwise, whatever its window. Any
+    `change.basis` holds a relative period and `"fixed"` otherwise, whatever its window. One
+    that leaves its change out draws its headline period alone and is `"rolling"`, since data
+    filling or revising either basis period can draw the change and widen the span. Any
     other card is `"rolling"` when its `window` holds a relative period, since each render
     resolves it again on the frame it draws, and when it has no window or its window omits a
     side, since the omitted side runs to the edge of the frame's coverage
@@ -312,7 +355,9 @@ def period_mode(*, intent: Mapping[str, object], component: Mapping[str, object]
     sides = cast("Mapping[str, object]", window) if isinstance(window, Mapping) else {}
     basis = cast("Sequence[object]", change.get("basis", ())) if isinstance(change, Mapping) else ()
     if member == "stat_card" and basis:
-        return "rolling" if any(_is_relative(period) for period in basis) else "fixed"
+        if any(_is_relative(period) for period in basis):
+            return "rolling"
+        return "fixed" if "change" in component else "rolling"
     if any(_is_relative(period) for period in sides.values()):
         return "rolling"
     end = sides.get("end")
@@ -373,7 +418,9 @@ def _card_window(*, component: Mapping[str, object]) -> tuple[str, str] | None:
     `category_axis.window`, each the intent's window resolved and completed from the frame's
     coverage (`assembler.mint.builders.complete_window`). An entity-mode bar chart draws its
     `category_axis.period`, and a stat card its `period`, or the earlier and later of its
-    `change.basis` periods when it has a change. A table's rows cover every period of its window for each series, a missing one
+    `change.basis` periods when it draws a change. A stat card that leaves out the change its
+    intent asks for draws its headline `period` alone. A table's rows cover every period of
+    its window for each series, a missing one
     under a status (`assembler.bind.bind_series`), so its first and last row periods are the
     window's sides."""
     member = component.get("type")

@@ -50,6 +50,7 @@ from search.engine.retrieval.bound_values import (
     served_members,
 )
 from search.engine.retrieval.coverage import ServedRow
+from search.engine.retrieval.whole_reading import total_label
 from search.engine.spec_build import measure_label_for_partition
 from search.engine.spec_id import identity_spec_id
 from search.models import (
@@ -778,9 +779,7 @@ def _parties(
         if group is not None:
             groups[_ROLE_KEYS[key]] = group
         elif (role := _ROLE_KEYS.get(key)) is not None and len(read) == 1 and closed != read:
-            party = index.parties.get(read[0])
-            label = party.label if party is not None and party.label else read[0]
-            groups[role] = EntityGroup(ref=read[0], label=label)
+            groups[role] = EntityGroup(ref=read[0], label=total_label(read[0]))
     if not _asked_open_roles(context.origin) <= declared:
         return "role_not_published"
     open_roles = [role for role in identity.open_roles or () if role in declared]

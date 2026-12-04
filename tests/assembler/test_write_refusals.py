@@ -22,7 +22,7 @@ from assembler.pipeline import write_component
 from assembler.ports import FrameRef
 from assembler.testing import build_resolved_frame, malaria_ethiopia_rows
 
-from ._pipeline_support import _malaria_intent, _stat_card_intent, _stored_resolved_frame
+from ._pipeline_support import _malaria_intent, _stored_resolved_frame
 
 
 def _release_excluding(release, member):
@@ -173,28 +173,6 @@ def test_create_naming_a_grammar_valid_unshipped_type_is_release_mismatch(
     assert excinfo.value.catalog_version == reduced.catalog_version
 
 
-def test_stat_card_change_over_an_unobserved_basis_period_refuses_at_change_basis(
-    frame_store, revision_store, release_registry
-):
-    """An unobserved 2018 basis period raises `stat_change_basis_observed` at `/change/basis`."""
-    frame, intent = _stat_card_intent(
-        change={"derivation": "percent_change", "basis": ["2018", "2024"]}
-    )
-    frame_store.put(resolved_frame=frame)
-
-    with pytest.raises(ConstraintViolation) as excinfo:
-        write_component(
-            intent=intent,
-            component_id=None,
-            composition_id=None,
-            frame_store=frame_store,
-            revision_store=revision_store,
-            release_registry=release_registry,
-        )
-    assert excinfo.value.constraint_id == "stat_change_basis_observed"
-    assert excinfo.value.pointer == "/change/basis"
-
-
 # -- select shape refusals -----------------------------------------------------
 
 
@@ -293,9 +271,8 @@ def test_unbound_facet_splitting_one_series_carries_structural_view(
 def test_comparable_units_required_is_still_reachable_from_the_write_path(
     frame_store, revision_store, release_registry
 ):
-    """`comparable_units_required` uses frame units, so it fires at write time. The change-basis
-    constraint cannot, because the builder refuses first. Bind `unit`, which splits the one
-    series, to reach it without an earlier facet refusal.
+    """`comparable_units_required` uses frame units, so it fires at write time. Bind `unit`,
+    which splits the one series, to reach it without an earlier facet refusal.
     """
     rf = build_resolved_frame(
         frame_ref=FrameRef(spec_id="spec_" + "8" * 32, content_version="cv_" + "9" * 32),

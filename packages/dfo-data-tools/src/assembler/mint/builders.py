@@ -1,9 +1,11 @@
 """Builds catalogue components from bound series and frame labels.
 
 Authored axis scale and range pass through. Defaults are linear and
-unbounded. Stat-card change periods must be observed. The default derivation
-is `difference`. A stat card with a change shows its headline at the change's
-end period, and one without at its latest observed period.
+unbounded. A stat card's change defaults to the `difference` derivation. A stat
+card with a change shows its headline at the latest observed period at or before
+the change's end period, and one without at its latest observed period. A change
+that cannot be computed on the points drawn is left out (`ChangeLeftOut`), and the
+card draws its headline alone.
 
 The builders read period labels. `assembler.rolling` resolves an intent's
 relative periods before the builders see it.
@@ -13,15 +15,17 @@ frame and lists every distinct provenance ref."""
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping, Sequence
 from typing import NamedTuple, cast
 
 from dfo_frame_grammar import STAT_VAR_COLUMN, TIME_PERIOD_COLUMN, UNIT_COLUMN, VALUE_COLUMN
 
 from assembler.bind import BoundSeries, role_columns, series_label_parts
-from assembler.errors import BindingInvalid, ConstraintViolation
+from assembler.errors import BindingInvalid
 from assembler.frame_view import dimension_columns, facet_dimension_names
 from assembler.limits import LABEL_MAX, joined_label
+from assembler.mint.provenance import ChangeLeftOut
 from assembler.order import value_order
 from assembler.ports import ResolvedFrame
 from assembler.resolve import ResolvedSeries
@@ -610,16 +614,27 @@ def _build_stat_card(
     resolved_frame: ResolvedFrame,
     series: Sequence[ResolvedSeries],
     bound_series: Sequence[BoundSeries],
-) -> tuple[dict[str, object], frozenset[str]]:
+) -> tuple[dict[str, object], frozenset[str], ChangeLeftOut | None]:
+    """The stat card, the periods its primary series observes, and the change it leaves out,
+    `None` when it draws the change its intent asks for or asks for none."""
     primary = bound_series[0]
     observed_values = _series_observed_values(points=primary.points)
-    change = _stat_card_change(merged_intent=merged_intent, observed_values=observed_values)
-    # A card with a change shows the value its change ends at, so the two agree.
-    headline = (
-        _headline_point(points=primary.points)
-        if change is None
-        else _point_at(points=primary.points, period=cast("list[str]", change["basis"])[1])
-    )
+    change_intent = cast("Mapping[str, object] | None", merged_intent.get("change"))
+    change: dict[str, object] | None = None
+    left_out: ChangeLeftOut | None = None
+    if change_intent is None:
+        headline = _headline_point(points=primary.points)
+    else:
+        from_period, to_period = cast("Sequence[str]", change_intent["basis"])
+        # The headline stays at or before the change's end period, so a card whose end period
+        # holds no value shows the nearest earlier one, which new data after it leaves alone.
+        headline = _headline_point(points=primary.points, through=to_period)
+        change, left_out = _stat_card_change(
+            from_period=from_period,
+            to_period=to_period,
+            derivation=cast(str, change_intent.get("derivation") or "difference"),
+            observed_values=observed_values,
+        )
     stat_var_labels = _stat_var_labels(resolved_frame=resolved_frame, series=series)
     y_label = _axis_label(stat_var_labels=stat_var_labels)
     title_text = cast(str | None, merged_intent.get("title")) or _default_title(
@@ -635,11 +650,7 @@ def _build_stat_card(
     }
     if change is not None:
         component["change"] = change
-    # The same windowed set `_stat_card_change` validated `change.basis`
-    # against, so the catalogue registry's `stat_change_basis_observed`
-    # copy agrees with what this function already checked.
-    observed_periods = frozenset(observed_values)
-    return component, observed_periods
+    return component, frozenset(observed_values), left_out
 
 
 def _series_observed_values(*, points: Sequence[Mapping[str, object]]) -> dict[str, float]:
@@ -652,40 +663,33 @@ def _series_observed_values(*, points: Sequence[Mapping[str, object]]) -> dict[s
 
 
 def _stat_card_change(
-    *, merged_intent: Mapping[str, object], observed_values: Mapping[str, float]
-) -> dict[str, object] | None:
-    """Builds `change` from observed values in the primary series' window, or returns
-    `None` when absent. Unobserved basis periods raise
-    `ConstraintViolation` at `/change/basis`. Percent change from a value at
-    or below zero raises `BindingInvalid` at `/change`."""
-    change_intent = cast(Mapping[str, object] | None, merged_intent.get("change"))
-    if change_intent is None:
-        return None
-    from_period, to_period = cast(Sequence[str], change_intent["basis"])
-    for period in (from_period, to_period):
-        if period not in observed_values:
-            raise ConstraintViolation(
-                constraint_id="stat_change_basis_observed",
-                pointer="/change/basis",
-                detail=f"change basis period {period} has no observed point",
-                fix="choose a basis period both sides of the change actually hold",
-            )
-    derivation = cast(str, change_intent.get("derivation") or "difference")
+    *,
+    from_period: str,
+    to_period: str,
+    derivation: str,
+    observed_values: Mapping[str, float],
+) -> tuple[dict[str, object] | None, ChangeLeftOut | None]:
+    """The `change` from `from_period` to `to_period` over the primary series' observed values
+    in its window, or the reason it is left out.
+
+    The change is left out as `basis_unobserved` when either period holds no observed value,
+    naming those periods, and as `change_undefined`, naming both, when its value is not finite
+    or a `percent_change` starts from a value at or below zero."""
+    basis = (from_period, to_period)
+    unobserved = tuple(dict.fromkeys(p for p in basis if p not in observed_values))
+    if unobserved:
+        return None, ChangeLeftOut(reason="basis_unobserved", basis=basis, periods=unobserved)
     from_value = observed_values[from_period]
     to_value = observed_values[to_period]
     if derivation == "percent_change":
-        if from_value <= 0:
-            raise BindingInvalid(
-                pointer="/change",
-                dimension="",
-                legal_values=(),
-                truncated=False,
-                detail="percent_change is undefined for a non-positive basis 'from' value",
-            )
-        value = (to_value - from_value) / from_value * 100
+        value = (to_value - from_value) / from_value * 100 if from_value > 0 else math.nan
     else:
         value = to_value - from_value
-    return {"derivation": derivation, "basis": [from_period, to_period], "value": value}
+    if not math.isfinite(value):
+        return None, ChangeLeftOut(
+            reason="change_undefined", basis=basis, periods=tuple(dict.fromkeys(basis))
+        )
+    return {"derivation": derivation, "basis": [from_period, to_period], "value": value}, None
 
 
 def _build_note_narration(
@@ -776,12 +780,16 @@ def _default_title(
     return ", ".join(stat_var_labels) or y_label
 
 
-def _headline_point(*, points: Sequence[Mapping[str, object]]) -> Mapping[str, object]:
-    """Returns the latest observed point in the bound window.
+def _headline_point(
+    *, points: Sequence[Mapping[str, object]], through: str | None = None
+) -> Mapping[str, object]:
+    """Returns the latest observed point in the bound window, or the latest at or before the
+    period `through` when one is given. The window's periods share one grain, so their labels
+    order as their periods do.
 
     `period` names that point."""
     for point in reversed(points):
-        if "value" in point:
+        if "value" in point and (through is None or cast(str, point["period"]) <= through):
             return point
     raise BindingInvalid(
         pointer="/select",

@@ -1672,6 +1672,126 @@ def test_a_stat_cards_change_is_a_step_after_its_selection(
     assert following["text"].strip()
 
 
+_UNDEFINED_AT = FrameRef(
+    spec_id=malaria_ethiopia_frame_ref().spec_id,
+    content_version="cv_0123456789abcdef0123456789abcdef",
+)
+
+
+def _without_ethiopia_2020(frame: ResolvedFrame) -> ResolvedFrame:
+    """`frame` with no row for Ethiopia in 2020."""
+    columns = cast("list[str]", frame.frame["columns"])
+    kept = [
+        {column: cell for column, cell in zip(columns, row, strict=True) if column != "status"}
+        for row in cast("list[list[object]]", frame.frame["rows"])
+        if row[columns.index("recipient")] != "country/ETH"
+        or row[columns.index("time_period")] != "2020"
+    ]
+    return build_resolved_frame(
+        frame_ref=frame.frame_ref, role_keys=("recipient",), rows=kept, labels=frame.labels
+    )
+
+
+_CHANGE_LEFT_OUT = {
+    # Ethiopia holds no 2020 value.
+    "basis_unobserved": (
+        lambda: _without_ethiopia_2020(_frame(frame_ref=_UNDEFINED_AT)),
+        ["2020"],
+        "The change is left out: 2020 has no value.",
+    ),
+    # Ethiopia's 2020 value is 0, a percent change's base.
+    "change_undefined": (
+        lambda: _frame(frame_ref=_UNDEFINED_AT, moved_by=-100.0),
+        ["2020", "2022"],
+        "The change from 2020 to 2022 is left out: it cannot be computed from their values.",
+    ),
+}
+
+
+@pytest.mark.parametrize("reason", list(_CHANGE_LEFT_OUT))
+@pytest.mark.parametrize("path", ["write", "render"])
+def test_a_stat_cards_left_out_change_is_a_caveat(
+    frame_store, revision_store, release_registry, reason, path
+):
+    """A described stat card whose percent change from 2020 to 2022 cannot be computed, as
+    written or as rendered on such data, draws its 2022 value with a `change_left_out` caveat
+    naming the basis periods it concerns, and no change step. Its provenance keeps lineage
+    alone, so the caveat is where a reader finds it."""
+    build, periods, text = _CHANGE_LEFT_OUT[reason]
+    defined = _described(_frame())
+    undefined = _described(build())
+    frame_store.put(resolved_frame=defined)
+    frame_store.put(resolved_frame=undefined)
+    created = _write(
+        _intent(
+            undefined if path == "write" else defined,
+            "stat_card",
+            change={"basis": ["2020", "2022"], "derivation": "percent_change"},
+        ),
+        vocabulary=_vocabulary(),
+        frame_store=frame_store,
+        revision_store=revision_store,
+        release_registry=release_registry,
+    )
+    payload = (
+        created.resolved_payload
+        if path == "write"
+        else render_component(
+            component_id=created.component_id,
+            revision=1,
+            target_frame=undefined.frame_ref,
+            frame_store=frame_store,
+            revision_store=revision_store,
+            release_registry=release_registry,
+            vocabulary_source=_vocabulary_source(_vocabulary()),
+            clock=_clock,
+        ).resolved_payload
+    )
+
+    component = cast("dict[str, Any]", payload["component"])
+    assert "change" not in component
+    assert component["period"] == "2022"
+    description = _description(payload)
+    assert description["caveats"] == [
+        {"kind": "change_left_out", "periods": periods, "reason": reason, "text": text}
+    ]
+    assert [step["op"] for step in description["steps"] if step["op"] == "change"] == []
+    assert not _MOVED_PROVENANCE & set(cast("dict", payload["provenance"]))
+
+
+def test_a_revise_removing_a_left_out_change_drops_its_caveat(
+    frame_store, revision_store, release_registry
+):
+    """The card draws its 2022 value either way, so the caveat is all the revise changes, and
+    it writes a revision."""
+    frame = _described(_without_ethiopia_2020(_frame()))
+    frame_store.put(resolved_frame=frame)
+    created = _write(
+        _intent(frame, "stat_card", change={"basis": ["2020", "2022"]}),
+        vocabulary=_vocabulary(),
+        frame_store=frame_store,
+        revision_store=revision_store,
+        release_registry=release_registry,
+    )
+    assert [caveat["kind"] for caveat in _description(created.resolved_payload)["caveats"]] == [
+        "change_left_out"
+    ]
+
+    revised = _write(
+        {"change": None},
+        vocabulary=_vocabulary(),
+        component_id=created.component_id,
+        write_token=created.write_token,
+        frame_store=frame_store,
+        revision_store=revision_store,
+        release_registry=release_registry,
+    )
+
+    assert revised.revision == 2
+    assert revised.resolved_payload["component"] == created.resolved_payload["component"]
+    assert _description(revised.resolved_payload)["caveats"] == []
+
+
 def test_a_source_card_takes_its_sources_document_as_its_description(
     frame_store, revision_store, release_registry
 ):

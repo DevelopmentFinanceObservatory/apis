@@ -231,7 +231,12 @@ from search.engine.shape import (
 from search.engine.source_code import pin_binding, unit_refusal
 from search.engine.source_scope import SourceScope
 from search.engine.unit.base_year import declared_base_year
-from search.engine.unit.bind import BoundUnitRequest, UnitDefaultPolicy, bind_unit_text
+from search.engine.unit.bind import (
+    BoundUnitRequest,
+    UnitDefaultPolicy,
+    UnitNotResolved,
+    bind_unit_text,
+)
 from search.engine.unit.conversion_catalogue import current_conversion_catalogue
 from search.engine.unit.refs import satisfies as _unit_satisfies
 from search.heading.departure_fact import UndirectedReading
@@ -2185,6 +2190,15 @@ async def _read_alternates_presence(
     return unread
 
 
+def unit_alternatives(refusal: UnitNotResolved) -> tuple[UnitAlternative, ...]:
+    """The currencies a `unit_not_resolved` refusal offers for `refusal`, the unit text's
+    unresolved reading, the first `SEARCH_MAX_UNIT_ALTERNATIVES` of them."""
+    return tuple(
+        UnitAlternative(currency=a.currency, label=a.label)
+        for a in refusal.alternatives[:SEARCH_MAX_UNIT_ALTERNATIVES]
+    )
+
+
 # Completes a constant-price phrase under a series-code pin without reading the
 # conversion tables. The completed request is refused.
 _PINNED_PART_BASE_YEAR = 2000
@@ -2220,21 +2234,20 @@ async def _phase_facet_requests(state: ResolveState) -> RegionResult | None:
                 else (lambda: declared_base_year(graph, deadline=deadline))
             ),
         )
+        bound_roles = frozenset(role for _, role in state.place.roles.roles)
         unit_outcome = await asyncio.to_thread(
-            bind_unit_text,
-            state.unit_text,
-            policy=policy,
-            bound_roles=frozenset(role for _, role in state.place.roles.roles),
+            bind_unit_text, state.unit_text, policy=policy, bound_roles=bound_roles
         )
         if unit_outcome.code == "unit_not_resolved":
-            return state.no_data(
+            refused = state.no_data(
                 "unit_not_resolved",
                 llm_usage=state.var_usage,
-                unit_alternatives=tuple(
-                    UnitAlternative(currency=a.currency, label=a.label)
-                    for a in unit_outcome.alternatives[:SEARCH_MAX_UNIT_ALTERNATIVES]
-                ),
+                unit_alternatives=unit_alternatives(unit_outcome),
             )
+            # A held code's part refuses `source_code_not_held` instead, which reads no unit.
+            if refused.no_data_reason != "unit_not_resolved":
+                return refused
+            return dataclasses.replace(refused, unit_bound_roles=bound_roles)
         if unit_outcome.code == "unit_request_unsupported":
             return _unsupported(
                 state,

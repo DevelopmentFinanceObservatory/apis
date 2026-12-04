@@ -34,7 +34,20 @@ import pytest
 from code_index.shared import get_index
 from entity_resolution import acquire_shared, release_shared
 from search.engine.errors import EngineInputError, GraphInfraError
-from search.models import EntityGroup, Operation, ParsedEntity, ResolveResponse, Spec
+from search.models import (
+    AskedQuestion,
+    CandidatesPart,
+    DefinitePart,
+    EntityGroup,
+    Operation,
+    ParsedEntity,
+    Part,
+    Resolution,
+    ResolveResponse,
+    ResubmitCandidatesEntry,
+    ResubmitIdentityEntry,
+    Spec,
+)
 from tests.engine import _place_set_world as world
 from tests.engine._place_set_world import (
     AFRICA,
@@ -563,9 +576,9 @@ def test_a_set_one_of_whose_texts_is_directed_fills_that_axis(
     doors: Doors, stat_var: str, directed_first: bool, name: str, alias: str
 ) -> None:
     """A set named as the recipient by one text and with no direction by another is one
-    directed set. The answer is the one the directed text alone gets. A group with no node
-    is one set by its members, and its group takes the first text posted for it, as it has
-    no graph label."""
+    directed set. The answer is the one the directed text alone gets, its group included:
+    a group with no node is one set by its members, under the registry's label whichever
+    text comes first."""
     others = [origin("France")] if stat_var == AID else []
     texts = [destination(name), alias]
     if not directed_first:
@@ -575,15 +588,7 @@ def test_a_set_one_of_whose_texts_is_directed_fills_that_axis(
     twice = the_spec(doors.first_answer(stat_var, *others, *texts))
 
     assert twice.spec_id == once.spec_id
-    first = name if directed_first else alias
-    assert twice.resolved.entity_groups == (
-        {
-            role: served if served.ref is not None else served.model_copy(update={"label": first})
-            for role, served in once.resolved.entity_groups.items()
-        }
-        if once.resolved.entity_groups
-        else None
-    )
+    assert twice.resolved.entity_groups == once.resolved.entity_groups
     check_three_doors(doors, stat_var, twice)
 
 
@@ -1309,6 +1314,131 @@ def test_a_group_with_no_node_carries_its_name_and_no_dcid(doors: Doors) -> None
     served = group(spec)
     assert served is not None
     assert served["ref"] is None
+
+
+# "african union" names the registry's `groups/AU`, whose label is "African Union".
+_AU_WORDS = "african union"
+_AU_LABEL = "African Union"
+
+
+def _questions(part: Part) -> list[AskedQuestion | None]:
+    """Each question record `part` carries: a definite part's, else each reading's in its
+    candidates entry, then in its ready pick entries."""
+    if isinstance(part, DefinitePart):
+        return [None if part.asked is None else part.asked.question]
+    assert isinstance(part, CandidatesPart), part
+    assert isinstance(part.entry, ResubmitCandidatesEntry), part.entry
+    entries = [*part.entry.candidates, *part.reading_entries.values()]
+    return [None if entry.asked is None else entry.asked.question for entry in entries]
+
+
+@pytest.mark.parametrize(
+    ("stat_vars", "names"),
+    [
+        pytest.param((WDI,), [_AU_WORDS], id="group"),
+        pytest.param((WDI,), [_AU_WORDS, "France"], id="set-beside-a-country"),
+        pytest.param(
+            (AID,),
+            [origin(_AU_WORDS), origin("France"), destination("Kenya")],
+            id="set-on-a-flow-side",
+        ),
+        pytest.param((WHO, WDI), [_AU_WORDS, "France"], id="candidates"),
+    ],
+)
+def test_a_group_with_no_node_is_labelled_by_the_registry_and_replays_to_itself(
+    doors: Doors, stat_vars: tuple[str, ...], names: list[str | ParsedEntity]
+) -> None:
+    """A group with no node is labelled by the registry on its Spec and in its question
+    record, which keys the question's words by that label, so its departures quote the
+    words. Posting the part's entry back verbatim answers the same part: the same groups,
+    question records and departures."""
+    response = (
+        doors.readings(stat_vars, *names)
+        if len(stat_vars) > 1
+        else doors.first_answer(stat_vars[0], *names)
+    )
+    assert isinstance(response, Resolution)
+    (first,) = response.parts
+    questions = _questions(first)
+    assert questions
+    for question in questions:
+        assert question is not None
+        assert [item.group.label for item in question.named_sets] == [_AU_LABEL]
+        assert question.entity_words == {_AU_LABEL: _AU_WORDS}
+
+    replayed = doors.replay([first.entry])
+    assert isinstance(replayed, Resolution)
+    (again,) = replayed.parts
+
+    assert _questions(again) == questions
+    if isinstance(first, DefinitePart):
+        assert isinstance(again, DefinitePart)
+        assert again.asked == first.asked
+        assert again.spec.resolved.entity_groups == first.spec.resolved.entity_groups
+        assert again.departures == first.departures
+        assert _AU_WORDS in {d.asked for d in again.departures}
+
+
+def test_a_group_with_no_node_reads_its_members_in_the_questions_words_on_a_replay(
+    doors: Doors,
+) -> None:
+    """ "african union" alone binds the union's members under its group, labelled by the
+    registry, and the departure asks for the group in the question's words. A replay of the
+    entry states the same departure."""
+    response = doors.first_answer(WDI, _AU_WORDS)
+    served = group(the_spec(response))
+    assert served is not None
+    assert (served["ref"], served["label"], served["group_id"]) == (None, _AU_LABEL, "groups/AU")
+    assert departure_asks(response, "group_read_as_members") == [_AU_WORDS]
+
+    (part,) = response.parts
+    replayed = doors.replay([part.entry])
+
+    assert group(the_spec(replayed)) == served
+    assert departure_asks(replayed, "group_read_as_members") == [_AU_WORDS]
+
+
+def test_a_posted_group_with_no_node_takes_the_registrys_label(doors: Doors) -> None:
+    """An identity entry posting the union's group under another label, beside the identity
+    and in its question record, is answered under the registry's label, as the first answer
+    named it."""
+    (part,) = doors.first_answer(WDI, _AU_WORDS).parts
+    assert isinstance(part, DefinitePart)
+    entry = part.entry
+    assert isinstance(entry, ResubmitIdentityEntry)
+    assert entry.entity_groups is not None
+    assert entry.asked is not None and entry.asked.question is not None
+    question = entry.asked.question
+    forged = entry.model_copy(
+        update={
+            "entity_groups": {
+                role: posted.model_copy(update={"label": "Posted"})
+                for role, posted in entry.entity_groups.items()
+            },
+            "asked": entry.asked.model_copy(
+                update={
+                    "question": question.model_copy(
+                        update={
+                            "named_sets": [
+                                item.model_copy(
+                                    update={
+                                        "group": item.group.model_copy(update={"label": "Posted"})
+                                    }
+                                )
+                                for item in question.named_sets
+                            ]
+                        }
+                    )
+                }
+            ),
+        }
+    )
+
+    (again,) = doors.replay([forged]).parts
+
+    assert isinstance(again, DefinitePart)
+    assert again.spec.resolved.entity_groups == part.spec.resolved.entity_groups
+    assert again.asked == part.asked
 
 
 # Invariant 5.

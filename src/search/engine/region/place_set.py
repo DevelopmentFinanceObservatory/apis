@@ -64,8 +64,8 @@ class PlaceSet:
     name: str
     kind: PlaceSetKind
     node: PlaceNode | None
-    # The graph's label for `node`, read for a group and a region. `None` for a place, and
-    # when the set has no node or the graph gives it no label.
+    # The graph's label for `node`, read for a group and a region, and the registry's label
+    # for a group with no node. `None` for a place, and when the graph gives the node no label.
     label: str | None = None
     # The set's member dcids, in the order their source gave them: the membership policy's
     # for a region, the resolver's for a group. `None` when the set does not expand (a place,

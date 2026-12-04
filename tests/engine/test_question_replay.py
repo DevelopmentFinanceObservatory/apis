@@ -18,6 +18,7 @@ from typing import Any
 
 import pytest
 
+from entity_resolution.shared import shared_memberships
 from search.engine.entry import dataset_entries
 from search.engine.errors import EngineInputError
 from search.engine.region.codes import SLOT_DEFAULTED
@@ -25,6 +26,7 @@ from search.models import (
     AskedSet,
     DatasetResubmitInput,
     DefinitePart,
+    EntityGroup,
     IdentityWindowRange,
     ParsedInput,
     Part,
@@ -462,6 +464,75 @@ def test_an_edit_states_what_the_question_still_says_of_the_edited_identity(
         for code, _, _, _, text in _departures(part)
     ]
     assert found == stated
+
+
+_DAC = "groups/OECD.DAC"
+
+
+def _dac_coverage(monkeypatch: pytest.MonkeyPatch) -> tuple[str, ...]:
+    """DAC2a holds ODA to Ethiopia in 2021 from the DAC countries' total and from each DAC
+    member. Returns the members."""
+    members = shared_memberships().groups.get(_DAC).members()
+    assert isinstance(members, tuple)
+    patch_coverage(
+        monkeypatch,
+        [
+            (world._DAC2A_MEMBER, "dac2a", party, world._ETH, [2021])
+            for party in ("DACCountriesTotal", *members)
+        ],
+        role_names={
+            world._DAC2A_MEMBER: RoleNames(
+                donor="financingProvider", recipient="financingRecipient"
+            )
+        },
+        facet_metadata={"dac2a": FacetMetadata(provenance_id=world._DAC2A, unit="USD")},
+    )
+    return members
+
+
+def test_a_group_read_another_way_after_an_edit_states_the_questions_words(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """ "ODA from DAC to Ethiopia" binds the DAC countries' total under the total's label.
+    An edit of its entry to the DAC's members, posting the group by its registry id, reads
+    the group under the registry's label, and its departure asks for "DAC", the question's
+    words, which the record keeps for every label the group can take."""
+    members = _dac_coverage(monkeypatch)
+    (first,) = _ask(_oda({"role": "from", "text": "DAC"}, world._TO_ETHIOPIA))
+    assert isinstance(first, DefinitePart)
+    assert isinstance(first.entry, ResubmitIdentityEntry)
+    groups = first.spec.resolved.entity_groups
+    assert groups is not None
+    assert (groups["origin"].label, groups["origin"].total) == (
+        "DAC countries",
+        "DACCountriesTotal",
+    )
+
+    entry = first.entry
+    edited = entry.model_copy(
+        update={
+            "identity": entry.identity.model_copy(
+                update={"entities": {**entry.identity.entities, "origin": sorted(members)}}
+            ),
+            "entity_groups": {"origin": EntityGroup(label="DAC countries", group_id=_DAC)},
+        }
+    )
+    graph = world._graph()
+    graph._nodes.update({dcid: {"label": dcid, "type": "Country"} for dcid in members})
+    (part,) = offline_resolve(
+        ResolveRequest(input=DatasetResubmitInput(entries=[edited])),
+        graph=graph,
+        llm=world._ScriptedLLM(world._VARIABLE),
+        sdmx=FakeSdmxClient(observations={}, availability={}),
+    ).parts
+
+    assert isinstance(part, DefinitePart), part
+    groups = part.spec.resolved.entity_groups
+    assert groups is not None
+    assert groups["origin"].label == shared_memberships().groups.get(_DAC).label
+    assert [(code, asked) for code, _, asked, _, _ in _departures(part)] == [
+        ("group_read_as_members", "DAC")
+    ]
 
 
 def test_a_bare_identity_post_records_no_question(monkeypatch: pytest.MonkeyPatch):

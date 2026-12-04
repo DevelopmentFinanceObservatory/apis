@@ -58,7 +58,7 @@
     definite:
       measure: {family: dac1.disbursement_net, bound: {dac1AidType: DAC1AidType1010}}
       provenance: {dataset: provenance/ONEOECDHeadlineODA, bound: true}
-      entities: [{label: DAC countries, role: origin, expands: true}]
+      entities: [{label: OECD Development Assistance Committee, role: origin, expands: true}]
       window: {kind: all}
       operations: []
 
@@ -889,7 +889,7 @@
       measure:
         family: crs.disbursement_any
         bound: {crsCooperationModality: CRSCooperationModalityA}
-      entities: [{dcid: country/DEU, role: origin}, {label: low income, role: destination, expands: true}]
+      entities: [{dcid: country/DEU, role: origin}, {label: World Bank Low-Income Countries, role: destination, expands: true}]
       window: {kind: range, start: 2020, end: 2024}
 
 - id: dq-crs-073
@@ -902,5 +902,5 @@
       measure:
         family: crs.disbursement_any
         bound: {crsCooperationModality: CRSCooperationModalityA}
-      entities: [{dcid: country/DEU, role: origin}, {label: low income, role: destination, expands: true}]
+      entities: [{dcid: country/DEU, role: origin}, {label: World Bank Low-Income Countries, role: destination, expands: true}]
       window: {kind: range, start: 2020, end: 2024}
