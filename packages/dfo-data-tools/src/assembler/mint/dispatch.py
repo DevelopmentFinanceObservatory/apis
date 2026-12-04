@@ -18,6 +18,7 @@ from assembler.mint.builders import (
     _build_table,
 )
 from assembler.mint.provenance import (
+    ChangeLeftOut,
     _build_all_sources,
     _build_frameless_provenance,
     _build_provenance,
@@ -37,23 +38,25 @@ def _utc_now() -> datetime.datetime:
 
 @dataclass(frozen=True)
 class MintedComponent:
-    """Minted component and provenance, plus observed periods for stat-card
-    validation. `description` is the card revision's description, and `None` for a card that
-    carries none (`assembler.mint.card_description`). `source_ids` maps the frame's source ref
-    behind each `provenance.sources` entry, `None` for rows naming none, to the entry's id.
+    """Minted component and provenance. `description` is the card revision's description, and
+    `None` for a card that carries none (`assembler.mint.card_description`). `source_ids` maps
+    the frame's source ref behind each `provenance.sources` entry, `None` for rows naming none,
+    to the entry's id.
     `drawn` is the frame rows the card draws (`provenance.drawn_rows`), `None` for a card that
     binds no series and so draws the whole frame. `drawn_periods` is the periods behind those
     rows, keyed by bound series id (`_drawn_periods`). The description's lead is chosen from
     them, a stat card's narrowed to its headline period
-    (`assembler.mint.card_description.with_card_description`)."""
+    (`assembler.mint.card_description.with_card_description`). `change_left_out` is the change a
+    stat card's intent asks for and the card leaves out, which its description states as a
+    caveat and its provenance otherwise as a warning (`assembler.pipeline.candidate`)."""
 
     component: Mapping[str, object]
     provenance: Mapping[str, object]
-    observed_periods: frozenset[str]
     description: Mapping[str, object] | None = None
     source_ids: Mapping[str | None, str] = field(default_factory=dict)
     drawn: Sequence[Mapping[str, object]] | None = None
     drawn_periods: Mapping[str, frozenset[str]] = field(default_factory=dict)
+    change_left_out: ChangeLeftOut | None = None
 
 
 def mint_component(
@@ -69,7 +72,7 @@ def mint_component(
     if member == "note_narration":
         # No frame, no sources, nothing to pin -- the write-side grammar
         # carries no `frame_ref` field for this member.
-        component, observed_periods = _build_note_narration(merged_intent=merged_intent)
+        component, _ = _build_note_narration(merged_intent=merged_intent)
         _validate(
             schema=release.component_schemas[member],
             instance=component,
@@ -84,9 +87,7 @@ def mint_component(
             registry=component_registry(release),
         )
         provenance = _build_frameless_provenance(clock=clock)
-        return MintedComponent(
-            component=component, provenance=provenance, observed_periods=observed_periods
-        )
+        return MintedComponent(component=component, provenance=provenance)
 
     assert resolved_frame is not None  # every member but note_narration resolves a frame
 
@@ -100,6 +101,7 @@ def mint_component(
             bound_series=bound_series, resolved_frame=resolved_frame
         )
 
+    change_left_out: ChangeLeftOut | None = None
     if member == "line_chart":
         component, observed_periods = _build_line_chart(
             merged_intent=merged_intent,
@@ -125,7 +127,7 @@ def mint_component(
             source_id_by_raw_ref=source_id_by_raw_ref,
         )
     elif member == "stat_card":
-        component, observed_periods = _build_stat_card(
+        component, observed_periods, change_left_out = _build_stat_card(
             merged_intent=merged_intent,
             resolved_frame=resolved_frame,
             series=series,
@@ -164,10 +166,10 @@ def mint_component(
     return MintedComponent(
         component=component,
         provenance=provenance,
-        observed_periods=observed_periods,
         source_ids=source_id_by_raw_ref,
         drawn=drawn,
         drawn_periods=drawn_periods,
+        change_left_out=change_left_out,
     )
 
 

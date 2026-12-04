@@ -295,7 +295,11 @@ class CaveatFact(Stored):
     several reporting organisations (`Step.reporters_summed`). A `reporters_combined` caveat
     applies to the whole frame, whose rows set the figures of two or more such reporting
     organisations side by side with no value adding two of them, so it names nothing; its
-    `count` counts those reporting organisations, at least 2. `entities` holds every place a
+    `count` counts those reporting organisations, at least 2. A `change_left_out` caveat says a
+    stat card draws its headline without the change its intent asks for, and names the one or
+    two basis periods it concerns; its `reason` says why: `basis_unobserved` when those periods
+    hold no observed value, `change_undefined` when the change is undefined over them. No other
+    kind carries a `reason`. `entities` holds every place a
     coverage gap left without data, each one the request named, and the composer serves up to
     50 of them. A caveat naming entities
     names at most one series, so its entities and `count` are that series' own and a card that
@@ -308,12 +312,14 @@ class CaveatFact(Stored):
         "coverage_gap",
         "reporters_summed",
         "reporters_combined",
+        "change_left_out",
     ]
     series: list[Text] = Field(default_factory=list, max_length=50)
     entities: list[Text] = Field(default_factory=list)
     periods: list[Period] = Field(default_factory=list, max_length=50)
     step: StepId | None = None
     count: Count | None = None
+    reason: Literal["basis_unobserved", "change_undefined"] | MISSING = MISSING
 
     @model_validator(mode="after")
     def _names_a_target(self) -> Self:
@@ -326,6 +332,10 @@ class CaveatFact(Stored):
             raise ValueError("a caveat naming entities names at most one series")
         if self.kind == "reporters_summed" and self.step is None:
             raise ValueError("a reporters_summed caveat names the step that summed")
+        if self.kind == "change_left_out" and not 1 <= len(self.periods) <= 2:
+            raise ValueError("a change_left_out caveat names one or two basis periods")
+        if self.kind != "change_left_out" and self.reason is not MISSING:
+            raise ValueError("only a change_left_out caveat states a reason")
         return self
 
 
