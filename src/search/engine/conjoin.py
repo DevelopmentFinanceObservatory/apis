@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 from pydantic import ValidationError
 
 from origin_catalogue import current_catalogue
+from search.engine.asked import QuestionInputs
 from search.engine.assemble import (
     build_candidates_part,
     build_definite_part,
@@ -187,8 +188,9 @@ def _entity_refs(region: RegionResult, restatement: ParsedPart | None) -> list[E
     """The binding of each row of the part's `restatement`, one per row in row order
     (`Part.entity_refs`), looked up by the row's identity (`ParsedEntity.identity`) in
     `RegionResult.entity_refs`: a self-flow's two rows state the same refs, and "Congo" to
-    "Congo" states each end's. A row the region binds nothing for states []."""
-    if restatement is None:
+    "Congo" states each end's. A row the region binds nothing for states []. A part rebuilt
+    with no place read (`RegionResult.refs_unread`) states no row."""
+    if restatement is None or region.refs_unread:
         return []
     return [
         EntityRefs(text=entity.text, refs=list(region.entity_refs.get(entity.identity, ())))
@@ -226,6 +228,18 @@ def _asked_restatement(region: RegionResult, asked: Mapping[str, str]) -> Parsed
         return region.restatement
     entities = [_asked_row(entity, asked) for entity in region.restatement.entities or ()]
     return region.restatement.model_copy(update={"entities": entities})
+
+
+def asked_form(region: RegionResult) -> ParsedPart | None:
+    """The region's parsed form with each ambiguous row as the parsed door reads it back
+    (`_asked_row`, from the region's `_asked_words`): the base its options are built on, so
+    posting it resolves the same names to the same refusal."""
+    form = region.parsed_form
+    if form is None or not (asked := _asked_words(region)):
+        return form
+    return form.model_copy(
+        update={"entities": [_asked_row(entity, asked) for entity in form.entities or ()]}
+    )
 
 
 def _no_data_entity_terms(
@@ -622,7 +636,8 @@ def _build_part(
 ) -> Part:
     """The part `_status_part` builds, carrying the origin its dataset_resubmit identity
     entry posted (`RegionResult.origin`) whatever its status, so a switch that answers no
-    data still leads back to the first answer."""
+    data still leads back to the first answer, and the entry that reproduces it, built
+    from `region`, its own region before any same-shape merge (`sources.wire.with_entry`)."""
     part = _status_part(
         region,
         representative=representative,
@@ -633,9 +648,12 @@ def _build_part(
         skills_index=skills_index,
         envelope_warnings=envelope_warnings,
     )
-    if region.origin is None or part.origin is not None:
-        return part
-    return part.model_copy(update={"origin": region.origin})
+    # The mint the sources module reads imports the region package, which imports this one.
+    from search.engine.sources.wire import with_entry
+
+    if region.origin is not None and part.origin is None:
+        part = part.model_copy(update={"origin": region.origin})
+    return with_entry(part, region)
 
 
 def _status_part(
@@ -718,11 +736,22 @@ def _status_part(
             asked_axes=region.every_member_axes,
             own_spec=None if representative is region else region.spec,
             members_in_words=region.members_in_words,
+            named_sides=region.named_sides,
             scope_choices=representative.scope_choices,
             named_measure=region.named_measure,
             posted_identity=region.posted_identity,
             origin=region.origin,
             excluded_sources=region.excluded_sources,
+            carried_asked=region.carried_asked,
+            asked_exclusions=region.asked_exclusions,
+            idle_exclusions=region.idle_exclusions,
+            question=QuestionInputs.of(region, folded=folded),
+            noted_warnings=representative.noted_warnings,
+            stated_warnings=[
+                warning
+                for warning in region.unapplied_qualifier_warnings
+                if warning in envelope_warnings
+            ],
         )
     if region.status == "candidates":
         # Each reading states its own conversion offer, so a null one during a catalogue

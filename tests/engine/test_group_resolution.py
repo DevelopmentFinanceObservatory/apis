@@ -366,11 +366,19 @@ class TestGroupRoleBearingExpansion:
         assert asked == ["Testland Union"]
 
     @pytest.mark.parametrize(
-        ("name", "group", "party"),
+        ("name", "group", "party", "total_label"),
         [
-            pytest.param("G7", "GroupOfSeven", "GroupOfSeven", id="a-summing-total"),
+            pytest.param(
+                "G7", "GroupOfSeven", "GroupOfSeven", "Group of Seven", id="a-summing-total"
+            ),
             # "DAC countries, total" can differ from the sum over the DAC's members.
-            pytest.param("DAC", "groups/OECD.DAC", "DACCountriesTotal", id="a-published-total"),
+            pytest.param(
+                "DAC",
+                "groups/OECD.DAC",
+                "DACCountriesTotal",
+                "DAC countries",
+                id="a-published-total",
+            ),
         ],
     )
     @pytest.mark.parametrize(
@@ -381,13 +389,13 @@ class TestGroupRoleBearingExpansion:
         ],
     )
     def test_a_group_binds_the_total_its_dataset_publishes(
-        self, monkeypatch, name, group, party, published, members
+        self, monkeypatch, name, group, party, total_label, published, members
     ):
         """The code index declares GroupOfSeven the total of the resolver's G7, and
         DACCountriesTotal that of the DAC (`CodeIndex.totals_by_group`). Where the elected
         series publishes it as a donor, the origin binds that one row and keeps the group,
-        naming the total, with no `group_read_as_members` departure. Otherwise the origin binds
-        the members."""
+        naming the total under the code index's label for it, with no `group_read_as_members`
+        departure. Otherwise the origin binds the members under the group's name."""
         origins = ["country/T1", "country/T2"] if members else [party]
         total = None if members else party
         rows = [
@@ -418,7 +426,7 @@ class TestGroupRoleBearingExpansion:
         assert sorted(e.ref for e in spec.resolved.entities if e.role == "origin") == origins
         assert spec.resolved.entity_groups == {
             "origin": EntityGroup(
-                label=name,
+                label=name if total is None else total_label,
                 total=total,
                 group_id=group,
                 members=None if total is None else _registry_members(group),
@@ -427,6 +435,8 @@ class TestGroupRoleBearingExpansion:
             )
         }
         assert spec.resolved.group_totals == ({"origin": party} if members else {})
+        # The question's words are kept under the total's label, which names a total read.
+        assert result.entity_words.get(total_label) == name
         codes = [fact.code for fact in spec_departure_facts(spec, operations=())]
         assert ("group_read_as_members" in codes) is members
         # The group's text states what it bound: the total, or the members it reads as led

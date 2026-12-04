@@ -36,9 +36,13 @@ from materialise.graph import Facet, FacetDefaultPolicy
 from materialise.window import RequestedWindow
 from origin_catalogue import BASE, DFO, Catalogue, bound_catalogue
 from series_coverage.schema import FacetMetadata, RoleNames
-from series_coverage.shared import CoverageSnapshot
+from series_coverage.shared import CoverageSnapshot, get_coverage_service
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
-from tests.graph_release.support import build_view_release
+from tests.graph_release.support import (
+    SECOND_VIEW_RELEASES,
+    build_view_release,
+    open_view_release,
+)
 from tests.origin_catalogue.fake_catalogue import provenance_row, restrictive_catalogue
 
 from ._ledger import LEDGER, NORTH, SOUTH, bound_ledger_index
@@ -519,6 +523,31 @@ def test_another_coverage_build_is_another_entry(executor):
         )
 
     assert len(graph.max_bytes) == 2
+
+
+@pytest.mark.parametrize(
+    ("second_release", "shared"), SECOND_VIEW_RELEASES.values(), ids=SECOND_VIEW_RELEASES
+)
+def test_a_release_serving_the_same_views_shares_the_profile(
+    executor, tmp_path: Path, second_release: dict[str, str], shared: bool
+):
+    """A profile reads the release's views, so a release whose coverage view reads another
+    part or build year reads it again, and one serving the same views hits."""
+    graph = _graph(_EVERY_PLACE_BOTH)
+    cache = _cache(graph, executor)
+    first = open_view_release(tmp_path / "a")
+    second = open_view_release(tmp_path / "b", **second_release)
+
+    for release in (first, second):
+        with bound_release(release):
+            cache.profiles(
+                [_POPULATION],
+                catalogue=_overlap(),
+                coverage=get_coverage_service().snapshot(),
+                deadline=None,
+            )
+
+    assert len(graph.max_bytes) == (1 if shared else 2)
 
 
 def test_a_flight_reads_under_the_catalogue_it_is_keyed_on(executor):

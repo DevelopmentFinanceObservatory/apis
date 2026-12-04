@@ -7,6 +7,7 @@ meta door mounts first. Static paths are disjoint from subject-id routes. Those 
 
 Routes include `GET /api/datasets/healthz`, `/api/datasets/json-schema`,
 `/api/datasets/capabilities`, `/api/datasets/operations/{operation_id}`,
+`GET /api/datasets/{spec_id}/{content_version}/definition`,
 `GET /api/datasets/{spec_id}/{content_version}/observations`,
 `GET /api/datasets/{spec_id}/{content_version}/files/{digest}`,
 `GET /api/datasets/{spec_id}/{content_version}/file`,

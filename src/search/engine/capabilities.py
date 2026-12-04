@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from code_index.query import CodeIndex
 from code_index.shared import get_index
 from dfo_platform.build import build_commit
+from graph_release.context import current_release
 from search.engine.config import (
     SEARCH_MAX_CODE_PARTS,
     SEARCH_MAX_ENTITY_TEXT_CHARS,
@@ -105,6 +106,13 @@ class CapabilityCaps(BaseModel):
     )
     max_variable_text_chars: int = Field(
         description="parsed part variable_text character ceiling; over this refuses request_invalid"
+    )
+    max_entry_variable_text_chars: int = Field(
+        description=(
+            "dataset_resubmit identity, candidates and placeholder entry variable_text "
+            "character ceiling, the query cap, so every entry a part carries posts back; "
+            "over this refuses request_invalid"
+        )
     )
     max_entity_text_chars: int = Field(
         description="parsed entity text character ceiling; over this refuses request_invalid"
@@ -248,7 +256,8 @@ class Capabilities(BaseModel):
 
 def build_capabilities(index: CodeIndex | None = None) -> Capabilities:
     """Build capabilities from enforced config values and the stamp of `index`, by default the
-    one `get_index()` returns.
+    one `get_index()` returns. `code_index.exported_at` is the bound release's read time
+    (`graph_release.service.Release.exported_at`), the index's lineage.
 
     App construction loads the index, so a missing or malformed export fails startup.
     """
@@ -291,6 +300,7 @@ def build_capabilities(index: CodeIndex | None = None) -> Capabilities:
             max_entities=settings().max_entities,
             max_part_entities=SEARCH_MAX_PART_ENTITIES,
             max_variable_text_chars=SEARCH_MAX_VARIABLE_TEXT_CHARS,
+            max_entry_variable_text_chars=settings().max_query_chars,
             max_entity_text_chars=SEARCH_MAX_ENTITY_TEXT_CHARS,
             max_role_text_chars=SEARCH_MAX_ROLE_TEXT_CHARS,
             max_time_text_chars=SEARCH_MAX_TIME_TEXT_CHARS,
@@ -304,7 +314,7 @@ def build_capabilities(index: CodeIndex | None = None) -> Capabilities:
         ),
         code_index=CodeIndexStamp(
             content_hash=index_stamp.content_hash,
-            exported_at=index_stamp.exported_at,
+            exported_at=current_release().exported_at,
             code_counts=dict(index_stamp.code_counts),
         ),
     )

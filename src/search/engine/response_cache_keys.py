@@ -18,6 +18,7 @@ import hashlib
 import re
 import unicodedata
 from collections.abc import Mapping, Sequence
+from collections.abc import Set as AbstractSet
 from dataclasses import asdict
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
@@ -354,6 +355,7 @@ def layer2_key(
     declared_default_slots_named: Sequence[str],
     scope: dict,
     query_text_value_source: str | None = None,
+    sources_alone: Sequence[str] | None = None,
     source_codes: Sequence[str | None] = (),
     unit_texts: Sequence[str | None] = (),
     separate: Sequence[bool] = (),
@@ -364,6 +366,10 @@ def layer2_key(
     open_axes: Sequence[frozenset[str]] = (),
     stated_scopes: Sequence[Mapping[str, object] | None] = (),
     exclusions: Sequence[KeyedExclusion] = (),
+    source_requests: AbstractSet[
+        tuple[str, str, tuple[tuple[frozenset[str], str, bool], ...]]
+    ] = frozenset(),
+    unread_sources: Sequence[str] = (),
 ) -> str:
     """Key the effective extraction and raw-text signals over the shared scope.
 
@@ -399,6 +405,15 @@ def layer2_key(
     The blanked text no longer holds them, and each moves the source scope, departures or
     warnings of the parts it qualifies, so the key states, per part, what the stretches
     qualifying it leave out (`_exclusions_document`), and adds nothing when there is none.
+    `source_requests` are the door read's source requests as they compile
+    (`exclusion_read.QueryReading.requested`): each phrase and edition with its items'
+    references, kinds and publisher flags. The publisher flag decides whether an
+    organisation is contested or the source, and the phrase and edition decide which dropped
+    qualifiers a source applies and whether the text names sources alone, though the derived
+    mentions can match, so the key states them, and adds nothing when there is none.
+    `unread_sources` are the words of each source the text names that nothing read
+    (`source_scan.SourceScan.unread`), each of which departs as not applied; the key states
+    them only when there is one.
 
     The raw-text signals cover role contradictions, query-text qualifier matches,
     ties and two-reading spans, every place a row of any system names a query-text word
@@ -414,6 +429,12 @@ def layer2_key(
     `query_text_value_source` holds the single-variable query whose words ground drafted
     values. Their names can come from graph taxonomies known only after retrieval, so
     the whole source participates in the key.
+
+    `sources_alone` holds, for a request of several parts whose text names sources and
+    nothing else (`source_scan.sources_alone`), the text's own words for each part's tables
+    (`SourcesAlone.table_words`). Those words decide whether the request answers as a
+    catalogue question or a resolution, and another wording of the same extraction can give
+    other words, so the key states them, only when they are given.
     """
     document = {
         "scope": scope,
@@ -435,8 +456,24 @@ def layer2_key(
     }
     if exclusions:
         document["exclusions"] = _exclusions_document(exclusions, parts=len(variables))
+    if unread_sources:
+        document["unread_sources"] = list(unread_sources)
+    if source_requests:
+        document["source_requests"] = sorted(
+            (
+                [
+                    phrase,
+                    edition,
+                    [[sorted(refs), kind, publisher] for refs, kind, publisher in items],
+                ]
+                for phrase, edition, items in source_requests
+            ),
+            key=repr,
+        )
     if query_text_value_source is not None:
         document["query_text_value_source"] = " ".join(query_text_value_source.split())
+    if sources_alone is not None:
+        document["sources_alone"] = list(sources_alone)
     if any(code is not None for code in source_codes):
         document["source_codes"] = list(source_codes)
     if any(text is not None for text in unit_texts):

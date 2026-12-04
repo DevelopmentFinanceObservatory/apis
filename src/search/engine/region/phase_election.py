@@ -31,6 +31,7 @@ from search.engine.bind_repair import (
 from search.engine.binders import StatedWordsRequest
 from search.engine.binders.house_policy import slot_values
 from search.engine.clients.llm import sum_usage
+from search.engine.closest_match import words_name_elected_measure, words_name_offered_reading
 from search.engine.config import settings
 from search.engine.degraded_reads import note_degraded_read
 from search.engine.departures import whole_total_ended_fact
@@ -43,6 +44,7 @@ from search.engine.qualifier_match import (
     QualifierTie,
     _normalize,
 )
+from search.engine.region.admissibility import draft_evidence
 from search.engine.region.codes import (
     RETRIEVAL_SCORE_WEAK,
     SLOT_DEFAULT_NOT_APPLIED,
@@ -74,7 +76,6 @@ from search.engine.region.phase_rank_bind import (
     _unread_qualifier_phrases,
     _with_named_values,
     _withheld_qualifiers,
-    dataset_noted_words,
     judge_value_requirements,
     operation_slot_phrases,
     served_member_names,
@@ -178,6 +179,17 @@ async def _phase_settle(state: ResolveState) -> RegionResult | None:
     The part as it stands on entry is kept (`ResolveState.pre_election`), and the elected
     shape settles on it, as every alternate does, so no install reaches what a settling
     reads.
+
+    On a text that names sources alone (`ResolveState.sources_alone`), the election records
+    whether the request's words for the part's tables name the settled shape, once it is
+    installed and whether or not the install refuses the part
+    (`ResolveState.settled_measure_unnamed`), and the part goes on answering either way.
+    "Kenya census" names no population count, which the binder elected as the closest
+    measure it holds, and the entry door decides whether the request answers as the Kenya
+    Census catalogue or the part's own answer stands (`raw_text._answers_as_catalogue`).
+    The leg's held `frame` and `shape` events wait for the part's final result
+    (`fanout._stream_one_variable`), which records whether the words name a measure it
+    rests on (`elected_measure_unnamed`).
     """
     state.pre_election = snapshot = state.fork()
     await read_held_families(state.capped_shapes)
@@ -185,7 +197,54 @@ async def _phase_settle(state: ResolveState) -> RegionResult | None:
     settled = settle_shape(
         snapshot, state.shape_draft, state.bind_result.bindings, _place_binder(snapshot)
     )
-    return _install(state, settled)
+    refused = _install(state, settled)
+    state.settled_measure_unnamed = (
+        state.sources_alone is not None and not _words_name_the_election(state)
+    )
+    return refused
+
+
+def elected_measure_unnamed(state: ResolveState, result: RegionResult) -> bool:
+    """Whether `result`, the final result of the pass `state` ran on a text naming sources
+    alone (`ResolveState.sources_alone`), rests only on measures the request's words for
+    the part's tables do not name.
+
+    A result that carries specs rests on them: a definite answer on its one reading,
+    whether or not the pass adopted the stand-in it answers on, and a candidates part on
+    each reading it offers, so it keeps its candidates where the words name any of them
+    (`closest_match.words_name_offered_reading`). A result with no specs, a refusal,
+    rests on the election the pass settled, or the stand-in copy it adopted
+    (`ResolveState.settled_measure_unnamed`), and no later rewrite of the shape draft
+    changes that. A pass that refused before its election (`ResolveState.pre_election`
+    unset) elected nothing. Read once, from the result the pass returns
+    (`pipeline._with_pass_facts`)."""
+    words = state.sources_alone
+    if words is None or state.pre_election is None:
+        return False
+    if result.specs:
+        return not any(words_name_offered_reading(words, spec) for spec in result.specs)
+    return state.settled_measure_unnamed
+
+
+def _words_name_the_election(state: ResolveState) -> bool:
+    """Whether the request's words for the part's tables (`ResolveState.sources_alone`) name
+    the measure its settled shape states (`closest_match.words_name_elected_measure`), so
+    a table named for its measure ("adolescent birth rate data") names it, and a publisher
+    ("UNHCR data"), whose name gives no words, names none. The rule reads
+    the shape draft (`admissibility.draft_evidence`) and the codes the settled bindings
+    bind on their what and how slots, the slots `closest_match.reading_inputs` reads on an
+    answer."""
+    bound_codes = (
+        code
+        for binding in state.bindings
+        if binding.axis in ("what", "how")
+        for code in binding.value_dcids
+    )
+    return words_name_elected_measure(
+        state.sources_alone or "",
+        evidence=draft_evidence(state.shape_draft, {}, state.denominator_reads),
+        bound_codes=dict.fromkeys(bound_codes),
+    )
 
 
 def _elect(state: ResolveState) -> None:
@@ -1542,9 +1601,6 @@ class _RepairedBindings:
     default_disclosures: Mapping[str, SlotDefaultDisclosure] = field(default_factory=dict)
     # What each broad reading that fired states, by property (`apply_broad_readings`).
     broad_readings: tuple[tuple[str, SlotDefaultDisclosure], ...] = ()
-    # The note of each word the question uses for the shape's rows that their figures do
-    # not mean exactly (`dataset_noted_words`).
-    noted_warnings: tuple[Warning, ...] = ()
     # The measure basis the part is counted on (`_part_basis`), the place roles the
     # bindings settled under, and the settled bindings (`_settle_query_places`).
     basis: BasisElection | None = None
@@ -1641,16 +1697,6 @@ def _settle_repair(
         for reading in ruled.broad_readings
     )
 
-    # A word the question uses for the elected shape's rows that their figures do not mean
-    # exactly ("aid" on the climate finance tables) is read, and its note says what the
-    # figure holds instead.
-    noted_warnings = tuple(
-        Warning(code=SLOT_DEFAULTED, severity="warn", message=note)
-        for note in dict.fromkeys(
-            noted.note for noted in dataset_noted_words(shape, get_index(), state)
-        )
-    )
-
     # The query's places bind to the elected shape once, here, with a whole total where the
     # shape offers one and the bindings settled under its role keys hold its series
     # (`_settle_query_places`). Place binding reads the assignment.
@@ -1666,7 +1712,6 @@ def _settle_repair(
         default_warnings=default_warnings,
         default_disclosures=default_disclosures,
         broad_readings=broad_readings,
-        noted_warnings=noted_warnings,
         basis=basis,
         place_roles=place_roles,
         settled=settled,
@@ -1770,7 +1815,6 @@ def _install_repaired(state: ResolveState, repair: _RepairedBindings) -> RegionR
     for prop, disclosure in repair.broad_readings:
         state.warnings.extend(disclosure.warnings)
         state.slot_defaults[prop] = disclosure
-    state.warnings.extend(repair.noted_warnings)
 
     assert repair.settled is not None  # `_settle_repair` settles every part a code admits
     state.query_place_roles = repair.place_roles

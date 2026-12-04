@@ -9,7 +9,7 @@ import dataclasses
 import jsonschema
 import pytest
 
-from assembler.errors import BindingInvalid, ConstraintViolation
+from assembler.errors import BindingInvalid
 from assembler.mint.provenance import _with_left_out_warning
 from assembler.mint.validate import component_registry
 from assembler.pipeline import render_component, write_component
@@ -308,15 +308,23 @@ def test_a_relative_change_basis_resolves_to_labels_the_headline_follows(
     assert stored["change"]["basis"] == [_back(-2), _back(-1)]
 
 
-def test_a_relative_basis_period_without_a_value_fails_the_observed_basis_constraint(write):
-    """The malaria series holds no 2018 row, six periods back from 2024."""
+def test_a_relative_basis_period_without_a_value_leaves_the_change_out(write):
+    """The malaria series holds no 2018 row, six periods back from 2024. The card draws its
+    2024 value with no change and names 2018 in a `change_left_out` warning."""
     frame, intent = _stat_card_intent(change={"basis": [_back(-6), _LATEST]})
 
-    with pytest.raises(ConstraintViolation) as excinfo:
-        write(frame, intent)
+    reply = write(frame, intent)
 
-    assert excinfo.value.constraint_id == "stat_change_basis_observed"
-    assert excinfo.value.pointer == "/change/basis"
+    component = _component(reply)
+    assert "change" not in component
+    assert (component["period"], component["value"]) == ("2024", 441.9)
+    assert _warnings(reply) == [
+        {
+            "kind": "change_left_out",
+            "detail": "the change from 2018 to 2024 is left out: 2018 has no value",
+        }
+    ]
+    assert reply.period["period_mode"] == "rolling"
 
 
 # -- the bar chart ---------------------------------------------------------------
@@ -1071,7 +1079,11 @@ def _stored(member: str, **fields) -> dict[str, object]:
                 window={"start": "2000", "end": "2030"},
                 change={"basis": ["2020", "2023"]},
             ),
-            {"type": "stat_card", "period": "2023"},
+            {
+                "type": "stat_card",
+                "period": "2023",
+                "change": {"derivation": "difference", "basis": ["2020", "2023"], "value": 1.0},
+            },
             "fixed",
             id="literal-change-basis-window-past-the-data",
         ),
@@ -1083,9 +1095,24 @@ def _stored(member: str, **fields) -> dict[str, object]:
         ),
         pytest.param(
             _stored("stat_card", change={"basis": ["2020", "2023"]}),
-            {"type": "stat_card"},
+            {
+                "type": "stat_card",
+                "change": {"derivation": "difference", "basis": ["2020", "2023"], "value": 1.0},
+            },
             "fixed",
             id="literal-change-basis-without-window",
+        ),
+        pytest.param(
+            _stored("stat_card", change={"basis": ["2020", "2023"]}),
+            {"type": "stat_card", "period": "2022"},
+            "rolling",
+            id="literal-change-left-out-headline-before-basis-end",
+        ),
+        pytest.param(
+            _stored("stat_card", change={"basis": ["2020", "2023"]}),
+            {"type": "stat_card", "period": "2023"},
+            "rolling",
+            id="literal-change-left-out-headline-at-basis-end",
         ),
         pytest.param(
             _stored("stat_card", window={"start": "2022", "end": "2024"}),
@@ -1111,7 +1138,11 @@ def _stored(member: str, **fields) -> dict[str, object]:
                 window={"start": _back(-5), "end": _LATEST},
                 change={"basis": ["2020", "2023"]},
             ),
-            {"type": "stat_card", "period": "2023"},
+            {
+                "type": "stat_card",
+                "period": "2023",
+                "change": {"derivation": "difference", "basis": ["2020", "2023"], "value": 1.0},
+            },
             "fixed",
             id="literal-change-basis-relative-window",
         ),

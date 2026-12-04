@@ -101,24 +101,32 @@ def _coverage_build(client: TestClient) -> str:
     return response.json()["data_builds"]["coverage_index"]
 
 
-def _publish(root: str, *, revision: str) -> str:
-    return build_view_release(root, dc_serving_revision=revision).release_id
+def _publish(root: str, *, revision: str, coverage_taken_over: bool) -> str:
+    """A view release whose coverage view the next revision's release takes over when
+    `coverage_taken_over` and rebuilds otherwise."""
+    scaling = None if coverage_taken_over else revision
+    return build_view_release(root, dc_serving_revision=revision, facet_scaling=scaling).release_id
 
 
 # Unbound, so the surfaces read the code index at construction only under the release they bind.
 @pytest.mark.unbound_release
+@pytest.mark.parametrize("coverage_taken_over", [False, True], ids=["rebuilt", "taken-over"])
 def test_a_swapped_out_release_dies_after_a_request_through_every_surface(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, coverage_taken_over: bool
 ):
+    """The replaced release and its mapped parts die. The code index, whose blocks the two
+    releases share, and a coverage index the new release takes over live on with it, and a
+    coverage index the new release rebuilds dies."""
     root = (tmp_path / "releases").as_uri()
-    first = _publish(root, revision="first")
+    first = _publish(root, revision="first", coverage_taken_over=coverage_taken_over)
     clock = _Clock()
     service = ReleaseService(
         uri=root, local_dir=tmp_path / "local", recheck_seconds=_RECHECK, clock=clock
     )
     served = service.snapshot()
-    old = weakref.ref(served)
-    old_views = [weakref.ref(served.views.code_index), weakref.ref(served.views.coverage)]
+    old = [weakref.ref(served), weakref.ref(served.loaded)]
+    old_code_index = weakref.ref(served.views.code_index)
+    old_coverage = weakref.ref(served.views.coverage)
     del served
     monkeypatch.setenv("GRAPH_RELEASE_URI", root)
 
@@ -129,7 +137,7 @@ def test_a_swapped_out_release_dies_after_a_request_through_every_surface(
         graph = _graph_client_beside_datasets(running)
         assert _coverage_build(graph) == first
 
-        second = _publish(root, revision="second")
+        second = _publish(root, revision="second", coverage_taken_over=coverage_taken_over)
         clock.now += _RECHECK
         service.snapshot()
         service.close()
@@ -138,5 +146,9 @@ def test_a_swapped_out_release_dies_after_a_request_through_every_surface(
         assert _coverage_build(graph) == second
 
         gc.collect()
-        assert old() is None
-        assert [ref() for ref in old_views] == [None, None]
+        assert [ref() for ref in old] == [None, None]
+        assert old_code_index() is service.snapshot().views.code_index
+        if coverage_taken_over:
+            assert old_coverage() is service.snapshot().views.coverage
+        else:
+            assert old_coverage() is None

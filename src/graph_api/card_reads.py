@@ -13,8 +13,8 @@ read in flight per key, and each running its reads on the DCP-read executor:
 - each place's national currency (`materialise.national_currency.read_national_currencies`),
   read once per generation;
 - each unit's, method's and place's `name` and `typeOf`, cached per dcid and shared by every
-  variable, and per bound release too, which answers a DFO variable's
-  (`graph_release.context.served_origin_key`). A place counts under the kind its own
+  variable, and per bound release's content key too, as the release answers a DFO variable's
+  (`graph_release.context.served_content_key`). A place counts under the kind its own
   node reports (`graph_api.kinds.classify`).
 
 Both reads outlive the request that starts them. The request waits until its deadline; the
@@ -74,7 +74,7 @@ from graph_api.deps import DcpExecutorSaturated, DcpExecutorShutDown
 from graph_api.kinds import Kind, classify
 from graph_api.reader import GraphNodeReader
 from graph_generation import GenerationProvider
-from graph_release.context import served_origin_key
+from graph_release.context import served_content_key
 from materialise.errors import UpstreamResponseError
 from materialise.facet_profile import FacetProfile, ProfileOutcome
 from materialise.graph import GraphReadError
@@ -189,7 +189,7 @@ class CardReadCaches:
         driver; `None` when the read fails, the executor refuses it, or `deadline` passes while
         it runs on."""
         try:
-            key = (dcid, served_origin_key())
+            key = (dcid, served_content_key())
             return await self._facts.aget_or_fetch(
                 key,
                 lambda flight_deadline: self._read_facts([key], flight_deadline)[key],
@@ -205,7 +205,7 @@ class CardReadCaches:
         read past `deadline` starts none. The driver runs on after `deadline` and fills the
         cache."""
         wanted = list(dict.fromkeys(dcids))
-        release = served_origin_key()
+        release = served_content_key()
         found = {
             dcid: facts
             for (dcid, _release), facts in self._facts.cached_many(
@@ -262,7 +262,7 @@ class CardReadCaches:
 
 
 type _FactsKey = tuple[str, str]
-"""A node's facts key: its dcid and the bound release (`served_origin_key`)."""
+"""A node's facts key: its dcid and the bound release's content key (`served_content_key`)."""
 
 
 def _facts(dcid: str, arcs: Mapping[str, tuple[str, ...]] | None) -> NodeFacts:

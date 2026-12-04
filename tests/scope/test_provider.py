@@ -28,7 +28,7 @@ from code_index.scope_conventions import (
     PROVIDER_SCOPE_RULES,
     PUBLISHED_PROVIDER_SCOPES,
 )
-from code_index.shared import get_index
+from code_index.shared import get_index, get_measure_index
 from origin_catalogue import bound_catalogue, scoped_reads
 from search.engine import departures
 from search.engine.asked import excluded_datasets_of
@@ -65,7 +65,7 @@ from search.models import (
     SourceMention,
     Spec,
 )
-from search.models.asked import MAX_EXCLUDED_DATASETS
+from search.models.asked import MAX_EXCLUDED_DATASETS, MAX_MEASURE_AXES
 from search.models.request import _MAX_EXCLUDED_SOURCES
 from search.render.departures import departure_text
 from search.scope import provider
@@ -3968,3 +3968,9 @@ def test_every_declared_dataset_fits_an_asked_exclusion_list():
 
     assert recorded == sorted(index.datasets)
     assert len(recorded) <= MAX_EXCLUDED_DATASETS
+
+
+def test_every_measure_axis_fits_an_asked_measure_list():
+    """An identity holds one value on each measure axis of the code index at most, which
+    `PartAsked.measure` must hold."""
+    assert len(get_measure_index().axes) <= MAX_MEASURE_AXES

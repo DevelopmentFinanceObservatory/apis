@@ -24,6 +24,7 @@ def _baseline_capability_document() -> dict:
         capability_version=version._EXEMPLAR_CAPABILITY_VERSION,
         build=version._EXEMPLAR_BUILD,
         code_index_stamp=version._EXEMPLAR_CODE_INDEX_STAMP,
+        exported_at="",
         declarations=version._EXEMPLAR_CODE_SYSTEM_DECLARATIONS,
         settings=DatasetsBuildSettings(),
     ).model_dump(mode="json")
@@ -233,6 +234,7 @@ class TestNonPerturbationsDoNotMoveTheToken:
             capability_version="dset_whatever",
             build="build-A",
             code_index_stamp=version._EXEMPLAR_CODE_INDEX_STAMP,
+            exported_at="",
             declarations=version._EXEMPLAR_CODE_SYSTEM_DECLARATIONS,
             settings=DatasetsBuildSettings(),
         ).model_dump(mode="json")
@@ -240,6 +242,7 @@ class TestNonPerturbationsDoNotMoveTheToken:
             capability_version="dset_whatever",
             build="build-B",
             code_index_stamp=version._EXEMPLAR_CODE_INDEX_STAMP,
+            exported_at="",
             declarations=version._EXEMPLAR_CODE_SYSTEM_DECLARATIONS,
             settings=DatasetsBuildSettings(),
         ).model_dump(mode="json")
@@ -256,6 +259,7 @@ class TestNonPerturbationsDoNotMoveTheToken:
             capability_version="dset_whatever",
             build=version._EXEMPLAR_BUILD,
             code_index_stamp=version._EXEMPLAR_CODE_INDEX_STAMP,
+            exported_at="",
             declarations=version._EXEMPLAR_CODE_SYSTEM_DECLARATIONS,
             settings=DatasetsBuildSettings(),
         ).model_dump(mode="json")
@@ -266,6 +270,7 @@ class TestNonPerturbationsDoNotMoveTheToken:
                 version._EXEMPLAR_CODE_INDEX_STAMP,
                 code_counts={"futureCodeSystem": 3},
             ),
+            exported_at="",
             declarations=version._EXEMPLAR_CODE_SYSTEM_DECLARATIONS,
             settings=DatasetsBuildSettings(),
         ).model_dump(mode="json")
@@ -291,6 +296,7 @@ class TestNonPerturbationsDoNotMoveTheToken:
             capability_version="dset_whatever",
             build=version._EXEMPLAR_BUILD,
             code_index_stamp=version._EXEMPLAR_CODE_INDEX_STAMP,
+            exported_at="",
             declarations=version._EXEMPLAR_CODE_SYSTEM_DECLARATIONS,
             settings=DatasetsBuildSettings(),
         ).model_dump(mode="json")
@@ -298,6 +304,7 @@ class TestNonPerturbationsDoNotMoveTheToken:
             capability_version="dset_whatever",
             build=version._EXEMPLAR_BUILD,
             code_index_stamp=version._EXEMPLAR_CODE_INDEX_STAMP,
+            exported_at="",
             declarations={
                 "futureCodeSystem": CodeSystemDeclaration(
                     code_system="futureCodeSystem",
@@ -324,6 +331,7 @@ class TestNonPerturbationsDoNotMoveTheToken:
             capability_version="dset_whatever",
             build=version._EXEMPLAR_BUILD,
             code_index_stamp=version._EXEMPLAR_CODE_INDEX_STAMP,
+            exported_at="",
             declarations=version._EXEMPLAR_CODE_SYSTEM_DECLARATIONS,
             settings=DatasetsBuildSettings(),
         ).model_dump(mode="json")
@@ -333,9 +341,9 @@ class TestNonPerturbationsDoNotMoveTheToken:
             code_index_stamp=replace(
                 version._EXEMPLAR_CODE_INDEX_STAMP,
                 content_hash="a-completely-different-content-hash",
-                exported_at="2030-01-01T00:00:00Z",
                 code_counts={"crsPurpose": 999},
             ),
+            exported_at="2030-01-01T00:00:00Z",
             declarations=version._EXEMPLAR_CODE_SYSTEM_DECLARATIONS,
             settings=DatasetsBuildSettings(),
         ).model_dump(mode="json")

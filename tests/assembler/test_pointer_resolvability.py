@@ -315,7 +315,7 @@ def test_schema_invalid_catch_all_pointer_escapes_pointer_metacharacters(
     assert _pointer_names_a_real_field(intent, excinfo.value.pointer)
 
 
-def test_series_estimate_resource_exhausted_pointer_resolves(
+def test_series_limit_resource_exhausted_pointer_resolves(
     frame_store, revision_store, release_registry
 ):
     """The series-count limit raises `ResourceExhausted` at `/select`."""
@@ -488,8 +488,3 @@ def test_translate_pointer_maps_bar_chart_value_axis_like_y_axis():
 def test_translate_pointer_maps_bar_chart_category_axis():
     """Bar-chart `category_axis` pointers map to intent fields."""
     assert _translate_pointer(component_pointer="/component/category_axis/window") == "/window"
-
-
-def test_translate_pointer_keeps_stat_card_change_basis_its_own_name():
-    """`change.basis` maps directly to its intent field."""
-    assert _translate_pointer(component_pointer="/component/change/basis") == "/change/basis"

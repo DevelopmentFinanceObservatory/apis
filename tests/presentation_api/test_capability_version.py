@@ -7,6 +7,7 @@ from contextvars import copy_context
 
 import pytest
 
+from assembler import limits
 from assembler.catalogue import CatalogueRelease
 from presentation_api import version
 from presentation_api.routes import COMPONENT_PATH
@@ -87,6 +88,18 @@ def test_intent_grammar_change_moves_the_token(release: CatalogueRelease):
     perturbed_release = dataclasses.replace(release, intent_schemas=mutated_schemas)
 
     perturbed = version.compute_presentation_capability_version(release=perturbed_release)
+
+    assert perturbed != baseline
+
+
+def test_chart_limit_change_moves_the_token(
+    release: CatalogueRelease, monkeypatch: pytest.MonkeyPatch
+):
+    baseline = version.compute_presentation_capability_version(release=release)
+    raised = limits.COMPONENT_SERIES_LIMIT._replace(cap=limits.COMPONENT_SERIES_LIMIT.cap + 1)
+    monkeypatch.setattr(limits, "COMPONENT_SERIES_LIMIT", raised)
+
+    perturbed = version.compute_presentation_capability_version(release=release)
 
     assert perturbed != baseline
 

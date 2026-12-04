@@ -6,12 +6,13 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import threading
 from collections.abc import Mapping, Sequence
 from unittest.mock import patch
 
 import pytest
 
-from materialise import MaterialisationRequest
+from materialise import MaterialisationRequest, place_scope
 from materialise.facets import (
     ElectedDataset,
     FacetBinding,
@@ -23,6 +24,7 @@ from materialise.graph import SubjectPage
 from materialise.group_facets import group_breadth, select_group_facets
 from materialise.rate_tables import RateTableCache
 from materialise.recipes import CONVERSION_NODE_PROPERTIES
+from search.engine.degraded_reads import recording_degraded_reads
 from search.engine.errors import EngineInfraError, EngineInputError
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region import resolve_spec_resubmit, resolve_variable
@@ -810,6 +812,87 @@ def test_decide_spec_unit_native_currency_returns_native_ref():
     assert len(elected[_SV]) == 1
     assert elected[_SV][0]["unit"].ref == "CurrencyUSD"
     assert elected_unit_refs(elected) == {_SV: frozenset({"CurrencyUSD"})}
+
+
+def test_a_decision_over_a_countries_fallback_marks_the_answer_degraded(monkeypatch):
+    """The member binds no place, so the decision probes it at its default scope, whose read
+    ends in a gateway status: a countries fallback this request alone took. The decision
+    notes that it consulted it, so the answer is degraded and no cache stores it."""
+    obs = {f"{_SV}|{_ENTITY}": [_obs_facet(unit="CurrencyUSD")]}
+    materialise_graph, materialise_sdmx = materialise_double_from_obs(obs)
+    materialise_graph._arcs = _materialise_arcs(
+        nominal=True, provenance_declares_recipe={_PROVENANCE: False}
+    )
+    materialise_graph._child_places = {("Earth", "Country"): [_ENTITY]}
+    monkeypatch.setattr(
+        place_scope,
+        "_every_place",
+        lambda stat_var, reader, *, deadline: place_scope._Fallback.TRANSIENT,
+    )
+
+    with recording_degraded_reads() as record:
+        elected = decide_spec_unit(
+            [_SV],
+            unit_request=IdentityUnitRequest(currency="USD", prices="current"),
+            role_bindings={},
+            declared_roles=("observationAbout",),
+            bound_facets={"provenance": _PROVENANCE},
+            years=None,
+            graph=materialise_graph,
+            sdmx=materialise_sdmx,
+            coverage=_SUBJECT_ONLY_COVERAGE,
+        )
+
+    assert elected[_SV][0]["unit"].ref == "CurrencyUSD"
+    assert record.unsettled == {_SV}
+    assert not record.storable
+
+
+def test_a_decision_over_members_whose_scope_reads_are_slow_waits_one_window(monkeypatch):
+    """Three members bind no place, and each one's default scope read runs past the window.
+    The decision reads their scopes together, so the request waits one window for all
+    three, and each takes its countries."""
+    members = [_SV, f"{_SV}_Second", f"{_SV}_Third"]
+    obs = {f"{sv}|{_ENTITY}": [_obs_facet(unit="CurrencyUSD")] for sv in members}
+    materialise_graph, materialise_sdmx = materialise_double_from_obs(obs)
+    arcs = _materialise_arcs(nominal=True, provenance_declares_recipe={_PROVENANCE: False})
+    materialise_graph._arcs = {**arcs, **dict.fromkeys(members, arcs[_SV])}
+    materialise_graph._child_places = {("Earth", "Country"): [_ENTITY]}
+    monkeypatch.setattr(place_scope, "EVERY_PLACE_SECONDS", 0.05)
+    release = threading.Event()
+
+    def slow(stat_var, reader, *, deadline):
+        assert release.wait(timeout=30)
+        return place_scope._Fallback.TRANSIENT
+
+    windows: list[list[str]] = []
+    wait_for = place_scope._await
+
+    def counting(waiting, **kwargs):
+        outcomes = wait_for(waiting, **kwargs)
+        if running := [sv for sv, flight in waiting.items() if not flight.done()]:
+            windows.append(running)
+        return outcomes
+
+    monkeypatch.setattr(place_scope, "_every_place", slow)
+    monkeypatch.setattr(place_scope, "_await", counting)
+    try:
+        with place_scope.waiting_once():
+            decide_spec_unit(
+                members,
+                unit_request=IdentityUnitRequest(currency="USD", prices="current"),
+                role_bindings={},
+                declared_roles=("observationAbout",),
+                bound_facets={"provenance": _PROVENANCE},
+                years=None,
+                graph=materialise_graph,
+                sdmx=materialise_sdmx,
+                coverage=_SUBJECT_ONLY_COVERAGE,
+            )
+    finally:
+        release.set()
+
+    assert [sorted(window) for window in windows] == [sorted(members)]
 
 
 @pytest.mark.parametrize(

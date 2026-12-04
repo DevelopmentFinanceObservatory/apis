@@ -15,6 +15,7 @@ every member and its DAC2a net series to Africa's total.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from typing import Any
 
 import pytest
@@ -32,6 +33,7 @@ from search.models import (
     DatasetResubmitInput,
     DefinitePart,
     Entry,
+    ParsedEntity,
     ParsedInput,
     ResolveRequest,
     ResubmitIdentityEntry,
@@ -352,13 +354,11 @@ _OECD_SSA_MEMBERS = shared_membership_policy().members(_DAC_SSA.totals).members
 _GRAPH_SSA_MEMBERS = shared_membership_policy().members(_SSA).members
 
 
-def test_a_switch_between_a_regions_two_readings_names_the_group_each_reads(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Sub-Saharan Africa summed on the CRS reads as the OECD counts it, named by the
-    registry group. A switch to the graph region's members names the graph region, and a
-    switch back names the registry group again, so each answer states its group and the
-    members it was read as."""
+def _ssa_world(
+    monkeypatch: pytest.MonkeyPatch, text: str
+) -> Callable[[ResolveRequest], DefinitePart]:
+    """The one definite part a request over France's CRS aid to Sub-Saharan Africa answers,
+    where `text` names the graph region and each member of either reading holds data."""
     members = sorted({*_OECD_SSA_MEMBERS, *_GRAPH_SSA_MEMBERS})
     patch_coverage(
         monkeypatch,
@@ -376,7 +376,7 @@ def test_a_switch_between_a_regions_two_readings_names_the_group_each_reads(
         graph._nodes.setdefault(
             residual, {"label": get_index().parties[residual].label, "type": "Organization"}
         )
-    graph._resolve["Sub-Saharan Africa"] = _SSA
+    graph._resolve[text] = _SSA
 
     def run(request: ResolveRequest) -> DefinitePart:
         response = offline_resolve(
@@ -389,36 +389,64 @@ def test_a_switch_between_a_regions_two_readings_names_the_group_each_reads(
         assert isinstance(part, DefinitePart), part
         return part
 
-    first = run(
-        _parsed(
-            {
-                "variable": _SECTOR_VARIABLE,
-                "entities": [_FROM_FRANCE, {"role": "to", "text": "Sub-Saharan Africa"}],
-                "time": "2021",
-            }
-        )
-    ).spec
-    scope = first.resolved.scope_choices
+    return run
+
+
+def _to_ssa(text: str) -> ResolveRequest:
+    return _parsed(
+        {
+            "variable": _SECTOR_VARIABLE,
+            "entities": [_FROM_FRANCE, {"role": "to", "text": text}],
+            "time": "2021",
+        }
+    )
+
+
+def _region_switch(part: DefinitePart, option: str) -> ResolveRequest:
+    """`part`'s entry with its region choice switched to `option`, posted back."""
+    scope = part.spec.resolved.scope_choices
     assert scope is not None
+    assert isinstance(part.entry, ResubmitIdentityEntry)
+    switch = Entry(
+        axis="region",
+        option_id=option,
+        provenance="explicit",
+        origin=ChoiceOrigin(choice_id=f"{scope.id}:region"),
+    )
+    entry = part.entry.model_copy(
+        update={
+            "identity": scope.base.identity,
+            "scope_entries": [*(e for e in scope.entries if e.axis != "region"), switch],
+        }
+    )
+    return ResolveRequest(input=DatasetResubmitInput(entries=[entry]))
+
+
+def test_a_switch_between_a_regions_two_readings_names_the_group_each_reads(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Sub-Saharan Africa summed on the CRS reads as the OECD counts it, named by the
+    registry group's label, and its departure quotes the request's words, on the first
+    answer and on a verbatim replay of its entry. A switch to the graph region's members
+    names the graph region, and a switch back names the registry group again, so each
+    answer states its group and the members it was read as."""
+    run = _ssa_world(monkeypatch, "Sub-Saharan Africa")
+    asked = run(_to_ssa("Sub-Saharan Africa"))
+    first = asked.spec
     assert first.resolved.entity_groups is not None
-    assert first.resolved.entity_groups["destination"].group_id == _DAC_SSA.totals
+    oecd = first.resolved.entity_groups["destination"]
+    assert (oecd.group_id, oecd.label) == (
+        _DAC_SSA.totals,
+        shared_membership_policy().get(_DAC_SSA.totals).label,
+    )
+    # The group is the registry's, and the departure asks for it in the request's words.
+    assert [(d.code, d.asked) for d in asked.departures] == [
+        ("group_read_as_members", "Sub-Saharan Africa")
+    ]
+    replayed = run(ResolveRequest(input=DatasetResubmitInput(entries=[asked.entry])))
+    assert (replayed.asked, replayed.departures) == (asked.asked, asked.departures)
 
-    def switched(option: str) -> DefinitePart:
-        switch = Entry(
-            axis="region",
-            option_id=option,
-            provenance="explicit",
-            origin=ChoiceOrigin(choice_id=f"{scope.id}:region"),
-        )
-        entry = ResubmitIdentityEntry(
-            variable_text=_SECTOR_VARIABLE,
-            identity=scope.base.identity,
-            entity_groups=first.resolved.entity_groups,
-            scope_entries=[*(e for e in scope.entries if e.axis != "region"), switch],
-        )
-        return run(ResolveRequest(input=DatasetResubmitInput(entries=[entry])))
-
-    to_members = switched(_MEMBERS)
+    to_members = run(_region_switch(asked, _MEMBERS))
     groups = to_members.spec.resolved.entity_groups
 
     assert _destination(to_members.spec) == sorted(_GRAPH_SSA_MEMBERS)
@@ -426,10 +454,52 @@ def test_a_switch_between_a_regions_two_readings_names_the_group_each_reads(
     assert groups["destination"].ref == _SSA
     assert "group_read_as_members" in [d.code for d in to_members.departures]
 
-    back = switched(_ALL)
+    back = run(_region_switch(asked, _ALL))
 
     assert back.spec.spec_id == first.spec_id
     assert back.spec.resolved.entity_groups == first.resolved.entity_groups
+
+
+def test_a_switch_to_the_graph_regions_members_quotes_the_requests_words(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """ "sub-saharan africa", words that are neither reading's label, read as the OECD's
+    region, then switched to the graph region's members: the group's label moves from the
+    registry's to the graph's, and the departure still asks in the request's words."""
+    words = "sub-saharan africa"
+    run = _ssa_world(monkeypatch, words)
+    asked = run(_to_ssa(words))
+    assert [(d.code, d.asked) for d in asked.departures] == [("group_read_as_members", words)]
+
+    to_members = run(_region_switch(asked, _MEMBERS))
+
+    groups = to_members.spec.resolved.entity_groups
+    assert groups is not None
+    assert (groups["destination"].ref, groups["destination"].label) == (_SSA, "Sub-Saharan Africa")
+    assert [(d.code, d.asked) for d in to_members.departures] == [("group_read_as_members", words)]
+
+
+def test_a_pinned_region_beside_its_words_quotes_the_words(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The region pinned by dcid under the key "region-1", then named in words, is one set
+    read as the OECD counts it. Its departure asks for it in the words, as its set is
+    named, whichever text gave the set its OECD reading."""
+    words = "sub-saharan africa"
+    run = _ssa_world(monkeypatch, words)
+    request = _to_ssa(words)
+    assert isinstance(request.input, ParsedInput)
+    (part,) = request.input.parts
+    pin = ParsedEntity(text="region-1", dcid=_SSA, role_text="to")
+    entities = [part.entities[0], pin, *part.entities[1:]]
+    asked = run(
+        ResolveRequest(input=ParsedInput(parts=[part.model_copy(update={"entities": entities})]))
+    )
+
+    groups = asked.spec.resolved.entity_groups
+    assert groups is not None
+    assert groups["destination"].group_id == _DAC_SSA.totals
+    assert [(d.code, d.asked) for d in asked.departures] == [("group_read_as_members", words)]
 
 
 def test_the_scope_builds_off_the_event_loop(monkeypatch: pytest.MonkeyPatch) -> None:

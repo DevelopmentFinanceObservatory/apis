@@ -1099,15 +1099,22 @@ class OperationAgeingSettings(BaseSettings):
     operation_deadline_seconds: int = Field(default=DEFAULT_OPERATION_DEADLINE_SECONDS, ge=1)
 
 
-def run_age_operations(*, store: DatasetStore, deadline: timedelta, now: Clock = utc_now) -> int:
+def run_age_operations(
+    *, store: DatasetStore, deadline: timedelta, now: Clock | None = None
+) -> int:
     """Fail abandoned operations, delete terminal ones and recorded sum refusals past the
     published retention, and emit the three counts. A failed refusal delete is logged, its
-    count emitted as `None` beside the other two, and returned as one failure."""
+    count emitted as `None` beside the other two, and returned as one failure. Operations are
+    judged on the database's clock, which `now` replaces in a test."""
     failed = fail_abandoned_operations(store=store, deadline=deadline, now=now)
     deleted = delete_terminal_operations(store=store, older_than=WORKING_TIER_RETENTION, now=now)
     refusals: int | None = None
     try:
-        refusals = delete_aged_sum_refusals(store=store, older_than=WORKING_TIER_RETENTION, now=now)
+        refusals = delete_aged_sum_refusals(
+            store=store,
+            older_than=WORKING_TIER_RETENTION,
+            now=now if now is not None else utc_now,
+        )
     except DatasetsStoreUnavailable as exc:
         emit(
             "datasets_maintenance_failed",

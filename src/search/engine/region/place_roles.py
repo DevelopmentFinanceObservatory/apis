@@ -67,7 +67,12 @@ from search.engine.retrieval.bound_values import (
     shape_part_datasets,
     shape_vocabulary,
 )
-from search.engine.retrieval.whole_reading import WholeReading, whole_population, whole_reading
+from search.engine.retrieval.whole_reading import (
+    WholeReading,
+    total_label,
+    whole_population,
+    whole_reading,
+)
 from search.engine.role_text import asks_members, role_contradicted
 from search.engine.series_declarations import declared_side
 from search.engine.shape import (
@@ -78,7 +83,7 @@ from search.engine.shape import (
     role_names_by_axis,
 )
 from search.heading.departure_fact import UndirectedRule
-from search.models import EntityRoleKey, Entry, RoleAxis
+from search.models import MAX_DIRECTION_READINGS, EntityRoleKey, Entry, RoleAxis
 from search.role_kinds import entity_kind_of, role_takes
 from search.scope.region import (
     REGION_RULE,
@@ -1877,12 +1882,6 @@ def _whole_text(state: ResolveState, texts: list[str]) -> bool:
     )
 
 
-# The most readings of an unstated direction a `role_not_resolved` refusal offers. Two sets
-# on a shape with a role on each axis give 2, three give 6, four 14. Past this the refusal
-# offers none and its message stands.
-MAX_DIRECTION_READINGS = 6
-
-
 def direction_readings(state: ResolveState) -> tuple[dict[str, RoleAxis], ...]:
     """The readings a `role_not_resolved` refusal offers for the directions the question
     leaves untold, each mapping every request text of every untold set to one flow axis.
@@ -1951,11 +1950,14 @@ def request_named_groups(state: ResolveState, roles: PlaceRoles) -> tuple[NamedG
     binding reads on one side (`PlaceRoles.whole`, `WholeReading.named_group`).
 
     `build_spec` names a role by one of these when the role binds exactly its members or its
-    total (`PlaceSet.total`). A set the binding read as the OECD's region
+    total (`PlaceSet.total`), and by the total's label where it binds the total
+    (`spec_build.role_entity_groups`). A set the binding read as the OECD's region
     (`PlaceRoles.readings`) is that reading, named by its registry group (`PlaceSet.group_id`)
-    with no node, so a resubmit restores it from the registry. A group with its own graph node takes that node's type and the
-    graph's label for it. One without, or one the graph gives no label, keeps the query's
-    name, and one without names its registry id (`PlaceSet.group_id`). Each states the
+    and the registry's label, with no node, so a resubmit restores it from the registry. A
+    group with its own graph node takes that node's type and the graph's label for it. A
+    resolver group without one takes the registry's label and names its registry id
+    (`PlaceSet.group_id`). A group whose node the graph gives no label keeps the query's
+    name, or a pin's graph label. Each states the
     members the query also named as places of their own, on the role `roles`, one Spec's
     binding, puts each of those places on (`PlaceRoles.named_alone`). A place read on each
     end alone names the group of each end's reading once, so "aid from sub-Saharan African
@@ -2021,17 +2023,25 @@ def _end_reading(readings: Mapping[str, PlaceSet], place_set: PlaceSet, axis: Ro
 def group_request_names(state: ResolveState) -> dict[str, str]:
     """The query's name for each group `request_named_groups` labels otherwise, keyed by that
     label ("EU" for "European Union"), so a departure asks for the group in the request's
-    words (`RegionResult.entity_words`). A label the request posts as a text of its own is
-    left out, so no text of the request is read as another of its texts. A whole population
-    the query names ("all donors", `ResolveState.whole_named`) is keyed by the label the side
-    reading it carries (`whole_totals.named_whole_label`)."""
+    words (`RegionResult.entity_words`). Each set is keyed by every label it can take: its
+    own, its OECD reading's (`PlaceSet.oecd`, the registry's label for the DAC group: "South
+    of Sahara (DAC)" for "Sub-Saharan Africa"), and its total's and its OECD reading's total's
+    (`whole_reading.total_label`: "DAC countries" for "DAC"). Every label maps to the set's
+    name (`part_sets`), the words of its first text that is no pin, whichever text gave the
+    set its reading. A label the request posts as a text of its own is left out, so no text
+    of the request is read as another of its texts. A whole population the query names ("all
+    donors", `ResolveState.whole_named`) is keyed by the label the side reading it carries
+    (`whole_totals.named_whole_label`)."""
     groups = {
-        place_set.label: place_set.name
-        for place_set in part_sets(state).values()
-        if place_set.members
-        and place_set.label is not None
-        and place_set.label != place_set.name
-        and place_set.label not in state.entities
+        label: named.name
+        for named in part_sets(state).values()
+        for place_set in (named, named.oecd)
+        if place_set is not None and place_set.members
+        for label in (
+            place_set.label,
+            None if place_set.total is None else total_label(place_set.total),
+        )
+        if label is not None and label != named.name and label not in state.entities
     }
     wholes = {
         label: text

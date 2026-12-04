@@ -7,6 +7,7 @@ The surface mounts at `/api/graph` and operates as an independent composition ro
 ```
  POST /resolve        GET /node/{dcid}      GET /node/{dcid}/members     GET /documentation/{dcid}
                       POST /nodes           GET /roots                   GET /sources
+                      GET /variables  GET /variables/table
                       GET /schema  GET /schema/terms  GET /schema/usage  POST /schema/check
                       GET /schema/terms/un_system
                       GET /schema/usage/base  GET /schema/usage/un_system
@@ -45,11 +46,11 @@ Reads that depend only on loaded tables or contain permanent gaps answer `Cache-
 
 ### POST /api/graph/resolve
 
-Resolves a batch of 1 to 25 free-text strings to references the graph holds. A result names one entity (`resolved`), the candidates the text names (`ambiguous`), nothing (`not_found`), or an entity the graph does not hold (`not_held`). Countries, continents, UN subregions, continental unions, organisations, DAC aggregates, places below a country, membership groups (for example G7, G20, DAC, the EU, OECD) and, on request, codes are in scope; `geo.region` (loose undata-geo groupings such as WHO member-state lists) is excluded. A `resolved` or `ambiguous` outcome names entities that the input text itself names, by a listed name, alias, or code. A spelling-corrected match, for example "Lagos" resolving to Laos, comes back as `not_found` instead, with the corrected name as the first near match.
+Resolves a batch of 1 to 25 free-text strings to references the graph holds. A result names one entity (`resolved`), the candidates the text names (`ambiguous`), nothing (`not_found`), or an entity the graph does not hold (`not_held`). Countries, continents, UN subregions, continental unions, organisations, DAC aggregates, places below a country, membership groups (for example G7, G20, DAC, the EU, OECD) and, on request, codes are in scope; `geo.region` (loose undata-geo groupings such as WHO member-state lists) is excluded. A `resolved` or `ambiguous` outcome names entities that the input text itself names, by a listed name, alias, or code, or, in the fallback ladder below, by a spelling that folds to a listed name. A spelling-corrected match, for example "Lagos" resolving to Laos, comes back as `not_found` instead, with the corrected name as the first near match.
 
 A text that resolves to nothing on the first pass gets one retry, with a leading "the" stripped (case-insensitive, only when followed by whitespace) and any trailing run of `.`, `,`, `;`, `:`, `!`, or `?` characters stripped. The retry's result replaces the miss only when it produces a survivor. "the EU" resolves to the European Union this way, and "Kenya." resolves to `country/KEN`. A name that carries the article, such as "the Gambia", resolves on the first pass and is untouched by the retry.
 
-A text with no listed-name survivor takes the description-arc fallback ladder, which admits a node only when the text is one of that node's own listed names.
+A text with no listed-name survivor takes the description-arc fallback ladder, which tries Country, Continent, UNGeoRegion, then unrestricted description arcs. Each rung admits the nodes that list the text, compared after normalisation, as a `name` or `alternateName`. When none does, it admits the nodes whose `name` or `alternateName` matches after folding dashes, whitespace, soft hyphens, and apostrophes. An exact listing on any rung settles the text, so a listing on a later rung beats a folded match on an earlier one. A text that no rung lists exactly takes its earliest folded match. So "Taita-Taveta County" finds the node named "Taita–Taveta County". For a folded match `matched.text` is still the input as written. A dash at either end of the text stays as written.
 
 #### Request constraints
 
@@ -510,7 +511,7 @@ Lists what belongs to a node under one `relation`. The route must be mounted ahe
 | `codes`     | a code system's graph id  | the system's codes, `{ref, label, code, parent}`                              | code index                                     | code     |
 | `children`  | a code                    | the code's direct children, same items; a leaf answers an empty list          | code index                                     | code     |
 | `datasets`  | a source                  | the source's upstream Datasets; a provenance with no Dataset is its own entry | origin catalogue, through the source index     | dcid     |
-| `variables` | a Dataset or a Provenance | the variables DFO indexes under it                                            | code index provenance map and origin catalogue | dcid     |
+| `variables` | a Dataset or a Provenance | the variables the code index or the origin catalogue's variable table lists under it | code index provenance map and origin catalogue | dcid     |
 | `members`   | a group                   | the group's members under a projection and an `as_of` date                    | membership policy                              | dcid     |
 | `countries` | a region                  | the region's countries under a projection                                     | membership policy                              | dcid     |
 | `facets`    | a stat var                | the variable's facets, each as the card's series reads them                   | facet profile and coverage index               | facet id |
@@ -518,7 +519,7 @@ Lists what belongs to a node under one `relation`. The route must be mounted ahe
 #### Parameters
 
 - `relation`: required.
-- `limit`: items per page, 1 to 1000 (`MEMBERS_PAGE_MAX`); default 200 (`MEMBERS_PAGE_DEFAULT`).
+- `limit`: items per page, a whole number from 1 to 1000 (`MEMBERS_PAGE_MAX`); default 200 (`MEMBERS_PAGE_DEFAULT`). It accepts what a declared `int` query parameter accepts, pydantic's whole-number spellings such as ` 2 `, `+2`, `02`, `2.0` and `1_000`. Any other value, `1.5` and `abc` included, is refused at `/limit`.
 - `cursor`: the `next_cursor` of the previous page. The cursor is opaque, bound to the node, relation, projection, `as_of` date, order, the revision of the sort keys and, for `facets`, the filter values. It continues after the last item's sort key, with the dcid breaking ties, so a page read after a rebuild repeats no item and skips none present in both builds. A cursor that does not decode or belongs to another walk is refused at `/cursor`.
 - `projection`: for `members` and `countries` only, one of `countries` (the default), `other_states`, `territories`, `former_states` or `institutions`. Any other relation refuses it at `/projection`.
 - `as_of`: for `members` and `countries` only, an ISO date. An undated membership (every region, and the 20 groups whose authority records no dates) refuses it at `/as_of`.
@@ -534,7 +535,7 @@ Gaps on a list:
 
 - `membership_incomplete`: the authority holds the projection only in part. The page is `complete: false`.
 - `projection_not_recorded`: the authority records no members for the projection (`institutions`). The page has no items.
-- `variables_not_indexed`: a Provenance of the Dataset belongs to no dataset with an entry in the code index.
+- `variables_not_indexed`: a Provenance of the Dataset belongs to no dataset with an entry in the code index, and the origin catalogue's variable table lists no variable under it (`Catalogue.provenance_variables`).
 - `labels_not_read`: the label read failed, ran past the deadline or found every DCP-read worker busy, and the labels are `null`.
 - `facets_not_read`: the variable's facet profile could not be read. The page lists nothing.
 - `facets_not_served`: the surface reads no facet profiles, because it has no profile cache. The page lists nothing. The gap is permanent.
@@ -656,6 +657,95 @@ The example keeps the first entry of each list. The response comes from the app 
   }
 }
 ```
+
+---
+
+### GET /api/graph/variables
+
+Lists every StatVar DFO Search serves, one item per StatVar in dcid order. The list is the set `GET /api/search/catalogue` counts as `indicators` (`series_coverage.served_variables.served_variables`). It holds the variables the origin catalogue lists under the DFO, base Data Commons and UN System origins, and the coverage variables with an observation on a facet of an admitted provenance, less the withheld ones. The unfiltered `total` equals that count for the catalogue build and graph release the request binds, and `complete` speaks for that inventory under the builds `built_from` names. Search can also admit a base Data Commons indicator through a live lookup, and the inventory does not list such a variable. The route reads no graph: it builds every row once per catalogue build, graph release, coverage build, code index and UN switch (`series_coverage.served_variables.variable_rows`), on a worker thread, with the source index lists it reads. Concurrent requests under one set of builds share one build. Running builds are held apart from the last two finished builds asked for, so a running build never evicts a finished one, and during a swap requests bound to the old builds and to the new ones each find theirs. A failed build is not kept. Each page is selected, encoded and gzip-encoded on a worker thread, and the 64 filtered lists asked for most recently are kept for the next page of their walk. A live surface builds the rows of the builds it binds at startup (`warm_variables`), and a later build makes its rows on its first request. The server rebuilds when its bound catalogue, coverage or code index changes. The origin catalogue's background refresh, run on a request, checks for a new build at most once every 300 s (`ORIGIN_CATALOGUE_RECHECK_SECONDS`). Pages revalidate on every request and the Parquet table caches for 60 s, so a client sees a new build within a minute of the server's swap. On the dfo-dev build of 207,678 StatVars the rows and the Parquet table below build in about 1 s on a laptop and hold about 34 MB.
+
+#### Parameters
+
+- `origin`: one of `dfo`, `data_commons` or `un`. Keeps that origin group's StatVars. Any other value is refused at `/origin`.
+- `source`: a source dcid `GET /api/graph/sources` lists. Keeps the StatVars naming it in `sources`, those any of its Datasets holds.
+- `dataset`: a Dataset ref, a value an item's `datasets` holds. Keeps the StatVars naming it. A Dataset ref is a source-index entry, a Dataset or a Provenance with no Dataset, as `GET /api/graph/sources` and the members route's `datasets` list name it, unless the entry holds some member provenances of a declared code index Dataset and not all of them (`series_coverage.served_variables.split_dataset`). The code index records which variables a declared Dataset holds and not which member holds each, so such an entry is no ref, and its variables are listed under the declared Dataset's id, as `GET /api/graph/node/{dcid}/members?relation=variables` lists them and refuses the entry. A base Data Commons Dataset holds the StatVars with data at the catalogue's scan places, which can be fewer than the graph holds for it. A DFO Dataset holds what `GET /api/graph/node/{dcid}/members?relation=variables` lists for it, and the coverage variables on its facets.
+- `limit`: items per page, a whole number from 1 to 5000 (`VARIABLES_PAGE_MAX`), default 1000 (`VARIABLES_PAGE_DEFAULT`). It accepts what a declared `int` query parameter accepts, pydantic's whole-number spellings such as ` 2 `, `+2`, `02`, `2.0` and `1_000`. Any other value, `1.5` and `abc` included, is refused at `/limit`.
+- `cursor`: the `next_cursor` of the previous page, bound to the filters and the page's `listing` and continuing after the last item's dcid. A cursor issued under another listing is refused at `/cursor`, before the filters are read, so a walk whose filter names a ref the new listing lacks is refused there too. A client restarts the walk when `/cursor` refuses or `listing` changes.
+
+The filters combine.
+
+#### Page
+
+`items` holds the page. Each item is `{ref, label, origins, datasets, sources}`, holding the StatVar's dcid, its name, the origin groups serving it, the sorted Dataset refs holding it, each a source-index entry that is a ref, or the code index's Dataset id where no one ref holds every member provenance, and each a value `dataset` takes, and the sorted sources `GET /api/graph/sources` lists the refs' source-index entries under, each a value `source` takes. `label` comes from memory, from the UN tables' names for a UN variable, else the bound release's or the arc tables' arcs (`Catalogue.held_arcs`). It is `null` where its owner holds no name, and where no in-memory table holds the variable. `next_cursor`, `complete`, `total`, `gaps` and `built_from` read as on the members route. `built_from` names the `origin_catalogue`, `coverage_index` and `code_index` builds, and `graph_release`, the id of the graph release whose arcs give the labels, each a string. `origins_served` lists the origin groups the deployment serves, in the order `dfo`, `data_commons`, `un`, as the Parquet table's `origins_served` metadata does. It holds no `un` with the UN origin off. The UN switch is part of the build key but no table build, so `built_from` cannot show it, and two listings that differ only in the switch differ in `origins_served`. `listing` names the listing the page read. It is the digest the `GET /api/graph/variables/table` `ETag` names for the same build (`_Variables.digest`), the sha256 hex of the Parquet bytes. The digest covers the rows and the table's `sources_held`, `datasets_held`, `origins_served` and `built_from` metadata, so two instances naming the same builds whose packaged source registries differ answer different listings. A walk reads one listing while every page's `listing` stays the same.
+
+Gaps:
+
+- `labels_not_held`: the list holds a StatVar no in-memory table names, such as a coverage variable no arc table holds, so its label is `null`. The list stays complete. It describes the build, so every filtered page carries it exactly when the unfiltered list does, whether or not a kept row is unlabelled.
+- `origin_not_served`: `origin=un` on a deployment with the UN origin off. The page has no items, `complete: false` and `total: null`, and carries the build's own gaps before this one.
+
+Every page answers `public, no-cache` with an `ETag`, so a cache revalidates each page, and a walk restarted after a build change never meets a cached page of the old listing. Any origin may read the route: a `GET` answers `Access-Control-Allow-Origin: *` and exposes `ETag`, and a preflight allows `If-None-Match`. During a rollout, or until every instance has refreshed after a build change (up to about six minutes), instances can serve different listings, so a walk can meet a refused cursor more than once, and a client waits and restarts.
+
+#### Refusals
+
+- `400 request_invalid` at `/origin`, `/limit`, `/cursor` (a cursor that does not decode or was issued under other filters or another listing), or `/dataset` for a member provenance of a Dataset or a source-index entry that is no Dataset ref, naming the Dataset that lists its variables.
+- `404 node_not_held` at `/source` or `/dataset` for a source or ref the origin catalogue does not list.
+- `404 not_found` with `cause.code` `origin_not_served` where the deployment's catalogue is not a loaded `CatalogueSnapshot`, as the origin usage routes refuse.
+
+#### Response example (`origin=un&limit=1`)
+
+The response comes from the app `tests/graph_api/test_variables_door.py` builds over the origin catalogue sample build.
+
+```json
+{
+  "items": [
+    {
+      "ref": "undata/who/MORT_U5_RATE",
+      "label": "Under-five mortality rate",
+      "origins": ["un"],
+      "datasets": ["undata/p/WHO"],
+      "sources": ["undata/p/WHO"]
+    }
+  ],
+  "next_cursor": "eyJiIjoiNDg4MTNhODgzODcxN2FkMSIsImsiOiJ1bmRhdGEvd2hvL01PUlRfVTVfUkFURSIsImQiOiJ1bmRhdGEvd2hvL01PUlRfVTVfUkFURSJ9",
+  "complete": false,
+  "total": 2,
+  "gaps": ["labels_not_held"],
+  "built_from": {
+    "origin_catalogue": "build-a",
+    "coverage_index": "coverage-0",
+    "code_index": "4cca1fe7ac6b4a9c7b91f7d445f7917f77ae0dac6d6bf8200d68fbc364b2ceb5",
+    "graph_release": "99b05c3daac4562f228fd4862711fa900b55746ebe0589064c607327b8c11ed8"
+  },
+  "origins_served": ["dfo", "data_commons", "un"],
+  "listing": "b03e423d70eacc39be160c995cb0a01cd45aa8681c1500152156fb8774de4529"
+}
+```
+
+---
+
+### GET /api/graph/variables/table
+
+Answers the whole unfiltered list of `GET /api/graph/variables` as one Parquet file, `application/vnd.apache.parquet`, with `Cache-Control: public, max-age=60`, `Vary: Accept-Encoding, Origin` and the weak `ETag` `W/"{digest}"`, where `digest` is the lowercase sha256 hex of the file's identity bytes. The body is gzip-encoded for a client that accepts gzip where gzip is smaller, and both encodings carry the same `ETag`, so a client checks the decoded body against it. A request whose `If-None-Match` names the digest, with or without `W/`, or is `*`, answers `304` with the same `ETag`, `Cache-Control` and `Vary` and no body. A client keeps the file by digest and sends it back in `If-None-Match`. The cache lifetime is a minute, so a client sees a new build within a minute.
+
+The body and the digest naming it arrive in one response, so no request can meet an instance on another build.
+
+Any origin may read the route: a `GET` answers `Access-Control-Allow-Origin: *` and exposes `ETag`, and a preflight allows `If-None-Match`. The other graph routes answer only the origins `DFO_CORS_ORIGINS` lists.
+
+The file is built with the rows, from the same builds, and held in memory beside them (`graph_api.variables_table`). It holds one row per StatVar in dcid order, the rows the JSON route pages, in these columns:
+
+| Column | Type | Holds |
+|---|---|---|
+| `stat_var` | string | the item's `ref` |
+| `name` | string, nullable | the item's `label` |
+| `origins` | list<string> | the item's `origins` |
+| `datasets` | list<string> | the item's `datasets` |
+| `sources` | list<string> | the item's `sources` |
+
+The key-value metadata holds `built_from` (a JSON object, as on the JSON route), `gaps` (a JSON array of the gaps the unfiltered JSON route answers, `labels_not_held` where a row's label is `null` because no in-memory table names it), `origins_served` (a JSON array of the origin groups the deployment serves, in the order `dfo`, `data_commons`, `un`), `sources_held` and `datasets_held` (JSON arrays, sorted, of every source dcid and Dataset ref the JSON route's `source` and `dataset` filters accept, so a source-index entry that is no Dataset ref is absent, where any other ref answers 404 `node_not_held` and a held ref no row names is a filter with no rows) and `complete` (`true`). The table is unfiltered, so a client filters `origins`, `datasets` and `sources` itself, keeping the rows the JSON route's `origin`, `dataset` and `source` keep. With the UN origin off, `origins_served` is `["dfo", "data_commons"]`, and a client filtering to `un` answers as `origin=un` does, with no rows, `complete: false` and the gap `origin_not_served`. The file is Parquet with Snappy compression and dictionary-encoded columns, which hyparquet and pyarrow both read. On the dfo-dev build it is 5.1 MB, or 3.5 MB with gzip. Every writer option is pinned, so every instance of one image writes identical bytes for identical rows and a digest one instance gave revalidates on another bound to the same builds.
+
+#### Refusals
+
+- `404 not_found` with `cause.code` `origin_not_served`, on both routes, where the deployment's catalogue is not a loaded `CatalogueSnapshot`.
 
 ---
 

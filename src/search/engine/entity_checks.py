@@ -124,12 +124,10 @@ def resolver_names(
     )
 
 
-def check_entity_count(parts: Sequence[ParsedPart], *, pointer: str) -> None:
-    """Refuse `request_invalid` at `pointer` when the parts post more than `max_entities`
-    distinct entities, the bound the raw-text door's extraction keeps: each dcid pinned
-    anywhere, which `entry.parsed.confirm_part_pins` reads from the graph, and each name the
-    resolver reads (`resolver_names`). It reads the posted rows alone, so it runs before
-    any pin is confirmed or name resolved."""
+def entity_count(parts: Sequence[ParsedPart]) -> int:
+    """The distinct entities the parts post, as `max_entities` counts them: each dcid
+    pinned anywhere, which `entry.parsed.confirm_part_pins` reads from the graph, and each
+    name the resolver reads (`resolver_names`). It reads the posted rows alone."""
     pinned = [
         {entity.identity for entity in part.entities or () if entity.dcid is not None}
         for part in parts
@@ -137,7 +135,14 @@ def check_entity_count(parts: Sequence[ParsedPart], *, pointer: str) -> None:
     names = resolver_names(
         parts, pinned=pinned, surfaces=[_resolution_surfaces(part) for part in parts]
     )
-    count = len(set().union(*pinned)) + len(names)
+    return len(set().union(*pinned)) + len(names)
+
+
+def check_entity_count(parts: Sequence[ParsedPart], *, pointer: str) -> None:
+    """Refuse `request_invalid` at `pointer` when the parts post more than `max_entities`
+    distinct entities (`entity_count`), the bound the raw-text door's extraction keeps. It
+    reads the posted rows alone, so it runs before any pin is confirmed or name resolved."""
+    count = entity_count(parts)
     cap = settings().max_entities
     if count > cap:
         raise EngineInputError(

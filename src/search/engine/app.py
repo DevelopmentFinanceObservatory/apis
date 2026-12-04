@@ -50,7 +50,7 @@ from pydantic import ValidationError
 import graph_generation.config as generation_config
 import search.engine.clients.llm as _llm_mod
 from code_index.query import CodeIndex
-from code_index.shared import get_index, per_index
+from code_index.shared import get_index, per_index_read
 from dc_sdmx import SdmxClient as MaterialiseSdmxClient
 from dfo_platform import Envelope, HealthResponse, ProblemSpec, health_response, refusal
 from dfo_platform.app import Surface
@@ -92,6 +92,7 @@ from materialise.shared_profiles import (
     release_shared_profiles,
 )
 from origin_catalogue import bound_catalogue, current_catalogue
+from origin_catalogue.read_identity import reader_identity
 from origin_catalogue.service import (
     CatalogueService,
     get_catalogue_service,
@@ -403,7 +404,7 @@ def search_documents() -> SearchDocuments:
     """Freeze the public schema, and the capability document of the index `get_index()` returns. Build
     errors propagate."""
 
-    @per_index
+    @per_index_read
     def capabilities(index: CodeIndex) -> FrozenJSON:
         return freeze_public_json(build_capabilities(index).model_dump(mode="json"), max_age=300)
 
@@ -650,6 +651,7 @@ async def list_options(body: OptionsRequest, deps: SearchDepsDep) -> Response:
             build_commit=engine_build,
             coverage=coverage_snapshot,
             catalogue=catalogue,
+            read=reader_identity(materialise_graph),
         )
         # A shared compute reads by its flight's deadline, so this request's deadline never
         # cuts a result others reuse. get_or_compute bounds this request's wait.
@@ -1466,7 +1468,11 @@ def search_surface(
         lifespan=lifespan,
         registry_endpoints=path_registry_endpoints(
             router,
-            {"/api/search/resolve": "search.resolve", "/api/search/options": "search.options"},
+            {
+                "/api/search/resolve": "search.resolve",
+                "/api/search/options": "search.options",
+                "/api/search/catalogue": "search.catalogue",
+            },
         ),
         request_scope=lambda: _request_scope(catalogue, release, conversions, variable_breadth),
     )

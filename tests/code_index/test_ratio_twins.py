@@ -16,7 +16,6 @@ from tests.code_index.support import INDEX_FIXTURE, load_index
 
 _STAMP = IndexStamp(
     graph_endpoint="https://fake.example",
-    exported_at="2026-11-24T00:00:00Z",
     code_counts={},
     statvar_shape_counts={},
     content_hash="",

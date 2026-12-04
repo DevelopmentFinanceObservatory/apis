@@ -2,10 +2,19 @@
 
 from __future__ import annotations
 
-from statvar_members.enumerate import enumerate_members
+import pytest
+
+import statvar_members.enumerate as enumerate_module
+from statvar_members.enumerate import (
+    _REPROBE_BUDGET,
+    Member,
+    _Confirmer,
+    _reverify_antichain,
+    enumerate_members,
+)
 from statvar_members.types import FiveTuple
 
-from .conftest import FlakyMemberArcReader
+from .conftest import FakeMemberArcReader, FlakyMemberArcReader
 
 _FIVE_TUPLE = FiveTuple(
     population_type="Person", measured_property="lifeExpectancy", stat_type="measuredValue"
@@ -49,6 +58,53 @@ _ARCS: dict[str, dict[str, tuple[str, ...]]] = {
         "gender": ("Female",),
     },
 }
+
+
+def _count_arcs(**constraints: tuple[str, ...]) -> dict[str, tuple[str, ...]]:
+    return {
+        "typeOf": ("StatisticalVariable",),
+        "populationType": ("Person",),
+        "measuredProperty": ("count",),
+        "statType": ("measuredValue",),
+        "measurementQualifier": (),
+        "measurementDenominator": (),
+        "constraintProperties": tuple(constraints),
+        "observationProperties": (),
+        **constraints,
+    }
+
+
+@pytest.mark.parametrize("budget", [_REPROBE_BUDGET, 0])
+def test_a_winner_whose_re_read_conflicts_leaves_without_a_fallback(monkeypatch, budget):
+    """The batch re-read shows a winner's `race` carrying two values. The conflict waits for
+    `_Confirmer.settle`, so the winner spends no single-dcid fallback and, with the budget
+    spent, is not listed inconsistent as well."""
+    monkeypatch.setattr(enumerate_module, "_REPROBE_BUDGET", budget)
+    female = Member("Count_Person_Female", {"gender": "Female"}, ("observationAbout",))
+    raced = Member("Count_Person_RaceA", {"race": "RaceA"}, ("observationAbout",))
+    reader = FakeMemberArcReader(
+        arcs={
+            female.stat_var: _count_arcs(gender=("Female",)),
+            raced.stat_var: _count_arcs(race=("RaceA", "RaceB")),
+        }
+    )
+    confirmer = _Confirmer(
+        five_tuple=_COUNT_FIVE_TUPLE, slots={"gender": _UNBOUND, "race": _UNBOUND}
+    )
+
+    antichain, kept, inconsistent = _reverify_antichain(
+        [female, raced],
+        confirmer=confirmer,
+        graph=reader,
+        properties=tuple(_count_arcs(gender=(), race=())),
+        readings={},
+    )
+
+    assert [member.stat_var for member in antichain] == [female.stat_var]
+    assert [member.stat_var for member in kept] == [female.stat_var]
+    assert inconsistent == ()
+    assert tuple(confirmer.conflicts) == (raced.stat_var,)
+    assert reader.calls["node_arcs_many"] == 1
 
 
 def _reader(**kwargs) -> FlakyMemberArcReader:

@@ -486,6 +486,7 @@ def compose_components(
         capability_version=first.trace.capability_version,
         family=family.members,
         stub_candidates=family.stub_candidates,
+        multi_valued_candidates=family.multi_valued_candidates,
         coverage_gaps=_union_entries(trace.coverage_gaps for trace in traces),
         choices=_union_entries(trace.choices for trace in traces),
         continuations=_union_entries(trace.continuations for trace in traces),

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import contextvars
 import dataclasses
+import functools
 import json
 import logging
 import math
@@ -28,6 +29,7 @@ from code_index.shared import get_index
 from dataset_store import snapshot as snapshot_module
 from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader, StoredArtifactLocation
 from datasets_api import analysis, current, ledger, move_facts, pricing, recipe_replay, render
+from datasets_api.config import DatasetsBuildSettings
 from datasets_api.manifest_models import FactsKey, facts_row
 from datasets_api.mint_models import MintOptions
 from datasets_api.move_facts import serving_facts_stamp
@@ -37,6 +39,8 @@ from datasets_api.operations.move_facts_refill import (
     REFILL_MARKER,
     FactsUnread,
     RefillOutcome,
+    RefillQueueDeps,
+    ensure_refill,
     queue_move_facts_refill,
     refill_move_facts,
     refill_target,
@@ -59,6 +63,7 @@ from materialise import formats
 from tests.engine._fake_coverage import build_coverage_index
 
 from ._deps_doubles import fake_deps
+from ._operation_store import CutInOperationStore, cut_in_task_client, cutting_in
 from ._release_doubles import IndexServingRelease
 from ._version_record_store import FakeVersionRecordDatasetStore
 from .test_analysis_summed_roots import _aggregate, _post, _rig
@@ -689,7 +694,7 @@ def test_a_refill_whose_first_queue_failed_is_queued_by_the_next_serve_of_the_fi
         raise OperationBacklogFull(in_flight=20, limit=20)
 
     with monkeypatch.context() as admission:
-        admission.setattr(LiveOperationStore, "create_or_get", full)
+        admission.setattr(LiveOperationStore, "create_or_join", full)
         client, store, tree, _first, deps, operations, tasks = _deferred_rig(admission)
     assert _refill_identities(operations, tasks) == []
     assert _summed_links(store) == []
@@ -738,7 +743,7 @@ def test_a_stored_answer_queues_its_refill_off_the_request(
         raise OperationBacklogFull(in_flight=20, limit=20)
 
     with monkeypatch.context() as admission:
-        admission.setattr(LiveOperationStore, "create_or_get", full)
+        admission.setattr(LiveOperationStore, "create_or_join", full)
         client, store, tree, _first, _deps, operations, tasks = _deferred_rig(
             admission, task_creates=creates
         )
@@ -1575,3 +1580,35 @@ def test_the_analysis_and_derived_stores_read_the_serving_stamp_of_a_raw_bundle(
 
     assert isinstance(reader, LiveSnapshotReader)
     assert reader.facts_stamp == serving_facts_stamp(get_index())
+
+
+@pytest.mark.parametrize("row", ["lost_create", "done"])
+def test_a_queue_before_anothers_create_leaves_one_create(row: str) -> None:
+    """Queue A records the refill after queue B started and before B's create, and A's create
+    is lost or its operation is done by then: B joins the row A wrote, a done one included,
+    and creates no second task."""
+    operation_store = CutInOperationStore()
+    tasks = cut_in_task_client(row)
+    deps = SimpleNamespace(
+        settings=DatasetsBuildSettings(), operation_store=operation_store, task_client=tasks
+    )
+    queue = functools.partial(
+        ensure_refill,
+        cast("RefillQueueDeps", deps),
+        subject_id="spec_a",
+        content_version="cv_a",
+        rendering_key="rk",
+        artifact_digest="sha256:" + "0" * 64,
+        key=FactsKey(stamp="stamp_a", judged="judged_a"),
+    )
+    operation_store.cut_in = cutting_in(operation_store, tasks, queue, row=row)
+
+    queue()
+
+    assert len(tasks.enqueued) == 1
+    ((operation_id, _submission),) = tasks.enqueued
+    stored = operation_store.get(operation_id)
+    assert stored is not None
+    assert (stored.state, stored.submission_count) == (
+        ("done", 0) if row == "done" else ("pending", 0)
+    )

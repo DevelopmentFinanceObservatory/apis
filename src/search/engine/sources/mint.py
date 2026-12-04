@@ -16,6 +16,7 @@ bookkeeping (`CodeIndex.is_table_local`), IATI's transaction types, carries nowh
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 import threading
 import weakref
@@ -49,9 +50,11 @@ from search.engine.retrieval.bound_values import (
     served_members,
 )
 from search.engine.retrieval.coverage import ServedRow
+from search.engine.retrieval.whole_reading import total_label
 from search.engine.spec_build import measure_label_for_partition
 from search.engine.spec_id import identity_spec_id
 from search.models import (
+    MAX_ORIGIN_OFFERS,
     BaseIdentity,
     EntityGroup,
     EntityRoleKey,
@@ -69,7 +72,7 @@ from search.scope.composite import CompositeMint
 from search.scope.provider import elect_latest_window, with_bilateral_default
 from search.scope.region import published_residuals
 from search.scope.tables import PartFacts, ScopeFacts
-from series_coverage.coverage_types import Role
+from series_coverage.coverage_types import Role, SeriesSelection
 from series_coverage.index import CoverageIndex
 from series_coverage.schema import FacetMetadata
 from series_coverage.shared import CoverageSnapshot
@@ -145,11 +148,15 @@ class SourceOffer:
 
 @dataclass(frozen=True, slots=True)
 class GreyedSource:
-    """A dataset of the origin's quantity that offers no request, and why (`GreyReason`)."""
+    """A dataset of the origin's quantity that offers no request, and why (`GreyReason`).
+    `spec_id` is the Spec its minted identity would answer, where the row greyed after its
+    identity was minted (`no_data`, `facet_not_available`), so a click on the row while it
+    was offered still reads as one of the origin's sources; None for any other row."""
 
     dataset: str
     reason: GreyReason
     caveats: tuple[str, ...]
+    spec_id: str | None = None
 
 
 type MintedSource = SourceOffer | GreyedSource
@@ -175,7 +182,7 @@ def mint_sources(
     dataset the origin's request excluded (`PartAsked.excluded_datasets`) greys
     `source_excluded`. A dataset
     other than the origin's mints its identity from the origin's (`_mint`), and the
-    origin's own row posts the origin identity as it is. Every entry carries `origin`, so
+    origin's own row posts the origin identity as it is. Every entry carries `origin` with the spec_ids of these rows among its offers (`with_offers`), so
     the part it rebuilds offers this same menu. The identities read the bound release's
     code index, and `coverage` is the request's snapshot. A row that fails to mint is
     logged with its dataset and the origin's spec_id and greys `mint_failed`, and the
@@ -203,7 +210,28 @@ def mint_sources(
         excluded=excluded,
     )
     ranked = sorted(quantity.datasets, key=lambda dataset: (index.datasets[dataset].rank, dataset))
-    return tuple(_row(context, dataset) for dataset in ranked)
+    rows = tuple(_row(context, dataset) for dataset in ranked)
+    offering = with_offers(origin, rows)
+    if offering is origin:
+        return rows
+    return tuple(
+        dataclasses.replace(row, entry=row.entry.model_copy(update={"origin": offering}))
+        if isinstance(row, SourceOffer)
+        else row
+        for row in rows
+    )
+
+
+def with_offers(origin: PartOrigin, rows: Sequence[MintedSource]) -> PartOrigin:
+    """`origin` carrying the spec_id each of `rows` answers (`PartOrigin.offers`), its own
+    row and rows with none left out, then the offers it already carried, at most
+    `MAX_ORIGIN_OFFERS`, so a posted row keeps its origin (`wire.keeps_origin`). A row
+    greyed `mint_failed` here answers none, so an offer an earlier mint recorded for it
+    stands."""
+    own = identity_spec_id(origin.identity)
+    minted = [row.spec_id for row in rows if row.spec_id is not None and row.spec_id != own]
+    offers = list(dict.fromkeys([*minted, *origin.offers]))[:MAX_ORIGIN_OFFERS]
+    return origin if offers == origin.offers else origin.model_copy(update={"offers": offers})
 
 
 def _row(context: _Context, dataset: str) -> MintedSource:
@@ -751,9 +779,7 @@ def _parties(
         if group is not None:
             groups[_ROLE_KEYS[key]] = group
         elif (role := _ROLE_KEYS.get(key)) is not None and len(read) == 1 and closed != read:
-            party = index.parties.get(read[0])
-            label = party.label if party is not None and party.label else read[0]
-            groups[role] = EntityGroup(ref=read[0], label=label)
+            groups[role] = EntityGroup(ref=read[0], label=total_label(read[0]))
     if not _asked_open_roles(context.origin) <= declared:
         return "role_not_published"
     open_roles = [role for role in identity.open_roles or () if role in declared]
@@ -877,7 +903,9 @@ def _offer(
     except (EngineInputError, *_MEMBER_REFUSALS):
         members = None
     if not members:
-        return GreyedSource(dataset=dataset, reason="no_data", caveats=caveats)
+        return GreyedSource(
+            dataset=dataset, reason="no_data", caveats=caveats, spec_id=identity_spec_id(served)
+        )
     variables = sorted(members)
     label = measure_label_for_partition(
         MeasurePartition(values=partition, members=tuple(variables)), identity=table
@@ -889,7 +917,9 @@ def _offer(
     else:
         held = _coverage(context, variables, table)
     if isinstance(held, str):
-        return GreyedSource(dataset=dataset, reason=held, caveats=caveats)
+        return GreyedSource(
+            dataset=dataset, reason=held, caveats=caveats, spec_id=identity_spec_id(served)
+        )
     years, series = held
     return SourceOffer(
         dataset=dataset,
@@ -929,10 +959,12 @@ def _coverage(
     under the provenance scope its pins bind (`resubmit_request.pinned_provenance_scope`),
     over the rows of the facets its facet filter admits (`resubmit_request.posted_facet_filter`,
     `facets.facet_admitted`), with the window as the door reads it
-    (`resubmit_request.posted_date_request`). A latest window reads each variable's elected
-    year (`CoverageIndex.elected_years`), and a range the held-back years its `include` names
-    (`DateRequest.reads_held`). `facet_not_available` where the filter admits no row the
-    variables hold there, and `no_data` where no admitted row holds a year of the window."""
+    (`resubmit_request.posted_date_request`). A latest window reads the one year the answer
+    elects over every series it reads and the series holding it
+    (`CoverageIndex.family_latest`), and a range the held-back years its `include` names
+    (`DateRequest.reads_held`) and the series of its latest year held, each from one series
+    read. `facet_not_available` where the filter admits no row the variables hold there,
+    and `no_data` where no admitted row holds a year of the window."""
     index = context.coverage.index
     bound = {
         _COVERAGE_ROLE[axis]: frozenset(dcids)
@@ -946,12 +978,12 @@ def _coverage(
             held_any = index.variables_with_rows(variables=variables, bound=bound)
             return "facet_not_available" if held_any else "no_data"
         if request is not None and request.latest:
-            elected = index.elected_years(variables=variables, bound=bound, served=served)
-            if not elected:
+            latest = index.family_latest(
+                selections=[SeriesSelection(variables=variables, bound=bound, served=served)]
+            )
+            if latest is None:
                 return "no_data"
-            head = index.headline(variables=variables, bound=bound, served=served, elected=elected)
-            years = (min(elected.values()), max(elected.values()))
-            return years, None if head is None else head.series
+            return (latest.year, latest.year), latest.series
         window = None if request is None else request.window
         first = None if window is None else window.start_year
         last = None if window is None else window.end_year
@@ -964,18 +996,12 @@ def _coverage(
             last_year=index.horizon.max_year if last is None else last,
             include=include,
         )
-        held = [year for year, count in counts.items() if count]
-        if not held:
-            return "no_data"
-        head = index.headline(
-            variables=variables,
-            bound=bound,
-            served=served,
-            first_year=first,
-            last_year=last,
-            include=include,
-        )
-    return (min(held), max(held)), None if head is None else head.series
+    held = [year for year, count in counts.items() if count]
+    if not held:
+        return "no_data"
+    # The series holding the window's latest year, the count `CoverageIndex.headline` states
+    # for the window, read from the one series read.
+    return (min(held), max(held)), counts[max(held)]
 
 
 _NO_METADATA = FacetMetadata()

@@ -1,14 +1,15 @@
-"""The opaque cursor of `GET /api/graph/node/{dcid}/members`.
+"""The opaque cursor of `GET /api/graph/node/{dcid}/members` and `GET /api/graph/variables`.
 
-A cursor holds the last item's sort key and dcid, and a digest of the walk it belongs to: the
-node, the relation, the projection, the `as_of` date and the order, and for a relation that
-filters its items, the filter values. The next page starts after
-that key, so a page read after a rebuild repeats no item and skips none present in both
-builds; nothing in the cursor names a build. The digest also covers `_ORDER_REVISION`, the
-revision of the relations' sort keys, so a cursor issued under another revision refuses where
+A cursor holds the last item's sort key and dcid, and a digest of the walk it belongs to. The
+digest covers the node, the relation, the projection, the `as_of` date and the order, the filter
+values for a list that filters its items, and the listing for a list served from one build. The
+variables route binds its path as the node and the digest of its table as the listing, so its
+cursor refuses under another build. The members route binds no listing, so its next page starts
+after the key and a page read after a rebuild repeats no item and skips none present in both
+builds. The digest also covers `_ORDER_REVISION`, the revision of the relations' sort keys, so a cursor issued under another revision refuses where
 it would resume at a shifted position. A cursor sent with another binding, or one that
-does not decode, raises `CursorInvalid`, which the members door refuses 400 `request_invalid`
-at `/cursor`.
+does not decode, raises `CursorInvalid`, which the members and variables doors refuse 400
+`request_invalid` at `/cursor`.
 
 The wire form is unpadded base64url over compact JSON, `{"b": digest, "k": key, "d": dcid}`.
 The digest is not a signature: a client that forges one reaches a position in a list it may
@@ -39,7 +40,9 @@ class Binding:
     """What a cursor is bound to. `projection` and `as_of` are `None` where the relation takes
     neither; `order` names the sort key (`code`, `dcid` or `facet_id`). `filters` holds each
     named filter and its value, a `None` value being a filter for no value, and is `None` where
-    the relation takes no filters, which leaves the digest as it was without them."""
+    the relation takes no filters, which leaves the digest as it was without them. `listing`
+    names the build a list was served from, and is `None` where a cursor outlives builds,
+    which likewise leaves the digest as it was."""
 
     node: str
     relation: str
@@ -47,6 +50,7 @@ class Binding:
     as_of: date | None
     order: str
     filters: tuple[tuple[str, str | None], ...] | None = None
+    listing: str | None = None
 
     def digest(self) -> str:
         fields = [
@@ -59,6 +63,8 @@ class Binding:
         ]
         if self.filters is not None:
             fields.append([list(pair) for pair in self.filters])
+        if self.listing is not None:
+            fields.append({"listing": self.listing})
         encoded = json.dumps(fields, separators=(",", ":")).encode()
         return hashlib.sha256(encoded).hexdigest()[:_DIGEST_CHARS]
 
@@ -96,7 +102,7 @@ def decode(cursor: str, binding: Binding) -> Position:
         raise CursorInvalid("the cursor does not decode")
     if digest != binding.digest():
         raise CursorInvalid(
-            "the cursor belongs to another node, relation, projection, as_of date, order, filter or"
-            " sort-key revision"
+            "the cursor belongs to another node, relation, projection, as_of date, order, filter,"
+            " listing or sort-key revision"
         )
     return Position(key=key, dcid=dcid)

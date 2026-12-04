@@ -39,11 +39,12 @@ from dfo_platform.trace import (
 )
 from entity_resolution import Admission, EntityResolver, acquire_shared, release_shared
 from graph_generation import UNKNOWN_GENERATION, GenerationProvider
-from materialise import GraphReader
+from materialise import GraphReader, place_scope
 from materialise.rate_tables import RateTableCache
 from origin_catalogue import STALE_AFTER, current_catalogue
 from origin_catalogue.service import CatalogueSettings
 from search.engine.artifact_checks import index_drift_warning, pair_stale_warning, with_warning
+from search.engine.asked import noting_left_out_once
 from search.engine.assemble import (
     build_no_data_part,
     skills_index_incomplete_warning,
@@ -81,6 +82,7 @@ from search.engine.response_cache_flow import CacheScope, PartMemoScope
 from search.engine.response_cache_keys import normalise_query
 from search.engine.response_cache_memo import PartMemo
 from search.engine.retrieval.bound_values import held_family_memo
+from search.engine.sources.wire import with_entry
 from search.engine.studio_router import RouteRecord, asks_for_routing, routing_for
 from search.models import (
     DatasetResubmitInput,
@@ -589,6 +591,8 @@ async def resolve_events(
         async with scoped_concurrency():
             with (
                 held_family_memo(),
+                noting_left_out_once(),
+                place_scope.waiting_once(),
                 recording_fallbacks() as fallbacks,
                 recording_degraded_reads() as request_reads,
                 tallying_reads() as graph_reads,
@@ -1122,12 +1126,15 @@ def _quick_no_data(
         if w is not None
     ]
     diag = make_diagnostics(engine_build, skills_warnings, {}, total_ms)
-    part = build_no_data_part(
-        reason,
-        variable_text=query.strip() or None,
-        warnings=[],
-        include_skills=include_skills,
-        skills_index=skills_index,
+    part = with_entry(
+        build_no_data_part(
+            reason,
+            variable_text=query.strip() or None,
+            warnings=[],
+            include_skills=include_skills,
+            skills_index=skills_index,
+        ),
+        None,
     )
     return make_response(
         echo, diag, [part], include_skills=include_skills, skills_index=skills_index

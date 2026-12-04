@@ -91,10 +91,10 @@ class BindingInvalid(AssemblerRefusal):
 
 
 class ResourceExhausted(AssemblerRefusal):
-    """A pre-resolution or resolved quantity exceeds a `limits.py` maximum.
-    `resolve.py` raises this for the selector-count cap and the series-count
-    estimate, checked before any selector is matched against frame rows,
-    ahead of the cross-product expansion. `limit_name` is a name the spec-kit limit registry
+    """A pre-resolution or resolved quantity exceeds a maximum `assembler.limits` names.
+    `resolve.py` raises this for the selector-count cap, checked before any selector is
+    matched against frame rows, and for the series a select resolves, counted once every
+    binding resolves. `limit_name` is a name the spec-kit limit registry
     holds (`dfo_platform.codes.RegisteredLimitName`)."""
 
     def __init__(self, *, pointer: str, limit_name: RegisteredLimitName, detail: str) -> None:
@@ -126,7 +126,7 @@ class SchemaInvalid(AssemblerRefusal):
 class ConstraintViolation(AssemblerRefusal):
     """A blocking catalogue constraint failed. `pointer` addresses the submitted intent.
 
-    `fix` carries corrective text. `_stat_card_change` raises this at `/change/basis`."""
+    `fix` carries corrective text."""
 
     def __init__(self, *, constraint_id: str, pointer: str, detail: str, fix: str) -> None:
         super().__init__(pointer=pointer, detail=detail)

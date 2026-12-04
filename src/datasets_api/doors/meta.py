@@ -58,10 +58,12 @@ nothing will finish it:
 A `running` row whose lease has ended while a later delivery is due polls as `running`, and the
 poll writes nothing: the task's next delivery claims the row.
 
-A poll of a `pending` row whose submission records no dispatch and is older than
-`ENQUEUE_RECOVERY_SECONDS` recovers the enqueue: `dispatch_if_due` creates the task again
-under the same name, `AlreadyExists` counting as success, and records `dispatched_at`. A
-failed create is logged, and the caller's next poll tries again.
+A poll of a `pending` row whose submission records no dispatch recovers the enqueue once the row
+has waited `ENQUEUE_RECOVERY_SECONDS`: it claims the retry in the store
+(`claim_dispatch_retry`), which one poll or read per interval wins across instances, and
+`dispatch_if_due` creates the task again under the same name, `AlreadyExists` counting as
+success, and records `dispatched_at`. A failed create is logged, and a poll past the next
+interval tries again.
 """
 
 from __future__ import annotations
@@ -75,7 +77,7 @@ from fastapi import APIRouter, Request, Response
 from fastapi.responses import JSONResponse
 
 from code_index.query import CodeIndex
-from code_index.shared import per_index
+from code_index.shared import per_index_read
 from dataset_store.clock import Clock
 from dataset_store.snapshot import SnapshotNotFound, SnapshotReader, SnapshotRevoked
 from datasets_api.adapter import family_basis
@@ -100,7 +102,7 @@ from datasets_api.operation_store import (
     OperationBacklogFull,
     OperationStore,
 )
-from datasets_api.operations.dispatch import ENQUEUE_RECOVERY_SECONDS, dispatch_if_due
+from datasets_api.operations.dispatch import claim_and_dispatch
 from datasets_api.operations.submit import poll_interval_ms, retry_after_headers
 from datasets_api.operations.task_client import (
     TaskClient,
@@ -128,6 +130,7 @@ from dfo_platform.build import build_commit
 from dfo_platform.doors import DoorContribution, path_registry_endpoints
 from dfo_platform.problem import PROBLEM_JSON, Cause, Refusal
 from dfo_platform.static_response import FrozenJSON, freeze_public_json
+from graph_release.context import current_release
 from materialise.trace import family_stated_at, with_family
 from spec_registry import IdentityQuarantined
 from spec_registry.reader import SpecReader
@@ -359,9 +362,11 @@ def _resolve_operation(
     operation = operation_store.get(operation_id)
     if operation is None:
         raise OperationNotFound(operation_id=operation_id)
-    polled_at = now()
+    # Each row is judged on the store's clock when the store read it (`Operation.read_at`),
+    # the clock that stamped it, so a poll on an instance whose clock is skewed answers as every
+    # other.
     if operation.abandoned(
-        polled_at, deadline=timedelta(seconds=settings.operation_deadline_seconds)
+        operation.read_at, deadline=timedelta(seconds=settings.operation_deadline_seconds)
     ):
         operation = operation_store.abandon(
             operation.id, attempt=operation.attempt_count
@@ -369,15 +374,16 @@ def _resolve_operation(
         if operation is None:
             raise OperationNotFound(operation_id=operation_id)
     if task_client is not None:
-        operation = dispatch_if_due(
-            operation,
-            operation_store=operation_store,
-            task_client=task_client,
-            older_than=polled_at - timedelta(seconds=ENQUEUE_RECOVERY_SECONDS),
+        # One caller per recovery interval retries a lost create, across polls and the reads
+        # that share the row (`operations.head_check`), so the claim goes first.
+        retried = claim_and_dispatch(
+            operation, operation_store=operation_store, task_client=task_client
         )
+        if retried is not None:
+            operation = retried
 
     if operation.state in ("pending", "running"):
-        return _progress(operation, now=polled_at)
+        return _progress(operation, now=operation.read_at)
     if operation.state == "failed":
         raise _failed(operation)
 
@@ -419,7 +425,7 @@ def _resolve_operation(
     if current is None:
         raise OperationNotFound(operation_id=operation.id)
     if current.state in ("pending", "running"):
-        return _progress(current, now=polled_at)
+        return _progress(current, now=current.read_at)
     if current.state == "failed":
         raise _failed(current)
     # Done again after a resubmit re-ran it: the next poll reads the new completion.
@@ -456,12 +462,13 @@ def build_meta_door(
         async def get_json_schema(request: Request) -> Response:
             return schema_document.respond(request)
 
-    @per_index
+    @per_index_read
     def capabilities_document(index: CodeIndex) -> FrozenJSON:
         payload = build_capabilities(
             capability_version=DATASETS_CAPABILITY_VERSION,
             build=build_commit(),
             code_index_stamp=index.stamp,
+            exported_at=current_release().exported_at,
             declarations=index.declarations,
             settings=settings,
         )
@@ -472,7 +479,8 @@ def build_meta_door(
 
     @router.get("/api/datasets/capabilities", response_model=Capabilities)
     async def get_capabilities(request: Request) -> Response:
-        # The document carries the serving code index's stamp, so it is frozen per index.
+        # The document carries the serving code index's stamp and the bound release's read
+        # time, so it is frozen per index and read time.
         return capabilities_document(serving_index()).respond(request)
 
     @router.get(

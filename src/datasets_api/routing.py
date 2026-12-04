@@ -99,7 +99,7 @@ _ALL_METHODS: tuple[str, ...] = ("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"
 
 
 def build_id_grammar_refusal_router() -> APIRouter:
-    """Adds fallback routes for five id-taking shapes, each reserving its colliding literals.
+    """Adds fallback routes for seven id-taking shapes, each reserving its colliding literals.
     Every method returns 404 for malformed IDs. Starlette prefers a later full path-and-method match
     over an earlier partial match, so a GET-only fallback could return 405 for POST."""
     router = APIRouter()
@@ -113,6 +113,8 @@ def build_id_grammar_refusal_router() -> APIRouter:
         "/api/datasets/{id:dfo_malformed_subject_id_excluding_two_segment_literals}/{content_version}",
         "/api/datasets/{id:dfo_malformed_subject_id}/{content_version}/pin",
         "/api/datasets/{id:dfo_malformed_subject_id}/{content_version}/observations",
+        "/api/datasets/{id:dfo_malformed_subject_id}/{content_version}/file",
+        "/api/datasets/{id:dfo_malformed_subject_id}/{content_version}/definition",
     ):
         router.add_api_route(
             path,

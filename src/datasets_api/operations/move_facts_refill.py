@@ -18,17 +18,18 @@ surface's task create pool, off the request). The serve states no facts for the 
 refill stores them. No request waits on the facts.
 
 The operation is an ordinary row, one per link, file and key: its `request_identity` is
-`{subject_id, content_version, refill_move_facts: <rendering_key>, artifact_digest, stamp:
-<facts stamp>, judged: <judged digest>}`, with no members, `HEAD_CHECK_OPTIONS` as its rendering
-and a zero estimate, as a renewal's is (`operations.renewal`), so no request can name it and
-nobody polls it. Its id hashes the identity with the origin catalogue build the queue ran
-under (`operation_store.compute_operation_id`). `ensure_refill` creates a missing row, resets a
-retryable failed one, and claims a `pending` row whose task create was lost once it has waited
-`ENQUEUE_RECOVERY_SECONDS`; a live row or a `done` one queues nothing. A `done` row is terminal
-for its id, so a refill that completed with nothing stored is tried once more under the next
-catalogue build, whose id is another. A new row leaves half of `DATASETS_OPERATION_BACKLOG_MAX`
-free, and the task create waits at most `HEAD_CHECK_ENQUEUE_TIMEOUT_SECONDS`. A full backlog, a
-store error or a failed create is logged and fails nothing.
+`{subject_id, content_version, refill_move_facts: <rendering_key>, artifact_digest, stamp: <facts
+stamp>, judged: <judged digest>}`, with no members, `HEAD_CHECK_OPTIONS` as its rendering and a zero
+estimate, as a renewal's is (`operations.renewal`), so no request can name it and nobody polls it.
+Its id hashes the identity with the origin catalogue build the queue ran under
+(`operation_store.compute_operation_id`). `ensure_refill` creates a missing row, resets a retryable
+failed or abandoned one (`create_or_join`), and claims a `pending` row whose task create was lost
+once it has waited `ENQUEUE_RECOVERY_SECONDS`; a live row or a `done` one queues nothing. A `done`
+row is terminal for its id, so a refill that completed with nothing stored is tried once more under
+the next catalogue build, whose id is another. A new row leaves half of
+`DATASETS_OPERATION_BACKLOG_MAX` free, and the task create waits at most
+`HEAD_CHECK_ENQUEUE_TIMEOUT_SECONDS`. A full backlog, a store error or a failed create is logged and
+fails nothing.
 
 The worker reads the facts (`refill_move_facts`) under a ledger reservation, taken as the
 background class (`ledger.admitting_as`) with no wait, and priced before it reads a byte from
@@ -74,7 +75,6 @@ import time
 from collections.abc import Collection, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import timedelta
 from enum import StrEnum
 from typing import TYPE_CHECKING, Protocol, cast
 
@@ -99,9 +99,8 @@ from datasets_api.operation_store import (
     NullOperationStore,
     OperationBacklogFull,
     OperationStore,
-    compute_operation_id,
 )
-from datasets_api.operations.dispatch import ENQUEUE_RECOVERY_SECONDS, dispatch_if_due
+from datasets_api.operations.dispatch import claim_and_dispatch, dispatch_if_due
 from datasets_api.operations.head_check import (
     HEAD_CHECK_ENQUEUE_TIMEOUT_SECONDS,
     HEAD_CHECK_HEADROOM_SHARE,
@@ -151,7 +150,6 @@ _ZERO_ESTIMATE = Estimate(rows=0, requests=0)
 
 # The subject id prefix of a derived version, whose links no refill touches.
 _DERIVED_SUBJECT_PREFIX = "ops_"
-_RECOVERY = timedelta(seconds=ENQUEUE_RECOVERY_SECONDS)
 
 
 def refill_identity(
@@ -369,11 +367,11 @@ def ensure_refill(
     artifact_digest: str,
     key: FactsKey,
 ) -> None:
-    """Queue the refill of the link `rendering_key` of `{subject_id, content_version}` to the
-    file of `artifact_digest` under `key` when its row under the bound catalogue build is
-    neither live nor done: create a missing row, reset a retryable failed one, or claim a
-    `pending` row whose task create was lost once it has waited `ENQUEUE_RECOVERY_SECONDS`. A
-    `done` row is terminal for its id, which the next catalogue build moves."""
+    """Queue the refill of the link `rendering_key` of `{subject_id, content_version}` to the file
+    of `artifact_digest` under `key` when its row under the bound catalogue build is neither live
+    nor done: create a missing row, reset a retryable failed or abandoned one, or claim a `pending`
+    row whose task create was lost once it has waited `ENQUEUE_RECOVERY_SECONDS`. A `done` row is
+    terminal for its id, which the next catalogue build moves."""
     identity = refill_identity(
         subject_id=subject_id,
         content_version=content_version,
@@ -384,38 +382,31 @@ def ensure_refill(
     options = HEAD_CHECK_OPTIONS.model_dump(mode="json")
     operation_store = deps.operation_store
     build_id = catalogue_build_id()
-    before = operation_store.get(
-        compute_operation_id(
-            request_identity=identity, origin_catalogue_build_id=build_id, options=options
-        )
+    operation, wrote = operation_store.create_or_join(
+        request_identity=identity,
+        options=options,
+        coverage_stamp="",
+        origin_catalogue_build_id=build_id,
+        estimate=_ZERO_ESTIMATE,
+        headroom=deps.settings.operation_backlog_max // HEAD_CHECK_HEADROOM_SHARE,
+        reset_done=False,
     )
-    if before is None or (before.state == "failed" and before.retryable):
-        operation = operation_store.create_or_get(
-            request_identity=identity,
-            options=options,
-            coverage_stamp="",
-            origin_catalogue_build_id=build_id,
-            estimate=_ZERO_ESTIMATE,
-            headroom=deps.settings.operation_backlog_max // HEAD_CHECK_HEADROOM_SHARE,
+    # A row a concurrent queue wrote is that queue's to create a task for, until its create
+    # has waited out the recovery interval.
+    if wrote:
+        dispatch_if_due(
+            operation,
+            operation_store=operation_store,
+            task_client=deps.task_client,
+            timeout=HEAD_CHECK_ENQUEUE_TIMEOUT_SECONDS,
         )
-        # A row a concurrent queue wrote is that queue's to create a task for.
-        if before is not None and before.submission_count == operation.submission_count:
-            return
-    elif before.state == "pending" and before.dispatched_at is None:
-        claimed = operation_store.claim_dispatch_retry(
-            before.id, submission_count=before.submission_count, retry_after=_RECOVERY
-        )
-        if claimed is None:
-            return
-        operation = claimed
     else:
-        return
-    dispatch_if_due(
-        operation,
-        operation_store=operation_store,
-        task_client=deps.task_client,
-        timeout=HEAD_CHECK_ENQUEUE_TIMEOUT_SECONDS,
-    )
+        claim_and_dispatch(
+            operation,
+            operation_store=operation_store,
+            task_client=deps.task_client,
+            timeout=HEAD_CHECK_ENQUEUE_TIMEOUT_SECONDS,
+        )
 
 
 class RefillOutcome(StrEnum):

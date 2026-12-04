@@ -1,4 +1,5 @@
-"""Resolves selectors to frame series, enforcing limits and bindings before row expansion.
+"""Resolves selectors to frame series, enforcing their bindings and the selector and series
+limits.
 
 The window must contain an observation for at least one resolved series. Series come
 back in selector order, and within a selector in the order its binding lists name the
@@ -12,26 +13,27 @@ the estimates alone."""
 
 from __future__ import annotations
 
-import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import NamedTuple, cast
+from typing import cast
 
 from dfo_frame_grammar import TIME_PERIOD_COLUMN, UNIT_COLUMN
 
 from assembler.errors import BindingInvalid, ResourceExhausted, escape_pointer_segment
 from assembler.frame_view import dimension_columns, facet_dimension_names, series_keys
-from assembler.limits import MAX_SELECTORS, MAX_SERIES_PER_COMPONENT, PER_DIMENSION_LISTING_CAP
+from assembler.limits import (
+    COMPONENT_SERIES_LIMIT,
+    MAX_SELECTORS,
+    PER_DIMENSION_LISTING_CAP,
+    Limit,
+)
 from assembler.ports import Continuation, DimensionView, ResolvedFrame, StructuralView
 from assembler.series_id import Coordinates, mint_series_ids
-from dfo_platform.codes import RegisteredLimitName
 from materialise.bundle_columns import MEASUREMENT_METHOD_COLUMN
 from materialise.unit_cells import UnitKeyAmbiguous, bind_unit_key
 
 __all__ = [
-    "COMPONENT_SERIES_LIMIT",
     "ResolvedSeries",
-    "SeriesLimit",
     "check_resolved_series",
     "resolve_selectors",
     "series_limit_exhausted",
@@ -57,19 +59,9 @@ class ResolvedSeries:
     rows: tuple[Row, ...]
 
 
-class SeriesLimit(NamedTuple):
-    """The most series a component draws, and the `limit_name` a refusal of it names."""
-
-    name: RegisteredLimitName
-    cap: int
-
-
-COMPONENT_SERIES_LIMIT = SeriesLimit(name="MAX_SERIES_PER_COMPONENT", cap=MAX_SERIES_PER_COMPONENT)
-
-
 def series_limit_exhausted(
     *,
-    limit: SeriesLimit,
+    limit: Limit,
     found: str,
     counts: Mapping[str, int],
     kept: str | None,
@@ -95,11 +87,20 @@ def resolve_selectors(
     resolved_frame: ResolvedFrame,
     selectors: Sequence[Mapping[str, object]],
     window: Mapping[str, object] | None,
+    limit: Limit = COMPONENT_SERIES_LIMIT,
+    offer: Callable[[tuple[ResolvedSeries, ...]], str] | None = None,
 ) -> tuple[ResolvedSeries, ...]:
-    """An estimate over `MAX_SERIES_PER_COMPONENT` refuses naming that limit
-    (`COMPONENT_SERIES_LIMIT`), the one it tests. The estimate is the only series gate here,
-    so a render draws a stored component whatever its resolved series count; a line chart's
-    write holds its resolved series to its own cap itself (`check_resolved_series`)."""
+    """Resolves `selectors` to series, each once, in selector order.
+
+    A component is refused when its resolved series pass the limit its write enforces:
+    selectors whose series number more than `limit.cap` refuse naming `limit`
+    (`check_resolved_series`). `limit` is `MAX_SERIES_PER_COMPONENT`
+    (`COMPONENT_SERIES_LIMIT`) for every write and render but a line chart's write held to
+    its own cap. The series are counted after every binding resolves, so a select binding a
+    value the frame lacks, matching no series, or leaving a splitting facet unbound refuses
+    `binding_invalid` first. `offer`, called only on that refusal and only when the window
+    holds an observation for one of the series, takes the series minted as this returns them
+    and ends the refusal's detail."""
     if len(selectors) > MAX_SELECTORS:
         raise ResourceExhausted(
             pointer="/select",
@@ -114,12 +115,6 @@ def resolve_selectors(
     dimension_by_name = {
         dimension.name: dimension for dimension in resolved_frame.structural_view.dimensions
     }
-    _check_series_estimate(
-        selectors=selectors,
-        coordinate_columns=coordinate_columns,
-        facet_names=facet_names,
-        dimension_by_name=dimension_by_name,
-    )
 
     continuation = resolved_frame.continuation
     groups = _group_by_coordinate(columns=columns, rows=raw_rows, continuation=continuation)
@@ -177,14 +172,31 @@ def resolve_selectors(
             unique[coordinates] = rows
             order.append(coordinates)
 
-    ids = mint_series_ids(coordinates_list=order)
-    series = tuple(
-        ResolvedSeries(id=series_id, coordinates=coordinates, rows=unique[coordinates])
-        for series_id, coordinates in zip(ids, order, strict=True)
-    )
+    def offered() -> str:
+        if offer is None:
+            return ""
+        series = _minted(order=order, rows=unique)
+        try:
+            _check_window(resolved_frame=resolved_frame, series=series, window=window)
+        except BindingInvalid:
+            return ""
+        return offer(series)
 
+    check_resolved_series(coordinates=order, selectors=selectors, limit=limit, offer=offered)
+    series = _minted(order=order, rows=unique)
     _check_window(resolved_frame=resolved_frame, series=series, window=window)
     return series
+
+
+def _minted(
+    *, order: Sequence[Coordinates], rows: Mapping[Coordinates, tuple[Row, ...]]
+) -> tuple[ResolvedSeries, ...]:
+    """The series `order` names, in that order, each with its minted id and its `rows`."""
+    ids = mint_series_ids(coordinates_list=order)
+    return tuple(
+        ResolvedSeries(id=series_id, coordinates=coordinates, rows=rows[coordinates])
+        for series_id, coordinates in zip(ids, order, strict=True)
+    )
 
 
 def _no_offer() -> str:
@@ -193,17 +205,18 @@ def _no_offer() -> str:
 
 def check_resolved_series(
     *,
-    series: Sequence[ResolvedSeries],
+    coordinates: Sequence[Coordinates],
     selectors: Sequence[Mapping[str, object]],
-    limit: SeriesLimit,
+    limit: Limit,
     offer: Callable[[], str] = _no_offer,
 ) -> None:
-    """Refuses `series`, resolved from `selectors`, when they number more than `limit.cap`.
+    """Refuses the series `selectors` resolve, one per entry of `coordinates`, when they
+    number more than `limit.cap`.
 
     The detail names the dimensions the series vary on with their counts, a facet only when
     a selector binds it, and keeps the one dimension the selectors list as the series
     (`series_limit_exhausted`). `offer`, called only on a refusal, ends the detail."""
-    if len(series) <= limit.cap:
+    if len(coordinates) <= limit.cap:
         return
     bindings = [
         binding for selector in selectors if "id" not in selector for binding in _bindings(selector)
@@ -214,15 +227,15 @@ def check_resolved_series(
     )
     facets = facet_dimension_names()
     counts: dict[str, set[object]] = {}
-    for one in series:
-        for name, value in one.coordinates:
+    for one in coordinates:
+        for name, value in one:
             # An unbound facet varies only beside another dimension, so it never counts. A facet
             # a selector binds is a series dimension like any other.
             if name not in facets or name in bound:
                 counts.setdefault(name, set()).add(value)
     raise series_limit_exhausted(
         limit=limit,
-        found=f"the selection resolves to {len(series)} series",
+        found=f"the selection resolves to {len(coordinates)} series",
         counts={name: len(values) for name, values in counts.items()},
         kept=listed[0] if len(listed) == 1 else None,
         offer=offer(),
@@ -251,54 +264,6 @@ def _binds_axis(*, selector: Mapping[str, object], continuation: Continuation | 
     """Whether `selector` binds `measurementMethod` on a frame with a continuation."""
     return continuation is not None and any(
         str(binding["dimension"]) == MEASUREMENT_METHOD_COLUMN for binding in _bindings(selector)
-    )
-
-
-def _check_series_estimate(
-    *,
-    selectors: Sequence[Mapping[str, object]],
-    coordinate_columns: Sequence[str],
-    facet_names: frozenset[str],
-    dimension_by_name: Mapping[str, DimensionView],
-) -> None:
-    """Estimates the series upper bound from selector shapes and dimension counts before
-    grouping rows. Bound dimensions use their requested value count. Unbound facets count
-    1, because a facet that splits a series is refused separately. Other unbound
-    dimensions use their frame-wide count (minimum 1).
-
-    A refusal names `MAX_SERIES_PER_COMPONENT` (`COMPONENT_SERIES_LIMIT`) and the dimensions
-    that multiply the largest selector's estimate past one, each with the count it
-    contributes, and says what brings the select within the limit
-    (`series_limit_exhausted`)."""
-    estimate = 0
-    widest: dict[str, int] = {}
-    widest_listed: list[str] = []
-    for selector in selectors:
-        if "id" in selector:
-            estimate += 1
-            continue
-        bound = {
-            str(binding["dimension"]): _binding_values(binding) for binding in _bindings(selector)
-        }
-        factors: dict[str, int] = {}
-        for column in coordinate_columns:
-            if column in bound:
-                factors[column] = len(bound[column])
-            elif column not in facet_names:
-                dimension = dimension_by_name.get(column)
-                factors[column] = max(dimension.total_count, 1) if dimension is not None else 1
-        factor = math.prod(factors.values())
-        estimate += factor
-        if factor > math.prod(widest.values()):
-            widest = factors
-            widest_listed = [name for name, values in bound.items() if len(values) > 1]
-    if estimate <= MAX_SERIES_PER_COMPONENT:
-        return
-    raise series_limit_exhausted(
-        limit=COMPONENT_SERIES_LIMIT,
-        found=f"selectors expand to an estimated {estimate} series",
-        counts=widest,
-        kept=widest_listed[0] if len(widest_listed) == 1 else None,
     )
 
 

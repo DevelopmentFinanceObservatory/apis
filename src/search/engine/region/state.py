@@ -397,14 +397,17 @@ def presence_stat_vars(
     the shape reads within them: the read itself (`phase_place_materialise._group_stat_vars`),
     the facet prewarm (`candidates._prewarm_places`), the place context and the resolve.
 
-    They are the members the shape holds when those are its recall (`default_scope_stat_vars`,
-    which refuses an index-sourced shape), then, for a shape that stands for members past
-    its recall, the members a mint serves for it under `bindings` (`served_stat_vars`): a
-    shape holding a catalogue family (`ShapeDraft.held_family`) and one narrowed from a
-    family's members (`ShapeDraft.walk_seeds`), whose own members are not read. Those are
-    the members `standard_resolve` reads at their own scope under `bindings`, so a reader
-    that changes the bindings, as unbinding does, tops the presence up over this function
-    for the new ones. A role-bearing shape takes no default scope and covers none."""
+    For a shape that stands for members past its recall they are first the members a mint
+    serves for it under `bindings` (`served_stat_vars`): a shape holding a catalogue family
+    (`ShapeDraft.held_family`) and one narrowed from a family's members
+    (`ShapeDraft.walk_seeds`), whose own members are not read. Those are the members
+    `standard_resolve` reads at their own scope under `bindings`, whose scopes the answer
+    takes, so they come first, and a caller that consults them also passes them as `consulted`
+    (`place.read_default_presence`). A reader that changes the bindings, as unbinding does,
+    tops the presence up over the shape's StatVars for the new ones (`presence_covering`).
+    Then come the members the shape holds when those are its recall (`default_scope_stat_vars`,
+    which refuses an index-sourced shape), which the availability check probes. A role-bearing
+    shape takes no default scope and covers none."""
     if is_role_bearing(shape):
         return []
     past_recall = shape.held_family is not None or shape.walk_seeds is not None
@@ -418,18 +421,7 @@ def _covered(shape: ShapeDraft, served: Sequence[str]) -> list[str]:
         return []
     recalled = default_scope_stat_vars([shape]) if shape.walk_seeds is None else []
     past_recall = shape.held_family is not None or shape.walk_seeds is not None
-    return list(dict.fromkeys([*recalled, *(served if past_recall else ())]))
-
-
-def presence_lacking(
-    presence: ConsultedPresence,
-    shape: ShapeDraft,
-    bindings: Sequence[SlotBindingDraft],
-    role_keys: RoleKeys,
-) -> list[str]:
-    """The StatVars a resolve of `shape` under `bindings` reads at their own default scope
-    (`presence_stat_vars`) that `presence` does not cover."""
-    return [sv for sv in presence_stat_vars(shape, bindings, role_keys) if not presence.covers(sv)]
+    return list(dict.fromkeys([*(served if past_recall else ()), *recalled]))
 
 
 def presence_covering(
@@ -446,12 +438,23 @@ def presence_covering(
     StatVars a resolve of `shape` under `bindings` reads at their own default scope that it
     lacks (`presence_stat_vars`), for a reader that resolves `shape` under bindings the read
     was not made for, as unbinding values that match no member together does. `presence`
-    itself when it covers them. Raises what the presence read raises."""
-    missing = presence_lacking(presence, shape, bindings, role_keys)
-    if not missing:
+    itself when it covers them and holds none it consults unsettled
+    (`ConsultedPresence.lacks`). The read consults the members a mint serves under `bindings`,
+    whose scopes the resolve takes, and probes the rest. Raises what the presence read
+    raises."""
+    stat_vars = taker_stat_vars(shape, bindings, role_keys)
+    served = frozenset(stat_vars.served)
+    missing = [sv for sv in stat_vars.covered if presence.lacks(sv, consulted=sv in served)]
+    consulted = [sv for sv in stat_vars.served if presence.lacks(sv, consulted=True)]
+    if not missing and not consulted:
         return presence
     return read_default_presence(
-        graph=graph, sdmx=sdmx, stat_vars=missing, known=presence, deadline=deadline
+        graph=graph,
+        sdmx=sdmx,
+        stat_vars=missing,
+        consulted=consulted,
+        known=presence,
+        deadline=deadline,
     )
 
 
@@ -1076,6 +1079,20 @@ class ResolveState:
     party_alias_spans: tuple[tuple[int, int], ...] = ()
     variable_index: int
     emit: EventSink | None
+    # The request's own words for the tables the part covers, the provenances and Datasets
+    # its text names (`source_scan.SourcesAlone.table_words`), when the request's text names
+    # sources and nothing else, so its parts may answer as a catalogue; "" where it covers
+    # none, as "World Bank data" names a publisher alone. The pass's result records whether
+    # these words name a measure it rests on (`phase_election.elected_measure_unnamed`). None
+    # on any other text.
+    sources_alone: str | None = None
+    # Whether `sources_alone` names none of the measure the election settled, read once its
+    # shape is installed, whether or not the install refuses the part
+    # (`phase_election._phase_settle`). A copy settled on a stand-in records its own, which
+    # the part takes when it adopts the copy. A result with no specs rests on it
+    # (`phase_election.elected_measure_unnamed`), so a later rewrite of `shape_draft` (a
+    # ratio's aggregate class, a promoted label) leaves it as settled.
+    settled_measure_unnamed: bool = False
     include_option_coverage: bool
     stream_slot_options: bool
     include_observations: bool
@@ -2199,6 +2216,7 @@ class ResolveState:
         role_assignments: tuple[Mapping[str, RoleAxis], ...] = (),
         candidate: _Candidate | None = None,
         matched: Sequence[MintedComposite] = (),
+        no_measure_matched: bool = False,
     ) -> RegionResult:
         """Build a no-data result, preserving `cause`. A `no_observations` answer over an
         elected result holding data outside the years read carries its `year_unavailable`
@@ -2220,6 +2238,10 @@ class ResolveState:
         each read over the identity its rows were read for (`whole_totals_as_read`): `matched` holds
         the composites a match minted at its own build is minted as, which the part's answer
         (`minted`) is not. `elected_stat_vars` names members without a Spec and raises none.
+
+        `no_measure_matched` marks the refusals that found no measure in the part's words
+        (`RegionResult.no_measure_matched`): derivation found no shape, or the bind, or the
+        source scope before it, declined every shape recall offered. The caller sets it.
         """
         if (
             refused := self.source_code_no_data(reason, llm_usage=llm_usage, candidate=candidate)
@@ -2267,6 +2289,7 @@ class ResolveState:
             untold_labels=untold_labels,
             ambiguous_entities=ambiguous_entities,
             resolved_entity_dcids=dict(resolved_entity_dcids or {}),
+            no_measure_matched=no_measure_matched,
             role_not_admitted_entities=role_not_admitted_entities,
             cause=cause,
             window_gap_fact=(

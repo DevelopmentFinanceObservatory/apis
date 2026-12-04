@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 
 import pytest
 from pydantic import ValidationError
@@ -814,23 +814,126 @@ def test_confirmed_roots_that_disagree_outrank_an_unreadable_twin():
     }
 
 
-def test_multi_valued_constraint_refuses_member_not_resolvable():
+@pytest.mark.parametrize(
+    ("schemes", "retryable"),
+    [(("ODAGrants", "ODALoans"), False), (("ODAGrants", UNRESOLVED_NODE), False)],
+    ids=["settled", "unresolved-value"],
+)
+def test_multi_valued_constraint_refuses_member_not_resolvable(
+    schemes: tuple[str, ...], retryable: bool
+):
     # `ODAGrantsAmount` asserts two bound values for its own `slots`-covered
     # constraint property -- `Member.constraints` can only ever carry one,
     # so `statvar_members.MultiValuedConstraint` fires inside enumeration
-    # itself, before this candidate could ever become a `Member`.
+    # itself, before this candidate could ever become a `Member`. A value the graph could
+    # not resolve is graph content a read under the same generation returns again, so that
+    # refusal is final too.
     graph = FakeMintGraphReader(
         arcs={
-            _ODA_GRANTS: {
-                **_member_arcs(scheme="ODAGrants"),
-                _SCHEME_PROPERTY: ("ODAGrants", "ODALoans"),
-            },
+            _ODA_GRANTS: {**_member_arcs(scheme="ODAGrants"), _SCHEME_PROPERTY: schemes},
             _ODA_LOANS: _member_arcs(scheme="ODALoans"),
         }
     )
 
     with pytest.raises(MemberNotResolvable) as exc_info:
         _resolve(_two_member_identity(), graph=graph)
+
+    assert exc_info.value.code == "member_not_resolvable"
+    assert exc_info.value.members == (_SPEC_ID,)
+    assert exc_info.value.retryable is retryable
+
+
+def _conflicted_gender_family_graph(
+    reader: type[FakeMintGraphReader] = FakeMintGraphReader,
+) -> FakeMintGraphReader:
+    """`_root_and_gendered_arcs` with the female member asserting a second gender."""
+    arcs = _root_and_gendered_arcs()
+    arcs["Count_Person_Female"]["gender"] = ("Female", "Male")
+    return reader(arcs=arcs)
+
+
+def _gender_identity(binding: Mapping[str, object]) -> dict:
+    return {**_unbound_gender_identity(), "slots": [{"property": "gender", "binding": binding}]}
+
+
+def test_a_multi_valued_member_the_total_dominates_leaves_the_family_resolving():
+    shapes = _resolve(
+        _gender_identity({"state": "unbound"}), graph=_conflicted_gender_family_graph()
+    )
+
+    assert [shape.stat_var for shape in shapes] == ["dcid:Count_Person"]
+    assert shapes[0].family == MemberFamily(
+        digest=member_digest(frozenset({"Count_Person", "Count_Person_Male"})), count=2
+    )
+    assert shapes[0].multi_valued_candidates == ("dcid:Count_Person_Female",)
+
+
+@pytest.mark.parametrize(
+    ("missing_root", "reprobe_budget", "members", "retryable"),
+    [
+        (
+            lambda arcs: _DropsArcGraphReader(arcs=arcs, drop={"Count_Person": "populationType"}),
+            0,
+            ("dcid:Count_Person",),
+            True,
+        ),
+        (
+            lambda arcs: _DropsArcGraphReader(arcs=arcs, drop={"Count_Person": "populationType"}),
+            None,
+            (_SPEC_ID,),
+            False,
+        ),
+        (
+            lambda arcs: _EmptyReadGraphReader(arcs=arcs, empty=["Count_Person"]),
+            None,
+            (_SPEC_ID,),
+            False,
+        ),
+    ],
+    ids=["root-past-the-reprobe-budget", "root-read-alone-contradicts", "root-read-as-no-node"],
+)
+def test_a_multi_valued_member_beside_a_root_a_read_missed_refuses_by_what_a_retry_can_change(
+    monkeypatch: pytest.MonkeyPatch,
+    missing_root: Callable[[dict], FakeMintGraphReader],
+    reprobe_budget: int | None,
+    members: tuple[str, ...],
+    retryable: bool,
+):
+    """Every forward read of the total misses it, so nothing dominates the two-gender
+    member. Past the re-probe budget a read that drops the total's `populationType` arc,
+    which the reverse read filtered on, leaves the total undismissed, and a later read can
+    confirm it and set the member aside, so the refusal names the total and is retryable. A
+    read alone that drops the arc too contradicts the reverse index, and a read that finds
+    no node for the total is as final, so the walk refuses the conflicted member, which is
+    not retryable."""
+    if reprobe_budget is not None:
+        monkeypatch.setattr("statvar_members.enumerate._REPROBE_BUDGET", reprobe_budget)
+    arcs = _root_and_gendered_arcs()
+    arcs["Count_Person_Female"]["gender"] = ("Female", "Male")
+
+    with pytest.raises(MemberNotResolvable) as exc_info:
+        _resolve(_gender_identity({"state": "unbound"}), graph=missing_root(arcs))
+
+    assert (exc_info.value.members, exc_info.value.retryable) == (members, retryable)
+
+
+def test_a_truncated_walk_names_no_multi_valued_member_beside_its_unstated_family():
+    """The root proves the truncated page, which states no family, so the page's conflicts
+    are a sample of unknown cover and the shapes name none."""
+    shapes = _resolve(
+        _gender_identity({"state": "unbound"}),
+        graph=_conflicted_gender_family_graph(_FewCandidateTruncatedWalkGraphReader),
+    )
+
+    assert [shape.stat_var for shape in shapes] == ["dcid:Count_Person"]
+    assert (shapes[0].family, shapes[0].multi_valued_candidates) == (None, ())
+
+
+def test_a_multi_valued_member_minted_as_its_own_identity_refuses_member_not_resolvable():
+    identity = _gender_identity({"state": "value", "ref": "Female"})
+
+    with pytest.raises(MemberNotResolvable) as exc_info:
+        _resolve(identity, graph=_conflicted_gender_family_graph())
 
     assert exc_info.value.members == (_SPEC_ID,)
 
@@ -1024,7 +1127,6 @@ def _ids_twin_index() -> CodeIndex:
     return CodeIndex(
         stamp=IndexStamp(
             graph_endpoint="test",
-            exported_at="2026-01-01T00:00:00Z",
             code_counts={},
             statvar_shape_counts={},
             content_hash="test",

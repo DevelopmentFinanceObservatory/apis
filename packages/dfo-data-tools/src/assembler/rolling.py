@@ -46,8 +46,9 @@ from dfo_frame_grammar import (
 from assembler.bind import _label, selects_per_period
 from assembler.errors import BindingInvalid
 from assembler.frame_view import dimension_columns, facet_dimension_names, hashable_cell
+from assembler.limits import COMPONENT_SERIES_LIMIT, Limit
 from assembler.ports import LeftOutSeries, NamedSeries, ResolvedFrame, RollingAnchor
-from assembler.resolve import resolve_selectors
+from assembler.resolve import ResolvedSeries, resolve_selectors
 
 __all__ = [
     "ROLLING_ANCHOR_UNHELD",
@@ -60,6 +61,8 @@ __all__ = [
     "RollingPeriodInvalid",
     "StoredSelect",
     "admitted_left_out",
+    "check_change_basis",
+    "check_window_order",
     "period_fields",
     "period_mode",
     "resolve_rolling",
@@ -98,13 +101,75 @@ class RollingPeriodInvalid(BindingInvalid):
     (`dfo_frame_grammar.FrameError.category`), or one of `ROLLING_WINDOW_SIDE_OMITTED`,
     `ROLLING_WINDOW_INVERTED`, `ROLLING_SPAN_FRAME`, and `ROLLING_ANCHOR_UNHELD`, which
     `assembler.pipeline.candidate` raises for a bar chart none of whose series holds a value
-    at its relative `window.end`."""
+    at its relative `window.end`. `ROLLING_WINDOW_INVERTED` also refuses an absolute window
+    stating both sides that starts after it ends (`check_window_order`)."""
 
     def __init__(self, *, code: str, pointer: str, detail: str) -> None:
         super().__init__(
             pointer=pointer, dimension="", legal_values=(), truncated=False, detail=detail
         )
         self.code = code
+
+
+def check_window_order(*, start: str, end: str) -> None:
+    """Refuses an absolute window stating both sides whose `start` begins after its `end` ends, as
+    `RollingPeriodInvalid` `ROLLING_WINDOW_INVERTED` at `/window`, the code a relative window
+    resolving so takes. Bounds at two grains, or that are not periods, pass: the window's
+    period count refuses them.
+
+    Raises:
+        RollingPeriodInvalid: the window starts after it ends.
+    """
+    try:
+        lower, upper = parse_time_period(start), parse_time_period(end)
+    except FrameError:
+        return
+    if lower.grain == upper.grain and lower.start > upper.end:
+        raise RollingPeriodInvalid(
+            code=ROLLING_WINDOW_INVERTED,
+            pointer=_WINDOW_POINTER,
+            detail=f"the window ends before it starts: it starts at {start} and ends at {end}",
+        )
+
+
+def check_change_basis(*, basis: Sequence[str], resolved_frame: ResolvedFrame) -> None:
+    """Refuses a stat card's change basis, its periods resolved to labels, that the frame's
+    shape cannot hold, as `BindingInvalid` at `/change/basis`: a period that is no period
+    label, one at another grain than the frame's, a span other than the frame's own span,
+    or one beginning before the frame's first period or ending after its last. A period
+    inside the frame's coverage at its grain passes whether or not it holds a value, which
+    the card leaves its change out over (`assembler.mint.builders`), and `period_mode`
+    reports a card that leaves its change out `"rolling"`.
+
+    Raises:
+        BindingInvalid: a basis period the frame's shape cannot hold.
+    """
+    view = resolved_frame.structural_view
+    coverage = view.coverage
+    if coverage is None:
+        return
+    first, last = parse_time_period(coverage[0]), parse_time_period(coverage[1])
+    for period in basis:
+        try:
+            parsed = parse_time_period(period)
+        except FrameError:
+            fault = "is not a period label (YYYY, YYYY-MM or YYYY-MM-DD)"
+        else:
+            if parsed.grain != view.period_grain:
+                fault = f"is a {parsed.grain}, and this frame's periods are {view.period_grain}s"
+            elif parsed.start != parsed.end and period != view.span:
+                fault = "is a span this frame does not hold"
+            elif parsed.start < first.start or parsed.end > last.end:
+                fault = f"lies outside this frame's periods, {coverage[0]} to {coverage[1]}"
+            else:
+                continue
+        raise BindingInvalid(
+            pointer=_BASIS_POINTER,
+            dimension="",
+            legal_values=(),
+            truncated=False,
+            detail=f"change basis period {period!r} {fault}",
+        )
 
 
 @dataclass(frozen=True)
@@ -161,11 +226,15 @@ def resolve_rolling(
     resolved_frame: ResolvedFrame,
     selectors: Sequence[Mapping[str, object]],
     stored_select: StoredSelect | None = None,
+    limit: Limit = COMPONENT_SERIES_LIMIT,
+    offer: Callable[[tuple[ResolvedSeries, ...]], str] | None = None,
 ) -> ResolvedRolling | None:
     """Resolve the relative periods `intent` holds on `resolved_frame`.
 
     Returns `None` when `intent` holds no relative period. `stored_select` is set for a
-    render of a stored revision, and the select binds by its rules.
+    render of a stored revision, and the select binds by its rules. Where the periods count
+    from the selected series, those series are held to `limit`, the limit the write
+    enforces, with `offer` ending the refusal (`resolve_selectors`).
 
     Raises:
         RollingPeriodInvalid: a window states one side as relative and omits the other, the
@@ -214,7 +283,11 @@ def resolve_rolling(
         left_out = admitted_left_out(anchor=resolved_frame.anchor, select=select)
     else:
         anchor, left_out = _anchor_of_selection(
-            resolved_frame=resolved_frame, selectors=selectors, pointer=pointer
+            resolved_frame=resolved_frame,
+            selectors=selectors,
+            pointer=pointer,
+            limit=limit,
+            offer=offer,
         )
 
     resolved = dict(intent)
@@ -252,7 +325,9 @@ def period_mode(*, intent: Mapping[str, object], component: Mapping[str, object]
     stored `intent` and the `component` it minted (`resolved_payload.component`).
 
     A stat card with a `change` draws the change's two periods, so it is `"rolling"` when its
-    `change.basis` holds a relative period and `"fixed"` otherwise, whatever its window. Any
+    `change.basis` holds a relative period and `"fixed"` otherwise, whatever its window. One
+    that leaves its change out draws its headline period alone and is `"rolling"`, since data
+    filling or revising either basis period can draw the change and widen the span. Any
     other card is `"rolling"` when its `window` holds a relative period, since each render
     resolves it again on the frame it draws, and when it has no window or its window omits a
     side, since the omitted side runs to the edge of the frame's coverage
@@ -280,7 +355,9 @@ def period_mode(*, intent: Mapping[str, object], component: Mapping[str, object]
     sides = cast("Mapping[str, object]", window) if isinstance(window, Mapping) else {}
     basis = cast("Sequence[object]", change.get("basis", ())) if isinstance(change, Mapping) else ()
     if member == "stat_card" and basis:
-        return "rolling" if any(_is_relative(period) for period in basis) else "fixed"
+        if any(_is_relative(period) for period in basis):
+            return "rolling"
+        return "fixed" if "change" in component else "rolling"
     if any(_is_relative(period) for period in sides.values()):
         return "rolling"
     end = sides.get("end")
@@ -341,7 +418,9 @@ def _card_window(*, component: Mapping[str, object]) -> tuple[str, str] | None:
     `category_axis.window`, each the intent's window resolved and completed from the frame's
     coverage (`assembler.mint.builders.complete_window`). An entity-mode bar chart draws its
     `category_axis.period`, and a stat card its `period`, or the earlier and later of its
-    `change.basis` periods when it has a change. A table's rows cover every period of its window for each series, a missing one
+    `change.basis` periods when it draws a change. A stat card that leaves out the change its
+    intent asks for draws its headline `period` alone. A table's rows cover every period of
+    its window for each series, a missing one
     under a status (`assembler.bind.bind_series`), so its first and last row periods are the
     window's sides."""
     member = component.get("type")
@@ -486,10 +565,19 @@ def _anchor_of_selection(
     resolved_frame: ResolvedFrame,
     selectors: Sequence[Mapping[str, object]],
     pointer: str,
+    limit: Limit,
+    offer: Callable[[tuple[ResolvedSeries, ...]], str] | None,
 ) -> tuple[str, tuple[NamedSeries, ...]]:
-    """The anchor over the selected series, and those with no row at it. A frame keeping a
-    selection in each period pools the selected series into one."""
-    series = resolve_selectors(resolved_frame=resolved_frame, selectors=selectors, window=None)
+    """The anchor over the selected series, and those with no row at it, the series held to
+    `limit` with `offer` (`resolve_selectors`). A frame keeping a selection in each period
+    pools the selected series into one."""
+    series = resolve_selectors(
+        resolved_frame=resolved_frame,
+        selectors=selectors,
+        window=None,
+        limit=limit,
+        offer=offer,
+    )
     population = {
         one.id: [
             cast(str, row[TIME_PERIOD_COLUMN]) for row in one.rows if row.get(STATUS_COLUMN) is None

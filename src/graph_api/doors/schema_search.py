@@ -69,7 +69,7 @@ from pydantic import StringConstraints
 
 from dc_graph import ArcTarget, display_name
 from dfo_platform import ProblemSpec
-from dfo_platform.doors import DoorContribution
+from dfo_platform.doors import DoorContribution, route_registry_endpoints
 from dfo_platform.problem import Cause
 from graph_api.deps import (
     DcpExecutorSaturated,
@@ -95,7 +95,7 @@ from graph_api.schema_models import (
 )
 from graph_generation import UNKNOWN_GENERATION, GenerationProvider
 from graph_generation.stamp import ttu_from_stamp_key
-from graph_release.context import served_origin_key
+from graph_release.context import served_content_key
 from materialise.graph import GraphReadError
 from origin_catalogue import Catalogue, current_catalogue
 from origin_catalogue.graph import IndicatorCandidate, is_un_dcid, parse_indicator_candidates
@@ -664,7 +664,7 @@ async def get_schema_search(
     key = SearchKey(
         stamp=deps.generation.stamp().key,
         un_stamp=search.un_generation.stamp().key if reads_un else None,
-        release=served_origin_key(),
+        release=served_content_key(),
         origin_catalogue=catalogue.build_id,
         un_system_enabled=catalogue.un_system_enabled,
         query=q,
@@ -720,6 +720,7 @@ def build_schema_search_door() -> DoorContribution:
     )
     return DoorContribution(
         router=router,
+        registry_endpoints=route_registry_endpoints(router, "graph.schema"),
         classify=classify_schema_search_exception,
         exception_types=(SchemaSearchUnavailable, SchemaSearchRateLimited),
         exception_exemplars=(

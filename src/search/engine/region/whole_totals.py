@@ -50,6 +50,7 @@ from search.engine.retrieval.whole_reading import (
     WholeReading,
     YearsAsked,
     identity_years,
+    total_label,
     whole_reading,
     whole_total_set_of,
 )
@@ -125,7 +126,7 @@ def containing_reading(dcid: str, *, datasets: Sequence[str]) -> WholeReading | 
         axis=axis,
         members=(dcid,),
         total=dcid,
-        label=row.label or dcid,
+        label=total_label(dcid),
         whole_of=(),
         group_id=row.totals if row.totals is not None and row.totals in membership else None,
     )
@@ -406,10 +407,12 @@ def _population_reading(axis: RoleAxis, population: RolePopulation) -> WholeRead
     """The total of `population`, the side an answer reads open within it, as the reading a
     `whole_total_available` warning names: the dataset's published total of that side
     (`RolePopulation.total`), labelled as the code index labels it, covering no class."""
-    row = get_index().parties.get(population.total)
-    label = row.label if row is not None and row.label else population.total
     return WholeReading(
-        axis=axis, members=(population.total,), total=population.total, label=label, whole_of=()
+        axis=axis,
+        members=(population.total,),
+        total=population.total,
+        label=total_label(population.total),
+        whole_of=(),
     )
 
 

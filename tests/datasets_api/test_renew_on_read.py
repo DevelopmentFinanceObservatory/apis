@@ -9,6 +9,7 @@ from __future__ import annotations
 import dataclasses
 import functools
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -25,6 +26,7 @@ from datasets_api.operations.worker import OperationTransientFailure, run_operat
 from datasets_api.store_errors import DatasetsStoreUnavailable
 
 from ._deps_doubles import settings_with
+from ._operation_store import CutInOperationStore, cut_in_task_client, cutting_in
 from ._version_record_store import FakeVersionRecordDatasetStore
 from .test_analysis_summed_roots import _aggregate, _post, _rig
 from .test_render_ahead import _captured_deps
@@ -192,7 +194,7 @@ def test_a_failing_operation_store_or_task_client_never_fails_the_read(
         raise DatasetsStoreUnavailable("down")
 
     if failure == "operation_store":
-        monkeypatch.setattr(operations, "create_or_get", down)
+        monkeypatch.setattr(operations, "create_or_join", down)
     else:
         monkeypatch.setattr(tasks, "enqueue", down)
     answer = _post(client, tree)
@@ -366,3 +368,46 @@ def test_a_pinned_location_never_queues_a_renewal(tier: str, queued: int) -> Non
     renew_if_expiring(deps, location, subject_id="spec_a", content_version="cv_a")
 
     assert len(_renewals(operations, tasks)) == len(tasks.enqueued) == queued
+
+
+@pytest.mark.parametrize("row", ["lost_create", "done"])
+def test_a_read_queueing_before_anothers_create_leaves_one_create(row: str) -> None:
+    """Read A queues the renewal after read B started and before B's create, and A's create
+    is lost or its operation is done by then: B joins the row A wrote, a done one included,
+    and creates no second task."""
+    now = datetime(2026, 11, 20, 9, tzinfo=UTC)
+    operation_store = CutInOperationStore()
+    tasks = cut_in_task_client(row)
+    deps = SimpleNamespace(
+        settings=DatasetsBuildSettings(),
+        operation_store=operation_store,
+        task_client=tasks,
+        now=lambda: now,
+    )
+    aged = now - _INSIDE_THE_MARGIN
+    location = StoredArtifactLocation(
+        artifact_digest="sha256:" + "0" * 64,
+        rendering_key="rk",
+        rendering={},
+        media_type="text/csv",
+        size_bytes=1,
+        created_at=aged,
+        stored_at=aged,
+        tier="working",
+        bucket="bucket",
+        object_name="sha256:" + "0" * 64,
+    )
+    renew = functools.partial(
+        renew_if_expiring, deps, location, subject_id="spec_a", content_version="cv_a"
+    )
+    operation_store.cut_in = cutting_in(operation_store, tasks, renew, row=row)
+
+    renew()
+
+    assert len(tasks.enqueued) == 1
+    ((operation_id, _submission),) = tasks.enqueued
+    stored = operation_store.get(operation_id)
+    assert stored is not None
+    assert (stored.state, stored.submission_count) == (
+        ("done", 0) if row == "done" else ("pending", 0)
+    )

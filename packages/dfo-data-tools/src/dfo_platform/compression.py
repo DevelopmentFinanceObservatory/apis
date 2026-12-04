@@ -22,11 +22,20 @@ from __future__ import annotations
 
 import gzip
 import re
+from dataclasses import dataclass
+from typing import Any
 
 from starlette.datastructures import Headers, MutableHeaders
+from starlette.requests import Request
+from starlette.responses import Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from dfo_platform.static_response import accepts_gzip
+from dfo_platform.static_response import (
+    accepts_gzip,
+    encode_json_body,
+    not_modified,
+    serve_encoded_json,
+)
 
 COMPRESS_LEVEL = 1
 """Level 1 costs about a sixth of level 9's CPU time on these JSON bodies. Compression runs
@@ -99,6 +108,52 @@ def _encode(start: Message, body_message: Message, *, client_accepts_gzip: bool)
     headers["Content-Encoding"] = "gzip"
     headers["Content-Length"] = str(len(compressed))
     return {**body_message, "body": compressed}
+
+
+@dataclass(frozen=True, slots=True)
+class EncodedJSON:
+    """A JSON payload encoded ahead of its response, with the gzip body this layer would give
+    it: identity bytes, their strong ETag, and the gzip bytes where the client accepts gzip and
+    gzip saves bytes.
+
+    `encode_json` does the CPU work and holds no request, so a route can run it on a worker
+    thread and keep the event loop free; `respond` then answers on the loop with the headers
+    `BufferedGzipMiddleware` would set."""
+
+    identity: bytes
+    etag: str
+    gzip: bytes | None
+
+    def respond(self, request: Request, *, cache_control: str) -> Response:
+        """Answer the gzip body under the weak form of the ETag, else the identity body (a 304
+        where `If-None-Match` names the ETag), which the middleware then treats as any other
+        identity JSON response."""
+        if self.gzip is None or not_modified(request, self.etag):
+            return serve_encoded_json(
+                request, body=self.identity, etag=self.etag, cache_control=cache_control
+            )
+        return Response(
+            content=self.gzip,
+            media_type="application/json",
+            headers={
+                "ETag": f"W/{self.etag}",
+                "Cache-Control": cache_control,
+                "Vary": "Accept-Encoding, Origin",
+                "Content-Encoding": "gzip",
+            },
+        )
+
+
+def encode_json(payload: Any, *, accept_encoding: str) -> EncodedJSON:
+    """Encode `payload` as `dynamic_public_json` does, and gzip it as this layer would for a
+    client sending `accept_encoding`."""
+    body, etag = encode_json_body(payload)
+    compressed = None
+    if len(body) >= MINIMUM_SIZE and accepts_gzip(accept_encoding):
+        compressed = gzip.compress(body, compresslevel=COMPRESS_LEVEL, mtime=0)
+        if len(compressed) >= len(body):
+            compressed = None
+    return EncodedJSON(identity=body, etag=etag, gzip=compressed)
 
 
 class BufferedGzipMiddleware:

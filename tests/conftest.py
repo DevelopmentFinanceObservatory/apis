@@ -2,6 +2,7 @@
 release, resolvekit, and a memory limit no test reads from its machine."""
 
 import contextlib
+import gc
 import importlib
 import importlib.util
 import os
@@ -19,6 +20,7 @@ from unittest.mock import patch
 import httpx
 import pytest
 
+import dfo_platform.heap as heap_module
 import graph_release.context as release_context_module
 import origin_catalogue.service as catalogue_service_module
 from graph_release.context import URI_ENV_VAR, bound_release, bound_served_release
@@ -51,6 +53,9 @@ _SESSION_RELEASE_DIR = Path(tempfile.mkdtemp(prefix="session-graph-release-"))
 os.environ[URI_ENV_VAR] = (_SESSION_RELEASE_DIR / "releases").as_uri()
 # Every bundle render links to the public website origin, which the surfaces require.
 os.environ.setdefault("DFO_PUBLIC_SITE_URL", "https://site.example")
+# A test worker starts thousands of apps over one large heap, and the startup freeze's full
+# collection costs each of them 0.6 to 0.8 s there. The freeze tests turn it on.
+os.environ["DFO_FREEZE_HEAP"] = "false"
 
 # Surfaces acquire the catalogue and release services at construction, some during collection,
 # so both are in place for the whole session. Tests of either service isolate its singleton.
@@ -332,6 +337,23 @@ def _fresh_member_groups() -> Iterator[None]:
     double resolved under the same stamp key."""
     shared_enumerator().clear()
     yield
+
+
+@pytest.fixture(autouse=True)
+def _fresh_heap() -> Iterator[None]:
+    """Start and end each test with no heap freeze held and no refreeze due
+    (`dfo_platform.heap`), so a freeze assertion does not depend on test order."""
+    _release_heap()
+    yield
+    _release_heap()
+
+
+def _release_heap() -> None:
+    if heap_module._freezers:
+        gc.unfreeze()
+    heap_module._freezers = 0
+    heap_module._due = False
+    heap_module._last_freeze = 0.0
 
 
 @pytest.fixture(autouse=True)

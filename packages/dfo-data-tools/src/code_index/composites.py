@@ -674,10 +674,15 @@ def _checks(index: CodeIndex) -> _Checks:
     return _Checks()
 
 
-def _forget(checks: weakref.ReferenceType[_Checks], key: int) -> None:
-    """Drop the entry `key` from `checks`, unless its code index has gone with it."""
+def _forget(
+    checks: weakref.ReferenceType[_Checks], key: int, partner: list[weakref.finalize]
+) -> None:
+    """Drop the entry `key` from `checks`, unless its code index has gone with it, and detach
+    the code index's finalizer of the pair (`partner`)."""
     if (held := checks()) is not None:
         held.pop(key, None)
+    for finalizer in partner:
+        finalizer.detach()
 
 
 def population_check(index: CodeIndex, coverage: CoverageIndex) -> PopulationCheck:
@@ -692,9 +697,13 @@ def population_check(index: CodeIndex, coverage: CoverageIndex) -> PopulationChe
     .unlisted`): the check fails closed.
 
     Built once per pair of indexes: memoised per code index (`per_index`), then per coverage
-    index within it by `id`. Each coverage index carries one finalizer per code index it was
-    checked against, which drops its entry when the coverage index is collected; the code
-    index's own memo goes with the code index, which the finalizer holds weakly. The release
+    index within it by `id`. Each pair checked carries two finalizers while both indexes live:
+    one on the coverage index, which drops its entry when the coverage index is collected, and
+    one on the code index, which detaches the first when the code index is collected, since a
+    coverage index taken over by later releases (`graph_release.service.ViewReuse`) outlives
+    the code indexes it met. Whichever index goes first detaches the other's finalizer, so
+    neither index gathers finalizers of the pairs it outlived. The code index's own memo goes
+    with the code index, which the finalizers hold weakly. The release
     service builds it when a release opens (`graph_release.service.build_release_views`), so
     a request reads it from the memo. The mint and Search refuse a composite reading an
     unavailable population (`PopulationCheck.refusal`)."""
@@ -704,7 +713,9 @@ def population_check(index: CodeIndex, coverage: CoverageIndex) -> PopulationChe
     if found is None:
         found = _population_check(index, coverage)
         checks[key] = found
-        weakref.finalize(coverage, _forget, weakref.ref(checks), key)
+        partner: list[weakref.finalize] = []
+        forget = weakref.finalize(coverage, _forget, weakref.ref(checks), key, partner)
+        partner.append(weakref.finalize(index, forget.detach))
     return found
 
 

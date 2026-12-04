@@ -42,6 +42,7 @@ from search.engine.clients.graph import Facet
 from search.engine.config import SEARCH_MAX_CODE_PARTS, settings
 from search.engine.core import resolve_async
 from search.engine.entry import parsed as parsed_entry
+from search.engine.entry import raw_text as raw_text_entry
 from search.engine.extract import ExtractedEntity, Extraction
 from search.engine.interpretation import Interpretation
 from search.engine.qualifier_match import QualifierTie
@@ -480,7 +481,6 @@ class _ExtractLLM(_BindLLM):
 
 _STAMP = IndexStamp(
     graph_endpoint="https://fake.example",
-    exported_at="2026-10-13T00:00:00Z",
     code_counts={},
     statvar_shape_counts={},
     content_hash="",
@@ -1560,6 +1560,87 @@ def test_a_code_two_named_sources_hold_offers_each_as_the_only_included_source(
     assert ids.status == "definite"
     assert crs.status == "no_data"
     assert crs.no_data.reason != "source_code_ambiguous"
+
+
+class _NoModel:
+    """A binder and model that refuse every call, counting them."""
+
+    name = "none"
+    model = "none"
+    reads_query_text = False
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def _refuse(self) -> AssertionError:
+        self.calls += 1
+        return AssertionError("a model call while restating a placeholder")
+
+    async def read_quantity(self, request, *, llm):
+        raise self._refuse()
+
+    async def bind(self, request, *, llm):
+        raise self._refuse()
+
+    async def rate_words_stated(self, request, *, llm):
+        raise self._refuse()
+
+    async def generate_structured(self, *, prompt, system, schema):
+        raise self._refuse()
+
+
+@pytest.mark.parametrize("door", ["parsed", "raw_text"])
+def test_an_ambiguous_codes_entry_rebuilds_it_with_no_model_call(door, monkeypatch, bind_catalogue):
+    """A source_code_ambiguous part's entry, posted verbatim, resolves its form again with
+    no model call and rebuilds the part exactly, its options and entry included, whether
+    the part was asked on the parsed door, both holders named, or on the raw-text door,
+    the code alone."""
+    rows = [
+        ProvenanceRow(
+            id=ref,
+            data_commons=DFO,
+            source=SourceRef(ref=f"dc/s/{label}", label=label),
+            name=label,
+            url="https://example.org",
+        )
+        for ref, label in ((_IDS, "IDS"), (_CRS, "CRS"))
+    ]
+    bind_catalogue(FakeCatalogue(provenances={row.id: row for row in rows}))
+
+    def two_holders():
+        return _TwoHolderIndex(get_index())
+
+    # Each door reads the index for the code it compiles.
+    monkeypatch.setattr(parsed_entry, "get_index", two_holders)
+    monkeypatch.setattr(raw_text_entry, "get_index", two_holders)
+    if door == "parsed":
+        answer = _answer(
+            ParsedPart(
+                variable_text="debt service",
+                entities=[ParsedEntity(text="Kenya")],
+                source_code=_DEGG,
+                sources=[SourceMention(ref=_IDS), SourceMention(ref=_CRS)],
+            ),
+            monkeypatch,
+        )
+    else:
+        answer = _answer(
+            RawTextInput(query=f"{_DEGG} for Kenya"), monkeypatch, _ExtractLLM(_DEGG, "Kenya")
+        )
+    assert answer.no_data.reason == "source_code_ambiguous"
+    assert answer.no_data.options
+    assert answer.entry is not None and answer.entry.form is not None
+
+    model = _NoModel()
+    rebuilt = _answer(
+        DatasetResubmitInput(entries=[answer.entry]),
+        monkeypatch,
+        cast("_BindLLM", model),
+        binder=cast("Binder", model),
+    )
+
+    assert model.calls == 0
+    assert rebuilt.model_dump(exclude={"timing_ms"}) == answer.model_dump(exclude={"timing_ms"})
 
 
 @pytest.mark.parametrize(

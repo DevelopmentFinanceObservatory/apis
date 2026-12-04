@@ -69,7 +69,14 @@ from .test_pin_door import FakeArtifactReferenceWriter
 # --- Backpressure on the read executor ---
 
 
-def test_backpressure_refuses_503_retryable_when_executor_is_already_at_capacity() -> None:
+@pytest.mark.parametrize(
+    "path",
+    ["/api/datasets/spec_a/cv1", "/api/datasets/spec_a/cv1/definition"],
+    ids=["snapshot", "definition"],
+)
+def test_backpressure_refuses_503_retryable_when_executor_is_already_at_capacity(
+    path: str,
+) -> None:
     store = FakeArtifactStore()
     location = _store_and_locate(store, b"backpressure-data")
     reader = FakeSnapshotReader(
@@ -95,7 +102,7 @@ def test_backpressure_refuses_503_retryable_when_executor_is_already_at_capacity
     with client:
         first_thread = threading.Thread(
             target=contextvars.copy_context().run,
-            args=(lambda: first_response.append(client.get("/api/datasets/spec_a/cv1")),),
+            args=(lambda: first_response.append(client.get(path)),),
         )
         first_thread.start()
         # The first request holds the sole executor slot and backpressure permit.
@@ -103,7 +110,7 @@ def test_backpressure_refuses_503_retryable_when_executor_is_already_at_capacity
             "first request never reached the blocking spec reader"
         )
 
-        resp = client.get("/api/datasets/spec_a/cv1")
+        resp = client.get(path)
 
         assert resp.status_code == 503
         assert resp.headers["retry-after"] == "1"

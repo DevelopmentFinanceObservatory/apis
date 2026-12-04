@@ -19,6 +19,14 @@ Reads run on the surface's read executor (`datasets_api.deps`). Full capacity or
 shutdown returns retryable 503 `SnapshotBackpressure`. A broken executor logs and
 raises an error mapped to 500.
 
+The door also serves `GET /api/datasets/{id}/{content_version}/definition`, the stored
+version's `definition` with its `identity` (`read_version_definition`). It reads the version as
+the snapshot route does, under the same served ids and revocations, and refuses as it does:
+`spec_not_found`, `identity_quarantined`, `snapshot_not_found` and `snapshot_revoked`. It
+lists no artifact, so it answers while the version is stored, after its working files expire,
+where the snapshot route answers `artifact_expired`. It rebuilds nothing and is a lookup, so it
+logs no `datasets.delivery` line.
+
 It mounts after the meta door. Its `dfo_spec_id` converter accepts only
 `spec_` ids, so operation ids cannot match its route.
 """
@@ -29,10 +37,11 @@ import functools
 import logging
 from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
-from typing import cast
+from typing import Literal, cast
 
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field
 
 from artifact_store import Tier
 from code_index.query import CodeIndex
@@ -66,7 +75,12 @@ from datasets_api.manifest import (
     stored_manifest_facts,
     stored_output_profile,
 )
-from datasets_api.manifest_models import FILE_FACTS_CONTEXT, FactsKey, Manifest
+from datasets_api.manifest_models import (
+    FILE_FACTS_CONTEXT,
+    DefinitionModel,
+    FactsKey,
+    Manifest,
+)
 from datasets_api.move_facts import serving_facts_stamp, stored_judged
 from datasets_api.output_options import derive_output_options
 from datasets_api.refusals import classify_datasets_refusal
@@ -89,6 +103,7 @@ from datasets_api.timings import door_call, run_with_timings
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
 from dfo_platform.build import build_commit
 from dfo_platform.doors import DoorContribution, route_registry_endpoints
+from graph_release.context import current_release
 from spec_registry import IdentityQuarantined
 from spec_registry.reader import SpecReader
 
@@ -112,6 +127,7 @@ def _stored_snapshot_manifest(
         capability_version=DATASETS_CAPABILITY_VERSION,
         build=build_commit(),
         code_index_stamp=code_index.stamp,
+        exported_at=current_release().exported_at,
         declarations=code_index.declarations,
         settings=settings,
     )
@@ -483,6 +499,58 @@ def read_snapshot_currency(
     return _stored_snapshot_manifest(stored.version, settings=settings, code_index=code_index)
 
 
+class VersionDefinition(BaseModel):
+    """The definition a stored dataset version was minted from."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    schema_version: Literal[1] = 1
+    spec_id: str = Field(description="the id the request named")
+    content_version: str
+    definition: DefinitionModel = Field(
+        description=(
+            "the definition the version was minted from. Its `spec_id` is the id the version "
+            "was minted under: the served id when the version was recorded under it, otherwise "
+            "the requested id"
+        )
+    )
+
+
+def read_version_definition(
+    *,
+    id: str,
+    content_version: str,
+    spec_reader: SpecReader,
+    snapshot_reader: SnapshotReader,
+    now: Clock,
+) -> VersionDefinition:
+    """The stored `definition` of the version at `content_version`, read under the served ids
+    bound to `id` as the snapshot route reads it (`read_under_served_id`). It lists no
+    artifact, so a version whose working files aged out answers while it is stored.
+
+    Raises:
+        SpecNotFound: `id` is not registered.
+        IdentityQuarantined: `id`, or a served id bound to it, is quarantined.
+        SnapshotNotFound: No served id records the version.
+        SnapshotRevoked: The version, or its base version, is revoked under `id` or a served
+            id bound to it.
+    """
+
+    def _read(subject_id: str, subject_ids: tuple[str, ...]) -> DefinitionModel:
+        stored = read_stored_version(
+            id=subject_id,
+            content_version=content_version,
+            spec_reader=None,
+            snapshot_reader=snapshot_reader,
+            now=now(),
+            revoked_under=subject_ids,
+        )
+        return stored_manifest(stored.version).definition
+
+    definition = read_under_served_id(id=id, spec_reader=spec_reader, read=_read)
+    return VersionDefinition(spec_id=id, content_version=content_version, definition=definition)
+
+
 def build_snapshot_door(*, deps: DepsCell) -> DoorContribution:
     """Build the snapshot door over the surface's dependency cell. Reads run on the read
     executor."""
@@ -532,6 +600,31 @@ def build_snapshot_door(*, deps: DepsCell) -> DoorContribution:
                 ),
                 headers=no_store_headers(server_timing=call.server_timing),
             )
+        )
+
+    @router.get(
+        "/api/datasets/{id:dfo_spec_id}/{content_version}/definition",
+        response_model=VersionDefinition,
+    )
+    async def get_version_definition(id: str, content_version: str) -> JSONResponse:
+        current = deps.get()
+        with door_call("version_definition", logger=logger) as call:
+            answer = await current.read_executor.run(
+                functools.partial(
+                    run_with_timings,
+                    read_version_definition,
+                    call.timings,
+                    id=id,
+                    content_version=content_version,
+                    spec_reader=current.spec_reader,
+                    snapshot_reader=current.snapshot_reader,
+                    now=current.now,
+                ),
+                refuse=SnapshotBackpressure,
+            )
+        return JSONResponse(
+            answer.model_dump(mode="json"),
+            headers=no_store_headers(server_timing=call.server_timing),
         )
 
     return DoorContribution(

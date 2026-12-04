@@ -13,6 +13,7 @@ from assembler.catalogue import (
     load_release,
 )
 from assembler.catalogue.constraints import CONSTRAINT_REGISTRY
+from assembler.limits import COMPONENT_SERIES_LIMIT
 
 _MEMBERS = ("line_chart", "bar_chart", "table", "stat_card", "note_narration", "source_card")
 _GRAMMAR_MEMBERS = _MEMBERS
@@ -25,7 +26,7 @@ def test_load_release_is_not_run_at_import_time():
 
 def test_load_release_populates_every_pinned_field(catalogue_dir):
     release = load_release(catalogue_dir=catalogue_dir)
-    assert release.catalog_version == "2026.12.1"
+    assert release.catalog_version == "2026.12.2"
     assert release.schema_version == 1
     assert release.envelope_schema["$id"].endswith("envelope.schema.json")
     assert set(release.component_schemas) == set(_MEMBERS)
@@ -46,6 +47,9 @@ def test_load_release_populates_every_pinned_field(catalogue_dir):
     assert release.retry_modes["schema_invalid"] == "correct_and_retry"
     assert release.retry_modes["release_mismatch"] == "retry_after_delay"
     assert release.line_chart_max_series == 8
+    assert release.table_max_rows == 2_000
+    assert release.max_points_per_series == 500
+    assert release.chart_max_series == 50
 
 
 def _without_array_cap(schema):
@@ -101,6 +105,64 @@ def test_a_release_without_a_line_chart_schema_fails_to_build(release, schemas):
     without = {member: schema for member, schema in held.items() if member != "line_chart"}
     with pytest.raises(CatalogueShapeError):
         dataclasses.replace(release, **{schemas: without})
+
+
+def _with_bar_points_cap(schemas, cap):
+    bar = schemas["bar_chart"]
+    series = bar["$defs"]["bar_series"]
+    points = {**series["properties"]["points"], "maxItems": cap}
+    bar_series = {**series, "properties": {**series["properties"], "points": points}}
+    return {**schemas, "bar_chart": {**bar, "$defs": {**bar["$defs"], "bar_series": bar_series}}}
+
+
+def _with_line_points_cap(schemas, cap):
+    line = schemas["line_chart"]
+    series = line["$defs"]["series"]
+    points = {**series["properties"]["points"], "maxItems": cap}
+    line_series = {**series, "properties": {**series["properties"], "points": points}}
+    return {**schemas, "line_chart": {**line, "$defs": {**line["$defs"], "series": line_series}}}
+
+
+def _with_series_cap(schemas, member, cap):
+    schema = schemas[member]
+    series = {**schema["properties"]["series"], "maxItems": cap}
+    return {**schemas, member: {**schema, "properties": {**schema["properties"], "series": series}}}
+
+
+def _without_table_rows_cap(schemas):
+    table = schemas["table"]
+    rows = {k: v for k, v in table["properties"]["rows"].items() if k != "maxItems"}
+    return {**schemas, "table": {**table, "properties": {**table["properties"], "rows": rows}}}
+
+
+@pytest.mark.parametrize(
+    "reshape",
+    [
+        pytest.param(
+            lambda schemas: _with_bar_points_cap(schemas, 499), id="bar-and-line-points-differ"
+        ),
+        pytest.param(_without_table_rows_cap, id="table-rows-without-maxItems"),
+        pytest.param(
+            lambda schemas: _with_bar_points_cap(_with_line_points_cap(schemas, True), True),
+            id="points-maxItems-a-bool",
+        ),
+        pytest.param(
+            lambda schemas: _with_series_cap(schemas, "bar_chart", 49),
+            id="bar-and-line-series-differ",
+        ),
+        pytest.param(
+            lambda schemas: _with_series_cap(
+                _with_series_cap(schemas, "bar_chart", COMPONENT_SERIES_LIMIT.cap - 1),
+                "line_chart",
+                COMPONENT_SERIES_LIMIT.cap - 1,
+            ),
+            id="series-below-the-assembler-cap",
+        ),
+    ],
+)
+def test_component_schemas_without_one_row_points_or_series_cap_fail_to_build(release, reshape):
+    with pytest.raises(CatalogueShapeError):
+        dataclasses.replace(release, component_schemas=reshape(release.component_schemas))
 
 
 def test_tolerant_intent_schemas_declare_no_required_fields(release):

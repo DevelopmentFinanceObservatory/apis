@@ -18,7 +18,6 @@ not import ``search.eval``.
 from __future__ import annotations
 
 import contextlib
-import threading
 from collections.abc import Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
@@ -29,6 +28,7 @@ import httpx
 import search.engine.config as config  # module-attribute access for runtime-resolved values
 from dc_sdmx import (
     Among,
+    ClaimedSlots,
     ContainedIn,
     EntityFilter,
     SdmxClient,
@@ -52,6 +52,7 @@ from dc_sdmx.client import (
     _pack_variable_chunks,
     _time_period_param,
 )
+from materialise.place_scope import AWAITED_RESERVE
 from origin_catalogue import DFO, current_catalogue
 from origin_catalogue.origins import UN_ID_PREFIX
 from search.engine.clients.graph import Facet
@@ -512,13 +513,38 @@ def _split_facet_ids_for_request(
 # ---------------------------------------------------------------------------
 
 
-SDMX_TOTAL_SEMAPHORE = threading.BoundedSemaphore(config.settings().sdmx_total_concurrency)
+def total_slots(total: int, chunk: int) -> ClaimedSlots:
+    """GET slots for a cap of `total` GETs in flight, `chunk` the width of one chunked call.
+    The reserve is `min(AWAITED_RESERVE, total - chunk, (total - 1) // 2)`: `AWAITED_RESERVE`,
+    or the slots beyond `chunk` when that is fewer, or the most that leaves a GET no caller
+    waits on a slot when that is fewer. Config validation requires `total` above `chunk` and at
+    least 3, so the reserve is at least 1. With `value = total - reserve`, `ClaimedSlots`
+    admits an ordinary GET while fewer than `value` are held, so the ordinary slots never fall
+    below `chunk`. It admits a claimed GET no caller waits on while fewer than `value` are held
+    and fewer than `total - 2 * reserve` (at least 1) are held by such claims. It admits a
+    claimed GET a caller waits on beyond `value` only while fewer than the slots those claims
+    hold plus `reserve` are held, and never beyond `total`. So `total` is reached only when
+    claims no caller waits on hold slots, and 16 ordinary GETs at the defaults block a waited
+    GET until one finishes."""
+    reserve = min(AWAITED_RESERVE, total - chunk, (total - 1) // 2)
+    return ClaimedSlots(total - reserve, reserve=reserve)
+
+
+SDMX_TOTAL_SEMAPHORE = total_slots(
+    config.settings().sdmx_total_concurrency,
+    config.settings().sdmx_chunk_concurrency,
+)
 """Process-wide SDMX GET limit shared by Search's two ``SdmxClient`` instances.
 
 Both live and materialise clients receive this semaphore, sized by
 ``SEARCH_SDMX_TOTAL_CONCURRENCY``. Its module-level identity survives config
 reloads. Tests can replace this attribute. ``threading.BoundedSemaphore``
 has no resize method.
+
+``SEARCH_SDMX_TOTAL_CONCURRENCY`` is the most GETs in flight, the reserve included: an
+explicit 16 means 16 in flight. A default place scope read
+(``materialise.place_scope``) runs its GET under a claim (``dc_sdmx.ClaimedSlots``); see
+``total_slots`` for what each kind of GET is admitted to.
 """
 
 

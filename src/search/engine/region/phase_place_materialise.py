@@ -231,7 +231,12 @@ from search.engine.shape import (
 from search.engine.source_code import pin_binding, unit_refusal
 from search.engine.source_scope import SourceScope
 from search.engine.unit.base_year import declared_base_year
-from search.engine.unit.bind import BoundUnitRequest, UnitDefaultPolicy, bind_unit_text
+from search.engine.unit.bind import (
+    BoundUnitRequest,
+    UnitDefaultPolicy,
+    UnitNotResolved,
+    bind_unit_text,
+)
 from search.engine.unit.conversion_catalogue import current_conversion_catalogue
 from search.engine.unit.refs import satisfies as _unit_satisfies
 from search.heading.departure_fact import UndirectedReading
@@ -1042,6 +1047,32 @@ def _group_stat_vars(
     )
 
 
+def _consulted_stat_vars(
+    state: ResolveState, group: Sequence[int], takers: Sequence[_Taker] = ()
+) -> list[str]:
+    """The StatVars of a presence read for `takers` and the capped shapes at `group`'s
+    indices (`_group_stat_vars`) whose scopes a decision of the request can read, in order:
+    the members a mint serves for each taker (`TakerStatVars.served`), which its place context
+    and resolve take, then the group's recalled members (`default_scope_stat_vars`), which
+    the status rule reads D over (`_plan_status`, `availability.has_data_where_asked`) and
+    which become a shape's own once it is answered. A taker's recalled members it does not
+    serve are read by no decision, so the read probes them."""
+    return list(
+        dict.fromkeys(
+            [
+                *(sv for taker in takers for sv in _stat_vars_of(state, taker).served),
+                *default_scope_stat_vars(
+                    [
+                        state.capped_shapes[i]
+                        for i in dict.fromkeys(group)
+                        if 0 <= i < len(state.capped_shapes)
+                    ]
+                ),
+            ]
+        )
+    )
+
+
 def _taker_key(taker: _Taker) -> tuple[int, tuple[str, ...], RoleKeys]:
     """The key `state.taker_stat_vars` holds `taker` under: its shape, bindings and role
     keys."""
@@ -1086,10 +1117,16 @@ def _lacks_presence(
     state: ResolveState, group: Sequence[int], takers: Sequence[_Taker] = ()
 ) -> bool:
     """Whether `state.default_presence` lacks a StatVar the presence read covers for
-    `takers` or the capped shapes at `group`'s indices (`_group_stat_vars`)."""
+    `takers` or the capped shapes at `group`'s indices (`_group_stat_vars`), or holds one it
+    consults (`_consulted_stat_vars`) unsettled (`ConsultedPresence.lacks`)."""
     known = state.default_presence
-    return known is None or any(
-        not known.covers(sv) for sv in _group_stat_vars(state, group, takers)
+    if known is None:
+        return True
+    consulted = _consulted_stat_vars(state, group, takers)
+    deciding = frozenset(consulted)
+    return any(
+        known.lacks(sv, consulted=sv in deciding)
+        for sv in dict.fromkeys([*consulted, *_group_stat_vars(state, group, takers)])
     )
 
 
@@ -1150,8 +1187,10 @@ async def _place_contexts(
     read covers each of them that takes a default scope whatever the capped menu holds at
     its index. When one does and `state.default_presence` still lacks one of their
     StatVars or of the group's, one presence read off-thread adds those it lacks
-    (`read_default_presence`), and the result becomes `state.default_presence`. Graph
-    errors propagate as retryable failures.
+    (`read_default_presence`), and the result becomes `state.default_presence`. The read
+    consults the StatVars a decision can read (`_consulted_stat_vars`) and probes the rest
+    of `_group_stat_vars`. Graph errors propagate as
+    retryable failures.
     """
     takers = [taker for taker in shapes if takes_default_scope(taker[0], taker[2])]
     await _read_taker_stat_vars(state, takers)
@@ -1164,6 +1203,7 @@ async def _place_contexts(
             graph=state.graph,
             sdmx=state.sdmx,
             stat_vars=_group_stat_vars(state, group, takers),
+            consulted=_consulted_stat_vars(state, group, takers),
             known=state.default_presence,
             deadline=state.deadline,
         )
@@ -1998,7 +2038,7 @@ def _start_alternates_presence_read(
         for i in plan.alt_indices
     ):
         return None
-    return _submit_alternates_presence_read(state, _group_stat_vars(state, plan.alt_indices))
+    return _submit_alternates_presence_read(state, plan.alt_indices)
 
 
 def _submit_alternates_read[T](read: Callable[..., T], /, **kwargs: object) -> Future[T] | None:
@@ -2023,6 +2063,7 @@ def _presence_after_listing(
     graph: EngineGraphClient,
     sdmx: EngineSdmxClient,
     stat_vars: list[str],
+    consulted: list[str],
     known: ConsultedPresence | None,
     deadline: float | None,
 ) -> ConsultedPresence:
@@ -2032,23 +2073,30 @@ def _presence_after_listing(
     if known is None and listing is not None:
         known = listing.result()
     return read_default_presence(
-        graph=graph, sdmx=sdmx, stat_vars=stat_vars, known=known, deadline=deadline
+        graph=graph,
+        sdmx=sdmx,
+        stat_vars=stat_vars,
+        consulted=consulted,
+        known=known,
+        deadline=deadline,
     )
 
 
 def _submit_alternates_presence_read(
-    state: ResolveState, stat_vars: list[str]
+    state: ResolveState, group: Sequence[int], takers: Sequence[_Taker] = ()
 ) -> Future[ConsultedPresence] | None:
-    """Submit the presence read of `stat_vars` (`_presence_after_listing`) on
-    `_ALTERNATES_POOL` (`_submit_alternates_read`), or return `None` when none is free. The
-    listing of Earth's countries started on that pool beside the elected shape's walk
-    (`state.alternates_listing`) gives its countries."""
+    """Submit the presence read of `takers` and the capped shapes at `group`'s indices
+    (`_presence_after_listing`, over `_group_stat_vars` and consulting
+    `_consulted_stat_vars`) on `_ALTERNATES_POOL` (`_submit_alternates_read`), or return
+    `None` when none is free. The listing of Earth's countries started on that pool beside
+    the elected shape's walk (`state.alternates_listing`) gives its countries."""
     return _submit_alternates_read(
         _presence_after_listing,
         listing=state.alternates_listing,
         graph=state.graph,
         sdmx=state.sdmx,
-        stat_vars=stat_vars,
+        stat_vars=_group_stat_vars(state, group, takers),
+        consulted=_consulted_stat_vars(state, group, takers),
         known=state.default_presence,
         deadline=state.deadline,
     )
@@ -2119,9 +2167,7 @@ async def _read_alternates_presence(
     if reason is None:
         if not _lacks_presence(state, others, list(takers.values())):
             return {}
-        read = _submit_alternates_presence_read(
-            state, _group_stat_vars(state, others, list(takers.values()))
-        )
+        read = _submit_alternates_presence_read(state, others, list(takers.values()))
         if read is None:
             reason = "no_capacity"
         else:
@@ -2142,6 +2188,15 @@ async def _read_alternates_presence(
             get_trace_id(),
         )
     return unread
+
+
+def unit_alternatives(refusal: UnitNotResolved) -> tuple[UnitAlternative, ...]:
+    """The currencies a `unit_not_resolved` refusal offers for `refusal`, the unit text's
+    unresolved reading, the first `SEARCH_MAX_UNIT_ALTERNATIVES` of them."""
+    return tuple(
+        UnitAlternative(currency=a.currency, label=a.label)
+        for a in refusal.alternatives[:SEARCH_MAX_UNIT_ALTERNATIVES]
+    )
 
 
 # Completes a constant-price phrase under a series-code pin without reading the
@@ -2179,21 +2234,20 @@ async def _phase_facet_requests(state: ResolveState) -> RegionResult | None:
                 else (lambda: declared_base_year(graph, deadline=deadline))
             ),
         )
+        bound_roles = frozenset(role for _, role in state.place.roles.roles)
         unit_outcome = await asyncio.to_thread(
-            bind_unit_text,
-            state.unit_text,
-            policy=policy,
-            bound_roles=frozenset(role for _, role in state.place.roles.roles),
+            bind_unit_text, state.unit_text, policy=policy, bound_roles=bound_roles
         )
         if unit_outcome.code == "unit_not_resolved":
-            return state.no_data(
+            refused = state.no_data(
                 "unit_not_resolved",
                 llm_usage=state.var_usage,
-                unit_alternatives=tuple(
-                    UnitAlternative(currency=a.currency, label=a.label)
-                    for a in unit_outcome.alternatives[:SEARCH_MAX_UNIT_ALTERNATIVES]
-                ),
+                unit_alternatives=unit_alternatives(unit_outcome),
             )
+            # A held code's part refuses `source_code_not_held` instead, which reads no unit.
+            if refused.no_data_reason != "unit_not_resolved":
+                return refused
+            return dataclasses.replace(refused, unit_bound_roles=bound_roles)
         if unit_outcome.code == "unit_request_unsupported":
             return _unsupported(
                 state,

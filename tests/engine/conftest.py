@@ -17,7 +17,7 @@ import pytest
 
 from code_index import shared as code_index_shared
 from dfo_platform import trace as _trace_mod
-from search.engine.region import related_read
+from search.engine.region import grounding, related_read
 from search.engine.retrieval import bound_values
 from tests import fixtures
 from tests.engine._request_log import checked_requests
@@ -119,6 +119,20 @@ def _settled[F: Future | asyncio.Future](future: F, read: Callable[[], Any]) -> 
     except Exception as exc:
         future.set_exception(exc)
     return future
+
+
+class _InlinePool:
+    """Runs each job on the thread that submits it and returns it settled."""
+
+    def submit(self, fn: Callable[..., Any], /, *args: Any, **kwargs: Any) -> Future[Any]:
+        return _settled(Future(), functools.partial(fn, *args, **kwargs))
+
+
+@pytest.fixture(autouse=True)
+def _label_reads_inline(monkeypatch: pytest.MonkeyPatch):
+    """Run an answer's label read (`grounding._LABEL_POOL`) as it is submitted, before the
+    types read beside it, so the doubles see the two in one order on every run."""
+    monkeypatch.setattr(grounding, "_LABEL_POOL", _InlinePool())
 
 
 @pytest.fixture(autouse=True)

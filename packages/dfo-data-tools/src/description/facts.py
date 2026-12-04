@@ -44,17 +44,18 @@ from description.stored import (
 )
 from dfo_platform.roles import FlowFamily
 
-SchemaVersion = Literal[1, 2, 3, 4, 5]
+SchemaVersion = Literal[1, 2, 3, 4, 5, 6]
 """A record's schema version. Version 2 adds `DimensionFacts.within_set`, version 3
 `SimpleUnit.deflation_basis`, version 4 `Step.reporters_summed` with the `reporters_summed`
-caveat it gives, and version 5 the `reporters_combined` caveat with
-`Step.reporters_combined` on the step whose result is the frame."""
+caveat it gives, version 5 the `reporters_combined` caveat with
+`Step.reporters_combined` on the step whose result is the frame, and version 6 the
+`change_left_out` caveat with `CaveatFact.reason`."""
 
-SCHEMA_VERSION: SchemaVersion = 5
+SCHEMA_VERSION: SchemaVersion = 6
 """The latest `schema_version` of the records this module defines. A record is stamped the
 lowest version that describes it (`lowest_schema_version`), so an image of an earlier version
 reads every record that holds nothing that version lacks. An earlier version's record reads
-here as version 5 with the members it lacks unset
+here as version 6 with the members it lacks unset
 (`datasets_api.description_store.upgraded_record`)."""
 
 Basis = Literal["mint", "publish", "backfill"]
@@ -170,11 +171,14 @@ def lowest_schema_version(
     caveats: Sequence[CaveatFact] | None,
 ) -> SchemaVersion:
     """The lowest schema version that describes a record holding `variables`, `series`,
-    `steps` and `caveats`: 5 when a caveat or step counts the reporting organisations a frame
+    `steps` and `caveats`: 6 when a caveat says a stat card left its change out
+    (`change_left_out`, with its `reason`), 5 when a caveat or step counts the reporting organisations a frame
     sets side by side (`reporters_combined`), 4 when a step sums the rows of several reporting
     organisations (`Step.reporters_summed`), 3 when a unit names whose prices deflated it
     (`SimpleUnit.deflation_basis`), 2 when a dimension is narrowed to a set
     (`DimensionFacts.within_set`), else 1."""
+    if any(caveat.kind == "change_left_out" for caveat in caveats or ()):
+        return 6
     if any(step.reporters_combined is not MISSING for step in steps) or any(
         caveat.kind == "reporters_combined" for caveat in caveats or ()
     ):
@@ -295,7 +299,11 @@ class CaveatFact(Stored):
     several reporting organisations (`Step.reporters_summed`). A `reporters_combined` caveat
     applies to the whole frame, whose rows set the figures of two or more such reporting
     organisations side by side with no value adding two of them, so it names nothing; its
-    `count` counts those reporting organisations, at least 2. `entities` holds every place a
+    `count` counts those reporting organisations, at least 2. A `change_left_out` caveat says a
+    stat card draws its headline without the change its intent asks for, and names the one or
+    two basis periods it concerns; its `reason` says why: `basis_unobserved` when those periods
+    hold no observed value, `change_undefined` when the change is undefined over them. No other
+    kind carries a `reason`. `entities` holds every place a
     coverage gap left without data, each one the request named, and the composer serves up to
     50 of them. A caveat naming entities
     names at most one series, so its entities and `count` are that series' own and a card that
@@ -308,12 +316,14 @@ class CaveatFact(Stored):
         "coverage_gap",
         "reporters_summed",
         "reporters_combined",
+        "change_left_out",
     ]
     series: list[Text] = Field(default_factory=list, max_length=50)
     entities: list[Text] = Field(default_factory=list)
     periods: list[Period] = Field(default_factory=list, max_length=50)
     step: StepId | None = None
     count: Count | None = None
+    reason: Literal["basis_unobserved", "change_undefined"] | MISSING = MISSING
 
     @model_validator(mode="after")
     def _names_a_target(self) -> Self:
@@ -326,6 +336,10 @@ class CaveatFact(Stored):
             raise ValueError("a caveat naming entities names at most one series")
         if self.kind == "reporters_summed" and self.step is None:
             raise ValueError("a reporters_summed caveat names the step that summed")
+        if self.kind == "change_left_out" and not 1 <= len(self.periods) <= 2:
+            raise ValueError("a change_left_out caveat names one or two basis periods")
+        if self.kind != "change_left_out" and self.reason is not MISSING:
+            raise ValueError("only a change_left_out caveat states a reason")
         return self
 
 

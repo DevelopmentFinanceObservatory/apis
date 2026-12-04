@@ -19,6 +19,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+import datasets_api.current as current
 from datasets_api.operation_store import LiveOperationStore
 from datasets_api.operations.dispatch import ENQUEUE_RECOVERY_SECONDS
 from datasets_api.operations.head_check import HEAD_CHECK_OPTIONS
@@ -112,7 +113,7 @@ class _GatedTaskClient(FakeTaskClient):
 class _Rig:
     """A minted spec behind the GET, with its head store, SDMX count and operation queue."""
 
-    def __init__(self, *, operation_store=None, task_client=None) -> None:
+    def __init__(self, *, operation_store=None, task_client=None, now=None) -> None:
         facets = {(_STAT_VAR, _RECIPIENT): [_FACET]}
         self.graph = _mutable_graph(facets)
         body_ref = {"text": _CSV_HEADER + _row(stat_var_ref=_STAT_VAR_REF, obs_value="1000")}
@@ -133,6 +134,7 @@ class _Rig:
             operation_store=self.operation_store,
             task_client=self.task_client,
             task_creates=self.task_creates,
+            now=now,
         )
         self.spec_id = _mint_one_spec(self.client)
         self.content_version = self.head_store.head_for(self.spec_id).content_version
@@ -331,9 +333,8 @@ def test_a_get_whose_create_outlasts_the_join_answers_and_leaves_it_to_recover()
 def test_stale_reads_against_a_failing_task_queue_all_answer_and_create_once():
     """Inside the recovery interval only the read that wrote the check hands off its task
     create, so a Cloud Tasks outage costs one short create per spec, and every read still
-    answers. The first read answers `pending` when it looks at its handed-off create before the
-    create fails, and `stale` when the failed create has already settled; the rest find the row
-    undispatched."""
+    answers. Every read states `pending`, since the submission is younger than the time its
+    create is given, whether or not the failed create has settled."""
     task_client = _RaisingTaskClient()
     rig = _Rig(task_client=task_client)
     rig.head_store.age_head(rig.spec_id, age=_PAST_INTERVAL)
@@ -342,8 +343,8 @@ def test_stale_reads_against_a_failing_task_queue_all_answer_and_create_once():
 
     assert [resp.status_code for resp in answers] == [200] * 5
     first, *rest = (resp.headers["x-dfo-freshness"] for resp in answers)
-    assert first in {"pending", "stale"}
-    assert rest == ["stale"] * 4
+    assert first == "pending"
+    assert rest == ["pending"] * 4
     rig.settle()
     assert task_client.calls == 1
 
@@ -431,26 +432,37 @@ def test_a_gzip_answer_carries_the_etag_weak_and_revalidates_on_it():
 
 
 def test_the_etag_moves_with_the_freshness_while_the_body_stays():
-    """A cache holding the `stale` answer revalidates to a 200 once the check is submitted, so it
-    never keeps `stale` for a head whose check is under way."""
+    """A cache holding the `stale` answer revalidates to a 200 once the check's task is created,
+    so it never keeps `stale` for a head whose check is under way. The store and the doors read
+    one clock, which the test moves."""
     task_client = _SwitchableTaskClient()
-    clock = {"t": datetime(2026, 11, 20, 9, tzinfo=UTC)}
+    offset = [timedelta(0)]
+
+    def now() -> datetime:
+        return datetime.now(UTC) + offset[0]
+
     rig = _Rig(
         task_client=task_client,
-        operation_store=LiveOperationStore(
-            store=FakeOperationDatasetStore(), now=lambda: clock["t"]
-        ),
+        operation_store=LiveOperationStore(store=FakeOperationDatasetStore(), now=now),
+        now=now,
     )
     rig.head_store.age_head(rig.spec_id, age=_PAST_INTERVAL)
     task_client.failing = True
-    # The first read hands off the create, which fails, so the next read finds it undispatched.
-    # The first answers `pending` or, when the failed create settles before it looks, `stale`.
-    assert rig.get(**_IDENTITY).headers["x-dfo-freshness"] in {"pending", "stale"}
+    # The first read hands off the create, which fails. Inside the recovery interval every read
+    # states the submission `pending`.
+    first = rig.get(**_IDENTITY)
+    inside = rig.get(**_IDENTITY)
+    assert [first.headers["x-dfo-freshness"], inside.headers["x-dfo-freshness"]] == [
+        "pending",
+        "pending",
+    ]
+    assert inside.headers["etag"] == first.headers["etag"]
+    task_client.failing = False
+    # The read past the recovery interval claims the retry of the lost create and states the
+    # row it claimed, still undispatched.
+    offset[0] += timedelta(seconds=ENQUEUE_RECOVERY_SECONDS + 1)
     stale = rig.get(**_IDENTITY)
     assert stale.headers["x-dfo-freshness"] == "stale"
-    task_client.failing = False
-    # The next read past the recovery interval retries the lost create.
-    clock["t"] += timedelta(seconds=ENQUEUE_RECOVERY_SECONDS + 1)
 
     pending = rig.get(**_IDENTITY, **{"if-none-match": stale.headers["etag"]})
 
@@ -458,3 +470,65 @@ def test_the_etag_moves_with_the_freshness_while_the_body_stays():
     assert pending.headers["x-dfo-freshness"] == "pending"
     assert pending.content == stale.content
     assert pending.headers["etag"] != stale.headers["etag"]
+    assert len(task_client.enqueued) == 1
+
+
+def test_a_read_that_claims_the_retry_states_the_row_at_the_claims_instant(monkeypatch):
+    """The check's submission is 29.8 s old when the read starts and 30.3 s old once the serve
+    has taken 0.5 s, when the read records it. The read claims the retry and states the row on
+    the clock that claim read, `stale`, not on the clock the serve started at."""
+    offset = [timedelta(0)]
+
+    def now() -> datetime:
+        return datetime.now(UTC) + offset[0]
+
+    task_client = _SwitchableTaskClient()
+    rig = _Rig(
+        task_client=task_client,
+        operation_store=LiveOperationStore(store=FakeOperationDatasetStore(), now=now),
+        now=now,
+    )
+    rig.head_store.age_head(rig.spec_id, age=_PAST_INTERVAL)
+    task_client.failing = True
+    assert rig.get(**_IDENTITY).headers["x-dfo-freshness"] == "pending"
+    rig.settle()
+    task_client.failing = False
+    offset[0] += timedelta(seconds=ENQUEUE_RECOVERY_SECONDS - 0.2)
+    serve_head = current._serve_head
+
+    def slow_serve(*args, **kwargs):
+        offset[0] += timedelta(seconds=0.5)
+        return serve_head(*args, **kwargs)
+
+    monkeypatch.setattr(current, "_serve_head", slow_serve)
+
+    resp = rig.get(**_IDENTITY)
+
+    assert resp.headers["x-dfo-freshness"] == "stale"
+    rig.settle()
+    assert len(task_client.enqueued) == 1
+
+
+def test_instances_with_skewed_clocks_state_one_label_for_one_row():
+    """Two instances share the check's row, one with its clock 35 s ahead. The row is 10 s old
+    on the database's clock, which both judge it on, so both state `pending`."""
+    database = {"offset": timedelta(0)}
+    operations = FakeOperationDatasetStore(clock=lambda: datetime.now(UTC) + database["offset"])
+    failing = _RaisingTaskClient()
+    first = _Rig(task_client=failing, operation_store=LiveOperationStore(store=operations))
+    ahead = _Rig(
+        task_client=failing,
+        operation_store=LiveOperationStore(store=operations),
+        now=lambda: datetime.now(UTC) + timedelta(seconds=35),
+    )
+    assert ahead.spec_id == first.spec_id
+    for rig in (first, ahead):
+        rig.head_store.age_head(rig.spec_id, age=_PAST_INTERVAL)
+    assert first.get().headers["x-dfo-freshness"] == "pending"
+    first.settle()
+    database["offset"] = timedelta(seconds=10)
+
+    labels = [rig.get().headers["x-dfo-freshness"] for rig in (first, ahead)]
+
+    assert labels == ["pending", "pending"]
+    assert failing.calls == 1

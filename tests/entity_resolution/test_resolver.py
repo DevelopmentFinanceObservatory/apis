@@ -26,6 +26,7 @@ from entity_resolution import (
     Ambiguous,
     EntityResolver,
     Group,
+    Matched,
     NotFound,
     NotHeld,
     Resolved,
@@ -605,9 +606,10 @@ def test_a_developing_countries_neighbour_keeps_its_own_reading(
 
 
 def test_gate_invariant_no_listed_survivor_falls_to_fallback_ladder(shared_resolver):
-    """Only a node listing the input as a name or alternate name can win the fallback ladder.
+    """A node that lists the input as a name or alternate name wins the fallback ladder.
 
-    Lagos resolves by alternate name. Nigria and Guinea Bissau remain NotFound.
+    Lagos resolves by alternate name. Nigria remains NotFound. A folded spelling of a listed
+    name can also win the ladder when no node lists the input.
     """
     graph = FakeGraphLookup(
         nodes={
@@ -621,17 +623,15 @@ def test_gate_invariant_no_listed_survivor_falls_to_fallback_ladder(shared_resol
     )
     resolver = EntityResolver(graph=graph, shared=shared_resolver)
 
-    results = _run(resolver.resolve(["Lagos", "Nigria", "Guinea Bissau"]))
+    results = _run(resolver.resolve(["Lagos", "Nigria"]))
 
-    lagos, nigria, guinea_bissau = results
+    lagos, nigria = results
     assert isinstance(lagos, Resolved)
     assert lagos.entity.dcid == "geoId/lagos"
     assert lagos.entity.kind == "place_other"
     assert lagos.entity.name == "Lagos State"
     assert isinstance(nigria, NotFound)
     assert _labels(nigria) == ("Nigeria",)
-    assert isinstance(guinea_bissau, NotFound)
-    assert _labels(guinea_bissau) == ("Guinea-Bissau",)
 
 
 def test_trailing_period_typo_recovers_via_the_article_and_punctuation_retry(shared_resolver):
@@ -1380,8 +1380,9 @@ def test_fallback_resolves_a_healthy_text_alongside_an_unnormalisable_one(shared
     assert isinstance(refused, NotFound)
 
 
-def test_fallback_resolves_only_the_spelling_the_answering_node_lists(shared_resolver):
-    """The normaliser keeps hyphens significant, so only the listed hyphenated name resolves."""
+def test_fallback_resolves_a_spaced_spelling_of_a_hyphenated_listed_name(shared_resolver):
+    """No node lists "Guinea Bissau" exactly, so the folded comparison admits Guinea-Bissau and
+    labels the match as its name."""
     graph = FakeGraphLookup(
         nodes={"country/GNB": {"typeOf": ("Country",), "name": ("Guinea-Bissau",)}},
         arcs={
@@ -1393,8 +1394,9 @@ def test_fallback_resolves_only_the_spelling_the_answering_node_lists(shared_res
 
     spaced, hyphenated = _run(resolver.resolve(["Guinea Bissau", "Guinea-Bissau"]))
 
-    assert isinstance(spaced, NotFound)
-    assert _labels(spaced) == ("Guinea-Bissau",)
+    assert isinstance(spaced, Resolved)
+    assert spaced.entity.dcid == "country/GNB"
+    assert spaced.matched == Matched(text="Guinea Bissau", matched_as="name")
     assert isinstance(hyphenated, Resolved)
     assert hyphenated.entity.dcid == "country/GNB"
 

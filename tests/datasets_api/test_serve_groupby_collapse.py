@@ -30,7 +30,7 @@ from datasets_api.description_record import served_record
 from datasets_api.description_store import read_description
 from datasets_api.version_store import LiveHeadStore
 from datasets_api.warnings import reporters_combined_message, reporters_summed_message
-from description.facts import CaveatFact
+from description.facts import SCHEMA_VERSION, CaveatFact
 from origin_catalogue import DFO, Catalogue
 from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from spec_registry.identity import recompute_identity
@@ -139,7 +139,6 @@ def _code_index() -> CodeIndex:
     return CodeIndex(
         stamp=IndexStamp(
             graph_endpoint="https://fixture.example.org",
-            exported_at="2026-09-15T00:00:00Z",
             code_counts={"testAxis": 2},
             statvar_shape_counts={},
             content_hash="sha256:fixture",
@@ -1112,7 +1111,7 @@ def test_a_frame_of_two_reporting_organisations_side_by_side_warns_reporters_com
             [CaveatFact(kind="reporters_combined", count=2)] if warned else []
         )
         if warned:
-            assert served.schema_version == 5
+            assert served.schema_version == SCHEMA_VERSION
 
 
 def _reporter_warnings(manifest: dict) -> list[dict]:

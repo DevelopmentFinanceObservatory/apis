@@ -75,8 +75,14 @@ Reading = Literal["members", "entity"]
 
 @dataclass(frozen=True, slots=True)
 class Matched:
-    """The listed text a result matched, and whether it is the entity's name, an alias, or a
-    code. A query alias ("EU countries") matches as `alias` with the text as asked."""
+    """What the input matched, as `text` and whether it matched the entity's name, an alias, or
+    a code.
+
+    `text` is the input as written for resolvekit and fallback matches, and the listed label
+    or synonym for code matches. A fallback match on a folded spelling still carries the input
+    as written. It matches a listed name once dashes, whitespace, soft hyphens, and
+    apostrophes are folded. A query alias ("EU countries") matches as `alias` with the text
+    as asked."""
 
     text: str
     matched_as: MatchedAs

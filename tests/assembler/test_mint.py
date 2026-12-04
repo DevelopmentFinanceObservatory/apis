@@ -367,7 +367,7 @@ def test_bar_chart_entity_mode_mints_the_shared_latest_observed_period(release):
     assert len(minted.component["series"]) == 3
     for one in minted.component["series"]:
         assert [point["period"] for point in one["points"]] == ["2021"]
-    assert minted.observed_periods == frozenset({"2021"})
+    assert minted.drawn_periods == {one.id: {"2021"} for one in bound}
 
     envelope = stamp_envelope(
         minted=minted, component_id="cmp_" + "c" * 20, revision=1, release=release
@@ -1022,8 +1022,7 @@ def test_table_preserves_status_for_a_missing_period(release):
     assert "value" not in missing_row
     observed_row = next(r for r in rows if r["period"] == "2021")
     assert observed_row["value"] == pytest.approx(310.0)
-    assert "2022" not in minted.observed_periods
-    assert "2021" in minted.observed_periods
+    assert minted.drawn_periods == {bound[0].id: {"2021"}}
     assert missing_row["series_id"] == bound[0].id
     assert observed_row["series_id"] == bound[0].id
 
@@ -1352,7 +1351,7 @@ def test_stat_card_with_no_valued_point_refuses_binding_invalid(release, resolve
     assert "no observed point" in excinfo.value.detail
 
 
-def test_observed_periods_excludes_missing_points(release, resolved_frame):
+def test_drawn_periods_exclude_missing_points(release, resolved_frame):
     series, bound = _resolve_and_bind(
         resolved_frame=resolved_frame,
         selectors=_malaria_selectors(),
@@ -1376,8 +1375,8 @@ def test_observed_periods_excludes_missing_points(release, resolved_frame):
         release=release,
         clock=_fixed_clock(),
     )
-    assert "2018" not in minted.observed_periods
-    assert "2015" in minted.observed_periods
+    assert "2018" not in minted.drawn_periods[bound[0].id]
+    assert "2015" in minted.drawn_periods[bound[0].id]
 
 
 def test_default_window_falls_back_to_frame_coverage(resolved_frame):
@@ -1423,7 +1422,7 @@ def test_note_narration_provenance_names_no_inputs_and_no_sources(release):
         clock=_fixed_clock(),
     )
     assert minted.provenance["inputs"] == []
-    assert minted.observed_periods == frozenset()
+    assert minted.drawn_periods == {}
     assert not set(DESCRIPTION_PROVENANCE_MEMBERS) & set(minted.provenance)
 
 

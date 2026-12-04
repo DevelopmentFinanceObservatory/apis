@@ -4,9 +4,13 @@ across one surface.
 The key holds the role keys the identity binds entities under, which elect the role
 class, and excludes the entities, because anchors do not change a StatVar population.
 Each entry carries the graph-generation stamp and expires at its `max_age_s`;
-a generation change clears the memo. This bounds possible staleness while
-avoiding repeated graph enumeration, which takes 2.6 to 5.3 seconds and about
-110 round trips for some populations.
+a generation change clears the memo. The key also holds the read identity of the
+caller's reader (`origin_catalogue.read_identity.ReadIdentity`): its backends, its
+generation stamp key, the bound catalogue build, and whether that build's walk table
+answers for the bound release, which a release serving the same views from another
+import can change. This bounds possible staleness while avoiding repeated graph
+enumeration, which takes 2.6 to 5.3 seconds and about 110 round trips for some
+populations.
 
 Single-flight derivation is per key. A miss derives on `_POPULATION_FLIGHTS`
 under its own deadline, `request_timeout_s` from when it starts, so the request
@@ -35,8 +39,9 @@ import search.engine.config as config  # module-attribute access for runtime-res
 from code_index.members import family_query_digest
 from dfo_platform.single_flight_cache import AlreadyInFlight, SingleFlightCache
 from graph_generation import UNKNOWN_GENERATION, GenerationProvider
-from graph_release.context import served_origin_key
+from graph_release.context import served_content_key
 from materialise import GraphReader
+from origin_catalogue.read_identity import ReadIdentity, reader_identity
 from search.engine.options.population import OptionsPopulation, options_population
 from search.engine.retrieval.bound_values import identity_query
 from search.models import BaseIdentity
@@ -61,13 +66,13 @@ def _population_key(identity: BaseIdentity) -> str:
     digest of its `identity_query` (`family_query_digest`), which carries the role keys,
     the dataset and the source scope the query elects under. These are the fields
     `options_population` reads. It deliberately excludes the entities bound under each role
-    key (see the module docstring). It holds the bound release (`served_origin_key`), whose
-    DFO variables a member walk reads."""
+    key (see the module docstring). It holds the bound release's content key
+    (`served_content_key`), whose DFO variables a member walk reads."""
     document: dict[str, object] = {
         "shape": identity.shape.model_dump(mode="json", exclude_none=True),
         "slots": [slot.model_dump(mode="json") for slot in identity.slots],
         "query": family_query_digest(identity_query(identity)).hex(),
-        "release": served_origin_key(),
+        "release": served_content_key(),
     }
     canonical = rfc8785.dumps(document)
     return hashlib.sha256(canonical).hexdigest()
@@ -108,13 +113,15 @@ class OptionsPopulationMemo:
         )
         if max_entries < 1:
             raise ValueError(f"max_entries must be at least 1, got {max_entries!r}")
-        self._cache: SingleFlightCache[str, OptionsPopulation] = SingleFlightCache(
-            maxsize=max_entries,
-            flight_timeout_s=config.settings().request_timeout_s,
-            executor=_POPULATION_FLIGHTS,
-            generation=generation,
-            clock=clock,
-            timeout_message=_FOLLOWER_DEADLINE_EXCEEDED_DETAIL,
+        self._cache: SingleFlightCache[tuple[ReadIdentity, str], OptionsPopulation] = (
+            SingleFlightCache(
+                maxsize=max_entries,
+                flight_timeout_s=config.settings().request_timeout_s,
+                executor=_POPULATION_FLIGHTS,
+                generation=generation,
+                clock=clock,
+                timeout_message=_FOLLOWER_DEADLINE_EXCEEDED_DETAIL,
+            )
         )
 
     def get_or_derive(
@@ -125,7 +132,8 @@ class OptionsPopulationMemo:
         deadline: float | None = None,
         join_inflight: bool = True,
     ) -> OptionsPopulation:
-        """Return the cached population or derive it on a miss.
+        """Return the cached population or derive it on a miss, keyed on the identity's
+        population key (`_population_key`) and the read identity of `graph`.
 
         Derivation refusals and infrastructure errors propagate and are never
         stored. `deadline` bounds this caller's wait, whether it started the
@@ -139,9 +147,10 @@ class OptionsPopulationMemo:
         if not self._enabled:
             return options_population(identity, graph, deadline=deadline)
 
+        read = reader_identity(graph)
         try:
             return self._cache.get_or_fetch(
-                _population_key(identity),
+                (read, _population_key(identity)),
                 lambda flight_deadline: options_population(
                     identity, graph, deadline=flight_deadline
                 ),
