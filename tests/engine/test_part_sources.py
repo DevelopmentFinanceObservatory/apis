@@ -225,7 +225,8 @@ def test_every_offered_row_of_a_question_answers_its_spec_and_measure():
     """ "ODA to Kenya in 2024" lists every dataset of its quantity in serving order. The
     answer's own DAC2a row is current and posts nothing; IATI is offered on its gross
     disbursements, marked as another measure; the others are greyed with their reason and no
-    request. Each offered row's request answers the row."""
+    request. Each offered row's request answers the row, and the part serialises with no
+    deprecated `dataset_options`."""
     (part,) = [_asked_part("ODA", _IN_2024, (_TO_KENYA,), _DAC2A_NET_ODA, _IATI_DISBURSEMENTS)]
 
     assert _menu(part) == [
@@ -243,6 +244,7 @@ def test_every_offered_row_of_a_question_answers_its_spec_and_measure():
     iati = _row(part, _IATI)
     assert (iati.measure_differs, iati.caveats) == (True, ["overlapping_reporters"])
     assert iati.years is not None and (iati.years.first, iati.years.last) == (2024, 2024)
+    assert "dataset_options" not in part.model_dump(mode="json")
     _assert_every_request_answers_its_row([part], 0)
 
 
@@ -650,8 +652,8 @@ def test_a_sibling_with_no_text_lists_nothing_and_a_long_one_posts_back():
     built = _with_sources(parts, [None, None])
 
     assert built[0].sources == []
-    assert [part.model_dump(exclude={"sources", "dataset_options", "entry"}) for part in built] == [
-        part.model_dump(exclude={"sources", "dataset_options", "entry"}) for part in parts
+    assert [part.model_dump(exclude={"sources", "entry"}) for part in built] == [
+        part.model_dump(exclude={"sources", "entry"}) for part in parts
     ]
     assert built[1].entry is None
 
@@ -873,8 +875,7 @@ def test_a_switch_and_back_on_one_of_two_merged_parts_keeps_both_menus(
     """DAC2a's ODA from the UK to Kenya and to Uganda answer one merged Spec. Switching
     Kenya to IATI and back merges the two again, Kenya carrying its origin and Uganda, its
     own origin, posting none, and each part posts its own answer before the merge beside
-    the other's rows, so both list the rows they listed first. Each list's deprecated `dataset_options` is its offered
-    equivalent rows."""
+    the other's rows, so both list the rows they listed first."""
     patch_coverage(
         monkeypatch,
         [
@@ -903,11 +904,6 @@ def test_a_switch_and_back_on_one_of_two_merged_parts_keeps_both_menus(
     assert [part.origin is not None for part in returned] == [True, False]
     assert [_menu(part) for part in returned] == [_menu(part) for part in first]
     assert [_rows(part) for part in returned] == [_rows(part) for part in first]
-    for part in returned:
-        offered = [row for row in part.sources if row.kind == "equivalent" and row.request]
-        assert [(option.dataset.ref, option.input) for option in part.dataset_options] == [
-            (row.key, row.request) for row in offered
-        ]
 
 
 def test_a_click_on_a_lone_part_keeps_two_merged_parts_as_they_were(
@@ -1385,7 +1381,6 @@ def test_a_no_data_part_beside_the_edited_part_lists_its_rows_again(
         assert kenya.origin == edited[0].origin
         assert isinstance(restated, ResubmitIdentityEntry)
         assert restated.excluded_sources == excluded
-    assert [option.input for option in edited[1].dataset_options] == offered
 
 
 def test_a_question_naming_a_dataset_offers_the_others_as_equivalent_rows(
