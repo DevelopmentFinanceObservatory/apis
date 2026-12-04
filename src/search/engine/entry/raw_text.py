@@ -1873,7 +1873,7 @@ def _with_organisations(
         )
         for words, targets in dict.fromkeys(named)
     ]
-    grounded = _ground_roles(query, added, extraction.variables)
+    grounded = _ground_roles(query, added, extraction.variables, origin="named_organisation")
     return extraction.model_copy(update={"entities": [*extraction.entities, *grounded]})
 
 
