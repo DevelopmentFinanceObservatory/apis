@@ -29,7 +29,7 @@ import re
 import unicodedata
 from collections import Counter
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from itertools import pairwise
 from typing import Literal
@@ -38,7 +38,11 @@ from pydantic import BaseModel, Field
 
 from code_index.shared import get_index, get_measure_index
 from code_index.tokens import Token, word_tokens
-from entity_resolution.pack import organisations_named
+from entity_resolution.pack import (
+    longest_geo_name_tokens,
+    names_a_geo_place,
+    organisations_named,
+)
 from search.engine.clients.llm import (
     LLM,
     AnyAgreement,
@@ -54,6 +58,7 @@ from search.engine.qualifier_match import label_runs
 from search.engine.response_cache_keys import normalise_query
 from search.engine.source_scan import (
     english_source_name,
+    item_refs,
     written_as_source,
 )
 from search.engine.source_scope import (
@@ -90,8 +95,29 @@ class Exclusion(BaseModel):
     )
 
 
+class SourceRequest(BaseModel):
+    phrase: str = Field(
+        description="The words naming where the numbers come from, copied verbatim from the "
+        "question."
+    )
+    items: list[ExcludedItem] = Field(
+        description="Each source or organisation the stretch names, in the order it names them."
+    )
+    edition: str = Field(
+        default="",
+        description="The words of the question naming one edition, release, vintage or year "
+        "of the source, copied verbatim; empty when the question asks for the source as a "
+        "whole.",
+    )
+
+
 class ExclusionRead(BaseModel):
     exclusions: list[Exclusion] = Field(description="Empty when nothing is left out.")
+    requests: list[SourceRequest] = Field(
+        default_factory=list,
+        description="Each stretch outside the exclusions that names a source or an "
+        "organisation. Empty when the question names none.",
+    )
 
 
 # An edit re-keys every recorded read, as a change to the models above does.
@@ -112,6 +138,8 @@ Copy each phrase character for character from the question. It starts at the neg
 In a contrast "not X but Y", the stretch is "not X", and Y is what the question asks for: "aid to Uganda not from France but from Germany" gives "not from France".
 
 List each thing a stretch leaves out as one item. Its kind is source for a dataset, database or statistical table (the CRS, DAC2a, the World Economic Outlook), organisation for a named body (the World Bank, the IMF, the Global Fund), and other for anything else, a longer thing an organisation's name only starts included: "without IMF credit" leaves out IMF credit, other. Mark publisher when the wording names the source or organisation as where the numbers come from. "excluding data from the CRS and DAC2a" leaves out the CRS and DAC2a, sources, as publishers. "excluding World Bank figures" leaves out the World Bank as a publisher, and "excluding the World Bank" leaves out the World Bank, an organisation, not as a publisher. "sans le SNPC et DAC2a" leaves out the Creditor Reporting System, with the words "SNPC", and DAC2a.
+
+Separately, report under requests every name of a dataset, database, statistical table or named body that the question writes outside its exclusions, wherever it stands: before the measure, after it or alone. Many questions have one. Each request is a stretch, copied character for character, that runs from the first word saying where the numbers come from, or from the name itself, to the end of the name and any words after it that only say "data"; it takes no measure, place, year or flow. Where the question asks for one edition, release, vintage or year of a source, copy those words verbatim into the request's edition: "GDP from the April 2025 World Economic Outlook" gives the edition "April 2025", "the latest WEO vintage" gives "latest vintage", "Kenya census 2019" gives the request "Kenya census 2019" with the edition "2019", and "CRS data" gives none. List each name in it as an item, as for an exclusion, and mark publisher when the wording or the name's place says the numbers come from it. "DAC2b OOF to Kenya" gives "DAC2b", a source as publisher. "IATI disbursements to Kenya" gives "IATI", a source as publisher. "CRS data on ODA to Kenya" gives "CRS data", the CRS a source as publisher. "ODA to Kenya excluding loans, from the CRS" gives "from the CRS" beside the exclusion "excluding loans". A source asked for beside an excluded body is a request even where it belongs to that body: "aid to Kenya, not from the OECD but from the CRS" gives "from the CRS" beside the exclusion "not from the OECD", and "aide au Kenya, pas de l'OCDE mais du SNPC" gives "du SNPC". "commitments from the CRS" gives "from the CRS". "APD au Kenya, données du SNPC" gives "données du SNPC", the Creditor Reporting System with the words "SNPC". "GDP of Ghana according to the IMF" gives "according to the IMF", an organisation as publisher, and "ODA reported to the DAC by Germany" gives "reported to the DAC", the DAC an organisation as publisher, since what is reported to it is its data. "Kenya census population" gives "Kenya census", a source. A dataset's title counts even where its words also describe what it measures, and a title an organisation's name opens is one source: "ONE Imputed Multilateral Sectors data for Kenya" gives "ONE Imputed Multilateral Sectors data", a source as publisher. Names joined in one stretch are one request with an item each: "Kenya census and UNHCR data" gives "Kenya census and UNHCR data", with the Kenya census, a source, and UNHCR, an organisation as publisher. A named body the question may read as a party to the flow, as giver, receiver, lender or borrower, is still a request, an organisation not marked publisher: "Ghana debt service to the World Bank" gives "the World Bank", "World Bank external debt owed to China" gives "World Bank", "ODA from the World Bank" gives "from the World Bank", since a flow from a body names it as the giver, and a body named at the head of the measure's words is a request too: "World Bank core contributions" gives "World Bank", and "IMF GDP of Kenya" gives "IMF". "from" marks the publisher only before a dataset or table, or beside words that say the numbers are its data. A country, a group of countries such as "DAC countries", a sector or a kind of flow is no request. A name the question writes only inside an exclusion belongs to that exclusion alone.
 """
 
 # Enters every stored read's key, so an edit to the prompt or the schema reads afresh.
@@ -128,7 +156,9 @@ class ExcludedSource:
     by its bare name ("excluding the World Bank"), which may name the organisation as a party
     to the flow, and the parties the entity pack stores for an organisation (`parties`,
     `entity_resolution.pack.organisations_named`, read on its English name, else its words
-    less a leading "the"): IDA and IBRD for the World Bank."""
+    less a leading "the"): IDA and IBRD for the World Bank. `inside` says the query writes
+    the item inside the stretch's own phrase; an item it writes only elsewhere yields to a
+    request for the same source (`source_scan.scan_sources`)."""
 
     text: str
     name: str
@@ -137,6 +167,7 @@ class ExcludedSource:
     organisation: bool
     publisher: bool
     parties: frozenset[str] = frozenset()
+    inside: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -171,6 +202,10 @@ class QueryReading:
     text: str
     left_out: tuple[LeftOut, ...] = ()
     outside: int = 0
+    requests: tuple[SourceRequest, ...] = ()
+    requested: frozenset[tuple[str, str, tuple[tuple[frozenset[str], str, bool], ...]]] = (
+        frozenset()
+    )
 
     def compiled(self) -> tuple[object, ...]:
         """What the answer reads from this reading: the blanked text and, for each stretch,
@@ -181,9 +216,13 @@ class QueryReading:
         parties and, for an organisation, publisher flag of the sources it leaves out, in the
         order the source scope reads and caps them (`_excluded_sources`), which the source
         scope and the door's warnings read. Two readings that compile alike answer alike,
-        whatever English names their reads gave one source."""
+        whatever English names their reads gave one source. The requests compile as
+        `requested`: each phrase and edition casefolded with its items' references, kinds and
+        publisher flags (`source_scan.item_refs`), an item's casefolded English name in place
+        of its references when the reading had no source dictionary."""
         return (
             self.text,
+            self.requested,
             frozenset(
                 (
                     stretch.phrase,
@@ -593,7 +632,7 @@ def _excluded_sources(
             every = False
             continue
         order = (located.at is None, located.at or 0, source.refs, source.span.casefold())
-        named.append((order, source))
+        named.append((order, replace(source, inside=located.span is not None)))
     found: dict[tuple[str, ...], ExcludedSource] = {}
     for _, source in sorted(named, key=lambda pair: pair[0]):
         found.setdefault(source.refs, source)
@@ -636,6 +675,38 @@ def _resolved(
 
 
 def admit_exclusions(
+    query: str, read: ExclusionRead, *, sources: SourceDictionary | None = None
+) -> QueryReading:
+    """`query` read under `read`: its exclusions admitted and blanked (`_admit`), and its
+    source requests (`ExclusionRead.requests`) carried as the read gave them, which the source
+    scan locates in the blanked text (`source_scan.find_source_hits`)."""
+    reading = _admit(query, read, sources=sources)
+    if not read.requests:
+        return reading
+    return replace(
+        reading,
+        requests=tuple(read.requests),
+        requested=frozenset(
+            (
+                request.phrase.casefold(),
+                request.edition.casefold(),
+                tuple(
+                    (
+                        item_refs(sources, item.span, item.text)
+                        if sources is not None
+                        else frozenset({item.text.casefold()}),
+                        item.kind,
+                        item.publisher,
+                    )
+                    for item in request.items
+                ),
+            )
+            for request in read.requests
+        ),
+    )
+
+
+def _admit(
     query: str, read: ExclusionRead, *, sources: SourceDictionary | None = None
 ) -> QueryReading:
     """`query` with each stretch of `read` that passes admission blanked with ";", every
@@ -686,6 +757,7 @@ def admit_exclusions(
         return QueryReading(text=query)
     base = _base(query)
     normal = base.text
+    read = _places_kept(read, base.fold)
     (intake,) = part_scope_intakes(message=normal, part_texts=[normal])
     # Each stretch is quoted as first written, by its words casefolded, so one stretch the
     # query writes in two cases is quoted once.
@@ -819,6 +891,77 @@ def admit_exclusions(
         ),
         outside=outside,
     )
+
+
+def _places_kept(read: ExclusionRead, fold: Callable[[str], str]) -> ExclusionRead:
+    """`read` with each phrase ended before the places it names after what it leaves out
+    (`_place_tail`), so the blank never hides a place extraction reads as a party: "excluding
+    standard grants from France", read as leaving out "standard grants from France", is the
+    stretch "excluding standard grants" and France stays in the query. A place an item names
+    alone is what that item leaves out and stays in its phrase: "excluding France", "except to
+    Kenya and Uganda". An item's span is clipped to its phrase where the phrase is found
+    (`_locate`), so the stretch judges and quotes only the words before the place."""
+    exclusions = []
+    for exclusion in read.exclusions:
+        phrase = fold(exclusion.phrase)
+        cut = _place_tail(phrase, [fold(item.span) for item in exclusion.items])
+        exclusions.append(
+            exclusion
+            if cut is None
+            else exclusion.model_copy(update={"phrase": phrase[:cut].rstrip(" ,;:")})
+        )
+    return read.model_copy(update={"exclusions": exclusions})
+
+
+def _place_tail(phrase: str, spans: Sequence[str]) -> int | None:
+    """The offset in `phrase` where its place tail starts, else `None`. The tail runs to the
+    phrase's end and holds only function words (`FUNCTION_WORDS`) and names of countries and
+    regions (`entity_resolution.pack.names_a_geo_place`), at least one of them a place, and it
+    starts at a function word inside an item's span (`spans`, the items' words) that follows a
+    word of that span naming no place and no function: "from France" in "excluding standard
+    grants from France", read as "standard grants from France". Where the tail could start at
+    several words, it starts at the first."""
+    tokens = word_tokens(phrase)
+    longest = longest_geo_name_tokens()
+    for words in spans:
+        found = _find(words, phrase) if words else []
+        if not found:
+            continue
+        start, end = found[0]
+        content = False
+        for index, token in enumerate(tokens):
+            if token.start < start or token.start >= end:
+                continue
+            function = token.text.casefold() in FUNCTION_WORDS
+            if function and content and _places_only(phrase, tokens[index:], longest):
+                return token.start
+            content = content or not function
+    return None
+
+
+def _places_only(phrase: str, tokens: Sequence[Token], longest: int) -> bool:
+    """Whether `tokens`, the last words of `phrase`, are function words and place names alone,
+    at least one place among them, each place read as the longest name that starts at its
+    first word."""
+    places = 0
+    index = 0
+    while index < len(tokens):
+        if tokens[index].text.casefold() in FUNCTION_WORDS:
+            index += 1
+            continue
+        stop = next(
+            (
+                stop
+                for stop in range(min(len(tokens), index + longest), index, -1)
+                if names_a_geo_place(phrase[tokens[index].start : tokens[stop - 1].end])
+            ),
+            None,
+        )
+        if stop is None:
+            return False
+        places += 1
+        index = stop
+    return places > 0
 
 
 def _occurrences(

@@ -308,6 +308,7 @@
       measure: {family: weo.gdp_per_capita}
       provenance: {dataset: provenance/IMFWorldEconomicOutlook}
       entities: [{dcid: country/KEN, role: observationAbout}]
+      exclusions: {not_applied: [from the April 2025 World Economic Outlook]}
 
 - id: dq-weo-030
   query: 'parsed: GDP per capita of Kenya, in PPP'

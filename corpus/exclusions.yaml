@@ -254,6 +254,33 @@
       entities: [{dcid: DACOfficialDonors, role: origin}, {dcid: country/KEN, role: destination}]
       exclusions: {sources: [provenance/OECDCreditorReportingSystem], organisation_warnings: [], not_applied: []}
 
+- id: exclusion-crs-oda-kenya-excluding-loans
+  query: "CRS data on ODA to Kenya excluding loans"
+  why: 'The CRS is the source asked for, so "excluding loans" leaves out no source; the CRS answers and the loans exclusion is disclosed as not applied.'
+  tags: {theme: aid, entity: country, direction: destination_only, door: raw_text, dataset: named}
+  expect:
+    definite:
+      provenance: {origin: dfo, dataset: provenance/OECDCreditorReportingSystem}
+      exclusions: {sources: [], organisation_warnings: [], not_applied: [excluding loans]}
+
+- id: exclusion-oda-kenya-excluding-loans-from-crs
+  query: "ODA to Kenya excluding loans, from the CRS"
+  why: 'The source named after the exclusion is still the one asked for, so the CRS answers and only the loans exclusion is disclosed as not applied.'
+  tags: {theme: aid, entity: country, direction: destination_only, door: raw_text, dataset: named}
+  expect:
+    definite:
+      provenance: {origin: dfo, dataset: provenance/OECDCreditorReportingSystem}
+      exclusions: {sources: [], organisation_warnings: [], not_applied: [excluding loans]}
+
+- id: exclusion-apd-kenya-hors-prets-snpc
+  query: "APD au Kenya hors prêts, données du SNPC"
+  why: 'The SNPC, the French name of the CRS, is the source asked for, so "hors prêts" leaves out no source; the CRS answers and only the loans exclusion is not applied.'
+  tags: {theme: aid, entity: country, direction: destination_only, door: raw_text, dataset: named}
+  expect:
+    definite:
+      provenance: {origin: dfo, dataset: provenance/OECDCreditorReportingSystem}
+      exclusions: {sources: [], organisation_warnings: [], not_applied: [hors prêts]}
+
 - id: exclusion-aod-kenia-sin-crs
   query: "AOD a Kenia en 2022 sin los datos del CRS"
   why: '"sin los datos del CRS" leaves the CRS out as the publisher of the numbers, so the answer is DAC2a.'
