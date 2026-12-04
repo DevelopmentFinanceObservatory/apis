@@ -560,7 +560,7 @@ def _with_confirmed_sets(
 
 def _placeholder_region(entry: ResubmitPlaceholderEntry, index: int) -> RegionResult:
     """Build a no-data or unsupported region inline with zero graph and LLM calls, stating
-    the warnings the entry carries, the restated part's own."""
+    the warnings and the restatement the entry carries, the restated part's own."""
     warnings = tuple(entry.warnings)
     if entry.status == "no_data":
         assert entry.reason is not None, (
@@ -577,6 +577,7 @@ def _placeholder_region(entry: ResubmitPlaceholderEntry, index: int) -> RegionRe
             separate=entry.separate,
             origin=entry.origin,
             excluded_sources=frozenset(entry.excluded_sources),
+            restatement=entry.restatement,
         )
     assert entry.code is not None, (
         "ResubmitPlaceholderEntry's own validator requires code when status is unsupported"
@@ -590,6 +591,7 @@ def _placeholder_region(entry: ResubmitPlaceholderEntry, index: int) -> RegionRe
         timing_by_step={},
         earliest_index=index,
         separate=entry.separate,
+        restatement=entry.restatement,
         unsupported=Unsupported(
             code=entry.code,
             pointer="",

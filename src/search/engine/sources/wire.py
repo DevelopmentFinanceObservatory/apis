@@ -54,6 +54,7 @@ from search.models import (
     ResubmitCandidatesEntry,
     ResubmitEntry,
     ResubmitIdentityEntry,
+    ResubmitParsedEntry,
     ResubmitPlaceholderEntry,
     Spec,
     UnsupportedPart,
@@ -326,9 +327,12 @@ def _part_entry(
     (`_asked_identity`), with that Spec's groups, its assumptions, its `asked`, `origin`
     and `excluded`, so the door merges it again as it merged it here. A candidates
     part posts each reading it shows with its groups and `reading_assumptions`, and
-    `excluded`. A no_data or unsupported part posts a placeholder of its reason or code, a
-    no_data one carrying `origin` and `excluded`, which the door restates with no read and
-    no model call; a parsed entry of its restatement would bind it again. A no_data part a
+    `excluded`. A no_data or unsupported part posts a placeholder of its reason or code and
+    its restatement, a no_data one carrying `origin` and `excluded`, which the door
+    restates with no read and no model call; a parsed entry of its restatement would bind it again. A no_data part
+    that offers choices (`NoData.options`) posts its restatement as a parsed entry, since a
+    placeholder restates no choice: the door resolves it to the same refusal and options,
+    so a sibling's choice or source leaves the part's own choice open. A no_data part a
     dataset_resubmit identity entry answered posts that entry again, the identity and
     `asked` it posted with the origin the part carries, so an edit that answers no data
     stays editable (`RegionResult.posted_entry`)."""
@@ -376,6 +380,8 @@ def _part_entry(
                 "excluded_sources": sorted(excluded),
             }
         )
+    if isinstance(part, NoDataPart) and part.no_data.options and part.restatement is not None:
+        return ResubmitParsedEntry(part=part.restatement)
     warnings = _placeholder_warnings(part)
     if isinstance(part, NoDataPart):
         return ResubmitPlaceholderEntry(
@@ -387,6 +393,7 @@ def _part_entry(
             origin=origin,
             excluded_sources=sorted(excluded),
             warnings=warnings,
+            restatement=part.restatement,
         )
     unsupported = cast("UnsupportedPart", part)
     return ResubmitPlaceholderEntry(
@@ -396,6 +403,7 @@ def _part_entry(
         separate=part.separate,
         operations=operations,
         warnings=warnings,
+        restatement=part.restatement,
     )
 
 

@@ -19,7 +19,7 @@ from series_coverage.schema import RoleNames
 from tests.engine._binders import elected_reply
 from tests.engine._fake_coverage import patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient
-from tests.engine._harness import materialise_double_from_obs
+from tests.engine._harness import materialise_double_from_obs, with_member_arcs
 from tests.engine._quantity import NO_QUANTITY
 from tests.engine._search_app import search_app
 from tests.fixtures import FakeGraph, FakeLLM, _load_json, make_resolver
@@ -102,7 +102,9 @@ def _fertility_client(llm: FakeLLM | _ShapeZeroLLM | None = None) -> TestClient:
             resolver=make_resolver(graph),
             llm=llm or FakeLLM(),
             sdmx=FakeSdmxClient(),
-            materialise_graph=materialise_graph,
+            # The member arcs serve the mint's walk, which elects a resubmitted
+            # identity's members.
+            materialise_graph=with_member_arcs(materialise_graph, graph),
             materialise_sdmx=materialise_sdmx,
         ),
         raise_server_exceptions=False,
@@ -711,6 +713,100 @@ def test_an_ambiguous_currency_offers_each_alternative_and_each_option_binds_it(
     assert [o["data_query"]["parts"][0]["unit_text"] for o in no_data["options"]] == posted
     assert {tuple(o["mentions"]) for o in no_data["options"]} == {(unit_text,)}
     _assert_options_settle(client, no_data)
+
+
+def _resubmitted(client: TestClient, request: dict) -> list[dict]:
+    """The parts a dataset_resubmit `request` answers."""
+    response = client.post("/api/search/resolve", json={"input": request})
+    assert response.status_code == 200, response.text
+    return response.json()["parts"]
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [
+        {"variable_text": _FERTILITY, "entities": [{"text": "Congo"}]},
+        {"variable_text": _FERTILITY, "entities": [{"text": "Kenya"}], "unit_text": "kwachas"},
+    ],
+    ids=["entity", "currency"],
+)
+@pytest.mark.parametrize("sibling_posts", ["entry", "source"])
+def test_a_choice_stays_open_beside_a_siblings_entry(asked, sibling_posts):
+    """A part that asks for a choice keeps its options when another part's entry or one of
+    its source requests posts it beside them, and each option chosen there settles it."""
+    client = _fertility_client()
+    response = client.post(
+        "/api/search/resolve",
+        json={
+            "input": {
+                "kind": "parsed",
+                "parts": [asked, {"variable_text": _FERTILITY, "entities": [{"text": "Kenya"}]}],
+            }
+        },
+    )
+    assert response.status_code == 200, response.text
+    choosing, sibling = response.json()["parts"]
+    options = choosing["no_data"]["options"]
+    assert len(options) == 2
+    if sibling_posts == "entry":
+        request = {"kind": "dataset_resubmit", "entries": [choosing["entry"], sibling["entry"]]}
+    else:
+        request = next(row["request"] for row in sibling["sources"] if "request" in row)
+        assert request["entries"][0] == choosing["entry"]
+
+    rebuilt, kept = _resubmitted(client, request)
+    assert kept["status"] == "definite"
+
+    assert rebuilt["no_data"]["reason"] == choosing["no_data"]["reason"]
+    assert rebuilt["no_data"]["options"] == options
+    for option in rebuilt["no_data"]["options"]:
+        (chosen,) = option["data_query"]["parts"]
+        entries = [{"entry_kind": "parsed", "part": chosen}, request["entries"][1]]
+        answered, _ = _resubmitted(client, {"kind": "dataset_resubmit", "entries": entries})
+        again = answered.get("no_data") or {}
+        assert not set(option["mentions"]) & _asked(again), (option["label"], again)
+        assert not again.get("unit_alternatives"), (option["label"], again)
+
+
+# What a placeholder restates as a stub (C138): the outcome's own payload and the sentence
+# rendered from it, the timing of the rebuild, and the refs of rows the region bound.
+_STUB_FIELDS = frozenset(
+    {"no_data", "unsupported", "rendered_sentence", "sentence_plan", "timing_ms", "entity_refs"}
+)
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [
+        {"variable_text": _FERTILITY, "entities": [{"text": "Kenya"}], "source_code": "NOT.A.CODE"},
+        {"variable_text": "number of unicorns", "entities": [{"text": "Kenya"}]},
+        {"variable_text": _FERTILITY, "entities": [{"text": "Kenya"}], "unit_text": "per capita"},
+    ],
+    ids=["source-code-not-held", "variable-not-resolved", "unsupported-unit"],
+)
+def test_a_placeholder_entry_restates_its_part_with_its_restatement(asked):
+    """A refused part's placeholder entry, posted alone, rebuilds the part with the same
+    status, reason or code, warnings and restatement, its source code and unit text
+    included, so the part stays editable after a click on another part."""
+    client = _fertility_client()
+    response = client.post(
+        "/api/search/resolve", json={"input": {"kind": "parsed", "parts": [asked]}}
+    )
+    assert response.status_code == 200, response.text
+    (part,) = response.json()["parts"]
+    assert part["entry"]["entry_kind"] == "placeholder"
+
+    (rebuilt,) = _resubmitted(client, {"kind": "dataset_resubmit", "entries": [part["entry"]]})
+
+    def kept(answered: dict) -> dict:
+        return {key: value for key, value in answered.items() if key not in _STUB_FIELDS}
+
+    assert kept(rebuilt) == kept(part)
+    assert rebuilt["restatement"] == part["restatement"]
+    assert (rebuilt.get("no_data") or {}).get("reason") == (part.get("no_data") or {}).get("reason")
+    assert (rebuilt.get("unsupported") or {}).get("code") == (part.get("unsupported") or {}).get(
+        "code"
+    )
 
 
 def _entities(*names: str, role_text: str | None = None) -> list[dict]:

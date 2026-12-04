@@ -386,6 +386,13 @@ def test_a_no_observations_refusal_lists_the_sources_of_its_flagged_series():
     timing = response.diagnostics.timing_ms
     assert timing is not None and timing.by_step is not None and "sources" in timing.by_step
 
+    assert part.entry is not None
+    (restated,) = _respond(DatasetResubmitInput(entries=[part.entry]))
+    assert isinstance(restated, NoDataPart)
+    assert restated.no_data.reason == part.no_data.reason
+    assert restated.restatement == part.restatement
+    assert restated.restatement is not None
+
     iati = _row(part, _IATI)
     assert iati.status == "offered" and iati.request is not None
     (clicked,) = _definite(_respond(iati.request))
@@ -514,9 +521,9 @@ def _with_sources(parts: list[Part], own: Sequence[dict | None]) -> list[Part]:
 def test_every_other_part_posts_the_entry_that_reproduces_it_with_no_model_call():
     """A definite part of another spec posts its identity with its groups, operations,
     assumptions and origin; a part folded into this one posts the identity it was asked for
-    before the merge with its asked and no origin, being its own; a no_data or unsupported part posts a placeholder of
-    its reason or code with its operations, whether or not it has a restatement, so no row
-    of any part posts a parsed entry that would bind it again."""
+    before the merge with its asked and no origin, being its own; a no_data or unsupported
+    part posts a placeholder of its reason or code with its operations and its restatement,
+    where it has one, so no row of any part posts a parsed entry that would bind it again."""
     carried = _own_origin(_parts(_definite_payload("debt", _spec("s-debt", "debt")))[0])
     parts = _parts(
         _definite_payload("ODA", _spec("s-ODA")),
@@ -586,6 +593,7 @@ def test_every_other_part_posts_the_entry_that_reproduces_it_with_no_model_call(
                     "status": "no_data",
                     "reason": "no_observations",
                     "operations": [_RANK],
+                    "restatement": _HEALTH,
                 },
                 {
                     "entry_kind": "placeholder",
@@ -599,6 +607,7 @@ def test_every_other_part_posts_the_entry_that_reproduces_it_with_no_model_call(
                     "variable_text": "GDP in PPP dollars",
                     "status": "unsupported",
                     "code": "unit_request_unsupported",
+                    "restatement": _HEALTH,
                 },
             ],
             "raw_query": _QUERY,

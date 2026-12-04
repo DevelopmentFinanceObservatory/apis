@@ -1125,6 +1125,15 @@ class ResubmitPlaceholderEntry(StrictModel):
             "states none"
         ),
     )
+    restatement: ParsedPart | None = Field(
+        default=None,
+        exclude_if=_is_none,
+        description=(
+            "the restated part's own Part.restatement, which the rebuilt part carries "
+            "again unchanged, so the part stays editable as a parsed entry after a click "
+            "on another part. None, the default, restates none"
+        ),
+    )
 
     @model_validator(mode="after")
     def _check_status_reason_code_pairing(self) -> ResubmitPlaceholderEntry:
