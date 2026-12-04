@@ -42,6 +42,7 @@ from search.engine.clients.graph import Facet
 from search.engine.config import SEARCH_MAX_CODE_PARTS, settings
 from search.engine.core import resolve_async
 from search.engine.entry import parsed as parsed_entry
+from search.engine.entry import raw_text as raw_text_entry
 from search.engine.extract import ExtractedEntity, Extraction
 from search.engine.interpretation import Interpretation
 from search.engine.qualifier_match import QualifierTie
@@ -1588,9 +1589,12 @@ class _NoModel:
         raise self._refuse()
 
 
-def test_an_ambiguous_codes_entry_rebuilds_it_with_no_model_call(monkeypatch, bind_catalogue):
+@pytest.mark.parametrize("door", ["parsed", "raw_text"])
+def test_an_ambiguous_codes_entry_rebuilds_it_with_no_model_call(door, monkeypatch, bind_catalogue):
     """A source_code_ambiguous part's entry, posted verbatim, resolves its form again with
-    no model call and rebuilds the part exactly, its options and entry included."""
+    no model call and rebuilds the part exactly, its options and entry included, whether
+    the part was asked on the parsed door, both holders named, or on the raw-text door,
+    the code alone."""
     rows = [
         ProvenanceRow(
             id=ref,
@@ -1602,14 +1606,27 @@ def test_an_ambiguous_codes_entry_rebuilds_it_with_no_model_call(monkeypatch, bi
         for ref, label in ((_IDS, "IDS"), (_CRS, "CRS"))
     ]
     bind_catalogue(FakeCatalogue(provenances={row.id: row for row in rows}))
-    monkeypatch.setattr(parsed_entry, "get_index", lambda: _TwoHolderIndex(get_index()))
-    part = ParsedPart(
-        variable_text="debt service",
-        entities=[ParsedEntity(text="Kenya")],
-        source_code=_DEGG,
-        sources=[SourceMention(ref=_IDS), SourceMention(ref=_CRS)],
-    )
-    answer = _answer(part, monkeypatch)
+
+    def two_holders():
+        return _TwoHolderIndex(get_index())
+
+    # Each door reads the index for the code it compiles.
+    monkeypatch.setattr(parsed_entry, "get_index", two_holders)
+    monkeypatch.setattr(raw_text_entry, "get_index", two_holders)
+    if door == "parsed":
+        answer = _answer(
+            ParsedPart(
+                variable_text="debt service",
+                entities=[ParsedEntity(text="Kenya")],
+                source_code=_DEGG,
+                sources=[SourceMention(ref=_IDS), SourceMention(ref=_CRS)],
+            ),
+            monkeypatch,
+        )
+    else:
+        answer = _answer(
+            RawTextInput(query=f"{_DEGG} for Kenya"), monkeypatch, _ExtractLLM(_DEGG, "Kenya")
+        )
     assert answer.no_data.reason == "source_code_ambiguous"
     assert answer.no_data.options
     assert answer.entry is not None and answer.entry.form is not None

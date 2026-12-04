@@ -8,6 +8,8 @@ elect their one shape through a scripted bind."""
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 from contextlib import nullcontext as _no_catalogue
 
 import pytest
@@ -15,9 +17,12 @@ from fastapi.testclient import TestClient
 
 import origin_catalogue.service as catalogue_service_module
 from origin_catalogue import DFO, ProvenanceRow, SourceRef
+from search.engine.config import SEARCH_MAX_PARTS
 from search.engine.entry import placeholder_replay
 from search.engine.extract import ExtractedEntity, Extraction
 from search.engine.quantity_read import QuantityOutput
+from search.engine.region.result import RegionResult
+from search.models import ParsedPart, ResubmitPlaceholderEntry
 from series_coverage.schema import RoleNames
 from tests.engine._binders import elected_reply
 from tests.engine._fake_coverage import patch_coverage
@@ -778,19 +783,9 @@ _STUB_FIELDS = frozenset(
 )
 
 
-@pytest.mark.parametrize(
-    "asked",
-    [
-        {"variable_text": _FERTILITY, "entities": [{"text": "Kenya"}], "source_code": "NOT.A.CODE"},
-        {"variable_text": "number of unicorns", "entities": [{"text": "Kenya"}]},
-        {"variable_text": _FERTILITY, "entities": [{"text": "Kenya"}], "unit_text": "per capita"},
-    ],
-    ids=["source-code-not-held", "variable-not-resolved", "unsupported-unit"],
-)
-def test_a_placeholder_entry_restates_its_part_with_its_restatement(asked):
-    """A refused part's placeholder entry, posted alone, rebuilds the part with the same
-    status, reason or code, warnings and restatement, its source code and unit text
-    included, so the part stays editable after a click on another part."""
+def _refused_alone(asked: dict) -> tuple[dict, dict]:
+    """The one part the parsed door answers for `asked`, and that part rebuilt from its
+    entry posted alone."""
     client = _fertility_client()
     response = client.post(
         "/api/search/resolve", json={"input": {"kind": "parsed", "parts": [asked]}}
@@ -798,8 +793,41 @@ def test_a_placeholder_entry_restates_its_part_with_its_restatement(asked):
     assert response.status_code == 200, response.text
     (part,) = response.json()["parts"]
     assert part["entry"]["entry_kind"] == "placeholder"
-
     (rebuilt,) = _resubmitted(client, {"kind": "dataset_resubmit", "entries": [part["entry"]]})
+    return part, rebuilt
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [
+        {"variable_text": _FERTILITY, "entities": [{"text": "Kenya"}], "source_code": "NOT.A.CODE"},
+        {"variable_text": "number of unicorns", "entities": [{"text": "Kenya"}]},
+    ],
+    ids=["source-code-not-held", "variable-not-resolved"],
+)
+def test_a_read_decided_refusal_s_entry_rebuilds_it_exactly(asked):
+    """A refusal the reads decided posts its form, and its entry posted alone rebuilds
+    the part exactly, its timing aside: reason, terms, message, refs and entry."""
+    part, rebuilt = _refused_alone(asked)
+    assert "form" in part["entry"]
+
+    def untimed(answered: dict) -> dict:
+        return {key: value for key, value in answered.items() if key != "timing_ms"}
+
+    assert untimed(rebuilt) == untimed(part)
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [{"variable_text": _FERTILITY, "entities": [{"text": "Kenya"}], "unit_text": "per capita"}],
+    ids=["unsupported-unit"],
+)
+def test_a_placeholder_entry_restates_its_part_with_its_restatement(asked):
+    """A refused part whose placeholder carries no form, posted alone, comes back as its
+    stub with the same status, reason or code, warnings and restatement, its source code
+    and unit text included, so the part stays editable after a click on another part."""
+    part, rebuilt = _refused_alone(asked)
+    assert "form" not in part["entry"]
 
     def kept(answered: dict) -> dict:
         return {key: value for key, value in answered.items() if key not in _STUB_FIELDS}
@@ -1163,8 +1191,18 @@ def _rebuilt_as(part: dict, reason: str) -> dict:
 _CHOICE_KINDS = frozenset({"unit_not_resolved", "role_not_resolved"})
 
 
-@pytest.mark.parametrize("case", list(_CHOICE_CASES))
-@pytest.mark.parametrize("sibling_posts", ["entry", "source"])
+# A raw-text case answers one part, and the role sibling names no source, so only these
+# cases have a sibling listing a source request.
+_SOURCE_LISTING_CASES = ("entity-parsed", "currency-parsed", "source-parsed")
+
+
+@pytest.mark.parametrize(
+    ("case", "sibling_posts"),
+    [
+        *((case, "entry") for case in _CHOICE_CASES),
+        *((case, "source") for case in _SOURCE_LISTING_CASES),
+    ],
+)
 def test_a_choice_part_s_entry_rebuilds_it_beside_a_sibling_with_no_model_call(case, sibling_posts):
     """Every option kind's entry, posted verbatim beside its sibling's entry or in one of
     its sibling's source requests, rebuilds the part exactly, entry, restatement and
@@ -1181,8 +1219,7 @@ def test_a_choice_part_s_entry_rebuilds_it_beside_a_sibling_with_no_model_call(c
                 for row in p.get("sources") or ()
                 if "request" in row
             ]
-            if not requests:
-                pytest.skip(f"{case}: no sibling lists a source request")
+            assert requests, f"{case}: no sibling lists a source request"
             request = requests[0]
         assert request["entries"][0] == choosing["entry"]
         assert choosing["entry"]["entry_kind"] == "placeholder"
@@ -1233,3 +1270,157 @@ def test_a_replay_that_fails_restates_the_part_as_its_stub(monkeypatch: pytest.M
     assert rebuilt["entity_refs"] == []
     assert rebuilt["restatement"] == parts[0]["restatement"]
     assert kept["spec"]["spec_id"] == parts[1]["spec"]["spec_id"]
+
+
+def _stubbed(part: dict, reason: str) -> None:
+    """Assert `part` is the bare stub of `reason`: no options and no entity refs."""
+    assert part["no_data"]["reason"] == reason
+    assert not part["no_data"].get("options")
+    assert part["entity_refs"] == []
+
+
+def _with_form(entry: dict, form: dict) -> dict:
+    return {**entry, "form": form}
+
+
+def test_a_form_whose_replay_reaches_the_model_restates_the_stub():
+    """A placeholder whose form now resolves through a bind, as when data moved under the
+    session, comes back as the stub of its posted reason; the sibling keeps its answer."""
+    client, llm, (choosing, sibling) = _first_answer("entity-parsed")
+    llm.closed = True
+    entries = [_with_form(choosing["entry"], _KENYA_FERTILITY), sibling["entry"]]
+    rebuilt, kept = _resubmitted(client, {"kind": "dataset_resubmit", "entries": entries})
+    assert llm.calls == 0
+    _stubbed(rebuilt, "entity_ambiguous")
+    assert kept["spec"]["spec_id"] == sibling["spec"]["spec_id"]
+
+
+def test_a_form_that_refuses_for_another_reason_restates_the_stub():
+    """A form whose replay refuses for a reason other than its entry's, with no model call
+    and no degraded read, comes back as the stub of the posted reason."""
+    client, llm, (choosing, sibling) = _first_answer("entity-parsed")
+    llm.closed = True
+    form = {"variable_text": _FERTILITY, "entities": [{"text": "Atlantis"}]}
+    entries = [_with_form(choosing["entry"], form), sibling["entry"]]
+    rebuilt, _kept = _resubmitted(client, {"kind": "dataset_resubmit", "entries": entries})
+    assert llm.calls == 0
+    _stubbed(rebuilt, "entity_ambiguous")
+
+
+def test_one_failed_replay_leaves_the_other_replays_rebuilt():
+    """Each form replays apart: one that reaches the model and one whose pin the graph
+    does not hold each restate their stub, and the third rebuilds exactly."""
+    client, llm, (choosing, sibling) = _first_answer("entity-parsed")
+    llm.closed = True
+    unheld = {"variable_text": _FERTILITY, "entities": [{"text": "Congo", "dcid": "country/NOPE"}]}
+    entries = [
+        choosing["entry"],
+        _with_form(choosing["entry"], _KENYA_FERTILITY),
+        _with_form(choosing["entry"], unheld),
+        sibling["entry"],
+    ]
+    rebuilt, reached, failed, kept = _resubmitted(
+        client, {"kind": "dataset_resubmit", "entries": entries}
+    )
+    assert llm.calls == 0
+    assert _rebuilt_as(rebuilt, "entity_ambiguous") == _rebuilt_as(choosing, "entity_ambiguous")
+    _stubbed(reached, "entity_ambiguous")
+    _stubbed(failed, "entity_ambiguous")
+    assert kept["spec"]["spec_id"] == sibling["spec"]["spec_id"]
+
+
+def test_forms_past_the_replay_budget_restate_their_stub():
+    """Forms replay up to the parsed door's part cap (`caps.max_parts`), in entry order;
+    one past it comes back as its stub, and the click answers."""
+    client, llm, (choosing, sibling) = _first_answer("entity-parsed")
+    llm.closed = True
+    entries = [choosing["entry"]] * (SEARCH_MAX_PARTS + 1) + [sibling["entry"]]
+    *rebuilt, past, kept = _resubmitted(client, {"kind": "dataset_resubmit", "entries": entries})
+    assert llm.calls == 0
+    assert len(rebuilt) == SEARCH_MAX_PARTS
+    assert all(part["no_data"]["options"] == choosing["no_data"]["options"] for part in rebuilt)
+    _stubbed(past, "entity_ambiguous")
+    assert kept["spec"]["spec_id"] == sibling["spec"]["spec_id"]
+
+
+@pytest.mark.parametrize(
+    ("case", "edit"),
+    [
+        (
+            "currency-parsed",
+            lambda entry: {**entry, "form": {**entry["form"], "unit_text": "US dollars"}},
+        ),
+        (
+            "role-parsed",
+            lambda entry: {**entry, "direction_readings": [{"Norway": "origin"}]},
+        ),
+    ],
+    ids=["unit-text-resolves", "reading-misses-a-place"],
+)
+def test_choice_facts_the_form_no_longer_bears_out_restate_the_stub(case, edit):
+    """A unit text that no longer refuses, or a reading that does not direct every untold
+    place, restates the part as its stub, and the click answers."""
+    client, llm, parts = _first_answer(case)
+    choosing = parts[0]
+    llm.closed = True
+    entries = [edit(choosing["entry"]), *(part["entry"] for part in parts[1:])]
+    rebuilt, *_ = _resubmitted(client, {"kind": "dataset_resubmit", "entries": entries})
+    assert llm.calls == 0
+    _stubbed(rebuilt, choosing["no_data"]["reason"])
+
+
+def _replay_region(reason: str, *, degraded: bool) -> RegionResult:
+    return RegionResult(
+        variable_text=_FERTILITY,
+        status="no_data",
+        specs=(),
+        no_data_reason=reason,
+        warnings=(),
+        timing_by_step={},
+        degraded=degraded,
+    )
+
+
+@pytest.mark.parametrize(
+    ("reach", "degraded"), [(True, False), (False, True)], ids=["reached", "degraded"]
+)
+def test_a_replay_that_called_the_model_or_read_degraded_restates_the_stub(
+    reach, degraded, monkeypatch: pytest.MonkeyPatch
+):
+    """Each guard alone stubs a replay: one whose leg called the model, though the leg
+    then refused for the entry's own reason, and one whose read degraded."""
+    entry = ResubmitPlaceholderEntry(
+        variable_text=_FERTILITY,
+        status="no_data",
+        reason="entity_ambiguous",
+        form=ParsedPart.model_validate(
+            {"variable_text": _FERTILITY, "entities": [{"text": "Congo"}]}
+        ),
+    )
+
+    async def resolved(entries, *, binder, **_kwargs):
+        if reach:
+            with contextlib.suppress(Exception):
+                await binder.bind(None, llm=None)
+        ((index, _),) = entries
+        return {index: _replay_region("entity_ambiguous", degraded=degraded)}
+
+    monkeypatch.setattr(placeholder_replay, "resolve_parsed_entries", resolved)
+    clients = dict.fromkeys(
+        (
+            "graph",
+            "resolver",
+            "admission",
+            "sdmx",
+            "materialise_graph",
+            "materialise_sdmx",
+            "rate_cache",
+            "population_memo",
+            "place_options_pool",
+            "coverage",
+        )
+    )
+    rebuilt = asyncio.run(
+        placeholder_replay.replayed_regions([(0, entry)], pac=False, deadline=0.0, **clients)
+    )
+    assert rebuilt == {}

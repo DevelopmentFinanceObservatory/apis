@@ -5,14 +5,15 @@ response cache's part memo stored for the same payload under the same engine opt
 stamps (`PartMemoScope`). A hit binds its relaunch closures over this request's clients
 (`promote_relaunch.bind_relaunches`). Candidate entries
 promote each candidate under the same request semaphore. A placeholder that carries the
-form of a refusal the reads decided resolves it again beside the parsed fan-out under a
-model that refuses every call; one that carries a choice refusal's form and facts builds
-it with no read; any other builds a stub `RegionResult` without graph or LLM calls
-(`placeholder_replay`). Parsed entries use one shared fan-out. Only that entry kind calls
-the LLM, once per entry to bind it.
+form of a refusal the reads decided resolves it again beside the parsed fan-out, in a
+fan-out of its own under a model that refuses every call, to the request deadline; one
+that carries a choice refusal's form and facts builds it with no read; any other builds a
+stub `RegionResult` without graph or LLM calls (`placeholder_replay`). Parsed entries use
+one shared fan-out. Only that entry kind calls the LLM, once per entry to bind it.
 
-The request semaphore caps identity/candidate promotes and parsed variable legs
-together. Entity pre-resolution is one `resolver.resolve()` call, outside that cap.
+The request semaphore caps identity/candidate promotes, parsed variable legs and replay
+legs together. Entity pre-resolution is one `resolver.resolve()` call for the parsed
+entries and one per replayed form, outside that cap.
 
 Promote tasks start before parsed fan-out, so both tracks use the deadline in
 parallel. Candidate regions carry the posted ordering override so the combiner
@@ -139,6 +140,7 @@ from search.engine.entry.placeholder_replay import (
     choice_region,
     replayed_regions,
     replays_form,
+    within_budget,
 )
 from search.engine.envelope import _terminal_events, now_ms
 from search.engine.errors import EngineInputError
@@ -630,11 +632,20 @@ async def handle(
     place_options_pool: PlaceOptionsPool | None = None,
     memo: PartMemoScope | None = None,
 ) -> AsyncGenerator[Event]:
-    # Validate placeholder codes and candidate counts before creating tasks.
-    # These static errors precede resolution failures and point to their entry.
+    # Validate placeholder codes, choice forms and candidate counts before creating tasks.
+    # These static errors precede resolution failures and point to their entry. A choice
+    # placeholder restates its refusal from its posted facts with no read, or its stub where
+    # the facts no longer bear it out (`placeholder_replay.choice_region`).
+    choices: dict[int, RegionResult | None] = {}
     for i, entry in enumerate(inp.entries):
         _check_variable_text(entry, index=i)
-        if isinstance(entry, ResubmitPlaceholderEntry) and entry.status == "unsupported":
+        if (
+            isinstance(entry, ResubmitPlaceholderEntry)
+            and entry.form is not None
+            and entry.reason in CHOICE_REASONS
+        ):
+            choices[i] = choice_region(entry, i)
+        elif isinstance(entry, ResubmitPlaceholderEntry) and entry.status == "unsupported":
             assert entry.code is not None, (
                 "ResubmitPlaceholderEntry's own validator requires code when status is unsupported"
             )
@@ -646,17 +657,14 @@ async def handle(
         inp = await asyncio.to_thread(
             _with_confirmed_sets, inp, posted_sets, graph=graph, deadline=params.deadline
         )
-    # A choice placeholder restates its refusal from its posted facts, refusing a fact its
-    # form does not bear out before any task starts.
-    choices = {
-        i: choice_region(entry, i)
-        for i, entry in enumerate(inp.entries)
-        if isinstance(entry, ResubmitPlaceholderEntry)
-        and entry.form is not None
-        and entry.reason in CHOICE_REASONS
-    }
+    # A choice region carries its entry's origin as the confirmed sets left it.
+    for i, region in choices.items():
+        entry = inp.entries[i]
+        if region is not None and isinstance(entry, ResubmitPlaceholderEntry):
+            choices[i] = dataclasses.replace(region, origin=entry.origin)
     # Parsed entries share one resolver call (`dataset_entries.resolve_parsed_entries`). A
-    # placeholder's replayed form is left out: it comes from a response that passed the cap.
+    # placeholder's replayed form counts toward its own budget instead, which restates a
+    # form past it as a stub rather than refusing (`placeholder_replay.within_budget`).
     check_entity_count(
         [entry.part for entry in inp.entries if isinstance(entry, ResubmitParsedEntry)],
         pointer="/input/entries",
@@ -896,11 +904,13 @@ async def handle(
 
     # A placeholder whose form the reads decided resolves it again beside the parsed
     # fan-out, under a model that refuses every call (`placeholder_replay.replayed_regions`).
-    replays = [
-        (i, entry)
-        for i, entry in enumerate(inp.entries)
-        if isinstance(entry, ResubmitPlaceholderEntry) and replays_form(entry)
-    ]
+    replays = within_budget(
+        [
+            (i, entry)
+            for i, entry in enumerate(inp.entries)
+            if isinstance(entry, ResubmitPlaceholderEntry) and replays_form(entry)
+        ]
+    )
     replay_task = (
         asyncio.create_task(
             replayed_regions(

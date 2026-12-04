@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import unicodedata
 from collections.abc import Collection, Sequence
-from typing import Annotated, Literal
+from typing import Annotated, Literal, get_args
 
 from pydantic import (
     Field,
@@ -1155,7 +1155,7 @@ class ResubmitPlaceholderEntry(StrictModel):
     bound_roles: list[EntityRoleKey] = Field(
         default_factory=list,
         exclude_if=_is_empty_list,
-        max_length=2,
+        max_length=len(get_args(EntityRoleKey)),
         description=(
             "for a unit_not_resolved part, the roles its places were bound on when its unit "
             "text was read, which settle a currency named beside a place. [], the default, "
@@ -1301,8 +1301,10 @@ class DatasetResubmitInput(StrictModel):
     def _uncoded_entries_capped(cls, entries: list[ResubmitEntry]) -> list[ResubmitEntry]:
         """Refuse more than `_PARSED_MAX_PARTS` entries when one is a candidates entry,
         which promotes up to `_RESUBMIT_MAX_CANDIDATES` identities, or a parsed entry whose
-        part names no series code. Identity and placeholder entries promote at most one
-        identity and call no model, so they count as coded."""
+        part names no series code. Identity entries promote at most one identity, and a
+        placeholder calls no model: its form replays within a budget of `caps.max_parts`
+        forms and `caps.max_entities` entities, past which it is restated as a stub. Both
+        count as coded."""
         if len(entries) <= _PARSED_MAX_PARTS:
             return entries
         for i, entry in enumerate(entries):
