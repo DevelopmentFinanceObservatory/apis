@@ -58,7 +58,7 @@
   expect:
     definite:
       measure: {family: dac1.oda_grant_equivalent}
-      entities: [{label: DAC, role: origin, expands: true}]
+      entities: [{label: OECD Development Assistance Committee, role: origin, expands: true}]
       window: {kind: range, start: 2023, end: 2023}
       operations: []
 
@@ -362,7 +362,7 @@
   expect:
     definite:
       measure: {family: dac2a.oda_net_received}
-      entities: [{label: low income, role: destination, expands: true}]
+      entities: [{label: World Bank Low-Income Countries, role: destination, expands: true}]
       window: {kind: range, start: 2020, end: 2020}
 
 - id: dq-dac-022

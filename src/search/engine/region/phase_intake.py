@@ -136,7 +136,10 @@ async def _phase_resolve_places(state: ResolveState) -> None:
     dataset publishes a total for carries that total (`PlaceSet.total`), found by the group's
     id or the region's node. Every
     other resolved name is a set of its node alone. The node of a group or region carries the
-    graph's label for it, read in one batch. A set takes the members reading when the door
+    graph's label for it, read in one batch, and a group with no node the registry's label
+    (`entity_resolution.Group.label`, the registry's `Membership.label`), the label a
+    resubmit confirms it under (`resubmit_request.confirmed_named_sets`,
+    `resubmit_named_groups`). A set takes the members reading when the door
     asks for the name's members (`ResolveState.member_entities`) or the resolver read the name
     as its members (`reading`). Recall's country dcids are snapshotted for the availability
     floor. The party each word of the part names on an unnamed axis gets a set of its node
@@ -234,7 +237,7 @@ async def _phase_resolve_places(state: ResolveState) -> None:
             name=name,
             kind="group",
             node=None if node is None else PlaceNode.of_entity(node),
-            label=None if node is None else labels.get(node.dcid),
+            label=group.label if node is None else labels.get(node.dcid),
             members=tuple(member.dcid for member in group.members),
             # The resolver states no type for a member the graph gives none.
             member_type=group.members[0].graph_type or None,
@@ -272,7 +275,8 @@ def oecd_reading(place_set: PlaceSet, *, membership: MembershipPolicy) -> PlaceS
     """The OECD's reading of `place_set` (`PlaceSet.oecd`), None for a set no row of
     `scope_conventions.REGION_READINGS` names or whose DAC group the membership policy holds
     no members for: the set with the members of the group the row's DAC total sums
-    (`code_index.declarations.TOTAL_GROUPS`), that total and the group's registry id."""
+    (`code_index.declarations.TOTAL_GROUPS`), that total, and the group's registry id and
+    label, the label a resubmit confirms it under (`resubmit_request._registry_named_group`)."""
     if place_set.node is None or place_set.members is None:
         return None
     row = oecd_region_reading(place_set.node.dcid)
@@ -286,6 +290,7 @@ def oecd_reading(place_set: PlaceSet, *, membership: MembershipPolicy) -> PlaceS
         return None
     return replace(
         place_set,
+        label=membership.get(total.totals).label,
         members=held,
         member_type="Country",
         total=total.dcid,

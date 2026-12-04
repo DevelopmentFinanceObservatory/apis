@@ -608,7 +608,7 @@ class TestBuildSpecEntityGroups:
     )
     def test_a_role_binding_a_groups_total_names_the_total(self, origin_dcids, total):
         """A role binding exactly the total a dataset publishes for a group carries the group
-        with that total. A role binding the members carries it with none and keeps the total
+        with that total, under the code index's label for it. A role binding the members carries it with none and keeps the total
         aside (`ResolvedSpec.group_totals`), so the one group a same-shape merge rebuilds from
         it still has the total."""
         g7 = NamedGroup(
@@ -623,7 +623,7 @@ class TestBuildSpecEntityGroups:
         assert spec.resolved.entity_groups == {
             "origin": EntityGroup(
                 ref=None,
-                label="G7",
+                label="G7" if total is None else "Group of Seven",
                 total=total,
                 members=None if total is None else _registry_members("GroupOfSeven"),
                 # The G7's members are countries.

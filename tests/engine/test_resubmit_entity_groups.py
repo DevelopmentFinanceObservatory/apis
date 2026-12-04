@@ -396,21 +396,28 @@ _ROLE_ENTITIES = {
             "destination",
             EntityGroup(ref="africa", label="Africa"),
             ("DACAfrica",),
-            ("africa", "Africa", "DACAfrica"),
+            ("africa", "Africa (DAC)", "DACAfrica"),
             id="a-region-bound-as-its-total",
         ),
         pytest.param(
             "origin",
             EntityGroup(label="G7"),
             ("GroupOfSeven",),
-            (None, "G7", "GroupOfSeven"),
+            (None, "Group of Seven", "GroupOfSeven"),
             id="a-resolver-group-bound-as-its-total",
+        ),
+        pytest.param(
+            "origin",
+            EntityGroup(label="Posted", group_id="groups/OECD.DAC", total="DACCountriesTotal"),
+            ("DACCountriesTotal",),
+            (None, "DAC countries", "DACCountriesTotal"),
+            id="a-posted-label-of-a-group-bound-as-its-total",
         ),
         pytest.param(
             "origin",
             EntityGroup(ref="GroupOfSeven", label="G7"),
             ("GroupOfSeven",),
-            ("GroupOfSeven", "G7", "GroupOfSeven"),
+            ("GroupOfSeven", "Group of Seven", "GroupOfSeven"),
             id="a-resolver-id-bound-as-its-total",
         ),
         pytest.param(
@@ -438,14 +445,14 @@ _ROLE_ENTITIES = {
             "destination",
             EntityGroup(ref="africa", label="Africa", total="DACAfrica"),
             ("DACAfrica",),
-            ("africa", "Africa", "DACAfrica"),
+            ("africa", "Africa (DAC)", "DACAfrica"),
             id="a-posted-total",
         ),
         pytest.param(
             "origin",
             EntityGroup(label="G7", total="GroupOfSeven"),
             ("GroupOfSeven",),
-            (None, "G7", "GroupOfSeven"),
+            (None, "Group of Seven", "GroupOfSeven"),
             id="a-posted-resolver-groups-total",
         ),
         pytest.param(
@@ -503,8 +510,9 @@ def test_a_group_on_a_role_bound_to_its_total_is_read_as_that_total(
     role, group, role_entities, kept, declare_regions
 ):
     """A role binding the one party the code index declares the group's total, on a flow axis
-    the code index publishes it on, keeps the group with that `total`, whether or not the
-    client posts it, so a resubmit of a served group's label and dcid alone gets it back. A
+    the code index publishes it on, keeps the group with that `total` under the total's
+    label, whether or not the client posts it and whatever label it posts, so a resubmit of
+    a served group's label and dcid alone gets it back. A
     role binding members reads the group as its members, and a total of another group, or
     none, drops it, as does a total on another axis or on a subject role (`Count_Person`
     about the G7)."""

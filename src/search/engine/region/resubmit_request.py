@@ -48,7 +48,11 @@ from search.engine.region.result import FacetAxisFilter
 from search.engine.region.whole_totals import containing_reading, with_containing_total
 from search.engine.retrieval.bound_values import identity_dataset
 from search.engine.retrieval.facts import read_constraints
-from search.engine.retrieval.whole_reading import plain_whole_set, whole_groups_over_identity
+from search.engine.retrieval.whole_reading import (
+    plain_whole_set,
+    total_label,
+    whole_groups_over_identity,
+)
 from search.engine.source_scope import read_provenances
 from search.engine.unit.refs import expressible as _unit_request_expressible
 from search.engine.unit.refs import satisfies as _unit_request_satisfies
@@ -580,10 +584,11 @@ def _registry_group(group: EntityGroup, role: str) -> Membership | None:
 def _registry_named_group(
     group: EntityGroup, registry_group: Membership, role: str, role_entities: frozenset[str]
 ) -> NamedGroup | None:
-    """`group` read as the members of its registry group, with the total the code index
-    declares for that group (`CodeIndex.totals_by_group`) kept aside, as a first answer keeps
-    it (`ResolvedSpec.group_totals`). `None` when the registry's members under the default
-    projection are not the role's entities."""
+    """`group` read as the members of its registry group, under the registry's label as a
+    first answer names a group with no node (`phase_intake._phase_resolve_places`), with the
+    total the code index declares for that group (`CodeIndex.totals_by_group`) kept aside,
+    as a first answer keeps it (`ResolvedSpec.group_totals`). `None` when the registry's
+    members under the default projection are not the role's entities."""
     members = registry_group.members()
     if not isinstance(members, tuple) or frozenset(members) != role_entities:
         logger.info(
@@ -595,7 +600,7 @@ def _registry_named_group(
         return None
     total = get_index().totals_by_group.get(registry_group.ref)
     return NamedGroup(
-        label=group.label,
+        label=registry_group.label,
         dcid=None,
         member_dcids=role_entities,
         total=None if total is None else total.dcid,
@@ -618,13 +623,15 @@ def resubmit_named_groups(
     group posted under a retired group id refuses (`_refuse_retired_group_id`), on any role
     and in any years, before any other check. A kept group with a dcid
     takes the graph's type and label for the node, as a first answer does
-    (`place_roles.request_named_groups`). The posted type is ignored, and the posted label
-    stands only where the graph gives none, or for a group that posts no dcid, as a resolver
-    group does ("G7"). Such a group is kept when its total ties it to the role, or when it
+    (`place_roles.request_named_groups`), or the total's label where it is read as its
+    total. The posted type is ignored, and the posted label
+    stands only where the graph gives none. A group posting no dcid is kept when its total
+    ties it to the role, under the total's label as a first answer names it
+    (`whole_reading.total_label`), or when it
     posts a `group_id` the membership registry holds and the registry's members are the
-    role's entities, which restores the total the code index declares for it
-    (`_registry_named_group`). A posted `group_id` the registry does not hold refuses
-    (`_registry_group`). A group posting no dcid on a role binding exactly a whole total
+    role's entities, which restores the registry's label and the total the code index
+    declares for it (`_registry_named_group`). A posted `group_id` the registry does not
+    hold refuses (`_registry_group`). A group posting no dcid on a role binding exactly a whole total
     set's members is kept as that set (`whole_reading.plain_whole_set`), as a first answer
     states it. Any other group posting no dcid drops, since nothing ties its label to the
     role's entities, and so does a group on a role the identity binds no entity on. The
@@ -693,7 +700,7 @@ def resubmit_named_groups(
             if total is not None:
                 named.append(
                     NamedGroup(
-                        label=group.label,
+                        label=total_label(total),
                         dcid=None,
                         member_dcids=role_entities,
                         total=total,
@@ -752,7 +759,7 @@ def resubmit_named_groups(
         if held == members:
             named.append(
                 NamedGroup(
-                    label=labels.get(dcid, group.label),
+                    label=labels.get(dcid, group.label) if total is None else total_label(total),
                     dcid=dcid,
                     member_dcids=members,
                     entity_type=types.get(dcid),
@@ -781,7 +788,8 @@ def confirmed_named_sets(
     membership policy's for a group or region it holds (`_policy_members`) and the graph's
     otherwise (`_graph_members`), are the posted members, and it takes the graph's label and
     type for the node. A set posting only a `group_id` is kept when the registry's members
-    under the default projection are the posted members, and takes the registry's label. A
+    under the default projection are the posted members, and takes the registry's label, as
+    a first answer names a group with no node (`phase_intake._phase_resolve_places`). A
     kept set carries no other posted field of its group, and a set posting neither, or one
     the graph gives no label for, drops. The reads run as `resubmit_named_groups` runs them:
     labels and types under the fail-open budget, members under the request's deadline, and

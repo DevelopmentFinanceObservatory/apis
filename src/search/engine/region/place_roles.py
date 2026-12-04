@@ -67,7 +67,12 @@ from search.engine.retrieval.bound_values import (
     shape_part_datasets,
     shape_vocabulary,
 )
-from search.engine.retrieval.whole_reading import WholeReading, whole_population, whole_reading
+from search.engine.retrieval.whole_reading import (
+    WholeReading,
+    total_label,
+    whole_population,
+    whole_reading,
+)
 from search.engine.role_text import asks_members, role_contradicted
 from search.engine.series_declarations import declared_side
 from search.engine.shape import (
@@ -2015,17 +2020,23 @@ def _end_reading(readings: Mapping[str, PlaceSet], place_set: PlaceSet, axis: Ro
 def group_request_names(state: ResolveState) -> dict[str, str]:
     """The query's name for each group `request_named_groups` labels otherwise, keyed by that
     label ("EU" for "European Union"), so a departure asks for the group in the request's
-    words (`RegionResult.entity_words`). A label the request posts as a text of its own is
-    left out, so no text of the request is read as another of its texts. A whole population
-    the query names ("all donors", `ResolveState.whole_named`) is keyed by the label the side
-    reading it carries (`whole_totals.named_whole_label`)."""
+    words (`RegionResult.entity_words`). A set's OECD reading (`PlaceSet.oecd`) is keyed by
+    the registry's label for its group ("South of Sahara (DAC)" for "Sub-Saharan Africa"), and
+    a set with a total also by the total's label (`whole_reading.total_label`), which names it
+    where the role binds that total ("DAC countries" for "DAC"). A label the request posts as a text of its own is left out, so no text of the request is
+    read as another of its texts. A whole population the query names ("all donors",
+    `ResolveState.whole_named`) is keyed by the label the side reading it carries
+    (`whole_totals.named_whole_label`)."""
     groups = {
-        place_set.label: place_set.name
-        for place_set in part_sets(state).values()
-        if place_set.members
-        and place_set.label is not None
-        and place_set.label != place_set.name
-        and place_set.label not in state.entities
+        label: place_set.name
+        for named in part_sets(state).values()
+        for place_set in (named, named.oecd)
+        if place_set is not None and place_set.members
+        for label in (
+            place_set.label,
+            None if place_set.total is None else total_label(place_set.total),
+        )
+        if label is not None and label != place_set.name and label not in state.entities
     }
     wholes = {
         label: text

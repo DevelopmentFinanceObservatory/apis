@@ -356,7 +356,8 @@ def test_a_switch_between_a_regions_two_readings_names_the_group_each_reads(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Sub-Saharan Africa summed on the CRS reads as the OECD counts it, named by the
-    registry group. A switch to the graph region's members names the graph region, and a
+    registry group's label, and its departure quotes the request's words, on the first
+    answer and on a verbatim replay of its entry. A switch to the graph region's members names the graph region, and a
     switch back names the registry group again, so each answer states its group and the
     members it was read as."""
     members = sorted({*_OECD_SSA_MEMBERS, *_GRAPH_SSA_MEMBERS})
@@ -389,7 +390,7 @@ def test_a_switch_between_a_regions_two_readings_names_the_group_each_reads(
         assert isinstance(part, DefinitePart), part
         return part
 
-    first = run(
+    asked = run(
         _parsed(
             {
                 "variable": _SECTOR_VARIABLE,
@@ -397,11 +398,28 @@ def test_a_switch_between_a_regions_two_readings_names_the_group_each_reads(
                 "time": "2021",
             }
         )
-    ).spec
+    )
+    first = asked.spec
     scope = first.resolved.scope_choices
     assert scope is not None
     assert first.resolved.entity_groups is not None
-    assert first.resolved.entity_groups["destination"].group_id == _DAC_SSA.totals
+    oecd = first.resolved.entity_groups["destination"]
+    assert (oecd.group_id, oecd.label) == (
+        _DAC_SSA.totals,
+        shared_membership_policy().get(_DAC_SSA.totals).label,
+    )
+    # The group is the registry's, and the departure asks for it in the request's words.
+    assert [(d.code, d.asked) for d in asked.departures] == [
+        ("group_read_as_members", "Sub-Saharan Africa")
+    ]
+    (replayed,) = offline_resolve(
+        ResolveRequest(input=DatasetResubmitInput(entries=[asked.entry])),
+        graph=graph,
+        llm=_ScriptedLLM(_SECTOR_VARIABLE),
+        sdmx=FakeSdmxClient(observations={}, availability={}),
+    ).parts
+    assert isinstance(replayed, DefinitePart)
+    assert (replayed.asked, replayed.departures) == (asked.asked, asked.departures)
 
     def switched(option: str) -> DefinitePart:
         switch = Entry(
