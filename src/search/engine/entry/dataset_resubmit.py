@@ -467,7 +467,8 @@ def _check_variable_text(entry: ResubmitEntry, *, index: int) -> None:
 
 def _placeholder_region(entry: ResubmitPlaceholderEntry, index: int) -> RegionResult:
     """Build a no-data or unsupported region inline with zero graph and LLM calls, stating
-    the warnings the entry carries, the restated part's own."""
+    the warnings the entry carries, the restated part's own, and a no-data part's
+    departures where the entry carries them."""
     warnings = tuple(entry.warnings)
     if entry.status == "no_data":
         assert entry.reason is not None, (
@@ -484,6 +485,7 @@ def _placeholder_region(entry: ResubmitPlaceholderEntry, index: int) -> RegionRe
             separate=entry.separate,
             origin=entry.origin,
             excluded_sources=frozenset(entry.excluded_sources),
+            posted_departures=None if entry.departures is None else tuple(entry.departures),
         )
     assert entry.code is not None, (
         "ResubmitPlaceholderEntry's own validator requires code when status is unsupported"

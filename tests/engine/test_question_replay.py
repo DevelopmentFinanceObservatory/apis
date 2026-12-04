@@ -5,32 +5,43 @@ them again against the identity it then answers (`asked.restored_question`).
 The parts are answered over `test_whole_total_bind_e2e`'s DAC2a, CRS and DAC1 ODA through
 the parsed door: Ethiopia's receipts from France, the official and the private donors'
 totals, France's to every recipient, and Korea's ODA as a donor and, until 1999, as a
-recipient.
+recipient. The replay property also runs over every first answer
+`test_first_answer_place_scenarios` records.
 """
 
 from __future__ import annotations
 
+import dataclasses
+import json
 from collections.abc import Callable
 from typing import Any
 
 import pytest
 
+from search.engine.entry import dataset_entries
+from search.engine.region.codes import SLOT_DEFAULTED
 from search.models import (
     DatasetResubmitInput,
     DefinitePart,
     IdentityWindowRange,
     ParsedInput,
     Part,
+    Resolution,
     ResolveOptions,
     ResolveRequest,
+    ResubmitCandidate,
+    ResubmitCandidatesEntry,
     ResubmitIdentityEntry,
 )
 from series_coverage.schema import FacetMetadata, RoleNames
 from tests.code_index.aid_identity import CRS_PROVENANCE
+from tests.engine import test_first_answer_place_scenarios as scenarios
 from tests.engine import test_whole_total_bind_e2e as world
 from tests.engine._fake_coverage import patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import offline_resolve
+from tests.engine.test_same_shape import _role_bound_region
+from tests.origin_catalogue.fake_catalogue import listing
 
 # The departures a rebuilt part does not state again from its question record: a phrase,
 # unit or exclusion the question left unapplied, a place named on a side the measure lacks,
@@ -156,6 +167,80 @@ def test_a_verbatim_replay_states_the_first_answers_departures(
     assert [_departures(part) for part in replayed] == [_departures(part) for part in first]
 
 
+# The scenarios whose first answer states a departure apis#635 lists as not restated on a
+# rebuilt part, by code.
+_UNRESTORED: dict[str, frozenset[str]] = {
+    "income-alternate-role-cannot-take-the-place": frozenset({"direction_discarded"}),
+    "named-directed-reelect": frozenset({"direction_discarded"}),
+}
+
+
+@pytest.fixture
+def _scenario_world(bind_catalogue, declare_regions, monkeypatch: pytest.MonkeyPatch) -> None:
+    """What `test_first_answer_place_scenarios` binds for each scenario: its catalogue
+    listing, Africa's members and no wall-clock budget on the reads."""
+    bind_catalogue(
+        listing(
+            {
+                scenarios._SOURCE: "Scenario fixture",
+                scenarios.FIXTURE_PROVENANCE: "Coverage fixture",
+            }
+        )
+    )
+    declare_regions({scenarios._AFRICA: scenarios._CHILDREN[scenarios._AFRICA]["Country"]})
+    monkeypatch.setattr(scenarios.bound_values, "_ROLE_CLASS_WALK_BUDGET_S", 1e6)
+    monkeypatch.setattr(scenarios.place_scope, "EVERY_PLACE_SECONDS", 1e6)
+
+
+def _stated(part: Part, *, without: frozenset[str] = frozenset()) -> tuple[Departures, list[str]]:
+    """Every departure `part` states whose code is not in `without`, field by field, and
+    each dataset note it states."""
+    departures = [
+        (d.code, d.binding_ref, d.asked, d.shown, d.text)
+        for d in getattr(part, "departures", ())
+        if d.code not in without
+    ]
+    return departures, [w.message for w in part.warnings if w.code == SLOT_DEFAULTED]
+
+
+@pytest.mark.usefixtures("_scenario_world")
+@pytest.mark.parametrize("scenario_id", sorted(json.loads(scenarios._SNAPSHOT.read_text())))
+def test_a_verbatim_replay_of_a_recorded_first_answer_states_its_departures_and_notes(
+    scenario_id: str, monkeypatch: pytest.MonkeyPatch, search_settings
+):
+    """Each first answer `tests/fixtures/first_answer_place_scenarios.json` records, posted
+    back as its part's entry over the scenario's graph and coverage, states the departures
+    and dataset notes the first answer stated, field by field: a definite part's from its
+    question record, a refusal's from its placeholder entry. A scenario `_UNRESTORED` lists
+    states every other departure again and drops those codes, which apis#635 tracks."""
+    scenario = scenarios._SCENARIOS[scenario_id]
+    scenarios._patch_settings(scenario, search_settings)
+    first = list(scenarios._response(scenarios._resolve(scenario), scenario.query).parts)
+    assert all(part.entry is not None for part in first)
+    patch_coverage(monkeypatch, list(scenario.coverage_rows), role_names=scenarios._ROLE_NAMES)
+    graph = scenarios._scenario_graph(scenario)
+    with scenarios._index_sourced(scenario.index_sourced):
+        response = offline_resolve(
+            ResolveRequest(input=DatasetResubmitInput(entries=[part.entry for part in first])),
+            graph=graph,
+            sdmx=FakeSdmxClient(
+                observations={}, availability={}, scope_availability=graph.scope_availability
+            ),
+            materialise_graph=scenarios._materialise_graph(graph, scenario),
+        )
+    assert isinstance(response, Resolution), response
+
+    unrestored = _UNRESTORED.get(scenario_id, frozenset())
+    replayed = list(response.parts)
+    assert [_stated(part, without=unrestored) for part in replayed] == [
+        _stated(part, without=unrestored) for part in first
+    ]
+    if unrestored:
+        # Restoring the code makes the replay whole; drop the scenario from `_UNRESTORED`.
+        assert [_stated(part) for part in replayed] != [_stated(part) for part in first]
+        pytest.xfail(f"a rebuilt part does not state {', '.join(sorted(unrestored))} (apis#635)")
+
+
 def test_a_click_keeps_every_other_parts_departures(monkeypatch: pytest.MonkeyPatch):
     """ "ODA to Ethiopia" and "ODA from France to Ethiopia", Ethiopia named without a
     direction in the second, in 2021. A click on any row of either part leaves the other
@@ -243,6 +328,16 @@ def _with_entities(entry: ResubmitIdentityEntry, **entities: list[str]) -> Resub
     return entry.model_copy(update={"identity": identity, "entity_groups": groups})
 
 
+def _recorded_on_the_crs(entry: ResubmitIdentityEntry) -> ResubmitIdentityEntry:
+    """`entry` as the entry of a CRS answer, which reads no side whole, after an edit of its
+    measure to DAC2a's ODA: its question record made against the CRS."""
+    asked = entry.asked
+    assert asked is not None
+    assert asked.question is not None
+    question = asked.question.model_copy(update={"dataset": CRS_PROVENANCE, "whole_sides": []})
+    return entry.model_copy(update={"asked": asked.model_copy(update={"question": question})})
+
+
 def _in_2020(entry: ResubmitIdentityEntry) -> ResubmitIdentityEntry:
     window = IdentityWindowRange(start_year=2020, end_year=2020)
     return entry.model_copy(
@@ -264,6 +359,11 @@ def _in_2020(entry: ResubmitIdentityEntry) -> ResubmitIdentityEntry:
             ["whole_total_read:inferred"],
             id="place-replaced",
         ),
+        pytest.param(
+            _recorded_on_the_crs,
+            ["whole_total_read:inferred", "direction_inferred"],
+            id="measure-edit-from-another-dataset",
+        ),
     ],
 )
 def test_an_edit_states_what_the_question_still_says_of_the_edited_identity(
@@ -274,7 +374,10 @@ def test_an_edit_states_what_the_question_still_says_of_the_edited_identity(
     """ "ODA in Ethiopia in 2021" reads the official donors' total with no donor named and
     Ethiopia as the recipient. An edit of its entry, which carries no origin, keeps both
     on a date edit, keeps the direction when a donor is named, and drops the direction
-    when the place is replaced, where the donors are still read whole with none named."""
+    when the place is replaced, where the donors are still read whole with none named. An
+    entry whose record was made against another dataset, a measure edit from a CRS answer
+    reading no side whole, compares no totals, so the donors read whole on DAC2a state that
+    none was named."""
     _ethiopia_and_germany(monkeypatch)
     (first,) = _ask(_oda(_UNDIRECTED_ETHIOPIA))
     assert isinstance(first.entry, ResubmitIdentityEntry)
@@ -307,3 +410,62 @@ def test_a_bare_identity_post_records_no_question(monkeypatch: pytest.MonkeyPatc
     assert isinstance(bare, DefinitePart), bare
     assert bare.asked is not None
     assert bare.asked.question is None
+
+
+_GERMANY = {"text": "Germany"}
+
+
+@pytest.mark.parametrize(
+    "parts",
+    [
+        pytest.param(
+            (_oda(_UNDIRECTED_ETHIOPIA, world._FROM_FRANCE), _oda(_GERMANY, world._FROM_FRANCE)),
+            id="undirected-by-complement",
+        ),
+        pytest.param((_oda(_UNDIRECTED_ETHIOPIA), _oda(_GERMANY)), id="undirected-by-coverage"),
+    ],
+)
+def test_a_folded_parts_entry_states_what_the_folded_part_stated(
+    parts: tuple[dict[str, Any], ...], monkeypatch: pytest.MonkeyPatch
+):
+    """Two parts naming Ethiopia and Germany without a direction merge into one answer,
+    and the second folds into it, stating no direction of its own. Its entry, posted alone,
+    states the departures the folded part stated, since its question record holds no
+    direction it did not state (`asked.QuestionInputs.folded`)."""
+    _ethiopia_and_germany(monkeypatch)
+    first = _ask(*parts)
+    assert [warning.code for warning in first[1].warnings] == ["binding_folded"]
+
+    (alone,) = _post([first[1].entry])
+
+    assert _departures(alone) == _departures(first[1])
+
+
+def test_a_candidates_set_rebuilt_from_entries_with_no_question_record_holds_no_words():
+    """A rebuilt candidates set whose readings restored no question words, as from an entry
+    issued before the record existed, holds none (`RegionResult.entity_words` None), so its
+    departures carry no question words, as such a set did."""
+    readings = [
+        dataclasses.replace(
+            _role_bound_region(dcid, origin_dcids=frozenset({"country/FRA"}), earliest_index=0),
+            entity_words=None,
+        )
+        for dcid in ("country/KEN", "country/UGA")
+    ]
+    entry = ResubmitCandidatesEntry(
+        variable_text="aid",
+        ordering="intent_rank",
+        truncated=False,
+        candidates=[
+            ResubmitCandidate(
+                identity=reading.spec.definition.identity,
+                entity_groups=reading.spec.resolved.entity_groups,
+            )
+            for reading in readings
+        ],
+    )
+
+    region = dataset_entries._build_candidates_region(entry, readings, index=0)
+
+    assert region.status == "candidates"
+    assert region.entity_words is None

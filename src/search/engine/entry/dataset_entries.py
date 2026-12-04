@@ -128,10 +128,15 @@ def _candidates_collapsed_warning(*, posted: int, resolved: int, survivors: int)
     )
 
 
-def _set_entity_words(survivors: list[RegionResult]) -> dict[str, str]:
+def _set_entity_words(survivors: list[RegionResult]) -> dict[str, str] | None:
     """The question's words a rebuilt candidates set quotes for its groups: those of each
-    survivor whose question record restored them (`asked.restored_question`)."""
-    return {name: words for r in survivors for name, words in (r.entity_words or {}).items()}
+    survivor whose question record restored them (`asked.restored_question`). None where
+    no survivor's record did, as on an entry issued before the record existed, so the set
+    states its departures without the question's words, as such a set did."""
+    restored = [r.entity_words for r in survivors if r.entity_words is not None]
+    if not restored:
+        return None
+    return {name: words for held in restored for name, words in held.items()}
 
 
 def _build_candidates_region(

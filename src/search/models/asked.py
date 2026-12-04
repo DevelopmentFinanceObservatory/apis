@@ -7,6 +7,7 @@ from pydantic import Field
 from dfo_platform import WarningSeverity
 
 from .base import StrictModel
+from .entity import EntityGroup
 from .identity import IdentityString
 from .vocab import MeasureAskedKind, RoleAxis, UndirectedRule, WindowAskedKind
 
@@ -34,7 +35,7 @@ MAX_ASKED_WARNING_CHARS = 1000
 MAX_NOTED_WORDS = 8
 MAX_NOTED_WORD_CHARS = 100
 # The group labels of an answer whose question words a part records, one per role of its
-# Spec at most, and the longest label or words it records. An entry over a bound is left out.
+# Spec and one per set it names, and the longest label or words it records. An entry over a bound is left out.
 MAX_ASKED_NAMES = 8
 MAX_ASKED_NAME_CHARS = 200
 # The totals a side read whole binds, a union of totals at most ("all donors" binds two).
@@ -46,6 +47,10 @@ MAX_POPULATION_PARTIES = 32
 # that declare them a provider.
 MAX_UNDIRECTED_PLACES = 64
 MAX_DECLARING_DATASETS = 32
+# The sets a part's question named whose members a role binds beside other places, and the
+# members each holds, as many as a role binds.
+MAX_ASKED_SETS = 8
+MAX_SET_MEMBERS = 1024
 
 # The warning codes about how the question was read that no identity re-read raises, which
 # a part's `asked` carries so a rebuilt part states them again (`PartAsked.warnings`): the
@@ -187,6 +192,22 @@ class AskedSide(StrictModel):
     )
 
 
+class AskedSet(StrictModel):
+    """A set the question named ("Africa") whose every member a role of the answer binds
+    beside other places, so a member without values counts against the set."""
+
+    role: IdentityString = Field(description="the identity role key that binds the members")
+    group: EntityGroup = Field(description="the set: its label, and its graph node or registry id")
+    members: list[IdentityString] = Field(
+        min_length=1, max_length=MAX_SET_MEMBERS, description="the set's members, sorted"
+    )
+    named_alone: list[IdentityString] = Field(
+        default_factory=list,
+        max_length=MAX_SET_MEMBERS,
+        description="the members the question also named on their own on the role, sorted",
+    )
+
+
 class AskedPopulation(StrictModel):
     """A whole population a text of the question named, such as "all donors"."""
 
@@ -275,6 +296,24 @@ class AskedQuestion(StrictModel):
             "each side the answer reads whole that is absent from named_sides, with the "
             "totals its identity binds there. An edit binding other totals on such a side "
             "names it, so the rebuilt part no longer states that nothing was named there"
+        ),
+    )
+    dataset: IdentityString | None = Field(
+        default=None,
+        description=(
+            "the dataset the code index elects for the answer's family, whose totals "
+            "whole_sides holds. An edit compares a side's totals with whole_sides only while "
+            "the part reads this dataset; a measure edit to another dataset binds that "
+            "dataset's totals, which name nothing. None where the index elects none"
+        ),
+    )
+    named_sets: list[AskedSet] = Field(
+        default_factory=list,
+        max_length=MAX_ASKED_SETS,
+        description=(
+            "each set the question named whose every member a role binds beside other "
+            "places; a rebuilt part whose role still binds every member counts a member "
+            "without values against the set (entity_unavailable), as the first answer did"
         ),
     )
     whole_named: list[AskedPopulation] = Field(

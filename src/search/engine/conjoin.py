@@ -732,7 +732,7 @@ def _status_part(
             carried_asked=region.carried_asked,
             asked_exclusions=region.asked_exclusions,
             idle_exclusions=region.idle_exclusions,
-            question=QuestionInputs.of(region),
+            question=QuestionInputs.of(region, folded=folded),
             noted_warnings=representative.noted_warnings,
             stated_warnings=[
                 warning
@@ -856,6 +856,7 @@ def _status_part(
         reading_facts=region.unpublished_whole_facts,
         request_words=region.entity_words is not None,
         source_code_refusal=region.source_code_refusal,
+        restated_departures=region.posted_departures,
     )
 
 

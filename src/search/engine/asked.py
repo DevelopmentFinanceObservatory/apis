@@ -19,7 +19,11 @@ it then answers.
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Collection, Mapping, Sequence
+import logging
+import threading
+from collections.abc import Collection, Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast, get_args
 
@@ -30,7 +34,7 @@ from search.engine.departures import direction_inferred, served_datasets
 from search.engine.region.codes import SLOT_DEFAULTED
 from search.engine.region.source_choice import asked_exclusion_warnings
 from search.engine.region.whole_totals import whole_total_unpublished_facts
-from search.engine.retrieval.bound_values import MEASURE_AXIS_SHAPE_FIELDS
+from search.engine.retrieval.bound_values import MEASURE_AXIS_SHAPE_FIELDS, identity_dataset
 from search.engine.spec_id import identity_spec_id
 from search.heading.departure_fact import DepartureFact, StatedDirection
 from search.models import (
@@ -38,6 +42,7 @@ from search.models import (
     MAX_ASKED_NAME_CHARS,
     MAX_ASKED_NAMES,
     MAX_ASKED_POPULATIONS,
+    MAX_ASKED_SETS,
     MAX_ASKED_WARNING_CHARS,
     MAX_ASKED_WARNINGS,
     MAX_DECLARING_DATASETS,
@@ -45,6 +50,7 @@ from search.models import (
     MAX_NOTED_WORD_CHARS,
     MAX_NOTED_WORDS,
     MAX_POPULATION_PARTIES,
+    MAX_SET_MEMBERS,
     MAX_SIDE_ENTITIES,
     MAX_UNDIRECTED_PLACES,
     AskedDirection,
@@ -52,9 +58,11 @@ from search.models import (
     AskedMeasure,
     AskedPopulation,
     AskedQuestion,
+    AskedSet,
     AskedSide,
     AskedWarning,
     BaseIdentity,
+    EntityGroup,
     IdentityBindingValue,
     IdentityShapeSchema,
     IdentityWindowAll,
@@ -75,6 +83,8 @@ from .qualifier_match import QualifierMatch
 
 if TYPE_CHECKING:
     from search.engine.region.result import RegionResult
+
+logger = logging.getLogger(__name__)
 
 # The warning codes about how the question was read (`PartAsked.warnings`).
 READING_WARNING_CODES: frozenset[str] = frozenset(get_args(ReadingWarningCode.__value__))
@@ -119,7 +129,10 @@ class QuestionInputs:
     `entity_refs` the places the binding holds for each text of the part,
     `every_member_axes` the sides it asked every member of, `whole_named` each whole
     population a text names, `direction` the place it named without a direction that the
-    answer states, and `noted_words` the words some declared dataset notes."""
+    answer states, and `noted_words` the words some declared dataset notes. `folded` marks
+    a part folded into an earlier part's merged answer (`conjoin._status_part`), which
+    states neither its direction, nor a population its dataset publishes no total of, nor a
+    dataset note, so its record holds none of them."""
 
     entity_words: Mapping[str, str]
     members_in_words: bool = False
@@ -128,11 +141,13 @@ class QuestionInputs:
     whole_named: Mapping[str, tuple[str, ...]] = dataclasses.field(default_factory=dict)
     direction: StatedDirection | None = None
     noted_words: tuple[str, ...] = ()
+    folded: bool = False
 
     @classmethod
-    def of(cls, region: RegionResult) -> QuestionInputs | None:
+    def of(cls, region: RegionResult, *, folded: bool = False) -> QuestionInputs | None:
         """What `region`'s question gave, None where no question answered it: a region a
-        dataset_resubmit identity or candidate post built, which holds no words of one."""
+        dataset_resubmit identity or candidate post built, which holds no words of one.
+        `folded` where the part is folded into an earlier part's answer."""
         if region.posted_identity or region.entity_words is None:
             return None
         return cls(
@@ -143,6 +158,7 @@ class QuestionInputs:
             whole_named=region.whole_named,
             direction=region.stated_direction,
             noted_words=region.noted_words,
+            folded=folded,
         )
 
 
@@ -293,22 +309,37 @@ def asked_question(spec: Spec, question: QuestionInputs) -> AskedQuestion:
       the part bound (`QuestionInputs.entity_refs`), each side it asked every member of, and
       the side of each whole population it named;
     - each side `spec` reads whole that it named nothing on, with the totals bound there
-      (`whole_sides_of`);
+      (`whole_sides_of`), and the dataset the code index elects for `spec`'s family
+      (`bound_values.identity_dataset`);
+    - each set the question named whose every member a role binds beside other places
+      (`ResolvedSpec.named_sets`), with the members it also named on their own there;
     - each whole population a text named, the place it named without a direction that the
       answer states (`StatedDirection`), and the words some declared dataset notes.
 
-    An entry over a bound of the record is left out, so the record always validates; a
-    place set or a dataset list over its bound keeps its first entries."""
+    A folded part's record (`QuestionInputs.folded`) holds no population, direction or
+    noted word, since the part states no departure or note from them; the sides a
+    population names still read as named. An entry over a bound of the record is left out,
+    so the record always validates; a place set or a dataset list over its bound keeps its
+    first entries. Each field that leaves an entry out is logged once per request
+    (`noting_left_out_once`)."""
     identity = spec.definition.identity
-    labels = [group.label for group in (spec.resolved.entity_groups or {}).values()]
-    entity_words = {
+    labels = [
+        *(group.label for group in (spec.resolved.entity_groups or {}).values()),
+        *(group.label for _role, group, _members in spec.resolved.named_sets),
+    ]
+    named_words = {
         label: words
         for label in dict.fromkeys(labels)
-        if label
-        and (words := question.entity_words.get(label))
-        and len(label) <= MAX_ASKED_NAME_CHARS
-        and len(words) <= MAX_ASKED_NAME_CHARS
+        if label and (words := question.entity_words.get(label))
     }
+    entity_words = dict(
+        [
+            (label, words)
+            for label, words in named_words.items()
+            if len(label) <= MAX_ASKED_NAME_CHARS and len(words) <= MAX_ASKED_NAME_CHARS
+        ][:MAX_ASKED_NAMES]
+    )
+    _note_left_out("entity_words", len(named_words) - len(entity_words))
     bound = {dcid for refs in question.entity_refs.values() for dcid in refs}
     named = {
         axis
@@ -318,22 +349,45 @@ def asked_question(spec: Spec, question: QuestionInputs) -> AskedQuestion:
     named |= question.every_member_axes
     named |= _population_sides(question.whole_named)
     named_sides = [axis for axis in _FLOW_AXES if axis in named]
-    noted = [word for word in question.noted_words if len(word) <= MAX_NOTED_WORD_CHARS]
+    populations = [
+        (words, parties)
+        for words, parties in question.whole_named.items()
+        if words and parties and not question.folded
+    ]
+    whole_named = [
+        AskedPopulation(words=words, parties=list(parties))
+        for words, parties in populations
+        if len(words) <= MAX_ASKED_NAME_CHARS and len(parties) <= MAX_POPULATION_PARTIES
+    ][:MAX_ASKED_POPULATIONS]
+    _note_left_out("whole_named", len(populations) - len(whole_named))
+    named_sets = [
+        AskedSet(
+            role=role,
+            group=group,
+            members=sorted(members),
+            named_alone=sorted(
+                dcid
+                for alone_role, dcid in spec.resolved.named_alone
+                if alone_role == role and dcid in members
+            ),
+        )
+        for role, group, members in spec.resolved.named_sets
+        if len(members) <= MAX_SET_MEMBERS
+    ][:MAX_ASKED_SETS]
+    _note_left_out("named_sets", len(spec.resolved.named_sets) - len(named_sets))
+    words = [] if question.folded else list(dict.fromkeys(question.noted_words))
+    noted = [word for word in words if len(word) <= MAX_NOTED_WORD_CHARS][:MAX_NOTED_WORDS]
+    _note_left_out("noted_words", len(words) - len(noted))
     return AskedQuestion(
         members_in_words=question.members_in_words,
-        entity_words=dict(list(entity_words.items())[:MAX_ASKED_NAMES]),
+        entity_words=entity_words,
         named_sides=named_sides,
         whole_sides=_unnamed_whole_sides(spec, frozenset(named_sides)),
-        whole_named=[
-            AskedPopulation(words=words, parties=list(parties))
-            for words, parties in question.whole_named.items()
-            if words
-            and parties
-            and len(words) <= MAX_ASKED_NAME_CHARS
-            and len(parties) <= MAX_POPULATION_PARTIES
-        ][:MAX_ASKED_POPULATIONS],
-        undirected=_asked_direction(question.direction),
-        noted_words=list(dict.fromkeys(noted))[:MAX_NOTED_WORDS] or None,
+        dataset=identity_dataset(identity),
+        named_sets=named_sets,
+        whole_named=whole_named,
+        undirected=None if question.folded else _asked_direction(question.direction),
+        noted_words=noted or None,
     )
 
 
@@ -343,14 +397,17 @@ def rebuilt_question(spec: Spec, recorded: AskedQuestion, *, compare: bool) -> A
     totals bound there now (`AskedQuestion.whole_sides`).
 
     Where `compare`, on a part that is its own origin, whose entry a verbatim replay and an
-    edit both post, a side `spec` reads whole whose totals differ from those the record
-    holds for it, or that it holds none for, was named by the edit and joins `named_sides`:
-    its `whole_total_read` no longer states that nothing was named there. A replay and an
-    edit of the date or another side keep the totals. A switch to another dataset compares
-    nothing, since it binds that dataset's totals, and its record holds them for the next
+    edit both post, and while `spec` reads the dataset the record was made against
+    (`AskedQuestion.dataset`), a side `spec` reads whole whose totals differ from those the
+    record holds for it, or that it holds none for, was named by the edit and joins
+    `named_sides`: its `whole_total_read` no longer states that nothing was named there. A
+    replay and an edit of the date or another side keep the totals. A switch to another
+    dataset, and a measure edit that moves the part to one, compare nothing, since they
+    bind that dataset's totals, and the record holds them and that dataset for the next
     edit."""
+    dataset = identity_dataset(spec.definition.identity)
     named = set(recorded.named_sides)
-    if compare:
+    if compare and dataset == recorded.dataset:
         held = {side.axis: tuple(side.entities) for side in recorded.whole_sides}
         named |= {axis for axis, entities in whole_sides_of(spec) if held.get(axis) != entities}
     named_sides = [axis for axis in _FLOW_AXES if axis in named]
@@ -358,6 +415,7 @@ def rebuilt_question(spec: Spec, recorded: AskedQuestion, *, compare: bool) -> A
         update={
             "named_sides": named_sides,
             "whole_sides": _unnamed_whole_sides(spec, frozenset(named_sides)),
+            "dataset": dataset,
         }
     )
 
@@ -415,16 +473,19 @@ def restored_question[R: RegionResult](region: R, asked: PartAsked | None, *, co
     (`restated_direction`), and the whole populations it named that the answer's dataset
     publishes no total of (`whole_totals.whole_total_unpublished_facts`). A part with no
     record, a bare identity post's or an entry issued before the record existed, is
-    returned as it is, and states its departures without the question's words."""
+    returned as it is, and states its departures without the question's words. Its Spec
+    names again each recorded set whose every member a role still binds
+    (`_with_named_sets`)."""
     if region.status != "definite" or asked is None or asked.question is None:
         return region
-    spec = region.specs[0]
+    spec = _with_named_sets(region.specs[0], asked.question.named_sets)
     question = rebuilt_question(spec, asked.question, compare=compare)
     unpublished = whole_total_unpublished_facts(
         spec, {population.words: tuple(population.parties) for population in question.whole_named}
     )
     return dataclasses.replace(
         region,
+        specs=(spec, *region.specs[1:]),
         entity_words=dict(question.entity_words),
         members_in_words=question.members_in_words,
         named_sides=frozenset(question.named_sides),
@@ -437,18 +498,47 @@ def restored_question[R: RegionResult](region: R, asked: PartAsked | None, *, co
     )
 
 
+def _with_named_sets(spec: Spec, recorded: Sequence[AskedSet]) -> Spec:
+    """`spec` naming each set of `recorded` whose every member the recorded role of its
+    identity binds, and none at its own node, as the first answer's Spec named it
+    (`spec_build.role_named_sets`, `ResolvedSpec.named_sets`), with the members the
+    question also named on their own there. A rebuilt Spec names no set of its own, so a
+    member without values counts against the set the question named. A Spec that names
+    sets already, or one whose identity binds no recorded set whole, is returned as it is."""
+    if spec.resolved.named_sets or not recorded:
+        return spec
+    entities = spec.definition.identity.entities
+    sets: list[tuple[str, EntityGroup, frozenset[str]]] = []
+    alone: set[tuple[str, str]] = set()
+    for item in recorded:
+        bound = set(entities.get(item.role, ()))
+        members = frozenset(item.members)
+        if members <= bound and (item.group.ref is None or item.group.ref not in bound):
+            sets.append((item.role, item.group, members))
+            alone |= {(item.role, dcid) for dcid in item.named_alone if dcid in members}
+    if not sets:
+        return spec
+    return spec.model_copy(
+        update={"resolved": spec.resolved.stating_named_sets(tuple(sets), frozenset(alone))}
+    )
+
+
 # The flow sides, in the order a record lists them.
 _FLOW_AXES: tuple[RoleAxis, ...] = ("origin", "destination")
 
 
 def _unnamed_whole_sides(spec: Spec, named: frozenset[RoleAxis]) -> list[AskedSide]:
     """Each side `spec` reads whole that is not in `named`, with its totals, as a record
-    holds it (`AskedQuestion.whole_sides`)."""
-    return [
+    holds it (`AskedQuestion.whole_sides`). A side binding more than `MAX_SIDE_ENTITIES`
+    totals is left out and logged (`_note_left_out`)."""
+    unnamed = [(axis, entities) for axis, entities in whole_sides_of(spec) if axis not in named]
+    sides = [
         AskedSide(axis=axis, entities=list(entities))
-        for axis, entities in whole_sides_of(spec)
-        if axis not in named and len(entities) <= MAX_SIDE_ENTITIES
+        for axis, entities in unnamed
+        if len(entities) <= MAX_SIDE_ENTITIES
     ]
+    _note_left_out("whole_sides", len(unnamed) - len(sides))
+    return sides
 
 
 def _population_sides(whole_named: Mapping[str, tuple[str, ...]]) -> set[RoleAxis]:
@@ -464,27 +554,74 @@ def _population_sides(whole_named: Mapping[str, tuple[str, ...]]) -> set[RoleAxi
 
 def _asked_direction(direction: StatedDirection | None) -> AskedDirection | None:
     """The record of the `direction_inferred` departure `direction` states, None where it
-    states none or its words or places fall outside the record's bounds."""
+    states none or its words or places fall outside the record's bounds. Places, declaring
+    datasets or a label over their bounds are left out and logged (`_note_left_out`)."""
     if direction is None:
         return None
     fact = direction.fact
     words = fact.asked or ""
-    if (
-        not words
-        or len(words) > MAX_ASKED_NAME_CHARS
-        or not direction.places
-        or fact.over is None
-        or fact.read_by is None
-    ):
+    if not words or not direction.places or fact.over is None or fact.read_by is None:
+        return None
+    if len(words) > MAX_ASKED_NAME_CHARS:
+        _note_left_out("undirected", 1)
         return None
     label = fact.listed_by
+    fits = label is not None and len(label) <= MAX_ASKED_NAME_CHARS
+    _note_left_out("undirected.places", len(direction.places) - MAX_UNDIRECTED_PLACES)
+    _note_left_out("undirected.listed_by", len(direction.listed_by) - MAX_DECLARING_DATASETS)
+    _note_left_out("undirected.listed_label", int(bool(label) and not fits))
     return AskedDirection(
         words=words,
         places=list(direction.places[:MAX_UNDIRECTED_PLACES]),
         axis=fact.over,
         read_by=fact.read_by,
         listed_by=list(direction.listed_by[:MAX_DECLARING_DATASETS]),
-        listed_label=label if label and len(label) <= MAX_ASKED_NAME_CHARS else None,
+        listed_label=label if fits else None,
+    )
+
+
+_LEFT_OUT: ContextVar[set[str] | None] = ContextVar("search_asked_left_out", default=None)
+"""The record fields that have left an entry out over a bound in the bound request
+(`noting_left_out_once`). The request's threads share the set, so `_left_out_lock` guards
+it."""
+
+_left_out_lock = threading.Lock()
+
+
+@contextmanager
+def noting_left_out_once() -> Iterator[None]:
+    """Bind a record of the question-record fields that have left an entry out over a bound,
+    or keep the one bound, so each such field is logged at WARNING once per request however
+    many parts and source rows build a record. Search binds one for each request
+    (`core.resolve_events`). Outside a binding every left-out entry is logged."""
+    if _LEFT_OUT.get() is not None:
+        yield
+        return
+    token = _LEFT_OUT.set(set())
+    try:
+        yield
+    finally:
+        _LEFT_OUT.reset(token)
+
+
+def _note_left_out(field: str, count: int) -> None:
+    """Log at WARNING that the question record left `count` entries of `field` out over its
+    bound, unless `count` is none or the bound request has logged `field` already. A side
+    left out of `whole_sides` reads as named on the next edit of the part, so the log is
+    where a lost "nothing was named" departure is traced."""
+    if count <= 0:
+        return
+    logged = _LEFT_OUT.get()
+    if logged is not None:
+        with _left_out_lock:
+            if field in logged:
+                return
+            logged.add(field)
+    logger.warning(
+        "asked question record left %d %s entries out over their bound",
+        count,
+        field,
+        extra={"field": field, "left_out": count},
     )
 
 

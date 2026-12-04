@@ -32,6 +32,7 @@ from search.engine.envelope import now_ms, with_step_timing
 from search.engine.spec_id import identity_spec_id
 from search.models import (
     _PARSED_MAX_RAW_QUERY_CHARS,
+    MAX_PLACEHOLDER_DEPARTURES,
     MAX_PLACEHOLDER_WARNINGS,
     BaseIdentity,
     CandidatesPart,
@@ -385,6 +386,7 @@ def _part_entry(
             origin=origin,
             excluded_sources=sorted(excluded),
             warnings=list(part.warnings)[:MAX_PLACEHOLDER_WARNINGS],
+            departures=list(part.departures)[:MAX_PLACEHOLDER_DEPARTURES] or None,
         )
     unsupported = cast("UnsupportedPart", part)
     return ResubmitPlaceholderEntry(

@@ -2652,7 +2652,7 @@ def _rival_held_qualifiers(state: ResolveState) -> tuple[ResolvedQualifier, ...]
 
     A word counts as read where a span of the shape's own reading covers it, a menu choice
     reads it (`_chosen_ranges`), the series or its datasets state it, as
-    `_unread_qualifier_runs` reads them, or those datasets note it (`dataset_noted_words`).
+    `_unread_qualifier_runs` reads them, or one of those datasets notes it (`_noted_words_read`).
     "bilateral" in "bilateral ODA", DAC1 aid type 1015, is read on a CRS shape, and "ODA" in
     "climate ODA" on ONE Data Climate Finance, which notes that its figures count other
     official flows too. A term of amount words alone (`_names_an_amount`) names no
@@ -3582,7 +3582,7 @@ def _names_carried_per_head_rate(
 def _names_answering_dataset(phrase: str, state: ResolveState, index: CodeIndex) -> bool:
     """Whether every word of `phrase` occurs in the declared label of the dataset the part
     answers from, or in the words that dataset states or notes (`_dataset_stated_words`,
-    `dataset_noted_words`): the settled
+    `_noted_words_read`): the settled
     dataset (`ResolveState.settled_dataset`), else each dataset the elected shape answers
     from (`ShapeDraft.datasets`), since election may serve any of them.
 
@@ -3687,9 +3687,7 @@ def dataset_noted_words(
     (`place_roles.part_states`), such as "aid" in "adaptation aid from Germany" on ONE Data
     Climate Finance.
 
-    The coverage rule reads each such word (`_conversational_words`) and the answer states
-    the note of each dataset it is served from on it (`pipeline._stating_noted_words`). The
-    family election reads one beside a rival only on a family that reads a phrase of its
+    The family election reads one beside a rival only on a family that reads a phrase of its
     own codes the rival does not read (`bound_values.elect_five_tuple_family`), so "aid attributed to donors" keeps DAC2a's
     imputed line beside the climate table, which reads only the measure DAC2a reads too.
     Recall reads none, so "aid to Kenya" draws no climate finance table into its pool."""
@@ -3725,11 +3723,22 @@ def question_noted_words(state: ResolveState) -> tuple[str, ...]:
 
 
 def _noted_words_read(shape: ShapeDraft, index: CodeIndex, state: ResolveState) -> frozenset[str]:
-    """The casefolded words of each entry the datasets `shape` answers from note that the
-    part states (`dataset_noted_words`), such as "aid", and "official", "development" and
-    "assistance" where the part states "official development assistance"."""
+    """The casefolded words of each entry some dataset `shape` answers from notes that the
+    part states (`bound_values.declared_datasets`, `place_roles.part_states`), such as
+    "aid", and "official", "development" and "assistance" where the part states "official
+    development assistance".
+
+    The answer states the note of each dataset it is served from on such a word
+    (`asked.noted_warnings`), and any declared dataset may serve it, so a word one of them
+    notes is read: a shape ONE Data Climate Finance and a table noting nothing both publish
+    reads "aid", and an answer served from ONE's table states its note with no warning that
+    "aid" was not applied."""
     return frozenset(
-        part for noted in dataset_noted_words(shape, index, state) for part in noted.word.split(" ")
+        part
+        for dataset in declared_datasets(shape, index)
+        for noted in dataset.noted_words
+        if part_states(state, noted.word)
+        for part in noted.word.split(" ")
     )
 
 
@@ -3841,7 +3850,7 @@ def _conversational_words(
     ratio word or a word of the denominator's noun), a word every label of the datasets
     the part answers from holds, a word those datasets state of the rows the part reads
     (`_dataset_stated_words`: "bilateral" on the CRS, and on DAC2a to a country), a word
-    they note (`dataset_noted_words`: "aid" on ONE Data Climate Finance), the declared
+    one of them notes (`_noted_words_read`: "aid" on ONE Data Climate Finance), the declared
     plain name of a slot the shape declares,
     singular or plural, a word that slot's declared default reads
     (`DeclaredDefault.when_named`: "aid" reads ODA on the CRS flow type), or a year. A
