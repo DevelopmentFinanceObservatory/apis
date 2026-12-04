@@ -134,12 +134,7 @@ def test_a_recovered_create_answered_already_exists_is_recorded() -> None:
     assert first.dispatched_at is None
 
     now_box["t"] = now_box["t"] + timedelta(seconds=ENQUEUE_RECOVERY_SECONDS + 1)
-    again = dispatch_if_due(
-        first,
-        operation_store=operation_store,
-        task_client=client,
-        older_than=now_box["t"] - timedelta(seconds=ENQUEUE_RECOVERY_SECONDS),
-    )
+    again = dispatch_if_due(first, operation_store=operation_store, task_client=client)
 
     assert again.dispatched_at == now_box["t"]
     assert list(cloud_tasks.tasks) == [f"{_QUEUE}/tasks/{operation.id}-0"]

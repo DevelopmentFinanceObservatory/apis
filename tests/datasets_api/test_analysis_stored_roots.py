@@ -35,6 +35,7 @@ from datasets_api.config import DatasetsBuildSettings
 from datasets_api.manifest_models import DERIVED_JUDGED, FactsKey, facts_row
 from datasets_api.move_facts import serving_facts_stamp
 from datasets_api.operation_store import LiveOperationStore
+from datasets_api.operations.dispatch import ENQUEUE_RECOVERY_SECONDS
 from datasets_api.operations.move_facts_refill import (
     RefillOutcome,
     RefillTarget,
@@ -410,20 +411,40 @@ def test_a_stored_miss_refuses_a_head_revoked_after_keying(
     assert rig.renders == 0
 
 
+@pytest.mark.parametrize("create", ["settled", "in_flight"])
 def test_a_stale_head_resolves_pending_and_submits_one_check(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, create: str
 ) -> None:
     """Past the recheck window, inside the serve-stale ceiling: the dataset's two roots read
     the head as it stands from one read of it per resolution, the keying's and, for a root
-    rendered at locate, the analysis thread's, and its check is submitted once."""
+    rendered at locate, the analysis thread's, and its check is submitted once. The run's read
+    meets the submission the keying's read inserted, undispatched while its task create runs
+    (`in_flight`), and states it `pending` as the keying did."""
     rig = _Rig(monkeypatch)
     rig.heads.age_head(rig.spec_id, age=_PAST_INTERVAL)
     reads: list[str] = []
     head_version = analysis_roots.stored_head_version
+    # In flight, the create waits until the request has read the head a second time. The
+    # timeout only stops a hung run: a create released by it is recorded and fails the test
+    # here, where an assert in the create would be swallowed as a failed create.
+    read_twice = threading.Event()
+    released: list[bool] = []
+    if create == "in_flight":
+        enqueue = rig.tasks.enqueue
+
+        def gated(**kwargs: Any) -> None:
+            released.append(read_twice.wait(60))
+            enqueue(**kwargs)
+
+        monkeypatch.setattr(rig.tasks, "enqueue", gated)
 
     def reading(stored: Any, **kwargs: Any) -> Any:
         reads.append(threading.current_thread().name)
-        return head_version(stored, **kwargs)
+        try:
+            return head_version(stored, **kwargs)
+        finally:
+            if len(reads) == 2:
+                read_twice.set()
 
     monkeypatch.setattr(analysis_roots, "stored_head_version", reading)
     root = {"spec_id": rig.spec_id, "rendering": _CUT}
@@ -441,6 +462,7 @@ def test_a_stale_head_resolves_pending_and_submits_one_check(
     assert reads
     assert len(set(reads)) == len(reads)
     assert rig.task_creates.wait_idle(5)
+    assert released == ([True] if create == "in_flight" else [])
     assert len(rig.tasks.enqueued) == 1
 
 
@@ -488,6 +510,43 @@ def test_a_dataset_with_no_head_answers_202_naming_its_queued_rebuild(
     assert len(body["operations"]) == 1
     assert len(rig.tasks.enqueued) == 1
     assert response.headers["retry-after"]
+
+
+def test_a_rebuild_joining_a_lost_create_answers_202_when_the_retry_claim_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A dataset with no head joins its check row, pending with its first create lost and old
+    enough to claim the retry. A store that cannot answer the claim leaves the request answering
+    202 for the row as read."""
+    rig = _Rig(monkeypatch)
+    rig.heads._heads.clear()
+
+    def lost(**kwargs: Any) -> None:
+        raise TimeoutError("create_task deadline exceeded")
+
+    monkeypatch.setattr(rig.tasks, "enqueue", lost)
+    first = rig.stored(_UNSUMMED)
+    assert first.status_code == 202, first.text
+    (operation,) = first.json()["operations"]
+    aged = datetime.now(UTC) - timedelta(seconds=ENQUEUE_RECOVERY_SECONDS + 1)
+    with rig.store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.operation SET submitted_at = %s, updated_at = %s "
+            "WHERE dispatched_at IS NULL",
+            (aged, aged),
+        )
+
+    def unavailable(*args: Any, **kwargs: Any) -> None:
+        raise DatasetsStoreUnavailable("claiming the task create retry failed: connection reset")
+
+    monkeypatch.setattr(rig.operations, "claim_dispatch_retry", unavailable)
+    response = rig.stored(_UNSUMMED)
+
+    assert response.status_code == 202, response.text
+    body = response.json()
+    assert body["status"] == "pending"
+    assert body["operations"] == [operation]
+    assert rig.tasks.enqueued == []
 
 
 def test_a_head_past_the_serve_stale_ceiling_answers_202(

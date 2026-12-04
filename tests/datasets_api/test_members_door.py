@@ -310,16 +310,27 @@ class _CompleteInconsistentReadGraphReader(_InconsistentReadGraphReader):
 
 
 @pytest.mark.parametrize(
-    ("reader_type", "retryable"),
-    [(_InconsistentReadGraphReader, True), (_CompleteInconsistentReadGraphReader, False)],
-    ids=["live_reads", "complete_reads"],
+    ("reader_type", "reprobe_budget", "retryable"),
+    [
+        (_InconsistentReadGraphReader, None, False),
+        (_InconsistentReadGraphReader, 0, True),
+        (_CompleteInconsistentReadGraphReader, None, False),
+    ],
+    ids=["live_reads_read_alone", "live_reads_past_the_reprobe_budget", "complete_reads"],
 )
 def test_an_unsettled_member_refuses_retryable_only_where_a_later_read_can_settle_it(
-    reader_type: type[_InconsistentReadGraphReader], retryable: bool
+    monkeypatch: pytest.MonkeyPatch,
+    reader_type: type[_InconsistentReadGraphReader],
+    reprobe_budget: int | None,
+    retryable: bool,
 ):
-    """A member whose forward read contradicts the reverse index is left undismissed. On a
-    live graph a later batch read can settle it, so the refusal is retryable. A reader that
-    holds every arc reads the same contradiction again, so it is final."""
+    """A member whose forward read contradicts the reverse index is left undismissed. A read
+    alone that still contradicts it is the graph's own answer, so the refusal is final. Past
+    the re-probe budget the member rests on a batch read, which a later batch read can
+    settle on a live graph, so the refusal is retryable. A reader that holds every arc reads
+    the same contradiction again, so it is final."""
+    if reprobe_budget is not None:
+        monkeypatch.setattr("statvar_members.enumerate._REPROBE_BUDGET", reprobe_budget)
     graph = reader_type(_graph(with_root=False), stale_dcids=(_MALE,))
 
     resp = _members(_members_client(graph=graph), _described())  # ty: ignore[invalid-argument-type]

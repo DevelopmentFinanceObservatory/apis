@@ -19,6 +19,10 @@ clock, so machine load cannot change the result. `install` puts three pieces in 
   pools that settle a StatVar's default place scope and check its places
   (`materialise.place_scope`), so its availability and node reads run on the clock, beside
   the request that waits for them.
+- `dfo_platform.executor.map_in_threads` as `statvar_members.enumerate` calls it: each item
+  runs on the calling thread, on one of `max_workers` slots from the tick that slot's last
+  item ended, so up to `max_workers` items overlap, and the call returns at the tick the last
+  of them ends. `install` always replaces it.
 
 `VirtualRequests.run` runs a coroutine on `VirtualClockLoop`, whose time moves only when a
 timer is due or a request takes its tick. A request from a thread the loop is not waiting
@@ -29,17 +33,19 @@ virtual clock.
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import functools
 import inspect
 import selectors
 import threading
-from collections.abc import Callable, Collection, Coroutine, Iterable, Iterator
+from collections.abc import Callable, Collection, Coroutine, Iterable, Iterator, Sequence
 from concurrent.futures import Future
 from types import ModuleType
 from typing import Any
 
 import pytest
 
+import statvar_members.enumerate as member_enumerate
 from materialise import place_scope
 
 # One request's duration in loop seconds: a power of two, so sums of ticks are exact.
@@ -187,6 +193,7 @@ class VirtualRequests:
         free = frozenset(free)
         monkeypatch.setattr(place_scope, "_pool", self._executor_type()())
         monkeypatch.setattr(place_scope, "_check_pool", self._executor_type()())
+        monkeypatch.setattr(member_enumerate, "map_in_threads", self._map_in_threads)
         for owner in doubles:
             for name, method in list(vars(owner).items()):
                 if not name.startswith("_") and name not in free and inspect.isfunction(method):
@@ -217,6 +224,38 @@ class VirtualRequests:
             before = [chain[j] for j, (_s, end) in enumerate(spans[:index]) if start >= end]
             chain.append(1 + max(before, default=0))
         return max(chain, default=0)
+
+    def _map_in_threads[T, R](
+        self, fn: Callable[[T], R], items: Sequence[T], *, max_workers: int, **_options: Any
+    ) -> list[R]:
+        """`dfo_platform.executor.map_in_threads` on the clock. Each of `max_workers` slots
+        takes the next item once its last one ends, every item runs under a copy of the
+        caller's context, and the clock ends at the latest end. Once an item fails, no item
+        starts at or after the tick it failed at, and the earliest failed item's error
+        raises."""
+        start = self.clock
+        context = contextvars.copy_context()
+        slots = [start] * max(1, min(max_workers, len(items)))
+        results: dict[int, R] = {}
+        errors: dict[int, BaseException] = {}
+        stopped: float | None = None
+        end = start
+        for index, item in enumerate(items):
+            slot = min(range(len(slots)), key=slots.__getitem__)
+            if stopped is not None and slots[slot] >= stopped:
+                break
+            self.clock = slots[slot]
+            try:
+                results[index] = context.copy().run(fn, item)
+            except BaseException as exc:
+                errors[index] = exc
+                stopped = self.clock if stopped is None else min(stopped, self.clock)
+            slots[slot] = self.clock
+            end = max(end, self.clock)
+        self.clock = end
+        if errors:
+            raise errors[min(errors)]
+        return [results[index] for index in range(len(items))]
 
     def _request(self, name: str, method: Callable[..., Any]) -> Callable[..., Any]:
         @functools.wraps(method)

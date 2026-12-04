@@ -30,6 +30,7 @@ from assembler.testing import (
     build_resolved_frame,
     malaria_ethiopia_frame_ref,
     malaria_ethiopia_rows,
+    with_null_cells,
 )
 from dataset_store.snapshot import Revocation
 from datasets_api.doors.refresh import StoredRendering
@@ -792,6 +793,28 @@ def test_a_target_the_stored_intent_does_not_bind_refuses_binding_invalid_at_422
         # The replay refused the stored intent, which the caller cannot change.
         assert response.json()["retry_mode"] == "do_not_retry"
     assert (_TARGET, component_id) not in frame_store.pins
+
+
+def test_a_target_whose_rows_resolve_past_the_series_limit_refuses_the_render(
+    client: TestClient, frame_store: FakeFrameStore
+):
+    """The card leaves the recipient unbound. The target holds 24 recipients and rows with
+    none, 25 series, one past `MAX_SERIES_PER_COMPONENT` though the view counts 24 values."""
+    recipients = tuple(f"country/C{index:02d}" for index in range(25))
+    frame_store.put(
+        resolved_frame=with_null_cells(
+            _frame(_TARGET, recipients=recipients), column="recipient", value=recipients[-1]
+        )
+    )
+    intent = {**_intent("line_chart"), "select": {"stat_var": "dcid:MalariaGrantDisbursements"}}
+    created = client.post("/api/presentation/components", json={"intent": intent})
+    assert created.status_code == 201, created.text
+
+    render = _render(client, created.json()["component_id"], _TARGET)
+
+    body = render.json()
+    assert (body["code"], body["limit_name"]) == ("resource_exhausted", "MAX_SERIES_PER_COMPONENT")
+    assert body["detail"].startswith("the selection resolves to 25 series")
 
 
 def test_a_target_frame_that_does_not_load_refuses_frame_unavailable_at_409(

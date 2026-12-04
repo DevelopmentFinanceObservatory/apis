@@ -28,6 +28,12 @@ Each tick:
    names, when it is set, through the Cloud Run Admin API. A failed start logs
    `graph_release_catalogue_trigger_failed` and leaves the outcome alone.
 
+The build reads `DECLARATIONS` less the opt-in datasets `GRAPH_RELEASE_WITHHOLD_DATASETS` names
+(`release_declarations`), so a graph whose import does not yet hold such a dataset builds a
+release. The declarations hash, and so the release id, moves with the datasets withheld. A name
+`withhold_datasets` refuses, such as one that is not a declared opt-in dataset, fails the run
+before any read.
+
 Every outcome the tick classifies exits 0, a gate finding and an unavailable dependency
 included, since their log lines raise the alerts. Only an exception the tick does not classify,
 or a timeout or out-of-memory kill, fails the execution. Every tick logs
@@ -89,7 +95,12 @@ from artifact_publication.uri import (
 from dc_graph import GraphClient, SubjectPage
 from dc_graph.errors import GraphCapExceededError, GraphReadError
 from dc_sdmx.client import SdmxClient
-from graph_release.declarations import DECLARATIONS, Declarations
+from graph_release.declarations import (
+    DECLARATIONS,
+    WITHHOLD_DATASETS_ENV,
+    Declarations,
+    withhold_setting,
+)
 from graph_release.dfo import (
     MissingBaseParties,
     base_party_ids,
@@ -225,11 +236,20 @@ def builder_code_hash() -> str:
     return digest.hexdigest()
 
 
-class JobSettings(AliasOnlySettings):
-    """Job settings from the environment, failing fast at construction. Each field's `alias` is
-    the only environment variable name read; construct by field name to override one."""
+class WithholdSettings(AliasOnlySettings):
+    """The setting that picks the declarations a build reads, which `graph_release.verify` reads
+    as the build does. Each field's `alias` is the only environment variable name read."""
 
     model_config = SettingsConfigDict(frozen=True)
+
+    withhold_datasets: str = Field(default="", alias=WITHHOLD_DATASETS_ENV)
+    """The opt-in datasets the build withholds, comma-separated, each by its id or its label
+    (`release_declarations`). Empty withholds none, so the build reads `DECLARATIONS`."""
+
+
+class JobSettings(WithholdSettings):
+    """Job settings from the environment, failing fast at construction. Each field's `alias` is
+    the only environment variable name read; construct by field name to override one."""
 
     release_uri: str = Field(min_length=1, alias="GRAPH_RELEASE_URI")
     spanner_project: str = Field(min_length=1, alias="GRAPH_RELEASE_SPANNER_PROJECT")
@@ -247,6 +267,15 @@ class JobSettings(AliasOnlySettings):
         alias="SEARCH_CATALOGUE_JOB_NAME",
     )
     max_part_bytes: int = Field(default=MAX_PART_BYTES, gt=0, alias="GRAPH_RELEASE_MAX_PART_BYTES")
+
+
+def release_declarations(settings: WithholdSettings) -> Declarations:
+    """The declarations the build reads: `DECLARATIONS` less the datasets
+    `settings.withhold_datasets` names (`graph_release.declarations.withhold_setting`). Raises
+    `WithholdRefused` for a name that is not a declared opt-in dataset or that a declared
+    composite reads, or whose withholding removes a code system a remaining declaration names,
+    so `main` fails before any read."""
+    return withhold_setting(DECLARATIONS, settings.withhold_datasets)
 
 
 @dataclass(frozen=True)
@@ -872,6 +901,30 @@ def clear_failed(root: str) -> dict[str, object] | None:
     return _change_state(root, drop).get("last_failed")
 
 
+def last_built_inputs(root: str, release_id: str) -> Mapping[str, Any] | None:
+    """The inputs the state file records as the last build of `release_id`, `None` when the state
+    file is missing or its last build recorded another release or none. A build whose release id
+    equals the serving one records its inputs here and leaves the manifest, which holds the
+    inputs that first built it. Raises `ValueError` for a state file that is not a JSON object, or
+    whose `last_built` is present, not null, and not a JSON object; a tick reads such a file as
+    empty (`_read_state`)."""
+    try:
+        state = json.loads(read_uri_bytes(join_uri(root, STATE_FILE)))
+    except FileNotFoundError:
+        return None
+    if not isinstance(state, dict):
+        raise ValueError(f"{STATE_FILE} is not a JSON object")
+    built = state.get("last_built")
+    if built is None:
+        return None
+    if not isinstance(built, dict):
+        raise ValueError(f"{STATE_FILE}'s last_built is not a JSON object")
+    inputs = built.get("inputs")
+    if built.get("release_id") != release_id or not isinstance(inputs, dict):
+        return None
+    return inputs
+
+
 def _read_state(root: str) -> dict[str, Any]:
     """The state file, empty when it is missing or does not parse."""
     try:
@@ -989,6 +1042,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     logging.basicConfig(level=logging.INFO)
     overrides = {"release_uri": args.local_dir.resolve().as_uri()} if args.local_dir else {}
     settings = JobSettings(**overrides)
+    declarations = release_declarations(settings)
 
     from google.cloud import spanner
 
@@ -1014,6 +1068,7 @@ def main(argv: Sequence[str] | None = None) -> None:
             admin=admin,
             graph=graph,
             sdmx=sdmx,
+            declarations=declarations,
             wait_for_lease=args.wait_for_lease,
         )
 
@@ -1036,8 +1091,11 @@ __all__ = [
     "JobSettings",
     "Mixer",
     "StateConflict",
+    "WithholdSettings",
     "builder_code_hash",
     "clear_failed",
+    "last_built_inputs",
     "main",
+    "release_declarations",
     "run",
 ]

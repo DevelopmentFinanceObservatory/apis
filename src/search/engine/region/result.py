@@ -40,6 +40,7 @@ from search.engine.source_scope import AmbiguousSource, SourceRefusal, SourceSco
 from search.engine.spec_build import RoleAxisFactInput
 from search.heading.departure_fact import DepartureFact
 from search.models import (
+    AskedExclusion,
     Assumption,
     EntityRoleKey,
     GraphRef,
@@ -50,9 +51,11 @@ from search.models import (
     Operation,
     Ordering,
     ParsedPart,
+    PartAsked,
     PartOrigin,
     PartScope,
     ResolvedQualifier,
+    ResubmitIdentityEntry,
     RoleAxis,
     SlotOptions,
     Spec,
@@ -330,9 +333,20 @@ class RegionResult:
     # (`posted_identity`).
     named_measure: frozenset[tuple[str, str]] = frozenset()
     # The first answer a dataset_resubmit identity entry switched this part from
-    # (`ResubmitIdentityEntry.origin`), echoed onto its part. None on every other door and
-    # on an entry that posts none.
+    # (`ResubmitIdentityEntry.origin`), echoed onto its part while its answer is one of that
+    # origin's offers (`sources.wire.keeps_origin`). None on every other door, on an entry
+    # that posts none, and on one whose edit leaves the origin's offers.
     origin: PartOrigin | None = None
+    # What a dataset_resubmit identity entry's part that is its own origin keeps of the
+    # `asked` its entry echoes (`ResubmitIdentityEntry.asked`, else its origin's): the
+    # excluded datasets, the exclusions, each measure value's kind, and the window the door
+    # read (`dataset_resubmit._part_origin`, `engine.asked.carried_asked`). Its part's `asked` reads them
+    # (`engine.asked.part_asked`). None on every other door and part.
+    carried_asked: PartAsked | None = None
+    # The identity entry a dataset_resubmit door answered this part from, which a no_data
+    # answer posts again as its entry (`Part.entry`), so the part stays editable. None on
+    # every other door and entry kind.
+    posted_entry: ResubmitIdentityEntry | None = None
     # The member provenances the part's source mentions exclude (`SourceScope.excluded`), or
     # those a dataset resubmit entry echoes (`ResubmitIdentityEntry.excluded_sources`), on
     # every result of the part. A scope rebuilt over its answer reads them
@@ -354,6 +368,19 @@ class RegionResult:
     # candidates part reads each reading with its echo (`render.assumptions.assumptions_for`);
     # a reading absent here echoed none. Empty on every other door.
     reading_assumption_echoes: Mapping[str, tuple[Assumption, ...]] = field(default_factory=dict)
+    # What each reading of a dataset resubmit candidates entry keeps of the `asked` its
+    # candidate echoed (`ResubmitCandidate.asked`, `engine.asked.carried_asked`), keyed by
+    # the rebuilt reading's spec_id, which its pick entry reads
+    # (`CandidatesPart.reading_entries`). Empty on every other result.
+    reading_carried_asked: Mapping[str, PartAsked] = field(default_factory=dict)
+    # The exclusions of the question that left organisations out as a source only, which
+    # the raw-text door read for this part (`raw_text._OrganisationExclusion.asked`) and its
+    # `asked.exclusions` records. Empty on every other door, whose parts keep their echo's.
+    asked_exclusions: tuple[AskedExclusion, ...] = ()
+    # The words of each excluding mention of the part's scope that removed nothing from its
+    # answer (`source_choice.idle_exclusion_words`), which its `asked.exclusions` records
+    # under the answer's spec_id. Empty where none was idle.
+    idle_exclusions: tuple[str, ...] = ()
     # Unawaited coverage probe for streamed slot options, sent after `response`.
     # It leaves `specs[].slot_options` and the buffered response unchanged.
     # Its events and warnings feed the terminal `done` event.
@@ -586,6 +613,7 @@ def unserved_scope_refusal(region: RegionResult) -> RegionResult | None:
         unapplied_qualifier_warnings=region.unapplied_qualifier_warnings,
         name_corrections=region.name_corrections,
         origin=region.origin,
+        posted_entry=region.posted_entry,
         degraded=True,
     )
 

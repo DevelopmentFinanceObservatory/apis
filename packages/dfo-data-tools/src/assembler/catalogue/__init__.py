@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import cast
 
 from assembler.catalogue.constraints import CONSTRAINT_REGISTRY, ConstraintSpec
+from assembler.limits import COMPONENT_SERIES_LIMIT
 
 _MEMBERS = ("line_chart", "stat_card", "bar_chart", "table", "note_narration", "source_card")
 _DESCRIPTION_SCHEMA_FILES = ("description.schema.json", "steps.schema.json")
@@ -51,6 +52,19 @@ class CatalogueRelease:
     (`intent_schemas_tolerant`). Derived on construction, as `write_schemas` is, so a
     release with no `line_chart` schema in `intent_schemas` or `intent_schemas_tolerant`, or
     one naming no single cap, fails (`CatalogueShapeError`)."""
+    table_max_rows: int = field(init=False)
+    """Rows a `table` lists, the `maxItems` of its component schema's `rows`. Derived on
+    construction from `component_schemas`, so the write path's row cap and the minted
+    envelope's schema hold one value."""
+    max_points_per_series: int = field(init=False)
+    """Periods one series spans, the `maxItems` of the `points` of a `line_chart` and a
+    `bar_chart` series in their component schemas. Derived on construction; a release whose
+    two schemas name different caps fails (`CatalogueShapeError`)."""
+    chart_max_series: int = field(init=False)
+    """Series a `line_chart` or `bar_chart` component can hold, the `maxItems` of its
+    component schema's `series`. Derived on construction; a release whose two schemas name
+    different caps, or a cap below `assembler.limits.COMPONENT_SERIES_LIMIT`'s, fails
+    (`CatalogueShapeError`), so every series the assembler accepts fits the envelope."""
     write_schemas: Mapping[str, Mapping[str, object]] = field(init=False)
     """`intent_schemas` as a write validates against them: `line_chart`'s without its select
     array's `maxItems` (`without_select_list_cap`), the series cap a write checks only where
@@ -71,6 +85,27 @@ class CatalogueRelease:
             "line_chart_max_series",
             _line_chart_max_series(tolerant=self.intent_schemas_tolerant["line_chart"]),
         )
+        object.__setattr__(
+            self,
+            "table_max_rows",
+            _component_max_items(self.component_schemas, "table", ("properties", "rows")),
+        )
+        object.__setattr__(
+            self,
+            "max_points_per_series",
+            _chart_max_items(self.component_schemas, "points", series_defs=True),
+        )
+        object.__setattr__(
+            self,
+            "chart_max_series",
+            _chart_max_items(self.component_schemas, "series", series_defs=False),
+        )
+        if self.chart_max_series < COMPONENT_SERIES_LIMIT.cap:
+            msg = (
+                f"the chart component schemas hold {self.chart_max_series} series, below the "
+                f"{COMPONENT_SERIES_LIMIT.cap} the assembler accepts"
+            )
+            raise CatalogueShapeError(msg)
         object.__setattr__(self, "write_schemas", _write_schemas(self.intent_schemas))
         object.__setattr__(
             self, "write_schemas_tolerant", _write_schemas(self.intent_schemas_tolerant)
@@ -181,12 +216,53 @@ def _line_chart_max_series(*, tolerant: Mapping[str, object]) -> int:
     caps = [
         branch["maxItems"]
         for branch in _select_value_branches(tolerant)
-        if branch.get("type") == "array" and isinstance(branch.get("maxItems"), int)
+        if branch.get("type") == "array"
+        and isinstance(branch.get("maxItems"), int)
+        and not isinstance(branch.get("maxItems"), bool)
     ]
     if len(caps) != 1:
         msg = "the line_chart select schema names no single array maxItems"
         raise CatalogueShapeError(msg)
     return cast(int, caps[0])
+
+
+def _component_max_items(
+    component_schemas: Mapping[str, Mapping[str, object]], member: str, path: Sequence[str]
+) -> int:
+    """The `maxItems` at `path` in `member`'s component schema."""
+    node: object = component_schemas.get(member, {})
+    for key in path:
+        node = node.get(key, {}) if isinstance(node, Mapping) else {}
+    cap = node.get("maxItems") if isinstance(node, Mapping) else None
+    if not isinstance(cap, int) or isinstance(cap, bool):
+        msg = f"the {member} component schema names no maxItems at {'/'.join(path)}"
+        raise CatalogueShapeError(msg)
+    return cap
+
+
+_CHART_SERIES_DEFS = {"line_chart": "series", "bar_chart": "bar_series"}
+"""The `$defs` entry of each chart component schema that defines one series."""
+
+
+def _chart_max_items(
+    component_schemas: Mapping[str, Mapping[str, object]], field_name: str, *, series_defs: bool
+) -> int:
+    """The one `maxItems` the `line_chart` and `bar_chart` component schemas share for
+    `field_name`, a property of the component itself or, with `series_defs`, of one series."""
+    caps = {
+        _component_max_items(
+            component_schemas,
+            member,
+            ("$defs", series, "properties", field_name)
+            if series_defs
+            else ("properties", field_name),
+        )
+        for member, series in _CHART_SERIES_DEFS.items()
+    }
+    if len(caps) != 1:
+        msg = f"the line_chart and bar_chart component schemas name different {field_name} caps"
+        raise CatalogueShapeError(msg)
+    return caps.pop()
 
 
 def without_select_list_cap(schema: Mapping[str, object]) -> dict[str, object]:

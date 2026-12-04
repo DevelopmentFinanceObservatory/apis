@@ -145,6 +145,8 @@ def build_test_release(
     import_execution_id: str = TEST_EXECUTION,
     dc_serving_revision: str = TEST_REVISION,
     read_timestamp: str = TEST_READ_AT,
+    builder_code_hash: str = "test-code-hash",
+    declarations_hash: str = "test-declarations-hash",
     hold: bool = False,
 ) -> Manifest:
     """Stages `tables` and the serialised `blobs` as parts, publishes them under `root_uri`
@@ -184,8 +186,8 @@ def build_test_release(
             ingested_imports=("TestImport",),
             read_timestamp=read_timestamp,
             dc_serving_revision=dc_serving_revision,
-            builder_code_hash="test-code-hash",
-            declarations_hash="test-declarations-hash",
+            builder_code_hash=builder_code_hash,
+            declarations_hash=declarations_hash,
             parts=tuple(part.ref for part in staged),
         )
         found = read_uri_bytes_and_generation(pointer_uri(root_uri))
@@ -228,9 +230,13 @@ def build_view_release(
     dc_serving_revision: str = TEST_REVISION,
     facet_scaling: str | None = None,
     read_timestamp: str = TEST_READ_AT,
+    builder_code_hash: str = "test-code-hash",
+    declarations_hash: str = "test-declarations-hash",
+    hold: bool = False,
 ) -> Manifest:
     """Publishes the release `view_release_parts` gives under `root_uri`, read at
-    `read_timestamp`. `facet_scaling`, when given, is every facet's
+    `read_timestamp`, with the builder code and declarations hashes given, and holds it when
+    `hold`. `facet_scaling`, when given, is every facet's
     `scaling_factor`, which no view reads, so the coverage view's inputs differ from another
     view release's and a swap builds it again (`graph_release.service.ViewReuse`)."""
     tables, blobs = view_release_parts()
@@ -247,6 +253,9 @@ def build_view_release(
         blobs=blobs,
         dc_serving_revision=dc_serving_revision,
         read_timestamp=read_timestamp,
+        builder_code_hash=builder_code_hash,
+        declarations_hash=declarations_hash,
+        hold=hold,
     )
 
 

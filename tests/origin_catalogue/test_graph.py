@@ -11,7 +11,7 @@ import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 
 import httpx
 import pytest
@@ -29,12 +29,13 @@ from dc_graph import (
     parse_arcs,
 )
 from graph_generation import FakeGeneration
-from graph_release.context import bound_release, current_release
+from graph_release.context import ReleaseNotBound, bound_release, current_release
 from materialise.arc_memo import MemoGraphReader
 from materialise.graph import GraphReader
 from origin_catalogue import (
     BASE,
     DFO,
+    STALE_AFTER,
     UN_SYSTEM,
     Catalogue,
     CatalogueNotBound,
@@ -1079,7 +1080,11 @@ family in the walk table, one asserting two `race` values as two provenances can
 
 
 def _walk_catalogue(
-    *, truncated: bool = True, ingestion: str | None = "bound", build_id: str = "walk-build"
+    *,
+    truncated: bool = True,
+    ingestion: str | None = "bound",
+    build_id: str = "walk-build",
+    built_at: datetime | None = None,
 ) -> CatalogueSnapshot:
     """`_catalogue` with `_WALK_ARCS` and one stored page, the population family's unfiltered
     reverse read capped at 3, whose walk pages record the bound release's ingestion, another
@@ -1088,8 +1093,10 @@ def _walk_catalogue(
         current_release().manifest.import_execution_id if ingestion == "bound" else ingestion
     )
     page = WalkPage(subjects=(_POPULATION, _WALK_FEMALE, _WALK_RACES), truncated=truncated, cap=3)
+    base = _catalogue(arcs=_WALK_ARCS, build_id=build_id)
     return replace(
-        _catalogue(arcs=_WALK_ARCS, build_id=build_id),
+        base,
+        manifest=replace(base.manifest, built_at=built_at or datetime.now(UTC)),
         walk_pages=WalkPages(
             pages={
                 WalkRequest.of(_COUNT, property="measuredProperty", filters=_WALK_FILTERS): page
@@ -1235,8 +1242,10 @@ def test_a_walk_over_the_table_meets_both_values_of_a_two_valued_constraint(
     graph: _Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:
     """The walk reads its page and its members' arcs from the table and refuses the member
-    whose `race` arc names two values, as it does over the graph's read."""
-    bind_catalogue(_walk_catalogue())
+    whose `race` arc names two values, as it does over the graph's read. The page is stored
+    whole, since a truncated first page with no confirmed root leaves its conflicts to the full
+    read."""
+    bind_catalogue(_walk_catalogue(truncated=False))
 
     with pytest.raises(MultiValuedConstraint) as refused:
         _enumerate_resolved(
@@ -1286,6 +1295,40 @@ def test_a_walk_table_of_another_ingestion_sends_every_walk_read_to_our_mixer(
     assert not complete
     stale = [r for r in caplog.records if r.getMessage().startswith("origin_catalogue_walk_stale ")]
     assert len(stale) == stale_lines
+
+
+def test_a_walk_table_older_than_the_freshness_limit_sends_walk_reads_to_our_mixer(
+    graph: _Graph,
+    client: OriginGraphClient,
+    bind_catalogue,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The ingestion matches the bound release and the catalogue pointer is unchanged, but the
+    build is past `STALE_AFTER`, so the stored page and walk rows stop answering, and one
+    WARNING line per build says so."""
+    caplog.set_level(logging.WARNING, logger="origin_catalogue.catalogue")
+    old = datetime.now(UTC) - STALE_AFTER - timedelta(days=1)
+    bind_catalogue(_walk_catalogue(built_at=old, build_id="walk-build-expired"))
+
+    client.node_subjects(_COUNT, property="measuredProperty", filters=_WALK_FILTERS, max_results=3)
+    client.node_arcs_many([_WALK_RACES], properties=["race"])
+
+    assert graph.dcids_sent(_OURS_HOST) == [_COUNT, _WALK_RACES]
+    stale = [r for r in caplog.records if r.getMessage().startswith("origin_catalogue_walk_stale ")]
+    assert len(stale) == 1
+    assert "walk-build-expired" in stale[0].getMessage()
+    assert old.isoformat() in stale[0].getMessage()
+    assert f'"stale_after_days": {STALE_AFTER.days}' in stale[0].getMessage()
+
+
+def test_an_unbound_release_raises_for_a_walk_table_past_the_freshness_limit() -> None:
+    """The release check runs before the age check, so a stale build that recorded an ingestion
+    still raises `ReleaseNotBound` with no release bound."""
+    old = datetime.now(UTC) - STALE_AFTER - timedelta(days=1)
+    catalogue = _walk_catalogue(built_at=old, build_id="walk-build-expired-unbound")
+
+    with pytest.raises(ReleaseNotBound):
+        contextvars.Context().run(catalogue.walk_current)
 
 
 # -- admission and the domain filter --

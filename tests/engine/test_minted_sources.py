@@ -377,7 +377,8 @@ def test_every_offer_answers_the_spec_and_measure_it_names(name: str):
 def _assert_offers_answer(origin: PartOrigin, offers: Mapping[str, SourceOffer]) -> None:
     """Each of `offers`, its entry posted unchanged through the dataset_resubmit door,
     answers the row's spec_id on the row's measure label, over the row's years and with its
-    series in the last of them, and carries `origin` back."""
+    series in the last of them, and carries `origin` back with the spec_ids of the menu's
+    rows among its offers, so the click keeps it."""
     for dataset, offer in offers.items():
         (clicked,) = _post(offer.entry)
         assert clicked.spec.spec_id == offer.spec_id, dataset
@@ -386,7 +387,11 @@ def _assert_offers_answer(origin: PartOrigin, offers: Mapping[str, SourceOffer])
         assert download is not None and download.window is not None, dataset
         assert (download.window.start_year, download.window.end_year) == offer.years, dataset
         assert (None if headline is None else headline.series) == offer.series, dataset
-        assert clicked.origin == origin, dataset
+        assert clicked.origin == offer.entry.origin, dataset
+        assert clicked.origin is not None and clicked.origin.identity == origin.identity, dataset
+        assert {row.spec_id for row in offers.values() if not row.origin} <= set(
+            clicked.origin.offers
+        ), dataset
 
 
 def test_a_latest_row_states_the_one_year_its_request_answers(monkeypatch: pytest.MonkeyPatch):
@@ -481,7 +486,8 @@ def test_a_switch_and_the_way_back_keep_one_menu_across_two_parts():
         _offers(menu)[_IATI].spec_id,
         first[1].spec.spec_id,
     ]
-    assert switched[0].origin == oda
+    assert switched[0].origin == _offers(menu)[_IATI].entry.origin
+    assert switched[0].origin is not None and switched[0].origin.identity == oda.identity
     assert _menu(_origin(switched[0])) == menu
     (back, kept) = _post(_offers(_menu(_origin(switched[0])))[_DAC2A].entry, stay.entry)
     assert [back.spec.spec_id, kept.spec.spec_id] == [part.spec.spec_id for part in first]

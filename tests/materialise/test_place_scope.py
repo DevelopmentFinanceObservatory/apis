@@ -52,7 +52,6 @@ from materialise.place_scope import (
     scope_places,
 )
 from origin_catalogue import bound_catalogue, current_catalogue
-from search.engine import config as search_config
 from search.engine.clients import sdmx as sdmx_clients
 from tests.materialise._scope_availability import ScopeAvailability
 
@@ -1357,7 +1356,7 @@ def test_reads_every_caller_left_leave_a_thread_and_a_get_slot_for_a_later_consu
     stopped waiting. A later call's consulted `B` still takes a thread and a slot and settles
     inside its window."""
     total = sdmx_clients.SDMX_TOTAL_SEMAPHORE
-    held = [f"H{i}" for i in range(search_config.settings().sdmx_total_concurrency)]
+    held = [f"H{i}" for i in range(total.value)]
     release = threading.Event()
     data = ScopeAvailability(data=[("B", _AFRICA)])
 

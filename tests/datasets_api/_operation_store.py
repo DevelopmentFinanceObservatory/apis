@@ -15,6 +15,13 @@ import threading
 from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import datetime, timedelta
+from typing import override
+
+from dataset_store.clock import utc_now
+from datasets_api.operation_store import LiveOperationStore, Operation
+from datasets_api.operations.task_client import FakeTaskClient
+from materialise.trace import UNKNOWN_FAMILY
+from series_coverage.index import Estimate
 
 _OPERATION_SCHEMA = """
 CREATE TABLE datasets.operation (
@@ -66,6 +73,9 @@ CREATE TABLE datasets.version_sum_refusal (
 
 _LEASE_END_SQL = "claimed_at + make_interval(secs => lease_seconds)"
 
+# `operation_store._now_minus` writes its seconds in fixed point, so this is every form it emits.
+_NOW_MINUS = re.compile(r"\(clock\.t - make_interval\(secs => (-?[0-9]+\.[0-9]+)\)\)")
+
 _QUOTED_LITERAL_OR_PERCENT = re.compile(r"('(?:[^']|'')*')|%(.)")
 
 
@@ -82,6 +92,9 @@ def _to_sqlite_paramstyle(sql: str) -> str:
         raise ValueError("Only %s and %% are supported in the query.")
 
     sql = sql.replace(_LEASE_END_SQL, "lease_end(claimed_at, lease_seconds)")
+    # The store's clock: SQLite has no casts to timestamptz and no interval arithmetic.
+    sql = sql.replace("%s::timestamptz", "%s")
+    sql = _NOW_MINUS.sub(r"seconds_before(clock.t, \1)", sql)
     # The store lock serialises transactions, so SQLite needs no row lock.
     sql = sql.replace(" FOR SHARE", "")
     return _QUOTED_LITERAL_OR_PERCENT.sub(_sub, sql)
@@ -104,7 +117,15 @@ def _sqlite_param(value: object) -> object:
 
 _JSON_COLUMNS = frozenset({"request_identity", "options", "refusal", "family"})
 _TIMESTAMP_COLUMNS = frozenset(
-    {"claimed_at", "created_at", "updated_at", "dispatched_at", "submitted_at", "confirmed_at"}
+    {
+        "claimed_at",
+        "created_at",
+        "updated_at",
+        "dispatched_at",
+        "submitted_at",
+        "confirmed_at",
+        "read_at",
+    }
 )
 _BOOL_COLUMNS = frozenset({"retryable", "final_delivery"})
 
@@ -153,13 +174,36 @@ class _OperationFakeTransaction:
         return [_decode_row(row) for row in cursor.fetchall()]
 
 
-class FakeOperationDatasetStore:
-    """Share one SQLite connection across transactions so committed writes remain visible."""
+def _seconds_before(at: str, seconds: float) -> str:
+    return (datetime.fromisoformat(at) - timedelta(seconds=seconds)).isoformat()
 
-    def __init__(self) -> None:
+
+def database_clock(
+    conn: sqlite3.Connection,
+    clock: Callable[[], datetime],
+    row_clock: Callable[[], datetime] | None = None,
+) -> None:
+    """Give `conn` the `statement_timestamp()` a `LiveOperationStore` with no clock of its own
+    reads, answering `clock`, the `clock_timestamp()` it reads once a row lock is held,
+    answering `row_clock` (`clock` by default), and the arithmetic its statements do on them."""
+    conn.create_function("statement_timestamp", 0, lambda: clock().isoformat())
+    conn.create_function("clock_timestamp", 0, lambda: (row_clock or clock)().isoformat())
+    conn.create_function("seconds_before", 2, _seconds_before, deterministic=True)
+
+
+class FakeOperationDatasetStore:
+    """Share one SQLite connection across transactions so committed writes remain visible.
+    `clock` is the database's clock, which a `LiveOperationStore` built with no `now` reads, and
+    `row_lock_wait` how far `clock_timestamp()` runs ahead of it, as a statement that waited
+    that long for a row lock reads it."""
+
+    def __init__(self, *, clock: Callable[[], datetime] = utc_now) -> None:
         self._conn = sqlite3.connect(":memory:", check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
         self._conn.create_function("lease_end", 2, _lease_end, deterministic=True)
+        database_clock(self._conn, lambda: self.clock(), lambda: self.clock() + self.row_lock_wait)
+        self.clock = clock
+        self.row_lock_wait = timedelta(0)
         self._conn.execute("ATTACH DATABASE ':memory:' AS datasets")
         self._conn.executescript(_OPERATION_SCHEMA)
         self._lock = threading.Lock()
@@ -179,3 +223,98 @@ class FakeOperationDatasetStore:
                 raise
             else:
                 self._conn.commit()
+
+
+class CutInOperationStore(LiveOperationStore):
+    """A `LiveOperationStore` over `FakeOperationDatasetStore` that runs `cut_in` once, on entry
+    to the next `create_or_join`, as another caller's whole queueing landing after this caller
+    started and before its create. With `losing_the_first_create` as the task client, the row
+    that caller wrote stays undispatched, so a later caller that took the row for its own would
+    create its task again."""
+
+    cut_in: Callable[[], object] | None = None
+
+    def __init__(self, *, backlog_max: int = 20, now: Callable[[], datetime] | None = None) -> None:
+        if now is None:
+            super().__init__(store=FakeOperationDatasetStore(), backlog_max=backlog_max)
+        else:
+            super().__init__(store=FakeOperationDatasetStore(), backlog_max=backlog_max, now=now)
+
+    @override
+    def create_or_join(
+        self,
+        *,
+        request_identity: Mapping[str, object],
+        options: Mapping[str, object],
+        coverage_stamp: str,
+        origin_catalogue_build_id: str,
+        estimate: Estimate,
+        headroom: int = 0,
+        reset_done: bool = True,
+    ) -> tuple[Operation, bool]:
+        cut_in, self.cut_in = self.cut_in, None
+        if cut_in is not None:
+            cut_in()
+        return super().create_or_join(
+            request_identity=request_identity,
+            options=options,
+            coverage_stamp=coverage_stamp,
+            origin_catalogue_build_id=origin_catalogue_build_id,
+            estimate=estimate,
+            headroom=headroom,
+            reset_done=reset_done,
+        )
+
+
+def losing_the_first_create() -> FakeTaskClient:
+    """A task client that records every create and raises on the first, as a create whose
+    outcome was lost."""
+    lost: list[bool] = []
+
+    def lose_first(_operation_id: str, _submission_count: int) -> None:
+        if not lost:
+            lost.append(True)
+            raise TimeoutError("create_task deadline exceeded")
+
+    return FakeTaskClient(on_enqueue=lose_first)
+
+
+def cut_in_task_client(row: str) -> FakeTaskClient:
+    """The task client of a `CutInOperationStore` test: one that loses the cutting-in caller's
+    create (`lost_create`), or one that creates every task (`done`)."""
+    return losing_the_first_create() if row == "lost_create" else FakeTaskClient()
+
+
+def cutting_in(
+    operation_store: LiveOperationStore,
+    tasks: FakeTaskClient,
+    queue: Callable[[], object],
+    *,
+    row: str,
+) -> Callable[[], None]:
+    """The cut-in that runs `queue` as the other caller and, for `done`, runs its operation to
+    completion, as a worker finishing it before this caller's create."""
+
+    # `_version_record_store` imports this module, so its basis is read when the cut-in runs.
+    from ._version_record_store import TEST_BASIS
+
+    def cut_in() -> None:
+        queue()
+        if row != "done":
+            return
+        ((operation_id, submission),) = tasks.enqueued
+        claimed = operation_store.claim(
+            operation_id, submission_count=submission, lease_seconds=60, final_delivery=False
+        )
+        assert claimed is not None
+        assert operation_store.complete(
+            operation_id,
+            attempt=claimed.attempt_count,
+            subject_id="spec_a",
+            content_version="cv_a",
+            confirmed_at=claimed.updated_at,
+            family=UNKNOWN_FAMILY,
+            basis=TEST_BASIS,
+        )
+
+    return cut_in
