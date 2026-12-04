@@ -23,6 +23,7 @@ from skills_api.deps import (
     classify_skill_lookup_exception,
 )
 from skills_api.models import SkillResourceContent, media_type
+from skills_api.openapi_examples import ResourcePath, SkillIdPath
 from skills_api.routing import SKILL_ID_MAX_LENGTH
 from skills_index import SkillsIndex
 from skills_index.config import RESOURCE_PATH_MAX_LENGTH
@@ -93,8 +94,8 @@ def _build_response(index: SkillsIndex, skill_id: str, path: str) -> SkillResour
 
 
 async def get_resource(
-    skill_id: str,
-    path: str,
+    skill_id: SkillIdPath,
+    path: ResourcePath,
     request: Request,
     deps: SkillsDepsDep,
 ) -> object:

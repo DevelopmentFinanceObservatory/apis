@@ -55,11 +55,11 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from datetime import timedelta
 from itertools import chain
-from typing import Any
+from typing import Annotated, Any
 
 from dfo_frame_grammar import FrameError
 from dfo_spec_kit.identity import IdentityError
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Body, Request
 from fastapi.responses import JSONResponse, Response
 
 from artifact_store import ArtifactInventoryError, ArtifactRecordConflictError, ArtifactWriteError
@@ -132,6 +132,11 @@ from datasets_api.mint_models import (
     MintOptions,
 )
 from datasets_api.models import CanonicalDefinition
+from datasets_api.openapi_examples import (
+    DEFINITION_MEMBERS_BODY,
+    DEFINITION_OPTIONS_BODY,
+    SpecIdPath,
+)
 from datasets_api.operation_store import OperationBacklogFull
 from datasets_api.operations.submit import (
     OperationSubmitted,
@@ -1241,11 +1246,11 @@ def build_definition_door(*, deps: DepsCell) -> DoorContribution:
         response_model=Manifest,
         responses=DEFINITION_GET_RESPONSES,
     )
-    async def get_definition(id: str, request: Request) -> Response:
+    async def get_definition(id: SpecIdPath, request: Request) -> Response:
         return await _get_definition_impl(id, request, deps=deps.get())
 
     @router.get("/api/datasets/{id:dfo_spec_id}/options", response_model=OptionsEnvelope)
-    async def get_definition_options(id: str, request: Request) -> JSONResponse:
+    async def get_definition_options(id: SpecIdPath, request: Request) -> JSONResponse:
         """The definition's current version with no rendering, reported as
         `output_options`: what the data honours. A rebuild records the version and advances
         the head as a GET does. Any query key refuses `request_invalid` with an
@@ -1257,7 +1262,9 @@ def build_definition_door(*, deps: DepsCell) -> DoorContribution:
 
     @router.post("/api/datasets/{id:dfo_spec_id}/options", response_model=OptionsEnvelope)
     async def post_definition_options(
-        id: str, body: DefinitionOptionsRequest, request: Request
+        id: SpecIdPath,
+        body: Annotated[DefinitionOptionsRequest, Body(openapi_examples=DEFINITION_OPTIONS_BODY)],
+        request: Request,
     ) -> JSONResponse:
         """The GET route's envelope for a spec id whose canonical `definition` the body
         carries, registered or not. An unregistered definition is admitted as a mint admits a
@@ -1268,7 +1275,11 @@ def build_definition_door(*, deps: DepsCell) -> DoorContribution:
 
     @router.post("/api/datasets/{id:dfo_spec_id}/members", response_model=MembersEnvelope)
     async def post_definition_members(
-        id: str, request: Request, body: DefinitionMembersRequest | None = None
+        id: SpecIdPath,
+        request: Request,
+        body: Annotated[
+            DefinitionMembersRequest | None, Body(openapi_examples=DEFINITION_MEMBERS_BODY)
+        ] = None,
     ) -> JSONResponse:
         """The members a mint of the spec serves, resolved without materialising a frame:
         each member's ref, label, declared roles and constraints, their count, and the

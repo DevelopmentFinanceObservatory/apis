@@ -91,6 +91,7 @@ from datasets_api.deps import DepsCell
 from datasets_api.frame_name import METADATA_KEY, link_name
 from datasets_api.headers import no_store_headers
 from datasets_api.mint_models import GroupbyOptions
+from datasets_api.openapi_examples import VERSIONS_LIMIT, ContentVersionPath, SpecIdPath
 from datasets_api.recorded_rendering import recorded_minting
 from datasets_api.refusals import classify_datasets_refusal
 from datasets_api.subject_ids import served_subject_ids
@@ -497,12 +498,15 @@ def build_versions_door(*, deps: DepsCell) -> DoorContribution:
 
     @router.get("/api/datasets/{id:dfo_spec_id}/versions", response_model=DatasetVersionsPage)
     async def list_versions(
-        id: str,
+        id: SpecIdPath,
         limit: Annotated[
             int,
             # Declared for the OpenAPI document only. `read_versions_page` enforces the range,
             # so an out-of-range value keeps its `request_invalid` refusal and `/limit` pointer.
-            Query(json_schema_extra={"minimum": 1, "maximum": VERSIONS_PAGE_MAX}),
+            Query(
+                json_schema_extra={"minimum": 1, "maximum": VERSIONS_PAGE_MAX},
+                openapi_examples=VERSIONS_LIMIT,
+            ),
         ] = VERSIONS_PAGE_DEFAULT,
         cursor: str | None = None,
     ) -> JSONResponse:
@@ -531,7 +535,9 @@ def build_versions_door(*, deps: DepsCell) -> DoorContribution:
         "/api/datasets/{id:dfo_spec_id}/renderings/{content_version}",
         response_model=RenderingNameModel,
     )
-    async def get_rendering_name(id: str, content_version: str) -> JSONResponse:
+    async def get_rendering_name(
+        id: SpecIdPath, content_version: ContentVersionPath
+    ) -> JSONResponse:
         current = deps.get()
         with door_call("renderings", logger=logger) as call:
             name = await current.read_executor.run(

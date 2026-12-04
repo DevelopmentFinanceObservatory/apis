@@ -189,9 +189,9 @@ from concurrent.futures import Executor
 from dataclasses import dataclass
 from enum import Enum
 from functools import partial
-from typing import NamedTuple
+from typing import Annotated, NamedTuple
 
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, Body, Path, Request, Response
 
 from code_index import CodeIndex
 from code_index.shared import get_index
@@ -221,6 +221,7 @@ from graph_api.deps import (
 from graph_api.doors.node import DcidTooLong, graph_read_problem
 from graph_api.node_view import NodeNotHeldError, NodeViewReader, build_node_view
 from graph_api.node_view_models import SchemaNodeView
+from graph_api.openapi_examples import SCHEMA_CHECK_BODY, SCHEMA_NODE_DCID
 from graph_api.origin_usage import OriginUsageKey, UsageOrigin, build_origin_usage
 from graph_api.reader import GraphNodeReader
 from graph_api.routing import DCID_MAX_LENGTH
@@ -1196,7 +1197,10 @@ def _check_body(
     return response.model_dump_json().encode()
 
 
-async def post_schema_check(deps: GraphDepsDep, body: SchemaCheckRequest) -> Response:
+async def post_schema_check(
+    deps: GraphDepsDep,
+    body: Annotated[SchemaCheckRequest, Body(openapi_examples=SCHEMA_CHECK_BODY)],
+) -> Response:
     deadline = _request_deadline(GRAPH_SCHEMA_CHECK_TIMEOUT_SECONDS)
     code_index = get_index()
     frozen = await _frozen_schema(deps, code_index=code_index, deadline=deadline)
@@ -1228,7 +1232,11 @@ async def post_schema_check(deps: GraphDepsDep, body: SchemaCheckRequest) -> Res
     return Response(content=encoded, media_type="application/json")
 
 
-async def get_schema_node(dcid: str, deps: GraphDepsDep, request: Request) -> Response:
+async def get_schema_node(
+    dcid: Annotated[str, Path(openapi_examples=SCHEMA_NODE_DCID)],
+    deps: GraphDepsDep,
+    request: Request,
+) -> Response:
     return (await _frozen_node_view(deps, dcid)).respond(request)
 
 

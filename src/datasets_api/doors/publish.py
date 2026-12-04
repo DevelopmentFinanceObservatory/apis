@@ -186,7 +186,7 @@ import zlib
 from collections.abc import Callable, Coroutine, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
-from typing import Any
+from typing import Annotated, Any
 
 from dfo_frame_grammar import (
     UNIT_COLUMN,
@@ -196,7 +196,7 @@ from dfo_frame_grammar import (
     unit_cells,
     unit_codes,
 )
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, Body, HTTPException, Request, Response
 from fastapi._compat import ModelField, get_missing_field_error
 from fastapi.datastructures import DefaultPlaceholder
 from fastapi.exceptions import RequestValidationError
@@ -234,6 +234,7 @@ from datasets_api.doors.mint_errors import MintBackgroundDeclined, MintBackpress
 from datasets_api.ledger import ByteLedger, CallerClass, CapacityOverCeiling, caller_class
 from datasets_api.lineage_continuations import derived_continuations, lineage_inputs
 from datasets_api.lineage_incomplete import derived_incomplete_after
+from datasets_api.openapi_examples import PUBLISH_BODY
 from datasets_api.pricing import (
     PUBLISH_BASE_BYTES,
     PUBLISH_BYTES_PER_BODY_BYTE,
@@ -1832,7 +1833,9 @@ def build_publish_door(
     router = APIRouter(route_class=_publish_route_class(state))
 
     @router.post(_PUBLISH_ROUTE, response_model=PublishFrameResponse)
-    async def post_publish(body: PublishFrameRequest) -> JSONResponse:
+    async def post_publish(
+        body: Annotated[PublishFrameRequest, Body(openapi_examples=PUBLISH_BODY)],
+    ) -> JSONResponse:
         """Publish a derived frame. The route class serves this route with `_serve_publish`,
         so this function documents the request and response and never runs."""
         raise NotImplementedError(body)

@@ -42,7 +42,7 @@ from contextlib import (
 )
 from typing import Annotated, NamedTuple, NotRequired, TypedDict
 
-from fastapi import APIRouter, FastAPI, Query, Request
+from fastapi import APIRouter, Body, FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import ValidationError
@@ -140,6 +140,12 @@ from search.engine.errors import (
 )
 from search.engine.events import DoneEvent, ErrorEvent, Event, serialize_sse
 from search.engine.extraction_store import build_extraction_store
+from search.engine.openapi_examples import (
+    CATALOGUE_PLACE,
+    OPTIONS_BODY,
+    RESOLVE_BODY,
+    STATED_SCOPE_BODY,
+)
 from search.engine.options.options_response_cache import (
     ComputedOptions,
     OptionsResponseCache,
@@ -461,7 +467,11 @@ class _PipelineDeps(TypedDict):
     generation: GenerationProvider
 
 
-async def resolve(body: ResolveRequest, request: Request, deps: SearchDepsDep) -> Response:
+async def resolve(
+    body: Annotated[ResolveRequest, Body(openapi_examples=RESOLVE_BODY)],
+    request: Request,
+    deps: SearchDepsDep,
+) -> Response:
     replay = parser_replay(request)
     replay_record: ReplayRecord | None = None
     if replay is not None:
@@ -578,7 +588,9 @@ async def resolve(body: ResolveRequest, request: Request, deps: SearchDepsDep) -
             return JSONResponse(result.model_dump(mode="json", exclude_none=True), headers=headers)
 
 
-async def list_options(body: OptionsRequest, deps: SearchDepsDep) -> Response:
+async def list_options(
+    body: Annotated[OptionsRequest, Body(openapi_examples=OPTIONS_BODY)], deps: SearchDepsDep
+) -> Response:
     """The options door: on-demand candidate enumeration for one resolved
     entity role (origin, destination, or observationAbout) of a posted
     identity, queried independently of the /resolve pipeline and fetched
@@ -666,7 +678,9 @@ async def list_options(body: OptionsRequest, deps: SearchDepsDep) -> Response:
     return JSONResponse(result.model_dump(mode="json", by_alias=True, exclude_none=True))
 
 
-def read_stated_scopes(body: StatedScopeRequest) -> StatedScopeResponse:
+def read_stated_scopes(
+    body: Annotated[StatedScopeRequest, Body(openapi_examples=STATED_SCOPE_BODY)],
+) -> StatedScopeResponse:
     """The scope each posted text states, in order: the entries the raw-text door would read
     from it, whether it asks for a total, and every provider option it names
     (`stated_scope.read_stated_scope`). A client confirms which provider options a text
@@ -737,6 +751,7 @@ async def get_catalogue(
         Query(
             pattern=r"^country/\S+$",
             description="a country dcid; scopes the counts and examples to that country",
+            openapi_examples=CATALOGUE_PLACE,
         ),
     ] = None,
 ) -> Response:

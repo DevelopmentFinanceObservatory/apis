@@ -60,9 +60,9 @@ would answer `correct_and_retry`. A refusal of the render request itself, its bo
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping
-from typing import TYPE_CHECKING, Literal, cast
+from typing import TYPE_CHECKING, Annotated, Literal, cast
 
-from fastapi import APIRouter, Path, Query
+from fastapi import APIRouter, Body, Query
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict
 
@@ -89,6 +89,15 @@ from dfo_platform.codes import bound_endpoint
 from presentation_api.codes import replay_retryable, retryable_for
 from presentation_api.doors.component_data import COMPONENT_DATA_MEDIA_TYPES
 from presentation_api.models import ComponentReadResponse
+from presentation_api.openapi_examples import (
+    BUNDLE,
+    CONTENT_VERSION,
+    FORMAT,
+    RENDER_BODY,
+    SPEC_ID,
+    ComponentIdPath,
+    RevisionPath,
+)
 from presentation_api.path_params import (
     require_component_id,
     require_content_version,
@@ -308,7 +317,9 @@ def build_render_router(
 
     @router.post(RENDER_PATH, responses={200: {"model": ComponentReadResponse}})
     async def render_component_revision(
-        component_id: str, body: RenderBody, revision: int = Path(ge=1)
+        component_id: ComponentIdPath,
+        body: Annotated[RenderBody, Body(openapi_examples=RENDER_BODY)],
+        revision: RevisionPath,
     ) -> JSONResponse:
         """Draw one stored revision on the frame the body names. Appends no revision."""
         require_component_id(component_id)
@@ -351,12 +362,14 @@ def build_render_router(
         },
     )
     async def read_rendered_component_data(
-        component_id: str,
-        spec_id: str,
-        content_version: str,
-        revision: int = Path(ge=1),
-        format_: Literal["csv", "xlsx", "parquet"] = Query("csv", alias="format"),
-        bundle: bool = Query(True),
+        component_id: ComponentIdPath,
+        spec_id: Annotated[str, Query(openapi_examples=SPEC_ID)],
+        content_version: Annotated[str, Query(openapi_examples=CONTENT_VERSION)],
+        revision: RevisionPath,
+        format_: Literal["csv", "xlsx", "parquet"] = Query(
+            "csv", alias="format", openapi_examples=FORMAT
+        ),
+        bundle: bool = Query(True, openapi_examples=BUNDLE),
     ) -> Response:
         """The data export of one stored revision drawn on the frame the query names."""
         require_component_id(component_id)

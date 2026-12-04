@@ -72,8 +72,9 @@ import functools
 import logging
 from collections.abc import Callable
 from datetime import datetime, timedelta
+from typing import Annotated
 
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, Path, Request, Response
 from fastapi.responses import JSONResponse
 
 from code_index.query import CodeIndex
@@ -97,6 +98,7 @@ from datasets_api.headers import no_store_headers
 from datasets_api.manifest_models import Manifest
 from datasets_api.mint_models import MintOptions
 from datasets_api.move_facts import serving_facts_stamp
+from datasets_api.openapi_examples import OPERATION_ID
 from datasets_api.operation_store import (
     Operation,
     OperationBacklogFull,
@@ -501,7 +503,9 @@ def build_meta_door(
             },
         },
     )
-    async def get_operation(operation_id: str) -> JSONResponse:
+    async def get_operation(
+        operation_id: Annotated[str, Path(openapi_examples=OPERATION_ID)],
+    ) -> JSONResponse:
         current = deps.get()
         with door_call("operations", logger=logger, delivers=True) as call:
             resource = await current.read_executor.run(

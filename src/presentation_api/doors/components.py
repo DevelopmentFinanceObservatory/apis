@@ -46,9 +46,9 @@ from collections.abc import Callable, Mapping
 from contextlib import AbstractContextManager, asynccontextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import cast
+from typing import Annotated, cast
 
-from fastapi import APIRouter, FastAPI, Header, Query, Request
+from fastapi import APIRouter, Body, FastAPI, Header, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
@@ -126,6 +126,12 @@ from presentation_api.newest_frames import (
     NewestNotReady,
     newest_not_ready_spec,
     resolve_bare_spec,
+)
+from presentation_api.openapi_examples import (
+    CREATE_COMPONENT_BODY,
+    REVISE_COMPONENT_BODY,
+    REVISION,
+    ComponentIdPath,
 )
 from presentation_api.path_params import PathParamInvalid, require_component_id
 from presentation_api.refusals import (
@@ -607,7 +613,7 @@ def build_components_door(
         responses={201: {"model": CreateReplyResponse}},
     )
     async def create_component(
-        body: CreateComponentBody,
+        body: Annotated[CreateComponentBody, Body(openapi_examples=CREATE_COMPONENT_BODY)],
         request: Request,
         write_token: str | None = Header(None, alias=WRITE_TOKEN_HEADER),
     ) -> JSONResponse:
@@ -656,8 +662,8 @@ def build_components_door(
         responses={200: {"model": WriteReplyResponse}},
     )
     async def revise_component(
-        component_id: str,
-        body: ComponentBody,
+        component_id: ComponentIdPath,
+        body: Annotated[ComponentBody, Body(openapi_examples=REVISE_COMPONENT_BODY)],
         request: Request,
         write_token: str | None = Header(None, alias=WRITE_TOKEN_HEADER),
     ) -> JSONResponse:
@@ -685,8 +691,8 @@ def build_components_door(
         responses={200: {"model": ComponentReadResponse}},
     )
     async def read_component(
-        component_id: str,
-        revision: int | None = Query(None, ge=1),
+        component_id: ComponentIdPath,
+        revision: int | None = Query(None, ge=1, openapi_examples=REVISION),
     ) -> JSONResponse:
         require_component_id(component_id)
 
