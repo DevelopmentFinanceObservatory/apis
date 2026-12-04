@@ -419,10 +419,21 @@ class TestRoleSignatureIncompatibleIsNonRetryable422:
 
 
 class TestInconsistentCandidatesRefuseMemberNotResolvableNotASilentNarrowing:
-    """Candidates whose forward and reverse graph arcs disagree map to 422 responses. The
-    reads are a live graph's, which a later read can settle, so the refusal is retryable."""
+    """Candidates whose forward and reverse graph arcs disagree map to 422 responses. A read
+    alone that still disagrees is the graph's own answer, so the refusal is final. Past the
+    re-probe budget the candidate rests on a batch read, which a later read can settle, so
+    the refusal is retryable."""
 
-    def test_inconsistent_candidate_refuses_member_not_resolvable_through_the_mint_door(self):
+    @pytest.mark.parametrize(
+        ("reprobe_budget", "retryable"),
+        [(None, False), (0, True)],
+        ids=["read-alone-is-final", "past-the-reprobe-budget"],
+    )
+    def test_inconsistent_candidate_refuses_member_not_resolvable_through_the_mint_door(
+        self, monkeypatch: pytest.MonkeyPatch, reprobe_budget: int | None, retryable: bool
+    ):
+        if reprobe_budget is not None:
+            monkeypatch.setattr("statvar_members.enumerate._REPROBE_BUDGET", reprobe_budget)
         store = FakeDatasetStore()
         graph = _InconsistentReadGraphReader(
             FakeMintGraphReader(
@@ -443,14 +454,21 @@ class TestInconsistentCandidatesRefuseMemberNotResolvableNotASilentNarrowing:
         assert resp.status_code == 422, resp.text
         problem = resp.json()
         assert problem["code"] == "member_not_resolvable"
-        assert problem["retryable"] is True
+        assert problem["retryable"] is retryable
         assert [issue["pointer"] for issue in problem["issues"]] == ["/input/spec_id"]
         assert [issue["member"] for issue in problem["issues"]] == [f"dcid:{_ODA_GRANTS}"]
         assert store.state.spec_registry == {}
 
+    @pytest.mark.parametrize(
+        ("reprobe_budget", "retryable"),
+        [(None, False), (0, True)],
+        ids=["read-alone-is-final", "past-the-reprobe-budget"],
+    )
     def test_inconsistent_candidate_refuses_member_not_resolvable_through_the_definition_door(
-        self,
+        self, monkeypatch: pytest.MonkeyPatch, reprobe_budget: int | None, retryable: bool
     ):
+        if reprobe_budget is not None:
+            monkeypatch.setattr("statvar_members.enumerate._REPROBE_BUDGET", reprobe_budget)
         graph = _InconsistentReadGraphReader(
             FakeMintGraphReader(
                 arcs={
@@ -474,7 +492,7 @@ class TestInconsistentCandidatesRefuseMemberNotResolvableNotASilentNarrowing:
         assert resp.status_code == 422, resp.text
         problem = resp.json()
         assert problem["code"] == "member_not_resolvable"
-        assert problem["retryable"] is True
+        assert problem["retryable"] is retryable
         assert [issue["member"] for issue in problem["issues"]] == [f"dcid:{_ODA_GRANTS}"]
 
 

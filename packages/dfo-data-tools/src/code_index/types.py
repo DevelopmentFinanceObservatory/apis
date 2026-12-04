@@ -655,10 +655,37 @@ members differ from the concept, so neither scope is known to hold the other."""
 
 @dataclass(frozen=True, slots=True)
 class MemberCodes:
-    """Codes of one code system that a `ConceptMember` binds together."""
+    """Codes of one code system that a `ConceptMember` binds together.
+
+    `dataset_codes` pairs a dataset id with the codes of `codes` that only that dataset's
+    import defines, so a graph without the dataset holds no node of them. The CRS's withdrawn
+    loan type `CRSTypeOfFinance400` reaches the graph only through IATI's ontology. It is a
+    tuple of pairs so the entry stays hashable. Withholding the dataset drops its codes
+    (`graph_release.declarations.withhold_datasets`), and an index that holds no row of the
+    dataset serves the entry without them (`code_index.loader.parse_index`)."""
 
     code_system: str
     codes: tuple[str, ...]
+    dataset_codes: tuple[tuple[str, tuple[str, ...]], ...] = ()
+
+    @property
+    def tied_datasets(self) -> frozenset[str]:
+        """The datasets `dataset_codes` ties codes to."""
+        return frozenset(dataset for dataset, _ in self.dataset_codes)
+
+    def without_datasets(self, datasets: Collection[str]) -> MemberCodes:
+        """The entry less the codes only `datasets` define, and less those datasets' pairs in
+        `dataset_codes`."""
+        if not self.tied_datasets & set(datasets):
+            return self
+        dropped = {
+            code for dataset, codes in self.dataset_codes if dataset in datasets for code in codes
+        }
+        return MemberCodes(
+            code_system=self.code_system,
+            codes=tuple(code for code in self.codes if code not in dropped),
+            dataset_codes=tuple(pair for pair in self.dataset_codes if pair[0] not in datasets),
+        )
 
 
 @dataclass(frozen=True, slots=True)

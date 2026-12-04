@@ -18,6 +18,7 @@ from .asked import PartAsked
 from .assumption import Assumption
 from .base import StrictModel
 from .entity import EntityGroup
+from .envelope import Warning
 from .identity import BaseIdentity, IdentityString
 from .scope import Entry, OptionId
 from .vocab import (
@@ -731,6 +732,8 @@ class WholeRequest(StrictModel):
 
 # The provenance options one Spec lists (config's max_options).
 _RESUBMIT_MAX_PUBLISHERS = 500
+# The warnings a restated placeholder part states again.
+MAX_PLACEHOLDER_WARNINGS = 32
 # The spec_ids an origin's equivalent sources answer: one per declared dataset publishing
 # its quantity, at most `MAX_EXCLUDED_DATASETS`, kept across two listings.
 MAX_ORIGIN_OFFERS = 64
@@ -1044,8 +1047,8 @@ class ResubmitPlaceholderEntry(StrictModel):
     """One part restated as a stub from a no_data/unsupported outcome the
     client already holds -- zero graph round-trips, zero LLM calls. Carried
     forward unresolved so its sibling parts' composed sentence and fold can
-    still be computed across the whole dataset; the engine stamps a
-    part-scoped `part_restated` info warning on the rebuilt part.
+    still be computed across the whole dataset. The rebuilt part states the
+    warnings the entry carries, so a verbatim replay reproduces the part.
     """
 
     entry_kind: Literal["placeholder"] = Field(
@@ -1110,6 +1113,16 @@ class ResubmitPlaceholderEntry(StrictModel):
             "the provenances the restated no_data part's sources exclude that a declared "
             "composite reads as a component table, which the rebuilt part keeps, so the "
             "requests of its sources post them again. [], the default, excludes none"
+        ),
+    )
+    warnings: list[Warning] = Field(
+        default_factory=list,
+        exclude_if=_is_empty_list,
+        max_length=MAX_PLACEHOLDER_WARNINGS,
+        description=(
+            "the warnings the restated part stated, which the rebuilt part states again "
+            "unchanged, since it restates the outcome with no read. [], the default, "
+            "states none"
         ),
     )
 

@@ -15,11 +15,13 @@ cache (`datasets_api.profile_breadth`), and one byte ledger that admits one buil
 
 The route verifies the OIDC token and claims the row (`OperationStore.claim`) for the task's
 submission, with a static lease of `LEASE_SECONDS`, under Cloud Tasks' 1,800-second dispatch
-deadline. A delivery that finds the row inside another attempt's lease answers 409. A delivery
-that finds the row past the operation deadline fails it retryable (`OperationStore.abandon`) and
-answers 200 without running it. The run's work deadline is `RUN_DEADLINE_SECONDS` after the stored
-`claimed_at`, read against the same wall clock as the store, so the lease outlasts it by the time
-the final writes need. The operation runs under one origin catalogue build. It is the loaded build
+deadline. A delivery that finds the row inside another attempt's lease answers 409. A delivery that
+finds the row past the operation deadline fails it retryable (`OperationStore.abandon`) and answers
+200 without running it. The run's work deadline ends at most `RUN_DEADLINE_SECONDS` after the stored
+`claimed_at`: it is counted on this process's monotonic clock from before the claim call, so neither
+the round trip nor this process's wall clock moves it later. The lease outlasts it by 120 s for the
+writes that started before it; a write whose commit stalls past that margin is the one case that
+lands outside the lease. The operation runs under one origin catalogue build. It is the loaded build
 when it is the one the row names, otherwise the published build
 (`CatalogueService.snapshot_current`), so an operation submitted under a build newer than this
 instance's loaded one runs under the newer admission. A row with no build also takes the published
@@ -86,11 +88,9 @@ from datasets_api.current import DefinitionDeps
 from datasets_api.generation import enter_shared_generation, register_place_scope_memo
 from datasets_api.ledger import ByteLedger
 from datasets_api.operation_store import (
-    Clock,
     LiveOperationStore,
     Operation,
     OperationStore,
-    utc_now,
 )
 from datasets_api.operations.lease import LEASE_SECONDS, RUN_DEADLINE_SECONDS
 from datasets_api.operations.oidc import LiveOidcVerifier, OidcRejected, OidcVerifier
@@ -132,6 +132,9 @@ from spec_registry.reader import LiveSpecReader
 from statvar_members import shared_enumerator
 
 logger = logging.getLogger(__name__)
+
+# The clock the run's work deadline is counted on.
+_monotonic = time.monotonic
 
 WORKER_PLACE_SCOPE_MEMO_NAME = "datasets_worker.default_place_scope"
 """The default-scope memo's registration name on the shared graph generation."""
@@ -300,25 +303,24 @@ def build_worker_app(
     run_in_thread: Callable[..., None] = run_operation,
     catalogue: CatalogueService | None = None,
     release: ReleaseService | None = None,
-    now: Clock = utc_now,
 ) -> FastAPI:
     """Builds the worker app, resolving omitted dependencies in its lifespan.
 
     Tests can inject all dependencies and a `run_in_thread` stub. The runner receives the claimed
     operation, dependencies, the run's absolute monotonic work deadline, and the final-attempt flag.
-    `now` is the wall clock the work deadline is counted against, the same clock the operation store
-    stamps `claimed_at` with. After a normal return, the route reads the stored terminal state and
-    answers 2xx so Cloud Tasks does not retry completed or failed work. `catalogue` defaults to the
-    process-wide service, so a missing or unloadable `ORIGIN_CATALOGUE_URI` fails construction.
-    `release` defaults to the process-wide graph release service, so an unset `GRAPH_RELEASE_URI`
-    or an unreadable release fails construction. `retry_client` schedules a transient failure's
-    next run; when omitted, a lifespan that builds live dependencies builds one on
-    `DFO_TASKS_QUEUE` if it is set, and otherwise transient failures answer 503. Injected `deps` serve every run as given. Deps the lifespan builds
-    take the code index each run reads under its bindings, since it can change between runs.
-    The lifespan reads it once under the served release, so a missing or malformed index fails
-    startup, and keeps none. A `worker_groupby_fold_max_rows` set below `async_max_rows` fails
-    construction (`DatasetsBuildSettings.one_holder_fold_max_rows`). A lifespan that builds live
-    dependencies first refuses a one-holder ledger that, beside the idle process, passes the
+    The work deadline is counted from before the claim call (see the module docstring). After
+    a normal return, the route reads the stored terminal state and answers 2xx so Cloud Tasks does
+    not retry completed or failed work. `catalogue` defaults to the process-wide service, so a
+    missing or unloadable `ORIGIN_CATALOGUE_URI` fails construction. `release` defaults to the
+    process-wide graph release service, so an unset `GRAPH_RELEASE_URI` or an unreadable release
+    fails construction. `retry_client` schedules a transient failure's next run; when omitted, a
+    lifespan that builds live dependencies builds one on `DFO_TASKS_QUEUE` if it is set, and
+    otherwise transient failures answer 503. Injected `deps` serve every run as given. Deps the
+    lifespan builds take the code index each run reads under its bindings, since it can change
+    between runs. The lifespan reads it once under the served release, so a missing or malformed
+    index fails startup, and keeps none. A `worker_groupby_fold_max_rows` set below `async_max_rows`
+    fails construction (`DatasetsBuildSettings.one_holder_fold_max_rows`). A lifespan that builds
+    live dependencies first refuses a one-holder ledger that, beside the idle process, passes the
     container's memory limit (`config.refuse_ledger_past_memory`), and logs one
     `datasets_memory_limit_unknown` line where the limit is unknown.
     """
@@ -574,6 +576,7 @@ def build_worker_app(
             # The claim records whether a later run is due, which decides whether a poll past
             # the lease fails the row or waits for that run: none is once this is the task's
             # last delivery or the submission's claims reach the cap.
+            claim_started = _monotonic()
             operation = _operation_store.claim(
                 operation_id,
                 submission_count=submission_count,
@@ -645,10 +648,11 @@ def build_worker_app(
             return JSONResponse({"status": "failed"}, status_code=200)
         is_final_attempt = bool(operation.final_delivery)
 
-        # Count the work deadline from the stored claim time, the instant the lease runs from.
-        assert operation.claimed_at is not None
-        work_ends = operation.claimed_at + timedelta(seconds=RUN_DEADLINE_SECONDS)
-        deadline = time.monotonic() + (work_ends - now()).total_seconds()
+        # The lease runs from `claimed_at`, which the claim statement stamped, and this process
+        # started the claim before that statement began. Counting the work deadline from that
+        # start ends it no later than `claimed_at + RUN_DEADLINE_SECONDS`, however long the round
+        # trip took and whatever this process's wall clock reads.
+        deadline = claim_started + RUN_DEADLINE_SECONDS
 
         catalogue = _catalogue.snapshot()
         if catalogue.build_id != operation.origin_catalogue_build_id:

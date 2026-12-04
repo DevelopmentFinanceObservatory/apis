@@ -16,18 +16,19 @@ the location and creates its task, so the read renews nothing itself:
 - the files door's servable link (`doors.files.resolve_link`).
 
 The operation is an ordinary row, one per location and generation: its `request_identity` is
-`{subject_id, content_version, renew_artifact: <digest>, stored_at: <the location's
-stored_at>}`, naming a version that links the file, with no members, `HEAD_CHECK_OPTIONS` as its
-rendering and a zero estimate, so no request can name it and nobody polls it. A row on record
-for that generation queues nothing more, so reads of one location within the margin queue one
-renewal, and once it renews, the location's new `stored_at` names the next generation. A
-retryable failed row is queued again by a later read, and a pending row whose task create was
-lost is retried by a later read after `ENQUEUE_RECOVERY_SECONDS` (`claim_dispatch_retry`). A
-new row leaves half of `DATASETS_OPERATION_BACKLOG_MAX` free, and the task create waits at most
-`HEAD_CHECK_ENQUEUE_TIMEOUT_SECONDS`. A pinned location, one further than the margin from the
-end of retention, one already past it (whose read renders or renews it in the request), a
-margin of 0, and a store with no operation store queue nothing. A full backlog, a store error
-or a failed create is logged and never fails the read.
+`{subject_id, content_version, renew_artifact: <digest>, stored_at: <the location's stored_at>}`,
+naming a version that links the file, with no members, `HEAD_CHECK_OPTIONS` as its rendering and a
+zero estimate, so no request can name it and nobody polls it. A row on record for that generation
+queues nothing more, so reads of one location within the margin queue one renewal, and once it
+renews, the location's new `stored_at` names the next generation. A retryable failed or abandoned
+row is queued again by a later read, which `create_or_join` reports as the one that reset it, a
+`done` row is final (`reset_done`), and a pending row whose task create was lost is retried by a
+later read after `ENQUEUE_RECOVERY_SECONDS` (`claim_dispatch_retry`). A new row leaves half of
+`DATASETS_OPERATION_BACKLOG_MAX` free, and the task create waits at most
+`HEAD_CHECK_ENQUEUE_TIMEOUT_SECONDS`. A pinned location, one further than the margin from the end of
+retention, one already past it (whose read renders or renews it in the request), a margin of 0, and
+a store with no operation store queue nothing. A full backlog, a store error or a failed create is
+logged and never fails the read.
 
 The worker renews the location (`renew_location`, `operations.worker.run_operation`) by a
 server-side copy of its object (`artifact_store.RenewingArtifactStore.renew`), judged just past
@@ -57,9 +58,8 @@ from datasets_api.operation_store import (
     NullOperationStore,
     OperationBacklogFull,
     OperationStore,
-    compute_operation_id,
 )
-from datasets_api.operations.dispatch import ENQUEUE_RECOVERY_SECONDS, dispatch_if_due
+from datasets_api.operations.dispatch import claim_and_dispatch, dispatch_if_due
 from datasets_api.operations.head_check import (
     HEAD_CHECK_ENQUEUE_TIMEOUT_SECONDS,
     HEAD_CHECK_HEADROOM_SHARE,
@@ -78,7 +78,6 @@ logger = logging.getLogger(__name__)
 RENEW_MARKER = "renew_artifact"
 
 _ZERO_ESTIMATE = Estimate(rows=0, requests=0)
-_RECOVERY = timedelta(seconds=ENQUEUE_RECOVERY_SECONDS)
 # How far past a location's end of retention the worker's renewal judges it, so the copy renews
 # it however the worker's clock stands against the reader's. A renewal name a concurrent renewer
 # wrote within the last retention is still adopted.
@@ -158,39 +157,32 @@ def renew_if_expiring(
     options = HEAD_CHECK_OPTIONS.model_dump(mode="json")
     try:
         build_id = catalogue_build_id()
-        before = operation_store.get(
-            compute_operation_id(
-                request_identity=identity, origin_catalogue_build_id=build_id, options=options
-            )
+        operation, wrote = operation_store.create_or_join(
+            request_identity=identity,
+            options=options,
+            coverage_stamp="",
+            origin_catalogue_build_id=build_id,
+            estimate=_ZERO_ESTIMATE,
+            headroom=deps.settings.operation_backlog_max // HEAD_CHECK_HEADROOM_SHARE,
+            reset_done=False,
         )
-        if before is None or (before.state == "failed" and before.retryable):
-            operation = operation_store.create_or_get(
-                request_identity=identity,
-                options=options,
-                coverage_stamp="",
-                origin_catalogue_build_id=build_id,
-                estimate=_ZERO_ESTIMATE,
-                headroom=deps.settings.operation_backlog_max // HEAD_CHECK_HEADROOM_SHARE,
+        # A new row, or a reset under a new submission, is this read's to create a task for;
+        # a row a concurrent read wrote is that read's, until its create has waited out the
+        # recovery interval.
+        if wrote:
+            dispatch_if_due(
+                operation,
+                operation_store=operation_store,
+                task_client=deps.task_client,
+                timeout=HEAD_CHECK_ENQUEUE_TIMEOUT_SECONDS,
             )
-            # A new row, or a reset under a new submission, is this read's to create a task
-            # for; a row a concurrent read wrote is that read's.
-            if before is not None and before.submission_count == operation.submission_count:
-                return
-        elif before.state == "pending" and before.dispatched_at is None:
-            claimed = operation_store.claim_dispatch_retry(
-                before.id, submission_count=before.submission_count, retry_after=_RECOVERY
-            )
-            if claimed is None:
-                return
-            operation = claimed
         else:
-            return
-        dispatch_if_due(
-            operation,
-            operation_store=operation_store,
-            task_client=deps.task_client,
-            timeout=HEAD_CHECK_ENQUEUE_TIMEOUT_SECONDS,
-        )
+            claim_and_dispatch(
+                operation,
+                operation_store=operation_store,
+                task_client=deps.task_client,
+                timeout=HEAD_CHECK_ENQUEUE_TIMEOUT_SECONDS,
+            )
     except OperationBacklogFull as exc:
         logger.warning("Datasets renewal of %r not queued: %s", location.artifact_digest, exc)
     except Exception:

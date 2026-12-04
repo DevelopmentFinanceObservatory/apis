@@ -236,11 +236,20 @@ def builder_code_hash() -> str:
     return digest.hexdigest()
 
 
-class JobSettings(AliasOnlySettings):
-    """Job settings from the environment, failing fast at construction. Each field's `alias` is
-    the only environment variable name read; construct by field name to override one."""
+class WithholdSettings(AliasOnlySettings):
+    """The setting that picks the declarations a build reads, which `graph_release.verify` reads
+    as the build does. Each field's `alias` is the only environment variable name read."""
 
     model_config = SettingsConfigDict(frozen=True)
+
+    withhold_datasets: str = Field(default="", alias=WITHHOLD_DATASETS_ENV)
+    """The opt-in datasets the build withholds, comma-separated, each by its id or its label
+    (`release_declarations`). Empty withholds none, so the build reads `DECLARATIONS`."""
+
+
+class JobSettings(WithholdSettings):
+    """Job settings from the environment, failing fast at construction. Each field's `alias` is
+    the only environment variable name read; construct by field name to override one."""
 
     release_uri: str = Field(min_length=1, alias="GRAPH_RELEASE_URI")
     spanner_project: str = Field(min_length=1, alias="GRAPH_RELEASE_SPANNER_PROJECT")
@@ -258,12 +267,9 @@ class JobSettings(AliasOnlySettings):
         alias="SEARCH_CATALOGUE_JOB_NAME",
     )
     max_part_bytes: int = Field(default=MAX_PART_BYTES, gt=0, alias="GRAPH_RELEASE_MAX_PART_BYTES")
-    withhold_datasets: str = Field(default="", alias=WITHHOLD_DATASETS_ENV)
-    """The opt-in datasets the build withholds, comma-separated, each by its id or its label
-    (`release_declarations`). Empty withholds none, so the build reads `DECLARATIONS`."""
 
 
-def release_declarations(settings: JobSettings) -> Declarations:
+def release_declarations(settings: WithholdSettings) -> Declarations:
     """The declarations the build reads: `DECLARATIONS` less the datasets
     `settings.withhold_datasets` names (`graph_release.declarations.withhold_setting`). Raises
     `WithholdRefused` for a name that is not a declared opt-in dataset or that a declared
@@ -895,6 +901,30 @@ def clear_failed(root: str) -> dict[str, object] | None:
     return _change_state(root, drop).get("last_failed")
 
 
+def last_built_inputs(root: str, release_id: str) -> Mapping[str, Any] | None:
+    """The inputs the state file records as the last build of `release_id`, `None` when the state
+    file is missing or its last build recorded another release or none. A build whose release id
+    equals the serving one records its inputs here and leaves the manifest, which holds the
+    inputs that first built it. Raises `ValueError` for a state file that is not a JSON object, or
+    whose `last_built` is present, not null, and not a JSON object; a tick reads such a file as
+    empty (`_read_state`)."""
+    try:
+        state = json.loads(read_uri_bytes(join_uri(root, STATE_FILE)))
+    except FileNotFoundError:
+        return None
+    if not isinstance(state, dict):
+        raise ValueError(f"{STATE_FILE} is not a JSON object")
+    built = state.get("last_built")
+    if built is None:
+        return None
+    if not isinstance(built, dict):
+        raise ValueError(f"{STATE_FILE}'s last_built is not a JSON object")
+    inputs = built.get("inputs")
+    if built.get("release_id") != release_id or not isinstance(inputs, dict):
+        return None
+    return inputs
+
+
 def _read_state(root: str) -> dict[str, Any]:
     """The state file, empty when it is missing or does not parse."""
     try:
@@ -1061,8 +1091,10 @@ __all__ = [
     "JobSettings",
     "Mixer",
     "StateConflict",
+    "WithholdSettings",
     "builder_code_hash",
     "clear_failed",
+    "last_built_inputs",
     "main",
     "release_declarations",
     "run",

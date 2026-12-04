@@ -14,8 +14,6 @@ selection kept (`without_unselected_points`).
 
 from __future__ import annotations
 
-import calendar
-import datetime
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Final, cast
@@ -27,7 +25,7 @@ from dfo_frame_grammar import (
     TIME_PERIOD_COLUMN,
     UNIT_COLUMN,
     VALUE_COLUMN,
-    parse_time_period,
+    period_sequence,
 )
 from dfo_frame_grammar.grammar import STAT_VAR_REF_PREFIX
 from pydantic.experimental.missing_sentinel import MISSING
@@ -43,7 +41,6 @@ __all__ = [
     "BoundSeries",
     "bind_all",
     "bind_series",
-    "count_periods",
     "count_selected_points",
     "frame_periods",
     "role_columns",
@@ -223,9 +220,10 @@ def without_unselected_points(
 def _window_periods(
     *, resolved_frame: ResolvedFrame, window: Mapping[str, object]
 ) -> tuple[str, ...]:
-    """The periods a series binds over `window` at the frame's grain (`_period_sequence`)."""
+    """The periods a series binds over `window` at the frame's grain
+    (`dfo_frame_grammar.period_sequence`)."""
     grain = resolved_frame.structural_view.period_grain
-    return _period_sequence(
+    return period_sequence(
         start=str(window["start"]),
         end=str(window["end"]),
         grain=grain,
@@ -334,159 +332,9 @@ def _describes_a_role(column: str, *, columns: frozenset[str]) -> bool:
     )
 
 
-def _point_fields(period: str, *, grain: str) -> tuple[int, ...]:
-    """Returns a point period's year, month, and day fields, as far as `grain` reaches.
-
-    Raises:
-        ValueError: `period` is a span, a point at another grain, or not a period.
-    """
-    parsed = parse_time_period(period)
-    if parsed.start != parsed.end or parsed.grain != grain:
-        raise ValueError(f"{period!r} is not a {grain} period")
-    return tuple(int(field) for field in period.split("-"))
-
-
-def _clamped_day(period: str) -> datetime.date:
-    """Parses a day-grain period, clamping invalid days for date arithmetic.
-
-    Frame-grammar may admit dates such as `2024-02-30`. The source defines
-    published dates. The clamp supports calendar arithmetic and the cap check."""
-    year, month, day = _point_fields(period, grain="day")
-    last_day = calendar.monthrange(year, month)[1]
-    return datetime.date(year, month, min(day, last_day))
-
-
-def _real_day(period: str) -> datetime.date | None:
-    """Returns the calendar date or `None` for an invalid day.
-
-    A period that is not a day raises `ValueError`."""
-    year, month, day = _point_fields(period, grain="day")
-    if day > calendar.monthrange(year, month)[1]:
-        return None
-    return datetime.date(year, month, day)
-
-
-def _day_grain_bounds(*, start: str, end: str) -> tuple[datetime.date, datetime.date] | None:
-    """Returns the calendar-valid day span within `start`..`end`, or `None` when empty.
-
-    Invalid starts advance past their clamped day. Invalid ends use the clamp."""
-    start_valid = _real_day(start)
-    lower = (
-        start_valid if start_valid is not None else _clamped_day(start) + datetime.timedelta(days=1)
-    )
-    end_valid = _real_day(end)
-    upper = end_valid if end_valid is not None else _clamped_day(end)
-    return (lower, upper) if lower <= upper else None
-
-
 def frame_periods(*, resolved_frame: ResolvedFrame) -> frozenset[str]:
     """Returns all frame period strings for day-grain binding."""
     columns = tuple(cast("Sequence[str]", resolved_frame.frame["columns"]))
     index = columns.index(TIME_PERIOD_COLUMN)
     rows = cast("Sequence[Sequence[object]]", resolved_frame.frame["rows"])
     return frozenset(cast(str, row[index]) for row in rows)
-
-
-def count_periods(
-    *,
-    start: str,
-    end: str,
-    grain: str,
-    observed: frozenset[str] = frozenset(),
-    span: str | None = None,
-) -> int:
-    """Counts the periods `_period_sequence` emits without enumerating the window.
-
-    A span frame binds one period. Year and month counts are arithmetic. Day
-    counts add observed periods outside the calendar span, work bounded by
-    frame rows. The pipeline uses this count to enforce
-    `MAX_POINTS_PER_SERIES` before binding.
-
-    Raises:
-        ValueError: a window bound is not a period at the frame's grain, or the
-            window does not cover the frame's span.
-    """
-    if span is not None:
-        return len(_span_sequence(start=start, end=end, span=span))
-    if grain == "year":
-        (start_year,) = _point_fields(start, grain="year")
-        (end_year,) = _point_fields(end, grain="year")
-        return end_year - start_year + 1
-    if grain == "month":
-        start_year, start_month = _point_fields(start, grain="month")
-        end_year, end_month = _point_fields(end, grain="month")
-        return (end_year - start_year) * 12 + (end_month - start_month) + 1
-
-    bounds = _day_grain_bounds(start=start, end=end)
-    backbone_count = 0 if bounds is None else (bounds[1] - bounds[0]).days + 1
-    extras = sum(
-        1
-        for period in observed
-        if start <= period <= end and not _in_day_grain_backbone(period=period, bounds=bounds)
-    )
-    return backbone_count + extras
-
-
-def _in_day_grain_backbone(
-    *, period: str, bounds: tuple[datetime.date, datetime.date] | None
-) -> bool:
-    if bounds is None:
-        return False
-    lower, upper = bounds
-    real = _real_day(period)
-    return real is not None and lower <= real <= upper
-
-
-def _span_sequence(*, start: str, end: str, span: str) -> tuple[str, ...]:
-    """Returns the span as a span frame's one period when the window covers it.
-
-    The window's bounds may be the span itself or points at the span's grain."""
-    lower, upper, held = (parse_time_period(one) for one in (start, end, span))
-    if lower.grain != held.grain or upper.grain != held.grain:
-        raise ValueError(f"window {start}..{end} is not at the {held.grain} grain of {span!r}")
-    if not lower.start <= held.start <= held.end <= upper.end:
-        raise ValueError(f"window {start}..{end} does not cover the frame's period {span!r}")
-    return (span,)
-
-
-def _period_sequence(
-    *,
-    start: str,
-    end: str,
-    grain: str,
-    observed: frozenset[str] = frozenset(),
-    span: str | None = None,
-) -> tuple[str, ...]:
-    if span is not None:
-        return _span_sequence(start=start, end=end, span=span)
-    if grain == "year":
-        (start_year,) = _point_fields(start, grain="year")
-        (end_year,) = _point_fields(end, grain="year")
-        return tuple(str(year) for year in range(start_year, end_year + 1))
-    if grain == "month":
-        start_year, start_month = _point_fields(start, grain="month")
-        end_year, end_month = _point_fields(end, grain="month")
-        periods: list[str] = []
-        year, month = start_year, start_month
-        while (year, month) <= (end_year, end_month):
-            periods.append(f"{year:04d}-{month:02d}")
-            month += 1
-            if month > 12:
-                month = 1
-                year += 1
-        return tuple(periods)
-
-    # ISO strings sort chronologically, including invalid observed days. Filter both
-    # sets to the window because clamping an invalid start rounds it down.
-    start_date = _clamped_day(start)
-    end_date = _clamped_day(end)
-    one_day = datetime.timedelta(days=1)
-    calendar_days: set[str] = set()
-    current = start_date
-    while current <= end_date:
-        iso = current.isoformat()
-        if start <= iso <= end:
-            calendar_days.add(iso)
-        current += one_day
-    within_window = {period for period in observed if start <= period <= end}
-    return tuple(sorted(calendar_days | within_window))

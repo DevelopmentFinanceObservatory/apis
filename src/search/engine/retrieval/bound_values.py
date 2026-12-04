@@ -20,6 +20,7 @@ than `value` or `set` names nothing.
 from __future__ import annotations
 
 import asyncio
+import copy
 import logging
 import re
 import threading
@@ -3420,7 +3421,8 @@ class RoleClassWalks:
             MembershipResolution[WalkedFamily | None]
             | RoleSignatureError
             | FamilyNotResolvableError
-            | MembershipTooBroadError,
+            | MembershipTooBroadError
+            | _FailedWalkRead,
         ] = {}
 
     def family(
@@ -3446,18 +3448,25 @@ class RoleClassWalks:
         `MembershipTooBroadError` for a family the mint refuses as too broad: a set past
         the subject ceiling, or more members than the member cap. A query with no measured
         property and a walk whose reads leave a candidate undismissed raise
-        `FamilyNotResolvableError`, as the mint refuses them. A walk that settles and finds
+        `FamilyNotResolvableError`, as the mint refuses them, except that a walk leaving one
+        a later walk can settle (`MemberGroup.undismissed_rereadable`) raises
+        `GraphInfraError`, as a failed read does, since the mint answers it retryable. A walk that settles and finds
         no member is the one `FAILED` resolution a resubmit returns.
 
         Raises `RoleSignatureError` when the walk's members declare role sets the election
         cannot order, which the mint refuses `RoleSignatureIncompatible`, and
         `FamilyNotResolvableError` when a member is at fault, which the mint refuses
-        `MemberNotResolvable`."""
+        `MemberNotResolvable`. A `GraphInfraError` is kept like those refusals, so a second
+        call for the query in the same request raises a fresh copy of it without walking."""
         if self._resubmit is not None:
             candidates = ()
         key = self._key(query, candidates)
         if key not in self._walked:
-            walked = self._walked[key] = self._walk(query, candidates, deadline=deadline)
+            try:
+                walked = self._walk(query, candidates, deadline=deadline)
+            except GraphInfraError as exc:
+                walked = _FailedWalkRead(exc)
+            self._walked[key] = walked
             # Every member of a settled family is a candidate the walk confirmed, so the
             # walk seeded with that family resolves it again, so a first answer that elects
             # a family and then holds it as its shape walks once.
@@ -3466,6 +3475,8 @@ class RoleClassWalks:
             ):
                 self._walked.setdefault(self._key(query, settled.group.family), walked)
         walked = self._walked[key]
+        if isinstance(walked, _FailedWalkRead):
+            raise walked.fresh()
         if isinstance(walked, Exception):
             raise walked
         return walked
@@ -3556,6 +3567,13 @@ class RoleClassWalks:
             # seed the walk could not settle reads.
             return _WALK_FOUND_NONE
         if group.undismissed_candidates and resubmit is not None:
+            if group.undismissed_rereadable:
+                # A later walk can settle them, as after a failed read; the mint answers
+                # the same group retryable.
+                raise GraphInfraError(
+                    f"the member walk of {query.five_tuple!r} left candidates a later read "
+                    f"can settle: {list(group.undismissed_candidates)}"
+                )
             return FamilyNotResolvableError(
                 f"the member walk of {query.five_tuple!r} left candidates undismissed: "
                 f"{list(group.undismissed_candidates)}"
@@ -3575,6 +3593,21 @@ class RoleClassWalks:
             WalkedFamily(group=group, bound=bound),
             authority,
         )
+
+
+class _FailedWalkRead(NamedTuple):
+    """A resubmit walk's failed graph read, kept by `RoleClassWalks` so each later call for
+    the query raises a fresh copy (`fresh`). One instance raised on each call would gather
+    every raise's frames in its traceback."""
+
+    error: GraphInfraError
+
+    def fresh(self) -> GraphInfraError:
+        """A copy of `error` of the same type and arguments, chained to its cause, with no
+        traceback yet."""
+        copied = copy.copy(self.error)
+        copied.__cause__ = self.error.__cause__
+        return copied
 
 
 def _log_failed_walk(

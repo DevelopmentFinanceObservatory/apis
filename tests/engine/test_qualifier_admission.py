@@ -2714,7 +2714,9 @@ _DENSITY_SHAPE = _named_members_shape(
 _ENERGY_SHAPE = _named_members_shape(
     "Energy", "consumption", None, ["Energy consumption", "Energy consumption: renewable"]
 )
-_HALF_NAMED_SHAPE = _named_members_shape("Person", "count", "area", ["Population Density", None])
+_HALF_NAMED_SHAPE = _named_members_shape(
+    "Energy", "consumption", None, ["Energy consumption", None]
+)
 
 
 @pytest.mark.parametrize(
@@ -2733,7 +2735,7 @@ _HALF_NAMED_SHAPE = _named_members_shape("Person", "count", "area", ["Population
         ("population density", _DENSITY_SHAPE, {}, []),
         ("energy consumption", _ENERGY_SHAPE, {}, []),
         ("population density for police", _DENSITY_SHAPE, {}, ["police"]),
-        ("population density", _HALF_NAMED_SHAPE, {}, ["population"]),
+        ("energy consumption", _HALF_NAMED_SHAPE, {}, ["energy"]),
     ],
     ids=[
         "acronym",
@@ -2761,8 +2763,8 @@ def test_a_term_naming_the_elected_measure_is_no_unread_qualifier(
     On a shape the index does not carry, the words every member's name holds are the
     measure. "population" names `CRSTypeOfFinance4` and "energy" `CRSPurposeCode230`, but
     every member's name holds the word, so the term is the measure. "police" names a
-    purpose no member's name holds, so it stays refused. "population" is refused too where
-    one member of the shape has no name, since that member may lack the word."""
+    purpose no member's name holds, so it stays refused. "energy" is refused too where one
+    member of the shape has no name, since that member may lack the word."""
     spans = read_text(variable, _REAL_INDEX, get_measure_index()).everywhere.spans
     state = _part_state(variable, [shape])
     state.denominator_reads = denominators

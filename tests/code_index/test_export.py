@@ -3714,6 +3714,12 @@ def _concept(concept_id: str, *members: tuple[str, ...], absent: tuple[str, ...]
     )
 
 
+def _tied_concept(pair: tuple[str, tuple[str, ...]]) -> Concept:
+    """A concept of one member binding sysA's A1 with `pair` in its `dataset_codes`."""
+    entry = MemberCodes(code_system="sysA", codes=("A1",), dataset_codes=(pair,))
+    return Concept(id="x", members=(ConceptMember(codes=(entry,)),))
+
+
 @pytest.mark.parametrize(
     ("concepts", "message"),
     [
@@ -3738,6 +3744,16 @@ def _concept(concept_id: str, *members: tuple[str, ...], absent: tuple[str, ...]
         pytest.param(
             [_concept("x", ("sysA", "A9"), ("sysB", "B1"))], "no sysA row", id="missing-code"
         ),
+        pytest.param(
+            [_tied_concept(("dataset/X", ("A2",)))],
+            "ties sysA codes it does not bind",
+            id="dataset-code-not-bound",
+        ),
+        pytest.param(
+            [_tied_concept(("dataset/Misspelt", ("A1",)))],
+            "ties sysA codes to undeclared datasets",
+            id="dataset-undeclared",
+        ),
     ],
 )
 def test_a_malformed_concept_refuses(concepts, message):
@@ -3747,7 +3763,7 @@ def test_a_malformed_concept_refuses(concepts, message):
     ]
 
     with pytest.raises(ExportRefused, match=message):
-        _apply_concept_groups(rows, concepts, {"sysA", "sysB", "sysC"})
+        _apply_concept_groups(rows, concepts, {"sysA", "sysB", "sysC"}, datasets={"dataset/X"})
 
 
 @pytest.mark.parametrize(
@@ -3791,7 +3807,7 @@ def test_a_multi_code_member_reads_as_the_parent_of_every_child_and_inexact_take
         ),
     )
 
-    _apply_concept_groups(rows, [concept], {"sysA", "sysB", "sysC"})
+    _apply_concept_groups(rows, [concept], {"sysA", "sysB", "sysC"}, datasets=())
 
     by_dcid = {row["dcid"]: row["synonyms"] for row in rows}
     assert [by_dcid[dcid] for dcid in ("A0", "A1", "A2", "B1", "C1")] == synonyms

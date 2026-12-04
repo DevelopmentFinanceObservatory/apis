@@ -20,6 +20,7 @@ from datasets_api.config import DatasetsBuildSettings
 from datasets_api.doors.meta import _resolve_operation
 from datasets_api.ledger import ByteLedger
 from datasets_api.operation_store import LiveOperationStore, Operation, OperationStore
+from datasets_api.operations import worker_app
 from datasets_api.operations.lease import LEASE_SECONDS
 from datasets_api.operations.oidc import FakeOidcVerifier, OidcVerifier
 from datasets_api.operations.task_client import FakeTaskClient, RetryTaskClient
@@ -958,11 +959,46 @@ class TestFinalAttempt:
         remaining = cast(float, captured["deadline"]) - time.monotonic()
         assert RUN_DEADLINE_SECONDS - 60 < remaining <= RUN_DEADLINE_SECONDS
 
-    def test_the_work_deadline_counts_from_the_claim_time(self):
-        """A claim stored 100 s before the route reads the clock leaves 100 s less to run."""
+    def test_a_claim_whose_round_trip_took_100_s_leaves_100_s_less(
+        self, monkeypatch: pytest.MonkeyPatch
+    ):
+        """The deadline counts from before the claim call, so the time the claim took to answer
+        comes off the run."""
+        operation_store = _operation_store()
+        operation_id = _submit(operation_store)
+        monotonic = {"t": 1_000.0}
+        monkeypatch.setattr(worker_app, "_monotonic", lambda: monotonic["t"])
+        claim = operation_store.claim
+
+        def slow_claim(*args: object, **kwargs: object) -> Operation | None:
+            claimed = claim(*args, **kwargs)
+            monotonic["t"] += 100
+            return claimed
+
+        monkeypatch.setattr(operation_store, "claim", slow_claim)
+        captured: dict[str, float] = {}
+
+        def run(*, operation, deps, operation_store, deadline, is_final_attempt) -> None:
+            captured["remaining"] = deadline - monotonic["t"]
+            _complete_run(operation=operation, deps=deps, operation_store=operation_store)
+
+        client = _client(operation_store=operation_store, run_in_thread=run)
+
+        resp = client.post(
+            _run_path(operation_id), json=_task_body(), headers={"Authorization": "Bearer t"}
+        )
+
+        assert resp.status_code == 200
+        assert RUN_DEADLINE_SECONDS - 101 < captured["remaining"] <= RUN_DEADLINE_SECONDS - 100
+
+    @pytest.mark.parametrize("behind", [0, 150])
+    def test_the_work_deadline_is_the_same_whatever_this_processs_clock(self, behind: int):
+        """The deadline counts from the claim on the store's clock at the claim, so a worker
+        whose clock is 150 s behind the database's runs to the same deadline."""
         operation_store = LiveOperationStore(
-            store=FakeOperationDatasetStore(),
-            now=lambda: datetime.now(UTC) - timedelta(seconds=100),
+            store=FakeOperationDatasetStore(
+                clock=lambda: datetime.now(UTC) + timedelta(seconds=behind)
+            ),
         )
         operation_id = _submit(operation_store)
         captured: dict[str, float] = {}
@@ -978,7 +1014,7 @@ class TestFinalAttempt:
         )
 
         assert resp.status_code == 200
-        assert RUN_DEADLINE_SECONDS - 160 < captured["remaining"] <= RUN_DEADLINE_SECONDS - 100
+        assert RUN_DEADLINE_SECONDS - 60 < captured["remaining"] <= RUN_DEADLINE_SECONDS
 
     def test_a_poll_past_the_work_deadline_leaves_the_run_its_lease_for_the_final_writes(self):
         claimed_at = datetime.now(UTC)

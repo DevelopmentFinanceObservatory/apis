@@ -81,19 +81,22 @@ both. A done poll carries neither.
 
 ### Dispatch
 
-`create_or_get` commits a new row `pending` with `dispatched_at` NULL. The submit path then
-creates the Cloud Tasks task through `datasets_api.operations.dispatch.dispatch_if_due`, outside
-any transaction or lock, and records `dispatched_at` with `mark_dispatched` once the create
-returns or reports that the task already exists. A submit that finds a `pending` row with no
-recorded dispatch creates the task too. The task name is
+`create_or_join` commits a new row `pending` with `dispatched_at` NULL, or resets a recorded one
+to a new submission, and tells only the submit whose statement wrote the row that it did. That
+submit creates the Cloud Tasks task through `datasets_api.operations.dispatch.dispatch_if_due`,
+outside any transaction or lock, and records `dispatched_at` with `mark_dispatched` once the
+create returns or reports that the task already exists. A submit that joins the row creates no
+task. The task name is
 `{queue}/tasks/{operation_id}-{submission_count}`, the same for every create of one submission, so
 a repeated create answers `AlreadyExists`, which counts as success, and the queue holds one task.
 The task body carries `operation_id` and `submission_count`.
 
 A create that raises or runs past `ENQUEUE_TIMEOUT_SECONDS` (10) has an unknown outcome, and so
 does a process that dies between the commit and the create. Either leaves `dispatched_at` NULL.
-The submit still answers 202, and the first poll more than `ENQUEUE_RECOVERY_SECONDS` (30) after
-the submission creates the task again under the same name.
+The submit still answers 202. Once the row's `updated_at` is more than `ENQUEUE_RECOVERY_SECONDS`
+(30) old, the next poll or joining submit claims the retry (`claim_dispatch_retry`), which moves
+`updated_at`, and only the caller that wins the claim creates the task again under the same name.
+Across instances that is one create per interval, each interval counted from the last claim.
 
 ### Polling
 

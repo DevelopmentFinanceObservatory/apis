@@ -35,7 +35,14 @@ from statvar_members import (
     enumerate_members,
     role_class_facts,
 )
-from statvar_members.enumerate import _ROLE_PROBE_BUDGET
+from statvar_members.enumerate import (
+    _ROLE_PROBE_BUDGET,
+    _SINGLE_READ_CONCURRENCY,
+    Member,
+    _Confirmer,
+    _settle_role_absence,
+    _SingleReads,
+)
 from statvar_members.types import FiveTuple
 
 from .conftest import FakeMemberArcReader, FlakyMemberArcReader, SequencedMemberArcReader
@@ -984,6 +991,48 @@ def test_role_suspects_past_the_budget_stay_undismissed():
     assert [member.stat_var for member in group.members] == sorted(suspects)[:-1]
     assert group.undismissed_candidates == (sorted(suspects)[-1],)
     assert group.inconsistent_candidates == group.undismissed_candidates
+
+
+def test_a_read_a_re_election_clears_is_not_charged_to_the_role_budget(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """The first election suspects nine members, and the budget holds one batch. The walk
+    reads the first alone together with the seven after it; settling the first clears those
+    seven, which no election then uses, so they cost the budget nothing, and the walk still
+    reads the ninth alone."""
+    monkeypatch.setattr("statvar_members.enumerate._ROLE_PROBE_BUDGET", _SINGLE_READ_CONCURRENCY)
+    names = [f"Service_R{position}" for position in range(_SINGLE_READ_CONCURRENCY + 1)]
+    elections: list[int] = []
+
+    def suspects(members, **_kwargs) -> list[str]:
+        elections.append(len(members))
+        return names if len(elections) == 1 else [names[0], names[-1]]
+
+    monkeypatch.setattr("statvar_members.enumerate._role_absence_suspects", suspects)
+    reader = FakeMemberArcReader(arcs={name: _arcs(_RECIPIENT) for name in names})
+
+    kept, unsettled = _settle_role_absence(
+        [
+            Member(
+                stat_var=name,
+                constraints={"flowType": "ServicingPayment"},
+                declared_roles=("observationAbout",),
+            )
+            for name in names
+        ],
+        single_reads=_SingleReads(reader, properties=tuple(_arcs(()))),
+        confirmer=_Confirmer(five_tuple=_FIVE_TUPLE, slots=_SLOTS),
+        readings={},
+        role_keys=frozenset(),
+        open_role_keys=frozenset(),
+    )
+
+    assert unsettled == ()
+    assert {member.stat_var for member in kept if member.declared_roles == _RECIPIENT} == {
+        names[0],
+        names[-1],
+    }
+    assert reader.calls["node_arcs_many"] == len(names)
 
 
 def test_a_root_outside_the_covering_class_dismisses_no_unread_candidate():

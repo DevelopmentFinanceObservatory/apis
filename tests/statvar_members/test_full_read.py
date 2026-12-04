@@ -5,6 +5,7 @@ raises with the window it was reading."""
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
@@ -12,7 +13,10 @@ import pytest
 import statvar_members.enumerate as enumerate_module
 from statvar_members.enumerate import (
     CANDIDATE_CAP,
+    MemberEnumerationTooLarge,
+    MemberGroup,
     MemberReadDeadline,
+    MultiValuedConstraint,
     SlotBinding,
     enumerate_members,
 )
@@ -139,6 +143,178 @@ def test_a_cap_refusal_of_the_page_alone_defers_to_the_full_read():
 
     assert [member.stat_var for member in group.members] == [_ROOT]
     assert (group.proven_complete, group.full_read) == (True, True)
+
+
+def test_a_multi_valued_member_on_the_page_defers_to_the_full_read():
+    """An age band carrying two ages is dominated by the root past the page, so the page,
+    which confirms no root, leaves it to the full read, which sets it aside."""
+    arcs = _family("Count_Person_Age")
+    arcs["Count_Person_A_Unconstrained"] = {**_arcs(), "gender": ("Female",)}
+    conflicted = "Count_Person_Age00000"
+    arcs[conflicted] = {**arcs[conflicted], "age": ("Years0", "Years1")}
+    reader = _CountingReader(arcs)
+
+    group = enumerate_members(
+        five_tuple=_FIVE_TUPLE,
+        slots=_FEMALE,
+        graph=reader,
+        subject_ceiling=20_000,
+        member_cap=_PARTS + 10,
+    )
+
+    assert [member.stat_var for member in group.members] == [_ROOT]
+    assert (group.proven_complete, group.full_read) == (True, True)
+    assert group.multi_valued_candidates == (conflicted,)
+
+
+def test_a_multi_valued_twin_of_the_root_on_the_page_raises_at_the_full_read():
+    """The page confirms no root, so it stays unproven, and the full read, which holds the
+    whole set, refuses the candidate that may be the root's duplicate."""
+    arcs = _family("Count_Person_Age")
+    arcs["Count_Person_A_Twin"] = {**_arcs(gender="Female"), "gender": ("Female", "Male")}
+    reader = _CountingReader(arcs)
+
+    with pytest.raises(MultiValuedConstraint) as excinfo:
+        enumerate_members(
+            five_tuple=_FIVE_TUPLE, slots=_FEMALE, graph=reader, subject_ceiling=20_000
+        )
+
+    assert excinfo.value.stat_var == "Count_Person_A_Twin"
+    assert reader.subject_windows == [CANDIDATE_CAP, 20_000]
+
+
+@pytest.mark.parametrize("ceiling", [20_000, None], ids=["ceiling", "no-ceiling"])
+def test_a_multi_valued_twin_of_a_page_root_raises_from_the_page(ceiling):
+    """The page confirms the root, so it is proven, and the twin holding only the bound
+    `gender` may be the root's duplicate, so the page refuses without the full read."""
+    arcs = _family("Count_Person_Female_Age")
+    arcs["Count_Person_Female_A_Twin"] = {**_arcs(gender="Female"), "gender": ("Female", "Male")}
+    reader = _CountingReader(arcs)
+
+    with pytest.raises(MultiValuedConstraint) as excinfo:
+        enumerate_members(
+            five_tuple=_FIVE_TUPLE, slots=_FEMALE, graph=reader, subject_ceiling=ceiling
+        )
+
+    assert excinfo.value.stat_var == "Count_Person_Female_A_Twin"
+    assert reader.subject_windows == [CANDIDATE_CAP]
+
+
+def _page_with_a_conflict() -> tuple[dict[str, dict[str, tuple[str, ...]]], str]:
+    """`test_a_multi_valued_member_on_the_page_defers_to_the_full_read`'s family: a page
+    that confirms no root and holds a multi-valued age band the root past it dominates."""
+    arcs = _family("Count_Person_Age")
+    arcs["Count_Person_A_Unconstrained"] = {**_arcs(), "gender": ("Female",)}
+    conflicted = "Count_Person_Age00000"
+    arcs[conflicted] = {**arcs[conflicted], "age": ("Years0", "Years1")}
+    return arcs, conflicted
+
+
+def _without_the_conflict(arcs, conflicted):
+    return {**arcs, conflicted: {**arcs[conflicted], "age": ("Years0",)}}
+
+
+def _outcome(arcs, **walk) -> object:
+    """The group a walk returns, without its set-aside candidates, or the type it raises."""
+    try:
+        group = enumerate_members(five_tuple=_FIVE_TUPLE, slots=_FEMALE, **walk)
+    except Exception as exc:
+        return type(exc)
+    return replace(group, multi_valued_candidates=())
+
+
+def test_a_conflict_on_a_truncated_whole_set_returns_the_unproven_group():
+    arcs, conflicted = _page_with_a_conflict()
+    walk = {"subject_ceiling": CANDIDATE_CAP + 50, "member_cap": _PARTS + 10}
+
+    group = enumerate_members(
+        five_tuple=_FIVE_TUPLE, slots=_FEMALE, graph=_CountingReader(arcs), **walk
+    )
+
+    assert (group.truncated, group.proven_complete, group.full_read) == (True, False, True)
+    assert group.multi_valued_candidates == ()
+    assert group == _outcome(
+        arcs, graph=_CountingReader(_without_the_conflict(arcs, conflicted)), **walk
+    )
+
+
+def test_a_conflict_on_a_truncated_page_without_a_ceiling_returns_the_unproven_page():
+    """No root sits on the page, so Search escalates the unproven page to the full read."""
+    arcs, conflicted = _page_with_a_conflict()
+
+    group = enumerate_members(
+        five_tuple=_FIVE_TUPLE, slots=_FEMALE, graph=_CountingReader(arcs), member_cap=_PARTS + 10
+    )
+
+    assert (group.truncated, group.proven_complete, group.full_read) == (True, False, False)
+    assert (group.root_confirmed, group.multi_valued_candidates) == (False, ())
+    # Without the conflict the age band joins as a member of the unproven page.
+    unconflicted = enumerate_members(
+        five_tuple=_FIVE_TUPLE,
+        slots=_FEMALE,
+        graph=_CountingReader(_without_the_conflict(arcs, conflicted)),
+        member_cap=_PARTS + 10,
+    )
+    assert group.members == tuple(m for m in unconflicted.members if m.stat_var != conflicted)
+
+
+@pytest.mark.parametrize(
+    ("ceiling", "expected"),
+    [(CANDIDATE_CAP + 50, "unproven"), (20_000, MemberEnumerationTooLarge)],
+    ids=["whole-set-truncates", "whole-set-read"],
+)
+def test_a_conflict_beside_a_page_root_over_the_member_cap_changes_no_outcome(ceiling, expected):
+    """The page confirms its root, the conflict is set aside, and the cap refuses the page,
+    which defers to the full read as it does without the conflict."""
+    arcs = _family("Count_Person_Female_Age")
+    conflicted = "Count_Person_Female_Age00000"
+    arcs[conflicted] = {**arcs[conflicted], "age": ("Years0", "Years1")}
+    walk = {"subject_ceiling": ceiling, "member_cap": 0}
+
+    outcome = _outcome(arcs, graph=_CountingReader(arcs), **walk)
+
+    assert outcome == _outcome(
+        arcs, graph=_CountingReader(_without_the_conflict(arcs, conflicted)), **walk
+    )
+    if expected == "unproven":
+        assert isinstance(outcome, MemberGroup)
+        assert (outcome.truncated, outcome.proven_complete) == (True, False)
+    else:
+        assert outcome is expected
+
+
+def test_a_conflict_raises_when_the_complete_full_read_confirms_no_root():
+    arcs, conflicted = _page_with_a_conflict()
+    del arcs[_ROOT]
+
+    with pytest.raises(MultiValuedConstraint) as excinfo:
+        enumerate_members(
+            five_tuple=_FIVE_TUPLE,
+            slots=_FEMALE,
+            graph=_CountingReader(arcs),
+            subject_ceiling=20_000,
+            member_cap=_PARTS + 10,
+        )
+
+    assert excinfo.value.stat_var == conflicted
+
+
+def test_a_conflict_leaves_a_full_read_past_its_deadline_to_the_deadline(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    clock = [10.0]
+    monkeypatch.setattr(enumerate_module, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    arcs, _ = _page_with_a_conflict()
+
+    with pytest.raises(MemberReadDeadline):
+        enumerate_members(
+            five_tuple=_FIVE_TUPLE,
+            slots=_FEMALE,
+            graph=_StallingFullRead(arcs, clock),
+            subject_ceiling=20_000,
+            member_cap=_PARTS + 10,
+            deadline=50.0,
+        )
 
 
 def test_a_set_past_the_ceiling_refuses_with_the_ceiling_it_crossed():

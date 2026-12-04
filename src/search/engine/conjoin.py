@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 from pydantic import ValidationError
 
 from origin_catalogue import current_catalogue
+from search.engine.asked import QuestionInputs
 from search.engine.assemble import (
     build_candidates_part,
     build_definite_part,
@@ -722,6 +723,7 @@ def _status_part(
             asked_axes=region.every_member_axes,
             own_spec=None if representative is region else region.spec,
             members_in_words=region.members_in_words,
+            named_sides=region.named_sides,
             scope_choices=representative.scope_choices,
             named_measure=region.named_measure,
             posted_identity=region.posted_identity,
@@ -730,6 +732,13 @@ def _status_part(
             carried_asked=region.carried_asked,
             asked_exclusions=region.asked_exclusions,
             idle_exclusions=region.idle_exclusions,
+            question=QuestionInputs.of(region, folded=folded),
+            noted_warnings=representative.noted_warnings,
+            stated_warnings=[
+                warning
+                for warning in region.unapplied_qualifier_warnings
+                if warning in envelope_warnings
+            ],
         )
     if region.status == "candidates":
         # Each reading states its own conversion offer, so a null one during a catalogue

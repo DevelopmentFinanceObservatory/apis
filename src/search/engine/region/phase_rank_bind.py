@@ -2359,11 +2359,14 @@ def _unread_qualifier_runs(
     whose every row is bilateral. On a shape with a denominator,
     function words count as read too: "as a share of GNI" in "ODA as a share of GNI", type
     of finance 2 in every system together, is read on the GNI share shape and is a run on
-    an amount shape.
+    an amount shape. A noun naming what the shape counts is read too (`_counted_nouns`):
+    "population" in "urban population" is read on a person-count shape.
     """
     variable = state.variable
-    stated = _series_words(state.shape_draft) | _dataset_stated_words(
-        state.shape_draft, get_index(), state
+    stated = (
+        _series_words(state.shape_draft)
+        | _dataset_stated_words(state.shape_draft, get_index(), state)
+        | _counted_nouns(state.shape_draft)
     )
     if _ratio_words(state.shape_draft):
         stated |= FUNCTION_WORDS
@@ -2445,7 +2448,10 @@ def _undeclared_qualifiers(
     refused on a CRS part: the CRS reading holds "ODA" and leaves "multilateral" unread.
     A word the shape's datasets state of the rows the part reads (`_dataset_stated_words`,
     which reads the text and places of `state`) is read: "bilateral" in "bilateral ODA
-    grants" on a CRS part.
+    grants" on a CRS part. So is a noun naming what the shape counts (`_counted_nouns`).
+    "Population" names type of finance `CRSTypeOfFinance4`, which no table counting persons
+    holds, and is the measure of `Count_Person`, so "urban population" on a part naming a
+    source reads that source's urban population.
     The phrases the bind model's menu choices read (`chosen`, `_menu_choices`) count as
     such spans: "population" in "population policies" yields to the purpose chosen for
     the phrase.
@@ -2487,6 +2493,7 @@ def _undeclared_qualifiers(
             *read_on(shape, codes),
             *chosen,
             *_word_ranges(variable, _dataset_stated_words(shape, index, state)),
+            *_word_ranges(variable, _counted_nouns(shape)),
             *_measure_named_ranges(
                 named, spans, shape, state.denominator_reads if state is not None else {}
             ),
@@ -2645,7 +2652,7 @@ def _rival_held_qualifiers(state: ResolveState) -> tuple[ResolvedQualifier, ...]
 
     A word counts as read where a span of the shape's own reading covers it, a menu choice
     reads it (`_chosen_ranges`), the series or its datasets state it, as
-    `_unread_qualifier_runs` reads them, or those datasets note it (`dataset_noted_words`).
+    `_unread_qualifier_runs` reads them, or one of those datasets notes it (`_noted_words_read`).
     "bilateral" in "bilateral ODA", DAC1 aid type 1015, is read on a CRS shape, and "ODA" in
     "climate ODA" on ONE Data Climate Finance, which notes that its figures count other
     official flows too. A term of amount words alone (`_names_an_amount`) names no
@@ -3575,7 +3582,7 @@ def _names_carried_per_head_rate(
 def _names_answering_dataset(phrase: str, state: ResolveState, index: CodeIndex) -> bool:
     """Whether every word of `phrase` occurs in the declared label of the dataset the part
     answers from, or in the words that dataset states or notes (`_dataset_stated_words`,
-    `dataset_noted_words`): the settled
+    `_noted_words_read`): the settled
     dataset (`ResolveState.settled_dataset`), else each dataset the elected shape answers
     from (`ShapeDraft.datasets`), since election may serve any of them.
 
@@ -3680,12 +3687,11 @@ def dataset_noted_words(
     (`place_roles.part_states`), such as "aid" in "adaptation aid from Germany" on ONE Data
     Climate Finance.
 
-    The coverage rule reads each such word (`_conversational_words`) and the answer states
-    each one's note (`phase_election.settle_shape`). The family election reads one beside
-    a rival only on a family that reads a phrase of its own codes the rival does not read
-    (`bound_values.elect_five_tuple_family`), so "aid attributed to donors" keeps DAC2a's
-    imputed line beside the climate table, which reads only the measure DAC2a reads too.
-    Recall reads none, so "aid to Kenya" draws no climate finance table into its pool."""
+    The family election reads one beside a rival only on a family that reads a phrase of its
+    own codes the rival does not read (`bound_values.elect_five_tuple_family`), so "aid
+    attributed to donors" keeps DAC2a's imputed line beside the climate table, which reads
+    only the measure DAC2a reads too. Recall reads none, so "aid to Kenya" draws no climate
+    finance table into its pool."""
     datasets = declared_datasets(shape, index)
     if not datasets:
         return ()
@@ -3700,12 +3706,40 @@ def dataset_noted_words(
     )
 
 
+def question_noted_words(state: ResolveState) -> tuple[str, ...]:
+    """Each word some declared dataset notes (`DatasetDeclaration.noted_words`) that the part
+    states (`place_roles.part_states`), once, in the code index's dataset order. The answer
+    states the note each dataset it is served from declares on them (`asked.noted_warnings`),
+    and its `asked.question` records them, so a rebuilt part states the notes of the
+    datasets it then reads: a switch from a dataset noting none of the words to one noting
+    "aid" states that dataset's note."""
+    return tuple(
+        dict.fromkeys(
+            noted.word
+            for dataset in get_index().datasets.values()
+            for noted in dataset.noted_words
+            if part_states(state, noted.word)
+        )
+    )
+
+
 def _noted_words_read(shape: ShapeDraft, index: CodeIndex, state: ResolveState) -> frozenset[str]:
-    """The casefolded words of each entry the datasets `shape` answers from note that the
-    part states (`dataset_noted_words`), such as "aid", and "official", "development" and
-    "assistance" where the part states "official development assistance"."""
+    """The casefolded words of each entry some dataset `shape` answers from notes that the
+    part states (`bound_values.declared_datasets`, `place_roles.part_states`), such as
+    "aid", and "official", "development" and "assistance" where the part states "official
+    development assistance".
+
+    The answer states the note of each dataset it is served from on such a word
+    (`asked.noted_warnings`), and any declared dataset may serve it, so a word one of them
+    notes is read: a shape ONE Data Climate Finance and a table noting nothing both publish
+    reads "aid", and an answer served from ONE's table states its note with no warning that
+    "aid" was not applied."""
     return frozenset(
-        part for noted in dataset_noted_words(shape, index, state) for part in noted.word.split(" ")
+        part
+        for dataset in declared_datasets(shape, index)
+        for noted in dataset.noted_words
+        if part_states(state, noted.word)
+        for part in noted.word.split(" ")
     )
 
 
@@ -3817,7 +3851,7 @@ def _conversational_words(
     ratio word or a word of the denominator's noun), a word every label of the datasets
     the part answers from holds, a word those datasets state of the rows the part reads
     (`_dataset_stated_words`: "bilateral" on the CRS, and on DAC2a to a country), a word
-    they note (`dataset_noted_words`: "aid" on ONE Data Climate Finance), the declared
+    one of them notes (`_noted_words_read`: "aid" on ONE Data Climate Finance), the declared
     plain name of a slot the shape declares,
     singular or plural, a word that slot's declared default reads
     (`DeclaredDefault.when_named`: "aid" reads ODA on the CRS flow type), or a year. A
@@ -4709,8 +4743,7 @@ def _free_readers(
     (`_coverage_reading`), and the nomination of each menu shape's words before it
     (`_nominated_words`)."""
     named_base = state.named_denominator
-    counts = measures_count(shape)
-    persons = counts_persons(shape)
+    counted = _counted_nouns(shape)
     try:
         axes = frozenset(role_names_by_axis(shape))
     except ValueError:
@@ -4745,10 +4778,23 @@ def _free_readers(
         conversational=("conversational", _conversational_words(state, index, shape)),
         count=(
             "count",
-            lambda word: (counts and word in COUNT_WORDS) or (persons and word in PERSON_WORDS),
+            lambda word: word in counted,
         ),
         role=("role", lambda word: role_axis_for_text(fold_word(word)) in axes),
     )
+
+
+def _counted_nouns(shape: ShapeDraft) -> frozenset[str]:
+    """The nouns that name what `shape` counts, none of which restricts it: `COUNT_WORDS` on
+    a shape that measures a count (`measures_count`) and `PERSON_WORDS` on one that counts
+    persons (`counts_persons`). "Population" is the measure of `Count_Person`, so it
+    qualifies nothing on it."""
+    words: frozenset[str] = frozenset()
+    if measures_count(shape):
+        words |= COUNT_WORDS
+    if counts_persons(shape):
+        words |= PERSON_WORDS
+    return words
 
 
 def _measure_reader(words: AbstractSet[str]) -> Callable[[str], bool]:

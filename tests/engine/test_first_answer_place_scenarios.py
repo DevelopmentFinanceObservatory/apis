@@ -971,11 +971,9 @@ def _materialise_graph(graph: FakeGraph, scenario: _Scenario) -> FakeMintGraphRe
     )
 
 
-def _resolve_scenario(
-    scenario: _Scenario,
-    run: Callable[[Coroutine[Any, Any, RegionResult]], RegionResult],
-) -> RegionResult:
-    graph = (_WithheldGraph if scenario.withheld else FakeGraph)(
+def _scenario_graph(scenario: _Scenario) -> FakeGraph:
+    """The graph `scenario` resolves against."""
+    return (_WithheldGraph if scenario.withheld else FakeGraph)(
         nodes={**_NODES, _SOURCE: _SOURCE_NODE} if scenario.withheld else _NODES,
         obs=dict(scenario.obs),
         detect={
@@ -985,6 +983,13 @@ def _resolve_scenario(
         places=_PLACES,
         children=_CHILDREN,
     )
+
+
+def _resolve_scenario(
+    scenario: _Scenario,
+    run: Callable[[Coroutine[Any, Any, RegionResult]], RegionResult],
+) -> RegionResult:
+    graph = _scenario_graph(scenario)
     coverage = FakeCoverageService(
         build_coverage_index(list(scenario.coverage_rows), role_names=_ROLE_NAMES)
     )

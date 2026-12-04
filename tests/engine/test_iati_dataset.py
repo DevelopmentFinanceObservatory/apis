@@ -70,6 +70,7 @@ from search.engine.departures import (
 from search.engine.enrichment import late_departures, part_sources
 from search.engine.errors import DefaultScopeIndexSourcedError, EngineInfraError
 from search.engine.events import ObservationsEvent, ResponseEvent
+from search.engine.exclusion_read import ExcludedItem, SourceRequest
 from search.engine.extract import ExtractedDate, ExtractedEntity, Extraction
 from search.engine.options.population import _widen_hierarchical_slots
 from search.engine.region import phase_intake, phase_rank_bind, place_roles
@@ -795,6 +796,12 @@ def test_iati_and_its_full_name_name_the_dataset_inside_the_measure_words():
             entity_spans=["Kenya"],
             measures=[query.split(" to ")[0]],
             index=get_index(),
+            requests=[
+                SourceRequest(
+                    phrase=mention,
+                    items=[ExcludedItem(span=mention, text=mention, kind="source", publisher=True)],
+                )
+            ],
         )
 
         assert [hit.text for hit in hits] == [mention]

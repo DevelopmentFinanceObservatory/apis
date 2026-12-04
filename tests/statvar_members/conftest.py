@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
@@ -19,7 +20,8 @@ class FakeMemberArcReader:
 
     Filters match by value membership, as in the live graph. Pages cap at `max_results` and
     `force_truncated` marks every page truncated. `node_arcs_many` ignores `individual_probe_budget`
-    and resolves all dcids in one pass.
+    and resolves all dcids in one pass. A walk reads dcids alone on several threads at once,
+    so `count` takes a lock.
     """
 
     def __init__(
@@ -37,6 +39,11 @@ class FakeMemberArcReader:
             "node_arcs_many": 0,
             "node_names_many": 0,
         }
+        self._calls_lock = threading.Lock()
+
+    def count(self, method: str) -> None:
+        with self._calls_lock:
+            self.calls[method] += 1
 
     def generation_stamp(self) -> GenerationStamp:
         """An unknown generation, for a caller that walks through the shared enumerator."""
@@ -79,7 +86,7 @@ class FakeMemberArcReader:
         individual_probe_budget: int | None = None,
         deadline: float | None = None,
     ) -> dict[str, dict[str, tuple[str, ...]] | None]:
-        self.calls["node_arcs_many"] += 1
+        self.count("node_arcs_many")
         result: dict[str, dict[str, tuple[str, ...]] | None] = {}
         for dcid in dcids:
             stat_var_arcs = self._arcs.get(dcid)
@@ -158,7 +165,7 @@ class FlakyMemberArcReader(FakeMemberArcReader):
         individual_probe_budget: int | None = None,
         deadline: float | None = None,
     ) -> dict[str, dict[str, tuple[str, ...]] | None]:
-        self.calls["node_arcs_many"] += 1
+        self.count("node_arcs_many")
         result: dict[str, dict[str, tuple[str, ...]] | None] = {}
         for dcid in dcids:
             stat_var_arcs = self._arcs.get(dcid)
