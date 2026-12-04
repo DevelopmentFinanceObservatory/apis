@@ -2,7 +2,8 @@
 
 The cards chart net bilateral ODA disbursements from DAC donors to Kenya, the spec the Search and
 Datasets examples use (`datasets_api.openapi_examples`). A card names the spec alone, so each
-environment draws it on its newest version. The frame reads name the version stored in dev.
+environment draws it on its newest version. The frame reads name the version stored in dev and
+production.
 
 Cards and shares are named by ids an earlier call returns: `POST /api/presentation/components`
 returns a `cmp_` id, and `POST /api/presentation/shares` an eight-character share id. No card or
@@ -41,7 +42,7 @@ _ONE_CARD = [{"component_id": _UNKNOWN_COMPONENT_ID, "revision": 1}]
 
 SPEC_ID = openapi_example("Net ODA to Kenya", KENYA_ODA_SPEC_ID)
 CONTENT_VERSION = openapi_example(
-    "A version of net ODA to Kenya stored in dev", KENYA_ODA_CONTENT_VERSION
+    "A version of net ODA to Kenya stored in dev and production", KENYA_ODA_CONTENT_VERSION
 )
 COMPONENT_ID = openapi_example(
     "A card's id, which POST /api/presentation/components returns", _UNKNOWN_COMPONENT_ID
@@ -72,7 +73,7 @@ REVISE_COMPONENT_BODY = openapi_example(
     {"intent": {**_KENYA_ODA_LINE_CHART, "window": {"start": "2010", "end": "2024"}}},
 )
 RENDER_BODY = openapi_example(
-    "Draw the card on the version of net ODA to Kenya stored in dev",
+    "Draw the card on the version of net ODA to Kenya stored in dev and production",
     {"frame": {"spec_id": KENYA_ODA_SPEC_ID, "content_version": KENYA_ODA_CONTENT_VERSION}},
 )
 CREATE_SHARE_BODY = openapi_example(

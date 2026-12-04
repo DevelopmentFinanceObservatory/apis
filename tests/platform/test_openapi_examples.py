@@ -2,8 +2,8 @@
 
 Every operation that takes a JSON body carries one named body example, and every path and query
 parameter carries one named example, except the parameters `_NO_EXAMPLE_PARAMETERS` lists. Each
-operation's examples, sent together as one request, pass request validation: the response is
-neither a 422 nor a 400 `request_invalid`.
+operation's examples, sent together as one request, reach that operation's route and pass request
+validation: the response is neither a 422 nor a 400 `request_invalid`.
 
 The app is built from every surface without entering its lifespan. Each route's dependency is
 overridden to `None` and every principal grant is configured, so neither a dependency nor an
@@ -23,6 +23,7 @@ import pytest
 from fastapi import FastAPI, params
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from dfo_apis.app import all_surfaces
 from dfo_platform.app import Surface, create_app
@@ -175,8 +176,40 @@ def _example_request(path: str, operation: dict[str, Any]) -> dict[str, Any]:
     return request
 
 
+class _RouteRecorder:
+    """Wrap an app and keep the route that answered the last request.
+
+    FastAPI writes the route it dispatches to into the request scope, so a request that no route
+    matches, or that a fallback route answers, records no route or another operation's route.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+        self.route: object = None
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        self.route = None
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            self.route = scope.get("route")
+
+
+def _reached(route: object) -> set[tuple[str, str]]:
+    """The operations, by method and path template, of the route a request reached.
+
+    The route FastAPI records is the surface router's own, whose generated id lacks the surface
+    prefix the composed document gives it, so the operation is named by method and path.
+    """
+    if not isinstance(route, APIRoute):
+        return set()
+    return {(method.lower(), route.path_format) for method in route.methods or ()}
+
+
 def test_every_example_passes_request_validation(app: FastAPI, schema: dict[str, Any]):
-    client = TestClient(app, raise_server_exceptions=False)
+    recorder = _RouteRecorder(app)
+    client = TestClient(recorder, raise_server_exceptions=False)
+    misrouted: list[str] = []
     refused: list[str] = []
     sent = 0
     for path, method, operation in _operations(schema):
@@ -187,6 +220,15 @@ def test_every_example_passes_request_validation(app: FastAPI, schema: dict[str,
             continue
         response = client.request(method.upper(), **request)
         sent += 1
+        # A missing resource may answer 404 from its own handler; a request another route answers
+        # sent the example's ids somewhere else.
+        reached = _reached(recorder.route)
+        if (method, path) not in reached:
+            misrouted.append(
+                f"{method.upper()} {path}: {request['url']} reached {sorted(reached) or 'no route'}"
+                f" and answered {response.status_code}"
+            )
+            continue
         problem = (
             response.json()
             if response.headers.get("content-type", "").startswith("application/problem+json")
@@ -200,6 +242,7 @@ def test_every_example_passes_request_validation(app: FastAPI, schema: dict[str,
                 f"{problem.get('pointer')} {problem.get('detail') or response.text[:300]}"
             )
     assert sent, "no operation carries an example"
+    assert not misrouted, "\n".join(misrouted)
     assert not refused, "\n".join(refused)
 
 

@@ -3,10 +3,11 @@
 Most read or mint net bilateral ODA disbursements from DAC donors to Kenya, the spec
 `POST /api/search/resolve` answers for "ODA to Kenya" (`dfo_platform.sample_data`).
 `KENYA_ODA_CONTENT_VERSION` and `KENYA_ODA_FRAME_DIGEST` name a version stored in the dev
-environment. A content version and its artifacts' digests depend on the data an environment
-read, so another environment holds the spec under other versions, which
-`GET /api/datasets/{id}/versions` lists. The description values route reads the same flows from
-each DAC member, the only dimension of which more than one value is held.
+and production environments. A content version and its artifacts' digests depend on the data an
+environment read, so an environment that minted the spec later holds it under other versions,
+which `GET /api/datasets/{id}/versions` lists. The description routes read gross ODA
+disbursements to Kenya from each provider, a version both environments hold whose providers,
+cooperation modalities, purposes and types of finance each take more than one value.
 
 A derived frame, its recipe, a background operation and an export are named by ids an earlier
 call returns: `POST /api/datasets/analysis`, a background `POST /api/datasets` and
@@ -31,8 +32,8 @@ from dfo_platform.sample_data import (
     KENYA_ODA_SPEC_ID,
 )
 
-_KENYA_ODA_BY_DONOR_SPEC_ID = "spec_13bea3b44ecfad3e82cea55daa18f97c"
-_KENYA_ODA_BY_DONOR_CONTENT_VERSION = "cv_275469f8fb8351b8de0b75e43001a946"
+_KENYA_GROSS_ODA_SPEC_ID = "spec_05cb85e86ac9399a0e9ae83234b21dc4"
+_KENYA_GROSS_ODA_CONTENT_VERSION = "cv_b63019af80ce6ad4c6d94ff2497c2590"
 
 _UNKNOWN_DERIVED_SPEC_ID = "ops_" + "0" * 32
 _UNKNOWN_DERIVED_CONTENT_VERSION = "ocv_" + "0" * 32
@@ -43,12 +44,14 @@ _KENYA_ODA_VERSION = {"spec_id": KENYA_ODA_SPEC_ID, "content_version": KENYA_ODA
 
 SPEC_ID = openapi_example("Net ODA to Kenya", KENYA_ODA_SPEC_ID)
 CONTENT_VERSION = openapi_example(
-    "A version of net ODA to Kenya stored in dev", KENYA_ODA_CONTENT_VERSION
+    "A version of net ODA to Kenya stored in dev and production", KENYA_ODA_CONTENT_VERSION
 )
 DIGEST = openapi_example("The frame file of that version", KENYA_ODA_FRAME_DIGEST)
-DESCRIBED_ID = openapi_example("Net ODA to Kenya from each DAC member", _KENYA_ODA_BY_DONOR_SPEC_ID)
+DESCRIBED_ID = openapi_example(
+    "Gross ODA disbursements to Kenya from each provider", _KENYA_GROSS_ODA_SPEC_ID
+)
 DESCRIBED_CONTENT_VERSION = openapi_example(
-    "A version of it stored in dev", _KENYA_ODA_BY_DONOR_CONTENT_VERSION
+    "A version of it stored in dev and production", _KENYA_GROSS_ODA_CONTENT_VERSION
 )
 DERIVED_SPEC_ID = openapi_example(
     "A derived frame's id, which POST /api/datasets/analysis returns", _UNKNOWN_DERIVED_SPEC_ID
