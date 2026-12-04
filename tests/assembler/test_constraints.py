@@ -38,12 +38,6 @@ def test_axis_constraints_key_on_position_encoding(constraint_id):
     assert spec.component_types == ()
 
 
-def test_stat_change_basis_observed_keys_on_stat_card_type():
-    spec = _REGISTRY_BY_ID["stat_change_basis_observed"]
-    assert spec.encoding_classes == ()
-    assert spec.component_types == ("stat_card",)
-
-
 def test_bar_zero_in_domain_keys_on_bar_chart_type():
     spec = _REGISTRY_BY_ID["bar_zero_in_domain"]
     assert spec.encoding_classes == ()
@@ -63,8 +57,6 @@ def test_bar_zero_in_domain_keys_on_bar_chart_type():
         ("comparable_units_required", "negative_null_vs_string.json"),
         ("comparable_units_required", "positive_composed.json"),
         ("comparable_units_required", "negative_composed_denominator_differs.json"),
-        ("stat_change_basis_observed", "positive.json"),
-        ("stat_change_basis_observed", "negative.json"),
         ("bar_zero_in_domain", "positive.json"),
         ("bar_zero_in_domain", "negative.json"),
     ],
@@ -134,18 +126,6 @@ def test_comparable_units_required_negative(fixtures_dir, fixture_name):
     failure = _REGISTRY_BY_ID["comparable_units_required"].check(context)
     assert failure is not None
     assert "eth_oda" in failure.detail and "ken_oda" in failure.detail
-
-
-def test_stat_change_basis_observed_positive(fixtures_dir):
-    context = _read_json(fixtures_dir / "stat_change_basis_observed" / "positive.json")
-    assert _REGISTRY_BY_ID["stat_change_basis_observed"].check(context) is None
-
-
-def test_stat_change_basis_observed_negative(fixtures_dir):
-    context = _read_json(fixtures_dir / "stat_change_basis_observed" / "negative.json")
-    failure = _REGISTRY_BY_ID["stat_change_basis_observed"].check(context)
-    assert failure is not None
-    assert "2018" in failure.detail
 
 
 def test_bar_zero_in_domain_positive(fixtures_dir):

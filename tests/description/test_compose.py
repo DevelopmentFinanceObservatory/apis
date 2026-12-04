@@ -359,6 +359,26 @@ _YEARS = [str(year) for year in range(2010, 2016)]
             "South Sudan has no data in 2010, 2011, 2012 and 3 more years.",
             id="coverage-gap-without-a-step-counts-periods-past-three",
         ),
+        pytest.param(
+            CaveatFact(kind="change_left_out", periods=["2018"], reason="basis_unobserved"),
+            "The change is left out: 2018 has no value.",
+            id="change-left-out-one-period-unobserved",
+        ),
+        pytest.param(
+            CaveatFact(kind="change_left_out", periods=["2018", "2024"], reason="basis_unobserved"),
+            "The change is left out: 2018 and 2024 have no value.",
+            id="change-left-out-two-periods-unobserved",
+        ),
+        pytest.param(
+            CaveatFact(kind="change_left_out", periods=["2020", "2022"], reason="change_undefined"),
+            "The change from 2020 to 2022 is left out: it cannot be computed from their values.",
+            id="change-left-out-undefined-over-two-periods",
+        ),
+        pytest.param(
+            CaveatFact(kind="change_left_out", periods=["2020"], reason="change_undefined"),
+            "The change over 2020 is left out: it cannot be computed from its value.",
+            id="change-left-out-undefined-over-one-period",
+        ),
     ],
 )
 def test_caveat_reads_as_its_kinds_sentence(caveat: CaveatFact, text: str) -> None:
