@@ -20,6 +20,7 @@ The surface composes six functional doors into a unified router, error classifie
 ├── /                                    (Mint door)
 ├── /{id}                                (Definition door)
 ├── /{id}/{content_version}              (Snapshot door)
+├── /{id}/{content_version}/definition   (Snapshot door)
 ├── /{id}/versions                       (Versions door)
 ├── /{id}/renderings/{content_version}   (Versions door)
 ├── /heads                               (Heads door)
@@ -114,10 +115,13 @@ Returns immutable version metadata and a stable download link for each stored ar
 | Method | Endpoint                                              | Description                                                                             |
 | :----- | :---------------------------------------------------- | :-------------------------------------------------------------------------------------- |
 | `GET`  | `/api/datasets/{id}/{content_version}`                | Retrieves stored artifact metadata and download links for a version.                    |
+| `GET`  | `/api/datasets/{id}/{content_version}/definition`     | Reads a stored version's `definition`, with its `identity`, after its files expire too. |
 | `GET`  | `/api/datasets/{id}/{content_version}/files/{digest}` | Resolves a download link to a 302 at a signed URL, tier in `x-dfo-artifact-tier`.       |
 | `GET`  | `/api/datasets/{id}/{content_version}/file`           | Redirects to the version's file in the `format`, `bundle` and `layout` the query names. |
 | `GET`  | `/api/datasets/{id}/versions`                         | Lists a dataset's stored versions, newest first, one page at a time.                    |
 | `GET`  | `/api/datasets/{id}/renderings/{content_version}`     | Reads the dataset version, rendering and file behind a frame pair a mint named; the path's `content_version` is the frame's (404 when none, 410 when its file is gone or its version revoked). |
+
+The definition route answers `{schema_version, spec_id, content_version, definition}` for a stored version, read under the served ids and revocations the snapshot route honours. It lists no artifact, so it answers while the version is stored, after its working files expire and the snapshot route answers `artifact_expired`. It rebuilds nothing and logs no `datasets.delivery` line. It refuses `spec_not_found` (404), `identity_quarantined`, `snapshot_not_found` (404), `snapshot_revoked` (410) and, when the read executor is full, `service_unavailable` (503, retryable).
 
 The renderings route reads the row for a frame pair from `datasets.rendering_name`, which each artifact link writes in its own transaction and the mint door and the operations poll fill for files linked before the table existed. Migration 0061 creates the table and must be applied before traffic reaches an image that uses it, since a link written without the table fails.
 
