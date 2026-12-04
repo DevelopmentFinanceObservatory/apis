@@ -300,15 +300,23 @@ def test_a_cursor_reused_under_other_filters_is_refused(client):
     _assert_refused(response, 400, "request_invalid", "/cursor")
 
 
-def test_a_cursor_from_another_listing_refuses_before_its_filters_are_read(serve, snapshot):
+@pytest.mark.parametrize(
+    "stale",
+    [
+        pytest.param({}, id="dataset-not-held"),
+        pytest.param({"origin": "base"}, id="origin-invalid"),
+    ],
+)
+def test_a_cursor_from_another_listing_refuses_before_its_filters_are_read(serve, snapshot, stale):
     """The walk's dataset is not held under the new listing, so reading the filter first would
-    refuse 404 at `/dataset`. The cursor refuses first, so the client restarts."""
+    refuse 404 at `/dataset`, and an invalid `origin` 400 at `/origin`. The cursor refuses
+    first, so the client restarts."""
     with serve(snapshot) as client:
         page = _page(client, dataset=UN_WHO, limit=1)
     variables._LATEST.clear()
     members._catalogue_lists.cache_clear()
     with serve(replace(snapshot, un_system_enabled=False)) as client:
-        response = _get(client, dataset=UN_WHO, limit=1, cursor=page["next_cursor"])
+        response = _get(client, dataset=UN_WHO, limit=1, cursor=page["next_cursor"], **stale)
 
     assert page["next_cursor"] is not None
     _assert_refused(response, 400, "request_invalid", "/cursor")
@@ -522,6 +530,35 @@ def test_an_entry_holding_some_members_of_a_declared_dataset_is_no_dataset_ref(
         else:
             assert response.status_code == 200, response.text
             assert entry in held
+
+
+def test_a_dataset_whose_variables_search_serves_none_of_is_a_ref(serve, tmp_path):
+    """With the Ledger split, its own id is the ref the members route lists its variables
+    under. Search serves none of them here, and the Ledger is still held and answers an empty,
+    complete list."""
+    index = _ledger_code_index()
+    catalogue = _ledger_catalogue(
+        tmp_path, index, north="dc/d/LedgerNorthOnly", south="dc/d/LedgerSouthOnly"
+    )
+    ledger_variables = set(index.variables_by_provenance[LEDGER])
+    catalogue = replace(
+        catalogue,
+        tables=replace(
+            catalogue.tables, dfo_variables=catalogue.tables.dfo_variables - ledger_variables
+        ),
+    )
+    with bound_catalogue(catalogue):
+        listed = set(members._variables(LEDGER, index).rows)
+    with bound_index(index), serve(catalogue) as client:
+        _, response = _table(client)
+        page = _page(client, dataset=LEDGER)
+    table = pq.read_table(io.BytesIO(response.content))
+    held = set(json.loads(table.schema.metadata[b"datasets_held"]))
+
+    assert listed == ledger_variables
+    assert LEDGER in held
+    assert (page["items"], page["complete"], page["total"]) == ([], True, 0)
+    assert held >= {dataset for row in table.to_pylist() for dataset in row["datasets"]}
 
 
 def test_the_rows_are_built_once_per_key(client, monkeypatch):

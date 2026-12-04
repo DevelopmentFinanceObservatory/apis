@@ -24,7 +24,8 @@ holds some member provenances of a declared code index dataset and not all of th
 dataset and not by member, and `GET /api/graph/node/{dcid}/members?relation=variables` refuses
 it naming the declared dataset. A provenance under it takes the declared dataset it is a member
 of (`CodeIndex.dataset_of`), or itself. `VariableRows.split_entries` maps each such entry to its
-declared dataset. The refs holding a variable come from:
+declared dataset. `VariableRows.dataset_refs` holds every Dataset ref a row can name, whether or
+not a served variable names it. The refs holding a variable come from:
 
 - a base variable's admitted provenances (`BaseVariable.provenances`);
 - a UN variable's agency: the admitted UN provenance rows whose `segment` is its id segment,
@@ -103,11 +104,15 @@ class VariableRows:
     """Every served StatVar's row, sorted by `ref`. `unlabelled` counts the rows whose variable
     no in-memory table holds, so only a graph read could give them a label. `split_entries`
     maps each source-index entry that is no Dataset ref (`split_dataset`) to the declared
-    dataset it holds some members of and not all."""
+    dataset it holds some members of and not all. `dataset_refs` holds every Dataset ref a row
+    can name, built apart from the rows: each admitted provenance's ref (`provenance_ref`) and
+    each ref of a dataset the code index lists variables under, so it holds a ref whose
+    variables Search serves none of."""
 
     rows: tuple[VariableRow, ...]
     unlabelled: int
     split_entries: Mapping[str, str]
+    dataset_refs: frozenset[str]
 
 
 def served_variables(
@@ -162,7 +167,13 @@ def variable_rows(
     covered = _covered_provenances(catalogue, coverage)
     served = _served(catalogue, covered)
     split = _split_entries(catalogue, index)
-    datasets = _variable_datasets(catalogue, index, split, covered, served)
+    code_index_refs = _code_index_refs(catalogue, index, split)
+    datasets = _variable_datasets(catalogue, index, split, code_index_refs, covered, served)
+    dataset_refs = frozenset(
+        {provenance_ref(row, index, split) for row in catalogue.provenance_rows()}.union(
+            *code_index_refs.values()
+        )
+    )
 
     dfo, data_commons, un = (served[group] for group in ORIGIN_GROUPS)
     un_variables = catalogue.un.mirror.variables if catalogue.un_system_enabled else {}
@@ -212,7 +223,9 @@ def variable_rows(
                 sources=sources,
             )
         )
-    return VariableRows(rows=tuple(rows), unlabelled=unlabelled, split_entries=split)
+    return VariableRows(
+        rows=tuple(rows), unlabelled=unlabelled, split_entries=split, dataset_refs=dataset_refs
+    )
 
 
 def _split_entries(catalogue: CatalogueSnapshot, index: CodeIndex) -> dict[str, str]:
@@ -228,10 +241,24 @@ def _split_entries(catalogue: CatalogueSnapshot, index: CodeIndex) -> dict[str, 
     }
 
 
+def _code_index_refs(
+    catalogue: CatalogueSnapshot, index: CodeIndex, split: Mapping[str, str]
+) -> dict[str, frozenset[str]]:
+    """The Dataset refs of each dataset the code index lists variables under
+    (`CodeIndex.variables_by_provenance`): the one entry holding every member provenance
+    (`CodeIndex.provenances_of`) where that entry is a ref, else the dataset's own id."""
+    found: dict[str, frozenset[str]] = {}
+    for dataset in index.variables_by_provenance:
+        entry = _declared_entry(catalogue, index.provenances_of(dataset))
+        found[dataset] = entry if entry and entry.isdisjoint(split) else frozenset((dataset,))
+    return found
+
+
 def _variable_datasets(
     catalogue: CatalogueSnapshot,
     index: CodeIndex,
     split: Mapping[str, str],
+    code_index_refs: Mapping[str, frozenset[str]],
     covered: Mapping[str, Iterable[str]],
     served: Mapping[OriginGroup, frozenset[str]],
 ) -> dict[str, frozenset[str]]:
@@ -261,10 +288,8 @@ def _variable_datasets(
     for dcid, refs in _un_datasets(catalogue, ref).items():
         hold(dcid, refs)
     for dataset, dcids in index.variables_by_provenance.items():
-        entry = _declared_entry(catalogue, index.provenances_of(dataset))
-        refs = entry if entry and entry.isdisjoint(split) else frozenset((dataset,))
         for dcid in dcids:
-            hold(dcid, refs)
+            hold(dcid, code_index_refs[dataset])
     provenances = catalogue.tables.provenances
     for dcid, held_by in covered.items():
         refs = frozenset(

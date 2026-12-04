@@ -18,7 +18,10 @@ accepts. A Dataset ref is a source-index entry `GET /api/graph/sources` lists, u
 holds some member provenances of a declared code index dataset and not all of them
 (`series_coverage.served_variables.split_dataset`). Such an entry is no ref, and its variables are
 listed under the declared dataset's id, as
-`GET /api/graph/node/{dcid}/members?relation=variables` lists them.
+`GET /api/graph/node/{dcid}/members?relation=variables` lists them. The refs `dataset` accepts
+are built apart from the rows (`series_coverage.served_variables.VariableRows.dataset_refs`, and
+the source index's entries), so a Dataset whose variables Search serves none of is still a ref,
+and its list is empty and complete.
 
 Labels come from memory with no graph read, from the UN tables' names for a UN variable, else
 the bound release's or the arc tables' (`Catalogue.held_arcs`). A label is `null` where its
@@ -258,9 +261,10 @@ class _Variables:
     """Every served StatVar's row in dcid order, the rows of each origin group, dataset and
     source, the gaps of the unfiltered list (every filtered page carries them), the origin
     groups the deployment serves (every page and the table name them), the sources the source
-    index lists and the entries it lists that are Dataset refs, each entry that is none mapped
-    to the declared dataset listing its variables, the Parquet table of every row and the
-    sha256 hex of its identity bytes, and the filtered lists asked for most recently."""
+    index lists, every Dataset ref `dataset` accepts (`refs`, a superset of the refs the rows
+    name), each source-index entry that is no ref mapped to the declared dataset listing its
+    variables, the Parquet table of every row and the sha256 hex of its identity bytes, and the
+    filtered lists asked for most recently."""
 
     rows: tuple[VariableRow, ...]
     by_group: dict[OriginGroup, tuple[VariableRow, ...]]
@@ -269,7 +273,7 @@ class _Variables:
     gaps: tuple[str, ...]
     origins_served: tuple[OriginGroup, ...]
     sources: frozenset[str]
-    entries: frozenset[str]
+    refs: frozenset[str]
     split_entries: Mapping[str, str]
     table: FrozenBody
     digest: str
@@ -397,7 +401,10 @@ def _build(bound: _Bound) -> _Variables:
         group for group in ORIGIN_GROUPS if group != "un" or catalogue.un_system_enabled
     )
     sources = frozenset(lists.datasets_by_source)
-    entries = frozenset(lists.provenances_by_dataset) - built.split_entries.keys()
+    # Built apart from the rows, so a ref no served variable names is still held.
+    refs = (frozenset(lists.provenances_by_dataset) - built.split_entries.keys()) | (
+        built.dataset_refs
+    )
     body = encode_table(
         built.rows,
         built_from=bound.built_from,
@@ -405,7 +412,7 @@ def _build(bound: _Bound) -> _Variables:
         origins_served=origins_served,
         # The refs `_check_filters` accepts, from the sets `_Variables` holds for it.
         sources_held=sources,
-        datasets_held=entries | by_dataset.keys(),
+        datasets_held=refs,
     )
     digest = hashlib.sha256(body).hexdigest()
     table = freeze_public_body(
@@ -431,7 +438,7 @@ def _build(bound: _Bound) -> _Variables:
         gaps=gaps,
         origins_served=origins_served,
         sources=sources,
-        entries=entries,
+        refs=refs,
         split_entries=built.split_entries,
         table=table,
         digest=digest,
@@ -573,7 +580,7 @@ def _check_filters(
     anything else with 404."""
     if source is not None and source not in variables.sources:
         raise FilterNotHeld("/source", source)
-    if dataset is None or dataset in variables.by_dataset or dataset in variables.entries:
+    if dataset is None or dataset in variables.refs:
         return
     if (declared := variables.split_entries.get(dataset)) is not None:
         raise ListRequestInvalid(
@@ -682,7 +689,6 @@ async def list_variables(
     ] = None,
     cursor_token: Annotated[str | None, Query(alias="cursor")] = None,
 ) -> Response:
-    group = _origin(origin)
     limit = page_limit(request, default=VARIABLES_PAGE_DEFAULT, maximum=VARIABLES_PAGE_MAX)
     bound = _bind(deps.coverage)
     variables = await _variables(bound)
@@ -698,9 +704,11 @@ async def list_variables(
         # another build, even one naming the same builds, refuses.
         listing=variables.digest,
     )
-    # A cursor from another listing refuses before the filters are read, as its filter can name
-    # a ref this listing lacks, so the client restarts the walk.
+    # A cursor from another listing refuses before any filter is read, `origin` included, as
+    # its filter can name a ref this listing lacks, so the client restarts the walk. The binding
+    # holds the raw `origin`.
     position = _position(cursor_token, binding)
+    group = _origin(origin)
     _check_filters(bound, variables, source, dataset)
     encoded = await asyncio.to_thread(
         _page_json,
