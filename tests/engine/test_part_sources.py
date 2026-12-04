@@ -493,6 +493,8 @@ def _region(part: Part, own: dict | None = None) -> RegionResult:
         reading_carried_asked={},
         asked_exclusions=(),
         idle_exclusions=(),
+        # No parsed form, so a refused part posts a stub placeholder.
+        parsed_form=None,
     )
     region.spec = specs[0] if specs else None
     return cast("RegionResult", region)
@@ -518,12 +520,13 @@ def _with_sources(parts: list[Part], own: Sequence[dict | None]) -> list[Part]:
 
 
 @pytest.mark.usefixtures("fixed_menu")
-def test_every_other_part_posts_the_entry_that_reproduces_it_with_no_model_call():
+def test_every_other_part_posts_an_entry_the_door_rebuilds_with_no_model_call():
     """A definite part of another spec posts its identity with its groups, operations,
     assumptions and origin; a part folded into this one posts the identity it was asked for
     before the merge with its asked and no origin, being its own; a no_data or unsupported
-    part posts a placeholder of its reason or code with its operations and its restatement,
-    where it has one, so no row of any part posts a parsed entry that would bind it again."""
+    part with no form posts a placeholder of its reason or code with its operations and its
+    restatement, which the door restates as a stub. No row of any part posts a parsed entry,
+    which would bind it again."""
     carried = _own_origin(_parts(_definite_payload("debt", _spec("s-debt", "debt")))[0])
     parts = _parts(
         _definite_payload("ODA", _spec("s-ODA")),

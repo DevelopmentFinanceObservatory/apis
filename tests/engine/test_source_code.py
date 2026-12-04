@@ -1561,6 +1561,71 @@ def test_a_code_two_named_sources_hold_offers_each_as_the_only_included_source(
     assert crs.no_data.reason != "source_code_ambiguous"
 
 
+class _NoModel:
+    """A binder and model that refuse every call, counting them."""
+
+    name = "none"
+    model = "none"
+    reads_query_text = False
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def _refuse(self) -> AssertionError:
+        self.calls += 1
+        return AssertionError("a model call while restating a placeholder")
+
+    async def read_quantity(self, request, *, llm):
+        raise self._refuse()
+
+    async def bind(self, request, *, llm):
+        raise self._refuse()
+
+    async def rate_words_stated(self, request, *, llm):
+        raise self._refuse()
+
+    async def generate_structured(self, *, prompt, system, schema):
+        raise self._refuse()
+
+
+def test_an_ambiguous_codes_entry_rebuilds_it_with_no_model_call(monkeypatch, bind_catalogue):
+    """A source_code_ambiguous part's entry, posted verbatim, resolves its form again with
+    no model call and rebuilds the part exactly, its options and entry included."""
+    rows = [
+        ProvenanceRow(
+            id=ref,
+            data_commons=DFO,
+            source=SourceRef(ref=f"dc/s/{label}", label=label),
+            name=label,
+            url="https://example.org",
+        )
+        for ref, label in ((_IDS, "IDS"), (_CRS, "CRS"))
+    ]
+    bind_catalogue(FakeCatalogue(provenances={row.id: row for row in rows}))
+    monkeypatch.setattr(parsed_entry, "get_index", lambda: _TwoHolderIndex(get_index()))
+    part = ParsedPart(
+        variable_text="debt service",
+        entities=[ParsedEntity(text="Kenya")],
+        source_code=_DEGG,
+        sources=[SourceMention(ref=_IDS), SourceMention(ref=_CRS)],
+    )
+    answer = _answer(part, monkeypatch)
+    assert answer.no_data.reason == "source_code_ambiguous"
+    assert answer.no_data.options
+    assert answer.entry is not None and answer.entry.form is not None
+
+    model = _NoModel()
+    rebuilt = _answer(
+        DatasetResubmitInput(entries=[answer.entry]),
+        monkeypatch,
+        cast("_BindLLM", model),
+        binder=cast("Binder", model),
+    )
+
+    assert model.calls == 0
+    assert rebuilt.model_dump(exclude={"timing_ms"}) == answer.model_dump(exclude={"timing_ms"})
+
+
 @pytest.mark.parametrize(
     ("open_roles", "elected", "denominator"),
     [

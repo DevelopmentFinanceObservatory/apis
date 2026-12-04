@@ -8,11 +8,14 @@ elect their one shape through a scripted bind."""
 
 from __future__ import annotations
 
+from contextlib import nullcontext as _no_catalogue
+
 import pytest
 from fastapi.testclient import TestClient
 
 import origin_catalogue.service as catalogue_service_module
 from origin_catalogue import DFO, ProvenanceRow, SourceRef
+from search.engine.entry import placeholder_replay
 from search.engine.extract import ExtractedEntity, Extraction
 from search.engine.quantity_read import QuantityOutput
 from series_coverage.schema import RoleNames
@@ -1015,3 +1018,218 @@ def test_an_untold_direction_tells_apart_two_places_written_alike():
     for option in no_data["options"]:
         response = client.post("/api/search/resolve", json={"input": option["data_query"]})
         assert response.status_code == 200, (option["label"], response.text)
+
+
+class _Closable:
+    """Answers as `inner` until `closed`, then refuses every model call and counts it."""
+
+    def __init__(self, inner: FakeLLM | _ShapeZeroLLM) -> None:
+        self.inner = inner
+        self.closed = False
+        self.calls = 0
+
+    async def generate_structured(self, *, prompt, system, schema):
+        if self.closed:
+            self.calls += 1
+            raise AssertionError(f"a model call after the first answer: {schema.__name__}")
+        return await self.inner.generate_structured(prompt=prompt, system=system, schema=schema)
+
+
+_KENYA_FERTILITY = {"variable_text": _FERTILITY, "entities": [{"text": "Kenya"}]}
+_SHARED_TABLES = "Shared Tables"
+
+
+def _shared_tables_catalogue():
+    """Two publishers' tables sharing one name, so the name refuses source_ambiguous."""
+    rows = [
+        ProvenanceRow(
+            id=f"dc/base/{publisher}Tables",
+            data_commons=DFO,
+            source=SourceRef(ref=f"dc/s/{publisher}", label=publisher),
+            name=_SHARED_TABLES,
+            url="https://example.org",
+        )
+        for publisher in ("Alpha", "Beta")
+    ]
+    service = fake_catalogue_service(FakeCatalogue(provenances={row.id: row for row in rows}))
+    return catalogue_service_module._singleton.poisoned_for_test(service)
+
+
+def _flow_client_over(llm: _Closable) -> TestClient:
+    """`_flow_client`'s graph answered through `llm`."""
+    graph = FakeGraph(
+        nodes={
+            **{dcid: {"label": name, "type": "Country"} for name, dcid in _PLACES.items()},
+            _FLOW_SV: _FLOW_NODE,
+        },
+        detect={
+            text: {"svs": [_FLOW_SV], "cosine_scores": [0.9]} for text in ("aid", "aid to Norway")
+        },
+        resolve=dict(_PLACES),
+        obs={},
+    )
+    return _client(graph, llm)  # ty: ignore[invalid-argument-type]
+
+
+# Each option kind's first answer: the client over a closable model, the request, and the
+# fields a rebuilt part states afresh. A choice kind rebuilt from its posted facts binds no
+# place, so it states no entity refs (C141a).
+_CHOICE_CASES = {
+    "entity-parsed": (
+        lambda llm: _fertility_client(llm),
+        FakeLLM,
+        {
+            "kind": "parsed",
+            "parts": [
+                {"variable_text": _FERTILITY, "entities": [{"text": "Congo"}]},
+                _KENYA_FERTILITY,
+            ],
+        },
+        "entity_ambiguous",
+    ),
+    "entity-raw-text": (
+        lambda llm: _fertility_client(llm),
+        lambda: _congo_extraction_llm("Congo"),
+        {"kind": "raw_text", "query": "fertility rate in Congo"},
+        "entity_ambiguous",
+    ),
+    "currency-parsed": (
+        lambda llm: _fertility_client(llm),
+        FakeLLM,
+        {
+            "kind": "parsed",
+            "parts": [{**_KENYA_FERTILITY, "unit_text": "kwachas"}, _KENYA_FERTILITY],
+        },
+        "unit_not_resolved",
+    ),
+    "role-parsed": (
+        _flow_client_over,
+        _ShapeZeroLLM,
+        {
+            "kind": "parsed",
+            "parts": [
+                {"variable_text": "aid", "entities": _entities("Norway", "Kenya")},
+                {"variable_text": "aid", "entities": [{"text": "Kenya", "role_text": "to"}]},
+            ],
+        },
+        "role_not_resolved",
+    ),
+    "role-raw-text": (
+        _flow_client_over,
+        lambda: _ExtractionLLM(
+            "aid",
+            ExtractedEntity(text="Norway", span="Norway"),
+            ExtractedEntity(text="Kenya", span="Kenya"),
+        ),
+        {"kind": "raw_text", "query": "aid between Norway and Kenya"},
+        "role_not_resolved",
+    ),
+    "source-parsed": (
+        lambda llm: _fertility_client(llm),
+        _ShapeZeroLLM,
+        {
+            "kind": "parsed",
+            "parts": [
+                {**_KENYA_FERTILITY, "sources": [{"text": _SHARED_TABLES}]},
+                _KENYA_FERTILITY,
+            ],
+        },
+        "source_ambiguous",
+    ),
+}
+
+
+def _first_answer(case: str) -> tuple[TestClient, _Closable, list[dict]]:
+    """The client of `case`, its model, and the parts its first answer states, each with
+    the options its kind offers."""
+    make_client, make_llm, request, reason = _CHOICE_CASES[case]
+    llm = _Closable(make_llm())
+    client = make_client(llm)
+    response = client.post("/api/search/resolve", json={"input": request})
+    assert response.status_code == 200, response.text
+    parts = response.json()["parts"]
+    assert parts[0]["no_data"]["reason"] == reason
+    assert parts[0]["no_data"]["options"]
+    return client, llm, parts
+
+
+def _rebuilt_as(part: dict, reason: str) -> dict:
+    """`part` as a rebuild states it: its timing aside, and for a choice kind rebuilt from
+    its facts, its entity refs aside."""
+    stated_afresh = {"timing_ms", *(("entity_refs",) if reason in _CHOICE_KINDS else ())}
+    return {key: value for key, value in part.items() if key not in stated_afresh}
+
+
+_CHOICE_KINDS = frozenset({"unit_not_resolved", "role_not_resolved"})
+
+
+@pytest.mark.parametrize("case", list(_CHOICE_CASES))
+@pytest.mark.parametrize("sibling_posts", ["entry", "source"])
+def test_a_choice_part_s_entry_rebuilds_it_beside_a_sibling_with_no_model_call(case, sibling_posts):
+    """Every option kind's entry, posted verbatim beside its sibling's entry or in one of
+    its sibling's source requests, rebuilds the part exactly, entry, restatement and
+    options included, with no model call; the sibling keeps its spec_id."""
+    with _shared_tables_catalogue() if case.startswith("source") else _no_catalogue():
+        client, llm, parts = _first_answer(case)
+        choosing, *siblings = parts
+        if sibling_posts == "entry":
+            request = {"kind": "dataset_resubmit", "entries": [p["entry"] for p in parts]}
+        else:
+            requests = [
+                row["request"]
+                for p in siblings
+                for row in p.get("sources") or ()
+                if "request" in row
+            ]
+            if not requests:
+                pytest.skip(f"{case}: no sibling lists a source request")
+            request = requests[0]
+        assert request["entries"][0] == choosing["entry"]
+        assert choosing["entry"]["entry_kind"] == "placeholder"
+        assert "form" in choosing["entry"]
+
+        llm.closed = True
+        rebuilt, *kept = _resubmitted(client, request)
+
+        assert llm.calls == 0
+        reason = choosing["no_data"]["reason"]
+        assert _rebuilt_as(rebuilt, reason) == _rebuilt_as(choosing, reason)
+        if reason in _CHOICE_KINDS:
+            assert rebuilt["entity_refs"] == []
+        if sibling_posts == "entry":
+            for sibling, again in zip(siblings, kept, strict=True):
+                assert (again.get("spec") or {}).get("spec_id") == (sibling.get("spec") or {}).get(
+                    "spec_id"
+                )
+
+
+def test_a_choice_part_posted_as_a_parsed_entry_calls_the_model():
+    """The control: a currency choice posted as a parsed entry of its restatement binds
+    again, so the closed model refuses it, which the rows above would catch."""
+    client, llm, parts = _first_answer("currency-parsed")
+    choosing = parts[0]
+    llm.closed = True
+    entries = [{"entry_kind": "parsed", "part": choosing["restatement"]}, parts[1]["entry"]]
+    _resubmitted(client, {"kind": "dataset_resubmit", "entries": entries})
+    assert llm.calls > 0
+
+
+def test_a_replay_that_fails_restates_the_part_as_its_stub(monkeypatch: pytest.MonkeyPatch):
+    """A resolver read that fails while a sibling's click replays a part's form restates
+    that part as the stub of its reason, and the click answers."""
+    client, llm, parts = _first_answer("entity-parsed")
+
+    async def failed(*args, **kwargs):
+        raise TimeoutError("the resolver read ran out of time")
+
+    monkeypatch.setattr(placeholder_replay, "resolve_parsed_entries", failed)
+    llm.closed = True
+    rebuilt, kept = _resubmitted(
+        client, {"kind": "dataset_resubmit", "entries": [p["entry"] for p in parts]}
+    )
+    assert llm.calls == 0
+    assert rebuilt["no_data"]["reason"] == "entity_ambiguous"
+    assert not rebuilt["no_data"].get("options")
+    assert rebuilt["entity_refs"] == []
+    assert rebuilt["restatement"] == parts[0]["restatement"]
+    assert kept["spec"]["spec_id"] == parts[1]["spec"]["spec_id"]

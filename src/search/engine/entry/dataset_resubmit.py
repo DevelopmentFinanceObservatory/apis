@@ -4,9 +4,12 @@ Identity entries call `resolve_spec_resubmit` in worker threads, or take the reg
 response cache's part memo stored for the same payload under the same engine options and
 stamps (`PartMemoScope`). A hit binds its relaunch closures over this request's clients
 (`promote_relaunch.bind_relaunches`). Candidate entries
-promote each candidate under the same request semaphore. Placeholders build a
-`RegionResult` without graph or LLM calls. Parsed entries use one shared fan-out.
-Only that entry kind calls the LLM, once per entry to bind it.
+promote each candidate under the same request semaphore. A placeholder that carries the
+form of a refusal the reads decided resolves it again beside the parsed fan-out under a
+model that refuses every call; one that carries a choice refusal's form and facts builds
+it with no read; any other builds a stub `RegionResult` without graph or LLM calls
+(`placeholder_replay`). Parsed entries use one shared fan-out. Only that entry kind calls
+the LLM, once per entry to bind it.
 
 The request semaphore caps identity/candidate promotes and parsed variable legs
 together. Entity pre-resolution is one `resolver.resolve()` call, outside that cap.
@@ -131,6 +134,12 @@ from search.engine.entry.dataset_entries import (
 )
 from search.engine.entry.multi import _stream_combined_regions
 from search.engine.entry.params import EntryParams
+from search.engine.entry.placeholder_replay import (
+    CHOICE_REASONS,
+    choice_region,
+    replayed_regions,
+    replays_form,
+)
 from search.engine.envelope import _terminal_events, now_ms
 from search.engine.errors import EngineInputError
 from search.engine.events import DoneEvent, DoneTelemetry, Event, LateDepartures
@@ -559,8 +568,9 @@ def _with_confirmed_sets(
 
 
 def _placeholder_region(entry: ResubmitPlaceholderEntry, index: int) -> RegionResult:
-    """Build a no-data or unsupported region inline with zero graph and LLM calls, stating
-    the warnings and the restatement the entry carries, the restated part's own."""
+    """Build a no-data or unsupported stub region inline with zero graph and LLM calls,
+    stating the warnings and the restatement the entry carries, the restated part's own,
+    and no entity refs (`RegionResult.refs_unread`)."""
     warnings = tuple(entry.warnings)
     if entry.status == "no_data":
         assert entry.reason is not None, (
@@ -578,6 +588,7 @@ def _placeholder_region(entry: ResubmitPlaceholderEntry, index: int) -> RegionRe
             origin=entry.origin,
             excluded_sources=frozenset(entry.excluded_sources),
             restatement=entry.restatement,
+            refs_unread=True,
         )
     assert entry.code is not None, (
         "ResubmitPlaceholderEntry's own validator requires code when status is unsupported"
@@ -592,6 +603,7 @@ def _placeholder_region(entry: ResubmitPlaceholderEntry, index: int) -> RegionRe
         earliest_index=index,
         separate=entry.separate,
         restatement=entry.restatement,
+        refs_unread=True,
         unsupported=Unsupported(
             code=entry.code,
             pointer="",
@@ -634,7 +646,17 @@ async def handle(
         inp = await asyncio.to_thread(
             _with_confirmed_sets, inp, posted_sets, graph=graph, deadline=params.deadline
         )
-    # Parsed entries share one resolver call (`dataset_entries.resolve_parsed_entries`).
+    # A choice placeholder restates its refusal from its posted facts, refusing a fact its
+    # form does not bear out before any task starts.
+    choices = {
+        i: choice_region(entry, i)
+        for i, entry in enumerate(inp.entries)
+        if isinstance(entry, ResubmitPlaceholderEntry)
+        and entry.form is not None
+        and entry.reason in CHOICE_REASONS
+    }
+    # Parsed entries share one resolver call (`dataset_entries.resolve_parsed_entries`). A
+    # placeholder's replayed form is left out: it comes from a response that passed the cap.
     check_entity_count(
         [entry.part for entry in inp.entries if isinstance(entry, ResubmitParsedEntry)],
         pointer="/input/entries",
@@ -872,7 +894,37 @@ async def handle(
         await asyncio.gather(*promote_tasks.values(), return_exceptions=True)
         return _select_promote_outcome(promote_tasks)
 
+    # A placeholder whose form the reads decided resolves it again beside the parsed
+    # fan-out, under a model that refuses every call (`placeholder_replay.replayed_regions`).
+    replays = [
+        (i, entry)
+        for i, entry in enumerate(inp.entries)
+        if isinstance(entry, ResubmitPlaceholderEntry) and replays_form(entry)
+    ]
+    replay_task = (
+        asyncio.create_task(
+            replayed_regions(
+                replays,
+                graph=graph,
+                resolver=resolver,
+                admission=admission,
+                sdmx=sdmx,
+                materialise_graph=materialise_graph,
+                materialise_sdmx=materialise_sdmx,
+                rate_cache=rate_cache,
+                population_memo=population_memo,
+                place_options_pool=place_options_pool,
+                pac=params.pac,
+                deadline=params.deadline,
+                coverage=params.coverage,
+            )
+        )
+        if replays
+        else None
+    )
+
     parsed_regions_by_index: dict[int, RegionResult] = {}
+    replayed: dict[int, RegionResult] = {}
     try:
         try:
             # Parsed entries share one fan-out. Promote tasks keep running.
@@ -913,19 +965,22 @@ async def handle(
             if promote_tasks
             else []
         )
+        if replay_task is not None:
+            replayed = await replay_task
     finally:
-        for t in promote_tasks.values():
+        pending = [*promote_tasks.values(), *([replay_task] if replay_task is not None else [])]
+        for t in pending:
             if not t.done():
                 t.cancel()
-        if promote_tasks:
-            await asyncio.gather(*promote_tasks.values(), return_exceptions=True)
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
 
     resolved_by_index = dict(zip(promote_tasks.keys(), resolved, strict=True))
 
     regions: list[RegionResult] = []
     for i, entry in enumerate(inp.entries):
         if isinstance(entry, ResubmitPlaceholderEntry):
-            region = _placeholder_region(entry, i)
+            region = replayed.get(i) or choices.get(i) or _placeholder_region(entry, i)
         elif isinstance(entry, ResubmitParsedEntry):
             region = parsed_regions_by_index[i]
         else:
