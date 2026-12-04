@@ -343,6 +343,74 @@ def test_items_under_one_cue_share_a_stretch(query, left_out, stretches):
 
 
 @pytest.mark.parametrize(
+    ("query", "phrase", "item", "text", "stretch"),
+    [
+        pytest.param(
+            "ODA excluding standard grants from France",
+            "excluding standard grants from France",
+            "standard grants from France",
+            "ODA ; from France",
+            "excluding standard grants",
+            id="donor-after-the-item",
+        ),
+        pytest.param(
+            "ODA excluding grants to South Africa and Kenya in 2022",
+            "excluding grants to South Africa and Kenya",
+            "grants to South Africa and Kenya",
+            "ODA ; to South Africa and Kenya in 2022",
+            "excluding grants",
+            id="two-recipients-after-the-item",
+        ),
+        pytest.param(
+            "ODA to Kenya excluding France",
+            "excluding France",
+            "France",
+            "ODA to Kenya ;",
+            "excluding France",
+            id="the-item-is-the-place",
+        ),
+        pytest.param(
+            "ODA to Kenya in 2022 not from the United States",
+            "not from the United States",
+            "the United States",
+            "ODA to Kenya in 2022 ;",
+            "not from the United States",
+            id="the-item-is-the-place-after-its-cue",
+        ),
+        pytest.param(
+            "ODA excluding loans from the World Bank",
+            "excluding loans from the World Bank",
+            "loans from the World Bank",
+            "ODA ;",
+            "excluding loans from the World Bank",
+            id="no-place-after-the-item",
+        ),
+    ],
+)
+def test_a_stretch_ends_before_a_place_written_after_what_it_leaves_out(
+    query, phrase, item, text, stretch
+):
+    """A place the query writes after the words an item leaves out stays in the text, so
+    extraction reads it; a place an item names alone is what it leaves out."""
+    reading = admit_exclusions(query, _read(phrase, left_out=(item,)))
+
+    assert reading.text == text
+    assert [s.phrase for s in reading.left_out] == [stretch]
+
+
+def test_a_read_swallowing_a_trailing_place_compiles_as_the_read_stopping_before_it():
+    query = "ODA excluding standard grants from France"
+    swallowed = _read(
+        "excluding standard grants from France", left_out=("standard grants from France",)
+    )
+    stopped = _read("excluding standard grants", left_out=("standard grants",))
+
+    assert (
+        admit_exclusions(query, swallowed).compiled() == admit_exclusions(query, stopped).compiled()
+    )
+
+
+@pytest.mark.parametrize(
     ("query", "left_out", "runs"),
     [
         pytest.param(

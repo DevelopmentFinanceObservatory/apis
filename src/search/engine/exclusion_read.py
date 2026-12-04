@@ -38,7 +38,11 @@ from pydantic import BaseModel, Field
 
 from code_index.shared import get_index, get_measure_index
 from code_index.tokens import Token, word_tokens
-from entity_resolution.pack import organisations_named
+from entity_resolution.pack import (
+    longest_geo_name_tokens,
+    names_a_geo_place,
+    organisations_named,
+)
 from search.engine.clients.llm import (
     LLM,
     AnyAgreement,
@@ -753,6 +757,7 @@ def _admit(
         return QueryReading(text=query)
     base = _base(query)
     normal = base.text
+    read = _places_kept(read, base.fold)
     (intake,) = part_scope_intakes(message=normal, part_texts=[normal])
     # Each stretch is quoted as first written, by its words casefolded, so one stretch the
     # query writes in two cases is quoted once.
@@ -886,6 +891,77 @@ def _admit(
         ),
         outside=outside,
     )
+
+
+def _places_kept(read: ExclusionRead, fold: Callable[[str], str]) -> ExclusionRead:
+    """`read` with each phrase ended before the places it names after what it leaves out
+    (`_place_tail`), so the blank never hides a place extraction reads as a party: "excluding
+    standard grants from France", read as leaving out "standard grants from France", is the
+    stretch "excluding standard grants" and France stays in the query. A place an item names
+    alone is what that item leaves out and stays in its phrase: "excluding France", "except to
+    Kenya and Uganda". An item's span is clipped to its phrase where the phrase is found
+    (`_locate`), so the stretch judges and quotes only the words before the place."""
+    exclusions = []
+    for exclusion in read.exclusions:
+        phrase = fold(exclusion.phrase)
+        cut = _place_tail(phrase, [fold(item.span) for item in exclusion.items])
+        exclusions.append(
+            exclusion
+            if cut is None
+            else exclusion.model_copy(update={"phrase": phrase[:cut].rstrip(" ,;:")})
+        )
+    return read.model_copy(update={"exclusions": exclusions})
+
+
+def _place_tail(phrase: str, spans: Sequence[str]) -> int | None:
+    """The offset in `phrase` where its place tail starts, else `None`. The tail runs to the
+    phrase's end and holds only function words (`FUNCTION_WORDS`) and names of countries and
+    regions (`entity_resolution.pack.names_a_geo_place`), at least one of them a place, and it
+    starts at a function word inside an item's span (`spans`, the items' words) that follows a
+    word of that span naming no place and no function: "from France" in "excluding standard
+    grants from France", read as "standard grants from France". Where the tail could start at
+    several words, it starts at the first."""
+    tokens = word_tokens(phrase)
+    longest = longest_geo_name_tokens()
+    for words in spans:
+        found = _find(words, phrase) if words else []
+        if not found:
+            continue
+        start, end = found[0]
+        content = False
+        for index, token in enumerate(tokens):
+            if token.start < start or token.start >= end:
+                continue
+            function = token.text.casefold() in FUNCTION_WORDS
+            if function and content and _places_only(phrase, tokens[index:], longest):
+                return token.start
+            content = content or not function
+    return None
+
+
+def _places_only(phrase: str, tokens: Sequence[Token], longest: int) -> bool:
+    """Whether `tokens`, the last words of `phrase`, are function words and place names alone,
+    at least one place among them, each place read as the longest name that starts at its
+    first word."""
+    places = 0
+    index = 0
+    while index < len(tokens):
+        if tokens[index].text.casefold() in FUNCTION_WORDS:
+            index += 1
+            continue
+        stop = next(
+            (
+                stop
+                for stop in range(min(len(tokens), index + longest), index, -1)
+                if names_a_geo_place(phrase[tokens[index].start : tokens[stop - 1].end])
+            ),
+            None,
+        )
+        if stop is None:
+            return False
+        places += 1
+        index = stop
+    return places > 0
 
 
 def _occurrences(
