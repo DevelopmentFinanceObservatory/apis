@@ -142,7 +142,10 @@ def test_withholding_iati_removes_what_iati_alone_declares() -> None:
     ((quantity, before),) = zip(withheld.quantities, DECLARATIONS.quantities, strict=True)
     assert quantity.datasets == tuple(d for d in before.datasets if d != _IATI)
     assert _IATI not in quantity.caveats
-    assert withheld.concepts == DECLARATIONS.concepts
+    changed = [
+        b.id for a, b in zip(withheld.concepts, DECLARATIONS.concepts, strict=True) if a != b
+    ]
+    assert changed == ["oda_loans"]
 
 
 def test_withholding_prunes_each_declaration_scoped_to_the_withheld_dataset() -> None:
@@ -181,6 +184,19 @@ def test_withholding_prunes_each_declaration_scoped_to_the_withheld_dataset() ->
                 ),
                 absent=(_TRANSACTION_TYPE, "dac2bAidType"),
             ),
+            Concept(
+                id="iati_codes_only",
+                members=(ConceptMember((_tied("crsTypeOfFinance", "L400", tied=1),)),),
+            ),
+            Concept(
+                id="partly_iati_codes",
+                members=(
+                    ConceptMember((_tied("crsTypeOfFinance", "L400", "L420", tied=1),)),
+                    ConceptMember(
+                        (MemberCodes("crsTypeOfFlow", ("F10",)), _tied("crsPurpose", "P1", tied=1))
+                    ),
+                ),
+            ),
         ),
     )
 
@@ -201,7 +217,16 @@ def test_withholding_prunes_each_declaration_scoped_to_the_withheld_dataset() ->
             members=(ConceptMember((MemberCodes("crsTypeOfFlow", ("F10",)),)),),
             absent=("dac2bAidType",),
         ),
+        Concept(
+            id="partly_iati_codes",
+            members=(ConceptMember((MemberCodes("crsTypeOfFinance", ("L420",)),)),),
+        ),
     )
+
+
+def _tied(code_system: str, *codes: str, tied: int) -> MemberCodes:
+    """An entry binding `codes`, the first `tied` of which only IATI defines."""
+    return MemberCodes(code_system, codes, dataset_codes=((_IATI, codes[:tied]),))
 
 
 def _invariant_on_transaction_type(declarations: Declarations) -> Declarations:
