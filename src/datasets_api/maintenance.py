@@ -301,7 +301,7 @@ Without `--apply` each revision is minted in the write transaction and not appen
 card that would change gets one `presentation_card_remint_planned` line with its component id,
 head revision, old and new `title`, `cite.text` and `about.measure.label`, and `changed`, the
 payload members the revision changes (`assembler.pipeline.write.changed_members`). An empty
-`changed` means the payload is equal and the revision changes the stored intent or the series
+`changed` means the payload is equal and the revision changes the stored intent or the observation-group
 coordinates. With `--apply`
 each line is `presentation_card_reminted` and names the new revision. A card in a composition
 moves the composition's head with it, as any revise does. Older revisions keep their
@@ -441,8 +441,8 @@ options as they are. That replay widened every flow root whatever its selection:
 its other columns and gains the type column of each flow party role its version has and the
 three kind columns where it lacks them, a label-only selection and one recorded with no columns
 alike, and a party-totals cut asking for kinds alone reads the three kind columns. That replay
-added the `financingProvider_type` and `financingRecipient_type` columns whatever the version
-held, so a version with one side refused the other side's as `column_unknown`; the task adds
+added both `financingProvider_type` and `financingRecipient_type` even if the version had only
+one role. That version then refused the other role's column as `column_unknown`, so the task adds
 the sides the version has. Without the kind columns the runner's pooling verbs refuse
 `place_levels_mixed`. A flow request that already has those columns stays as recorded. A root
 on any other version keeps its columns, `kind` aside, where that replay added the kind columns
@@ -541,7 +541,7 @@ tree whose rolling roots the engine refuses; `basis_undetermined`, a pin no `--b
 (`recipe_store.form_faults`), or a stored recipe the rewrite cannot read, such as a tree naming
 a root index past its `roots` (`root_options.UNREADABLE_BODY`), which the run lists with the
 class of what reading it raised in `error` and passes over; and `replay_key_held`, its new key
-held by another live row it may not stand beside, or by a row still waiting when a pass changes
+claimed by an incompatible live row or a row still waiting when a pass changes
 nothing. Each such row gets one `datasets_recipe_normalise_skipped` line naming its `spec_id` and
 `content_version`, `reason`, every reason in `reasons`, what settles it in `settle`, its
 `verdict` as the run
@@ -1464,8 +1464,8 @@ def _stat_vars_unrecorded(
     would count its statistical variables from its stored frame, in order: one whose trace counts no
     observations, that records no statistical variables (`datasets.version_stat_vars`), and whose stored
     frame a read could serve, at `location` (`analysis_roots.stat_vars_frame`). `rows` are the
-    rows the version records, `None` when it states none. Each version's trace is read on its
-    own, so at most one reservation is active at a time."""
+    rows the version records, or `None` if unknown. Read one version's trace at a time,
+    with at most one active reservation."""
     with store.transaction() as tx:
         rows = tx.fetch_all(
             "SELECT v.subject_id AS subject_id, v.content_version AS content_version "
@@ -3967,8 +3967,8 @@ def run_backfill_reporters_combined(
     Only rows whose stamp is missing or names another policy are read
     (`_reporter_candidates`), `REPORTERS_COMBINED_PAGE` at a time in key order, so a run after
     the overlap policy changes reads exactly the rows counted under the old one, and a second
-    run reads none. A row is written only where its verdict differs from the warning it holds,
-    and stamped. A row with `reporters_combined`, or neither reporter warning and a stored
+    run reads none. Update the warning only when the verdict differs, and stamp the row.
+    A row with `reporters_combined`, or neither reporter warning and a stored
     output profile counting two or more reporters, is counted from its stored frame; a row
     with neither and a profile counting fewer has no verdict and takes the stamp with no
     read. A row with `reporters_summed` and a version recorded as a collapse are never
@@ -4449,9 +4449,9 @@ _UNREAD_ROLE_SETS: tuple[tuple[str, ...], ...] = (
 
 
 def _reads_roles(options: Mapping[str, Any]) -> bool:
-    """Whether the rewrite of a root of `options` needs its version's roles: its upgraded
-    columns (`_upgraded_columns`) differ from its own on some role set its version may have
-    (`_UNREAD_ROLE_SETS`), as they do on every set for the legacy `kind` token."""
+    """Whether `options` needs the version's roles to upgrade its columns. This is true if
+    `_upgraded_columns` changes the set of declared columns for any possible role set
+    (`_UNREAD_ROLE_SETS`). The legacy `kind` token changes on every role set."""
     stated = set(options.get("columns") or ())
     return any(
         set(_upgraded_columns(options, roles=roles)) != stated for roles in _UNREAD_ROLE_SETS
@@ -5216,8 +5216,8 @@ def _form_of(recipe: object) -> object:
 class _Plan:
     """A stored row at schema version 1 and what the rewrite makes of it, read before the run's
     transaction: `found`, the rewrite, `None` when the stored recipe is no recipe the rewrite
-    reads, and `error`, the class of what reading it raised; `reasons`, every skip reason it
-    holds but `replay_key_held`; `faults`, how a rewrite that reached no other reason falls
+    reads, and `error`, the class of what reading it raised; `reasons`, the applicable skip
+    reasons except `replay_key_held`; `faults`, how a rewrite that reached no other reason falls
     short of the canonical form; `upgraded`, the body the run writes, at `RECIPE_FORM` with its
     new hashes, `None` when a reason leaves the row as it is; and `shared_used`, whether a
     `--shared` settled its `count_unrecorded`."""
@@ -6589,10 +6589,9 @@ def _root_bases(
     constant prices, from the recipe and declared roles its version stores per observation group
     (`stored_series_conversions`), as the conversion labels each converted cell
     (`materialise.recipes.deflation_basis`). A derived version reads its base's. Empty for a
-    version whose definition does not ask any constant prices. The `BasisCause` when the version is not
-    held or its row, or its base's, has no facts (`VersionFactsMissing`), stores no observation groups
-    record, names a recipe this build lacks, or has an observation group whose declared roles have no
-    single deflator role."""
+    version without a constant-price request. Return a `BasisCause` if the version or its
+    base cannot be read with its facts (`VersionFactsMissing`), has no conversion record,
+    refers to an unknown recipe, or has a group without a single deflator role."""
     try:
         version = snapshots.read_version(spec_id, content_version)
         if version is not None and version.base_content_version is not None:

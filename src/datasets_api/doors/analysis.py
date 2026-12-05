@@ -299,7 +299,7 @@ class AnalysisBackpressure(Backpressure):
 
 
 # The `Retry-After` of a request past its caller's share. A share frees as one of the caller's
-# own requests ends, and a stored answer keys in well under a second.
+# requests ends, and a stored answer keys in well under a second.
 _OVER_SHARE_RETRY_AFTER_S = 2
 
 

@@ -4,8 +4,8 @@ A group mint once named the members its facet election did not count in one sent
 "No observations were served for dcid:a, dcid:b and 3 more, which have none at the observation
 period the other members serve" (`dataset_store.warning_formats.MEMBER_SENTENCE`). A mint now
 classifies them (`group_facets.classify_uncounted`) into those off cadence, those out of the
-requested years and those with no facet of the elected group, counts each in a sentence of
-its own (`finish.member_sentences`) and names them in `off_cadence_members`,
+requested years and those with no facet of the elected group, gives each category a separate
+count and sentence (`finish.member_sentences`), and names them in `off_cadence_members`,
 `out_of_window_members` and `unserved_members` beside `member_count` (`finish.member_fields`).
 This task rewrites each stored warning with the old sentence that way, in the `warnings`
 column and in the `warnings` of `immutable_body`, which encodes the same facts for an image
@@ -73,8 +73,8 @@ run does not fail on every run over rows that will never change.
 Rows come by subject a page at a time (`SelectedRows`), and a probe, or its failure, is kept
 until the subject changes, keyed by its members, the mint's window and the provenance the
 selections dispatch, so the versions of one definition probe once. Each row is written in a
-transaction of its own, and the update has each copy it writes, the column or the body's
-`warnings`, to what it read there, so a row changed meanwhile is left (`conflicts`). Once the
+separate transaction, and the update checks each copy it writes, the column or the body's
+`warnings`, against what it read there, so a row changed meanwhile is left (`conflicts`). Once the
 run is done, its summary counts the version rows still with a warning in any old format
 (`legacy_warning_refs`, `warning_formats.count_old_format_rows`), which does not set any exit code.
 The summary is emitted once the transaction counting `legacy_warning_refs` has committed. A
@@ -445,7 +445,7 @@ def run_backfill_warnings(
     `conflict`, which is transient too: at `ERROR` for a defect, a store outage, a conflict
     and a row to rewrite whose read did not complete, and at `WARNING` for a refusal and a
     new-format row whose read did not complete. An update the store fails and
-    `clears_on_retry` calls an outage stops the run. Any other failure is the row's own."""
+    `clears_on_retry` calls an outage stops the run. Other failures affect only that row."""
     counts = _Counts()
     subject = None
     outage = False
@@ -647,9 +647,9 @@ def _emit_unreadable(row: WarningRow, unreadable: Sequence[_Refused]) -> None:
 
 
 def _read_warnings(warnings: list[object], *, copy: str) -> list[_Read]:
-    """The warnings of one copy, each a mapping kept as stored, beside its `WarningModel` when
-    it is of `MEMBER_SENTENCE_CODE` (`None` otherwise). Raises `_Refused` for a copy holding
-    any other, which every run would read alike; the other copy is read apart."""
+    """Read one copy's stored warning mappings. Attach a `WarningModel` only to entries
+    with `MEMBER_SENTENCE_CODE`. Raise `_Refused` for a non-mapping or an invalid matching
+    warning. The other copy is read separately."""
     read: list[_Read] = []
     for position, warning in enumerate(warnings):
         if not isinstance(warning, Mapping):
@@ -691,7 +691,7 @@ def _backfill_row(
     """Rewrite each warning with the old member sentence in each of `row`'s copies
     (`copies`, as `_read_copies` reads them), each copy from its stored warnings, and
     update the copies that have one unless `dry_run` or a copy changed since it was read. A
-    sentence both copies hold is split once."""
+    sentence both copies contain is split once."""
     trace = _trace(row)
     splits: dict[tuple[tuple[str, ...], int], Split] = {}
     dropped: set[str] = set()
@@ -764,7 +764,7 @@ def _update(
     *,
     clears_on_retry: Callable[[BaseException], bool],
 ) -> Mapping[str, object] | None:
-    """Write each copy of `written`, by `_COLUMN` and `_BODY`, to `row` while each still holds
+    """Write each copy of `written`, by `_COLUMN` and `_BODY`, to `row` while each still matches
     what was read, and return the row's key, or `None` when one changed. Raises `_Outage` when
     the store fails as `clears_on_retry` says an outage does."""
     assignments: list[str] = []
@@ -986,8 +986,8 @@ def _split(
 
 
 def _applied_window(trace: Mapping[str, object]) -> AppliedWindow | None:
-    """The mint's applied window, from `trace.applied_window`, `None` when the trace holds
-    none."""
+    """The mint's applied window, from `trace.applied_window`, or `None` when the trace
+    contains no applied window."""
     entry = trace.get("applied_window")
     if not isinstance(entry, Mapping):
         return None
@@ -1056,7 +1056,7 @@ def _may_continue(
     *,
     window: RequestedWindow,
 ) -> bool:
-    """Whether `candidates` include an observation group that continues the served series in
+    """Whether `candidates` include a continuation of the served observation group in
     `selections`: the method selection must be continuable (`facets.continues_selection`), and
     a candidate must continue an observation group of the selected method, source and unit
     (`facets.continuing_candidates`) whose end is unknown, so no year bounds it. Where no

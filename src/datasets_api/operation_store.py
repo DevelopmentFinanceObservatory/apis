@@ -70,7 +70,7 @@ abandoned row, for the `datasets-maintenance age-operations` job.
 a `running` row whose lease has ended, whichever delivery claimed it, a `pending` row past the
 operation deadline, or any `done` row. A submission reaches the store only when the subject's
 head could not answer it, and the rerun serves through `serve_current`, which applies the head
-rule at run time. So a `done` row resets whatever version it holds, the 202 reads `pending`, and
+rule at run time. So a `done` row resets regardless of its version, the 202 reads `pending`, and
 the run serves what the current head gives for this rendering. A reset of a row a later delivery
 is still due for moves it to a new submission, and that delivery answers `superseded`. That
 preserves the original options and estimate. A reset returns the row to `pending`, clears the
@@ -81,7 +81,8 @@ admitted values. The attempt token continues, so a superseded attempt's late wri
 fenced. Deterministic failures stay unchanged.
 
 A new row or a reset takes `pg_advisory_xact_lock`, re-reads the id under the lock, and counts
-live rows other than its own: every `pending` or `running` row that is not abandoned, which
+live rows other than the row being inserted or reset. These are `pending` or `running` rows
+that are not abandoned, which
 includes a row whose lease has ended while a later delivery is due. PostgreSQL READ COMMITTED
 gives the re-read a fresh snapshot, so concurrent inserts or resets are visible. At or above
 `DATASETS_OPERATION_BACKLOG_MAX`, the store raises `OperationBacklogFull`. Otherwise it inserts
@@ -341,7 +342,7 @@ class Operation:
     recorded or reset by this image since its last completion. An older image's reset leaves
     it in place. When that image completes the row at another confirmation the poll states the
     family unknown, and when it writes the confirmation the family was recorded at, the poll
-    states that family while the basis holds. Failed rows include `refusal_code` and `retryable`
+    states that family while its basis matches the serving basis. Failed rows include `refusal_code` and `retryable`
     to mark transient failures. `refusal` is the classified refusal a deterministic failure
     ended on, and `None` on every other row, including one whose stored refusal this image
     cannot parse.
@@ -801,7 +802,7 @@ class LiveOperationStore:
     ) -> Operation | None:
         """Runs one transactional update of `datasets.operation`, which reads the store's clock
         as `_NOW` and stamps `updated_at` with it, and returns its row, if any, read at the
-        instant `read_at_column` holds. `_STATEMENT_CLOCK` in `set_params` takes `_CLOCK`'s
+        time stored in `read_at_column`. `_STATEMENT_CLOCK` in `set_params` takes `_CLOCK`'s
         parameter."""
 
         def _run() -> Operation | None:

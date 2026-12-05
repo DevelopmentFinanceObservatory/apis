@@ -1,7 +1,7 @@
 """The export store keeps one row per prepared export in `datasets.export`, keyed by its
 `export_id` (`exports.export_id`).
 
-A row identifies the version the export renders under the id its record is keyed by. It also holds
+A row identifies the version the export renders under the id its record is keyed by. It also stores
 the pinned copy of the file by digest, bucket and object name, which the export link signs
 without another read, and `body`, the facts the prepare answered (`exports.ExportResponse`),
 sources and licences included, as they stood when the file was prepared.
@@ -45,7 +45,7 @@ class ExportStore(Protocol):
         ...
 
     def write_export(self, record: ExportRecord) -> ExportRecord:
-        """Store `record` once under its id and return the row the id holds: `record`, or the
+        """Store `record` once under its id and return the row stored under that id: `record`, or the
         one an earlier write stored."""
         ...
 

@@ -32,8 +32,8 @@ after another and each sees the previous filler's committed record.
 
 `read_descriptions` reads the records of several versions in one query.
 
-`LiveDescriptionStore` reads a record, or several, and fills late fields in transactions of its own. Store
-errors become `DatasetsStoreUnavailable` after the transaction exits.
+`LiveDescriptionStore` opens a transaction for its record reads and late-field fills.
+Store errors become `DatasetsStoreUnavailable` after the transaction exits.
 """
 
 from __future__ import annotations
@@ -82,7 +82,7 @@ def insert_description(
     tx: Transaction, record: DescriptionRecord, *, recorded_at: datetime
 ) -> bool:
     """Store `record` once. Return `True` only when this call wrote the row. A version that
-    already has a record keeps it and the call returns `False`. A held row of this image's
+    already has a record keeps it and the call returns `False`. A stored row of this image's
     schema version or an earlier one that fails validation is no record: this call replaces it,
     under the lock `fill_late_fields` takes, so of two concurrent writers only the first
     replaces it. A row of a later schema version stands, and the call returns `False`.
@@ -205,9 +205,9 @@ def _lock(tx: Transaction, *, id: str, content_version: str) -> None:
 def read_descriptions(
     tx: Transaction, *, versions: Sequence[tuple[str, str]]
 ) -> dict[tuple[str, str], DescriptionRecord]:
-    """The records `versions`, each an `(id, content_version)` pair, hold, in one query, by
-    pair. A version that has none, whose row is of a later schema version, or whose record
-    fails validation (logged), is left out."""
+    """Read `versions` in one query and return records keyed by `(id, content_version)`.
+    Omit missing records, newer schema versions, and records that fail validation. Log
+    validation failures."""
     if not versions:
         return {}
     matches = " OR ".join(["(subject_id = %s AND content_version = %s)"] * len(versions))
@@ -315,7 +315,7 @@ def _fill_member(record: dict[str, object], path: str, value: JsonValue) -> bool
 
 
 def _set_member(record: dict[str, object], path: str, value: JsonValue) -> None:
-    """Set the member at the dotted `path`, whatever it holds."""
+    """Replace the existing member at the dotted `path`."""
     node, leaf = _parent(record, path)
     if leaf not in node:
         raise ValueError(f"{path!r} names no member of the record")
@@ -323,8 +323,7 @@ def _set_member(record: dict[str, object], path: str, value: JsonValue) -> None:
 
 
 def _parent(record: dict[str, object], path: str) -> tuple[dict[str, object], str]:
-    """The mapping with the member at the dotted `path`, and the member's name, which the
-    mapping may not hold."""
+    """Return the parent mapping at `path` and its final key, even if the key is absent."""
     *parents, leaf = path.split(".")
     node: object = record
     for name in parents:

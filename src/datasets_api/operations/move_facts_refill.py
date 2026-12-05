@@ -44,7 +44,7 @@ new reservation reads the facts with them (`_ReadNames`). Whether the facts read
 all comes from the link's rendering (`render.reads_graph_names`), as it does for the render. It
 reads within `REFILL_BUDGET_S` of its first reservation: the first stored frame a tier has of
 those that serve the version (`recorded_rendering.serving_frames`), a derived version's and
-then its base version's (`render.linked_stored_frame`), each priced and reserved alone just
+then its base version's (`render.linked_stored_frame`), each priced and reserved separately
 before it is read, so a frame it never reads refuses nothing, and the linked file's bytes from
 any tier that has them intact, whose row groups go through the tap the render's writer feeds
 (`render.file_move_facts`), with the version's trace, coverage and judged record as it stands.
@@ -163,7 +163,7 @@ def refill_identity(
     """The `request_identity` of the refill of the link `rendering_key` of `{subject_id,
     content_version}` to the file of `artifact_digest` under `key`, whichever read queued it. A
     link replaced by other bytes, another code index and a re-judged version each name a
-    refill of their own."""
+    separate refill."""
     return {
         "subject_id": subject_id,
         "content_version": content_version,
@@ -210,7 +210,7 @@ def refill_due(artifact: ArtifactEntryModel) -> bool:
 
 
 class RefillQueueDeps(Protocol):
-    """What a caller that queues a refill holds: a request's `DefinitionDeps`."""
+    """The request's `DefinitionDeps` needed to queue a refill."""
 
     @property
     def settings(self) -> DatasetsBuildSettings: ...
@@ -513,9 +513,9 @@ def refill_move_facts(
     deadline = _refill_deadline(deps)
 
     def read_with(names: _ReadNames) -> FileMoveFacts | None:
-        """The facts of the file read with the first stored frame of `frames` a tier still
-        holds and the worker's ledger holds, each priced and reserved alone before it is read,
-        so a frame it never reads refuses nothing, their names answered by `names`. Unread
+        """The file's facts from the first frame in `frames` that is available in storage
+        and fits the worker's ledger. Price and reserve each frame separately before reading
+        it, using `names` to resolve references. Unread
         when the read asks a ref `names` lacks, which ends it (`_NamesUnread`). `None` when the
         frames or the file left every tier.
 
@@ -704,8 +704,8 @@ def _serving_links(
     subject_id: str,
     locations: list[StoredArtifactLocation],
 ) -> list[tuple[list[StoredArtifactLocation], FrameMode, int]]:
-    """The links of each stored frame that serves `version`, whose own links are `locations`,
-    with what it holds of the version and its recorded rows, in the order a render tries them
+    """The links, read mode and recorded row count for each stored frame that serves
+    `version`, in render order. `locations` are the links of the version itself
     (`recorded_rendering.serving_frames`): a derived version's frame, then its base
     version's, whose rows a cut leaves more of. It reads the records the refill needs before
     it reserves."""

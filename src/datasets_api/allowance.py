@@ -42,8 +42,8 @@ under its export id, so one prepare runs across every instance, and a pin's unde
 
 Every write gives the row a new random `generation`, so a value never comes back, even after the
 row is deleted and claimed again. `claim` matches a stale `expires_at`, and every other transition
-names the generation the writer read, so a writer acting on an old read, a holder that lost its
-claim or a sweep behind a hold, changes nothing and refunds nothing. `expires_at` moves only with
+names the generation the writer read. A stale writer, displaced holder or sweep with an older
+generation cannot change the row or refund units. `expires_at` moves only with
 the generation, so the lease a writer read stays true while its generation stands, and any refund
 reads the units from the row inside its transaction. A claim pays for one digest: a retry that
 renders another reopens the claim and spends for itself. `landed` rests on an existence read,
@@ -273,7 +273,7 @@ class SharedAllowanceLedger(AllowanceLedger, Protocol):
         self, claim: CopyClaim, *, landed: bool, expires_at: datetime
     ) -> CopyClaim | None:
         """Move `claim` from `copying` to `landed`, or to `open` with its units refunded, ending
-        the copy's lease at `expires_at`, the prepare's own. Return `None` when its generation is
+        the copy's lease at the `expires_at` set by `prepare_copy`. Return `None` when its generation is
         gone.
 
         Raises:
@@ -503,7 +503,7 @@ class LiveAllowanceLedger:
                 )
 
     def _refund_row(self, tx: Transaction, row: Mapping[str, Any]) -> None:
-        """Refund the units a claim's row held as this transaction read it."""
+        """Refund the units in the claim row read by this transaction."""
         if row["spent_at"] is not None:
             self._refund_in(tx, _spends(row["spends"]), row["spent_at"])
 
