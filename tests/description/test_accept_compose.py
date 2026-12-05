@@ -297,6 +297,7 @@ def _describe_card(
     *,
     frame: VersionRef | None = None,
     steps: list[Step] | None = None,
+    inputs: Sequence[DescriptionRecord] = (),
 ) -> dict[str, Any]:
     from description.compose import describe_card
 
@@ -309,6 +310,7 @@ def _describe_card(
             revision=_REVISION,
             frame=frame,
             steps=steps,
+            inputs=inputs,
         )
     )
     check_description(served)

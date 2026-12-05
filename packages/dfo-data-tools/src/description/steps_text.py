@@ -3,10 +3,12 @@
 `describe_steps` serves each stored step as its JSON plus `text`, one sentence worded by its
 operation's template and clipped to `LONG_TEXT_MAX_LENGTH`, since a template copies posted
 strings such as a source step's description. `name_computed` names what a step list computes, such as "gross ODA
-disbursements per gross national income". `left_out_of` words what one step left out, for a
+disbursements per gross national income", and `stored_chain` says whether its values are
+stored values of its one input. `left_out_of` words what one step left out, for a
 caveat that points at it. `bound_entities` lists the entities on a step's sides, whose
 labels the vocabulary must contain for a sentence to name them. All are pure and read only the
-steps, the vocabulary and, for `describe_steps`, the labels the record kept at mint.
+steps, the vocabulary, the held input ids `stored_chain` is given and, for `describe_steps`,
+the labels the record kept at mint.
 
 Every noun comes from data. An input is named by the vocabulary's label of its version, then
 the label stored with the step, and an earlier step by the name of what it produced. A
@@ -31,7 +33,7 @@ reason the templates cannot describe. Neither raises.
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Final
 
@@ -50,7 +52,7 @@ from description.steps import (
     VersionRef,
 )
 from description.stored import LONG_TEXT_MAX_LENGTH, clipped
-from description.vocabulary import Vocabulary
+from description.vocabulary import UNIT_PLURALS, Vocabulary
 from dfo_platform.roles import FlowFamily, RoleNoun, role_key_axis
 from unit_words.currency_nouns import CURRENCY_NOUNS
 
@@ -133,6 +135,101 @@ def name_computed(steps: Sequence[Step], vocabulary: Vocabulary) -> str | None:
     for words in _walk(steps, vocabulary, grain=None, family=None, gaps=[]):
         name = _output_name(words)
     return name
+
+
+_SPEC_PREFIX: Final = "spec_"
+_VALUE: Final = "value"
+_NARROWING: Final = frozenset({"filter", "rank"})
+"""The operations a stored chain may follow its retrieve with."""
+
+
+@dataclass(frozen=True, slots=True)
+class StoredChain:
+    """A computed version whose values are stored values of its one input (`stored_chain`).
+
+    `cut` is true when a step dropped rows by rank or by value, so a series missing at a
+    period still holds data there. `filtered_on` holds the columns the predicates of its
+    filters name other than `value`, with `""` for a predicate that names none; a filter
+    on a column that does not identify a series can drop a series' latest row and keep its
+    earlier ones, so the lead reads it as a cut (`lead_text.ComputedLead.cut`)."""
+
+    cut: bool
+    filtered_on: frozenset[str] = frozenset()
+
+
+def stored_chain(steps: Sequence[Step], *, inputs: Collection[str]) -> StoredChain | None:
+    """Whether `steps` keep stored values of one input, and whether they cut rows; `None`
+    when they compute any other value.
+
+    The steps qualify when the first is a `retrieve` of a `spec_` version whose record is
+    held (its id is in `inputs`), with no `summed` and no `groupby` option, and each later
+    step reads the step before it and is a `filter` or a `rank` with no
+    `aggregation` that is per period with a `limit`. A `rank` over the whole window states
+    each value under the window's span, and one without a `limit` writes rank positions. No
+    step may carry `reporters_summed`. A `rank`, and a `filter` with a predicate on `value`,
+    cut rows. The columns of the other predicates are `filtered_on`.
+    """
+    if not steps or any(step.reporters_summed is not MISSING for step in steps):
+        return None
+    first, *rest = steps
+    version = first.input
+    if (
+        first.op != "retrieve"
+        or not isinstance(version, VersionRef)
+        or not version.id.startswith(_SPEC_PREFIX)
+        or version.id not in inputs
+        or first.summed is not MISSING
+        or (first.options is not MISSING and first.options.get("groupby") is not None)
+    ):
+        return None
+    cut = False
+    filtered_on: set[str] = set()
+    previous = first.id
+    for step in rest:
+        if step.op not in _NARROWING or step.input != previous or step.inputs is not MISSING:
+            return None
+        cuts = _cuts(step)
+        if cuts is None:
+            return None
+        cut = cut or cuts
+        filtered_on |= _filter_columns(step)
+        previous = step.id
+    return StoredChain(cut=cut, filtered_on=frozenset(filtered_on))
+
+
+def _filter_columns(step: Step) -> set[str]:
+    """The columns, other than `value`, the predicates of a `filter` name, with `""` for a
+    predicate that names none; empty for any other step."""
+    if step.op != "filter":
+        return set()
+    predicates = _params(step).get("predicates", [])
+    if not isinstance(predicates, list):
+        return set()
+    columns = (p.get("column") if isinstance(p, dict) else None for p in predicates)
+    return {column if isinstance(column, str) else "" for column in columns} - {_VALUE}
+
+
+def _cuts(step: Step) -> bool | None:
+    """Whether a `filter` or `rank` that keeps stored values drops rows by rank or
+    by value; `None` for a step that writes other values or a filter that cannot be read."""
+    params = _params(step)
+    match step.op:
+        case "rank":
+            if params.get("aggregation") is not None:
+                return None
+            limit = params.get("limit")
+            limited = isinstance(limit, int) and not isinstance(limit, bool)
+            if params.get("per_period") is not True or not limited:
+                return None
+            return True
+        case "filter":
+            predicates = params.get("predicates", [])
+            if not isinstance(predicates, list):
+                return None
+            columns = [p.get("column") if isinstance(p, dict) else None for p in predicates]
+            return _VALUE in columns
+        case _:
+            return False
 
 
 @dataclass(frozen=True, slots=True)
@@ -460,6 +557,38 @@ def mid_sentence(label: str) -> str:
     if len(first) > 1 and first[0].isupper() and first[1:].islower():
         return f"{first.lower()}{space}{rest}"
     return label
+
+
+_UNIT_SINGULARS: Final = {plural: singular for singular, plural in UNIT_PLURALS.items()}
+
+
+def plural_label(label: str) -> str:
+    """A unit label's plural, for the number before it: a label whose whole text is a
+    singular noun of `UNIT_PLURALS`, matched in any case, takes its plural in the label's
+    case ("year" gives "years", "Year" "Years", "YEAR" "YEARS"). Any other label stays as
+    written ("people", "kg", "tonnes CO2 equivalent")."""
+    plural = UNIT_PLURALS.get(label.lower())
+    if plural is None:
+        return label
+    if label.isupper():
+        return plural.upper()
+    if label[0].isupper():
+        return plural.capitalize()
+    return plural
+
+
+def singular_label(label: str) -> str:
+    """A unit label's singular, for the number 1 before it: a label whose whole text is a
+    plural noun of `UNIT_PLURALS`, matched in any case, takes its singular in the label's
+    case ("people" gives "person", "Years" "Year"). Any other label stays as written."""
+    singular = _UNIT_SINGULARS.get(label.lower())
+    if singular is None:
+        return label
+    if label.isupper():
+        return singular.upper()
+    if label[0].isupper():
+        return singular.capitalize()
+    return singular
 
 
 def counted(count: int, singular: str, plural: str) -> str:

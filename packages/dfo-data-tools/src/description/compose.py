@@ -37,7 +37,7 @@ from description.facts import (
     SelectionFacts,
     Span,
 )
-from description.lead_text import lead_sentence
+from description.lead_text import ComputedLead, lead_sentence
 from description.steps import (
     MAX_CARD_STEPS,
     MAX_SERVED_STEPS,
@@ -47,7 +47,7 @@ from description.steps import (
     VariableSide,
     VersionRef,
 )
-from description.steps_text import describe_steps, name_computed
+from description.steps_text import describe_steps, name_computed, stored_chain
 from description.stored import clipped
 from description.vocabulary import Vocabulary
 from dfo_platform.roles import axis_for_role
@@ -175,9 +175,13 @@ def describe_card(
     """The description of a card revision drawn from `record`'s version.
 
     Its `lead` states the latest reported figure of the observation group it draws on the frame it is
-    composed for (`description.lead_text.lead_sentence`). It is `null` when the card has none
-    or no measure a label names, and `null` with a gap at `lead` when the rules cannot word
-    the value it reports.
+    composed for (`description.lead_text.lead_sentence`). It is `null` when the card has no
+    figure, or is drawn from a dataset version and has no measure a label names, and `null`
+    with a gap at `lead` when a computed card's values are other than stored values of its
+    one held input (`_computed_lead`), when the version it retrieves has no measure label,
+    when its drawn series hold several variables, when its steps cannot be read, or when the
+    rules cannot word the value it reports (units that differ, a name or facet no label
+    names, a sentence over `LEAD_MAX_LENGTH`).
 
     A card drawn from a computed version credits the sources of the inputs the observation group it
     draws were computed from (`blocks.drawn_credits`), each traced from its variable back
@@ -239,6 +243,7 @@ def describe_card(
             else None,
             selection=selection,
             words=words,
+            computed=_computed_lead(record, inputs, words),
         ),
         "about": about,
         "sources": drawn_sources.entries,
@@ -417,6 +422,42 @@ def _card_measure(record: DescriptionRecord, words: Words) -> Wire:
         "measure": blocks.measure(variables, words, named=named),
         "fixed": blocks.fixed_values(variables, words, named=blocks.named_by_measure(named)),
     }
+
+
+def _computed_lead(
+    record: DescriptionRecord, inputs: Sequence[DescriptionRecord], words: Words
+) -> ComputedLead | None:
+    """What a computed version's card leads with: the label of the measure of the held input
+    its first step retrieves when its steps keep that input's stored values (`stored_chain`),
+    `None` when that input has no measure label or they compute other values, and whether
+    they cut rows. `None` for a card drawn from a dataset version."""
+    if record.computed is None:
+        return None
+    steps = record.steps
+    chain = stored_chain(steps, inputs={one.id for one in inputs}) if steps else None
+    if steps is None or chain is None:
+        return ComputedLead(subject=None, cut=False, filtered_on=frozenset())
+    retrieved = steps[0].input
+    assert isinstance(retrieved, VersionRef), "a stored chain starts with a retrieve of a version"
+    held = next(
+        (
+            one
+            for one in inputs
+            if (one.id, one.content_version) == (retrieved.id, retrieved.content_version)
+        ),
+        None,
+    )
+    if held is None or held.variables is None:
+        return ComputedLead(subject=None, cut=chain.cut, filtered_on=chain.filtered_on)
+    held_words = Words.for_record(held, words.vocabulary)
+    named = blocks.defined_measure(held.variables, words.vocabulary)
+    measure = blocks.measure(held.variables, held_words, named=named)
+    ok = measure is not None and "about.measure.label" not in held_words.gaps
+    return ComputedLead(
+        subject=measure["label"] if ok and measure else None,
+        cut=chain.cut,
+        filtered_on=chain.filtered_on,
+    )
 
 
 def _computed_blocks(record: DescriptionRecord, words: Words) -> tuple[Wire, Wire]:

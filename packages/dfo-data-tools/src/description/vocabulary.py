@@ -35,10 +35,10 @@ from code_index.query import CodeIndex
 from code_index.types import MeasureIndex, label_for_pairs
 from description.stored import DEFINITION_MAX_LENGTH, clipped
 from dfo_platform.roles import GENERIC_ROLE_WORDING, ROLE_WORDING, FlowFamily, RoleWording
-from unit_words.currency_nouns import CURRENCY_NOUNS
+from unit_words.currency_nouns import CURRENCY_NOUNS, CURRENCY_SINGULAR_NOUNS
 from unit_words.unit_class import classify_unit
 
-COMPOSER_VERSION: Final = "7"
+COMPOSER_VERSION: Final = "8"
 """The version of how the composer phrases sentences from the same words. Raising it moves
 every `voc_` revision. An edit to the packaged word tables moves the revision on its own
 (`vocabulary_revision`)."""
@@ -227,18 +227,42 @@ def vocabulary_revision(
     return "voc_" + hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:32]
 
 
+UNIT_PLURALS: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "year": "years",
+        "month": "months",
+        "day": "days",
+        "hour": "hours",
+        "person": "people",
+        "death": "deaths",
+        "birth": "births",
+        "kilometre": "kilometres",
+        "hectare": "hectares",
+        "tonne": "tonnes",
+        "case": "cases",
+        "project": "projects",
+    }
+)
+"""The countable unit nouns a number pluralises, singular to plural, in lower case."""
+
+
 @cache
 def packaged_words_digest() -> str:
     """The hex SHA-256 of the canonical JSON of the packaged word tables: the publisher short
-    names (`publisher_names`), the currency nouns (`CURRENCY_NOUNS`), the role wording of
-    each flow family (`ROLE_WORDING`), the connective before each constraint property's
+    names (`publisher_names`), the currency nouns (`CURRENCY_NOUNS`) and their singulars
+    (`CURRENCY_SINGULAR_NOUNS`), the plurals of countable unit nouns (`UNIT_PLURALS`), the
+    role wording of each flow family (`ROLE_WORDING`) and of none (`GENERIC_ROLE_WORDING`),
+    the connective before each constraint property's
     value (`HOW_CONNECTIVES`) and the properties whose values read as a role's entities
     (`ROLE_CLASS_PROPERTIES`). A code's short name is the code index's, whose stamp joins
     the revision. Computed once per process."""
     tables = {
         "publishers": dict(publisher_names()),
         "currency_nouns": dict(CURRENCY_NOUNS),
+        "currency_singular_nouns": dict(CURRENCY_SINGULAR_NOUNS),
+        "unit_plurals": dict(UNIT_PLURALS),
         "role_wording": {family: asdict(wording) for family, wording in ROLE_WORDING.items()},
+        "generic_role_wording": asdict(GENERIC_ROLE_WORDING),
         "how_connectives": dict(HOW_CONNECTIVES),
         "role_class_properties": dict(ROLE_CLASS_PROPERTIES),
     }
