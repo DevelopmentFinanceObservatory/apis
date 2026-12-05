@@ -27,7 +27,7 @@ dfo-spec-kit-frame-grammar = { git = "https://github.com/DevelopmentFinanceObser
 dfo-spec-kit-client-contract = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "febae8b4f6f9a5f41d94de15e5b625ea54e9a1d0", subdirectory = "python/client-contract" }
 
 [build-system]
-requires = ["uv_build>=0.11,<0.12"]
+requires = ["uv_build>=0.13.10,<0.14"]
 build-backend = "uv_build"
 
 [tool.uv.build-backend]
