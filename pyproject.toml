@@ -103,7 +103,7 @@ datasets = [
     # addressing, TLS, IAM/password auth) + pg8000, its pure-Python sync
     # driver -- plain parameterized SQL, no ORM. >=1.15 is the floor for
     # IPTypes.PSC support.
-    "cloud-sql-python-connector[pg8000]>=1.15",
+    "cloud-sql-python-connector[pg8000]>=1.24.1",
     "pg8000>=1.31",
     # artifact_store's write-and-sign interface: blob upload with
     # if_generation_match, and V4 signed URLs via the IAM signBlob API.
