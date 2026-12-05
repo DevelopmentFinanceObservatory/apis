@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import get_args
 
 import pytest
@@ -26,6 +27,7 @@ from dfo_analysis_engine.op_spec import (
     PlaceLevelPredicate,
     QuotientOfOpSpec,
     RankOpSpec,
+    RelativeYear,
     RollingRef,
     ShareOfOpSpec,
     Verb,
@@ -789,3 +791,63 @@ def test_a_malformed_on_list_refuses_op_spec_invalid(on: list[object]) -> None:
         build_op_spec({"verb": "sum_of", "frame_ref": SNAPSHOT_REF, "on": on})
 
     assert caught.value.refusal.code is RefusalCode.OP_SPEC_INVALID
+
+
+# Relative years ---------------------------------------------------------------
+
+RELATIVE = {"anchor": "latest", "offset": 0}
+
+
+def _relative(offset: int) -> dict[str, object]:
+    return {**RELATIVE, "offset": offset}
+
+
+def test_window_bounds_and_a_period_threshold_take_a_relative_year() -> None:
+    assert _growth_of(_relative(-5), RELATIVE).window_start == RelativeYear(
+        anchor="latest", offset=-5
+    )
+    assert _growth_of("2019", RELATIVE).window_end == RelativeYear(anchor="latest", offset=0)
+    assert _rank(window_start=RELATIVE, window_end=RELATIVE).window_end is not None
+    assert isinstance(_filter(_threshold(value=_relative(-1))).predicates[0].value, RelativeYear)
+
+
+def _growth_of(start: object, end: object, **fields: object) -> GrowthOpSpec:
+    return GrowthOpSpec.model_validate(
+        {"frame_ref": SNAPSHOT_REF, "window_start": start, "window_end": end, **fields}
+    )
+
+
+@pytest.mark.parametrize(
+    "build",
+    [
+        pytest.param(lambda: _growth_of(RELATIVE, _relative(-1)), id="growth-reversed-offsets"),
+        pytest.param(lambda: _growth_of(RELATIVE, RELATIVE), id="growth-one-year"),
+        pytest.param(
+            lambda: _rank(window_start=RELATIVE, window_end=_relative(-1)), id="rank-reversed"
+        ),
+        pytest.param(
+            lambda: _growth_of("2019", RELATIVE, rolling=_rolling(window_end=LATEST)),
+            id="overlay-on-a-relative-bound",
+        ),
+        pytest.param(
+            lambda: _growth_of(_relative(-1), {**RELATIVE, "rule": "half1"}), id="rule-stated"
+        ),
+        pytest.param(lambda: _growth_of(_relative(-1), _relative(1)), id="forward"),
+        pytest.param(
+            lambda: _filter(_threshold(column="value", value=RELATIVE)), id="threshold-off-time"
+        ),
+        pytest.param(
+            lambda: _filter(_threshold(value=RELATIVE, rolling=LATEST), rolling=_rolling()),
+            id="threshold-relative-and-rolling",
+        ),
+    ],
+)
+def test_a_relative_year_out_of_place_or_order_is_refused(build: Callable[[], object]) -> None:
+    with pytest.raises(ValidationError):
+        build()
+
+
+def test_a_relative_year_lifts_into_the_rolling_reference_of_the_frame_grammars_rule() -> None:
+    assert RelativeYear(anchor="latest", offset=-4).as_rolling_ref() == RollingRef(
+        anchor="latest", offset=-4, rule=ANCHOR_RULE
+    )

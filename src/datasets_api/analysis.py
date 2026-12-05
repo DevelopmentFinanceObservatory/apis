@@ -54,8 +54,9 @@ the same entities, or lists columns both name alike. `compare` and `sum_of` take
 axis the side's frame includes
 (`dfo_platform.roles.role_key_axis`), so `{"destination": "place"}` pairs a recipient with a
 place. A side's columns are those of the root its `data` chain reaches, since every verb names
-its output's keys as `data` names them. A window bound or a threshold may be a rolling reference
-(`{"anchor": "latest", "offset": -4}`) in place of a period, and a rolling overlay may leave out
+its output's keys as `data` names them. A window bound or a threshold may be a relative year
+(`dfo_analysis_engine.op_spec.RelativeYear`, `{"anchor": "latest", "offset": -4}`, which states
+no rule) in place of a period, and a rolling overlay may leave out
 its `population`: the runner fills both, the populations from the tree
 (`dfo_analysis_engine.rolling.anchor_populations`) and each period from the one latest period of
 the roots.
@@ -320,7 +321,13 @@ from datasets_api.warnings import (
 from description.steps import Step
 from dfo_analysis_engine.anchor import ResolvedPeriods, latest_period
 from dfo_analysis_engine.call_steps import shed_coverage
-from dfo_analysis_engine.calls import CarriedFacts, admit, facts_stand
+from dfo_analysis_engine.calls import (
+    CarriedFacts,
+    admit,
+    facts_stand,
+    relative_year,
+    rolling_ref,
+)
 from dfo_analysis_engine.engine.columnar import (
     REPORTER_SEPARATOR,
     distinct,
@@ -338,7 +345,7 @@ from dfo_analysis_engine.evaluate import (
 )
 from dfo_analysis_engine.execution_identity import ExecutionIdentity, current_execution_identity
 from dfo_analysis_engine.frame_ref import FrameRef
-from dfo_analysis_engine.op_spec import Populations, Verb
+from dfo_analysis_engine.op_spec import Populations, RollingRef, Verb
 from dfo_analysis_engine.recipe import (
     RECIPE_SCHEMA_VERSION,
     derived_nodes,
@@ -390,7 +397,6 @@ _PRIMARY_SLOT = "frame_ref"
 _ROLLING = "rolling"
 _ANCHOR_ROOTS = "anchor_roots"
 _WINDOW_BOUNDS = ("window_start", "window_end")
-_DEFAULT_RULE = "half1"
 
 DEFAULT_MAX_NODES = 64
 DEFAULT_MAX_ROOT_ROWS = 2_000_000
@@ -1814,17 +1820,25 @@ _SYMMETRIC = frozenset({Verb.COMPARE, Verb.SUM_OF})
 
 def _is_rolling_step(arguments: Mapping[str, Any]) -> bool:
     """Whether a step with `arguments`, as the caller sent them, states a period relative to the
-    latest one: a `rolling` overlay, or a window bound or predicate value that is a rolling
-    reference (`_lift_rolling`)."""
+    latest one: a `rolling` overlay, a rolling predicate, or a window bound or predicate value
+    that is a relative year (`_lift_rolling`).
+
+    Raises:
+        AnalysisRefused: `op_spec_invalid`, for an object in place of a period that is no
+            relative year (`dfo_analysis_engine.calls.relative_year`).
+    """
     if isinstance(arguments.get(_ROLLING), Mapping):
         return True
-    if any(_is_rolling_ref(arguments.get(bound)) for bound in _WINDOW_BOUNDS):
+    if any(relative_year(arguments.get(bound), at=bound) is not None for bound in _WINDOW_BOUNDS):
         return True
     predicates = arguments.get("predicates")
     return isinstance(predicates, list) and any(
         isinstance(predicate, Mapping)
-        and (_is_rolling_ref(predicate.get("value")) or _is_rolling_ref(predicate.get(_ROLLING)))
-        for predicate in predicates
+        and (
+            relative_year(predicate.get("value"), at=f"predicates.{index}.value") is not None
+            or rolling_ref(predicate.get(_ROLLING), at=f"predicates.{index}.rolling") is not None
+        )
+        for index, predicate in enumerate(predicates)
     )
 
 
@@ -2290,34 +2304,6 @@ def _keyed(verb: Verb, arguments: dict[str, Any]) -> None:
     arguments["denominator_by"] = {**arguments.get("denominator_by", {}), **on}
 
 
-def _is_rolling_ref(value: object) -> bool:
-    return isinstance(value, Mapping) and value.get("anchor") == "latest"
-
-
-def _offset(reference: Mapping[Any, Any]) -> int:
-    """The whole-number offset of a rolling reference.
-
-    Raises:
-        AnalysisRefused: `op_spec_invalid`, for an offset that is not a whole number.
-    """
-    offset = reference.get("offset", 0)
-    if isinstance(offset, bool) or not isinstance(offset, int):
-        raise AnalysisRefused(
-            EngineRefusal.op_spec_invalid(detail=f"a rolling offset is an integer, not {offset!r}")
-        )
-    return offset
-
-
-def _rolling_ref(value: object) -> dict[str, Any]:
-    """A rolling reference given in place of a period, with its rule defaulted."""
-    assert isinstance(value, Mapping)
-    return {
-        "anchor": "latest",
-        "offset": _offset(value),
-        "rule": value.get("rule", _DEFAULT_RULE),
-    }
-
-
 def _overlay(parameters: dict[str, Any]) -> dict[str, Any]:
     """The rolling overlay of `parameters`, set to `{}` where it is absent or null.
 
@@ -2333,12 +2319,14 @@ def _overlay(parameters: dict[str, Any]) -> dict[str, Any]:
 
 
 def _lift_rolling(parameters: dict[str, Any]) -> bool:
-    """Move each rolling reference given in place of a period into the rolling overlay, its
-    period left to fill (`None`). Return whether one was.
+    """Move each relative year given in place of a period into the rolling overlay as its
+    rolling reference (`RelativeYear.as_rolling_ref`), its period left to fill (`None`).
+    Return whether one was.
 
     Raises:
         AnalysisRefused: `op_spec_invalid`, for `predicates` that are not a list of objects,
-            which the rolling population walk reads before the engine checks the op-spec.
+            which the rolling population walk reads before the engine checks the op-spec, and
+            for an object in place of a period that is no relative year.
     """
     predicates = parameters.get("predicates")
     if predicates is not None and (
@@ -2347,13 +2335,14 @@ def _lift_rolling(parameters: dict[str, Any]) -> bool:
         raise AnalysisRefused(EngineRefusal.op_spec_invalid(detail="predicates: a list of objects"))
     lifted = False
     for bound in _WINDOW_BOUNDS:
-        if _is_rolling_ref(reference := parameters.get(bound)):
-            _overlay(parameters)[bound] = _rolling_ref(reference)
+        if (relative := relative_year(parameters.get(bound), at=bound)) is not None:
+            _overlay(parameters)[bound] = relative.as_rolling_ref().model_dump()
             parameters[bound] = None
             lifted = True
-    for predicate in parameters.get("predicates") or ():
-        if isinstance(predicate, dict) and _is_rolling_ref(predicate.get("value")):
-            predicate[_ROLLING] = _rolling_ref(predicate["value"])
+    for index, predicate in enumerate(parameters.get("predicates") or ()):
+        at = f"predicates.{index}.value"
+        if (relative := relative_year(predicate.get("value"), at=at)) is not None:
+            predicate[_ROLLING] = relative.as_rolling_ref().model_dump()
             predicate["value"] = None
             _overlay(parameters)
             lifted = True
@@ -2545,11 +2534,17 @@ _POPULATIONS: TypeAdapter[Populations] = TypeAdapter(Populations)
 
 
 def _fill_literals(tree: Mapping[str, Any], period: str) -> None:
-    """Set each period left to fill to the latest `period` at its reference's offset. A null
-    period no rolling reference states is left for the engine to refuse."""
+    """Set each period left to fill to the latest `period` at its rolling reference's offset
+    (`dfo_analysis_engine.calls.rolling_ref`). A null period no rolling reference states is
+    left for the engine to refuse.
 
-    def shifted(reference: Mapping[str, Any]) -> str:
-        offset = _offset(reference)
+    Raises:
+        AnalysisRefused: `op_spec_invalid`, for an overlay entry that is no rolling reference
+            and for an offset that moves `period` off the calendar.
+    """
+
+    def shifted(reference: RollingRef) -> str:
+        offset = reference.offset
         try:
             return shift_period(period, offset)
         except (RollingError, FrameError) as exc:
@@ -2566,16 +2561,18 @@ def _fill_literals(tree: Mapping[str, Any], period: str) -> None:
             if (
                 parameters.get(bound, "") is None
                 and isinstance(overlay, Mapping)
-                and _is_rolling_ref(overlay.get(bound))
+                and (reference := rolling_ref(overlay.get(bound), at=f"rolling.{bound}"))
+                is not None
             ):
-                parameters[bound] = shifted(overlay[bound])
-        for predicate in parameters.get("predicates") or ():
+                parameters[bound] = shifted(reference)
+        for index, predicate in enumerate(parameters.get("predicates") or ()):
+            at = f"predicates.{index}.rolling"
             if (
                 isinstance(predicate, Mapping)
                 and predicate.get("value", "") is None
-                and _is_rolling_ref(predicate.get(_ROLLING))
+                and (reference := rolling_ref(predicate.get(_ROLLING), at=at)) is not None
             ):
-                predicate["value"] = shifted(predicate[_ROLLING])
+                predicate["value"] = shifted(reference)
 
 
 def resolved_periods(tree: Mapping[str, Any], *, rule: str | None) -> tuple[dict[str, Any], ...]:
@@ -2585,9 +2582,9 @@ def resolved_periods(tree: Mapping[str, Any], *, rule: str | None) -> tuple[dict
     if rule is None:
         return ()
     periods = {
-        int(reference["offset"]): {
+        reference.offset: {
             "anchor": "latest",
-            "offset": int(reference["offset"]),
+            "offset": reference.offset,
             "rule": rule,
             "period": literal,
         }

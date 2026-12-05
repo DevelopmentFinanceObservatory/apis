@@ -14,11 +14,15 @@ from dfo_analysis_engine.units import unit_name
     ("currency", "prices", "base_year", "deflation_basis", "reading"),
     [
         ("USD", "current", None, None, "current prices, US dollars"),
+        ("USD", "current", None, "donor", "current prices, US dollars"),
+        ("EUR", "current", None, "national", "current prices, euros"),
         ("EUR", "constant", 2020, None, "constant 2020 prices, euros"),
         ("GBP", "constant", "1999", None, "constant 1999 prices, pounds sterling"),
         ("JPY", "constant", None, None, "constant prices, JPY"),
         ("NGN", "constant", 2024, "donor", "constant 2024 prices, NGN, donor prices"),
         ("NGN", "constant", 2024, "recipient", "constant 2024 prices, NGN, recipient prices"),
+        ("EUR", "constant", 2020, "national", "constant 2020 prices, euros, national prices"),
+        ("EUR", "constant", 2020, "market", "constant 2020 prices, euros"),
     ],
 )
 def test_price_basis_reading(

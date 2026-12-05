@@ -11,7 +11,13 @@ from typing import Any
 
 import pytest
 
-from dfo_analysis_engine.recipe import normal_form, normal_form_hash, replay_key
+from dfo_analysis_engine.recipe import (
+    RollingRefInvalid,
+    normal_form,
+    normal_form_hash,
+    replay_key,
+    rolling_places,
+)
 
 _IDENTITY = "0.3.0|1.0.0|0.2.0"
 _OPTIONS: dict[str, Any] = {"format": "parquet", "bundle": False, "layout": "frame"}
@@ -185,3 +191,37 @@ def test_the_two_hashes_are_sha256_of_their_documented_preimages() -> None:
     assert replay_key(
         normal_form_hash=hashed, root_datasets=roots[::-1], execution_identities=[_IDENTITY]
     ) != replay_key(normal_form_hash=hashed, root_datasets=roots, execution_identities=[_IDENTITY])
+
+
+@pytest.mark.parametrize(
+    ("node", "at"),
+    [
+        pytest.param(
+            _growth("2013", "2023", {"window_end": {"anchor": "latest", "offset": 0}}),
+            "rolling.window_end",
+            id="overlay-without-rule",
+        ),
+        pytest.param(
+            _growth("2013", "2023", {"window_end": {"anchor": "latest", "rule": "half1"}}),
+            "rolling.window_end",
+            id="overlay-without-offset",
+        ),
+        pytest.param(
+            _threshold("2023", {"anchor": "latest", "offset": 1, "rule": "half1"}),
+            "predicates.0.rolling",
+            id="predicate-ahead-of-the-latest",
+        ),
+    ],
+)
+def test_a_stored_rolling_entry_that_is_no_rolling_ref_raises(
+    node: dict[str, Any], at: str
+) -> None:
+    """A stored recipe whose rolling entry does not parse as `RollingRef` is corrupt: both
+    readers of a stored overlay raise, naming the entry."""
+    parameters = node["op_spec"]["parameters"]
+
+    with pytest.raises(RollingRefInvalid) as raised:
+        list(rolling_places(parameters))
+    assert raised.value.at == at
+    with pytest.raises(RollingRefInvalid):
+        normal_form(node, _ROOTS)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from typing import Any
 
 import pyarrow as pa
@@ -172,6 +173,8 @@ def test_a_summary_states_the_verbs_counts_as_json() -> None:
     assert summary["dropped_key_count"] == 0
     assert summary["right_dropped_key_count"] == 0
     assert summary["time"] == {"kind": "observation"}
+    # The analysis answer states the roots' sums beside the summary.
+    assert "stat_vars_summed" not in summary
     assert "frame" not in summary["bounded"]
     assert summary["execution_identity"]["engine_version"] == "0.9.2"
 
@@ -1357,3 +1360,46 @@ def test_two_relative_growths_compare_in_relative_change() -> None:
     assert [cell["ref"] for cell in evaluation.frame.table.column("unit").to_pylist()] == [
         "RelativeChange"
     ]
+
+
+@pytest.mark.parametrize(
+    "node",
+    [
+        pytest.param(
+            lambda: _node(
+                "growth",
+                {"frame_ref": _root(0)},
+                window_start={"anchor": "latest", "offset": -1},
+                window_end="2021",
+                entity_by=["reporter"],
+            ),
+            id="window-bound",
+        ),
+        pytest.param(
+            lambda: _node(
+                "filter",
+                {"frame_ref": _root(0)},
+                predicates=[
+                    {
+                        "kind": "ordered_threshold",
+                        "column": "time_period",
+                        "op": "gte",
+                        "value": {"anchor": "latest", "offset": 0},
+                    }
+                ],
+            ),
+            id="threshold",
+        ),
+    ],
+)
+def test_an_op_spec_holding_a_relative_year_no_latest_period_filled_is_refused(
+    node: Callable[[], dict[str, Any]],
+) -> None:
+    """A relative year is the request's form, and the door fills it before an op-spec
+    computes. The engine computes on literal years alone."""
+    frame = _reporter_years([("dcid:USA", year, 1.0) for year in ("2020", "2021")])
+
+    with pytest.raises(AnalysisRefused) as raised:
+        evaluate(node(), {0: RootFrame(ref=_ROOT, frame=frame)})
+
+    assert raised.value.code is RefusalCode.OP_SPEC_INVALID

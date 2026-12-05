@@ -28,7 +28,8 @@ inputs' normal forms, so no frame id appears. A root becomes its dataset's
 `spec_id` and the mint `options` that select its rendering, without its
 `content_version`. A literal a rolling overlay governs is dropped, since a replay
 rewrites it: on an op-spec whose `rolling` parameter is an object, each member
-that is a rolling reference (an object with an `anchor`) names the sibling
+that is a rolling reference (an object, which parses as `op_spec.RollingRef`
+or raises `RollingRefInvalid`) names the sibling
 parameter it governs, and a predicate whose `rolling` is set has its `value`
 governed. The overlay itself stays. Two frames computed by one recipe from
 different versions of the same datasets therefore share a normal form. A derived
@@ -77,16 +78,20 @@ from collections.abc import Iterable, Iterator, Mapping, Sequence
 from typing import Any
 
 import rfc8785
+from pydantic import ValidationError
 
 from dfo_analysis_engine.frame_ref import FrameRef
+from dfo_analysis_engine.op_spec import RollingRef
 
 __all__ = [
     "RECIPE_SCHEMA_VERSION",
+    "RollingRefInvalid",
     "derived_nodes",
     "input_slots",
     "normal_form",
     "normal_form_hash",
     "pair",
+    "parse_rolling_ref",
     "replay_key",
     "rolling_literals",
     "rolling_places",
@@ -133,8 +138,40 @@ def input_slots(op_spec: Mapping[str, Any]) -> list[tuple[str, Mapping[str, Any]
     ]
 
 
-def _is_rolling_ref(value: object) -> bool:
-    return isinstance(value, Mapping) and "anchor" in value
+class RollingRefInvalid(ValueError):
+    """An object where a rolling reference sits, at `at`, that does not parse as
+    `RollingRef`. In a stored recipe it is a corrupt recipe; a caller's request
+    maps it to `op_spec_invalid` (`calls.rolling_ref`)."""
+
+    def __init__(self, at: str, error: ValidationError) -> None:
+        self.at = at
+        self.error = error
+        super().__init__(f"{at} is no rolling reference: {error}")
+
+
+def parse_rolling_ref(value: object, *, at: str) -> RollingRef | None:
+    """The `RollingRef` at `at`, `None` when `value` is no object.
+
+    Raises:
+        RollingRefInvalid: `value` is an object that does not parse as one.
+    """
+    if not isinstance(value, Mapping):
+        return None
+    try:
+        return RollingRef.model_validate(value)
+    except ValidationError as exc:
+        raise RollingRefInvalid(at, exc) from exc
+
+
+def _overlay_refs(parameters: Mapping[str, Any]) -> Iterator[tuple[str, RollingRef]]:
+    """Each member of `parameters`' rolling overlay that is a rolling reference, by name.
+    `population` is a list, so it is never one."""
+    overlay = parameters.get(_ROLLING)
+    if not isinstance(overlay, Mapping):
+        return
+    for name, value in overlay.items():
+        if (ref := parse_rolling_ref(value, at=f"{_ROLLING}.{name}")) is not None:
+            yield name, ref
 
 
 def _normal_predicates(predicates: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
@@ -145,9 +182,13 @@ def _normal_predicates(predicates: Sequence[Mapping[str, Any]]) -> list[dict[str
         {
             key: value
             for key, value in predicate.items()
-            if not (key == "value" and predicate.get(_ROLLING) is not None)
+            if not (
+                key == "value"
+                and parse_rolling_ref(predicate.get(_ROLLING), at=f"predicates.{index}.{_ROLLING}")
+                is not None
+            )
         }
-        for predicate in predicates
+        for index, predicate in enumerate(predicates)
     ]
     return sorted(normal, key=rfc8785.dumps)
 
@@ -155,12 +196,7 @@ def _normal_predicates(predicates: Sequence[Mapping[str, Any]]) -> list[dict[str
 def _normal_parameters(parameters: Mapping[str, Any], *, slots: Iterable[str]) -> dict[str, Any]:
     """`parameters` without its filled frame slots and without every literal a
     rolling overlay governs."""
-    overlay = parameters.get(_ROLLING)
-    governed = (
-        {name for name, value in overlay.items() if _is_rolling_ref(value)}
-        if isinstance(overlay, Mapping)
-        else set()
-    )
+    governed = {name for name, _ in _overlay_refs(parameters)}
     dropped = governed | set(slots)
     normal = {name: value for name, value in parameters.items() if name not in dropped}
     if isinstance(normal.get("predicates"), list):
@@ -238,22 +274,25 @@ def replay_key(
 
 def rolling_places[P: Mapping[str, Any]](
     parameters: P,
-) -> Iterator[tuple[P, str, Mapping[str, Any]]]:
+) -> Iterator[tuple[P, str, RollingRef]]:
     """Where each literal period of `parameters` a rolling reference governs sits,
     as the object containing it, its key there, and the reference: a window bound
     named in `rolling`, contained in `parameters`, and a rolling predicate's `value`,
-    contained in the predicate, which is an object of the same kind as `parameters`."""
-    overlay = parameters.get(_ROLLING)
-    if isinstance(overlay, Mapping):
-        for name, ref in overlay.items():
-            if _is_rolling_ref(ref):
-                yield parameters, name, ref
-    for predicate in parameters.get("predicates", ()):
-        if _is_rolling_ref(predicate.get(_ROLLING)):
-            yield predicate, "value", predicate[_ROLLING]
+    contained in the predicate, which is an object of the same kind as `parameters`.
+
+    Raises:
+        RollingRefInvalid: an object in the overlay or a predicate's `rolling` that
+            does not parse as `RollingRef`.
+    """
+    for name, ref in _overlay_refs(parameters):
+        yield parameters, name, ref
+    for index, predicate in enumerate(parameters.get("predicates", ())):
+        at = f"predicates.{index}.{_ROLLING}"
+        if (ref := parse_rolling_ref(predicate.get(_ROLLING), at=at)) is not None:
+            yield predicate, "value", ref
 
 
-def rolling_literals(parameters: Mapping[str, Any]) -> Iterator[tuple[str, Mapping[str, Any]]]:
+def rolling_literals(parameters: Mapping[str, Any]) -> Iterator[tuple[str, RollingRef]]:
     """Each literal period of `parameters` a rolling reference governs, with the
     reference (`rolling_places`)."""
     for holder, key, ref in rolling_places(parameters):

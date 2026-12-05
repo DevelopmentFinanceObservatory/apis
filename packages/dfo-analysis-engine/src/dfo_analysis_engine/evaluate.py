@@ -59,13 +59,14 @@ from dfo_analysis_engine.calls import (
     build_op_spec,
     call_verb,
     carry,
+    refused_rolling_ref,
 )
 from dfo_analysis_engine.engine.columnar import no_sets
 from dfo_analysis_engine.execution_identity import ExecutionIdentity
 from dfo_analysis_engine.frame_ref import FrameRef
 from dfo_analysis_engine.identity import OpSpecVariant
-from dfo_analysis_engine.op_spec import Populations
-from dfo_analysis_engine.recipe import derived_nodes, pair, rolling_places
+from dfo_analysis_engine.op_spec import Populations, RollingRef
+from dfo_analysis_engine.recipe import RollingRefInvalid, derived_nodes, pair, rolling_places
 from dfo_analysis_engine.refusal import AnalysisRefused, CompositeComponent, Refusal
 from dfo_analysis_engine.result import VerbResult
 from dfo_analysis_engine.rolling import anchor_roots_of, canonical_populations
@@ -312,10 +313,15 @@ def _anchored(parameters: Mapping[str, Any], *, period: str, latest: bool) -> di
     Raises:
         AnalysisRefused: `rolling_anchor_unresolved`, with detail `literal_differs`
             for a literal that is not the period at its offset, or
-            `literal_unshiftable` for an offset that moves the period off the calendar.
+            `literal_unshiftable` for an offset that moves the period off the calendar;
+            `op_spec_invalid` for an overlay entry that is no rolling reference.
     """
     anchored = copy.deepcopy(dict(parameters))
-    for holder, key, reference in list(rolling_places(anchored)):
+    try:
+        places = list(rolling_places(anchored))
+    except RollingRefInvalid as exc:
+        raise refused_rolling_ref(exc) from exc
+    for holder, key, reference in places:
         place = key if holder is anchored else f"the {holder['op']} threshold on {holder['column']}"
         _anchor(holder, key, reference, place=place, period=period, latest=latest)
     return anchored
@@ -324,14 +330,14 @@ def _anchored(parameters: Mapping[str, Any], *, period: str, latest: bool) -> di
 def _anchor(
     holder: dict[str, Any],
     key: str,
-    reference: Mapping[str, Any],
+    reference: RollingRef,
     *,
     place: str,
     period: str,
     latest: bool,
 ) -> None:
     """Rewrite or check `holder[key]`, the literal at `place`. See `_anchored`."""
-    offset = int(reference["offset"])
+    offset = reference.offset
     try:
         expected: str | None = shift_period(period, offset)
     except (RollingError, FrameError):

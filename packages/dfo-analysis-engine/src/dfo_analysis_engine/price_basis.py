@@ -9,6 +9,8 @@ model meets one vocabulary for units across retrieval and analysis.
 
 from __future__ import annotations
 
+from dfo_frame_grammar.grammar import DEFLATION_BASES
+
 # Currencies named in words. Any other currency is named by its code.
 _CURRENCY_NAMES = {"USD": "US dollars", "EUR": "euros", "GBP": "pounds sterling"}
 
@@ -23,16 +25,15 @@ def price_basis_reading(
     """The price basis, then `currency`'s name, joined by a comma. `prices`
     is `current` or `constant`, and a constant basis names `base_year` when
     it has one: "current prices, US dollars", "constant 2020 prices, euros",
-    "constant prices, JPY". A `deflation_basis` (`donor`, `recipient`,
-    `national`) names whose prices deflated the amount and follows as a
-    phrase: `"constant 2024 prices, NGN, donor prices"`."""
+    "constant prices, JPY". A `deflation_basis` names whose prices deflated
+    the amount and follows as a phrase: `"constant 2024 prices, NGN, donor
+    prices"`. The reading names a basis only where the frame grammar
+    admits one, at constant prices and from `DEFLATION_BASES`; any other
+    basis reads as not given, so "current prices, US dollars" names none."""
+    name = _CURRENCY_NAMES.get(currency, currency)
     if prices == "current":
-        basis = "current prices"
-    elif base_year is not None:
-        basis = f"constant {base_year} prices"
-    else:
-        basis = "constant prices"
-    reading = f"{basis}, {_CURRENCY_NAMES.get(currency, currency)}"
-    if deflation_basis is None:
-        return reading
-    return f"{reading}, {deflation_basis} prices"
+        return f"current prices, {name}"
+    basis = "constant prices" if base_year is None else f"constant {base_year} prices"
+    if deflation_basis not in DEFLATION_BASES:
+        return f"{basis}, {name}"
+    return f"{basis}, {name}, {deflation_basis} prices"
