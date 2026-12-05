@@ -129,7 +129,7 @@ class Admission:
     ) -> dict[str, tuple[str, ...]]:
         """Return cached and fetched parents without re-reading after fetch.
 
-        A concurrent `clear()` can evict a just-written cache entry between lock acquisitions."""
+        A concurrent `clear()` can evict a newly written cache entry between lock acquisitions."""
         result: dict[str, tuple[str, ...]] = {}
         uncached: list[str] = []
         with self._cache_lock:

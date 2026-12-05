@@ -29,8 +29,8 @@ the same arguments, so the release service hands a release the served release's 
 their keys match (`graph_release.service.ViewReuse`). What a view reads of the bound release at
 request time stays outside its key, and the view reads it from the release each request binds.
 The coverage index's exclusion filter, for one, maps each provenance to its dataset in the bound
-code index (`series_coverage.index.CoverageIndex._held_facets`). The code index's key names
-the `code_index_blocks` part alone, so a swap that leaves the blocks equal keeps the served
+code index (`series_coverage.index.CoverageIndex._held_facets`). The code index view's key
+identifies the `code_index_blocks` part alone, so a swap that leaves the blocks equal keeps the served
 index object and every memo keyed by index (`code_index.shared.per_index`).
 """
 

@@ -144,7 +144,7 @@ class OverCeilingError(MaterialisationError):
 
 class MembersNotHeldError(MaterialisationError):
     """500 `members_not_held`. Raised when SDMX rejects one fetch chunk's statistical variables as having
-    incompatible shapes and a graph probe finds some of them have no node. `stat_vars` holds
+    incompatible shapes and a graph probe finds some of them have no node. `stat_vars` lists
     that chunk's absent bare dcids, sorted. statistical variables in other chunks are not probed."""
 
     code = "members_not_held"
@@ -209,7 +209,7 @@ class DestinationUnclassifiedError(MaterialisationError):
 
 
 class MixedGrainError(MaterialisationError):
-    """500 `internal_error`. Raised when the rows a materialisation serves hold periods of
+    """500 `internal_error`. Raised when the rows a materialisation serves cover periods of
     more than one grain, as `2019` beside `2019-01`, which no frame binds
     (`assembler.frame_view`). The election dispatches one cadence
     (`facets.dispatch_cadence`), so a facet stating no observation period dated its rows at

@@ -817,7 +817,7 @@ def _second_pass_varying(
 def _stringification_collides(distinct_b: Collection[object], *, index: str) -> bool:
     """`True` when two distinct `columns` values stringify to the same
     output column name, or a `columns` value's string equals `index`'s
-    own column name. Either way `pivot` would produce a `Table` with a
+    column name. Either way `pivot` would produce a `Table` with a
     duplicate column name. Runs over the distinct `columns` value set
     alone, order-independent, since only the existence of a collision
     matters here.

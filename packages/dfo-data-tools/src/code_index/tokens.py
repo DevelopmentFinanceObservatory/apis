@@ -3,15 +3,14 @@
 A text is a sequence of word and separator tokens with their offsets in the text.
 Whitespace is no token. A word is a run of letters and digits, joined across single
 inner hyphens and apostrophes ("non-concessional", "d'Ivoire") and across a decimal point
-between two digits ("2.15"). Every other visible character is a separator token of its
-own: "HIV/AIDS" is the word "HIV", the separator "/" and the word "AIDS", and "$2.15" is
+between two digits ("2.15"). Every other visible character is itself a separator token: "HIV/AIDS" is the word "HIV", the separator "/" and the word "AIDS", and "$2.15" is
 the separator "$" and the word "2.15". A token's text writes a typographic apostrophe as a straight
 one (U+2019 as U+0027), so the two spellings of "d'Ivoire" are one word.
 
 A label matches a query span when their words are equal, casefolded, and each gap
 between two words agrees. A gap is the separators between two words. A query gap with
 no separator matches any label gap, so "population policy programme" reads the label
-"population policy, programme". A query gap holding separators matches only the label
+"population policy, programme". A query gap containing separators matches only the label
 gap with the same ones, so "health. Education" never reads the label "health
 education". Separators before a label's first word and after its last match nothing.
 """

@@ -8,7 +8,7 @@ values. Observation group the lists leave unordered keep frame row order.
 an observation group is the rows sharing a `frame_view.series_keys` key, so the estimates continuing a
 observation group resolve with it, each row keeping its method cell. The frame's continuation is
 `ResolvedFrame.continuation`. A selector that binds `measurementMethod` resolves rows by their
-own cells, so binding the continuing method draws
+individual cells, so binding the continuing method draws
 the estimates alone."""
 
 from __future__ import annotations

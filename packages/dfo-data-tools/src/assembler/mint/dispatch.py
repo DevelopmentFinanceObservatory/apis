@@ -95,7 +95,7 @@ def mint_component(
     if member == "source_card":
         # Every source the frame's rows include, not only the ones a
         # resolved observation group happened to reference -- source_card binds no
-        # observation group of its own.
+        # observation group.
         sources, source_id_by_raw_ref = _build_all_sources(resolved_frame=resolved_frame)
     else:
         sources, source_id_by_raw_ref = _build_sources(
@@ -184,7 +184,7 @@ def _drawn_periods(
 ) -> dict[str, frozenset[str]]:
     """The periods of each bound observation group the card draws. A stat card draws its headline period
     and its change's basis periods of its primary observation group alone. Any other card draws each
-    observation group's own points with a value among the periods its builder observed
+    observation group's points with a value among the periods its builder observed
     (`observed_periods`), such as an entity-mode bar chart's one shared period."""
     if member == "stat_card":
         change = cast("Mapping[str, object] | None", component.get("change"))

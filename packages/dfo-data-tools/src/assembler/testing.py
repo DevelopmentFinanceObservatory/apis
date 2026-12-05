@@ -27,8 +27,7 @@ __all__ = [
     "with_null_cells",
 ]
 
-# The `retrieved_on` every fixture frame includes unless a test names its
-# own: the `retrieved` date the catalogue bundle's worked fixtures state.
+# Default `retrieved_on` for fixture frames, from the catalogue bundle's worked example.
 FIXTURE_RETRIEVED_ON = datetime.date(2026, 6, 12)
 
 

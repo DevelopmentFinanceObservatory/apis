@@ -345,7 +345,7 @@ def materialise_group(
 
     A unit bound to each place's national currency serves each place the facets in its national
     currency, unconverted (`national_currency.narrow_to_national_currency`), and the trace
-    names the places it serves no row at (`ManifestTrace.coverage_gaps`).
+    lists places it serves no row at (`ManifestTrace.coverage_gaps`).
 
     When no member's facet probe returns a candidate, the result is empty and says so
     (`MaterialisationResult.probe_empty`): no facet is selected and no conversion is planned.
@@ -552,7 +552,7 @@ def decide_group_unit(
 ) -> tuple[Mapping[str, FacetSelection] | None, ...]:
     """Return the facets each member of `requests` dispatches under, in request order, and
     check each served member's conversion, as a mint of the group would decide them
-    (`materialise_group`). A member the group leaves out (`GroupElection.unserved`) holds
+    (`materialise_group`). A member the group leaves out (`GroupElection.unserved`) has
     None: it dispatches no rows, so it has no conversion to decide. The function reads facet
     candidates but stops before observations and rate-table loading.
 

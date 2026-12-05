@@ -598,7 +598,7 @@ def _sorted_union(arrays: Sequence[pa.DictionaryArray]) -> pa.Array:
 
 
 def _onto(array: pa.DictionaryArray, dictionary: pa.Array) -> pa.DictionaryArray:
-    """`array` over `dictionary`, which has every value of its own, by its indices."""
+    """Remap `array` onto `dictionary`, which contains every value in the original dictionary."""
     indices = pc.take(pc.index_in(array.dictionary, value_set=dictionary), array.indices)
     return pa.DictionaryArray.from_arrays(indices.cast(pa.int32()), dictionary)
 

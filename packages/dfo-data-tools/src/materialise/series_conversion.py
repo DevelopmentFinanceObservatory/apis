@@ -119,7 +119,7 @@ def decode_series_conversion_entries(
 ) -> dict[SeriesKey, SeriesConversion]:
     """Decode the records in `entries`, which can be the list `encode_series_conversions` gives, or
     a packed object that names each distinct `StatVar`, role tuple and record once: `stat_vars`,
-    `roles` and `records` list them, a record as an entry's record fields, and `series` holds
+    `roles` and `records` list them, a record as an entry's record fields, and `series` lists
     one `[stat_var, roles, record]` triple of list positions per key. Equal record fields
     share one `SeriesConversion`."""
     if isinstance(entries, list):

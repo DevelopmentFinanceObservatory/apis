@@ -7,7 +7,7 @@ has every node typed `Organization`, `DACRecipientUnallocatedByCountry` or
 `DACUnspecifiedParty`, and every declared total a request names as a whole party: a total some
 dataset publishes as a provider, a whole total (`PartyRow.whole`) and a total of the bilateral
 destinations (`scope_conventions.bilateral_side_total`). A record's `dac_code` is the entity's
-numerically lowest `dacCode`; its other codes join its aliases, since a resolvekit entity holds
+numerically lowest `dacCode`; its other codes join its aliases, since a resolvekit entity lists
 one code per system and every code must resolve. A total that has a resolver group
 (`PartyRow.totals`) lists only its codes, under its dcid as name: its names resolve to the group,
 and its DAC codes name the total itself. It has no record when it has no DAC code. Two records

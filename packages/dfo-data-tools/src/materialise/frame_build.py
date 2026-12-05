@@ -57,8 +57,8 @@ class ParquetFrameChunks:
     """A fresh pass over a canonical frame had as Parquet bytes, one `Frame` per row group, on
     each call. Each pass opens a new `ParquetFile` over a zero-copy `BufferReader`, so repeated
     passes copy nothing and have at most one row group's rows. Every `Frame` takes the frame's
-    own `unit` layout, the recipe layout when `recipe`, a cell of the frame with a recipe,
-    whatever layout the bytes hold (`widen_frame_table`). `column_chunks` reads one column other
+    `unit` layout, the recipe layout when `recipe`, a cell of the frame with a recipe,
+    whatever layout the bytes encode (`widen_frame_table`). `column_chunks` reads one column other
     than `unit` without decoding the others."""
 
     parquet_bytes: bytes | memoryview

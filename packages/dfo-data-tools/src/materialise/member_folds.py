@@ -17,7 +17,7 @@ The rule of each fact:
   falls back to the dataset's declared label.
 - the partial mark (`partial_marks`, `partial_mark`): the mark of every member the read admits
   (`admitted_members`), judged by the earliest-starting mark. The dataset excludes every
-  period marked by an admitted member; a single-member read applies that member's mark.
+  period marked by an admitted member. A single-member read applies that member's mark.
 - projection methods (`projection_methods`, `is_projection`): the union of the members'
   declarations, so a facet's rows and excluded periods agree whichever id a reader uses. A
   member that declares no projection has no row under another member's projection method.

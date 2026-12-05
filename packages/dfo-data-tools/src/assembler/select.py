@@ -47,7 +47,7 @@ def normalize_select(*, select: Mapping[str, object]) -> list[dict[str, object]]
 def check_select_nonempty(*, select: Mapping[str, object], view: StructuralView) -> None:
     """Requires at least one dimension. An empty map is schema-valid and would resolve to
     every frame observation group. The refusal identifies each of the frame's dimensions (`view`) with the
-    count of values it holds."""
+    count of values it contains."""
     if not select:
         held = ", ".join(
             f"{dimension.name} ({dimension.total_count} "

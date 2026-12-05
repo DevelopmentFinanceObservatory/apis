@@ -183,8 +183,8 @@ class NotFound:
     `graph_types` are empty and their kind comes from the candidate's resolvekit type
     (`candidate_kind`). It is empty when resolvekit does not return any candidates or the text is empty.
     `removed` has the candidates a `kinds` filter left out, with their kinds, in the order
-    the resolver ranked them. A caller shows them as near matches. A hit the graph does not
-    hold is among them with its resolvekit kind and no `graph_types`."""
+    the resolver ranked them. A caller shows them as near matches. A hit absent from the graph
+    keeps its ResolveKit kind and has empty `graph_types`."""
 
     near_matches: tuple[Entity, ...] = ()
     removed: tuple[Entity, ...] = ()

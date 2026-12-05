@@ -593,7 +593,7 @@ class _Numbered:
 
 def _numbered(record: DescriptionRecord, *, card: Sequence[Step] = ()) -> _Numbered:
     """The version's steps, then the card's, numbered `s1`, `s2` in that order. Each list
-    names its steps in its ids, so a card's `select` and a version step of that id serve
+    uses step ids, so a card's `select` and a version step of that id serve
     apart, and the version's steps serve under the same ids in its description and in each
     card's. The source pipelines' steps are numbered `p1`, `p2` apart from these.
 

@@ -11,7 +11,7 @@ import threading
 
 class MaterialisationCancelled(Exception):
     """Raised by `RowProgress.add` once `RowProgress.cancel` has been
-    called: the caller that owns the counter no longer wants the run."""
+    called: the caller that owns the counter has cancelled the run."""
 
 
 class RowProgress:

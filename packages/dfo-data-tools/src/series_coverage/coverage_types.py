@@ -126,7 +126,7 @@ class Headline:
     a year with no data kept with zero counts. For a requested window they end at
     `year`, and the first entry repeats `observations`, `series` and
     `role_counts`. For a `latest` read they end at the latest year any counted row
-    has up to the index's build year, or at the latest year any holds when none
+    has up to the index's build year, or at the latest year any row has when none
     has a year that early, and count every row. `year` is one of the three: the
     newest year a variable of the read heads, the year it elected
     (`CoverageIndex.elected_family_year`) or, electing none, its latest year up to the

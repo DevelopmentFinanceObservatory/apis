@@ -21,7 +21,7 @@ default it mints from Application Default Credentials, by their kind:
 
 User ADC names no service account and cannot mint. A minted token is cached and replaced once
 less than ``REFRESH_MARGIN_S`` of its lifetime remains. A failed mint is remembered for
-``FAILED_MINT_RETRY_S``, so concurrent reads fail at once, and a held token keeps serving until
+``FAILED_MINT_RETRY_S``, so concurrent reads fail at once, and the cached token keeps serving until
 its ``exp`` while minting fails. Each audience mints under its lock.
 
 ``CloudRunIdTokenAuth`` adds the header to a request exactly when the request's host ends in
@@ -99,7 +99,7 @@ class IdTokenMinter:
         self._locks_lock = threading.Lock()
 
     def fresh(self, audience: str) -> str | None:
-        """The held token for ``audience`` while it does not need any refresh. Never blocks."""
+        """The cached token for ``audience`` while it does not need any refresh. Never blocks."""
         held = self._held.get(audience)
         if held is not None and held[1] - self._clock() > REFRESH_MARGIN_S:
             return held[0]

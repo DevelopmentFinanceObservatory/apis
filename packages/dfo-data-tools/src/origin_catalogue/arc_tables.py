@@ -90,7 +90,7 @@ class ArcTables:
     target no table has, a `SCHEMA_CLOSED_PROPERTIES` target of a schema
     node no table has, and `labels` that leave out a node an arc names or
     label one no arc names. A `DENOMINATOR_PROPERTY` target of a `dfo`,
-    `base` or `schema` node must be held by one of those three.
+    `base` or `schema` node must appear in one of those three.
     """
 
     dfo: Mapping[str, tuple[UnArc, ...]]

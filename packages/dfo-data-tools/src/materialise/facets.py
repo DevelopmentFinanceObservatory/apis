@@ -496,8 +496,7 @@ def _bound_roles_for_coverage(
 def _facet_from_coverage_candidate(candidate: _CoverageFacetCandidate) -> Facet:
     """Maps a coverage candidate's `n_obs`, `first_year` and `last_year` to facet count and
     year-grain dates, its first observation group's end to `first_series_end`, and its years with data
-    (from the row year masks) to `dates`, so `overlaps_window` tests the points a window
-    holds. Its `observation_period` comes from the coverage view's facet metadata, so
+    (from the row year masks) to `dates`, so `overlaps_window` tests the points within a window. Its `observation_period` comes from the coverage view's facet metadata, so
     `cadences_by_member` can tell a quarterly facet from an annual one whatever the year-grain
     dates say. Four-digit years sort lexically through
     9999. The coverage view's horizon starts in 1960."""
@@ -743,7 +742,7 @@ class BreadthUnread(Enum):
     """A single-place probe's whole-variable breadth the reader could not read
     (`PendingBreadth.resolve`). Either way the tie skips it, and only a tie it would have
     decided acts on it (`rank_candidates`). Where several variables' breadths are summed, the
-    first member in declaration order that any of them carries wins."""
+    first unread status present in declaration order wins."""
 
     DEFECT = "defect"
     """For a caller storing its election, a Datasets mint, when the variable's own profile

@@ -31,7 +31,7 @@ truncates its listing of currency units (`GraphReadError`, `GraphCapExceededErro
 `UPGRADES_FROM`, and for a release this reader refuses, and `PlatformRefusal` where the
 declarations refuse the release.
 
-The eval gate copies this file outside its checkouts and runs it as a script in each tree's own
+The eval gate copies this file outside its checkouts and runs it as a script in each tree's
 environment (`scripts/stage_eval_data.py`), so it imports only the DFO layer's functions,
 `dc_graph`, `materialise.errors` and `origin_catalogue.graph`, reads every name a tree may lack
 with `getattr`, and each app serves the code index its tree builds.
@@ -200,7 +200,7 @@ def rebuild_dfo_layer(
 
 def source_release_format(source: Path) -> int:
     """The format of the release `rebuild_dfo_layer` rebuilds under `source`: `FORMAT` where
-    `source` has a pointer of it, else the running code's `UPGRADES_FROM` where `source` holds
+    `source` has a pointer of it, else the running code's `UPGRADES_FROM` where `source` contains
     a pointer of that. Raises `ReleaseFormatError` naming the formats `source` has otherwise.
     `UPGRADES_FROM` is read where it exists, since a tree whose code predates it runs this file
     too (`scripts/stage_eval_data.py`) and declares none."""

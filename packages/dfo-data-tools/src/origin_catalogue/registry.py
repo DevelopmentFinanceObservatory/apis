@@ -12,8 +12,8 @@ whose `exclusions` key is absent has not been reviewed for overlap with DFO,
 and an empty list states that it has. No excluded provenance is admitted. A
 provenance `superseded_by_dfo` is an upstream copy of something DFO imports.
 A provenance `superseded_by_un_system` names its `successor`, the registered
-UN agency whose indicator replace it, and how one of its variable ids names
-the successor's: after `variable_prefix` a variable id has its indicator
+UN agency from which to read replacement variables, and how to map the old
+variable ids: after `variable_prefix` a variable id has its indicator
 code, then after `code_delimiter` its constraint pairs, separated by
 `pair_delimiter`, each a dimension and a value separated by
 `value_delimiter`. The successor agency's variable ids follow the same form

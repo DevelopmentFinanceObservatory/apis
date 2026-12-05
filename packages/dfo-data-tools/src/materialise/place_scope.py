@@ -456,7 +456,7 @@ class _Listed:
 
 class _Fallback(Enum):
     """An availability read that answers with countries. `DEFINITE` is memoised. `TRANSIENT`
-    holds for one request."""
+    applies only to the current request."""
 
     DEFINITE = "definite"
     TRANSIENT = "transient"
@@ -470,8 +470,8 @@ class _MemoKey(NamedTuple):
     `availability` is the `source_key` of the `StatVar`'s availability reader and `graph` the
     graph client's, so readers of different backends never share an entry. `scope` is the
     digest of the bound catalogue's source scope (`Catalogue.scope`, `_scope_digest`), since
-    the countries fallback counts only the facets it admits. A scope reads with no unit hold
-    (`read_default_presence`), so a have keys no entry."""
+    the countries fallback counts only the facets it admits. The default presence
+    read (`read_default_presence`) applies no unit filter."""
 
     stamp: str
     availability: str

@@ -14,7 +14,7 @@ The recheck thread collects the replaced build's cycles and refreezes the heap
 callbacks, and runs a refreeze that is due on each tick
 (`dfo_platform.heap.refreeze_if_due`). A swap through `snapshot_current`,
 which a request awaits, marks the refreeze due for the next tick
-(`dfo_platform.heap.mark_refreeze_due`), since the collection holds the GIL for
+(`dfo_platform.heap.mark_refreeze_due`), since the collection keeps the GIL for
 a few hundred milliseconds.
 """
 

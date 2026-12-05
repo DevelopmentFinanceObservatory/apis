@@ -10,7 +10,7 @@ change signal such as `lastDataRefreshDate`, which the rate-table version
 guard reads on both sides of a fetch, always reaches the graph. Facet, label,
 and policy reads pass through unchanged.
 
-The memo holds graph state for the life of one request and has no expiry, so
+The memo stores graph state for the life of one request and has no expiry, so
 build a fresh reader per request, and per retry after revision drift.
 """
 
@@ -42,8 +42,7 @@ class MemoGraphReader:
 
     `batch` names nodes read together: the first memoised `node_arcs_many`
     read of any of them fetches `batch_properties` for all of them, together with that
-    read's nodes and properties, in one call, and a reader that never reads one makes
-    no such call. Every node that call fetched is memoised for the union of the properties.
+    read's nodes and properties, in one call. Reading a batch node triggers the batch call. Cache each fetched node for the union of the properties.
     """
 
     def __init__(

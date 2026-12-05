@@ -269,7 +269,7 @@ def without_select_list_cap(schema: Mapping[str, object]) -> dict[str, object]:
     """`schema`, a `line_chart` intent schema, without the `maxItems` of its select array.
 
     The array's `maxItems` is the line chart's observation group cap
-    (`CatalogueRelease.line_chart_max_series`), which a write holds a select to only where it
+    (`CatalogueRelease.line_chart_max_series`), which a write applies to a select only where it
     creates a line chart or changes its select, so the assembler validates against this form
     and checks the cap itself. Every other rule of the schema is kept."""
     properties = cast("Mapping[str, Mapping[str, object]]", schema["properties"])

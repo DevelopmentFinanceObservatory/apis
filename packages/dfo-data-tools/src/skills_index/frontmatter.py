@@ -6,8 +6,8 @@ scalar as a string, so `version: 1.10` stays `"1.10"`. A block with an anchor
 or alias, or nesting deeper than `_MAX_NESTING_DEPTH` collections, is refused
 before any value is built: aliases let a few bytes expand into an unbounded
 value, and composing deep nesting recurses once per level. Any other failure
-to parse is also `FrontMatterInvalid`, so a malformed block costs only its own
-skill. The parsed mapping must hold a string `name` equal to the skill id and a
+to parse is also `FrontMatterInvalid`, so a malformed block costs only the
+malformed skill. The parsed mapping must contain a string `name` equal to the skill id and a
 string `description`, and must serialise to JSON as the Skills API wire model's
 `frontmatter` field, `dict[str, FrontMatterValue]`, so every admitted mapping
 can be served.

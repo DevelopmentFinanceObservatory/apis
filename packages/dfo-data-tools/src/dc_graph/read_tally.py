@@ -14,7 +14,7 @@ running at once each add their time, so a phase's figure can exceed its wall tim
 request that ends in a transport error counts with no time. A read of one dcid that confirms
 an empty answer from a batch, a probe or a group retry of one dcid, also counts once as a
 probe (`note_probe`), across phases. A dcid a read answers `None` without confirming the
-empty answer alone, past its probe budget or with none, is held as unread (`note_unread`), so a
+empty answer alone, past its probe budget or with none, is recorded as unread (`note_unread`), so a
 caller can tell the dcids a read left unconfirmed from those whose `None` answers the graph
 confirmed. Only the innermost bound tally has them, since only the read that bound it asks.
 
@@ -96,7 +96,7 @@ class ReadTally:
 
     @property
     def unread(self) -> frozenset[str]:
-        """The dcids held as unread so far."""
+        """The dcids recorded as unread so far."""
         with self._lock:
             return frozenset(self._unread)
 

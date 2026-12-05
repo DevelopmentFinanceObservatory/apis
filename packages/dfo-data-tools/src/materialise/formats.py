@@ -664,8 +664,7 @@ def _frame_field_type(frame: Frame | ArrowRows, column: str) -> str:
     null count with no cell built: `canonical_frame_schema` fixes `value` as a float, `unit` as
     a struct whose every cell, a ref or a structured unit, is `string` to `_cell_kind`, and every
     other column as strings or, for `status`, nulls, and `ArrowRows` has only text columns
-    besides. So a chunk types `unit` as every chunk of its frame would, whatever units it
-    holds."""
+    besides. So a chunk types `unit` as every chunk of its frame would, whatever units it contains."""
     cells = frame.table.column(column)
     if cells.null_count == len(cells):
         return "any"
@@ -1075,9 +1074,9 @@ def _frame1_units(cells: Sequence[object]) -> pa.Array:
 
 def read_frame1_document(data: bytes) -> dict[str, object]:
     """The frame1 document `data` has: a JSON object with `frame_version` at `FRAME_VERSION`,
-    `columns` a list of distinct column names that include every column `derive_columns` gives for
-    its role columns but those older documents lack (`_FRAME1_OPTIONAL_COLUMNS`), and `rows`
-    lists of one cell per column. The one rule both Datasets and Presentation read a stored
+    `columns` a list of distinct names, including every column `derive_columns`
+    returns for the document's roles except those in `_FRAME1_OPTIONAL_COLUMNS`,
+    and `rows` lists of one cell per column. The one rule both Datasets and Presentation read a stored
     frame1 document by. Cells are not read.
 
     Raises:

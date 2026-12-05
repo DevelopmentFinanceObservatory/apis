@@ -75,7 +75,7 @@ class MemberArcReader(Protocol):
         individual_probe_budget: int | None = None,
         deadline: float | None = None,
     ) -> dict[str, dict[str, tuple[str, ...]] | None]:
-        """Fetch requested out-arcs in one batch. Missing nodes map to `None`. Held nodes
+        """Fetch requested out-arcs in one batch. Missing nodes map to `None`. Returned nodes
         include every requested property, with distinct values in first-seen order.
         An unresolvable target contributes `UNRESOLVED_NODE`, a deduplicated
         presence signal distinct from an absent arc. Transport errors raise.

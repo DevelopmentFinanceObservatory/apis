@@ -86,7 +86,7 @@ def bound_served_release(service: ReleaseService) -> AbstractContextManager[Rele
 
 def bound_release_or_none() -> Release | None:
     """The bound release, or `None` when none is bound. For work that includes
-    its caller's binding into a context of its own."""
+    its caller's binding into a context."""
     return _BOUND.get()
 
 

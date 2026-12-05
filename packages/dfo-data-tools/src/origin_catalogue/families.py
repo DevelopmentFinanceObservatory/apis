@@ -97,7 +97,7 @@ class ReleaseFamilies:
     """The arc tables' part of each family with a graph release answering the DFO half:
     `dfo`, the release's summaries of its DFO variables
     (`graph_release.origin.ReleaseOrigin.families`), joined to `base`, a build's summaries of
-    its `base` arc table alone (`summarise_table`). `family_tables` joins the build's own
+    its `base` arc table alone (`summarise_table`). `family_tables` joins the build's
     DFO and base summaries the same way, so for one import the two agree.
 
     `base_without_dfo` answers in place of `base` for each family a base variable the
@@ -171,7 +171,7 @@ def family_tables(
     un: UnMirror,
 ) -> FamilyTables:
     """The summaries of the `dfo` and `base` variables, each table in dcid order, and of
-    `un`'s admitted variables in dcid order. A variable held empty has no family. A family's
+    `un`'s admitted variables in dcid order. A variable with no arcs has no family. A family's
     `arcs` summary is its `dfo` summary joined to its `base` one, which is the summary of
     both tables read in turn, since a summary's members, values and total keep the order
     its members are read in."""

@@ -1184,7 +1184,7 @@ def create_app(
     _install_problem_details_openapi(app)
 
     # Empty origins disable CORS outside the surfaces' public paths. `expose_headers`
-    # controls which response headers browser scripts can read, beside each response's own.
+    # controls which response headers browser scripts can read, beside each response.
     # `allow_headers` controls request headers. Install CORS outside ServerErrorMiddleware to
     # cover catch-all responses.
     _install_cors_outermost_middleware_stack(

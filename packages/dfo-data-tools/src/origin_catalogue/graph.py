@@ -271,7 +271,7 @@ def is_un_dcid(dcid: str) -> bool:
 
 
 class _Unmirrored(Enum):
-    """What a table read answers for a dcid the catalogue's tables hold no fact for."""
+    """Why the catalogue tables cannot answer a fact for a dcid."""
 
     LIVE = "live"
     """The tables do not hold the dcid, so its backend is read."""
@@ -377,8 +377,8 @@ def arcs_mirrored(dcid: str, *, catalogue: Catalogue) -> bool:
 
 def mirrored_arcs(dcid: str, *, catalogue: Catalogue) -> dict | None:
     """`dcid`'s `->*` arcs as `catalogue`'s tables answer them, in the shape
-    `GraphClient.node_arcs_batch` returns, or None for a dcid the tables have absent or do
-    not hold. Reads no backend."""
+    `GraphClient.node_arcs_batch` returns, or None when the tables record the dcid
+    as absent or do not cover it. Reads no backend."""
     arcs = _table_arcs(catalogue, dcid)
     return None if isinstance(arcs, _Unmirrored) else arcs
 
@@ -1596,7 +1596,7 @@ class OriginGraphClient:
 
 
 def _reads_live(catalogue: Catalogue, variable: str) -> bool:
-    """Whether `variable` is read live at every place: the variable table lists no
+    """Whether `variable` is read live at every place: the variable table has no
     provenance and no unit, so a catalogue under a source scope, or with `variable`'s unit
     (`UnitHold.stat_vars`), cannot read its presence from it."""
     hold = catalogue.unit_hold

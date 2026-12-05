@@ -108,7 +108,7 @@ def first_dataset_parent[A: Arcs](
     parents: Sequence[str], parent_arcs: Mapping[str, A | None]
 ) -> tuple[str | None, A | None]:
     """The first of `parents` whose arcs type it `Dataset`, with those arcs. A
-    parent the graph does not have, or holds as another type (a Source, a
+    parent absent from the graph or listed as another type (a Source, a
     `ProvisionalNode`), is not a parent Dataset, so a provenance with no
     such parent is an orphan."""
     for parent in parents:
@@ -218,7 +218,7 @@ def licence_of(arcs: Arcs | None, licence_labels: Mapping[str, str]) -> Licence:
 
 def publisher_node_of(dataset_arcs: Arcs | None, node_arcs: Arcs) -> str | None:
     """The Source whose `name` is a documentation's publisher: the Dataset's
-    first `isPartOf`, or for an orphan (`dataset_arcs` is `None`) its own
+    first `isPartOf`. For an orphan (`dataset_arcs` is `None`), use the node's
     first `source`."""
     if dataset_arcs is not None:
         return _first(dataset_arcs.get("isPartOf", ()))

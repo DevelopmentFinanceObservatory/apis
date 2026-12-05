@@ -10,7 +10,7 @@ header's value, signature included, reaches a log line. Only the `email` and `au
 claims and a presence flag do.
 
 `log_request_received` writes a `request_received` line when a request enters the app, with
-the count of requests in flight in the process, so a hold between the container taking a
+the count of requests in flight in the process, so a delay between the container taking a
 request and the app starting on it shows against the Cloud Run request log.
 
 `log_request` writes one `dfo_platform.request` line per request, through the
@@ -44,7 +44,7 @@ address would put every client of the website on the website's limit. A request 
 from the right, the entry the proxies in front of this service appended. `request.client` goes
 unused, because `ProxyHeadersMiddleware` sets it from the leftmost entry, which the client writes.
 A vouched `x-dfo-caller` of the form `conversation:<32 hex digits>`, which the Studio harness sends,
-names a `Caller` of `kind="conversation"` keyed on that value, so each conversation has its own
+names a `Caller` of `kind="conversation"` keyed on that value, so each conversation has separate
 limits and the vouched path never reads the request's address.
 
 `delivery_identity` names the consumer of a request for its delivery log line

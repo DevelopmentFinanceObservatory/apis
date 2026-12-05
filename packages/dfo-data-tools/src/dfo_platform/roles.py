@@ -156,7 +156,7 @@ ROLE_WORDING: Mapping[FlowFamily, RoleWording] = MappingProxyType(
 
 def residual_members_text(axis: RoleAxis, count: int, noun: RoleNoun) -> str:
     """How prose counts `count` residual members of a role on `axis`, the lines a source
-    publishes for numbers no one party holds, worded by side: amounts left unallocated to
+    publishes for numbers no one party reports, worded by side: amounts left unallocated to
     a recipient or debtor ("10 unallocated amounts", for the DAC's "Africa, unallocated by
     country"), and providers or creditors the source does not name ("1 unspecified
     creditor", for IDS's unidentified creditors)."""

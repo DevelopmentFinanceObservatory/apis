@@ -731,7 +731,7 @@ def offers_slot(index: CodeIndex, query: FamilyQuery, prop: str) -> bool:
     from the roles each dataset declares in its family. The datasets publishing one family
     include the same properties (`IndexFamily`), so the two tests differ only for slot keys
     that select no family. When none publishes a matching row, every eligible dataset can. On a five-tuple one dataset publishes, this
-    holds exactly when that dataset's rows include `prop`, and no row is read. A five-tuple
+    is true exactly when that dataset's rows include `prop`, and no row is read. A five-tuple
     the index does not include offers every slot (`datasets_carry`)."""
     serving = eligible_datasets(index, query)
     if len(serving) > 1:

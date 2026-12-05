@@ -4,7 +4,7 @@ DFO and base variables stream from our mixer's SDMX service. UN System Data
 Commons variables (`undata/`) are absent there, so their rows come from the
 UN deployment through the origin graph client, whose dated facet read includes
 each observation's date and value. Those rows are laid out as the SDMX service
-lays out its own: `observation_schema(("observationAbout",))`, observation group sorted
+uses: `observation_schema(("observationAbout",))`, observation group sorted
 by variable, place and facet id, newest period first, one row per observation group under
 `LATEST`, narrowed to the requested facet ids and capped at `max_rows`. Every
 later stage reads them as it reads SDMX rows, and the read fails as an SDMX

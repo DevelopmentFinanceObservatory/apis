@@ -120,7 +120,7 @@ def family_fields(family: StatedFamily) -> dict[str, object]:
 
 
 def with_family(trace: Mapping[str, object], family: StatedFamily) -> dict[str, object]:
-    """`trace` with its family fields (`family_fields`) stating `family` in place of its own."""
+    """`trace` with its family fields (`family_fields`) stating `family` in place of the previous family fields."""
     kept = {
         key: value
         for key, value in trace.items()

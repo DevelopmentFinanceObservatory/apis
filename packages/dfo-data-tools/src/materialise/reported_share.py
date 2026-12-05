@@ -85,7 +85,7 @@ in int64, which stays exact below this many rows in a table, so below it in any 
 
 
 class FoldTooLargeError(ValueError):
-    """A table past `_MAX_FOLD_ROWS` rows, whose exact sums int64 cannot hold."""
+    """A table past `_MAX_FOLD_ROWS` rows, whose sums may exceed int64 capacity."""
 
     def __init__(self, rows: int) -> None:
         super().__init__(

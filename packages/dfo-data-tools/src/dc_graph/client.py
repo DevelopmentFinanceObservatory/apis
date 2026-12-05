@@ -2287,7 +2287,7 @@ class GraphClient:
         A property's pages share one `nextToken` walk, which ends once the token is gone or
         every node is capped under that property, and a capped node leaves the walk's later
         requests. So one property with many subjects pages no further than its cap, whatever
-        the other properties hold. A repeated token or more than
+        values the other properties contain. A repeated token or more than
         `_NODE_SUBJECTS_MANY_MAX_PAGES` pages in one walk raises the read error. A front-door
         refusal walks the property again over two halves of the dcids. `max_bytes` caps each
         decoded response, and one absolute `deadline` bounds every page.
@@ -3443,8 +3443,8 @@ class _InArcFold:
 
 
 def _entry_provenances(entries: Iterable[dict]) -> tuple[str, ...]:
-    """The distinct `provenanceId`s of `entries`, sorted and interned, so the targets a cache
-    holds share one string per provenance. Entries without one add nothing."""
+    """The distinct `provenanceId`s of `entries`, sorted and interned, so cached
+    targets share one string per provenance. Entries without one add nothing."""
     return tuple(sorted({sys.intern(p) for entry in entries if (p := entry.get("provenanceId"))}))
 
 

@@ -983,7 +983,7 @@ def _read_conflict_roles(confirmer: _Confirmer) -> None:
     read can drop the `observationProperties` arc, which leaves the roles unknown. Each is
     settled from a trusted read (`_Confirmer.read_alone`) under `_ROLE_PROBE_BUDGET`, and the
     walk goes on past one the budget leaves unread to settle later ones from a read it
-    already holds. Records in `_Confirmer.role_reads` how many needed a read alone, those
+    already has. Records in `_Confirmer.role_reads` how many needed a read alone, those
     past the budget included."""
     unknown = [dcid for dcid in confirmer.root_keyed() if not confirmer.conflicts[dcid].roles_known]
     confirmer.role_reads += confirmer.read_alone(unknown, budget=_ROLE_PROBE_BUDGET)
@@ -2135,8 +2135,8 @@ def _reconcile_role_rejected(
     since otherwise coverage drops nothing. One batch read covers every suspect, whatever
     their number: an empty arc is the ordinary state of a subject-only `StatVar`, so this read
     recovers an arc the first batch dropped. A suspect whose arc reads empty a second time
-    stands as subject-only until `_settle_role_absence` reads it alone, and one that no
-    longer confirms leaves the members. Return the members with each re-read one
+    stands as subject-only until `_settle_role_absence` reads it alone, and one that
+    fails confirmation leaves the members. Return the members with each re-read one
     replaced."""
     members = list(consistent)
     if _OBSERVATION_ABOUT in role_keys or not any(

@@ -95,7 +95,7 @@ def resolve_sharing(
     normalize: Callable[[str], str],
     deadline: float | None = None,
 ) -> dict[int, tuple[str, ...]]:
-    """The other nodes that list each indexed text, beside the dcids `known` holds for it.
+    """The other nodes that list each indexed text, beside the dcids `known` lists for it.
 
     Reads the fallback's last, unrestricted rung, which reaches the places resolvekit's packs
     leave out (the US state `geoId/13` beside the country Georgia). One `resolve_by_arc` call
@@ -127,7 +127,7 @@ def _listing_nodes(
     """The nodes `arc` answers for each text, outside `known`, in the arc's order, as
     `(exact, folded)`.
 
-    `exact` has the nodes whose normalised names list the text. With `fold`, `folded` holds,
+    `exact` has the nodes whose normalised names list the text. With `fold`, `folded` lists,
     for each text with no exact node, the nodes that list it under `listing_key`; otherwise it
     is empty. A text with neither is left out."""
     names = list(dict.fromkeys(texts.values()))

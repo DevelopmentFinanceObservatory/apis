@@ -318,10 +318,9 @@ def latest_rows(table: pa.Table, *, year: int | None = None) -> pa.Table:
 def elected_rows(table: pa.Table, *, year: int | None) -> pa.Table:
     """The rows a `latest` window serves of `table`, the rows after `latest_rows` of a `StatVar`
     read alone. These are the rows at the newest period in `year`, the year the `StatVar`
-    elected, or all of `table` when no row falls in `year` or `year` is None. `table` then
-    has the newest period any observation group has alone, which a `StatVar` whose elected year no row
-    holds falls back to. A member of a family read serves `family_rows` instead, which falls
-    back to nothing."""
+    elected. For `year=None` or an absent year, return all of `table`. In either
+    case, `latest_rows` supplied only the rows at the newest period overall.
+    A family member uses `family_rows` and yields an empty table if the year is absent."""
     periods = table[_TIME_PERIOD_COLUMN]
     elected = latest_period(pc.unique(periods).to_pylist(), year=year) if year is not None else None
     if elected is None:
@@ -384,8 +383,7 @@ def continuation_mask(
     only when its period is later than the last period its observation group has under the selected
     method. an observation group is the rows sharing every column but the period, the value, the
     method and the facet's attributes. an observation group with no row under the selected
-    method keeps all its continuing rows. So the served value wins any period both methods
-    hold, and the continuing method serves only the periods after the served observation group ends.
+    method keeps all its continuing rows. So the served value wins any period covered by both methods, and the continuing method serves only the periods after the served observation group ends.
     Periods compare as strings, which orders periods of one grain; a frame mixing grains is
     refused later (`errors.MixedGrainError`)."""
     selection = next((one for one in selections.values() if one.continued_by is not None), None)

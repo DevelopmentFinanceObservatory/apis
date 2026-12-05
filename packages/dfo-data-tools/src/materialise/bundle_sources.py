@@ -60,7 +60,7 @@ def composite_summary(index: CodeIndex, composite: CompositeDeclaration) -> str:
     recipient and year, one of one component reads it, and a spliced one joins its
     components. Each component is named by its table's label in `index`, after the labels of
     the codes it binds and the words of the declared basis it sets (`BASIS_MEASURES`), with
-    the years its periods hold. A component binding its destinations to the bilateral side
+    the years covered by its periods. A component binding its destinations to the bilateral side
     (`ComponentRecipe.destinations`) states what that reading counts
     (`BILATERAL_SOURCES`) where it binds the source's published total, once for the whole
     composite where its one component does, and beside its component where there are

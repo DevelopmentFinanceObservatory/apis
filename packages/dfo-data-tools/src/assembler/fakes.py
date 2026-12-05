@@ -102,7 +102,7 @@ class FakeRevisionStore:
         self._compositions: dict[str, list[CompositionAppend]] = {}
         # Composition membership is set once, at a component's creation,
         # and stays fixed after that. This is a plain id map, independent of
-        # `_compositions`, which has no `component_id` of its own.
+        # `_compositions`, which has no `component_id` field.
         self._component_compositions: dict[str, str] = {}
         self._write_token_digests: dict[tuple[WriteSubjectKind, str], bytes | None] = {}
         self._create_request_digests: dict[str, bytes | None] = {}

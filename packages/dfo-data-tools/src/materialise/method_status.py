@@ -6,7 +6,7 @@ whose method-less values are reported, and declares the methods each provenance 
 years after its last actual one. One file has all three, so one content hash covers the
 classification. `materialise.statistics` counts a version's estimated and provisional values
 from it, `materialise.facets` continues a reported observation group with an estimated one by it, and
-`materialise.held_back` holds projected rows back by it, each through
+`materialise.held_back` filters projected rows by it, each through
 `materialise.member_folds`, which reads a dataset id's member provenances.
 """
 
@@ -87,7 +87,7 @@ def method_status_classes_digest() -> str:
 def reported_provenances() -> frozenset[str]:
     """The provenances whose values with no `measurementMethod` count as reported.
 
-    Each entry splits its estimates into a facet of their own: at every place its
+    Each entry splits its estimates into a separate facet: at every place its
     method-less observation group ends the year before its `Estimated` observation group starts. IMF WEO's seven
     corpus variables bear this out at all 1,472 place, unit and variable pairs with both
     observation group on the dev graph. World Bank IDS has it by construction: the pipeline leaves the

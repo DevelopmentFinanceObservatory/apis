@@ -19,7 +19,7 @@ beside the miss ladder, for the other nodes listing it, which resolvekit's packs
 `near_matches`, and when the kinds filter removes every hit all of them answer in its place. The `code`
 kind adds the codes whose label or synonym lists the text under the cache key's fold. One
 graph read confirms every hit, shared name, group node and code. A group or region the
-membership policy has counts as held with or without a graph node, as on the Graph API's
+membership policy has counts as present with or without a graph node, as on the Graph API's
 node and members routes. Every candidate takes its kind by the rule the node route classes
 by (`kinds.classify`), over the code index the resolver was built with and the membership
 policy: a confirmed candidate by its `typeOf` values, and one the graph does not have by no
@@ -189,7 +189,7 @@ def _unconfirmed_kind(
     candidate: CandidateSummary,
 ) -> Kind:
     """The kind of a candidate the graph has not confirmed: the kind rule's over no graph
-    types (a held group or region, a code, an aggregate party), else the kind of its
+    types (a group or region admitted by policy, a code, an aggregate party), else the kind of its
     resolvekit type."""
     kind = classify(dcid=dcid, types=(), code_index=code_index, membership=policy)
     return candidate_kind(candidate.entity_type) if kind == _UNCLASSED_KIND else kind

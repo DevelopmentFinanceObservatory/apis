@@ -50,7 +50,7 @@ def widen_span(spans: dict[str, tuple[int, int]], provenance: str, first: int, l
 
 
 def year_mask_column(word: int) -> str:
-    """The column holding mask word `word` (years `epoch_year + 64 * word`
+    """The column containing mask word `word` (years `epoch_year + 64 * word`
     onward)."""
     return f"year_mask_{word}"
 

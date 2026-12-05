@@ -1,4 +1,4 @@
-"""What decides the answer a routed graph read gives, for the caches that hold such answers.
+"""What decides the answer a routed graph read gives, for caches of such answers.
 
 A read through `origin_catalogue.graph.OriginGraphClient` is answered by the backends the
 reader reads (`source_key`), by our mixer's serving revision (the generation stamp's token), by

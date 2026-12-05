@@ -27,8 +27,7 @@ TUPLE_PROPERTIES: frozenset[str] = frozenset(
     }
 )
 
-# The incoming arc that marks a node as a constraint property in its own
-# right (some class lists it in that class's constraintProperties).
+# This incoming arc marks a node that some class lists as a constraint property.
 # Not itself a hierarchy or tuple property, so it needs its name here.
 CONSTRAINT_PROPERTIES_ARC = "constraintProperties"
 
@@ -183,7 +182,7 @@ REFERENCE_TYPE = "AgentSkillReference"
 SKILL_REFERENCES_ARC = "agentSkillReferences"
 
 # The content arc: a skill's inline body and a reference's inline
-# content are both carried by this one arc.
+# content are both stored on this arc.
 CONTENT_ARC = "text"
 
 # The arc on a reference node that has its bundle-relative path.

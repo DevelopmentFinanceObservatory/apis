@@ -23,7 +23,7 @@ class DoorContribution:
     Routers include full paths. Classifiers return `None` for unrecognised exceptions. Lifespans enter
     together. Middleware checks run synchronously before FastAPI parses the request body. Each
     check decides for itself, for example by path, whether a request concerns it.
-    `endpoint_exemplars` holds, for a door that declares them, an exemplar of every refusal the
+    `endpoint_exemplars` contains, for a door that declares them, an exemplar of every refusal the
     routes of each code registry endpoint raise (`check_endpoint_exemplars`).
     `registry_endpoints` maps each route's `RouteKey` to the code registry endpoint it serves
     (`dfo_platform.app.Surface.registry_endpoints`), and `public_paths` names the route paths any

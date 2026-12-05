@@ -417,7 +417,7 @@ def _build_warnings(
     zero_absent_members: Collection[str] = frozenset(),
 ) -> tuple[MaterialisationWarning, ...]:
     """Adds `empty_result` for zero rows, which suppresses `coverage_below_scope`. Its message
-    says the request's places have no observations when the facet probe found zero candidates
+    reports that the request's places have no observations when the facet probe found zero candidates
     (`_empty_result_warning`). `coverage_below_scope` covers window clamps, unserved bound
     entities, a request binding no place that was served the countries with data in place of
     every place, and, when the group served rows, its members that served nothing. It counts

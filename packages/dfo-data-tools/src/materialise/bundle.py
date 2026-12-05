@@ -311,7 +311,7 @@ class BundleContext:
 
 @dataclass(frozen=True)
 class ComponentExport:
-    """The presentation component revision whose shown rows a bundle holds, and the frame
+    """The presentation component revision whose shown rows a bundle contains, and the frame
     those rows come from. `frame_ref` is `{spec_id, content_version}`, and `select` and
     `window` are the revision's stored intent fields, `None` where the intent has none."""
 

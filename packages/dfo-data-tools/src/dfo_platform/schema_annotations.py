@@ -13,7 +13,7 @@ _ANNOTATION_KEYWORDS = frozenset({"description", "title"})
 # so a field called `description` or `title` keeps its key and its type in the hash.
 _NAMED_SUBSCHEMA_KEYWORDS = frozenset({"properties", "patternProperties", "$defs", "definitions"})
 
-# Keywords holding instance data or a tag mapping. Their values are hashed verbatim, so a
+# Keywords containing instance data or a tag mapping. Their values are hashed verbatim, so a
 # `const` or `enum` value spelled `title` survives.
 _LITERAL_KEYWORDS = frozenset({"enum", "const", "default", "examples", "discriminator"})
 

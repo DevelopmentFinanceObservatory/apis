@@ -137,8 +137,8 @@ class UnMirrorManifest:
 @dataclass(frozen=True, slots=True)
 class IndexPresence:
     """How a build learned which subjects of our resolver index the mixer
-    does not hold (`origin_catalogue.arc_reads.held_by_mixer`): `carried`,
-    the subjects the published build held absent and this build took as
+    does not contain (`origin_catalogue.arc_reads.held_by_mixer`): `carried`,
+    the subjects the published build recorded absent and this build took as
     absent without a read, and `read`, the subjects it sent a `->typeOf`
     read for."""
 
@@ -220,7 +220,7 @@ class CatalogueManifest:
     chooses them (`origin_catalogue.job.identity_inputs`).
     `resident_bytes` is the loaded tables' size in memory, which the loader
     checks against its budget before reading them. `overlaps` lists every
-    variable the DFO variable set and an admitted base provenance both hold.
+    variable the DFO variable set and an admitted base provenance both include.
     `files` maps each table's logical name to its path in the build directory,
     and `file_sha256` each logical name to the SHA-256 hex digest of that
     file's bytes, which the loader checks every file it reads against.

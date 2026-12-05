@@ -97,7 +97,7 @@ def series_keys(
     (`materialise.continued_series.continuation_leads`): the first row, in frame order, with
     the same cells on every other dimension under the method it continues. So an observation group and the
     estimates continuing it are one observation group, as the manifest and a description count them. A
-    continuing row with no such row keys an observation group of its own. With no continuation, or a frame
+    continuing row with no such row keys a separate observation group. With no continuation, or a frame
     without a `measurementMethod` column, the key is the row's cells."""
     index = {column: position for position, column in enumerate(columns)}
     names = dimension_columns(columns=columns)

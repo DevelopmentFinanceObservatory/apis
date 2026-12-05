@@ -1240,7 +1240,7 @@ def un_registry_refusals(
     registry: Registry, *, dfo_provenances: frozenset[str], un_rows: Mapping[str, ProvenanceRow]
 ) -> list[Refusal]:
     """A refusal for each excluded UN indicator whose `dfo_provenance` DFO does
-    not hold, and for each base provenance superseded by a UN agency the
+    not publish, and for each base provenance superseded by a UN agency the
     build has no row for."""
     refusals = [
         Refusal(
@@ -1429,8 +1429,8 @@ class _CarriedUn:
         refused, since no UN read has checked the new segment's root group. Included UN tables
         whose excluded indicators are not the registry's are refused, since
         their variables were admitted under other exclusions, and so are
-        reused UN tables with an agency segment the registry no longer
-        lists or lists under another provenance, since admission of a UN
+        reused UN tables with an agency segment the registry
+        omits or lists under another provenance, since admission of a UN
         candidate reads the tables."""
         rows: dict[str, ProvenanceRow] = {}
         for agency in registry.un_system:

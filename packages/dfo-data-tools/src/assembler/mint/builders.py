@@ -589,7 +589,7 @@ def _build_table(
                 "period": point["period"],
                 "source_ref": source_ref,
                 # Tables can mix stat_vars with different units, so each row includes its
-                # own unit, like a chart observation group.
+                # unit, like a chart observation group.
                 "unit": bound.unit,
             }
             if "value" in point:

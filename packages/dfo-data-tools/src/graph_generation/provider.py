@@ -222,7 +222,7 @@ class GraphGeneration:
                 result.token,
             )
             self._registry.clear_all()
-            # The cleared caches may hold frozen cycles, which the next refreeze collects.
+            # The cleared caches may contain frozen cycles, which the next refreeze collects.
             mark_refreeze_due()
         elif recovered_from_unknown:
             logger.info("graph generation: unknown -> known (token=%r)", result.token)

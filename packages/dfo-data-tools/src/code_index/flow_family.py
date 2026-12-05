@@ -98,7 +98,7 @@ def flow_family(
         The shared family. `None` when there are no members, when a member falls in no
         family, when members fall in different families (debt service beside debt
         disbursements), or when an index row is beside a `StatVar` the index does not
-        hold or whose account differs. A renderer reads `None` as
+        contain or whose account differs. A renderer reads `None` as
         `GENERIC_ROLE_WORDING`.
     """
     accounts = {_declared_account(index, dcid) for dcid in stat_vars}

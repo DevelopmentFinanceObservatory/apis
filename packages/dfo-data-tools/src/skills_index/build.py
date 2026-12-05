@@ -48,7 +48,7 @@ generation serving. A skill whose reach does not need any read, such as a
 provenance-only skill, neither masks nor causes an abort.
 
 The index is incomplete, and search warns `skills_index_incomplete`, when
-`index_may_omit_published_skills` holds: an issue code in
+`index_may_omit_published_skills` is true: an issue code in
 `INDEX_INCOMPLETE_CODES` marks a skill left out or partial because a read or
 the corpus stopped at a budget or a read did not confirm, and a capped
 hierarchy read marks a served reach understated.
@@ -452,7 +452,7 @@ def _read_references(state: _IndexBuildState, *, graph: SkillsGraph) -> None:
     Each read reference passes through its skill's `_SkillReferences`, which
     has only the content of a path exactly one retained reference includes
     and returns the change in stored bytes. That change is charged at once, so
-    counted reference bytes equal held reference bytes at every budget check.
+    counted reference bytes equal stored reference bytes at every budget check.
     Peak retained bytes are bounded by the corpus budget, one admitted reference
     list (`SKILL_REFERENCES_MAX_ENTRIES * SKILL_REFERENCE_MAX_BYTES`), and the
     arcs of the one chunk being judged, fewer than `_REFERENCE_CHUNK_SIZE`

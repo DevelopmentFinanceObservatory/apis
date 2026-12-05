@@ -1,4 +1,4 @@
-"""Arc answers the catalogue's tables give, built once per snapshot and held read-only.
+"""Arc answers the catalogue's tables give, built once per snapshot and kept read-only.
 
 A `->*` answer the tables have (`origin_catalogue.graph._table_arcs`) is a pure function
 of the arc rows that answer it, and those rows are fixed for the life of the catalogue

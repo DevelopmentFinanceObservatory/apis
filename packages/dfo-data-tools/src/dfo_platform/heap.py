@@ -17,10 +17,9 @@ service's thread, never on a request path:
   or once a swap on a request path or a cache clear has marked it due (`mark_refreeze_due`,
   `refreeze_if_due`).
 
-Every object reachable at a refreeze is frozen, the few that requests in flight hold
-included. A frozen object that is not in a cycle is freed by reference counting as usual.
+Every object reachable at a refreeze is frozen, including the few that requests in flight reference. A frozen object that is not in a cycle is freed by reference counting as usual.
 Cyclic garbage among the frozen objects, such as a cyclic cache entry evicted after a
-freeze or a cycle a request held during one, lives until the next refreeze: at most
+freeze or a cycle a request referenced during one, lives until the next refreeze: at most
 `REFREEZE_SECONDS` after it, plus the wait for the next recheck tick.
 
 The app freezes the heap at startup unless `FREEZE_HEAP_ENV` is ``false``, ``0``, ``no`` or

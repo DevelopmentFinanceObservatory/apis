@@ -1141,8 +1141,8 @@ def _first_failing(
     """The failing groups the row engine can reach first. At the first stage groups come in
     order of their first frame row, so that is the failing group whose first row is least. At
     a later stage they come in `_cell_sort_key` order of the previous
-    output's rows, whose cells before `value` are the roles and `time_period`, every group's
-    own: the failing groups whose least such cells are least, ties kept."""
+    output's rows. Compare the role and `time_period` cells before `value`. Return
+    every failing group tied for the smallest key among their earliest rows."""
     failing_groups = array_kernel("indices_nonzero", failing)
     first_rows = representative.take(failing_groups)
     if stage.first:

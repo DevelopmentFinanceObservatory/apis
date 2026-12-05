@@ -275,8 +275,8 @@ class SkillMatch:
 class SkillsIndex:
     """The built skill records, dcid-to-match index, issues, and completeness flag.
 
-    `may_omit_published_skills` is true when `index_may_omit_published_skills`
-    holds for the build. Search uses the flag for its
+    `may_omit_published_skills` is true when the build sets
+    `index_may_omit_published_skills`. Search uses the flag for its
     `skills_index_incomplete` warning. Callers provide the flag explicitly to
     state whether completeness is known.
 

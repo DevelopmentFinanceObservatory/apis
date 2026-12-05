@@ -15,8 +15,8 @@ long output, `stat_var_<code_system>` in pivot output), the unit, the measuremen
 provenance, has at least one cell, and every cell is a string a spreadsheet would not read as a
 formula. Such a cell is written to the data file
 unchanged, so the codes table can key it by the exact cell text, `dcid:` prefix included, and the
-bundle's foreign keys hold. The name columns beside the codes (`<role>_label`,
-`<code_system>_label`, `unit_label` and the rest) hold words and stay out of the coded set.
+bundle's foreign keys remain valid. The name columns beside the codes (`<role>_label`,
+`<code_system>_label`, `unit_label` and the rest) contain words and stay out of the coded set.
 
 Nothing here reads the graph. `bundle_codes` takes the label read as a callable, so the caller
 decides its client and deadline, and reports whether that read completed.

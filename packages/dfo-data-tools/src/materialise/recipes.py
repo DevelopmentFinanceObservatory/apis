@@ -43,7 +43,7 @@ from materialise.roles import declared_roles, roles_by_axis
 
 logger = logging.getLogger(__name__)
 
-# Mirrors `search.models.identity._IDENTITY_ENTITY_ROLE_KEYS` (a spec's own
+# Mirrors `search.models.identity._IDENTITY_ENTITY_ROLE_KEYS` (a spec's
 # unit-request role keys), duplicated here rather than imported: materialise
 # stays independent of `search.*` (`tests/materialise/test_independence.py`).
 type SpecRole = Literal["observationAbout", "origin", "destination"]

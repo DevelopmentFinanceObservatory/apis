@@ -728,7 +728,7 @@ def _line_chart_offer(
     select and resolved `series`. Return an empty string if none work.
 
     A listed array past the cap refuses before this (`_refuse_line_chart_list_past_cap`). The
-    resolved observation groups also count toward the cap when select leaves a dimension unbound. A write is
+    resolved observation groups also count towards the cap when select leaves a dimension unbound. A write is
     limited to the cap when it creates a line chart or changes its select. A revision that keeps
     the stored select, a title edit say, and a render of a stored revision are limited to
     `MAX_SERIES_PER_COMPONENT` alone, so a line chart stored over its cap renders and takes

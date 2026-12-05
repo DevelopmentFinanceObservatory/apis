@@ -2,7 +2,7 @@
 
 A response is eligible when its whole body arrives in one ASGI message, its media type is
 JSON or CSV, it has no `Content-Encoding`, and its body is at least `MINIMUM_SIZE` bytes.
-Whatever the client accepts, an eligible response leaves with one `Vary` line holding every
+Whatever the client accepts, an eligible response leaves with one `Vary` line listing every
 value the route set plus `Accept-Encoding`, so an outer layer that rewrites `Vary` from its
 first line keeps them all.
 

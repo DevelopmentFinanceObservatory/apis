@@ -264,7 +264,7 @@ def pointer_for_error(
     drop injected tags in place when a segment is absent or the next segment resolves against the
     same body node. This avoids mistaking a tag for a sibling key or shifting a later list index.
 
-    A key longer than `MAX_VALUE_CHARS` ends the pointer at the object holding it, so the
+    A key longer than `MAX_VALUE_CHARS` ends the pointer at the object that contains it, so the
     pointer stays short whatever key a caller posted.
 
     Discriminated unions supply tag metadata. Drop unresolved synthetic arm names from plain unions,

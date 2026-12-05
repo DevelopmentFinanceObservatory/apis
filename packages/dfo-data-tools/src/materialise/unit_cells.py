@@ -176,7 +176,7 @@ def unit_identity(
 ) -> tuple[str, object]:
     """Returns the value two observation groups' units are compared by on a card.
 
-    an observation group whose id `frame_unit_keys` holds compares by that key, the text its frame `unit`
+    an observation group whose id is in `frame_unit_keys` compares by that key, the text its frame `unit`
     cell is grouped by. A payload unit is a label, and two units can share a graph name or the
     same first 200 characters, so equal labels do not make equal units. an observation group with no frame
     key, in a revision stored without observation group coordinates or a catalogue fixture, compares by

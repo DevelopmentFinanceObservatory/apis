@@ -737,7 +737,7 @@ class Catalogue(Protocol):
         """Every leaf variable the topic walk reaches from a Topic of our
         mixer, in walk order and uncapped, admitted or not
         (`CatalogueTables.topics`). `None` for a dcid the topic table does
-        not hold."""
+        not list."""
         ...
 
     def superseded_by(self, variable: str) -> str | None:
@@ -764,7 +764,7 @@ class Catalogue(Protocol):
 
     def un_excluded_series_name(self, series: str) -> str | None:
         """The name of a UN indicator the registry excludes, which the UN tables
-        hold though they do not keep any node for it. `None` for any other dcid, for
+        list though they do not keep any node for it. `None` for any other dcid, for
         an indicator the registry excludes and the build predates, and with the
         UN origin off."""
         ...

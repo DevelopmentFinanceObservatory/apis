@@ -7,9 +7,8 @@ The index rebuilds when the release service swaps releases, and after a build wi
 graph read until one has none. The application's lifespans acquire it with
 `wait_for_first_build=False`, so startup does not wait for the first build and the surfaces
 that do not need any skills serve at once. A request that needs the index awaits `SharedSkillsIndex.ready`,
-which waits for the first build attempt within the request's bound. An acquirer that asks
-to wait does so until one deadline, `SKILLS_INDEX_FIRST_BUILD_WAIT_SECONDS` after the index is
-created, so every such acquirer together waits no longer than one wait.
+which waits for the first build attempt within the request's bound. Acquirers waiting for the first build
+share one deadline, `SKILLS_INDEX_FIRST_BUILD_WAIT_SECONDS` after index creation.
 """
 
 from __future__ import annotations

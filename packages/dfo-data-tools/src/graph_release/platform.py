@@ -2,7 +2,7 @@
 
 The platform parts copy Spanner, less what a live mixer read cannot see, and have no DFO rule.
 `build_platform_parts` is pure: it applies stage one of `dc_graph.visible_arcs`, the edge
-closure and the authored rows, and refuses a snapshot the release format cannot hold.
+closure and the authored rows, and refuses a snapshot the release format cannot represent.
 `stage_platform_parts` writes the parts through `graph_release.format.write_part`.
 
 The edge closure has one rule. An edge whose subject is a live variable is kept. A second-hop
@@ -86,7 +86,7 @@ def build_platform_parts(raw: RawInputs, *, authored: Authored) -> PlatformParts
     `popcount_mismatch` for an indicator whose mask words do not set one bit per distinct year inside
     the mask or a role-bearing indicator with two observations in one year, `inconsistent_facet` for a facet whose indicator include different facet JSON or a facet
     whose JSON is null or lacks `provenance`, `unknown_facet` for an indicator whose facet was not
-    read, `authored_mismatch` for an authored node that Spanner holds, and `dangling_edge` for a
+    read, `authored_mismatch` for an authored node that Spanner returns, and `dangling_edge` for a
     kept edge whose subject or object has no `Node` row.
 
     A role-bearing indicator is one of a variable declaring one or two `observationProperties`

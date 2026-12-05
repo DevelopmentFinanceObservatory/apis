@@ -91,7 +91,7 @@ class JsonFormatter(logging.Formatter):
     """Format a record as one JSON object, with a traceback folded into `message`.
 
     Cloud Error Reporting reads a stack trace from the `message` field, so the
-    traceback goes there and has no field of its own.
+    traceback goes there and has no separate field.
     """
 
     def __init__(self, *, project: str | None) -> None:

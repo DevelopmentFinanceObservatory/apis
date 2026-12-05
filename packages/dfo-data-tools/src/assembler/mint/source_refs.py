@@ -38,8 +38,8 @@ def source_refs(value: object, pointer: str = "") -> Iterator[tuple[str, str]]:
 
 
 def renamed_source_refs(value: object, names: Mapping[str, str]) -> object:
-    """`value` with each `source_ref` and `source_refs` entry that `names` holds replaced by
-    its name there."""
+    """Replace each `source_ref` or `source_refs` string found in `names` with its mapped ref,
+    including in nested values."""
     if isinstance(value, Mapping):
         renamed: dict[str, object] = {}
         for key, item in cast("Mapping[str, object]", value).items():

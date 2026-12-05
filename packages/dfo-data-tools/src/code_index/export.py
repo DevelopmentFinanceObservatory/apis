@@ -221,7 +221,7 @@ def _check_private_providers(
     """Raises `ExportRefused` when `private_providers` and the published parties disagree.
 
     `codes` is each published party's provider codes and `origins` the parties published as a provider.
-    A listed code must be carried by its listed party alone once either is published. An origin
+    Once either is published, only the listed party may publish the listed code and it must do so. An origin
     party with a code in `_PRIVATE_CODE_BLOCK` must be listed. A listed party does not take any kind
     override, since only a `party` can be private."""
     holders: dict[int, list[str]] = defaultdict(list)
@@ -650,7 +650,7 @@ def _check_override_datasets(
 ) -> None:
     """Raises `ExportRefused` for a `kind_overrides` row whose `datasets` are empty, name a
     provenance that does not publish its party (an unknown provenance among them), or name
-    every dataset that does, where the override holds everywhere and does not take any `datasets`, and
+    every dataset that does, where the override applies everywhere and does not take any `datasets`, and
     for a row with `datasets` whose party a dataset outside its `reviewed` publishes."""
     wrong = sorted(
         (dcid, sorted(override.datasets - parties[dcid].datasets))

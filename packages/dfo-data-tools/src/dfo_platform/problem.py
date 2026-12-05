@@ -1,6 +1,6 @@
 """RFC 9457 problem-details bodies and the `Envelope` that builds them.
 
-`ProblemSpec` holds classified refusals as data. FastAPI loads only during response rendering.
+`ProblemSpec` stores classified refusals as data. FastAPI loads only during response rendering.
 """
 
 from __future__ import annotations
