@@ -4,7 +4,7 @@ chained derivations. The JSON Schema holds identifier patterns.
 This module duplicates them in Python. Keep both aligned with the envelope schema.
 
 The fixed caps are 256 input versions (68 characters each), 16 role keys, 22 row keys, 1,024
-characters per cell or key, 4 unit entries, 200 characters per StatVar ref in a unit, and
+characters per cell or key, 4 unit entries, 200 characters per `StatVar` ref in a unit, and
 1,000,000 rows. Role names use open vocabulary.
 The grammar NFC-normalises and deduplicates names and reserves fixed columns. CRS shapes use two
 role keys. Dcids and time periods stay under 100 characters. Row width is six fixed columns plus
@@ -13,10 +13,10 @@ the role-key limit.
 Cells are scalars, except under `unit`, which also takes one of two mappings. A converted unit
 is one level of scalars with keys `currency`, `prices`, `base_year`, or `deflation_basis`.
 A composed unit is `{"numerator": part, "denominator": part}`, where a part is a unit ref
-string, a converted unit, or `{"stat_var": "dcid:..."}`. A mapping holding `numerator` or
+string, a converted unit, or `{"stat_var": "dcid:..."}`. A mapping with `numerator` or
 `denominator` is read as a composed unit, the rule `dfo_frame_grammar.unit_cell_from_json`
 applies. This module bounds each mapping's size and depth and `Frame.build` judges its
-members. A StatVar ref in a unit matches `^dcid:.` and is at most 200 characters, the bound the components catalogue puts on `counted_stat_var`.
+members. A `StatVar` ref in a unit matches `^dcid:.` and is at most 200 characters, the bound the components catalogue puts on `counted_stat_var`.
 `Frame.build` stores a unit string in NFC, which can be longer than the string sent, so the 200
 and 1,024 character bounds on a unit's strings hold for the NFC form too. A converted unit's
 `base_year`, alone or as a side, is within 1900 to 2100, the range the components catalogue
@@ -24,17 +24,17 @@ gives `structured_unit`. A validator checks row and unit key lengths on the raw 
 refuses a mapping under any row key but `unit`, before any cell is parsed, so no error can
 echo an overlong key into its JSON Pointer.
 
-`MAX_ROWS` is a parse-time backstop before per-row validation and authorization. The separate
+`MAX_ROWS` is a parse-time backstop before per-row validation and authorisation. The separate
 `PUBLISH_MAX_ROWS` ceiling is 250,000 rows, checked by `publish_frame` after validation and
-authorization. That ceiling returns `over_ceiling` 422. `MAX_ROWS` returns `request_invalid` 400
+authorisation. That ceiling returns `over_ceiling` 422. `MAX_ROWS` returns `request_invalid` 400
 before `publish_frame` runs.
 
 `Recipe` is the op-spec tree analysis-mcp ran to produce a derived frame. This module checks its
 top-level fields and its `anchor`, and keeps `tree` and `roots` as opaque JSON whose shape
-analysis-mcp owns. Each series the anchor left out must carry coordinates that name it
+analysis-mcp owns. Each observation group the anchor left out must include coordinates that name it
 (`RecipeLeftOutSeries`), since the recipe store keeps a pair's first recipe and every load of
-the frame labels those series. One recipe is at most `MAX_RECIPE_BYTES` (1,000,000) of compact JSON. That is
-the allowance `doors.publish.MAX_PUBLISH_BODY_BYTES` adds to its row bytes for everything in a
+the frame labels those observation groups. One recipe is at most `MAX_RECIPE_BYTES` (1,000,000) of compact JSON. That is
+the limit `doors.publish.MAX_PUBLISH_BODY_BYTES` adds to its row bytes for everything in a
 publish body other than rows and steps, so a recipe never needs more room than the publish body
 already gives it. The same cap applies on the recipe write route.
 
@@ -52,7 +52,7 @@ different list for a chained derivation, so the steps are not checked against it
 `continue_series` step states the fact a continuation is read from, so its `params` must hold
 `method`, a non-empty string, and `periods`, two strings, the first and last period the
 continuing series supplies. A step's `reporters_combined` is dropped, since a read states it
-from the frame's serving run row; the door refuses a posted `reporters_summed` its record would
+from the frame's serving run row. The door refuses a posted `reporters_summed` its record would
 store (`doors.publish._refuse_posted_reporters_summed`). The byte bound
 is the kit's own. The count bound is `description.steps.MAX_COMPUTED_STEPS`, the kit's 64 less the
 two steps a card drawn from the frame adds, so the card's description stays within the kit's
@@ -60,8 +60,8 @@ bound. The largest chain the nine
 analysis operations plausibly produce is 17 steps and 42,343 bytes: eight labelled retrievals,
 one summing 64 variables and choosing among eight sources, then each operation once, with three
 data gaps and a composed unit each, a rank covering 200 entities, and three steps covering 65
-periods. The steps have their own allowance in `MAX_PUBLISH_BODY_BYTES`, since a recipe alone can
-fill the allowance for everything else.
+periods. The steps have their limit in `MAX_PUBLISH_BODY_BYTES`, since a recipe alone can
+fill the limit for everything else.
 """
 
 from __future__ import annotations
@@ -121,8 +121,8 @@ MAX_STEPS = MAX_COMPUTED_STEPS
 _NORMAL_FORM_HASH_PATTERN = r"^rnf_[0-9a-f]{32}$"
 _REPLAY_KEY_PATTERN = r"^rpk_[0-9a-f]{32}$"
 
-# Columns that name no series. A left-out series' coordinates must hold `stat_var` or a column
-# outside these, the columns `assembler.bind.series_label` labels a series by.
+# Columns that name no observation groups. A left-out series' coordinates must have `stat_var` or a column
+# outside these, the columns `assembler.bind.series_label` labels an observation group by.
 _UNNAMING_COLUMNS = frozenset(
     {
         TIME_PERIOD_COLUMN,
@@ -167,7 +167,7 @@ _RowScalar = _CellText | int | float | bool | None
 _UnitMapping = Annotated[dict[str, _RowScalar], Field(max_length=MAX_UNIT_ENTRIES)]
 _UnitStatVarRef = Annotated[str, Field(pattern=r"^dcid:.", max_length=MAX_UNIT_STAT_VAR_CHARS)]
 _StatVarPart = Annotated[dict[str, _UnitStatVarRef], Field(max_length=1)]
-# Each discriminator picks one arm from the value's shape, so an error names the member at
+# Each discriminator picks one arm from the value's shape, so an error identifies the member at
 # fault. Arm tags differ from every unit member name, which keeps them out of the JSON Pointer.
 _UnitPart = Annotated[
     Annotated[_CellText, Tag("unit_ref_part")]
@@ -203,7 +203,7 @@ def _bound_keys(keys: Iterable[object], *, kind: str) -> None:
 
 def _bound_unit_values(unit: object) -> None:
     """Refuses a unit, or a side of a composed unit, that the components catalogue cannot
-    carry: a unit ref or StatVar ref whose NFC form exceeds its bound (`MAX_CELL_CHARS`,
+    include: a unit ref or `StatVar` ref whose NFC form exceeds its bound (`MAX_CELL_CHARS`,
     `MAX_UNIT_STAT_VAR_CHARS`), and a converted unit whose `base_year` is outside
     `CATALOGUE_UNIT_BASE_YEARS`."""
     composed = isinstance(unit, dict) and _COMPOSED_UNIT_KEYS & unit.keys()
@@ -297,7 +297,7 @@ def _continuation_params(params: Mapping[str, object]) -> bool:
 
 def _kit_refusal(error: StepsError, steps: list[Step]) -> ValueError | ValidationError:
     """Restates the kit's structure refusal. The byte bound is refused at `steps`, and a value
-    JSON cannot carry at `steps` with the kit's reason. Any other rule on the whole list, such
+    JSON cannot include at `steps` with the kit's reason. Any other rule on the whole list, such
     as the kit's count bound, which `MAX_STEPS` keeps out of reach, is refused at `steps` under
     the kit's reason. A step's refusal is located under `steps` at the member it names: the
     repeated id, a compare's missing or mismatched `sides`, or the first input that names no
@@ -546,7 +546,7 @@ class Recipe(BaseModel):
 
     def stored_body(self) -> dict[str, Any]:
         """The recipe as the store keeps it: its JSON, without `left_out` when it has none and
-        without `frozen` when it holds no mark, so a recipe a client publishes is stored as
+        without `frozen` when it has no mark, so a recipe a client publishes is stored as
         posted."""
         exclude = {
             name
@@ -685,7 +685,7 @@ class PublishFrameRequest(BaseModel):
     def _check_step_structure(cls, value: list[Step] | None) -> list[Step] | None:
         """Refuses steps that break the `spec-kit` repository's structure rules
         (`dfo_descriptions.check_steps`) in their stored form: a value JSON
-        cannot carry (a lone surrogate, a non-finite number or an integer past 2**53), more than
+        cannot include (a lone surrogate, a non-finite number or an integer past 2**53), more than
         `MAX_STEPS_BYTES` of RFC 8785 canonical JSON, or the first step whose id repeats an
         earlier one, whose input names neither an earlier step nor a version, or, for a compare,
         whose `sides` are missing or keyed by other roles than its inputs, at a pointer to that
@@ -703,7 +703,7 @@ class PublishFrameRequest(BaseModel):
     def _check_version_refs_are_retrieved(cls, value: list[Step] | None) -> list[Step] | None:
         """Refuses the first version reference anywhere but a `retrieve` step's `input`, at a
         pointer to it, then steps that retrieve no version, at `steps`. Every version the steps
-        name is then one the record's inputs hold, and the record holds at least one input."""
+        name is then one the record's inputs hold, and the record has at least one input."""
         if value is None:
             return value
         retrieved = False
@@ -734,7 +734,7 @@ class PublishFrameRequest(BaseModel):
     def _drop_posted_reporters_combined(cls, value: list[Step] | None) -> list[Step] | None:
         """The steps with no `reporters_combined`, which a read states from the frame's serving
         run row (`description_record.served_record`), so a stored count is read by nothing.
-        A client republishing the steps a description states may carry it, and is accepted."""
+        A client republishing the steps a description states may include it, and is accepted."""
         if value is None:
             return value
         return [

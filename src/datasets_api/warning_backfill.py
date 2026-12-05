@@ -1,25 +1,25 @@
 """Rewrite the stored member sentences of `coverage_below_scope` into counts and fields.
 
 A group mint once named the members its facet election did not count in one sentence,
-"No observations were served for dcid:a, dcid:b and 3 more, which hold none at the observation
+"No observations were served for dcid:a, dcid:b and 3 more, which have none at the observation
 period the other members serve" (`dataset_store.warning_formats.MEMBER_SENTENCE`). A mint now
 classifies them (`group_facets.classify_uncounted`) into those off cadence, those out of the
-requested years and those holding no facet of the elected group, counts each in a sentence of
-its own (`finish.member_sentences`) and names them in `off_cadence_members`,
+requested years and those with no facet of the elected group, gives each category a separate
+count and sentence (`finish.member_sentences`), and names them in `off_cadence_members`,
 `out_of_window_members` and `unserved_members` beside `member_count` (`finish.member_fields`).
-This task rewrites each stored warning holding the old sentence that way, in the `warnings`
+This task rewrites each stored warning with the old sentence that way, in the `warnings`
 column and in the `warnings` of `immutable_body`, which encodes the same facts for an image
-that reads bodies (`manifest.version_body`); this image reads the column alone
-(`manifest.stored_manifest`). It selects a row whose column or body holds the old sentence and
-rewrites each of the two from its own stored value, so a body that differs from its column is
+that reads bodies (`manifest.version_body`). This image reads the column alone
+(`manifest.stored_manifest`). It selects a row whose column or body has the old sentence and
+rewrites each of the two from its stored value, so a body that differs from its column is
 rewritten as it stands. It rewrites no other format: `datasets-maintenance rewrite-warnings`
 (`dataset_store.warning_formats.rewrite_old_formats`) rewrites the rest.
 
 For one version row, the old sentence names the first five members it left out, in the
-trace's dcid order, and counts K in all. The members holding no observation are those the
+trace's dcid order, and counts K in all. The members with no observation are those the
 trace records with an `observation_count` of 0. The task probes every member's facets as the
 mint did (`facets.probe_collection_candidates`, under the definition's read scope), each
-request carrying the dataset the trace's provenance selection elected when the code index
+request with the dataset the trace's provenance selection elected when the code index
 resolves the definition (`facets.dataset_candidates`), and rebuilds the mint's selections
 from `trace.facets` and `trace.continuations` as every trace reader reads them
 (`continued_series.continued_series_of_trace`) and its window, an open end closed at the year
@@ -27,8 +27,8 @@ the row was recorded. Each zero-count member is classified as the mint classifie
 (`group_facets.classify_uncounted`). The K members left out are the named ones and, for the
 rest, the zero-count members after the last named one in dcid order, those with a jointly
 matching facet first, since the old sentence named only such members. Each of the K is off
-cadence, out of the window, or, when it holds no facet of the elected dataset at all, out of
-the window, which a member the graph no longer holds is (`gone`). Every zero-count member the
+cadence, out of the window, or, when it has no facet of the elected dataset at all, out of
+the window, which a member the graph does not contain is (`gone`). Every zero-count member the
 classifier calls unserved is named under `unserved_members`, as a mint names each, whether or
 not it is one of the K. An out-of-window member is dropped when the group reads its absence
 as zero in every year of the trace's applied window (`generation.absent_zero_members`), as a
@@ -36,12 +36,12 @@ mint drops it. A warning whose
 member sentences all drop keeps its other sentences (`emptied`), and is dropped when a mint
 would not write it (`finish.writes_coverage_below_scope`, `dropped`).
 
-Each copy is read on its own. A copy holding a warning that is no object or a
+Each copy is read independently. A copy with a warning that is no object or a
 `coverage_below_scope` warning that is no `WarningModel` cannot be read, so it is left as stored
 and its row is refused for good (`malformed_warning`) with one failed line naming each such
-copy; the other copy is still rewritten when it holds the old sentence, and the row then counts
+copy; the other copy is still rewritten when it has the old sentence, and the row then counts
 as rewritten too. A row is refused for good (`permanent`) when it cannot be rewritten from what
-it stores: a copy that cannot be read, no definition or trace, a named member the trace says served
+it stores: a copy that cannot be read, no definition or trace, a named member the trace indicates served
 observations, fewer zero-count members after the last named one than K counts, a composite, an identity
 the adapter refuses,
 a probe over its pair ceiling or refusing its requests, a graph or SDMX read a later read would
@@ -50,9 +50,9 @@ request refused before it was sent, as `SdmxUnsupportedFilterError`, a repeated 
 read still reporting one at its page cap, or dcids the graph omits again when asked for them
 alone), a dataset the code index disagrees with, or a continuation the trace cannot state. The
 last is a method selection the mint's group election continued (`group_facets.group_election`)
-with a method the trace does not name, since the trace names one only when it served a row, so
+with a method the trace does not name, since the trace identifies one only when it served a row, so
 the selection cannot be rebuilt. A permanent refusal follows from the stored row, the graph's
-answer and this image, so every run refuses it again, and its failed line carries a `reason`
+answer and this image, so every run refuses it again, and its failed line includes a `reason`
 code an operator filters by. Any other graph or SDMX read failure, in transport, by timeout or
 with a 5xx, a 3xx, an unreadable 2xx or a status among `TRANSIENT_CLIENT_ERRORS`, a UN read
 recorded as failed beside ours (`origin_catalogue.UnBlockedPlaces.failures`), or a member whose
@@ -73,23 +73,23 @@ run does not fail on every run over rows that will never change.
 Rows come by subject a page at a time (`SelectedRows`), and a probe, or its failure, is kept
 until the subject changes, keyed by its members, the mint's window and the provenance the
 selections dispatch, so the versions of one definition probe once. Each row is written in a
-transaction of its own, and the update holds each copy it writes, the column or the body's
-`warnings`, to what it read there, so a row changed meanwhile is left (`conflicts`). Once the
-run is done, its summary counts the version rows still holding a warning in any old format
-(`legacy_warning_refs`, `warning_formats.count_old_format_rows`), which sets no exit code.
+separate transaction, and the update checks each copy it writes, the column or the body's
+`warnings`, against what it read there, so a row changed meanwhile is left (`conflicts`). Once the
+run is done, its summary counts the version rows still with a warning in any old format
+(`legacy_warning_refs`, `warning_formats.count_old_format_rows`), which does not set any exit code.
 The summary is emitted once the transaction counting `legacy_warning_refs` has committed. A
 count that fails or runs past `warning_formats.count_timeout` leaves the count null, puts the
-summary at `ERROR` with the failure in `count_error`, and sets no exit code either: the rows
+summary at `ERROR` with the failure in `count_error`, and does not set any exit code either: the rows
 are already written, and the next run counts again.
 
 With `dry_run` it does all but the update, writes one `datasets_warning_backfill_row` line per
 row with K and its split, and classifies the rows already in the new format, with member
 fields and no old sentence, the same way, comparing its split with the stored one
 (`new_format`), each filled only with the kinds a mint counts in those fields. That measures
-how far the graph has moved since those rows were written. A row in the new format sets no
-exit code unless it fails with a defect, and one that disagrees or fails to read is logged at
+how far the graph has moved since those rows were written. A row in the new format does not set an
+    exit code unless it fails with a defect, and one that disagrees or fails to read is logged at
 `WARNING`. A row this task rewrote is in the new format, so a
-dry run after a real one counts it under `new_format_rows`; the real run's `rewritten` counts
+dry run after a real one counts it under `new_format_rows`. The real run's `rewritten` counts
 the rows it rewrote.
 """
 
@@ -186,7 +186,7 @@ _DETAIL = MATERIALISE_CODE_CATALOGUE[MEMBER_SENTENCE_CODE][1]
 
 @dataclass(frozen=True)
 class WarningRow:
-    """One version row holding a warning to rewrite or, for a dry run, one in the new format,
+    """One version row with a warning to rewrite or, for a dry run, one in the new format,
     as stored: its `definition` and `trace` are read when the row is handled."""
 
     subject_id: str
@@ -196,15 +196,15 @@ class WarningRow:
     trace: object
     # The `warnings` column, `None` when it is NULL.
     warnings: object
-    # The `warnings` of `immutable_body`, `None` when the body holds none.
+    # The `warnings` of `immutable_body`, `None` when the body has none.
     body_warnings: object
 
 
 # The version rows `select_rows` reads at a time.
 PAGE_ROWS = 100
 
-# The rows holding a `coverage_below_scope` warning with the old member sentence in the column
-# or in the body's `warnings`, and with the third parameter those holding one in the new
+# The rows with a `coverage_below_scope` warning with the old member sentence in the column
+# or in the body's `warnings`, and with the third parameter those with one in the new
 # format, with member fields, in the column.
 _SELECTED = (
     "FROM datasets.version_record WHERE EXISTS (SELECT 1 FROM ("
@@ -224,7 +224,7 @@ _SELECTED = (
 class SelectedRows:
     """The version rows `select_rows` selects, `count` of them when it counted, read in
     primary key order one page of at most `page_rows` at a time, each page in a transaction of
-    its own after the last row of the one before it (a keyset), so a run holds one page
+    its after the last row of the one before it (a keyset), so a run has one page
     whatever the row count and each page reads on through the primary key index. A row a run
     rewrites drops out of the selection, and the keyset never reads before the last row read."""
 
@@ -278,12 +278,12 @@ class SelectedRows:
 def select_rows(
     store: DatasetStore, *, new_format: bool, page_rows: int = PAGE_ROWS
 ) -> SelectedRows:
-    """The version rows holding a `coverage_below_scope` warning with the old member sentence,
-    in the column or the body, and with `new_format` those holding one in the new format, with
+    """The version rows with a `coverage_below_scope` warning with the old member sentence,
+    in the column or the body, and with `new_format` those with one in the new format, with
     member fields, in the column, in primary
     key order, so by subject, and a run keeps the probes of one subject at a time
     (`Readers.probes`).
-    Only their count is read here; the rows are read a page at a time (`SelectedRows`)."""
+    Only their count is read here. The rows are read a page at a time (`SelectedRows`)."""
     with store.transaction() as tx:
         counted = tx.fetch_one(
             f"SELECT count(*) AS count {_SELECTED}",
@@ -319,7 +319,7 @@ class _Member:
     """One member's probe, its candidates as the mint's election read them, and those its
     elected dataset publishes.
 
-    Each candidate of a member provenance of a declared dataset carries the dataset's id
+    Each candidate of a member provenance of a declared dataset includes the dataset's id
     (`facets.read_as_datasets`), as at the mint, so it matches the trace's provenance
     selection, whose ref is that id."""
 
@@ -342,7 +342,7 @@ class _Probed:
 
     @cached_property
     def breadth(self) -> Mapping[str, int] | None:
-        """The series counts ranking the group's election (`group_facets.group_breadth`)."""
+        """The observation-group counts ranking the group's election (`group_facets.group_breadth`)."""
         return group_breadth(
             [self.members[ref].probe for ref in self.stat_vars], window=self.window
         )
@@ -365,7 +365,7 @@ class _Probed:
 @dataclass(frozen=True)
 class Split:
     """The members a warning leaves out, as a mint classifies them, and how many of the K the
-    graph holds no facet of."""
+    graph has no facet of."""
 
     off_cadence: tuple[str, ...]
     out_of_window: tuple[str, ...]
@@ -445,7 +445,7 @@ def run_backfill_warnings(
     `conflict`, which is transient too: at `ERROR` for a defect, a store outage, a conflict
     and a row to rewrite whose read did not complete, and at `WARNING` for a refusal and a
     new-format row whose read did not complete. An update the store fails and
-    `clears_on_retry` calls an outage stops the run; any other failure is the row's own."""
+    `clears_on_retry` calls an outage stops the run. Other failures affect only that row."""
     counts = _Counts()
     subject = None
     outage = False
@@ -469,7 +469,7 @@ def run_backfill_warnings(
             readers.probes.clear()
             subject = row.subject_id
         # A row whose copy cannot be read is refused as one to rewrite, once, and its other
-        # copy is still rewritten when it holds the old sentence.
+        # copy is still rewritten when it has the old sentence.
         task = True
         outage = False
         unreadable: list[_Refused] = []
@@ -498,7 +498,7 @@ def run_backfill_warnings(
                     row, copies.get(_COLUMN, []), readers=readers
                 )
         except Exception as exc:
-            # One row that fails is left as it is; the run carries on with the others unless
+            # One row that fails is left as it is. The run continues with the others unless
             # the store is out.
             outage = isinstance(exc, _Outage)
             transient = outage or isinstance(exc, _Unread)
@@ -530,7 +530,7 @@ def run_backfill_warnings(
             )
         if outage:
             break
-    # The store just failed, so the rows still in an old format go uncounted.
+    # The store only failed, so the rows still in an old format go uncounted.
     return _emit_counted(
         counts, store=None if outage else store, dry_run=dry_run, probes=readers.probe_calls
     )
@@ -539,7 +539,7 @@ def run_backfill_warnings(
 def _emit_counted(
     counts: _Counts, *, store: DatasetStore | None, dry_run: bool, probes: int
 ) -> int:
-    """`_emit_backfilled` with the version rows of `store` still holding a warning in any old
+    """`_emit_backfilled` with the version rows of `store` still with a warning in any old
     format, null when `store` is `None` or the count raises. The line is emitted once the
     count's transaction has committed. A count or commit that raises is emitted at `ERROR`
     with a null count and the failure in `count_error`, and the exit code is the run's alone:
@@ -563,12 +563,12 @@ def _emit_counted(
 
 def _left(rows: SelectedRows | Sequence[WarningRow], position: int) -> int:
     """The rows of `rows` from `position` on, at least the one in hand there: a page read after
-    the count can hold rows the count missed."""
+    the count can have rows the count missed."""
     return max(len(rows) - position, 1)
 
 
 def emit_nothing_backfilled(store: DatasetStore, *, dry_run: bool) -> None:
-    """The `datasets_warnings_backfilled` line of a run that found no row."""
+    """The `datasets_warnings_backfilled` line of a run that did not find any row."""
     _emit_counted(_Counts(), store=store, dry_run=dry_run, probes=0)
 
 
@@ -581,10 +581,10 @@ def _emit_backfilled(
     count_error: str | None = None,
 ) -> int:
     """Emit `counts`, the probes made, whether the run was dry and the version rows still
-    holding an old format (`left`, `None` when the run stopped before counting them or the
+    with an old format (`left`, `None` when the run stopped before counting them or the
     count failed), at `ERROR` when a row is left for a later run or failed unexpectedly or the
     count failed (`count_error`), at `WARNING` when a row was refused, a new-format row failed
-    or disagreed or a row holds an old format, and return how many rows set the exit code."""
+    or disagreed or a row has an old format, and return how many rows set the exit code."""
     unfinished = counts.transient + counts.conflicts + counts.remaining + counts.failed
     measured = counts.permanent or counts.new_format_failed or left
     disagreed = counts.new_format_agreed < counts.new_format_rows - counts.new_format_failed
@@ -614,7 +614,7 @@ _BODY = "body"
 
 
 def _read_copies(row: WarningRow) -> tuple[dict[str, list[_Read]], list[_Refused]]:
-    """Each copy of `row`'s warnings that is a list, by `_COLUMN` and `_BODY`, read on its own
+    """Each copy of `row`'s warnings that is a list, by `_COLUMN` and `_BODY`, read independently
     by `_read_warnings`: the copies it reads, and the refusal of each it cannot, which the
     run leaves as stored."""
     copies: dict[str, list[_Read]] = {}
@@ -647,9 +647,9 @@ def _emit_unreadable(row: WarningRow, unreadable: Sequence[_Refused]) -> None:
 
 
 def _read_warnings(warnings: list[object], *, copy: str) -> list[_Read]:
-    """The warnings of one copy, each a mapping kept as stored, beside its `WarningModel` when
-    it is of `MEMBER_SENTENCE_CODE` (`None` otherwise). Raises `_Refused` for a copy holding
-    any other, which every run would read alike; the other copy is read apart."""
+    """Read one copy's stored warning mappings. Attach a `WarningModel` only to entries
+    with `MEMBER_SENTENCE_CODE`. Raise `_Refused` for a non-mapping or an invalid matching
+    warning. The other copy is read separately."""
     read: list[_Read] = []
     for position, warning in enumerate(warnings):
         if not isinstance(warning, Mapping):
@@ -688,10 +688,10 @@ def _backfill_row(
     counts: _Counts,
     clears_on_retry: Callable[[BaseException], bool],
 ) -> None:
-    """Rewrite each warning holding the old member sentence in each of `row`'s copies
-    (`copies`, as `_read_copies` reads them), each copy from its own stored warnings, and
-    update the copies that hold one unless `dry_run` or a copy changed since it was read. A
-    sentence both copies hold is split once."""
+    """Rewrite each warning with the old member sentence in each of `row`'s copies
+    (`copies`, as `_read_copies` reads them), each copy from its stored warnings, and
+    update the copies that have one unless `dry_run` or a copy changed since it was read. A
+    sentence both copies contain is split once."""
     trace = _trace(row)
     splits: dict[tuple[tuple[str, ...], int], Split] = {}
     dropped: set[str] = set()
@@ -745,7 +745,7 @@ def _backfill_row(
                 new_format=False,
                 reason=None,
                 refused=False,
-                # A rerun reads the changed row again; `conflicts` counts it apart.
+                # A rerun reads the changed row again. `conflicts` counts it apart.
                 transient=True,
                 conflict=True,
                 error="the row's warnings changed after they were read",
@@ -764,7 +764,7 @@ def _update(
     *,
     clears_on_retry: Callable[[BaseException], bool],
 ) -> Mapping[str, object] | None:
-    """Write each copy of `written`, by `_COLUMN` and `_BODY`, to `row` while each still holds
+    """Write each copy of `written`, by `_COLUMN` and `_BODY`, to `row` while each still matches
     what was read, and return the row's key, or `None` when one changed. Raises `_Outage` when
     the store fails as `clears_on_retry` says an outage does."""
     assignments: list[str] = []
@@ -820,7 +820,7 @@ def _unwritten(
 ) -> bool:
     """Whether a mint would write no `coverage_below_scope` for the stored `warning` once
     `split` replaces its old sentence `match` (`finish.writes_coverage_below_scope`). Its
-    window was clamped when the trace says so, and an entity went unserved when the warning
+    window was clamped when the trace indicates so, and an entity went unserved when the warning
     names one in its fields or its message states anything past the catalogue detail and the
     old sentence but the countries-fallback sentence, which says the request was served the
     countries with data."""
@@ -859,8 +859,8 @@ def _new_format_row(row: WarningRow, read: list[_Read], *, readers: Readers) -> 
         refs = [
             cast(str, ref) for counted in stored for ref in cast("list[object]", counted["refs"])
         ]
-        # Each field names its first five in the mint's order; the sentence named the first
-        # five in the trace's dcid order across both kinds, which those fields hold.
+        # Each field identifies its first five in the mint's order. The sentence named the first
+        # five in the trace's dcid order across both kinds, which those fields have.
         order = [cast(str, entry["ref"]) for entry in _resolved(trace)]
         named = sorted(refs, key=lambda ref: order.index(ref) if ref in order else len(order))[
             :MAX_COUNTED_REFS
@@ -963,7 +963,7 @@ def _split(
     )
     # The old sentence named members with a jointly matching facet, so those fill the count
     # first, each part in dcid order. A mint's fields count only the kinds it names, and no
-    # member out of the window that the group reads as zero in every requested year; fewer
+    # member out of the window that the group reads as zero in every requested year. Fewer
     # of those than the fields count is the graph's movement, which the comparison reports.
     matched = [
         ref
@@ -975,8 +975,8 @@ def _split(
     left_out = [*named, *[*matched, *rest][: count - len(named)]]
     return Split(
         off_cadence=tuple(ref for ref in left_out if kinds[ref] == "off_cadence"),
-        # A member holding no facet of the elected dataset was named as the old sentence named
-        # it, and holds no observation in the requested years.
+        # A member with no facet of the elected dataset was named as the old sentence named
+        # it, and has no observation in the requested years.
         out_of_window=tuple(
             ref for ref in left_out if kinds[ref] in ("out_of_window", None) and ref not in zero
         ),
@@ -986,8 +986,8 @@ def _split(
 
 
 def _applied_window(trace: Mapping[str, object]) -> AppliedWindow | None:
-    """The mint's applied window, from `trace.applied_window`, `None` when the trace holds
-    none."""
+    """The mint's applied window, from `trace.applied_window`, or `None` when the trace
+    contains no applied window."""
     entry = trace.get("applied_window")
     if not isinstance(entry, Mapping):
         return None
@@ -1021,12 +1021,12 @@ def _continuation_stated(selections: Mapping[str, FacetSelection], probed: _Prob
     `trace.continuations` names a continuing method only when it served a row, so a trace
     naming none leaves a continuation that served none unknown. The group's election is
     rebuilt from the selections and the probed members' candidates in trace order
-    (`_Probed.election`), ranked by their series under the window as the mint ranked them
+    (`_Probed.election`), ranked by their observation groups under the window as the mint ranked them
     (`_Probed.breadth`).
     The job binds no whole-variable breadth reader (`facets.bound_variable_breadth`), so a
     single-place tie the mint broke by a variable's whole breadth falls here to the unit's
-    name, and its cadence can differ from the mint's. When no member holds a facet matching
-    every selection any more, the cadence and the served series are gone, and the row is
+    name, and its cadence can differ from the mint's. When no member has a facet matching
+    every selection any more, the cadence and the served observation groups are gone, and the row is
     refused if the mint could have continued them (`_may_continue`)."""
     method = selections.get(_METHOD_AXIS)
     if method is None or method.continued_by is not None:
@@ -1056,12 +1056,12 @@ def _may_continue(
     *,
     window: RequestedWindow,
 ) -> bool:
-    """Whether the mint could have continued a served series of `selections` that the graph no
-    longer holds with one of `candidates`: its method selection is continuable
-    (`facets.continues_selection`), and a candidate continues a series of the selected method,
-    source and unit (`facets.continuing_candidates`) whose end is unknown, so no year bounds
-    it. Where no source or unit is selected, each one the candidates carry is tried, a source
-    as the provenance axis reads it (`facets.facet_axis_value`)."""
+    """Whether `candidates` include a continuation of the served observation group in
+    `selections`: the method selection must be continuable (`facets.continues_selection`), and
+    a candidate must continue an observation group of the selected method, source and unit
+    (`facets.continuing_candidates`) whose end is unknown, so no year bounds it. Where no
+    source or unit is selected, each candidate value is tried, with source read as the
+    provenance axis (`facets.facet_axis_value`)."""
     method = selections.get(_METHOD_AXIS)
     if method is None or not continues_selection(method):
         return False
@@ -1096,7 +1096,7 @@ def _probed(
     selections: Mapping[str, FacetSelection],
     readers: Readers,
 ) -> _Probed:
-    """The `resolved` members' candidates and series counts, probed as the mint probed them,
+    """The `resolved` members' candidates and observation-group counts, probed as the mint probed them,
     or as a probe, or its failure, earlier in the run left them for the same requests: the subject,
     its members, the mint's window and the provenance its selections dispatch, which elects
     each member's dataset (`_request`). A failure kept from an earlier row is raised afresh,
@@ -1155,7 +1155,7 @@ def _probe(
             f"the identity is refused: {type(exc).__name__}: {exc}", reason="identity_refused"
         ) from exc
     except FacetNotAvailableError as exc:
-        # A composite bound to a destination off its component's side holds no rows there.
+        # A composite bound to a destination off its component's side has no rows there.
         raise _Refused(
             f"the composite holds no rows at the bound destination: {exc}",
             reason="facet_not_available",

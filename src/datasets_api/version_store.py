@@ -1,11 +1,11 @@
 """Postgres writers for immutable version records and mutable subject heads.
 
-`LiveVersionRecordWriter` stores a version and its artifact links in one transaction. A version's
-facts go in their own columns (`dataset_store.snapshot.VERSION_FACT_COLUMNS`), and `immutable_body`
-holds the body those facts encode (`datasets_api.manifest.version_body`). Nothing in this image
-reads the column; the writer keeps filling it for any image that decodes version bodies from it.
+`LiveVersionRecordWriter` stores a version and its artefact links in one transaction. A version's
+facts go in their columns (`dataset_store.snapshot.VERSION_FACT_COLUMNS`), and `immutable_body`
+has the body those facts encode (`datasets_api.manifest.version_body`). Nothing in this image
+reads the column. The writer keeps filling it for any image that decodes version bodies from it.
 Version inserts use `ON CONFLICT DO NOTHING`, so records are immutable and retries are idempotent.
-Two facts a version stored before versions held them are filled once, by a later write of the
+Two facts a version stored before versions had them are filled once, by a later write of the
 same version: a published frame's `continuations` (`_write_description`), and the year members
 and member nouns of a dataset version's `coverage` (`_fill_year_coverage`). A later write of a
 version, dataset or computed, also replaces its judged record, the `incomplete_after` and a
@@ -14,25 +14,25 @@ unless an older catalogue build judged it than the stored one's (`_refresh_judge
 replaces an output profile whose labels the graph read could not give with one whose labels were
 read (`_refresh_labelled_profile`).
 Every version insert goes through `_insert_version`, which also writes the version's description
-record (`datasets.description_record`) in the same transaction when the record carries a
+record (`datasets.description_record`) in the same transaction when the record includes a
 `VersionDescriber` (`_record_description`), so a failed record insert rolls the version row back.
 Store errors become `DatasetsStoreUnavailable` after the transaction exits, except a describer's
 `DescriptionDiverges`, which propagates as raised.
 
 `record_version` uses `RETURNING` to report whether its insert created the
 row. Concurrent first writes have one winner, without a racy existence read.
-Every artifact link names the frame read from its file in the transaction that links it
+Every artefact link identifies the frame read from its file in the transaction that links it
 (`_insert_link_name`, `datasets.rendering_name`), keeping a name already on record.
 `record_rendering_names` inserts the names a mint or a poll lists, for files linked before the
 table existed, under the link locks of their versions, and `LiveVersionLister.read_rendering_name`
 reads one back.
-`record_artifact` adds an idempotent rendering in its own transaction, and
+`record_artifact` adds an idempotent rendering in its transaction, and
 `record_replacement_artifact` does the same while copying the references of the digest it
 replaces.
-`write_inventory` writes the inventory rows a serve's stored artifacts owe
+`write_inventory` writes the inventory rows a serve's stored artefacts owe
 (`artifact_store.inventory.write_entry`) in one transaction, and `write_version`
 stores the rest of the serve's write in another: the record and its links, the
-rendered links and collapsed version when the stored record holds the body they
+rendered links and collapsed version when the stored record has the body they
 were rendered from, and the served version read back.
 `LiveVersionLister.list_versions` reads a subject's versions by `recorded_at`, newest first,
 each with the renderings of the files linked under it. Its second statement selects and orders
@@ -47,7 +47,7 @@ does. `read_frame_stat_vars`, `record_frame_stat_vars`, `read_sum_refused` and
 (`datasets.version_stat_vars`, `datasets.version_sum_refusal`), each insert leaving a row
 already there.
 
-An artifact link keeps its digest while that digest is servable, and a new rendering under
+An artefact link keeps its digest while that digest is servable, and a new rendering under
 the same key replaces it once it is not (`_insert_artifact`). A link under a derived version
 records every raw head a write of its version was rendered from
 (`datasets.version_artifact_head`), with the code index and render format the last such write
@@ -60,13 +60,13 @@ digest a concurrent re-render is unlinking.
 `rendering_key` hashes sorted JSON options, giving equivalent mappings the
 same key. Definition retrieval uses the same function.
 
-`subject_head` holds two timestamps. `confirmed_at` is when a freshness check or materialisation
+`subject_head` has two timestamps. `confirmed_at` is when a freshness check or materialisation
 last confirmed the stored `content_version` current. `materialised_at` is when a materialisation
 last wrote it. `LiveHeadStore.advance_head` inserts the run's `datasets.materialisation` row and, in
 the same transaction, sets both timestamps, the run's id and its dependencies, updating a head only
 while it names the run the caller observed (`expected_materialisation_id`, `None` for no head).
 Postgres applies the conflict update under the row lock, so concurrent writers with the same
-expectation have one winner, including two that produce the version the head already holds, and a
+expectation have one winner, including two that produce the version already at the head, and a
 head this store writes names the run that produced its version. A losing writer keeps its run's row.
 A worker run passes its claim as a `HeadFence`, and the same transaction first takes a share lock on
 that `datasets.operation` row and checks it is still `running` at the claim's attempt
@@ -189,7 +189,7 @@ def enriched_rendering_key(rendering: Mapping[str, object], enrichment_digest: s
     to a party's kind or whole markers leaves its old link matching no request, and the next
     request re-renders. Any other rendering, and any call with no digest, keys as
     `rendering_key` does. The digest salts the key only. `rendering` itself, which a caller
-    selects an artifact by, never holds it.
+    selects an artefact by, never has it.
     """
     return rendering_key_under(
         rendering,
@@ -212,7 +212,7 @@ def rendering_key_under(
     frame-layout files are written in `render_format` (`versions.RENDER_FORMAT`), sums are
     added by `sum_rule` (`versions.SUM_RULE`) and the flow's party roles are `party_roles`
     (`versions.party_role_names`), as `enriched_rendering_key` keys it. `None` for any of them
-    is the key a file had before keys carried it: no `render_format`, `sum_rule` or
+    is the key a file had before keys included it: no `render_format`, `sum_rule` or
     `party_roles` member. Only a frame-layout file's key (`holds_frame_cells`) depends on
     `render_format`, only a summing rendering's (`sums`) on `sum_rule`, and only a key salted
     with `NO_PARTY_ROLE` on `party_roles`."""
@@ -235,7 +235,7 @@ def current_rendering_keys(
 ) -> tuple[str, ...]:
     """The keys a current file of `rendering` can be linked under while the code index has
     `enrichment_digest`: salted with the digest for a frame with a party role, and with
-    `NO_PARTY_ROLE` for one without. A lookup needs no fact about the frame, since a file is
+    `NO_PARTY_ROLE` for one without. A lookup does not need any fact about the frame, since a file is
     linked under one of the two only. A rendering `carries_party_kind` rejects, and a call
     with no digest, have the one unsalted key."""
     key = enriched_rendering_key(rendering, enrichment_digest)
@@ -253,7 +253,7 @@ def lock_version_links(tx: Transaction, *, subject_id: str, content_version: str
     fill (`_fill_year_coverage`) and party-kind backfill
     (`maintenance.run_backfill_party_kind_coverage`) for one version, until it ends.
 
-    Run it as its own statement before the statement it guards. Under READ COMMITTED the next
+    Run the advisory lock in a separate statement before the guarded write. Under READ COMMITTED the next
     statement then takes its snapshot after the lock, so it sees every row a previous holder
     committed. A link upsert sees the pinned location a completed pin wrote, and a pin sees a
     replacement a completed upsert wrote.
@@ -293,7 +293,7 @@ def insert_move_facts(
 
 
 class ArtifactLinkMissing(Exception):
-    """The link `_insert_artifact` just upserted is not there inside its own transaction. The
+    """The link `_insert_artifact` only upserted is not there inside its transaction. The
     store broke its contract, so a retry cannot help: it propagates as raised, not as
     `DatasetsStoreUnavailable`, and answers 500."""
 
@@ -314,7 +314,7 @@ def _insert_artifact(
     head_content_version: str | None = None,
     code_index_stamp: str | None = None,
 ) -> str:
-    """Link `artifact` under its rendering key and return the digest the link holds. An existing link is kept while its digest has
+    """Link `artifact` under its rendering key and return the digest the link has. An existing link is kept while its digest has
     a servable location, so a version lists the same bytes under one key for as long as they
     can be served. A link whose digest has none is replaced: re-rendered bytes can differ once
     the graph metadata a bundle reads has changed, and a stale link would otherwise hide them
@@ -331,18 +331,18 @@ def _insert_artifact(
     a link no pin has completed for yet, whose pin then refuses.
 
     `head_content_version` names the raw version `artifact` was rendered from, for a link under
-    a derived version. The link records it beside the heads it holds
+    a derived version. The link records it alongside the stored heads
     (`datasets.version_artifact_head`), whether the upsert kept the old digest or not, since
     either way a rendering from that head made this version. A link written with none keeps the
-    heads it holds. `code_index_stamp` is the stamp of the code index and render format the
+    stored heads. `code_index_stamp` is the stamp of the code index and render format the
     file was rendered under (`versions.rendering_stamp`), which the head's row records, with the
     sum rule for a summing rendering (`versions.link_stamp`), in place of the one an earlier
-    write left; a write with none leaves the row's as it is.
+    write left. A write with none leaves the row's as it is.
 
     `artifact.move_facts`, the row of the facts its render read, is inserted beside the link
     under the digest and key it names (`insert_move_facts`), keeping a row already stored: a
     row is final for its key, so whichever render or refill wrote it first, the same bytes
-    under the same key hold the same facts. The link's own `move_facts` column is left as it
+    under the same key have the same facts. The link's `move_facts` column is left as it
     is.
 
     The frame read from the linked file is named in the same transaction
@@ -427,9 +427,9 @@ def _insert_link_name(
     link's enrichment digest, the `enrichment_stamp` its manifest entry states, unless that is
     `NO_PARTY_ROLE`. The first link or mint to write a name dates it.
 
-    `_insert_artifact` holds the version's link lock (`lock_version_links`) here, and the mint
+    `_insert_artifact` runs with the version's link lock acquired (`lock_version_links`) here, and the mint
     and poll repair (`LiveVersionRecordWriter.record_rendering_names`) takes the lock of every
-    version it names before it inserts, so every writer of a name holds its version's lock
+    version it names before it inserts, so every writer acquires that version lock
     first and the name rows of one version are written by one transaction at a time."""
     stamp = artifact.enrichment_digest
     name = link_name(
@@ -469,9 +469,9 @@ def _insert_version(
     now: datetime,
     judged_built_at: datetime | None = None,
 ) -> bool:
-    """Insert `record` and link its artifacts, each under the head a derived record was
+    """Insert `record` and link its artefacts, each under the head a derived record was
     rendered from (`base_content_version`). `True` when this call created the row.
-    `judged_built_at` is the build that judged this write's own record (`VersionWrite`), which
+    `judged_built_at` is the build that judged this write's record (`VersionWrite`), which
     orders the reads a rebuild stores on a version already on record
     (`_refresh_rebuilt_reads`). A version already on record whose profile's labels were not
     read takes `record`'s profile when its labels were (`_refresh_labelled_profile`), and one
@@ -525,7 +525,7 @@ def _refresh_reporter_verdict(tx: Transaction, record: VersionRecord) -> None:
     before versions counted their reporters, which the backfill leaves, takes its verdict when
     a mint renders it again. The verdict replaces the stored reporter warning in the
     `warnings` column and in the `warnings` of `immutable_body` (`with_verdict_in_place`), and
-    the stamp is written with it, so the two never disagree. A record carrying no key counted
+    the stamp is written with it, so the two never disagree. A record including no key counted
     no verdict and changes nothing. It runs under the version's link lock, as
     `_fill_year_coverage` does, and reads the row `FOR UPDATE`, so a warnings rewrite another
     writer commits meanwhile is read and kept rather than written over."""
@@ -534,8 +534,8 @@ def _refresh_reporter_verdict(tx: Transaction, record: VersionRecord) -> None:
         return
     key = (record.subject_id, record.content_version)
     lock_version_links(tx, subject_id=record.subject_id, content_version=record.content_version)
-    # The row lock holds off every other writer of the warnings between this read and the
-    # write below: the format rewrite and the backfills take no link lock.
+    # The row lock blocks every other writer of the warnings between this read and the
+    # write below: the format rewrite and the backfills do not take any link lock.
     row = tx.fetch_one(
         "SELECT reporter_policy_key, warnings, immutable_body -> 'warnings' AS body_warnings "
         "FROM datasets.version_record WHERE subject_id = %s AND content_version = %s "
@@ -600,11 +600,11 @@ def _fill_year_coverage(tx: Transaction, record: VersionRecord) -> None:
 
 
 def _refresh_judged_record(tx: Transaction, record: VersionRecord) -> None:
-    """Store the judged record `record` holds on its version, already on record, in place of
+    """Store the judged record `record` has on its version, already on record, in place of
     the stored one when they differ: its `incomplete_after` and, for a dataset version, the
     `held_back` runs of its `coverage`, judged together (`manifest.judged_record`). A dataset
     version's record is as its later mint judged it (`ManifestFacts.incomplete_after`), and
-    a derived version's copies its base's; a computed version's is as its republish derived it
+    a derived version's copies its base's. A computed version's is as its republish derived it
     from its inputs' records (`FrameLineage.incomplete_after`) and states no runs. A write
     that could not judge it (`None`) changes neither member. The frame's rows are the same, so
     only the partial periods its sources mark can differ: a version recorded before versions
@@ -678,20 +678,20 @@ def _refresh_rebuilt_reads(
     """Store on `record`'s version, already on record, the reads of the frame that a rebuild
     makes again: the members its trace resolved (`resolved_stat_vars`) and the rows its
     coverage counts (`rows`), each where `record` states it and the stored record differs. A
-    rebuild of the same frame reads both afresh, so a record written before traces carried the
+    rebuild of the same frame reads both afresh, so a record written before traces included the
     members, or one whose row count misstates the frame, stops refusing the renders it reads
     them for (`current.plan_stored_render`) once its version is rebuilt. The `trace` and
     `coverage` columns and the same keys of `immutable_body` take the refreshed values, and
     every other key is kept as it stands, under the version's link lock, as
     `_fill_year_coverage` writes them. A version that takes `record`'s members takes, in its
-    stored output profile, `record`'s word on whether every StatVar of the frame is among them
+    stored output profile, `record`'s word on whether every `StatVar` of the frame is among them
     (`manifest.with_stat_vars_within_trace`), since the stored word was said of the members
     they replace.
 
     Writers are ordered as `_refresh_judged_record` orders them, by the catalogue build that
-    judged each write, here the build that judged this call's own record (`judged_built_at`,
+    judged each write, here the build that judged this call's record (`judged_built_at`,
     `VersionWrite.judged_built_at`, `None` when it judged none), never the stored judgement
-    `record` may carry: against a stored judgement of a known build, a write judged by no known
+    `record` may include: against a stored judgement of a known build, a write judged by no known
     build or by an older one leaves the stored reads standing, so an instance still bound to
     the previous build during a rollout, or one whose catalogue judged nothing, cannot write
     its reads back over a newer image's. A version no known build judged has no order to keep,
@@ -781,16 +781,16 @@ def _refresh_labelled_profile(tx: Transaction, record: VersionRecord) -> None:
 def _record_description(
     tx: Transaction, record: VersionRecord, *, created: bool, now: datetime
 ) -> None:
-    """Write the version's description record once, and settle the one it holds.
+    """Write the version's description record once, and settle the stored record.
 
     A version without a record gets the one `record.describer` builds from the version as
     stored, so a write that found the row already there describes the stored facts and frame,
     the frame named by the hash its row records. A version recorded before frame hashes takes
     the hash on `record`. Only `PublishDescriber` reads that hash, and the publish door matches
-    the stored frame to it before it records (`_recorded_frame_matches`); every writer since
-    records a hash, so a row a concurrent writer inserted carries its own. A version holding a
-    record, including one a concurrent writer inserted first, gets the late fields the describer
-    settles, and, when they fill any member, the continuations they carry on its version row
+    the stored frame to it before it records (`_recorded_frame_matches`). Every writer since
+    records a hash, so a row inserted by a concurrent writer keeps its hash. The describer
+    adds late fields to the version record, including one a concurrent writer inserted first.
+    If those fields fill any member, the version row also records their continuations
     (`LateFields.continuations`). A describer that raises anything but `DescriptionDiverges` has
     a defect: it is logged and the version is stored without touching its record, before any
     record statement runs, so the transaction stays sound. When a concurrent writer filled them
@@ -846,7 +846,7 @@ def _write_description(
             return
         if built is None or insert_description(tx, built, recorded_at=now):
             return
-        # A concurrent writer recorded the version first, or a later image holds a record of
+        # A concurrent writer recorded the version first, or a later image has a record of
         # a later schema version, which this image neither reads nor settles.
         stored = read_description(tx, **key)
         if stored is None:
@@ -1050,7 +1050,7 @@ class LiveVersionRecordWriter:
         """See `VersionRecordWriter.store_derived_facts`. The record is upserted as the row of
         the stamp it names in `datasets.move_facts`, with `manifest_models.DERIVED_JUDGED`,
         while the version links the file, read under `lock_version_links`, which every link
-        write takes (`_insert_artifact`), and returned as the row holds it after this write."""
+        write takes (`_insert_artifact`), and returned as the row has it after this write."""
         stamp = str(move_facts["stamp"])
         failure: str | None = None
         sqlstate: str | None = None
@@ -1133,8 +1133,8 @@ class LiveVersionRecordWriter:
         replaces: str,
         frame_sha256: str | None = None,
     ) -> None:
-        """Link `artifact` and copy every `artifact_reference` row the version holds on the
-        `replaces` digest, live or removed, to it, in one transaction. A converted artifact then
+        """Link `artifact` and copy every `artifact_reference` row the version has on the
+        `replaces` digest, live or removed, to it, in one transaction. A converted artefact then
         counts as referenced exactly as the one it replaces, by `reconciliation.sweep` and by
         anything else that reads references per digest. `frame_sha256`, when given, is set as
         the version's frame hash in the same transaction if the version records none, so a
@@ -1180,7 +1180,7 @@ class LiveVersionRecordWriter:
         row, so the first link or mint to write a name dates it.
 
         The transaction first takes the link lock (`lock_version_links`) of every version the
-        names hold, in `(spec_id, content_version)` order, as a link write holds its version's
+        names hold, in `(spec_id, content_version)` order, as a link write has its version's
         lock while it names the link (`_insert_link_name`). One statement then inserts every
         name, in `(spec_id, frame_version)` order. Two repairs take their locks in one order, and
         a repair and a link write meet on the version lock before either touches a name row."""
@@ -1285,7 +1285,7 @@ def _placeholders(count: int) -> str:
 
 
 class _ServedIdFailed(Exception):
-    """Carries an exception `read_stored_heads`' `served_id` raised out of its transaction, so
+    """Includes an exception `read_stored_heads`' `served_id` raised out of its transaction, so
     it reaches the caller as raised and not as a store failure."""
 
     def __init__(self, error: Exception) -> None:
@@ -1316,9 +1316,9 @@ def _listed_versions(
     linked: Sequence[Mapping[str, object]],
     role_columns: Mapping[str, Sequence[str]],
 ) -> list[ListedVersion]:
-    """The versions `rows` hold, in their order, each with the renderings `linked` holds for
-    its content version, in theirs, and whether its frame holds a party role, read from the
-    role columns `role_columns` holds for it (`_listed_holds_party_role`)."""
+    """The versions `rows` have, in their order, each with the renderings in `linked` for
+    its content version, in theirs, and whether its frame has a party role, read from the
+    its role columns in `role_columns` (`_listed_holds_party_role`)."""
     renderings: dict[str, list[Mapping[str, object]]] = {}
     party_free: set[str] = set()
     for link in linked:
@@ -1370,7 +1370,7 @@ def _servable_page_query(
 ) -> tuple[str, tuple[object, ...]]:
     """The statement and parameters reading the page of `subjects`' unrevoked versions after
     `after`, newest first, with `content_version` ordering versions recorded at one instant.
-    Each row names the subject whose record it reads.
+    Each row identifies the subject whose record it reads.
 
     One subject reads its rows through `version_record_recency` (migration 0037): the primary
     key makes `content_version` unique within a subject, so no choice is needed, and the row
@@ -1628,7 +1628,7 @@ class LiveVersionLister:
             raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
 
     def read_frame_stat_vars(self, subject_id: str, content_version: str) -> list[str] | None:
-        """The version's `datasets.version_stat_vars` row's StatVars, else `None`."""
+        """The version's `datasets.version_stat_vars` row's statistical variables, else `None`."""
         row = self._root_read_statement(
             "reading the StatVars",
             subject_id,
@@ -1844,7 +1844,7 @@ class LiveVersionLister:
 
 def _stored_role_columns(rows: Sequence[Mapping[str, object]]) -> dict[str, Sequence[str]]:
     """The role columns of the output profile each of `rows` stored, by content version. `rows`
-    hold one record per content version."""
+    have one record per content version."""
     return {
         cast(str, row["content_version"]): cast("Sequence[str]", row["role_columns"])
         for row in rows
@@ -1853,7 +1853,7 @@ def _stored_role_columns(rows: Sequence[Mapping[str, object]]) -> dict[str, Sequ
 
 
 # A head's columns with its fingerprint kept only while its run produced its version,
-# whether its version's record holds a profile whose labels were not read, and the record's
+# whether its version's record has a profile whose labels were not read, and the record's
 # coverage, whose applied window `_head` reads.
 _JUDGED_HEADS = (
     "SELECT h.subject_id, h.content_version, h.confirmed_at, h.materialised_at, "
@@ -1901,7 +1901,7 @@ def _insert_materialisation(
 
 
 def _holds_fence(tx: Transaction, fence: HeadFence) -> bool:
-    """Whether the fence's operation is still `running` at its attempt, holding a share lock on
+    """Whether the fence's operation is still `running` at its attempt, with a share lock on
     the row until the transaction ends. Under READ COMMITTED a lock that waited on a claim's
     update re-checks the committed row, so a claimed row reads as lost."""
     row = tx.fetch_one(
@@ -1919,7 +1919,7 @@ def _judged_head(tx: Transaction, subject_id: str) -> Mapping[str, object] | Non
 
 
 def _head(subject_id: str, row: Mapping[str, object]) -> SubjectHead:
-    """The head a `_JUDGED_HEADS` row holds."""
+    """The head a `_JUDGED_HEADS` row has."""
     labels_incomplete = row.get("labels_incomplete")
     return SubjectHead(
         subject_id=subject_id,
@@ -2197,13 +2197,13 @@ def delete_aged_sum_refusals(
     batch_size: int = 1_000,
 ) -> int:
     """Delete the `datasets.version_sum_refusal` rows recorded more than `older_than` ago, so
-    the table holds the refusals of that window alone. A read after its row is gone folds the
+    the table has the refusals of that window alone. A read after its row is gone folds the
     sum once more and records it again (`LiveVersionLister.record_sum_refused`). Each batch of
-    at most `batch_size` rows commits in its own transaction, and the run stops at the first
+    at most `batch_size` rows commits in its transaction, and the run stops at the first
     short batch. Returns the number of rows deleted.
 
     Raises:
-        DatasetsStoreUnavailable: A batch failed; the batches before it stay deleted.
+        DatasetsStoreUnavailable: A batch failed. The batches before it stay deleted.
     """
     cutoff = now() - older_than
     sql = (

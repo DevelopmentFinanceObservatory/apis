@@ -4,31 +4,31 @@ The digest names a frame's output alone: its values, with the variable, members,
 unit each belongs to. Its document is the RFC 8785 (JCS) form of
 `{"digest_version": "out2", "columns", "rows"}`, where `columns` are `stat_var`, then the
 frame's role columns in the frame's order, then `time_period`, `value` and `unit`, and each row
-holds the frame row's cells in those columns. A unit cell is its JSON form with
+has the frame row's cells in those columns. A unit cell is its JSON form with
 `recipe` dropped from every unit-request object, in the cell itself and in either part of a
-composed unit. The rows are sorted by the UTF-8 bytes of their own JCS form, and a repeated row
+composed unit. The rows are sorted by the UTF-8 bytes of their JCS form, and a repeated row
 stays. The digest is `out_` and the first 32 hex digits of the SHA-256 of the document.
 
 The facet columns (`measurementMethod`, `provenance`) and `status` stay out, so a source
 imported again or a conversion recipe revised moves no digest while no number moves. `stat_var`
-stays in, so two frames holding the same values under different variables hold different
-outputs.
+stays in, so two frames with the same values under different variables produce different
+digests.
 
-A role cell is hashed as the frame holds it. A decoded `stat_var_<code_system>` cell holds the
+A role cell is hashed as the frame has it. A decoded `stat_var_<code_system>` cell has the
 code's dcid (`datasets_api.decode`), so a relabelled code moves no digest, and a frame whose
-cells hold labels hashes to another digest than the same frame holding dcids.
+cells have labels hashes to another digest than the same frame containing dcids.
 
 `compare`, `sum_of`, `share_of` and `quotient_of` write their rows under a variable of their
 own, spelt `dcid:` and the step's `ops_` id, which hashes the versions the step read and the
 engine that ran it. The digest reads that variable under a name built from what was computed
 (`minted_variable_names`): `mv_` and the first 32 hex digits of the SHA-256 of the JCS form
-of `{"verb": ..., <slot>: [...]}`, each frame slot of the step holding the sorted names of the
-variables its input carries. A root carries its frame's `stat_var` values, `filter`,
-`aggregate`, `rank` and `growth` carry their input's, `join` the union of its inputs', and a
-minting step its own name. So equal computations over equal variables share a digest across
+of `{"verb": ..., <slot>: [...]}`, each frame slot of the step with the sorted names of the
+variables its input includes. A root includes its frame's `stat_var` values, `filter`,
+`aggregate`, `rank` and `growth` include their input's, `join` the union of its inputs', and a
+minting step its name. So equal computations over equal variables share a digest across
 recipes, engine releases and upstream rebuilds that move no number, and a step with its sides
-swapped holds another. A name is 35 characters at any depth, since a nested step's document
-holds its inputs' names and not their documents.
+swapped produces another digest. A name is 35 characters at any depth, since a nested step's document
+has its inputs' names and not their documents.
 """
 
 from __future__ import annotations
@@ -59,7 +59,7 @@ _MINTED_PREFIX = "mv_"
 
 def stat_vars(frame: Frame) -> frozenset[str]:
     """The distinct `stat_var` values of `frame`."""
-    # The frame grammar holds no null `stat_var`.
+    # The frame grammar has no null `stat_var`.
     return frozenset(cast("list[str]", frame.table.column(STAT_VAR_COLUMN).unique().to_pylist()))
 
 
@@ -112,7 +112,7 @@ def _named(stat_var: str, names: Mapping[str, str]) -> str:
 
 
 def _document(role_columns: Sequence[str], rows: bytes) -> bytes:
-    """The JCS bytes of the digest document whose `rows` are `rows`: the rows' own JCS forms,
+    """The JCS bytes of the digest document whose `rows` are `rows`: the rows' JCS forms,
     in order, joined by `,`."""
     # JCS orders an object's keys by their UTF-16 code units: `columns`, `digest_version`,
     # `rows`.
@@ -131,7 +131,7 @@ def _document(role_columns: Sequence[str], rows: bytes) -> bytes:
 
 
 def digest_document(*, role_columns: Sequence[str], rows: Sequence[Sequence[object]]) -> bytes:
-    """The JCS bytes of the digest document over `rows`, each holding a frame row's `stat_var`,
+    """The JCS bytes of the digest document over `rows`, each with a frame row's `stat_var`,
     its cells in `role_columns`, then `time_period`, `value` and the unit cell in its JSON
     form."""
     texts = sorted(rfc8785.dumps([*row[:-1], _without_recipe(row[-1])]) for row in rows)
@@ -145,7 +145,7 @@ def _float_text(cell: float | None) -> bytes:
     if cell is None or cell == 0:
         return rfc8785.dumps(cell)
     text = repr(cell)
-    # An exponent holds `e`; `nan` and `inf` hold `n`.
+    # An exponent has `e`. `nan` and `inf` have `n`.
     if "e" in text or "n" in text:
         return rfc8785.dumps(cell)
     return text.removesuffix(".0").encode()
@@ -162,9 +162,8 @@ def _cell_texts(column: pa.ChunkedArray, spell: Callable[[Any], bytes] = rfc8785
 
 
 def output_digest(frame: Frame, names: Mapping[str, str]) -> str:
-    """`out_` and 32 hex digits naming the output of `frame`, each `stat_var` cell spelt
-    `dcid:` and an `ops_` id that `names` holds read as its name there. See the module
-    docstring."""
+    """Return `out_` and 32 hex digits for the output of `frame`. If `names` maps an
+    `ops_` id in a `dcid:`-prefixed `stat_var` cell, hash the mapped name there."""
     role_columns = frame.columns[1 : frame.columns.index(TIME_PERIOD_COLUMN)]
     table = frame.table
     # A row's JCS form is `[`, its cells' JCS forms joined by `,`, and `]`. Each distinct cell
@@ -185,7 +184,7 @@ def output_digest(frame: Frame, names: Mapping[str, str]) -> str:
     cells = [
         _cell_texts(
             table.column(STAT_VAR_COLUMN),
-            # The frame grammar holds no null `stat_var`.
+            # The frame grammar has no null `stat_var`.
             lambda cell: b"[" + rfc8785.dumps(None if cell is None else _named(cell, names)),
         ),
         *(_cell_texts(table.column(name)) for name in (*role_columns, TIME_PERIOD_COLUMN)),

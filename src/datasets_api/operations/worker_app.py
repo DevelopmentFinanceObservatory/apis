@@ -7,7 +7,7 @@ internal ingress and has no problem-details envelope or trace id. Cloud Tasks us
 only. A 2xx ends a delivery. Other statuses retry. Cloud Run concurrency 1 allows one request per
 instance.
 
-The lifespan builds the dependencies every run shares once per process: one artifact store, one
+The lifespan builds the dependencies every run shares once per process: one artefact store, one
 graph client, one SDMX client, the whole-variable breadth reader over the process's facet profile
 cache (`datasets_api.profile_breadth`), and one byte ledger that admits one build at a time
 (`ledger.ByteLedger.single`), which every operation's materialisation reserves from. Each run's
@@ -20,14 +20,14 @@ finds the row past the operation deadline fails it retryable (`OperationStore.ab
 200 without running it. The run's work deadline ends at most `RUN_DEADLINE_SECONDS` after the stored
 `claimed_at`: it is counted on this process's monotonic clock from before the claim call, so neither
 the round trip nor this process's wall clock moves it later. The lease outlasts it by 120 s for the
-writes that started before it; a write whose commit stalls past that margin is the one case that
+writes that started before it. A write whose commit stalls past that margin is the one case that
 lands outside the lease. The operation runs under one origin catalogue build. It is the loaded build
 when it is the one the row names, otherwise the published build
 (`CatalogueService.snapshot_current`), so an operation submitted under a build newer than this
 instance's loaded one runs under the newer admission. A row with no build also takes the published
 build. A failed catalogue read is a transient failure of the claimed attempt. With
 `GRAPH_RELEASE_URI` set, the operation also runs under the release the process serves when the
-delivery arrives, whichever release served its submission, and a release swap holds the run's
+delivery arrives, whichever release served its submission, and a release swap has the run's
 permit.
 
 A run's place in the attempt cap (`DATASETS_OPERATION_MAX_ATTEMPTS`) is the larger of two counts:
@@ -44,10 +44,10 @@ does not also retry the delivery after its 1,680-second backoff. The retry after
 first run is due `DATASETS_OPERATION_RETRY_DELAY_SECONDS` (60) ahead, and every later one
 `DATASETS_OPERATION_RETRY_LATER_DELAY_SECONDS` (900) ahead, so three runs span about 16 minutes
 of an outage. A release that finds the row moved on schedules nothing and answers 200
-`superseded`. The retry task carries the submission's `submission_count`, so it claims like any
+`superseded`. The retry task includes the submission's `submission_count`, so it claims like any
 delivery: a row that completed, failed or moved to a new submission meanwhile answers it 200
 without running. When the create fails, or the process has no retry client, the route answers
-503 as before and the queue's own backoff retries the delivery. A run that crashes leaves its
+503 as before and the queue's backoff retries the delivery. A run that crashes leaves its
 lease live and answers 500, and the queue's backoff, longer than the lease, retries it. Every
 kind of operation on the queue (mints, exports and head checks, renewals, render-aheads) takes
 the same path, since each one's transient failure is a released row that any delivery can claim.
@@ -160,7 +160,7 @@ def _live_deps_factory(
     doors, keeping admission estimates and execution limits aligned and recording each run
     under the release that produced it. The snapshot reader reads the same store, so a worker
     render serves as the synchronous path does: a version on record keeps its stored citation and
-    `prepared_at`, the response lists the artifact already linked under each rendering key, and
+    `prepared_at`, the response lists the artefact already linked under each rendering key, and
     `run_operation` checks that the request's rendering is servable before completing. A
     run breaks a single-place facet tie on `variable_breadth`, as a sync mint of the spec does,
     so both elect one facet.
@@ -168,9 +168,9 @@ def _live_deps_factory(
     The version lister reads the renderings analysis roots read, which a run that materialised
     a version renders ahead (`render_ahead.render_ahead`).
 
-    The factory holds no code index, so a run reads the one its bindings give
+    The factory has no code index, so a run reads the one its bindings give
     (`build_worker_app`), party kinds included.
-    It holds the process's `RebuildFlights`, so every run shares one.
+    It has the process's `RebuildFlights`, so every run shares one.
 
     Its runs fold up to `worker_groupby_fold_max_rows`, the ceiling of a process that holds
     one frame at a time (`ByteLedger.single`), the worker's and a maintenance run's, in place
@@ -450,19 +450,19 @@ def build_worker_app(
                         inventory=LiveArtifactInventory(store=store),
                     )
                     coverage = get_coverage_service()
-                    # One run holds a frame at a time, sized to the largest charge a run prices.
+                    # One run has a frame at a time, sized to the largest charge a run prices.
                     materialise_ledger = ByteLedger.single(_settings.single_holder_bytes)
                     check_pool_covers_holders(
                         holders=materialise_ledger.most_holders,
                         pool_size=_settings.store_pool_size,
                     )
-                    # A release swap holds the run's ledger, as on the API surface. The run
+                    # A release swap has the run's ledger, as on the API surface. The run
                     # confirms that the service still serves its bound release before and
-                    # while it waits for its bytes and once it holds them, so it builds its
+                    # while it waits for its bytes and once it has them, so it builds its
                     # frame beside the one release the service serves and refuses within one
                     # wait slice of the swap (`admission.STALE_CHECK_SECONDS`), as it does
                     # while it waits its turn at a shared rebuild. Before it waits, a run can
-                    # hold a replaced release for as long as its head checks, its graph reads,
+                    # have a replaced release for as long as its head checks, its graph reads,
                     # member resolution, the estimate and the budget decision take.
                     stack.callback(_release.register_swap_guard(materialise_ledger.exclusive))
                     # Run state uses the top-level store. This worker only runs tasks.
@@ -507,7 +507,7 @@ def build_worker_app(
         detail: str,
     ) -> JSONResponse:
         """Schedule the released operation's next run and answer 200 `retrying`, or answer 503
-        so the queue's own backoff retries the delivery when there is no retry client or the
+        so the queue's backoff retries the delivery when there is no retry client or the
         create fails."""
         retry_client = _retry_client
         if retry_client is None:
@@ -631,7 +631,7 @@ def build_worker_app(
             retry_count,
         )
         if operation.submission_attempts > _max_attempts:
-            # A retry task's own redelivery, after a crash, can claim past the cap.
+            # A retry task's redelivery, after a crash, can claim past the cap.
             logger.warning(
                 "Datasets worker: operation %r (subject_id=%r) has used its %d attempts; "
                 "failing it without running",
@@ -679,7 +679,7 @@ def build_worker_app(
                 )
         try:
             # One catalogue version and one release serve the whole operation. `to_thread`
-            # carries the bindings.
+            # includes the bindings.
             with bound_catalogue(catalogue), bound_served_release(_release):
                 if _deps is not None:
                     run_deps = _deps

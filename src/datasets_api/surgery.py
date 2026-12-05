@@ -1,5 +1,5 @@
 """Apply a mint request's `scope` to a stored identity-core document.
-Supplied members replace their whole stored value. Unset members carry
+Supplied members replace their whole stored value. Unset members include
 forward. The caller canonicalises and hashes the result, then writes it
 when its id changes.
 

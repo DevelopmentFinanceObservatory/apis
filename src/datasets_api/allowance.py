@@ -1,6 +1,6 @@
-"""Daily allowances per caller, kept in `datasets.caller_allowance`.
+"""Daily limits per caller, kept in `datasets.caller_allowance`.
 
-A caller (`dfo_platform.caller.Caller`) holds one allowance of each caller kind per UTC day:
+A caller (`dfo_platform.caller.Caller`) has one limit of each caller kind per UTC day:
 `share` (`DATASETS_SHARE_DAILY_ALLOWANCE`, default 250) for share writes, `card`
 (`DATASETS_CARD_DAILY_ALLOWANCE`, default 500) for Presentation card creates and revisions, and
 `pin` (`DATASETS_PIN_DAILY_ALLOWANCE`, default 100) for the pins of callers without the pin
@@ -9,19 +9,19 @@ grant. Two budgets every caller shares are kept the same way, under `BUDGET_KEY`
 make (`datasets_api.retention_admission`), and `open_pin_budget` (`DATASETS_PIN_OPEN_DAILY_MAX`,
 default 2,000), those they make for callers without the pin grant. `AllowanceLedger.spend`
 takes one unit, or refuses `AllowanceExhausted` (429 `allowance_exhausted`) with `Retry-After`
-counting the seconds to the next UTC midnight, when every allowance and budget resets.
+counting the seconds to the next UTC midnight, when every limit and budget resets.
 `AllowanceLedger.refund` gives one unit back, and `spending` spends one around a write and
 refunds it when the write fails, so a failed write costs its caller nothing. A new pinned copy's
 units are spent together onto a claim, all or none, refusing naming the first spent out, and stay
 spent when its copy stands and a later step fails.
 
 Every new pinned copy runs under one row of `datasets.copy_claim`: an export prepare's
-under its export id, so one prepare runs across every instance, and a pin's under a key of its own
+under its export id, so one prepare runs across every instance, and a pin's under a separate key
 (`retention_admission.copy_to_pinned`). A unit on the row is a unit spent:
 
 | State     | Units   | Means                                                      |
 | :-------- | :------ | :--------------------------------------------------------- |
-| `open`    | none    | A copy's caller holds the claim and has spent nothing.     |
+| `open`    | none    | A copy's caller has the claim and has spent nothing.     |
 | `held`    | spent   | Units are spent ahead of a render. No copy has begun.      |
 | `copying` | spent   | A copy of `digest` began on them. Its outcome is unknown.  |
 | `landed`  | paid    | The object of `digest` stands, so they stay spent.         |
@@ -42,14 +42,14 @@ under its export id, so one prepare runs across every instance, and a pin's unde
 
 Every write gives the row a new random `generation`, so a value never comes back, even after the
 row is deleted and claimed again. `claim` matches a stale `expires_at`, and every other transition
-names the generation the writer read, so a writer acting on an old read, a holder that lost its
-claim or a sweep behind a hold, changes nothing and refunds nothing. `expires_at` moves only with
+names the generation the writer read. A stale writer, displaced holder or sweep with an older
+generation cannot change the row or refund units. `expires_at` moves only with
 the generation, so the lease a writer read stays true while its generation stands, and any refund
 reads the units from the row inside its transaction. A claim pays for one digest: a retry that
 renders another reopens the claim and spends for itself. `landed` rests on an existence read,
 which says the object stands and not who paid it, so a pin landing first leaves two sets spent.
 
-A limit-reached spend reads the claims inside its own transaction, whose skipped upsert keeps the
+A limit-reached spend reads the claims inside its transaction, whose skipped upsert keeps the
 day's row locked, so no refund can land between the failed spend and the verdict. A unit on a
 `held` or `copying` claim of that day may come back, whether its lease runs or not, so it raises
 `AllowanceExhausted` with `held_for` set: `RUNNING_CLAIM_RETRY_SECONDS` while a claim's lease
@@ -59,7 +59,7 @@ row before any of its units.
 
 `LiveAllowanceLedger` spends each unit with one upsert that adds one to the day's row only while
 it is below the limit, so spends racing on one row cannot pass it. A claim's units are upserted in
-the claim's own transaction, which rolls them all back when one finds its row at the limit. A
+the claim's transaction, which rolls them all back when one finds its row at the limit. A
 refund locks the day's row, then takes one from it or deletes the row it would leave at zero, so
 a spend racing the refund waits for its commit. `hold_claim`, `begin_copy` and `begin_pin_copy`
 read the time for a lease inside their transaction after its row locks, so the waits for a
@@ -111,7 +111,7 @@ BUDGET_KEY = "all"
 
 @dataclass(frozen=True)
 class Spend:
-    """One unit of the `kind` allowance or budget kept under `key`."""
+    """One unit of the `kind` limit or budget kept under `key`."""
 
     key: str
     kind: AllowanceKind
@@ -144,9 +144,9 @@ def seconds_to_reset(now: datetime) -> int:
 
 
 class AllowanceExhausted(Refusal):
-    """The caller has spent today's allowance of one kind. Maps to 429 with `retryable: false`,
-    since a client that waits for the reset holds a request open for hours, and `Retry-After`
-    naming the reset at the next UTC midnight. `held_for` says a pin claim holds a unit, so
+    """The caller has spent today's limit of one kind. Maps to 429 with `retryable: false`,
+    since a client that waits for the reset has a request open for hours, and `Retry-After`
+    naming the reset at the next UTC midnight. `held_for` says a pin claim has a unit, so
     the limit can free again today, and how many seconds to wait on it."""
 
     code = "allowance_exhausted"
@@ -179,16 +179,16 @@ def allowance_limits(settings: DatasetsBuildSettings) -> Mapping[AllowanceKind, 
 
 class AllowanceLedger(Protocol):
     def spend(self, caller: Caller, kind: AllowanceKind, now: datetime) -> None:
-        """Spend one unit of `caller`'s `kind` allowance for the UTC day of `now`.
+        """Spend one unit of `caller`'s `kind` limit for the UTC day of `now`.
 
         Raises:
-            AllowanceExhausted: The day's allowance is spent.
+            AllowanceExhausted: The day's limit is spent.
             DatasetsStoreUnavailable: The ledger could not be read or written.
         """
         ...
 
     def refund(self, caller: Caller, kind: AllowanceKind, now: datetime) -> None:
-        """Give back one unit of `caller`'s `kind` allowance spent for the UTC day of `now`. A
+        """Give back one unit of `caller`'s `kind` limit spent for the UTC day of `now`. A
         day with nothing spent stays at nothing.
 
         Raises:
@@ -201,12 +201,12 @@ class AllowanceLedger(Protocol):
 def spending(
     ledger: AllowanceLedger, caller: Caller, kind: AllowanceKind, now: datetime
 ) -> Iterator[None]:
-    """Spend one unit of `caller`'s `kind` allowance for the block, and give it back when the
+    """Spend one unit of `caller`'s `kind` limit for the block, and give it back when the
     block raises, so a retry of a failed write spends one unit in all. A refund that fails is
-    logged, and the block's own error propagates.
+    logged, and the block's error propagates.
 
     Raises:
-        AllowanceExhausted: The day's allowance is spent. The block does not run.
+        AllowanceExhausted: The day's limit is spent. The block does not run.
         DatasetsStoreUnavailable: The spend could not be written.
     """
     ledger.spend(caller, kind, now)
@@ -227,7 +227,7 @@ class SharedAllowanceLedger(AllowanceLedger, Protocol):
         ...
 
     def read_claim(self, key: str) -> CopyClaim | None:
-        """The claim `key` holds, or `None`.
+        """The claim `key` has, or `None`.
 
         Raises:
             DatasetsStoreUnavailable: The claim could not be read.
@@ -236,7 +236,7 @@ class SharedAllowanceLedger(AllowanceLedger, Protocol):
 
     def claim(self, key: str, *, now: datetime, expires_at: datetime) -> CopyClaim | None:
         """Take the claim of `key` until `expires_at`, or return `None` while a live
-        prepare holds it. A stale claim passes on as the module docstring's table says.
+        prepare has it. A stale claim passes on as the module docstring's table indicates.
 
         Raises:
             DatasetsStoreUnavailable: The claim could not be written.
@@ -273,7 +273,7 @@ class SharedAllowanceLedger(AllowanceLedger, Protocol):
         self, claim: CopyClaim, *, landed: bool, expires_at: datetime
     ) -> CopyClaim | None:
         """Move `claim` from `copying` to `landed`, or to `open` with its units refunded, ending
-        the copy's lease at `expires_at`, the prepare's own. Return `None` when its generation is
+        the copy's lease at the `expires_at` set by `prepare_copy`. Return `None` when its generation is
         gone.
 
         Raises:
@@ -303,7 +303,7 @@ class SharedAllowanceLedger(AllowanceLedger, Protocol):
     ) -> CopyClaim:
         """Spend one unit of each of `spends`, all or none, and write a `copying` claim of them
         under `key` for `digest`, in one transaction. A read of `clock` before the spends names
-        their day and `spent_at`, and the `lease` runs from a read once they hold their rows, so
+        their day and `spent_at`, and the `lease` runs from a read once they have their rows, so
         the waits for a connection and for those rows sit outside it. A pin knows its digest before it spends, so its
         claim begins its copy.
 
@@ -325,7 +325,7 @@ class SharedAllowanceLedger(AllowanceLedger, Protocol):
 
     def expired_claims(self, now: datetime) -> list[CopyClaim]:
         """Every claim whose lease has passed at `now`, each `copying` one after every other, so
-        a slow bucket read cannot hold up a refund that needs none.
+        a slow bucket read cannot have up a refund that needs none.
 
         Raises:
             DatasetsStoreUnavailable: The claims could not be read.
@@ -418,8 +418,7 @@ class LiveAllowanceLedger:
             if self._limits[spend.kind] <= 0:
                 raise _LimitReached(spend, now=now, held_for=None)
             # A day's first spend inserts 1. Later ones add one while the count is below the
-            # limit, and at the limit the update is skipped, keeps the row locked and returns
-            # no row.
+            # limit, and At the limit the update is skipped and the row stays locked. It does not return a row.
             row = tx.fetch_one(
                 "INSERT INTO datasets.caller_allowance (caller_key, kind, day, count) "
                 "VALUES (%s, %s, %s, 1) "
@@ -433,7 +432,7 @@ class LiveAllowanceLedger:
                 raise _LimitReached(spend, now=now, held_for=self._held_for(tx, spend, now))
 
     def _held_for(self, tx: Transaction, spend: Spend, now: datetime) -> int | None:
-        """The shortest wait on a claim holding a unit of `spend` for `now`'s UTC day, or `None`
+        """The shortest wait on a claim with a unit of `spend` for `now`'s UTC day, or `None`
         when none does."""
         midnight = datetime.combine(utc_day(now), time(), UTC)
         rows = tx.fetch_all(
@@ -481,7 +480,7 @@ class LiveAllowanceLedger:
     def _refund_in(self, tx: Transaction, spends: Sequence[Spend], now: datetime) -> None:
         for spend in _in_lock_order(spends):
             params = (spend.key, spend.kind.value, utc_day(now))
-            # The row holds a positive count, so the last unit deletes it. The lock holds the
+            # The row has a positive count, so the last unit deletes it. The lock has the
             # count read here until commit, so a racing spend waits.
             row = tx.fetch_one(
                 "SELECT count FROM datasets.caller_allowance "
@@ -504,7 +503,7 @@ class LiveAllowanceLedger:
                 )
 
     def _refund_row(self, tx: Transaction, row: Mapping[str, Any]) -> None:
-        """Refund the units a claim's row held as this transaction read it."""
+        """Refund the units in the claim row read by this transaction."""
         if row["spent_at"] is not None:
             self._refund_in(tx, _spends(row["spends"]), row["spent_at"])
 

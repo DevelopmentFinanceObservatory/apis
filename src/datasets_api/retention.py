@@ -1,10 +1,10 @@
 """The retention a Manifest reports, which is how long its version can still be fetched.
 
 Every file of a version renders from one of its serving frames
-(`recorded_rendering.serving_frames`), tried in order: a raw version's own frame; a derived
+(`recorded_rendering.serving_frames`), tried in order: a raw version's frame; a derived
 version's (`StoredVersion.base_content_version` set: a groupby collapse or a party-totals cut)
 own frame, then its base version's, or its base version's alone when the record cannot say what
-its own frame holds. Each serving frame's retention is that of the frame `retained_frame_location`
+its frame has. Each serving frame's retention is that of the frame `retained_frame_location`
 gives, which the pin door also promotes. The version stays fetchable until its last serving frame
 ages, so it reports pinned when any serving frame is pinned, else the latest of their guarantees.
 A pinned frame has no expiry. A working frame is guaranteed until
@@ -13,18 +13,18 @@ copy and stores nothing, so `stored_at` stays. A download of the frame itself af
 while its bytes survive, renews it (`doors.files.renew_and_resolve`) and restarts the clock.
 Past that point the frame also renews, by a server-side copy, when a render reads it
 (`doors.files.render_version_from_frame`). That happens when the file selector renders a file the
-version holds no surviving copy of, and when a link click finds its own file's bytes gone. When
+version has no surviving copy of, and when a link click finds its file's bytes gone. When
 the frame's bytes are gone too, both refuse `artifact_expired`. A definition GET or a mint over
 an aged frame builds the data from upstream, and a build of unchanged data uploads the frame
 again, which restarts its clock. The snapshot and observations routes refuse `artifact_expired`
 once no listed file of the version is in retention, whatever the frame's bytes.
 
 A version none of whose serving frames links a frame renders nothing, so it reports over its own
-listed data artifacts instead: pinned when one is pinned, else the latest of their 30-day
+listed data artefacts instead: pinned when one is pinned, else the latest of their 30-day
 guarantees.
 
 Each Manifest door sets `Manifest.retention` on its response inside the executor call that
-builds it: the mint, definition, snapshot and operation doors. No stored body holds it, since
+builds it: the mint, definition, snapshot and operation doors. No stored body has it, since
 the field defaults to `None` and `manifest.version_document` leaves it out.
 """
 
@@ -53,8 +53,8 @@ from datasets_api.timings import phase
 
 
 class RetentionUnreadable(Exception):
-    """The version a door just served has no record, or holds neither a frame nor a listed data
-    artifact, so no retention can be stated. A door maps it to `internal_error`."""
+    """The version a door only served has no record, or has neither a frame nor a listed data
+    artefact, so no retention can be stated. A door maps it to `internal_error`."""
 
     def __init__(self, *, subject_id: str, content_version: str, reason: str) -> None:
         self.subject_id = subject_id
@@ -89,7 +89,7 @@ def version_retention(
     derived version's base locations take a second.
 
     Raises `RetentionUnreadable` when the version has no record, or links neither a frame nor
-    a listed data artifact."""
+    a listed data artefact."""
     state = reader.read_version_state(subject_id, content_version)
     if state is None:
         raise RetentionUnreadable(
@@ -137,7 +137,7 @@ def with_retention(
 
 
 def retaining[T](fn: Callable[..., T], *, reader: SnapshotReader, now: Clock) -> Callable[..., T]:
-    """`fn`, whose Manifest results carry their version's retention (`with_retention`), read
+    """`fn`, whose Manifest results include their version's retention (`with_retention`), read
     under the manifest's `definition.spec_id`, the id every version a definition build serves
     is recorded under. Other results pass through unchanged."""
 

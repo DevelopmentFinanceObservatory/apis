@@ -4,22 +4,22 @@
 
 1. the body is no recipe the runner reads: no object, `roots` no list of root records naming a
    dataset version, a `tree` whose nodes are neither a root index inside `roots` nor an op-spec
-   over inputs, a `tree` holding an op-spec the engine does not parse
+   over inputs, a `tree` with an op-spec the engine does not parse
    (`dfo_analysis_engine.evaluate.op_specs_parse`), which every run refuses `op_spec_invalid`,
-   or a `FROZEN_MARK` that is no string: `Frozen(body_unreadable)`;
+   or a `FROZEN_MARK` that is no string: `Frozen(body_unreadable)`.
 2. a root states a rendering the runner does not read (`root_options.record_rendering`), such as
-   a pivot, or states a scope in a body at `RECIPE_FORM`, which holds none, so nothing clears
-   it: `Frozen(root_not_read)`;
+   a pivot, or states a scope in a body at `RECIPE_FORM`, which has none, so nothing clears
+   it: `Frozen(root_not_read)`.
 3. a root is marked `RENDERING_SHARED`, so its options may be another request's:
    `Frozen(rendering_shared)`;
 4. the owner accepted the row as never replaying (`FROZEN_MARK`): `Frozen(accepted)`, holding
-   the reason `maintenance normalise-recipes` left it;
+   the reason `maintenance normalise-recipes` left it.
 5. the body states `RECIPE_FORM`: `Replayable`, with the dataset root each root record names;
 6. otherwise `Settleable`: a version 1 row `normalise-recipes` may still bring to the form.
 
 A root's scope (`recipe_store.states_scope`) is read only once `normalise-recipes` proves it a
 fixed point of the root's `dataset.spec_id` and clears it, writing the row at `RECIPE_FORM`. So
-a body holding a scoped root is never `Replayable`, and `recorded_roots` reads none either.
+a body with a scoped root is never `Replayable`, and `recorded_roots` reads none either.
 
 The function is total: any JSON value answers a verdict and raises nothing. The analysis runner
 expands a derived root in a run that stores its answer from a `Replayable` verdict's roots, and
@@ -108,7 +108,7 @@ def recorded_roots(body: object) -> tuple[DatasetRoot, ...] | Settleable | Froze
     return cast("tuple[DatasetRoot, ...]", _read_roots(recipe))
 
 
-# The reasons rules 1 and 2 give, which leave no root a run reads.
+# The reasons rules 1 and 2 give, which do not leave any root a run reads.
 _UNREAD = frozenset({FrozenReason.BODY_UNREADABLE, FrozenReason.ROOT_NOT_READ})
 
 

@@ -107,7 +107,7 @@ class ExcludedByRegistry(MaterialisationError):
 
 class UnSystemUnavailable(MaterialisationError):
     """502 `upstream_error`, retryable. Raised in place of `default_facet_undefined` when a UN
-    series has no candidate and the UN could not serve it at some of its places, because the
+    observation group has no candidate and the UN could not serve it at some of its places, because the
     front door refused them or the read failed, so the empty answer says nothing about whether
     data exists there. `places` names them all in first-occurrence order, and the detail names
     the first five (`named_capped`)."""
@@ -130,7 +130,7 @@ def _role_keys(declared_roles: tuple[str, ...]) -> list[str]:
     """Every `scope.entities` key that binds one of `declared_roles`.
 
     The `origin` and `destination` aliases come first, in declared order, for each role an
-    alias resolves to alone; the declared role names follow."""
+    alias resolves to alone. The declared role names follow."""
     aliases = [
         axis
         for role in declared_roles
@@ -166,14 +166,14 @@ def _scope_role_issue(role: str, declared_roles: tuple[str, ...]) -> ProblemIssu
 
 
 class MemberNotResolvable(Refusal):
-    """Raised when StatVars resolve to zero or multiple registered shapes.
+    """Raised when statistical variables resolve to zero or multiple registered shapes.
 
     This maps to `member_not_resolvable` with one issue per member at `issue_pointer`, which
     `kinds.spec_id` sets and which defaults to `kinds.statvar_set`'s `/input/statvars`.
     `truncated` marks a capped list of disagreeing members. `retryable` marks a refusal
     naming a candidate a later member walk can settle (`MemberGroup.undismissed_rereadable`):
     one a probe budget left on a batch read, which can drop an arc, or one whose trusted read
-    found no node or no definition arc while another read showed it defined. A candidate a
+    did not find any node or no definition arc while another read showed it defined. A candidate a
     trusted read settles, such as a read alone that contradicts the reverse index, refuses
     without it.
     """
@@ -198,7 +198,7 @@ class MemberNotResolvable(Refusal):
 
 
 class DefinitionNotReproducible(Refusal):
-    """A stored identity fails against the graph's current StatVar shape.
+    """A stored identity fails against the graph's current `StatVar` shape.
 
     `undeclared_roles` lists bound or open roles the shape lacks. It is empty without a
     role-level cause. One issue names each spec, and one more each spec and undeclared role.
@@ -228,7 +228,7 @@ class DefinitionNotReproducible(Refusal):
 
 
 class SpecNotExportable(Refusal):
-    """A described-arm identity has no pinned StatVar series to export."""
+    """A described-arm identity has no pinned `StatVar` series to export."""
 
     code = "spec_not_exportable"
 
@@ -242,7 +242,7 @@ class InvalidRoleRef(Refusal):
     """`scope.entities` names a role absent from the shape or a graph node whose type differs from
     `Property`. This maps to `invalid_role_ref`, 422, with one issue per role.
 
-    `declared_roles` carries the shape's role list, or is empty when no shape is available. A
+    `declared_roles` includes the shape's role list, or is empty when no shape is available. A
     custom `message` can describe an ambiguous-axis binding. `role` and `declared_roles` remain
     available to the wire mapper. The issue's alternatives are the keys that bind a declared
     role: the `origin` and `destination` aliases, then the declared role names.
@@ -274,7 +274,7 @@ class RoleIncompatible(Refusal):
     value. This also covers `observationAbout` on shapes with other roles and graph properties
     absent from the shape. It maps to `role_incompatible`, 422, with one issue per role.
 
-    `declared_roles` carries the shape's roles. A custom `message` describes colliding spellings
+    `declared_roles` includes the shape's roles. A custom `message` describes colliding spellings
     or ambiguous axes. The wire fields remain set. The issue's alternatives are the keys that
     bind a declared role: the `origin` and `destination` aliases, then the declared role names.
     """
@@ -308,7 +308,7 @@ class RoleIncompatible(Refusal):
 
 
 class CurrencyRoleUndeclared(Refusal):
-    """The unit request's role-shaped `currency` names a role absent from the StatVar shape or one
+    """The unit request's role-shaped `currency` names a role absent from the `StatVar` shape or one
     that shares its axis with another role. `graph_role_for_spec_role` raises `role_undeclared`,
     which this exception maps to `request_invalid`, 400.
 
@@ -347,7 +347,7 @@ class CurrencyRoleUndeclared(Refusal):
 class CompositeUnservable(Refusal):
     """A composite identity whose components cannot be served
     (`code_index.composites.CompositeNotServable`), because it binds a slot a component's rows
-    do not declare, pins a StatVar, names its composite in a provenance set, or has a
+    do not declare, pins a `StatVar`, names its composite in a provenance set, or has a
     component that resolves off the code index or from another table than its recipe names.
     Wire mapping:
     `request_invalid`, 400. `identity_pointer` names the identity member at fault, relative to

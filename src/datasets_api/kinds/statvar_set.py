@@ -1,6 +1,6 @@
-"""Resolves one StatVar and mints its fully pinned spec.
+"""Resolves one `StatVar` and mints its fully pinned spec.
 
-The shape resolves before any write. An unresolved StatVar refuses `member_not_resolvable`.
+The shape resolves before any write. An unresolved `StatVar` refuses `member_not_resolvable`.
 """
 
 from __future__ import annotations
@@ -30,10 +30,10 @@ def mint_statvar_set(
     deps: MintDeps,
     trace_id: str | None = None,
 ) -> Manifest:
-    """Mints the pinned spec of the one StatVar in `statvars`, which `StatVarSetInput` caps at
+    """Mints the pinned spec of the one `StatVar` in `statvars`, which `StatVarSetInput` caps at
     one. The identity is the document the registration stores, so the mint materialises what
     the registry reads back, and `kinds.spec_id.serve_mint` serves it.
-    Resolution can raise `MemberNotResolvable`, a role-bearing StatVar's window
+    Resolution can raise `MemberNotResolvable`, a role-bearing `StatVar`'s window
     `WindowOverCap` (`kinds.spec_id.check_served_window`), and a flow-role entity of a kind its
     role does not take `EntityKindRefused` (`kinds.spec_id.check_entity_kinds`), all before the
     registry write."""

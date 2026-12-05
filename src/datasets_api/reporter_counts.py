@@ -8,9 +8,9 @@ the engine counts by (`dfo_analysis_engine.engine.columnar.named_reporters`), an
 version's `reporters_combined` warning from that count. The mint stores the warning with the
 version, and every read serves it as stored (`warnings`).
 
-A member provenance belongs to one dataset (`code_index.query.CodeIndex`) and a row names a
+A member provenance belongs to one dataset (`code_index.query.CodeIndex`) and a row identifies a
 member only where its `provenance` cell is that dataset (`materialise.columnar.dataset_cells`),
-so the policy's members appear only on rows of a declaring dataset and the count needs no gate
+so the policy's members appear only on rows of a declaring dataset and the count does not need any gate
 on the datasets a version reads.
 
 `overlap_policy_key` names a policy. A run's answer and its warning row are keyed by it, and a
@@ -83,6 +83,6 @@ class FramedReporters:
 
     def warnings(self) -> list[MaterialisationWarning]:
         """The frame's reporter warning, `reporters_combined` when the frames noted so far set
-        two or more reporting organisations side by side, else none. A frame being built adds
-        no rows together."""
+        two or more reporting organisations side by side, else none. A frame being built does not add
+        any rows together."""
         return reporter_warnings(summed=0, framed=len(self._reporters))

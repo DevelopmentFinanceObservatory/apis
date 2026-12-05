@@ -94,7 +94,7 @@ def sweep_tier(
 def sweep(
     *, store: DatasetStore, artifact_store: ArtifactStore, now: datetime
 ) -> tuple[ReconciliationReport, ...]:
-    """Both tiers at `now`, in `Tier`'s own declared order."""
+    """Both tiers at `now`, in `Tier`'s declared order."""
     return tuple(
         sweep_tier(store=store, artifact_store=artifact_store, tier=tier, now=now) for tier in Tier
     )

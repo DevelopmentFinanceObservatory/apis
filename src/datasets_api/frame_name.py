@@ -1,19 +1,18 @@
-"""The frame name of a linked file: the pair dfo-ai holds the frame it reads from the file under.
+"""The frame name of a linked file: the pair dfo-ai uses for the frame it reads from the file.
 
-dfo-ai's data-mcp names a frame read from a manifest's artifact by a pair derived from the
-manifest's `content_version` and the artifact (dfo-ai
+dfo-ai's data-mcp names a frame read from a manifest's artefact by a pair derived from the
+manifest's `content_version` and the artefact (dfo-ai
 `common.materialisation.frame_name.frame_ref_for`). `frame_version_for` is that rule:
 `cv_` and the first 32 hex digits of the SHA-256 of the RFC 8785 form of
 `{"columns": sorted, "content_version"}`, with `groupby`, its `by` sorted, when set,
-`"without_party_totals": true` for the cut, the artifact's `enrichment_stamp` when the columns ask
-for a party's kind, class or whole cells (`default_enrichment.KIND_COLUMNS`), and the artifact's
-`artifact_digest`. A rendering with no columns, no groupby and no cut is named by the version's
-own pair.
+`"without_party_totals": true` for the cut, the artefact's `enrichment_stamp` when the columns ask
+for a party's kind, class or whole cells (`default_enrichment.KIND_COLUMNS`), and the artefact's
+`artifact_digest`. A rendering with no columns, no groupby and no cut uses the version's pair.
 
-data-mcp selects the artifact whose `rendering` equals its request's options, or an incomplete
+data-mcp selects the artefact whose `rendering` equals its request's options, or an incomplete
 twin whose `complete_rendering` does, and reads `columns`, `groupby` and `without_party_totals`
 from the options. So `link_name` reads those members of the file's complete rendering. The
-series statistics name no frame.
+observation-group statistics name no frame.
 
 This module imports nothing from the render or store modules, so `version_store` names each link
 in the transaction that writes it (`version_store._insert_artifact`).
@@ -41,7 +40,7 @@ WITHOUT_PARTY_TOTALS = "without_party_totals"
 
 
 def complete_rendering(rendering: Mapping[str, object]) -> dict[str, object]:
-    """`rendering` without `METADATA_KEY`: the rendering a request for the artifact matches."""
+    """`rendering` without `METADATA_KEY`: the rendering a request for the artefact matches."""
     return {key: value for key, value in rendering.items() if key != METADATA_KEY}
 
 
@@ -66,13 +65,13 @@ def frame_version_for(
     artifact_digest: str | None,
     keep_by_order: bool = False,
 ) -> str:
-    """The `content_version` dfo-ai holds the frame of the rendering of `columns`, `groupby` and
+    """The `content_version` dfo-ai has the frame of the rendering of `columns`, `groupby` and
     the party-totals cut, read from the file `artifact_digest` of `content_version` under
     `enrichment_stamp`. It is `content_version` itself with no columns, groupby or cut, else
     `cv_` and 32 hex digits of the SHA-256 of the preimage the module states.
 
     `keep_by_order` keeps `groupby.by` in the order given, as dfo-ai's `frame_ref_for` does
-    with its own `keep_by_order`, for a frame named before data-mcp sorted the axes."""
+    with its `keep_by_order`, for a frame named before data-mcp sorted the axes."""
     if not columns and groupby is None and not without_party_totals:
         return content_version
     preimage: dict[str, Any] = {"columns": sorted(columns), "content_version": content_version}
@@ -104,7 +103,7 @@ def link_name(
     enrichment_stamp: str | None,
 ) -> RenderingName | None:
     """The name of the frame read from the file `artifact_digest` of `rendering`, listed under
-    `{spec_id, content_version}` with `enrichment_stamp`, or `None` for the series statistics
+    `{spec_id, content_version}` with `enrichment_stamp`, or `None` for the observation-group statistics
     and for a rendering whose `columns` is no list of names or whose `groupby.by` is no list of
     axis names, which name no frame."""
     rendering = complete_rendering(rendering)

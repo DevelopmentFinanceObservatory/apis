@@ -1,7 +1,7 @@
 """Build the mutable deployment capabilities document linked from `/json-schema`.
 
 Published caps come from enforced constants. Mint input kinds and formats report dispatch
-liveness. Revision provenance is disabled. An unbound facet axis takes the default its StatVar
+liveness. Revision provenance is disabled. An unbound facet axis takes the default its `StatVar`
 declares in the graph, and otherwise this deployment's fallback policy when candidates exist.
 
 Callers supply `capability_version`, `build`, `code_index_stamp`, `exported_at`, and
@@ -28,7 +28,7 @@ from materialise.recipe_bodies import RECIPE_CLASSES
 from statvar_members.enumerate import CANDIDATE_CAP
 
 # The two `kind`s the mint request's tagged union accepts
-# (datasets_api.mint_models.MintInput), and whether each is actually
+# (datasets_api.mint_models.MintInput), and whether each is
 # dispatched by a live door.
 _LIVE_MINT_INPUT_KINDS: frozenset[str] = frozenset({"statvar_set", "spec_id"})
 _MINT_INPUT_KINDS: tuple[str, ...] = ("spec_id", "statvar_set")
@@ -43,7 +43,7 @@ _RENDERING_FORMATS: tuple[str, ...] = ("csv", "xlsx", "parquet")
 # `{entity_column}_{field}` token whose `field` falls in
 # `SUPPORTED_ENRICHMENTS - ENABLED_ENRICHMENTS` to `capability_unavailable`
 # once `materialise.reshape.parse_column_tokens` has parsed it as an
-# enrichment request against the materialised frame's own entity columns.
+# enrichment request against the materialised frame's entity columns.
 ENABLED_ENRICHMENTS: frozenset[str] = frozenset(
     {"iso2", "iso3", "label", "party_kind", "party_class", "party_whole", "type"}
 )
@@ -287,7 +287,7 @@ def build_capabilities(
     """Assemble capabilities from caller-supplied settings and code-index data.
 
     The exported `code_counts` keys equal the declared code systems, including zero-count
-    systems, so `decode_code_systems` needs no separate input. `summable_axes` and
+    systems, so `decode_code_systems` does not need any separate input. `summable_axes` and
     `groupby_level_axes` use `declarations`, since counts encode neither summability nor
     hierarchy.
     """

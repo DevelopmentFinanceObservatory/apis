@@ -3,7 +3,7 @@
 A stored read past its head's recheck window records the check's row in the request
 (`head_check.request_head_check`) and hands the task create to the surface's `TaskCreatePool`,
 so the create runs while the read resolves, reads and builds the rest of its answer. The pool
-holds `TASK_CREATE_WORKERS` threads and at most `TASK_CREATE_CAPACITY` creates queued or
+has `TASK_CREATE_WORKERS` threads and at most `TASK_CREATE_CAPACITY` creates queued or
 running. A create offered to a full pool, or to one shut down, is refused and leaves the row
 undispatched. The pool starts no thread until its first create. An analysis root read hands it the
 queue of a move facts refill too (`analysis_roots.LiveRootSource._offer_refills`), which no
@@ -13,7 +13,7 @@ Cloud Run throttles an instance's CPU once no request is in flight, so a create 
 after its response left could freeze until the next request and outlive its deadline. A door
 that serves such reads therefore opens `joining_creates` around its work: each create a read
 offers inside it is recorded (`OfferedCreates`), and the door waits for them on the event loop
-before its response leaves, at most until the latest create's own deadline, under the
+before its response leaves, at most until the latest create's deadline, under the
 `head_check_join` phase. A read with no door around it (`offered_creates()` is `None`) creates
 inline, as `InlineTaskCreates` does.
 
@@ -26,7 +26,7 @@ budget, and at least `TASK_CREATE_DRAIN_RESERVE_SECONDS`, so the task client and
 not closed under a create. The recovery retries a dropped create.
 
 Each create runs in an empty context, so it adds nothing to the timings of the request that
-offered it, whose join is timed in its place, and carries no request deadline.
+offered it, whose join is timed in its place, and has no request deadline.
 """
 
 from __future__ import annotations
@@ -153,7 +153,7 @@ async def joining_creates(timings: PhaseTimings) -> AsyncIterator[None]:
 
 
 class TaskCreatePool:
-    """A bounded pool that runs each create on its own thread."""
+    """A bounded pool that runs each create on its thread."""
 
     def __init__(
         self,

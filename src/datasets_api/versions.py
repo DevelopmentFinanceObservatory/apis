@@ -46,12 +46,12 @@ def carries_party_kind(rendering: Mapping[str, object]) -> bool:
     party rows fill.
 
     A requested rendering (`bundle` is always set on one; the canonical frame, a frame1 document
-    and the series statistics have none) asks for them in two cases. The long layout, which has
+    and the observation-group statistics have none) asks for them in two cases. The long layout, which has
     neither a `pivot` nor `layout: "frame"` (a bare long file records its layout version under
     `layout`, so only the value `"frame"` marks the frame layout), writes a `{role}_kind`
     column for every party role of its frame by default. Any other layout asks for them when its
     `columns` name a party field (`party_kind`, `party_class` or `party_whole`), bare or
-    qualified as `{role}_{field}`. A frame with no party role gets no such cell either way
+    qualified as `{role}_{field}`. A frame with no party role does not get any such cell either way
     (`enrichment_stamp`).
     """
     if "bundle" not in rendering:
@@ -75,9 +75,9 @@ also carries the party roles it was judged against (`party_role_names`)."""
 
 def party_role_names() -> tuple[str, ...]:
     """The graph role names `is_party_role` places on a flow axis (`dfo_platform.roles.ROLE_AXES`),
-    sorted. A file linked under `NO_PARTY_ROLE` holds none of them, so its key carries them
+    sorted. A file linked under `NO_PARTY_ROLE` has none of them, so its key includes them
     (`version_store.rendering_key_under`): a role the set gains leaves the link matching no
-    request, and the frame renders again with its kind cells. A key salted with a code index digest needs no such salt,
+    request, and the frame renders again with its kind cells. A key salted with a code index digest does not need any such salt,
     since its frame's party roles were judged parties then too."""
     return tuple(sorted(roles.ROLE_AXES))
 
@@ -121,7 +121,7 @@ rule's key (`recipe_replay.StoredRootSource`)."""
 
 
 def sums(rendering: Mapping[str, object]) -> bool:
-    """Whether a file of `rendering` holds sums: its options state a `groupby`."""
+    """Whether a file of `rendering` has sums: its options state a `groupby`."""
     return rendering.get("groupby") is not None
 
 
@@ -147,7 +147,7 @@ changes."""
 
 def holds_frame_cells(rendering: Mapping[str, object]) -> bool:
     """Whether `rendering` is a frame-layout file's (`layout: "frame"`), whose cells are the
-    frame's as reshaped, so its link key carries `RENDER_FORMAT`."""
+    frame's as reshaped, so its link key includes `RENDER_FORMAT`."""
     return rendering.get("layout") == "frame"
 
 
@@ -163,24 +163,23 @@ def rendering_stamp(code_index_hash: str) -> str:
 def enrichment_stamp(
     rendering: Mapping[str, object], *, role_columns: Iterable[str], enrichment_digest: str | None
 ) -> str | None:
-    """The code index `enrichment_digest` whose party kinds a file of `rendering`, rendered from
-    a frame whose role columns are `role_columns`, holds: the digest when the rendering
-    `carries_party_kind` and a role column is a party role (`is_party_role`), else `None`."""
+    """Return the code index `enrichment_digest` if `rendering` requests party kinds
+    and a column in `role_columns` is a party role. Return `None` otherwise."""
     if enrichment_digest is None or not carries_party_kind(rendering):
         return None
     return enrichment_digest if holds_party_role(role_columns) else None
 
 
 def holds_party_role(role_columns: Iterable[str]) -> bool:
-    """Whether a frame whose role columns are `role_columns` holds a party role
-    (`is_party_role`), so a file of it that `carries_party_kind` holds party-kind cells."""
+    """Whether a frame whose role columns are `role_columns` has a party role
+    (`is_party_role`), so a file of it that `carries_party_kind` contains party-kind cells."""
     return any(is_party_role(role) for role in role_columns)
 
 
 def link_digest(rendering: Mapping[str, object], *, stamp: str | None) -> str | None:
     """The `ArtifactRecord.enrichment_digest` of a file of `rendering` rendered with `stamp`,
     its `enrichment_stamp`: the stamp, else `NO_PARTY_ROLE` for a rendering that
-    `carries_party_kind` (its frame holds no party role), else `None`."""
+    `carries_party_kind` (its frame has no party role), else `None`."""
     if stamp is not None:
         return stamp
     return NO_PARTY_ROLE if carries_party_kind(rendering) else None
@@ -188,13 +187,13 @@ def link_digest(rendering: Mapping[str, object], *, stamp: str | None) -> str | 
 
 @dataclass(frozen=True)
 class ArtifactRecord:
-    """Rendering metadata for one artifact in a version record.
+    """Rendering metadata for one artefact in a version record.
 
     `artifact_digest` joins to stored bytes and location.
     `rendering` and `media_type` preserve how the manifest entry was produced.
     `enrichment_digest` salts the link key of a rendering that `carries_party_kind`
     (`version_store.enriched_rendering_key`) and never enters `rendering`: the
-    `CodeIndex.enrichment_digest` the artifact holds the party kinds of, or
+    `CodeIndex.enrichment_digest` the artefact has the party kinds of, or
     `NO_PARTY_ROLE` for a frame with no party role (`link_digest`).
     `None` links under the unsalted key.
     `move_facts` is the row of the file's move facts its render read, facts or none, with the
@@ -215,12 +214,12 @@ class RenderingName:
     """The frame name of one linked data file (`frame_name.link_name`), as
     `datasets.rendering_name` keeps it.
 
-    `frame_version` is the `content_version` a frame read from the artifact is held under in
+    `frame_version` is the `content_version` a frame read from the artefact is stored under in
     dfo-ai's frame store (`frame_name.frame_version_for`), and `content_version` the dataset
-    version the file is linked under. `rendering` holds the members of the artifact's rendering the name
+    version the file is linked under. `rendering` has the members of the artefact's rendering the name
     is computed from: `columns`, `groupby` and a true `without_party_totals`, each left out when
-    unset. `artifact_digest` and `enrichment_stamp` are the ones the name holds. Both are `None`
-    for a rendering named by the version's own pair, and a stamp is set only for columns that ask
+    unset. The name records `artifact_digest` and `enrichment_stamp`. Both are `None`
+    for a rendering named by the version's pair, and a stamp is set only for columns that ask
     for party kinds. `created_at` is when the row was first written, `None` before it is."""
 
     spec_id: str
@@ -240,17 +239,17 @@ class VersionRecord:
     schema_version: int
     facts: VersionFacts
     # A manifest's download links derive from the subject, version and digest, so writers store
-    # artifact metadata without them.
+    # artefact metadata without them.
     artifacts: tuple[ArtifactRecord, ...] = ()
     # The raw version a full collapse was rendered from. Other records use `None`.
     base_content_version: str | None = None
     # The frame grammar version that minted `content_version`. `None` for a derived frame,
     # whose token another service minted.
     frame_grammar_version: str | None = None
-    # The hash of the version's frame (`dfo_frame_grammar.frame_sha256`), which every writer
-    # holds when it records the version.
+    # The hash of the version's frame (`dfo_frame_grammar.frame_sha256`), available to every
+    # writer when it records the version.
     frame_sha256: str | None = None
-    # Whether a derived version's frame holds its summed rows (`render.DerivedVersion.summed`):
+    # Whether a derived version's frame has its summed rows (`render.DerivedVersion.summed`):
     # set exactly when `base_content_version` is.
     frame_summed: bool | None = None
     # The stamp of the code index and render format a derived version's files were rendered
@@ -279,7 +278,7 @@ class LateFields:
     """Members of a stored description record to fill once, and what they arrived by.
 
     `derived` members follow the fill: the write that fills a `values` member sets them too,
-    replacing what they held, and a write that fills nothing leaves them as they are.
+    replacing what they had, and a write that fills nothing leaves them as they are.
     `continuations` follows the fill the same way on the version row: a published frame's
     continuations (`dataset_store.snapshot.FrameLineage.continuations`) derived from the steps
     the fill brings, replacing those its publish stored; `None` leaves them.
@@ -293,7 +292,7 @@ class LateFields:
 
 class DescriptionDiverges(Exception):
     """A write's evidence states facts of a version that differ from those its description
-    record holds. `pointer` names the request member that carried them."""
+    record has. `pointer` names the request member that included them."""
 
     def __init__(self, message: str, *, pointer: str) -> None:
         self.pointer = pointer
@@ -315,9 +314,9 @@ class VersionDescriber(Protocol):
     """How a version write records the version's `DescriptionRecord`.
 
     The writer calls it inside the transaction that writes the version row. A version that
-    holds no record gets the one `describe` builds from the version as stored, so a write that
+    has no record gets the one `describe` builds from the version as stored, so a write that
     found the row already recorded describes the stored facts, never its own. A version that
-    holds one gets the late fields `settle` returns. Both run with no I/O of their own. Any
+    has one gets the late fields `settle` returns. Both run with no I/O of their own. Any
     exception either raises, other than `DescriptionDiverges`, is a defect: the writer logs it
     (`log_description_build_failure`) and stores the version without touching its record.
     """
@@ -327,7 +326,7 @@ class VersionDescriber(Protocol):
     ) -> DescriptionRecord | None:
         """The record of `version`, whose facts and frame hash are the stored ones. `base` is
         the stored record of the version `version.base_content_version` names, `None` when it
-        names none or that version holds no record. `None` when no record can be built."""
+        names none or that version has no record. `None` when no record can be built."""
         ...
 
     def settle(self, stored: DescriptionRecord, *, version: VersionRecord) -> LateFields | None:
@@ -343,11 +342,11 @@ class VersionDescriber(Protocol):
 class VersionWrite:
     """Everything one serve writes for a version, for `VersionRecordWriter.write_version`.
 
-    `record` is inserted once, and its `artifacts` (the canonical frame and series statistics, which
-    depend on no option and carry no fact a render reads) are linked whoever inserted it. Their
+    `record` is inserted once, and its `artifacts` (the canonical frame and observation-group statistics, which
+    depend on no option and have no fact a render reads) are linked whoever inserted it. Their
     inventory rows are written before it (`VersionRecordWriter.write_inventory`).
 
-    `judged_built_at` is the `built_at` of the catalogue build that judged this call's own
+    `judged_built_at` is the `built_at` of the catalogue build that judged this call's
     record (`manifest.JudgedIncompleteAfter.built_at`), `None` when this call judged none. It is
     kept apart from `record`'s `incomplete_after_built_at`, which a version on record keeps from
     its stored judgement when this call judged none. On a version already on record whose
@@ -364,7 +363,7 @@ class WrittenVersion:
     """What a `write_version` call stored.
 
     `state` is the version the response serves, read in the same transaction. `created` says
-    this call inserted it, so `state` holds this call's body. Otherwise it holds the stored one.
+    this call inserted it, so `state` has this call's body. Otherwise it has the stored one.
     """
 
     created: bool
@@ -374,7 +373,7 @@ class WrittenVersion:
 @dataclass(frozen=True, kw_only=True)
 class DerivedRecordWrite:
     """What `VersionRecordWriter.store_derived_facts` did: `updated`, the links of the frame
-    file the version holds, 0 when it links no such file and nothing was written, and
+    file the version has, 0 when it links no such file and nothing was written, and
     `stored`, the record stored under the write's stamp after the call, `None` when none is."""
 
     updated: int
@@ -425,8 +424,8 @@ class VersionRecordWriter(Protocol):
         for `artifact_digest`, its frame file, as the row of the stamp `move_facts` names
         (`datasets.move_facts`, `manifest_models.DERIVED_JUDGED`), in place of the record
         stored under that stamp, a record of none included, so the last run to write under a
-        stamp wins. Each derived stamp keeps its own record, so a write under one stamp
-        replaces no record under another. Return how many links of the file the version holds,
+        stamp wins. Each derived stamp keeps its record, so a write under one stamp
+        replaces no record under another. Return how many links of the file the version has,
         none when it links no such file and nothing is written, and the record stored after
         the call (`DerivedRecordWrite`)."""
 
@@ -443,13 +442,13 @@ class VersionRecordWriter(Protocol):
     def write_inventory(
         self, entries: Sequence[InventoryEntry], *, subject_id: str, content_version: str
     ) -> None:
-        """Write `entries`, the inventory rows the artifacts a serve of `subject_id` at
+        """Write `entries`, the inventory rows the artefacts a serve of `subject_id` at
         `content_version` stored owe, in one transaction (`inventory.write_entry`), before the
         version write links them. A row no link names yet is harmless: the reconciliation sweep
         counts its object as neither orphaned nor missing.
 
         Raises:
-            ArtifactRecordConflictError: A recorded row differs in bucket or size. It carries
+            ArtifactRecordConflictError: A recorded row differs in bucket or size. It includes
                 `subject_id` and `content_version`, and nothing is written.
             DatasetsStoreUnavailable: The store failed. Nothing is written.
         """
@@ -550,14 +549,14 @@ class ListedVersion:
     """One stored version of a subject. `base_content_version` names the raw version a derived
     version (a full groupby collapse, a party-totals cut, or both) was rendered from, and is
     `None` on every other version. `recorded_at` is when its record was written. `renderings`
-    holds the rendering of each file linked under the version, in the order
+    has the rendering of each file linked under the version, in the order
     `SnapshotReader.read_artifact_locations` returns them. A derived version's options are read
     from them (`datasets_api.recorded_rendering`).
 
-    `holds_party_role` says whether the version's frame holds a party role (`holds_party_role`),
-    so whether a file of it that `carries_party_kind` holds party-kind cells. It is read from
+    `holds_party_role` says whether the version's frame has a party role (`holds_party_role`),
+    so whether a file of it that `carries_party_kind` contains party-kind cells. It is read from
     the role columns of the output profile the version stored when it was written. A version
-    stored without one holds `False` when a file of it that `carries_party_kind` is linked
+    stored without one has `False` when a file of it that `carries_party_kind` is linked
     under the `NO_PARTY_ROLE` salt, which only a frame with no party role is linked under, and
     `None` otherwise, since nothing it stores says.
     """
@@ -620,7 +619,7 @@ class VersionsPageKey:
 
 class VersionLister(Protocol):
     def list_versions(self, subject_id: str) -> list[ListedVersion]:
-        """Return the subject's stored versions, newest first. Empty when it holds none."""
+        """Return the subject's stored versions, newest first. Empty when it has none."""
         ...
 
     def list_head_versions(
@@ -628,7 +627,7 @@ class VersionLister(Protocol):
     ) -> list[HeadVersion]:
         """Return the subject's versions that link a file made from `head_content_version` or
         are recorded as derived from it, newest first, each with every file linked under it.
-        Empty when it holds none."""
+        Empty when it has none."""
         ...
 
     def list_servable_versions(
@@ -662,11 +661,11 @@ class VersionLister(Protocol):
     ) -> None:
         """Record `read_at` as the last read of the links under `content_version` keyed by any
         of `rendering_keys`, as made from `head_content_version`, unless they record a read at
-        or after `unless_read_since`. A link holding no row for that head records nothing."""
+        or after `unless_read_since`. A link with no row for that head records nothing."""
         ...
 
     def read_frame_stat_vars(self, subject_id: str, content_version: str) -> list[str] | None:
-        """Return the StatVars with rows in the version's stored frame, as bare dcids, as an
+        """Return the statistical variables with rows in the version's stored frame, as bare dcids, as an
         analysis read recorded them (`record_frame_stat_vars`), or `None` when none did."""
         ...
 
@@ -678,7 +677,7 @@ class VersionLister(Protocol):
         stat_vars: Sequence[str],
         recorded_at: datetime,
     ) -> None:
-        """Record `stat_vars`, the StatVars with rows in the version's stored frame, unless a
+        """Record `stat_vars`, the statistical variables with rows in the version's stored frame, unless a
         read recorded them already."""
         ...
 
@@ -732,7 +731,7 @@ class MaterialisationRecord:
     """One materialisation run, stored as a `datasets.materialisation` row.
 
     `dependencies` is the run's fingerprint (`materialise.dependencies.Dependencies.as_json`).
-    `selection` holds the run's `trace.facets` under `facets`, and `conversion` its
+    `selection` has the run's `trace.facets` under `facets`, and `conversion` its
     `trace.conversion` entries under `entries`, which name
     the rate and deflator table row digests, or `None` for an unconverted run.
     `code_index_stamp` is the code index's content hash, and `graph_generation` the graph
@@ -772,12 +771,12 @@ class SubjectHead:
     `family` is the member family the head's latest admission stated, a run's or a freshness
     check's, with the head confirmation it was stated at and the member-resolution inputs it
     was resolved under (`adapter.family_basis`). A head serve states it only while its
-    `confirmed_at` equals the head's own and its `basis` the serving one. A write that moves
+    `confirmed_at` equals the head's and its `basis` the serving one. A write that moves
     the head without stating a family leaves it behind, and a moved basis resolves families
     afresh.
     `None` on a head no write has reached since the column was added.
 
-    `labels_incomplete` says whether the head's version record holds an output profile whose
+    `labels_incomplete` says whether the head's version record has an output profile whose
     labels were not read (`ManifestFacts.labels_incomplete`). `mixed_latest_window` says
     whether that record stores a `latest` applied window (`coverage.window`) whose start and
     end years differ. A head a write returns is read back in the write's transaction, so it
@@ -805,7 +804,7 @@ class HeadFence:
 
 
 class HeadFenceLost(Exception):
-    """A fenced head advance found its operation claimed by another attempt or no longer
+    """A fenced head advance found its operation claimed by another attempt or is not
     `running`, and wrote neither the run's row nor the head."""
 
     def __init__(self, fence: HeadFence) -> None:
@@ -865,7 +864,7 @@ class StoredHeadRead:
     """The head a stored read of one registered spec would judge, as
     `HeadReader.read_stored_heads` reads it: the head of the spec's served id, or `None`, and
     whether the version it names is withdrawn, that is, has no record or is revoked, or its
-    base version is, under the served id or the spec's own id (`read_stored_version`)."""
+    base version is, under the served id or the spec's id (`read_stored_version`)."""
 
     head: SubjectHead | None
     withdrawn: bool = False

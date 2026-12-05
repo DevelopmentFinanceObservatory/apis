@@ -4,11 +4,11 @@
   whose export is recorded answers the record on the read executor, rendering and spending
   nothing. Any other prepares on the work executor under the definition deadline, as the file
   selector renders. While a prepare of the request runs on any instance, the door waits for it
-  on the event loop, holding no work permit (`_prepared`), for at most
+  on the event loop, with no work permit (`_prepared`), for at most
   `materialise_wait_seconds`.
   It admits every caller, and the site's proxy forwards it. The caller is
   named as the pin door names it: a holder of the `pin` grant spends the day's pin budget
-  alone, and any other caller is resolved (`resolve_caller`) and spends its `pin` allowance, so
+  alone, and any other caller is resolved (`resolve_caller`) and spends its `pin` limit, so
   data-mcp forwards `x-dfo-caller` and `x-dfo-caller-principal`. A frame
   of a dataset id alone (`{spec_id}`) is first resolved on the work executor to the version the
   analysis runner reads for a Spec root of it (`exports.resolve_export_frame`), and the request
@@ -119,7 +119,7 @@ async def _prepared(
     timings: PhaseTimings,
 ) -> Mapping[str, Any]:
     """The facts of the export `export_request` names: its record, else a new prepare's. While
-    any instance's prepare holds its claim, the call sleeps on the event loop, holding no work
+    any instance's prepare has its claim, the call sleeps on the event loop, with no work
     permit, and reads only the claim, backing off from `_CLAIM_POLL_SECONDS` to
     `_CLAIM_POLL_MAX_SECONDS`. Once a call has waited, each hop waits for its permit until the wait
     ends, so waiters that wake together all get one. Any other call sheds at a full pool.
@@ -144,7 +144,7 @@ async def _prepared(
         )
 
     async def waited_for_claim() -> bool:
-        """Sleep while a live claim holds the export, and say whether any did."""
+        """Sleep while a live claim has the export, and say whether any did."""
         nonlocal has_waited
         delay = _CLAIM_POLL_SECONDS
         started = time.perf_counter()
@@ -168,7 +168,7 @@ async def _prepared(
             return facts
         if await waited_for_claim():
             continue
-        # Only a new export can spend, so a repeat needs no caller.
+        # Only a new export can spend, so a repeat does not need any caller.
         caller: Caller | None = (
             None
             if Grant.pin in granted.grants
@@ -198,7 +198,7 @@ def build_exports_door(
     settings: DatasetsBuildSettings,
     allowed_principals: frozenset[str] | None = None,
 ) -> DoorContribution:
-    """The prepare route, on the `datasets.exports` endpoint. `allowed_principals` holds the
+    """The prepare route, on the `datasets.exports` endpoint. `allowed_principals` has the
     `pin` grant, as on the pin door, defaulting to `settings.pin_first_party_principal`."""
     principals = Principals.resolve(settings=settings, pin=allowed_principals)
     router = APIRouter(route_class=granted_route_class(principals.parse))
@@ -211,7 +211,7 @@ def build_exports_door(
         and its link's path. A frame of a dataset id alone exports that dataset's newest
         version, which the answer's `frame` names. A repeat request answers the same facts and
         spends nothing. A new pinned copy spends one unit of the caller's daily pin
-        allowance."""
+        limit."""
         current = deps.get()
         granted: Principal = request.state.principal
         retrieval = request_definition_deps(current)

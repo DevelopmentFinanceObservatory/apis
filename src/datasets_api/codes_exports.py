@@ -2,7 +2,7 @@
 
 `provenance_unavailable` and `licence_not_redistributable` are the door's own. Its other refusals
 reuse codes other doors own: `over_ceiling` (`codes_materialise`), and the platform's
-`not_found` and `allowance_exhausted`. `NewestVersionUnservable` carries whichever registered
+`not_found` and `allowance_exhausted`. `NewestVersionUnservable` includes whichever registered
 code stands for why a bare `spec_id` could not be resolved.
 """
 
@@ -114,9 +114,9 @@ class ExportNotFound(Refusal):
 
 class NewestVersionUnservable(Refusal):
     """A bare `spec_id`'s newest version cannot be served (`exports.resolve_export_frame`).
-    It carries a code `datasets.exports` registers: `service_unavailable` (503, retryable)
+    It includes a code `datasets.exports` registers: `service_unavailable` (503, retryable)
     while the version builds or for a cause a retry may clear, `internal_error` (500) for a
-    server fault, and `snapshot_not_found` (404) for any other cause, whose own code and
+    server fault, and `snapshot_not_found` (404) for any other cause, whose code and
     detail its detail names."""
 
     def __init__(
