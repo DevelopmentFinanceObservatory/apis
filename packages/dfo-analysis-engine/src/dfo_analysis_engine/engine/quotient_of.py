@@ -132,8 +132,7 @@ class QuotientOfNoKeyMatchedError(Exception):
     under `denominator_by`'s mapping. `numerator_keys`/`denominator_keys` are
     each side's sample of keys (`dfo_analysis_engine.engine.two_sided.key_sample`),
     each as `(column, value)` pairs under that side's column names.
-    `numerator_key_count`/`denominator_key_count` are how many keys each side
-    holds.
+    `numerator_key_count`/`denominator_key_count` are how many keys each side contains.
     """
 
     def __init__(

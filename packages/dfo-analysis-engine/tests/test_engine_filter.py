@@ -136,12 +136,12 @@ def _row_mapping_with_reversed_key_order(
 def test_row_key_order_and_predicate_order_perturbation_produce_an_identical_result() -> None:
     """The two perturbations that reach this engine (row order
     itself is absorbed by `Frame.build`'s sort, so shuffling it proves
-    nothing): each row mapping's key insertion order, and `predicates`'
-    own tuple order. Two predicates, not one, make the second dimension
+    nothing): each row mapping's key insertion order and `predicates`'
+    tuple order. Two predicates make the second dimension
     non-trivial. Unlike `group_by`/`rank_by`/`entity_by`/`join_keys`,
     `predicates` is a conjunction over every row independently -- keeping a
     row is order-independent by construction, and `FilterRowSummary.row_key`
-    is built from `frame.columns`, never from `predicates`' own order -- so
+    is built from `frame.columns`, independent of predicate order, so
     (on this valid, non-conflicting pair) this is a direct equality, not the
     order-insensitive comparison the column-sequence verbs need."""
     frame = plain_single_unit_frame()
@@ -189,7 +189,7 @@ def test_ordered_threshold_operators_over_value(
 
 
 def _mixed_grain_frame() -> Frame:
-    """One reporter's series across three grains, so `time_period`'s
+    """One reporter's observations across three grains, so `time_period`'s
     lexical ordering is exercised across a year, a year-month, and another
     year, not only within one grain."""
     return Frame.build(
@@ -222,7 +222,7 @@ def test_ordered_threshold_over_time_period_filters_a_mixed_grain_frame() -> Non
 
 
 def test_ordered_threshold_over_time_period_keeps_a_coarse_period_at_its_own_start() -> None:
-    """`gt "2014"` keeps `"2015"`: a coarse period compares at its own
+    """`gt "2014"` keeps `"2015"`: a coarse period compares at its
     start, so the year `"2015"` sorts after the year `"2014"` even though
     neither includes a month or day."""
     frame = _mixed_grain_frame()

@@ -19,7 +19,7 @@ one level of place. `bindings` keeps the observation groups whose column has one
 values. `levels` keeps the observation groups whose place-type column, such as
 `observationAbout_type`, describes a place at the level, such as `Country`
 (`dfo_analysis_engine.place_type.levels_of`): a rule over the cell, so it names no cell and
-holds however the data spells a place's types. A population includes no
+applies however the data spells a place's types. A population includes no
 `content_version`, so it applies to newer data. `canonical_populations` gives a
 list of them its one spelling, the one `dfo_analysis_engine.op_spec.Populations` hashes
 into a rolling op-spec:
@@ -348,7 +348,7 @@ def anchor_key(
 class _Narrowing:
     """What the verbs on one path keep of a root's observation groups: `bindings`, each
     column to the values kept, and `levels`, each place-type column to the
-    levels it is limited to. `optional_levels` are the columns of `levels` held
+    levels it is limited to. `optional_levels` are the columns of `levels` included
     only if the root includes them."""
 
     def __init__(self, above: _Narrowing | None = None) -> None:

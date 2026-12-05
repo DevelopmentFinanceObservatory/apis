@@ -100,7 +100,7 @@ def datasets_link() -> DatasetsLink:
 class _Shared:
     """What the gated surfaces of one app share: Search's rate cache, and the `DatasetsLink`
     when the Datasets surface mounts. `datasets_settings` is the Datasets surface's settings
-    when the app reads them first, `None` to have the surface read its own."""
+    when the app reads them first, `None` to have the surface read them."""
 
     rate_cache: RateTableCache
     datasets: DatasetsLink | None
@@ -133,7 +133,7 @@ def build_presentation_surface(
     with its render routes admitting the Datasets live-refresh principal and its share import
     route the share import principal, both from the environment.
     `datasets` is the mounted Datasets surface's link, which live share slots check for newer
-    data through. Without one they serve their cards' own frames as stale.
+    data through. Without one they serve their cards' frames as stale.
     Presentation reads no rate tables, so `rate_cache` is taken only to fit the gated-surface
     factory signature."""
     from datasets_api.config import DatasetsBuildSettings

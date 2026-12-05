@@ -26,13 +26,13 @@ growth operation answer "how has Kenya's rank changed since 2010".
 `limit` keeps every entity whose rank is at most that value, including all ties
 at the boundary. The cut happens before the output frame sorts its rows by grain.
 A limited ranking puts the measured value in `value` in both modes. For example,
-"the top 5 donors each year" returns their amounts and identifies the entities
+`"the top 5 donors each year"` returns their amounts and identifies the entities
 that placed. Coverage and `RankResult.entity_ranks` describe the full ranked
 population. A `beyond_limit` exclusion records the input rows behind omitted
 cells and names entities omitted in every period.
 
 `partition_by` ranks entities sharing a partition key together, with separate
-ranks, ties and limits. For example, "the top 6 donors per recipient" keeps up to
+ranks, ties and limits. For example, `"the top 6 donors per recipient"` keeps up to
 six providers per recipient, plus any ties. With `per_period=True`, each
 partition and period has a separate ranking. Output rows identify the partition
 and entity. Partition roles exclude totals (`engine.common.without_party_totals`).
@@ -637,9 +637,8 @@ def _reduced_cell_value(
     `aggregation` is `None` and there's exactly one member, `_reduce`'s
     output otherwise. Raises `RankAmbiguousEntityError` for more than one row with
     no `aggregation`, and `NonFiniteAggregateResultError` for a reduction
-    that overflows or isn't finite -- the identical two refusals `run_rank`'s
-    own collapsing path raises, now shared with `_rank_per_period`'s own
-    per-(entity, period) cells.
+    that overflows or isn't finite. `run_rank` uses the same refusals for its
+    collapsed rows and the per-(entity, period) cells in `_rank_per_period`.
     """
     values, period_codes = members
     if aggregation is None:
@@ -1272,8 +1271,8 @@ def run_rank(
 
     `per_period=False` (the default) collapses the window's rows into one
     ranking, one row per entity, whose `value` is the measured value.
-    `per_period=True` keeps the window's periods apart. Each is ranked on its
-    own (`_rank_per_period`), and the output frame's `value` column includes
+    `per_period=True` keeps the window's periods apart. Each is ranked separately
+    (`_rank_per_period`), and the output frame's `value` column includes
     the rank *position* instead, where the two modes fork. `EntityRank.value`
     is the measured value in either mode. Only the output frame's column
     changes meaning, so the ordinal marker `calls.call_verb` writes travels

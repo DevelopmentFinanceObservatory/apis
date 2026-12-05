@@ -7,7 +7,7 @@ binding, the same `{role_column: value}` narrowing shape
 `compare`: an `entity` binding that leaves more than one row per period on a
 side is not ambiguous here, it is summed -- `sums.summed_total` totals any
 summed side -- because a share's denominator is often a
-deliberate total ("USA's ODA as a share of *all* DAC donors' ODA" binds
+deliberate total (the named example `"USA's ODA as a share of all DAC donors' ODA"` binds
 nothing on the denominator side, summing every provider's row per period).
 
 Each side resolves its unit independently, and the two sides' units
@@ -72,7 +72,7 @@ a single total, with no key.
 Its `value` is the share in per cent
 (numerator / denominator x 100), its `unit` is
 `dfo_analysis_engine.unit_refs.PERCENT_UNIT`, the ref apis writes on a published
-share such as a "% of GDP" series, and its `stat_var` is the caller-supplied
+share such as a "% of GDP" indicator, and its `stat_var` is the caller-supplied
 `stat_var`, the operation's minted ref, as `quotient_of` labels its
 rows. A computed share and a published one therefore compare and plot
 together.
@@ -269,7 +269,7 @@ class ShareOfKeyUnmatchedError(Exception):
     (`dfo_analysis_engine.engine.two_sided.key_sample`), each as `(column, value)`
     pairs under that side's column names.
     `numerator_key_count`/`denominator_key_count` are how many keys each side
-    holds.
+    contains.
     """
 
     def __init__(
@@ -314,8 +314,8 @@ class ShareOfResult:
     `dfo_analysis_engine.engine.quotient_of.QuotientOfResult`'s do
     (`dfo_analysis_engine.engine.two_sided.PeriodPairing`): `matched_periods` are
     the periods some key shares with its denominator group, and each side's
-    coverage fraction counts the (key, period) cells it shares over those it
-    holds. `coverage` counts the keys and periods the result has and the
+    coverage fraction divides the (key, period) cells it shares by all the cells
+    on that side. `coverage` counts the keys and periods the result has and the
     entities each period's denominator sums
     (`dfo_analysis_engine.engine.two_sided.ResultCoverage`).
 
@@ -324,7 +324,7 @@ class ShareOfResult:
     `keys_without_shared_period`, which pair and do not share any period with their
     group. `dropped_key_count` is their total, as
     `dfo_analysis_engine.engine.quotient_of.QuotientOfResult.dropped_key_count`
-    counts its own.
+    counts only those keys.
 
     `stat_var` labels every output row. `numerator_stat_var` and
     `denominator_stat_var` are the statistical variables each side resolved to.

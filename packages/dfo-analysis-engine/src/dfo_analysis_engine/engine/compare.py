@@ -1,5 +1,5 @@
 """The `compare` engine: value comparison between two slices, each a
-`Frame`'s table narrowed to one entity's time series, over the intersection
+`Frame`'s table narrowed to one entity's observations over time, over the intersection
 of the periods each side offers. Periods are intersected, both realised
 coverages are recorded, and the comparison refuses only on an empty
 intersection -- the "proceed" side of `dfo_analysis_engine.engine.common`'s

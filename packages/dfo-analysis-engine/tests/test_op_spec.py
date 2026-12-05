@@ -419,9 +419,8 @@ def test_share_of_denominator_by_pairing_by_name_round_trips() -> None:
 
 
 def test_share_of_denominator_by_key_not_in_numerator_by_refuses() -> None:
-    """A `denominator_by` key `numerator_by` doesn't name is refused at
-    construction, not deferred to the engine -- see `ShareOfOpSpec`'s own
-    `model_validator`."""
+    """The `ShareOfOpSpec` validator rejects a `denominator_by` key absent from
+    `numerator_by` at construction."""
     with pytest.raises(ValidationError, match="denominator_by names column"):
         ShareOfOpSpec(
             frame_ref=SNAPSHOT_REF,

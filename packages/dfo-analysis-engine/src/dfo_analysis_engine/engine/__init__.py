@@ -3,7 +3,7 @@ per-distinct-value arithmetic in Python. No numpy, no pandas, no SQL.
 
 `dfo_analysis_engine.engine.common` has what every verb needs before it computes
 (narrowing a frame to the caller's scope, resolving unit/facet
-heterogeneity, recording exclusions). `dfo_analysis_engine.engine.columnar` holds
+heterogeneity, recording exclusions). `dfo_analysis_engine.engine.columnar` contains
 the Arrow kernels the verbs share (grouping, masks, output columns and
 frames). `aggregate`, `compare`, `filter`, `growth`, `join`, `quotient_of`,
 `rank`, `share_of`, and `sum_of` are the nine verb engines built on top of

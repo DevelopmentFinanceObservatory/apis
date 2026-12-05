@@ -7,10 +7,10 @@
 minus left (`dfo_analysis_engine.engine.compare`), so either call returns `data`
 plus or minus `other` with its rows keyed as `data` names them.
 
-Each side is sliced as the single-series form slices it
+Each side is sliced as the single-observation-group form slices it
 (`dfo_analysis_engine.engine.compare.slice_pair`), and must have one row per member
 and period, so nothing is summed within a side (`CompareAmbiguousSliceError`).
-Units and facets follow each verb's single-series policy: both refuse two
+Units and facets follow each verb's single-observation-group policy: both refuse two
 different units, `compare` includes its left side's facets less the axes the
 sides declare apart (`compare.compare_facets`), and `sum_of` includes the axes
 both sides agree on (`dfo_analysis_engine.engine.common.agreed_facets`) and refuses a
@@ -171,7 +171,7 @@ class PairedResult:
     fraction the (member, period) cells it shares divided by all its cells.
     `unit` is the result's unit, and `left_resolved_unit` and
     `right_resolved_unit` each side's. `same_stat_var_cell_count` is how many
-    `cells` include one `StatVar` on both sides. Every field a single-series `compare`
+    `cells` include one `StatVar` on both sides. Every field a single-observation-group `compare`
     (`CompareResult`) or `sum_of` (`SumOfResult`) result names is named
     alike here, but for those it keeps per period, which a paired result
     keeps per member: `cells` and the `*_only_periods` below.
@@ -236,7 +236,7 @@ class PairedResult:
 @dataclass(frozen=True, kw_only=True)
 class _Members:
     """One side's slice by member: each member's value in each period it
-    holds, and the row of the slice each value is in."""
+    contains, and the row of the slice each value is in."""
 
     slice: SideSlice
     frame: Frame

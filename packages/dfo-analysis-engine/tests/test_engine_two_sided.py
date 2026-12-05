@@ -1,5 +1,5 @@
 """`two_sided.sum_side` and `two_sided.pair_periods` have one side's cells a column
-at a time. These tests compare them, on random frames and series, with the
+at a time. These tests compare them, on random frames and observation groups, with the
 per-cell rules they implement: a dict of each (key, period)'s values summed by
 `sums.summed_total`, keys in order of their first row and each key's periods in
 order of theirs, and a per-key walk of the periods two sides share. They also
@@ -189,7 +189,7 @@ def _per_key_pairing(
     paired_keys: Sequence[Key],
     pooled: bool,
 ) -> dict[str, object]:
-    """The pairing walked key by key over each side's `{period: value}` series."""
+    """The pairing walked key by key over each side's `{period: value}` observations."""
     groups: list[Key] = [()] if pooled else list(paired_keys)
     shared: dict[Key, tuple[str, ...]] = {}
     denominator_shared: set[tuple[Key, str]] = set()
@@ -339,10 +339,10 @@ class _CountingKeys(tuple[tuple[str, ...], ...]):
 
 
 def test_split_keys_reads_a_tuple_of_keys_once() -> None:
-    """100,000 keys a side, half shared, the denominator's held as the tuple
+    """100,000 keys a side, half shared, the denominator is a tuple
     `Cells.keys` is. A test of each numerator key against the tuple scans it,
     some 9e9 comparisons. One pass into a set takes about 0.05 s. The tuple
-    counts its membership tests and passes, so the check holds on a slow
+    counts its membership tests and passes, so the check passes on a slow
     runner."""
     numerator = [(f"dcid:D{index % 1000}", f"dcid:R{index}") for index in range(100_000)]
     denominator = _CountingKeys(

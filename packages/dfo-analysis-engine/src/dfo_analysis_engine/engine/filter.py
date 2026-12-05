@@ -173,7 +173,7 @@ class UnmatchedBreakdownValues:
     """Describe a `category_match` with no matches on a populated `stat_var_<axis>`
     column, such as code `12220` used where a summable groupby gives labels.
     `labels` contains the first distinct values in sort order. `labels_truncated`
-    means more labels are available. The predicate keeps no rows."""
+    means more labels are available. The predicate does not keep any rows."""
 
     column: str
     values: tuple[str, ...]

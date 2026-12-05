@@ -1,4 +1,4 @@
-"""The `sum_of` engine: two single-series slices added period by period,
+"""The `sum_of` engine: two single-observation-group slices added period by period,
 over the intersection of the periods each side offers. A call that pairs
 many members on each side by `on` runs in `dfo_analysis_engine.engine.paired`.
 
@@ -151,7 +151,7 @@ def run_sum_of(
     overlapping_reporters: frozenset[str] = frozenset(),
 ) -> SumOfResult:
     """Add `left_frame`'s (narrowed by `left_entity`) and `right_frame`'s
-    (narrowed by `right_entity`) single-entity series over their
+    (narrowed by `right_entity`) single-entity observations over their
     intersected periods, labelling every result row `stat_var`. See the
     module docstring for the facet policy and `dfo_analysis_engine.engine.compare`
     for the refusals the pairing raises. A side whose resolved unit is

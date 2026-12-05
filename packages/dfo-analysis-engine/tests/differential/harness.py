@@ -24,8 +24,8 @@ An outcome is one of:
   A service turns it into `internal_error`. Only its category is compared.
 - `{"crash": {"stage", "type"}}`: any other exception, from the engine
   (`"engine"`) or from mapping the engine exception to a refusal and
-  rendering it (`"refusal"`, such as a `TypeError` from a `fix` that holds
-  no JSON form). Only the type is kept, since a message's operand order can
+  rendering it (`"refusal"`, such as a `TypeError` from a `fix` without a
+  JSON form). Only the type is kept, since a message's operand order can
   follow set iteration order.
 
 Record the fixture again, from `packages/dfo-analysis-engine/tests`, with
@@ -174,7 +174,7 @@ def record_case(case: Case) -> dict[str, object]:
 
 
 def dumps(value: object) -> str:
-    """The one-line JSON form each fixture line holds."""
+    """The one-line JSON form each fixture line contains."""
     return json.dumps(value, separators=(",", ":"))
 
 

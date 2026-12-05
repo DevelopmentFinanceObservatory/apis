@@ -118,8 +118,8 @@ def _role_frame(stat_var: str, roles: tuple[str, ...], cells: list[tuple[str, fl
     )
 
 
-# The column identifies the join and the frame grammar's Arrow helpers give their
-# own working tables, and double-underscore row-position names.
+# The join and the frame grammar's Arrow helpers use separate working tables
+# and double-underscore row-position names.
 @pytest.mark.parametrize(
     "roles",
     [

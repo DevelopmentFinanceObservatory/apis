@@ -56,7 +56,7 @@ and Property on the graph with its `ref`, `label`, `types` (`Class`, `Property` 
 `DatasetUsage` says how each Provenance of the code index uses the model
 (`graph_api.dataset_usage`): the label and description of its graph node, its `StatVar` count, the distinct
 patterns of its `StatVar` rows, the values each constraint property takes, and the facet facts of
-its coverage series.
+its coverage entries.
 
 `SchemaCheckRow` is a candidate StatisticalVariable definition and `SchemaFinding` one
 fault `graph_api.schema_check` finds in it. `SchemaCheckRequest` includes 1 to

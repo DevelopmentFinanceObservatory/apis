@@ -22,7 +22,7 @@ former would defeat the point of joining across two statistical variables and th
 is already matched implicitly), or, left empty, every role column both
 frames declare in common, auto-detected. `right_keys` names the right
 frame's column for each `join_keys` column, so two columns under
-different names (a WHO series on `observationAbout`, a CRS series on
+different names (a WHO observation group on `observationAbout`, a CRS observation group on
 `destination`) pair by value; the output's key column takes the left side's
 name. Auto-detection pairs same-name columns only. A key value repeated
 within one side is ambiguous -- there is no single row to join for that key -- and

@@ -144,7 +144,7 @@ _CASES: dict[str, tuple[Callable[[], Frame], dict[str, RefusalCode | None]]] = {
         {
             "sum_all": None,
             "sum_over:recipient": RefusalCode.COVERAGE_INSUFFICIENT,
-            # The rank reads the last complete year alone, which every ranked recipient holds.
+            # The rank reads the last complete year alone, which every ranked recipient has.
             "rank:recipient": None,
         },
     ),

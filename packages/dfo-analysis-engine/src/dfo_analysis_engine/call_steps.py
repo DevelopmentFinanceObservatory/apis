@@ -8,8 +8,8 @@ single-input verb and `sum_of` read the call's marker, and `compare` and `join` 
 input's, since their sides keep their units.
 
 `compare` and `sum_of` paired member by member (`engine.paired`) record the periods both sides
-match, the paired keys, and the keys either side has that the other does not match or holds
-in no shared period, as entities.
+match, the paired keys, and the keys either side has that the other does not match,
+or that occur in no shared period, as entities.
 
 A step list over a byte bound sheds its coverage members, largest first, until it fits
 (`shed_coverage`), as dfo-ai's publisher sheds the list it sends.

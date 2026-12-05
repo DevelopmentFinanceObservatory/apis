@@ -5,7 +5,7 @@
 the toolkit's build, the frame grammar it validated against, and the
 reduction policy its arithmetic followed. Any change that could move a
 computed number moves one of these three fields. A test that perturbs the
-engine and watches `content_version` move confirms the binding holds.
+engine and watches `content_version` move confirms the binding is valid.
 
 `frame_grammar_version` is read from `dfo_frame_grammar.FRAME_GRAMMAR_VERSION`
 rather than pinned here, so a frame-grammar bump is picked up automatically

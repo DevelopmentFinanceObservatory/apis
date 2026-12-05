@@ -25,7 +25,7 @@ soft-wraps joined by a space.
 `scope_and_units.currencies` lists the sorted ISO 4217 codes of every currency
 facet the source's Provenances include in the coverage index, and is empty when
 there are none. `scope_and_units.granularity` is a phrase such as
-`Annual, by provider and recipient` when every Provenance has coverage series
+`Annual, by provider and recipient` when every Provenance has role-bearing coverage entries
 and together they share one observation period and one pair of flow axes, and
 null otherwise.
 `scope_and_units.countries` is always empty because the graph has no link

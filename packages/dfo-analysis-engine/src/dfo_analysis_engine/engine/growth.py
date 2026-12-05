@@ -12,8 +12,8 @@ Declared policy: `change="relative"` (the default) computes
 `growth_rate = (value_end - value_start) / value_start`, the total change
 across the window as a fraction of its start value -- a plainer, directly
 sanity-checkable number, not a compound annual rate. Each output row states
-it under `dfo_analysis_engine.unit_refs.RELATIVE_CHANGE_UNIT`, a unit of its
-own, so a growth rate never pairs with a share (`Percent`) in a two-sided
+it under `dfo_analysis_engine.unit_refs.RELATIVE_CHANGE_UNIT`, a distinct unit,
+so a growth rate never pairs with a share (`Percent`) in a two-sided
 verb. `change="absolute"` computes `value_end - value_start` directly, the
 change in the input's unit. Both read only the entity's rows in `window_start` and `window_end`.
 An entity with a row in each is computed, whatever years between them it
@@ -251,8 +251,8 @@ def _endpoints_missing(
     window_end: str,
 ) -> GrowthEndpointsMissingError:
     """The refusal for a call where no group of `windowed` has both
-    endpoints, counted over every entity `table` (the narrowed input before
-    windowing) holds."""
+    endpoints, counted over every entity in `table` (the narrowed input before
+    windowing)."""
     entity_count = group_rows(table, entity_by).count
     periods = cast("list[str]", windowed.column(TIME_PERIOD_COLUMN).to_pylist())
     # One year set per entity with an in-window row, in sorted entity order.

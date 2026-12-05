@@ -20,7 +20,7 @@ itself.
 Partial-overlap policy: `compare`, `sum_of`, `share_of`, `quotient_of` and
 `join` each combine two independently-sourced inputs and eventually meet a
 period or key where the two sides differ. `growth` takes one input but meets
-the analogous gap inside its single series. One framework produces the
+the analogous gap inside its single observation group. One framework produces the
 answer for all six:
 
     Proceed when each output row is independently complete. Refuse when
@@ -567,7 +567,7 @@ def _totals_left_out(table: pa.Table, *, role: str, is_total: pa.Array, keyed: b
     members, `table`'s other rows. A total not whole on every row (`_agreed_cells`) is left
     out. A whole total whose class no member has stays, summed with the members on a pooled
     role and its key on a `keyed` one: it has its class's whole population, and no
-    member lies inside it, such as "Official Donors, Total" beside a private foundation.
+    member lies inside it, such as `Official Donors, Total` beside a private foundation.
     A whole total that may have a member, one with no class or one beside a member of its
     class or of none, is left out on a `keyed` role, where each member keeps its row, and
     refused (`PlaceLevelsMixedError`) on a pooled one, since a sum across them would count

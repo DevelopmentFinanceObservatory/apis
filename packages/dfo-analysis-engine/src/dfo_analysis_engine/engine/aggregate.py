@@ -222,8 +222,8 @@ def _untyped(table: pa.Table, column: str) -> pa.Table:
 
 def refuse_untyped_code_groups(frame: Frame, keys: Mapping[str, str], *, table: pa.Table) -> None:
     """Raise `UntypedCodeGroupError` for the first of `keys`, the columns a verb keys `frame`
-    on, each mapped to the parameter naming it, that is an ISO code column of a role `frame`
-    holds and whose `untyped` cells in `table` name more than one place of that role. `table`
+    on, each mapped to the parameter naming it, that is an ISO code column for a role `frame`
+    has and whose `untyped` cells in `table` name more than one place of that role. `table`
     is the rows of `frame` the verb keeps once it has narrowed them, so places whose rows it
     leaves out merge nothing. Keyed with the role column too, the places stay apart, so such
     keys pass. A key `table` lacks is the verb's check to refuse. Every keyed verb runs

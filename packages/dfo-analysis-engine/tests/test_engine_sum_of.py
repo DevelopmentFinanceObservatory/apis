@@ -225,7 +225,7 @@ def test_two_sides_deflated_alike_sum() -> None:
 
 
 def test_two_sides_in_a_composed_unit_refuse() -> None:
-    """Two per-head series agree on their unit, so the pairing's unit
+    """Both sets of per-head observations use the same unit, so the pairing's unit
     rules pass and the sum is refused for what it would add."""
     per_head = {"numerator": "dcid:USDollar", "denominator": {"stat_var": "dcid:Count_Person"}}
     left = _frame([_row(value=2.0, unit=per_head)])

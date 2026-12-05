@@ -39,7 +39,7 @@ def _series(
     place: str = "dcid:country/KEN",
     **extra: object,
 ) -> Frame:
-    """One place's series: one row per period of `values`."""
+    """One place's observations: one row per period of `values`."""
     return Frame.build(
         role_keys=["observationAbout"],
         rows=[
@@ -63,7 +63,7 @@ def _keyed(
     *,
     unit: UnitCell | None = None,
 ) -> Frame:
-    """One series per value of `column`: `values` maps each to its periods."""
+    """One observation group per value of `column`: `values` maps each to its periods."""
     return Frame.build(
         role_keys=[column],
         rows=[
@@ -675,7 +675,7 @@ def test_every_key_having_a_zero_denominator_refuses() -> None:
 def test_keyed_coverage_is_the_share_of_cells_each_side_matched(
     population: Frame, denominator_by: dict[str, str] | None, expected: tuple[float, float]
 ) -> None:
-    """Both numerator keys hold 2020 and 2021. A period one key lacks a
+    """Both numerator keys have data in 2020 and 2021. A period one key lacks a
     denominator for is uncovered there, whichever other key matches it, and
     a pooled group's period counts once however many keys divide by it."""
     aid = _keyed(

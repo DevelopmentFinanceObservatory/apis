@@ -354,7 +354,7 @@ def unit_column(table: pa.Table, *, count: int) -> pa.ChunkedArray:
 # numerator of a ratio, the left side of a difference or the current period of a growth rate
 # read; and the other overlapping reporters whose numbers it is read beside, those the
 # denominator, the right side or the prior period read, which it adds none of but sets side by
-# side with its own. A cell whose read reporters are at most the one it shows is that reporter
+# side with those it read itself. A cell whose read reporters are at most the one it shows is that reporter
 # alone, as a root's cell is. Any other cell is the shown member (empty for null), then
 # `READ_SEPARATOR` and the reporters it adds where it adds any beyond the one it shows, then
 # `FRAMED_SEPARATOR` and the reporters it is read beside where there are any beyond those, each
@@ -760,8 +760,7 @@ def _framed(
             owner_parts.append(named_owners)
             name_parts.append(named)
     named = sum(len(part) for part in owner_parts)
-    # One pass over the names each value is known by and those it names: a pair any known row
-    # holds is left out.
+    # One pass over the names each value is known by and those it names: any pair present in a known row is left out.
     pairs = (
         pa.table(
             {

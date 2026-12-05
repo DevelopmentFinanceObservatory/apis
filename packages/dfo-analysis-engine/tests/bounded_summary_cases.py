@@ -1,5 +1,5 @@
 """The verb calls analysis-mcp's bounded-summary fixtures were recorded from, and the
-paired calls its runner replies hold.
+paired calls its runner replies contain.
 
 `CASES` is `runner_record/bounded_summaries.py` of DevelopmentFinanceObservatory/ai at
 f9b151e7, which records `fixtures/bounded_summaries.json` there: each case builds its
@@ -109,8 +109,8 @@ def _share_of_keyed() -> tuple[dict[str, Frame], dict[str, Any]]:
     for i in range(40):
         key = {"reporter": _reporter(i)}
         if i < 22:
-            # 22 keys matched in 2018 to 2020. Keys 0 to 7 also hold 2021 on the
-            # numerator side alone, and keys 8 to 14 hold 2017 on the denominator side.
+            # 22 keys matched in 2018 to 2020. Keys 0 to 7 also have 2021 on the
+            # numerator side alone, and keys 8 to 14 have 2017 on the denominator side.
             for year in ("2018", "2019", "2020"):
                 numerator.append(_row(key=key, year=year, value=abs(_tied(i)) + 1))
                 denominator.append(_row(key=key, year=year, value=1000.0, stat_var=GNI))

@@ -11,7 +11,7 @@ from typing import Final, Literal
 
 # The unit of a value stated in per cent (0-100). apis writes this bare
 # ref, without a `dcid:` prefix, in the `unit` column of a published share
-# such as World Development Indicators' "% of GDP" series. `share_of` writes
+# such as World Development Indicators' "% of GDP" indicator. `share_of` writes
 # it on every row it computes, so a computed share compares with a published
 # one.
 PERCENT_UNIT: Final = "Percent"

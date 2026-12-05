@@ -73,7 +73,7 @@ class SpecRegistry(Protocol):
         `schema_version` when absent, and bind it to `posted_spec_id` when one is given.
 
         One transaction reads, registers and binds, and the binding is its last write. A
-        binding already held does not add any row, and a call that raises binds nothing.
+        An existing binding does not add any row, and a call that raises binds nothing.
         Raises `IdentityQuarantined` when the served id, the posted id or a served id already
         bound to either is quarantined, the rule every `SpecReader` read applies. Raises `IdentityCollision`, quarantining the served id, when the registry
         contains other identity bytes under it.
@@ -98,7 +98,7 @@ def _register_in(
     schema_version: int,
     trace_id: str | None,
 ) -> _Registration:
-    """Inside `tx`, insert the registry row of `recomputed` or read the bytes held under its id,
+    """Inside `tx`, insert the registry row of `recomputed` or read the bytes stored under its id,
     and store its definition when the bytes match and the id is not quarantined."""
     inserted_row = tx.fetch_one(
         "INSERT INTO datasets.spec_registry "

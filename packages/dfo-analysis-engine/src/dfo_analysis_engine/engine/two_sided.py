@@ -292,7 +292,7 @@ def sum_side(
     A flow party that totals other parties is left out of the side, whether
     the side sums across its role or keys by it, unless `entity` binds that
     role (`without_party_totals`). A whole total beside members of other
-    classes stays, summed across or its key. A whole total that may hold
+    classes stays, summed across or its key. A whole total that may contain
     a member is left out of a role in `by` or `numerator_by` and refused on
     any other. A denominator passes its numerator's `numerator_by`, so a role
     the numerator keys by keeps the same rows on both sides even where the
@@ -428,7 +428,7 @@ def _refuse_overflow(cells: Cells) -> None:
     finite, keys taken in order of their code and each key's cells in order.
     A sum whose exact value exceeds the finite double range is `inf` or
     `-inf` (`sums.summed_total`), refused as `aggregate.run_aggregate` and
-    `rank.run_rank` refuse their own."""
+    `rank.run_rank` refuse their overflowing results."""
     overflowing = array_kernel("invert", array_kernel("is_finite", cells.value))
     if not scalar_kernel("any", overflowing).as_py():
         return
@@ -575,13 +575,13 @@ class PeriodPairing:
     those the side has for the paired keys. A pooled group counts each of
     its periods once, and an un-keyed call has one cell per period.
 
-    `numerator_unmatched` and `denominator_unmatched` are the cells a side
-    holds for the paired keys and groups outside every shared period, which
+    `numerator_unmatched` and `denominator_unmatched` are the cells a side has
+    for the paired keys and groups outside every shared period, which
     a verb records as `period_unmatched` (`record_unmatched_periods`), each
     ordered by key, or group, and then as the side's cells are.
     `numerator_only_periods` and `denominator_only_periods` are, for each
-    paired key of a keyed call sharing at least one period, the periods it
-    holds on that side alone; a key with none is absent, and a pooled
+    paired key of a keyed call sharing at least one period, the periods it has
+    on that side alone; a key with none is absent, and a pooled
     denominator has no periods specific to a key.
     """
 
@@ -787,8 +787,8 @@ def record_cells(
 ) -> Exclusions:
     """`exclusions`, plus one record for `side`'s `cells` (positions in
     `sums.cells`) under `reason`: the rows `sums` read for them, each of
-    `columns`' values across their keys, and for a data gap each key as a
-    series. Unchanged when `cells` is empty."""
+    `columns`' values across their keys, and for a data gap each key as an
+    observation group. Unchanged when `cells` is empty."""
     codes, rows = code_sums(sums.cells.key.take(cells), sums.rows.take(cells))
     keys = [sums.cells.keys[code] for code in codes]
     return record_counted_exclusion(

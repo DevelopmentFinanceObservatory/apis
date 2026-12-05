@@ -106,7 +106,7 @@ def test_policy_unmatched_keys_are_dropped_and_counted_on_both_sides() -> None:
 def test_unmatched_keys_on_each_side_are_reported_as_unmatched_key_exclusions() -> None:
     """The dropped-key counts above are the summary. `result.exclusions`
     includes the structured fact -- one `unmatched_key` record per side,
-    tagged `left`/`right`, naming which entity had no partner, and its own
+    tagged `left`/`right`, naming which entity had no partner, and its
     `rows` count equals that side's `left_dropped_key_count`/
     `right_dropped_key_count`."""
     left = _frame(
@@ -300,7 +300,7 @@ def test_auto_detect_with_only_one_side_declaring_a_role_column_still_proceeds()
 
 
 def _who_mortality(*, place: str = "dcid:country/KEN") -> Frame:
-    """A WHO-shaped series keyed on `observationAbout`."""
+    """A WHO-shaped observation group keyed on `observationAbout`."""
     return Frame.build(
         role_keys=["observationAbout"],
         rows=[
@@ -317,7 +317,7 @@ def _who_mortality(*, place: str = "dcid:country/KEN") -> Frame:
 
 
 def _crs_receipts(*, place: str = "dcid:country/KEN") -> Frame:
-    """A CRS-shaped series keyed on `destination`, already pooled over providers."""
+    """A CRS-shaped observation group keyed on `destination`, already pooled over providers."""
     return Frame.build(
         role_keys=["destination"],
         rows=[
@@ -437,8 +437,8 @@ def _matched_key(matched) -> tuple[object, ...]:
 def test_row_key_order_and_join_keys_order_perturbation_produce_an_equivalent_result() -> None:
     """The two perturbations that reach this engine (row order
     itself is absorbed by `Frame.build`'s sort, so shuffling it proves
-    nothing): each row mapping's key insertion order, and `join_keys`'s
-    own column order. `join_keys` needs two role columns --
+    nothing): each row mapping's key insertion order and `join_keys`'s
+    column order. `join_keys` needs two role columns --
     `join_compatible_frame_pair`'s single shared role (`reporter`) can't
     exercise a real order permutation -- so a fresh two-role frame pair is
     built here instead. `run_join` never canonicalises an explicit

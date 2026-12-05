@@ -240,9 +240,9 @@ def rolling_places[P: Mapping[str, Any]](
     parameters: P,
 ) -> Iterator[tuple[P, str, Mapping[str, Any]]]:
     """Where each literal period of `parameters` a rolling reference governs sits,
-    as the object holding it, its key there, and the reference: a window bound
-    named in `rolling`, held by `parameters`, and a rolling predicate's `value`,
-    held by the predicate, which is an object of the same kind as `parameters`."""
+    as the object containing it, its key there, and the reference: a window bound
+    named in `rolling`, contained in `parameters`, and a rolling predicate's `value`,
+    contained in the predicate, which is an object of the same kind as `parameters`."""
     overlay = parameters.get(_ROLLING)
     if isinstance(overlay, Mapping):
         for name, ref in overlay.items():

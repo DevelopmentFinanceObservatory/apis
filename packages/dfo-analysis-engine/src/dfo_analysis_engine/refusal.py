@@ -616,7 +616,7 @@ class Refusal:
 
     @classmethod
     def mixed_time_grain(cls, *, grains: list[str], periods: list[str]) -> Self:
-        """`grains` names every distinct grain the resolved input's own
+        """`grains` names every distinct grain the resolved input's
         `time_period` column includes, in `year`/`month`/`day` order, and
         `periods` the cells that conflict: one per grain for a grain mix, or
         the spans and a point beside them for a span mix within one grain.
@@ -763,10 +763,10 @@ class Refusal:
         """Two independently-resolved sides (`compare`'s left/right,
         `share_of`'s numerator/denominator) have the same `stat_vars` and
         disagree on one facet axis: one measure from two sources or methods.
-        Distinct from `facet_heterogeneous`, which fires when one side's own
+        Distinct from `facet_heterogeneous`, which fires when one side's
         slice includes more than one declared value. Here each side is
         internally uniform, and it's the pairing across sides that's unsafe.
-        Sides holding different statistical variables never raise it.
+        Sides with different statistical variables never raise it.
 
         `stat_var_count`, when above `len(stat_vars)`, is the number of shared
         statistical variables of which `stat_vars` names the first. The message then names
@@ -1190,7 +1190,7 @@ class Refusal:
         cls, *, column: str, actual_type: str, expected_type: str
     ) -> Self:
         """An `ordered_threshold` predicate targeting a legal column, whose
-        own `value` includes the wrong operand type for it -- reuses
+        `value` includes the wrong operand type for it -- reuses
         `filter_predicate_type_mismatch`'s code and retry posture: a
         different operand type for the same column is the same kind of
         correction a wrong predicate kind or column is.
@@ -1323,9 +1323,9 @@ class Refusal:
         comparison of members a filter keeping the kinds a kind column's
         `fix.member_kinds` lists. `whole_total` names a whole total of
         `whole_class`, or of no class when None, pooled beside `member_count`
-        members it may hold, of which `members` are examples. The message requests
+        members it may contain, of which `members` are examples. The message requests
         to keep the whole totals alone, by a filter on the role's whole column,
-        or the members alone, by a filter on `column`, and `fix.filters` holds
+        or the members alone, by a filter on `column`, and `fix.filters` lists
         both."""
         role = enrichment_role(column, roles=PARTY_ROLES)
         if role is not None and whole_total is not None:
@@ -1494,7 +1494,7 @@ class AnalysisRefused(Exception):
 
 @dataclass(frozen=True, kw_only=True)
 class CompositeComponent:
-    """One component of a composite root frame: what it holds (`role`) and its
+    """One component of a composite root frame: what it contains (`role`) and its
     member statistical variables, as the root's manifest lists them under `trace.components`."""
 
     role: str
@@ -1571,7 +1571,7 @@ _SLICE_PAIR = _Vocabulary(
     errors=_SLICE_PAIR_ERRORS, unit=_LEFT_OR_RIGHT_UNIT, entity="left_entity or right_entity"
 )
 
-# Each verb's refused exceptions. `run_aggregate` raises its own
+# Refused exceptions by verb. `run_aggregate` raises the aggregate module's
 # `StatVarUnresolvedError`. Every other verb raises `engine.common`'s.
 _VERBS: Mapping[str, _Vocabulary] = {
     "aggregate": _Vocabulary(

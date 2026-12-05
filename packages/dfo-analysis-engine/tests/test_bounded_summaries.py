@@ -386,7 +386,7 @@ def test_a_summary_serialises_no_entry_it_leaves_out(
 def test_a_rank_builds_an_entity_rank_only_for_each_rank_its_summary_shows(
     parameters: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The ranking is held as columns through the call, the output frame and its step
+    """The ranking stays as columns through the call, the output frame and its step
     record included, so the only `EntityRank`s built are those the summary states."""
     frame = _ranked_rows(random.Random(0), partitions=60, members=40, years=6)
     built: list[object] = []

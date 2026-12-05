@@ -175,8 +175,7 @@ def test_entity_binding_key_order_perturbation_produces_an_identical_result() ->
 
 
 def test_two_slices_of_one_frame_compares_two_entities() -> None:
-    """The difference is written under the caller's `stat_var`, a variable
-    of its own, and keeps what each side measured."""
+    """Write the difference under the caller's `stat_var` and record what each side measured."""
     frame = _frame(
         [
             _row(reporter="dcid:USA", year="2020", value=100.0),
@@ -217,7 +216,7 @@ def test_the_same_stat_var_count_counts_the_periods_both_sides_measure_alike(
     right: tuple[str, ...],
     same: int,
 ) -> None:
-    """Crossed statistical variables hold equal sets on both sides and pair no period with itself."""
+    """Crossed statistical variables give equal sets on both sides and no period pairs with itself."""
     years = [str(2020 + at) for at in range(len(left))]
     result = run(
         _frame([_row(year=year, stat_var=sv) for year, sv in zip(years, left, strict=True)]),
@@ -295,8 +294,7 @@ def test_heterogeneous_unit_frame_refuses() -> None:
 def test_a_reporter_narrowed_out_of_a_heterogeneous_frame_succeeds() -> None:
     """The declared narrow-before-resolve policy: a frame heterogeneous at
     large (USA in USD, GBR in Percent) must not refuse `UnitHeterogeneousError`
-    when both sides are narrowed to the one reporter (USA) that is, on its
-    own, unit-homogeneous -- compare's primary documented use case."""
+    when both sides select only USA, whose rows use one unit."""
     frame = unit_disjoint_by_reporter_frame()
     result = run_compare(
         frame,

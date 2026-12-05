@@ -4,7 +4,7 @@ client contract's `dfo_client_contract.analysis_summary` states.
 `bounded_summary` gives the summary of a call from its header (every member but the engine
 result) and its engine result. The result is stated under `bounded`: each field
 `SUMMARY_TABLE` declares for the summary's kind (`summary_kind`), bounded by the field's
-rule, and no other, so every list a bounded summary holds has a declared bound. The
+rule, and no other, so every list a bounded summary contains has a declared bound. The
 summary includes `CAP_STAMPS`. No byte ceiling applies here: the summary served is fitted
 within `SUMMARY_MAX_BYTES` by the contract's `fit_summary`, after every member is added to
 it. The contract module's docstring states each rule.

@@ -1,7 +1,7 @@
 """`dfo_analysis_engine.place_type`: the levels of every place typed Country beside another type, and
 whether several places sit at one level.
 
-The cells are the `typeOf` values the development mixer holds for the places GDP
+The cells are the `typeOf` values the development mixer lists for the places GDP
 (`Amount_EconomicActivity_GrossDomesticProduction_Nominal`, 1,996 places) and female life
 expectancy (`LifeExpectancy_Person_Female`, 1,885) have data at.
 """

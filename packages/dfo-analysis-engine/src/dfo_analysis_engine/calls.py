@@ -1107,7 +1107,7 @@ def _result_facts(
     states the facts its columns give, unchecked (`MoveFacts.checked`). The facts describe a
     result and refuse nothing. Its periods after `carried.complete_through` are partial, and
     every one is when no root states that bound. A root's bound is the last period before its
-    first partial one, so a partial run in the middle of its series marks every later period
+    first partial one, so a partial run in the middle of its observations marks every later period
     partial (C190)."""
     try:
         partial = _partial_periods(

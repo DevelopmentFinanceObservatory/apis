@@ -4,7 +4,7 @@ point (`2018`) and an interval (`2018/2022`) at one grain classify alike.
 `is_interval` tells the two apart, and `span_label` writes the one cell that
 covers a set of periods.
 
-A materialisation-time check, coercing an upstream artefact's own
+A materialisation-time check, coercing an upstream artefact's
 `time_period` column, can reuse the identical classifier.
 """
 

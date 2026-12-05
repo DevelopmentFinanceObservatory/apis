@@ -229,7 +229,7 @@ DatasetStoreError
 
 Testing uses test doubles for unit tests and a live PostgreSQL suite for integration verification.
 
-### In-memory SQLite test database
+### Testing with an in-memory SQLite database
 
 `FakeDatasetStore` in `tests/dataset_store/conftest.py` provides an offline SQLite test double for unit tests:
 
@@ -241,7 +241,7 @@ Testing uses test doubles for unit tests and a live PostgreSQL suite for integra
 
 `RecordingConnection` and `RecordingCursor` capture SQL statements and parameter bindings without executing queries, allowing direct inspection of query generation.
 
-### Live PostgreSQL check
+### Check against a live PostgreSQL database
 
 `tests/dataset_store/test_live.py` executes against a live PostgreSQL instance when `DFO_DATASET_STORE_LIVE_DSN` is set:
 

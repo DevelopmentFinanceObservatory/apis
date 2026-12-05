@@ -3,14 +3,13 @@
 Nine verbs, closed at the `Verb` enum: `aggregate`, `compare`, `growth`,
 `rank`, `share_of`, `join`, `filter`, `sum_of`, and `quotient_of`. Each verb is
 its pydantic model with `frame_ref` plus that verb's keyword-only
-parameters -- there is no single "parameters" bag a caller could stuff
-arbitrary keys into, because every model sets `extra="forbid"` and pydantic's
-own `BaseModel.__init__` already refuses positional arguments. `OpSpec` unions
+parameters. Every model uses `extra="forbid"` and Pydantic's
+`BaseModel.__init__` refuses positional arguments. `OpSpec` unions
 the nine, discriminated on `verb`, so parsing a verb outside the closed set
 (or a positional call, or an unknown key) refuses at parse time rather than
 reaching an engine.
 
-Per-verb parameter *content* is deliberately minimal here -- each verb's own
+Per-verb parameter *content* is minimal here. Each verb's
 correctness policy (aggregate's null-skip rule, share_of's coverage-match
 rule, and so on) belongs to that verb's implementation, not to this
 schema. This schema locks the outer shape: the verb field, the

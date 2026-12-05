@@ -217,7 +217,7 @@ class FrameExpired(Exception):
 
 class RetentionUnavailable(Exception):
     """The door has no snapshot reader, so it cannot tell whether a frame a read names is still
-    held. Maps to retryable 503 `service_unavailable`."""
+    retained. Maps to retryable 503 `service_unavailable`."""
 
     def __init__(self) -> None:
         super().__init__("this deployment cannot read frame retention; retry")

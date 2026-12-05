@@ -129,7 +129,7 @@ class EvaluatedStep:
     """One derived node's call: `node`, its index in `recipe.derived_nodes`
     order over the tree, its `verb`, the engine side each of its call's `data`
     and `other` fills where the call names them (`calls.VerbCall.sides`, `None`
-    otherwise), the series it dropped for a data gap
+    otherwise), the observation group it dropped for a data gap
     (`calls.VerbCall.dropped`), its step record (`calls.VerbCall.step`), whose inputs
     name the pairs of the frames it read, `None` when it could not be built, and the
     most overlapping reporters (`Policy.overlapping_reporters`) one of its values adds
