@@ -592,7 +592,7 @@ def test_pinned_unit_narrows_before_resolving_facets() -> None:
     must exclude those rows from facet resolution too, so GBR's own
     `measurementMethod=dcid:M2` never gets stamped onto (or refused
     against) a USD-scoped result whose own rows only ever declared M1.
-    `unit_disjoint_facet_leak_frame` is genuinely facet-heterogeneous at
+    `unit_disjoint_facet_leak_frame` is facet-heterogeneous at
     the whole-frame level (M1 vs M2) -- a resolver that lets GBR's own
     rows leak into the pinned computation's facet check would refuse
     `FacetHeterogeneousError` here, not merely mislabel the result, which

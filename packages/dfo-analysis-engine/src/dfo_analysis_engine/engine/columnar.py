@@ -59,8 +59,8 @@ class Groups:
 @dataclass(frozen=True, slots=True)
 class GroupCodes:
     """A table's rows partitioned by the values of some key columns, stored as Arrow arrays. `Groups` also stores each row's group
-    and each group's end as arrays, so a partition into a million groups uses
-    no Python object per group.
+    and each group's end as arrays, so a partition into a million groups does
+    not allocate a Python object per group.
 
     Attributes:
         keys: as `Groups.keys`.

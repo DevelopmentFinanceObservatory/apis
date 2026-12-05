@@ -464,8 +464,8 @@ def run_join(
         right_table=right_table,
     )
 
-    # Every key is unique on its side, so the key columns order the matches
-    # totally. Arrow compares strings by UTF-8 bytes, which is the code-point
+    # Every key is unique on its side, so the key columns order the matches.
+    # Arrow compares strings by UTF-8 bytes, which follows the code-point
     # order Python's `str` comparison uses.
     match_key = _match_key_names(len(key))
     matched = _match_table(left_table, key, row=_LEFT_ROW).join(

@@ -119,7 +119,7 @@ def test_delta_is_right_minus_left() -> None:
 
 
 def test_delta_normalises_negative_zero() -> None:
-    """`right_value - left_value` genuinely lands on IEEE-754 negative zero
+    """`right_value - left_value` lands on IEEE-754 negative zero
     when `right_value=-0.0` and `left_value=0.0` (`-0.0 - 0.0 == -0.0`) --
     `run_compare`'s `delta += 0.0` normalises that at the engine
     boundary, not left to the digest's render-time `_format_number`, so
@@ -484,8 +484,8 @@ def test_entity_matching_no_rows_with_a_real_pinned_unit_refuses_periods_disjoin
     None
 ):
     """An `entity` binding matching zero rows must not be checked against
-    `pinned_unit` at all -- `plain_single_unit_frame` genuinely declares
-    `dcid:USDollar`, just not for a reporter that doesn't exist in it. The
+    `pinned_unit` at all -- `plain_single_unit_frame` declares
+    `dcid:USDollar`, but no such reporter exists in it. The
     real problem is the empty right side, which `ComparisonPeriodsDisjointError`
     names. `UnitNotPresentError` would misreport it as declaring nothing."""
     frame = plain_single_unit_frame()

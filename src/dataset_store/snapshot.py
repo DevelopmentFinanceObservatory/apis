@@ -931,7 +931,7 @@ class ArtifactReferenceWriter(Protocol):
 
         Before the write it takes the version's link lock, the one every artefact link write
         takes, and requires a `datasets.version_artifact` row linking `artifact_digest` to the
-        version. A digest no longer linked, because a re-render replaced its expired link, raises
+        version. A digest without a link, because a re-render replaced its expired link, raises
         `ArtifactNotFound` and writes nothing. A link write after
         this one commits sees the pinned location its caller recorded first, and keeps the link.
 

@@ -332,7 +332,7 @@ def unit_disjoint_facet_leak_frame() -> Frame:
     """USA in USD across 2021-2022 declaring `measurementMethod=dcid:M1`.
     GBR in Percent over the same two years declaring `measurementMethod=dcid:M2`.
     The same reporter-disjoint unit split as `unit_disjoint_by_reporter_frame`,
-    with a facet axis genuinely heterogeneous at the frame level (M1 vs M2).
+    with a facet axis heterogeneous at the frame level (M1 vs M2).
     When pinned to USA's unit, a resolver should exclude GBR's rows and thus
     never expose M2 as a facet selection or raise a facet heterogeneity error."""
     return Frame.build(
@@ -365,7 +365,7 @@ def unit_disjoint_facet_leak_frame() -> Frame:
 def facet_disjoint_by_reporter_frame() -> Frame:
     """USA and GBR, both in USD across 2021-2022, each declaring a different
     `provenance` -- unlike the unit-disjoint fixtures, they agree on `unit`
-    entirely, so only a facet axis distinguishes them. Each reporter's own
+    so only a facet axis distinguishes them. Each reporter's own
     slice resolves cleanly independently (one `provenance` value apiece). A
     two-sided verb pairing one reporter's slice against the other's must
     refuse the pairing, since resolving either side alone never exposes the
@@ -399,7 +399,7 @@ def facet_disjoint_by_reporter_frame() -> Frame:
 
 def unit_and_unitless_row_frame() -> Frame:
     """One recipient declaring `unit=dcid:USDollar`, the other leaving
-    `unit` unbound entirely. Tests the unitless-row exclusion policy: an
+    `unit` unbound. Tests the unitless-row exclusion policy: an
     unpinned computation excludes the unitless row from its arithmetic,
     consistent with what pinning already does."""
     return Frame.build(

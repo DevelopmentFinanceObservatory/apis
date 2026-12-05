@@ -2158,7 +2158,7 @@ class LiveFrameStore:
         version manifest's `citation`, each source with its documentation and the text written
         for the `retrieved` date; what each source's document says, and whether every read
         behind them completed. The line routes through the DFO as the steps its description
-        record knows (`steps`) decide
+        the record's `steps` decide
         (`description.citation.figures_processed`). The read covers the first
         `_CITATION_READ_CAP` refs. With no graph, and for refs beyond the cap, each source is
         named by its ref alone. A failed or overdue citation read leaves the citation out and
