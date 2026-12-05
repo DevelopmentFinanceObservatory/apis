@@ -142,8 +142,8 @@ def current_year() -> int:
 
 
 class NoYearsToRead(Exception):
-    """A range request whose bounds, once floored and capped to the coverage horizon, leave
-    no year to read (`read_range`). The resolver answers `no_observations`."""
+    """An empty range after applying the coverage horizon (`read_range`). The resolver
+    answers `no_observations`."""
 
 
 def read_range(
@@ -323,14 +323,12 @@ class PlanRoles:
 
 @dataclass(frozen=True)
 class PlanSeries:
-    """One observation group a per-series preview can read: `stat_var` at the entities `role_tuple`
-    binds, its candidate facets, and the group's facets dispatched for it (`group`). The
-    group is empty when no facet matches the series.
+    """One preview observation group, keyed by `stat_var` and `role_tuple`. `candidates`
+    has the available facets. `group` has the facets to dispatch and is empty if none match.
 
-    `rows` is the series' recipient and provider for the headline's served rows, `None` on a
-    role its variable does not declare, and is itself None for an observation group that is not
-    role-bearing. A role-bearing series binds every role the shape places, an open one
-    included, so it is one observation group per full role tuple, as the bulk read serves it.
+    `rows` gives the recipient and provider used to count headline coverage. It uses
+    `None` for each undeclared role, and is itself `None` for a standard read. A role-bearing
+    group binds every role on the shape, including open roles, as a bulk read does.
     """
 
     stat_var: str
@@ -351,7 +349,7 @@ class PlanSeries:
     @property
     def latest_period(self) -> str | None:
         """The newest period selected by `materialise.window.latest_period` after partial-mark
-        filtering (`kept_dates`). This is the period a read of the series serves under `latest`, as
+        filtering (`kept_dates`). This is the period the group serves under `latest`, as
         the mint omits rows after a source's partial mark and serves the preceding period
         (`materialise.generation`)."""
         return latest_period(
@@ -504,7 +502,7 @@ def facet_dates(facet: Facet, years: PlanYears) -> ServedDates | None:
 @dataclass(frozen=True)
 class WindowGap:
     """Data unavailable at a place with no point in the requested years: those years (`asked_years`),
-    and the first and last dates of the series an every-date read of the selected facets serves
+    and the first and last dates the selected facets serve with the window removed
     (None when it serves none). A carrier with such a gap answers `no_observations` for the
     window, its `year_unavailable` fact built from it alone
     (`engine.departures.window_gap_fact`)."""
@@ -515,7 +513,7 @@ class WindowGap:
 
 
 def asked_years(date_request: DateRequest | None) -> TimeWindow | None:
-    """The years a range request asks for, read as the standard route reads them
+    """The requested years, using the standard route's rules
     (`read_range` with no coverage floor or cap): an open start stays open, and an open end
     stops at the current year unless the request starts after it. Every window answer names
     these. A role read's horizon-clamped years (`role_years`) serve its read alone. A
@@ -542,12 +540,10 @@ def window_gap(plan: ReadPlan | None, years: TimeWindow) -> WindowGap:
 
 
 def plan_window_gap(plan: ReadPlan, date_request: DateRequest | None) -> WindowGap | None:
-    """The gap the years a range request asks (`asked_years`) leave in `plan`, for
-    a plan that serves nothing (`serves_nothing`): the span the same series serve with the
-    window removed (`window_gap` over `PairPlan.every_date`). A plan narrowed to a pinned
-    source has that source's candidates alone, so the gap names the span the pinned series
-    runs. None for a `latest` or dateless request, for a bulk plan, whose candidates have the
-    plan's years alone, and for a plan with no data."""
+    """Describe a pair plan's coverage outside an empty requested range. Read the same
+    candidates with the range removed (`window_gap`, `PairPlan.every_date`), keeping any
+    provenance pin. Return `None` for `latest` or dateless requests, bulk plans whose
+    candidates cannot extend outside the window, or plans with no candidate data."""
     years = asked_years(date_request)
     if years is None or not isinstance(plan, PairPlan):
         return None
@@ -571,21 +567,16 @@ def served_latest(
     read: Collection[tuple[str, tuple[tuple[str, str], ...]]] | None,
     as_planned: bool,
 ) -> ServedLatest | None:
-    """What a `latest` preview of role-bearing `plan` served: the year of the one period its
-    `served` series contain, keyed by `StatVar` and role tuple with its points dated first,
-    the series count, each of the plan's graph roles' distinct dcids among them, as a mint
-    of the Spec serving that period counts its rows, the served series themselves
-    (`ServedLatest.served`) and `read`, every observation group the preview read and succeeded on,
-    None for every observation group of the plan (`ServedLatest.read`). An observation group outside `read`, one
-    the preview did not dispatch or whose dispatch failed, keeps the coverage index's
-    dating.
+    """Summarise the groups a role-bearing `latest` preview served, keyed by `StatVar`
+    and role tuple. Each point in `served` starts with its date. Count the groups and
+    distinct dcids per graph role in their one served year, as a mint counts that year.
+    `read` lists all groups successfully read, or `None` for every group in the plan.
+    Undispatched and failed groups keep their coverage-index dates.
 
-    The answer restates its headline from it where the headline its plan counted
-    (`retrieval.coverage.answer_headline`) differs from the read
-    (`observations.fetch._restated_headline`). None for another window, when the preview
-    serves nothing or more than one year, and when the preview found what the plan counted:
-    it served the year every member elected and, `as_planned`, served exactly the series of
-    `read` the plan dates in that year, so the planned headline stands."""
+    Return `None` for another window, a preview with no groups or with multiple years, or
+    a preview that confirms the planned headline. If `as_planned` is true for the groups
+    the preview read and every member elected the observed year, keep the planned headline.
+    A changed result can restate it (`observations.fetch._restated_headline`)."""
     if plan.years != "latest" or plan.roles is None or not served:
         return None
     years = {year_of(str(point[0])) for points in served.values() for point in points}
@@ -642,12 +633,10 @@ def series_probes(
     places: Sequence[str] = (),
     deadline: float | None = None,
 ) -> dict[str, MemberProbe]:
-    """Each member's probe from its series: their candidates merged by facet id and each
-    facet's count of the series with points at that facet (`materialise.facets.subject_probe`, the
-    probe a mint builds from its bound places). A standard plan's series are every place the
-    answer names, so the plan and a mint rank the same candidates. When the answer names one
-    place, `places`, each probe includes its variable's whole breadth, read by `deadline` only
-    if a tie needs it, as a mint of the answer's Spec reads it
+    """Build each member's probe by merging candidate facets by ID and counting groups with
+    points at each facet (`materialise.facets.subject_probe`). A standard plan probes every
+    named place, as a mint does. For a single place, read the variable's whole breadth
+    by `deadline` if needed to break a tie
     (`materialise.facets.read_variable_breadths`)."""
     by_sv: dict[str, dict[str, tuple[Facet, ...]]] = {}
     for s in series:
@@ -667,10 +656,10 @@ def _member_groups(
     declared_defaults: DeclaredDefaults,
     national_currency: NationalCurrency | None,
 ) -> tuple[dict[str, tuple[Facet, ...]], dict[str, frozenset[str]], tuple[str, ...]]:
-    """The facets of the one group every member's preview dispatches at every observation group, in
-    serving order, and each member's selection (`PairPlan.selections`): one election over
-    every member's probe under `years` (`materialise.group_facets.elect_probes`), led by the
-    the number of series with points at each facet, summed across members, with a tie broken on the
+    """The facets of the shared election in dispatch order and each member's selection
+    (`PairPlan.selections`). Elect over every member's probe under `years`
+    (`materialise.group_facets.elect_probes`). Rank by the number of observation groups
+    with points at each facet, summed across members, and break ties using the
     facets' places across the whole variables. The elected facets come first and the facets
     continuing them past their last year after (`materialise.facets.continuation`), which a
     mint of the answer's Spec dispatches too. A member the group does not serve has no
@@ -805,19 +794,19 @@ def _election_years(plan: ReadPlan) -> PlanYears:
 
 @dataclass(frozen=True)
 class PairPlan:
-    """A per-series read: every candidate series of `members` with its member's elected
-    group.
+    """A preview plan with every candidate observation group and its elected facets.
 
-    `held` keeps the series whose group contains a point under `years`, and `served` those of them
-    the preview dispatches. That is every one, except that under `latest` the read serves
-    one period, from the series containing it: the year it elected (`elected_years`), or
-    without one the newest period its series reach. `elect` is the election a
+    `held` keeps groups whose elected facets contain a point under `years`. `served` is
+    the subset the preview dispatches. Under `latest`, use each member's elected year
+    (`elected_years`). For groups without an elected year, use the newest period across those groups.
+    Other windows dispatch all groups in `held`. `elect` is the election a
     role-bearing plan was built with, which every plan derived from it uses for its
-    rows. A scope-defaulted read (`scope`) serves `scope_facet_id` at every place.
+    rows. A scope-defaulted read (`scope`) uses `scope_facet_id` as its lead at every place
+    and can dispatch continuing facets.
     `selections` has each member's facet ids a mint of the answer's Spec serves before any
     continuation: those matching the one group's selections at its cadence, absent for a
-    member the group does not serve. A series' group has all of them, a scope read's only
-    `scope_facet_id`. `unserved` has the populated members the one group leaves out, in
+    member the group does not serve. An observation group can dispatch any of them.
+    `unserved` has the populated members the one group leaves out, in
     member order (`GroupElection.unserved`), and `left_out` the members a unit decision
     leaves out (`leaving_out`), whose candidates the filter then removed: both serve nothing,
     and the answer names them (`unserved_members`). `index_sourced` marks an index-resolved
@@ -825,11 +814,12 @@ class PairPlan:
     (`in_elected_datasets`), and `declared` the defaults each member declares in the graph,
     under which every election of the plan runs (`declared_defaults`). `roles` is set for a role-bearing read. `probes` has each
     member's election input (`plan_pairs`): its candidates merged across every place and
-    role tuple the answer names, and each facet's series count. A unit decision reads the same probes. `places`
+    role tuple the answer names, and the number of groups with data at each facet. A unit decision
+    reads the same probes. `places`
     are the places a standard read was asked for, with or without an observation group
     (`unserved_entities`). A role-bearing read was asked for the entities `roles` binds.
-    `omitted` are the rows a conversion leaves out (`omitting`), whose series the plan
-    excludes. `served_years` is set on a plan `read_in_years` narrowed: `years` is then
+    `omitted` lists conversion omissions (`omitting`). Exclude observation groups that bind
+    those members and roles. `served_years` is set on a plan `read_in_years` narrowed. `years` is then
     the span of the years it serves, and each read elects within its group under the
     window the plan elected under (`election_years`). `request_filtered` marks a plan a
     request's facet filter or conversion period narrowed (`facets.filter_answer`,
@@ -874,14 +864,14 @@ class PairPlan:
 
     @property
     def held(self) -> tuple[PlanSeries, ...]:
-        """The series whose group contains a point under `years`: the rows a read of every
-        series fetches before a `latest` window reduces them."""
+        """The groups whose elected facets have a point under `years`, before a `latest`
+        window reduces them."""
         return tuple(s for s in self.series if has_points(s.group, self.years))
 
     @cached_property
     def elected_years(self) -> Mapping[str, int] | None:
         """The one year a `latest` read of this plan serves, keyed by member, counted once
-        over the series of every member less the rows it omits (`elect`). Empty when
+        over all groups of each member minus omissions (`elect`). Empty when
         no year is elected, and the read serves the newest period across its members. None
         for a plan that is not role-bearing, has no election or reads a range or every
         date."""
@@ -896,14 +886,11 @@ class PairPlan:
 
     @property
     def served(self) -> tuple[PlanSeries, ...]:
-        """The series the preview reads and the answer states. Under `latest`, include the
-        series with data at the read's one period, as a mint of the answer's Spec does
-        (`materialise.generation._GroupRowStreamer`). With an elected year (`elected_years`),
-        include each observation group whose group has a point in that year. The `holds_year` helper checks this.
-        Without an elected year, use the series at the newest period any eligible series
-        reaches (`materialise.window.latest_period` over each observation group's `PlanSeries.latest_period`).
-        An observation group whose latest period is earlier serves nothing. If no eligible series has a
-        latest date, the read keeps them all."""
+        """The observation groups dispatched by the preview. For `latest`, include each
+        group with a point in its member's elected year (`elected_years`, `holds_year`).
+        Among groups without an elected year, keep those that reach the newest period
+        (`PlanSeries.latest_period`), or all of them if no newest date is known. Other
+        windows dispatch all groups with data in the requested years (`held`)."""
         held = self.held
         if self.years != "latest":
             return held
@@ -920,9 +907,8 @@ class PairPlan:
         )
 
     def series_dates(self, series: PlanSeries) -> ServedDates | None:
-        """The first and last dates of the points this plan serves of `series`, one of its
-        served series: the year its member elected (`elected_year`), else the dates
-        `series_dates` reads under the plan's years."""
+        """The first and last dates this plan serves for `series`. Both bounds are the
+        member's elected year if set. Otherwise use the dates within the plan's window."""
         year = self.elected_year(series.stat_var)
         if year is not None:
             return str(year), str(year)
@@ -930,7 +916,7 @@ class PairPlan:
 
     @property
     def unservable(self) -> tuple[PlanSeries, ...]:
-        """The series with points in `years` that no facet can dispatch
+        """The observation groups with points in `years` that no facet can dispatch
         (`PlanSeries.unservable`). A scope read has none: a place lacking its one facet is
         outside the read by design."""
         if self.scope:
@@ -941,9 +927,8 @@ class PairPlan:
 
     @property
     def uncovered(self) -> tuple[PlanSeries, ...]:
-        """The series with points in `years` in a facet outside their member's group,
-        which the answer names and serves no data for. A scope read has none, as it has no
-        `unservable` series."""
+        """Groups with points in `years` only outside their member's elected facets.
+        The answer names them without data. Scope reads omit them."""
         if self.scope:
             return ()
         return tuple(
@@ -955,8 +940,8 @@ class PairPlan:
         )
 
     def omitting(self, omitted: Omissions) -> PairPlan:
-        """This plan without the series binding an entity whose rows `omitted` leaves out of
-        their `StatVar`. Every group stays as elected, as the read elects over the member's
+        """Drop observation groups with a variable, role and entity tuple in `omitted`.
+        Keep the facet election, as the read elects over the member's
         whole probe before it leaves those rows out. Under `latest` the rest then decide
         the read's period (`elected_years`, `served`), as a read omits before it
         reduces."""
@@ -1005,14 +990,12 @@ class PairPlan:
         )
 
     def every_date(self) -> PairPlan:
-        """This plan's series and probes read over every date: the plan the same answer
-        builds with its window removed."""
+        """Re-elect the existing candidates and probes with the window removed."""
         return self.windowed(None)
 
     def windowed(self, years: PlanYears) -> PairPlan:
-        """This plan's series and probes read over `years`, every group elected again under
-        them: the plan the same answer builds under that window, for a window inside the
-        plan's years, whose series it then reads."""
+        """Re-elect from the same observation groups and probes under `years`. For a
+        narrower window, this matches what the corresponding answer reads."""
         dated = plan_pairs(
             self.series,
             members=self.members,
@@ -1365,8 +1348,8 @@ class BulkPlan:
 
     @cached_property
     def population(self) -> int:
-        """The series the read can serve: one per full role tuple with an observation in its
-        member's years under the facets the read dispatches (`member_pairs`, or
+        """Count one observation group per full role tuple with data in its member's
+        years under the facets the read dispatches (`member_pairs`, or
         `counted_pairs` when its pairs read several facets (`merges`)). The bulk read's
         truncation baseline, counted once per plan, which coverage, the answer's facets and
         each served-nothing gate read."""
@@ -1383,7 +1366,7 @@ class BulkPlan:
         (`member_pairs`, or `counted_pairs` when its pairs read several facets).
 
         The coverage index counts years with data, one per observation because the graph
-        release refuses a facet whose period is not `P1Y` and a role-bearing series with
+        release refuses a facet whose period is not `P1Y` and a role-bearing observation group with
         two observations in a year (`graph_release.platform.build_platform_parts`)."""
         if self.merges:
             return sum(sum(counts.values()) for counts in self.counted_pairs.values())
@@ -1637,9 +1620,9 @@ def read_in_years[P: PairPlan | BulkPlan](plan: P, years: frozenset[int]) -> P |
     """`plan` read over the closed span of the years of `years` its years cover, keeping
     the facets it elected under its years and that window for every later election
     (`ServedYears`, `election_years`). Every observation group, pair, count and limit it states then
-    reads the span. A per-series plan keeps the series whose group contains a point in one of
-    those years (`has_points`, as `PairPlan.held` tests it), an unservable series whose
-    candidates have one (`PlanSeries.unservable`), and an observation group whose candidates the facet
+    reads the span. A pair plan keeps an observation group whose elected facets have a point
+    in one of those years (`has_points`, `PairPlan.held`), an unservable group whose
+    candidates have one (`PlanSeries.unservable`), and a group whose candidates the facet
     filter removed, which the read counts as rejected; a bulk plan lists those years alone
     as its SDMX year list (`BulkPlan.read_years`), so a bulk read does not take any row of a year
     inside the span that `years` leaves out. None when its years have no year of
@@ -1694,7 +1677,7 @@ def read_in_years[P: PairPlan | BulkPlan](plan: P, years: frozenset[int]) -> P |
 
 def served_units(plan: ReadPlan) -> frozenset[str | None]:
     """The native unit of each facet `plan` serves, None for a facet with no unit: the
-    group of each served series, whose facets share one unit, or in bulk the facets the
+    elected facets of each served observation group, which share one unit, or in bulk the facets the
     group's selection serves (`BulkPlan.served_facets`) while they serve any pair."""
     if isinstance(plan, PairPlan):
         return frozenset(s.group[0].unit for s in plan.served if s.group)
@@ -1715,7 +1698,7 @@ def served_facet_keys(plan: ReadPlan) -> frozenset[tuple[str | None, str | None]
 
 def plan_roles(plan: ReadPlan) -> tuple[str, ...]:
     """The graph roles `plan` reads its rows at: a role-bearing read's role names, else the
-    roles its series bind."""
+    roles bound by its observation groups."""
     if plan.roles is not None:
         return tuple(dict.fromkeys(plan.roles.role_names.values()))
     if isinstance(plan, BulkPlan):
@@ -1724,7 +1707,7 @@ def plan_roles(plan: ReadPlan) -> tuple[str, ...]:
 
 
 def served_role_entities(plan: ReadPlan, role: str) -> frozenset[str]:
-    """The entities `plan` serves on graph role `role`: those its served series bind there,
+    """The entities `plan` serves on graph role `role`: those its served groups bind there,
     or in bulk those the served facets' pairs have data there in each member's years.
     Both read the plan and the coverage index in memory."""
     if isinstance(plan, PairPlan):
@@ -1743,7 +1726,7 @@ def dated_without_complete_dates(facets: Iterable[Facet]) -> bool:
 
 
 def series_points(series: PlanSeries, read: TimeWindow | None) -> int:
-    """Count the points the series serves within `read`, or across all dates if it is None.
+    """Count the points `series` serves within `read`, or across all dates if it is None.
     Materialise keeps one row per date across facets with the same provenance, method and
     unit, regardless of observation period (`materialise.facet_collapse`'s grain key). Apply
     the partial-mark rules from `read` to each facet (`kept_points`). If any data-bearing
@@ -1754,7 +1737,7 @@ def series_points(series: PlanSeries, read: TimeWindow | None) -> int:
 
 
 def series_point_dates(series: PlanSeries, read: TimeWindow | None) -> frozenset[str]:
-    """The point dates the series serves within `read`, or across all dates when it is None,
+    """The point dates `series` serves within `read`, or across all dates when it is None,
     after applying the partial-mark rules from `read` to each facet (`kept_points`)."""
     include = read.opt_in if read is not None else frozenset()
     return frozenset(
@@ -1767,16 +1750,17 @@ def series_point_dates(series: PlanSeries, read: TimeWindow | None) -> frozenset
 
 
 def facets_served(plan: ReadPlan) -> list[Facet]:
-    """The facets `plan` serves: each served series' group, or in bulk the facets the
+    """The facets `plan` serves: each observation group's elected facets, or in bulk the facets the
     group's selection serves (`BulkPlan.served_facets`) and those continuing the lead
     (`BulkPlan.continuing`), each as one facet including its
     provenance. Coverage counts its sources from them and every
     answer cites them (`region.facets.cited_facets`), so the count, the sentence and
     `resolved_sources` state the sources the preview reads.
 
-    A per-series plan lists them by source: most points served first (one per series under
-    `latest`, else `series_points` in the plan's years, summed across the series a source
-    serves), then by provenance axis value (`elected_dataset.provenance_axis`), then by facet
+    A pair plan orders them by source. Sum the point counts across all groups served by
+    each source (one point per group under `latest`, otherwise `series_points` in the
+    plan's years). Sort by largest sum, then provenance axis value
+    (`elected_dataset.provenance_axis`), then facet
     id. The order is the plan's alone, so a first answer and its resubmit cite the same
     sources in the same order whatever order their places were probed in."""
     if isinstance(plan, PairPlan):
@@ -1817,7 +1801,7 @@ def facets_served(plan: ReadPlan) -> list[Facet]:
 def series_dates(series: PlanSeries, years: PlanYears) -> ServedDates | None:
     """The first and last dates of the points `series` serves under `years`, or None when
     its group states none. Under `latest` that is its group's latest period alone
-    (`PlanSeries.latest_period`), which a served series shares with its `StatVar` unless the
+    (`PlanSeries.latest_period`), which a served group shares with its `StatVar` unless the
     `StatVar` elected its year (`PairPlan.series_dates`), and otherwise the dates its group's
     facets cover under `years` (`facet_dates`)."""
     if years == "latest":
@@ -1828,7 +1812,7 @@ def series_dates(series: PlanSeries, years: PlanYears) -> ServedDates | None:
 
 def served_dates(plan: ReadPlan) -> dict[str, ServedDates]:
     """The first and last dates among the points `plan` serves for each `StatVar`. For
-    per-series reads, use its served series (`series_dates`); for bulk reads, use the pairs
+    pair reads, use its served groups (`series_dates`). For bulk reads, use the pairs
     in dispatched facets (`BulkPlan.served_candidates`) within the member's years
     (`BulkPlan.member_years`), at year grain. Under `latest`, that is the member's elected
     year (`BulkPlan.member_year`). `kept_dates` removes excluded years. Omit a `StatVar` with
@@ -1871,8 +1855,8 @@ def served_dates(plan: ReadPlan) -> dict[str, ServedDates]:
 
 
 def series_facets(plan: ReadPlan | None) -> list[Facet | RoleBulkCandidate]:
-    """One facet per series `plan` serves, including the provenance, method and unit its
-    preview dispatches: the election's ranked lead among a served series' group
+    """One facet per observation group `plan` serves, including the provenance, method
+    and unit its preview dispatches. Use the lead from the group's facet election
     (`GroupElection.served`), whose facets share all three save the estimated method
     continuing it past its last year and, in an index-resolved family of several members,
     the method each observation group represents, or in bulk each facet the group's selection serves
@@ -1885,7 +1869,7 @@ def series_facets(plan: ReadPlan | None) -> list[Facet | RoleBulkCandidate]:
 
 
 def served_provenances(plan: ReadPlan | None) -> tuple[str, ...]:
-    """The distinct provenances of the series `plan` serves (`series_facets`), in serving
+    """The distinct provenances from `series_facets`, in serving
     order, each read on the provenance axis (`elected_dataset.provenance_axis`), so a member
     provenance appears as its declared dataset's id."""
     return tuple(
@@ -1897,11 +1881,11 @@ def served_provenances(plan: ReadPlan | None) -> tuple[str, ...]:
 
 def data_years(plan: ReadPlan | None) -> tuple[int, int] | None:
     """The first and last years of data served by `plan` across every date: the span
-    of each served series' facets (`facet_dates` under no window), or in bulk the elected
+    of each served group's facets (`facet_dates` under no window), or in bulk the elected
     facet's pairs for each served `StatVar` with data in its years (`member_pairs`),
     unclipped by them. `served_dates` clips to those years, so its first date in a range
-    can sit after a gap in the series. This span says where the data starts and ends.
-    None for no plan, and when no served series states both bounds."""
+    can sit after a gap in the data. Return `None` if the plan is absent or no served
+    group has both bounds."""
     if plan is None:
         return None
     if isinstance(plan, PairPlan):
@@ -1923,12 +1907,11 @@ def data_years(plan: ReadPlan | None) -> tuple[int, int] | None:
 
 def serves_continuation(plan: ReadPlan | None) -> bool:
     """Whether `plan` serves a point from a facet continuing an observation group past its last period
-    (`materialise.facets.continuation`). A facet in a served series' group outside its
-    member's selection (`PairPlan.selections`) continues the series: it serves when it has
-    a date under the plan's years after the last date any facet of the selection has at
-    that series, the rows `materialise.columnar.continuation_mask` keeps. A scope read
-    serves one facet of the selection, and a mint of its Spec all of them, so the last date
-    is read from the series' candidates, under the years the plan's election reads
+    (`materialise.facets.continuation`). A facet outside the member's original selection
+    (`PairPlan.selections`) supplies a continuation if it serves a date after the last
+    date the selection has for that group (`materialise.columnar.continuation_mask`).
+    A scope read serves one facet of the selection, and a mint of its Spec all of them,
+    so take the last date from the group's candidates under the election window
     (`election_years`), as a mint cuts its rows to them before it masks them and as
     `BulkPlan.selected_ends` reads them. In bulk a continuing facet serves when
     it adds an observation to a role tuple (`BulkPlan.continued_pairs`). A plan
@@ -1992,7 +1975,7 @@ def _after_last(date: str, last: str | None) -> bool:
 def plan_coverage(plan: ReadPlan) -> ReadingCoverage | None:
     """The years `plan` serves at each role tuple, keyed by its joined dcids
     (`PlanSeries.key`), across every `StatVar` it serves there (`PairPlan.served`), from each
-    served series' group. None for a bulk plan, whose pairs include year spans and not the
+    served group's facets. None for a bulk plan, whose pairs include year spans and not the
     years between, so no comparison can show it covers another."""
     if isinstance(plan, BulkPlan):
         return None
@@ -2007,8 +1990,8 @@ def plan_coverage(plan: ReadPlan) -> ReadingCoverage | None:
 
 
 def serves_nothing(plan: ReadPlan) -> bool:
-    """Whether `plan`'s preview reads no point, so the answer is `no_observations`: no
-    series served, or a bulk read whose served facets have no pair with data in its years.
+    """Whether `plan` should answer `no_observations` because it serves no observation
+    group or, for a bulk read, no pair with data in its years.
     An observation group with points in the plan's years that no facet can dispatch
     (`PairPlan.unservable`) keeps the answer, whose preview says why it serves nothing."""
     if isinstance(plan, BulkPlan):
@@ -2027,8 +2010,8 @@ def held_stat_vars(plan: ReadPlan) -> frozenset[str]:
 
 
 def stat_vars_with_points(plan: ReadPlan | None) -> frozenset[str]:
-    """The statistical variables `plan` serves a point of in the years it serves each: a per-series
-    plan's available observation groups (`PairPlan.held`), a bulk plan's served members whose selected
+    """The variables with a point in the years their plan reads. Use `PairPlan.held`
+    for pair plans and, for bulk plans, the served members whose selected
     facets have a pair with data in their years (`BulkPlan.member_years`). Empty for
     no plan."""
     if plan is None:
@@ -2047,7 +2030,7 @@ def stat_vars_with_points(plan: ReadPlan | None) -> frozenset[str]:
 
 
 def newest_served_year(plan: ReadPlan) -> int | None:
-    """The newest year any series `plan` serves has a point in, inside its years
+    """The newest year `plan` has a point in, inside its years
     (`served_dates`), or None when it serves no dated point."""
     lasts = (year_of(last) for _first, last in served_dates(plan).values())
     return max((year for year in lasts if year is not None), default=None)
@@ -2070,7 +2053,7 @@ def misses_judged_years(plan: ReadPlan, date_request: DateRequest | None) -> boo
 
 def populated_members(plan: ReadPlan) -> frozenset[str]:
     """The members of `plan` a mint counts as populated (`materialise.group_facets.is_populated`):
-    a per-series plan's members whose probe or series has a candidate including a facet id,
+    a pair plan's members whose probe or observation group has a candidate with a facet ID,
     a bulk plan's those a candidate has pairs for."""
     if isinstance(plan, BulkPlan):
         return _bulk_populated(plan.candidates, members=plan.members)
@@ -2089,7 +2072,7 @@ def _bulk_populated(
 def _pair_populated(
     series: Iterable[PlanSeries], probes: Mapping[str, MemberProbe]
 ) -> frozenset[str]:
-    """The members whose probe or series has a candidate including a facet id
+    """The members whose probe or observation group has a candidate with a facet ID
     (`populated_members`)."""
     return frozenset(
         sv for sv, probe in probes.items() if is_populated(probe.candidates)
@@ -2125,14 +2108,14 @@ def unserved_entities(plan: ReadPlan | None) -> frozenset[RoleEntity]:
     one states so in an `entity_unavailable` departure
     (`engine.departures.spec_departure_facts`).
 
-    A per-series plan was asked for its `places` as subjects and the entities its roles
-    bind, and serves those a served series binds on the same role. Under `latest` an entity
-    whose series end before their `StatVar`'s latest period is unserved. A bulk plan was asked
+    A pair plan checks `places` as subjects and the entities on its bound roles. It serves
+    an entity on a role if a served observation group binds it there. Under `latest`, an
+    entity whose observations end before its `StatVar`'s served period is unserved. A bulk plan was asked
     for the entities its roles bind, and serves on each role those its served facets include
     a pair with data for in the member's years (`BulkPlan.member_pairs`). Empty for no plan,
     for a scope read, whose places the answer does not name, and for a plan serving nothing,
     whose answer has no data at all. An entity whose rows a conversion left out of every
-    `StatVar` (`omitting`) is unserved, since the plan reads none of its series."""
+    `StatVar` (`omitting`) is unserved, since the plan drops its observation groups."""
     if plan is None or serves_nothing(plan):
         return frozenset()
     bound = plan.roles.bound if plan.roles is not None else {}
@@ -2217,7 +2200,7 @@ def preview_years(plan: ReadPlan | None) -> PlanYears:
 
 
 def plan_probes(plan: ReadPlan | None) -> Mapping[str, MemberProbe] | None:
-    """Each member's election input in a per-series plan (`PairPlan.probes`), which a unit
+    """Each member's election input in a pair plan (`PairPlan.probes`), which a unit
     decision reads so it elects the group the plan serves. None for a bulk plan or no plan,
     whose decision probes for itself."""
     return plan.probes if isinstance(plan, PairPlan) else None
@@ -2259,12 +2242,12 @@ def plan_pairs(
     elect: Election | None = None,
     national_currency: NationalCurrency | None = None,
 ) -> PairPlan:
-    """A per-series plan over `series`, each member's group elected under `years` from its
-    probe: `probes`, or with none each member's series (`series_probes`), which a plan
+    """Build a pair plan of groups in `series`, electing each member's facets under `years`
+    from `probes` or from the member's groups (`series_probes`). A plan
     asked for one place and no scope builds with each variable's whole breadth, read by
     `deadline` if a tie needs it. A role-bearing
     plan passes the coverage probe a mint reads (`materialise.facets.coverage_probe`), since
-    its series are only the role tuples with a point in the years, and `elect`, the
+    its groups include only the role tuples with a point in the years, and `elect`, the
     election of the year its `latest` read serves each member in. `index_sourced` marks an
     index-resolved family (`PairPlan.index_sourced`), and `declared` the defaults each
     member declares, those every populated member declares serving where a group contains them
@@ -2335,8 +2318,8 @@ def plan_role_read(
     included, as the bulk read serves it. The preview mode rule
     (`search.observations.preview_mode`) decides. The plan reads each observation group independently when
     two counts fit `obs_preview_max_pairs`, the members times the bound pairs and
-    `series_count(members)`, the series with points in the plan's years, counted from
-    coverage. Only then does `pair_series(members)` build the series and
+    `series_count(members)`, which counts groups with points in the plan's years from
+    coverage. Only then does `pair_series(members)` build the groups and
     `member_probes(members)` each member's election input, so neither is built for a plan
     that reads in bulk. Above the cap one bulk read serves the facet
     `facet_election.select_role_candidate` elects from `candidates(members)` inside
@@ -2391,7 +2374,7 @@ def plan_standard(
     deadline: float | None = None,
     declared: DeclaredPolicies,
 ) -> PairPlan:
-    """A standard preview's plan: each `(stat_var, place)` series of `members` read at
+    """A standard preview's plan: each `(stat_var, place)` group of `members` read at
     `observationAbout`, or with `scope` one facet elected across every place, under the
     defaults the members declare (`declared`). `places` are the places the read was asked
     for, including places with no facet. A plan at one place reads each variable's whole
