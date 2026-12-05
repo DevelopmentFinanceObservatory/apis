@@ -81,7 +81,7 @@ class Vocabulary:
     `revision` is the `voc_` revision of the inputs (`vocabulary_revision`). `index` and
     `measure_index` give code and measure-value labels, axis nouns and the measure label's
     inputs, read through `label`, `axis_name` and `measure`. The remaining mappings are
-    read-only copies of the caller's inputs and hold non-empty strings only. `labels` maps any
+    read-only copies of the caller's inputs, limited to non-empty strings. `labels` maps any
     other dcid (a place, an organisation, a variable, a source) to its current label, and
     `definitions` maps any other dcid to its current definition, read through `definition`.
     `role_wording` has the provider and recipient nouns of each flow family.
@@ -141,8 +141,8 @@ class Vocabulary:
                 `measuredProperty`, `statType`, `measurementQualifier`).
             constraints: the values the definition fixes, by property.
 
-        The measure is the partition label over the measure axes and the codes `constraints`
-        holds (`code_index.labels.held_codes`), each axis read from `shape` or `constraints`
+        The measure is the partition label over the measure axes and the codes in `constraints`
+        (`code_index.labels.held_codes`), each axis read from `shape` or `constraints`
         by its kind as Search keys a partition (`measure_label_for_partition`) and worded by
         `code_index.labels.compose_measure_label` ("gross disbursements"). A bound code that
         names the measure renames the partition (`code_index.labels.bound_code_label`,
@@ -317,12 +317,12 @@ def build_vocabulary(
 
 
 def _word(text: str | None) -> str | None:
-    """`text` clipped to the length a served label holds, `None` when empty or blank."""
+    """Clip `text` to the label length limit. Return `None` for empty or blank input."""
     return clipped(text) if text is not None and text.strip() else None
 
 
 def _definition(text: str | None) -> str | None:
-    """`text` clipped to the length a served definition holds, `None` when empty or blank."""
+    """Clip `text` to `DEFINITION_MAX_LENGTH`. Return `None` for empty or blank input."""
     return clipped(text, limit=DEFINITION_MAX_LENGTH) if text is not None and text.strip() else None
 
 

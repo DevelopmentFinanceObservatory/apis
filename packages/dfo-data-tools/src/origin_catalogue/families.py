@@ -1,4 +1,4 @@
-"""One summary row per five-tuple family of the variables a build holds.
+"""One summary row per five-tuple family of the variables a build includes.
 
 Search groups recalled variables by five-tuple and role class
 (`search.engine.retrieval.derive`). A group whose membership the code index
@@ -51,7 +51,7 @@ class FamilyKey(NamedTuple):
 
 @dataclass(frozen=True, slots=True)
 class FamilySummary:
-    """What a shape reads from the members of one family a build holds.
+    """What a shape reads from the members of one family a build includes.
 
     `members` names them in table order. `values` maps each constraint property some member
     asserts to the distinct values the members assert, properties and values in first-seen
@@ -101,7 +101,7 @@ class ReleaseFamilies:
     DFO and base summaries the same way, so for one import the two agree.
 
     `base_without_dfo` answers in place of `base` for each family a base variable the
-    release holds as DFO belongs to (`base_without`), so that variable is a member once,
+    release lists as DFO-owned (`base_without`), so that variable is a member once,
     with the release's arcs. None there means no other base variable is left."""
 
     dfo: Mapping[FamilyKey, FamilySummary]

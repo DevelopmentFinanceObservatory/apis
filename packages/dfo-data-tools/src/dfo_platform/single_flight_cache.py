@@ -4,8 +4,8 @@ Each call captures one generation stamp before lookup and keys entries by `(stam
 The default TTL is `stamp.max_age_s`. A `get_or_fetch_many` caller that starts a flight may
 pass `value_ttl`, which stores a value it names a lifetime for under the lesser of that
 lifetime and the TTL. `maxsize` bounds the LRU store's entries, and a cache given `weigh` and
-`max_weight` bounds the total weight of the values it holds too. The least recently used entries
-leave until both bounds hold, and a value heavier than `max_weight` alone is not stored. One lock
+`max_weight` also bounds total stored weight. Evict least recently used entries until both
+limits are met. Skip values individually heavier than `max_weight`. One lock
 protects O(1) bookkeeping and is released before fetches or awaits.
 
 A miss starts a flight, which belongs to no caller. Its deadline is `flight_timeout_s` from the
@@ -244,7 +244,7 @@ class SingleFlightCache[K, V]:
         flight_per_key: bool = False,
         on_error: Callable[[K, Exception], V] | None = None,
     ) -> dict[K, V]:
-        """Resolve unique keys in input order. The misses no live flight holds start one flight,
+        """Resolve unique keys in input order. Misses outside existing flights start one flight,
         or with `flight_per_key` one flight each, whose `fetch` receives its keys and its
         deadline. Fetch failures reach every caller waiting on the flight. The cache stores
         successful fetches only. A fetched value `is_cacheable` rejects reaches the flight's
@@ -324,7 +324,7 @@ class SingleFlightCache[K, V]:
         flight_per_key: bool,
     ) -> tuple[dict[K, V], list[tuple[K, _SyncSlot[K, V]]]]:
         """The hits among `unique_keys`, and the slot each miss waits on: a live flight's, or
-        one of the new flights over the misses no live flight holds, started here, one over them
+        one of the new flights for the remaining misses, one over them
         all or, with `flight_per_key`, one each."""
         stamp = self._generation.stamp()
         ttl = self._ttl_for_stamp(stamp)

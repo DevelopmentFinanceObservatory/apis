@@ -4,8 +4,8 @@ code index's listed rows alone.
 IDS publishes a ratio, such as the US-dollar share of the public and publicly guaranteed
 debt stock, as one `StatVar` per role set: the aggregate share divides by the PPG stock and
 declares the debtor, and the share by creditor divides by the PPG stock broken down by
-creditor and declares both roles. The two statistical variables differ in their denominator, so each
-role class is a five-tuple of its own. `ratio_twins` maps every such class five-tuple to its
+creditor and declares both roles. The two statistical variables use different denominators,
+so their role classes have distinct five-tuples. `ratio_twins` maps each five-tuple to its
 family (`RatioTwins`), so Search derives the family as one shape whatever recall returns.
 
 Only five-tuples of listed rows (`CodeIndex.listed_by_five_tuple`) are candidates. The
@@ -64,7 +64,7 @@ class RatioTwins:
 
     @property
     def base(self) -> RatioClass:
-        """The class whose roles every other class's roles hold."""
+        """The class whose roles are a subset of every other class's roles."""
         return self.classes[0]
 
     def class_of(self, roles: Sequence[str]) -> RatioClass | None:
@@ -83,7 +83,7 @@ def ratio_twins(index: CodeIndex) -> Mapping[FiveTuple, RatioTwins]:
     Candidates are the five-tuples of listed rows that divide by a `StatVar`. They bucket by
     five-tuple with the denominator replaced by the denominator row's five-tuple and
     constraint map, so a bucket has the ratios of one numerator over a denominator and its
-    role twins. A bucket of two or more becomes one `RatioTwins` when all of these hold:
+    role twins. Form one `RatioTwins` per bucket of at least two classes that meets all these conditions:
 
     1. No class five-tuple has an index family (`CodeIndex.families_by_five_tuple`), and each
        denominator is an index row that declares roles.
@@ -96,8 +96,8 @@ def ratio_twins(index: CodeIndex) -> Mapping[FiveTuple, RatioTwins]:
        admits the family's shape admits every class its election may pick
        (`phase_rank_bind._in_scope` reads the base's rows).
 
-    A bucket that fails any of them yields no entry, so each of its five-tuples derives a
-    shape of its own, and is logged once here with the condition it failed."""
+    For a bucket that fails a condition, log that condition once and emit no entry. Each
+    of its five-tuples then derives a separate shape."""
     rows_by_five_tuple: dict[FiveTuple, list[StatVarRow]] = defaultdict(list)
     for five_tuple, listed in index.listed_by_five_tuple.items():
         if five_tuple.measurement_denominator is not None and not five_tuple.denominator_unresolved:

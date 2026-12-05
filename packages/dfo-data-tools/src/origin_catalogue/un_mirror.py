@@ -34,8 +34,8 @@ agencies' groups does for one of them), tables breaking `UnMirror`'s invariants,
 with no member and an excluded indicator no variable names each return an
 `UnMirrorFault`, and a build with a fault has no mirror. All but the last two
 say the UN deployment's answer is incomplete (`UnMirrorFault.incomplete`),
-which another run may read whole. The last two are a registry entry naming a
-indicator the agency does not hold or the UN deployment does not name. A read the UN
+which another run may read whole. The last two are a registry entry naming an
+indicator absent from the agency or unnamed by the UN deployment. A read the UN
 deployment fails raises `dc_graph.GraphReadError`. A read it answers with HTTP
 429 is repeated after a wait, three times at most.
 
@@ -545,7 +545,7 @@ def _check_counts(
     members: Mapping[str, tuple[str, ...]],
 ) -> None:
     """Refuses a walk whose variable count under the root group, or under
-    any of the root's child groups, differs from the UN deployment's own."""
+    any of the root's child groups, differs from the count reported by the UN deployment."""
     root = un_root_group(agency)
     walked = {
         group: len(_descendants(group, children, members)) for group in (root, *children[root])
@@ -720,7 +720,7 @@ def _read_topics(run: _Run, admitted: Mapping[str, UnVariable]) -> dict[str, tup
     out, as the topic table of our mixer leaves it out. A node the walk
     names that answers no arcs is a fault, since every node has a type and
     its subtree would otherwise go missing unseen, and so is a tree that
-    yields no topic while `admitted` holds variables."""
+    yields no topic when `admitted` contains variables."""
     members: dict[str, dict[str, tuple[UnArc, ...]]] = {}
     topics: list[str] = []
     frontier = [_TOPIC_ROOT]
@@ -794,7 +794,7 @@ def build_un_mirror(
     named in `faults` and the others are still read, so one run names every
     agency at fault. `deadline` is an absolute `time.monotonic()` value
     bounding every read. A read the UN front door refuses is read again in
-    halves, and a node it refuses on its own is an `un_read_refused` fault.
+    halves. A refusal for a single node is an `un_read_refused` fault.
 
     Raises `GraphReadError` when a UN read fails or the deadline passes.
     """

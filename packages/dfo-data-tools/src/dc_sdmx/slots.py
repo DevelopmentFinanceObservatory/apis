@@ -10,12 +10,12 @@ With `value` slots and `reserve`:
 - an ordinary GET takes a slot while fewer than `value` are stored.
 - a claimed `GET` without a waiting caller takes a slot while fewer than `value` are stored and fewer than
   `value - reserve` are stored by claims no caller waits on, and only if its claim has taken no
-  slot before, so a read whose callers have left starts no GET past the one it holds;
+  slot before, so a read whose callers have left starts no further GET after acquiring one slot;
 - a claimed GET a caller waits on takes a slot while fewer than `value` are stored, or fewer than
-  `reserve` beyond those held by claims no caller waits on, up to `value + reserve`.
+  `reserve` beyond those occupied by claims no caller waits on, up to `value + reserve`.
 
-So a claimed GET a caller waits on finds a slot free within `reserve` of those claims no caller
-waits on hold, however many reads their callers left, until those claims have `value` slots.
+So a claimed GET with a waiting caller can use the `reserve` slots above those occupied by
+claims with no waiting caller, until those claims occupy `value` slots.
 """
 
 from __future__ import annotations
@@ -118,7 +118,7 @@ class ClaimedSlots(threading.BoundedSemaphore):
             self._cond.notify_all()
 
     def held(self) -> int:
-        """The slots held now."""
+        """Return the number of occupied slots."""
         with self._cond:
             return sum(self._held.values())
 

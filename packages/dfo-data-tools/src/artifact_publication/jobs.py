@@ -224,7 +224,7 @@ class ImportKey:
     @property
     def buildable(self) -> bool:
         """`False` while the lock is active or the newest row is not the newest
-        success, because the database could then hold part of an import."""
+        success, because the database could then contain part of an import."""
         return self.lock_owner is None and self.newest == self.newest_success
 
 
@@ -402,7 +402,7 @@ def unpublished_seconds(root: str, *, state_file: str, stamp: str, now: float) -
 def tracked_stamp(root: str, *, state_file: str) -> str | None:
     """The stamp `unpublished_seconds` last started a clock for in
     `state_file` at `root`, or `None`. A run that cannot compute its
-    stamp, such as one that finds `IngestionLock` held, reads it to check
+    stamp, such as one that finds an active `IngestionLock`, reads it to check
     the stamp the last run saw."""
     state = _read_state(join_uri(root, state_file))
     return state[0] if state is not None else None
@@ -413,7 +413,7 @@ def tracked_stamp(root: str, *, state_file: str) -> str | None:
 
 @dataclass(frozen=True, slots=True)
 class Lease:
-    """A held build lease: the build that took it, when it lapses (Unix
+    """An active build lease: the build that took it, when it lapses (Unix
     seconds), and the lease object's version token, which release needs."""
 
     build_id: str
@@ -430,7 +430,7 @@ def acquire_lease(
     A lease whose `expires_at` has passed, or one that does not parse, is
     reclaimed by a write conditional on its version token, so two runs
     reclaiming the same lease cannot both win. `ttl_seconds` is the job's
-    maximum runtime, after which the run holding the lease is dead.
+    maximum runtime, after which the run that took the lease is considered dead.
     """
     uri = join_uri(root, LEASE_FILE)
     taken_at = now()

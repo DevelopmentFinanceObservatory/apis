@@ -59,14 +59,14 @@ def facet_dimension_names() -> frozenset[str]:
 
 
 def frame_continuation(*, manifest: Mapping[str, object]) -> Continuation | None:
-    """The continuation of a frame's observation group, or `None` when nothing continues them.
+    """Return a frame's continuation, or `None` if no observation group continues.
 
-    A dataset version's manifest records its own (`trace.continuations`, written by
-    `materialise.finish`), scoped to the selections its `trace.facets` name
+    `materialise.finish` writes a dataset version's continuation to `trace.continuations`,
+    scoped to the selections its `trace.facets` name
     (`materialise.continued_series.continued_series_of_trace`). A computed version's manifest
     has the continuations it inherited from the versions it was computed from, stored when
-    it was published (`continuations`, `datasets_api.lineage_continuations`). Nothing else is
-    read, so a frame's observation group stay as they first loaded whatever description records arrive."""
+    it was published (`continuations`, `datasets_api.lineage_continuations`). Later description
+    records do not affect what the frame loads."""
     trace = manifest.get("trace")
     series = (
         continued_series_of_trace(cast("Mapping[str, object]", trace))
@@ -94,7 +94,7 @@ def series_keys(
     `hashable_cell`.
 
     A row that `continuation` admits takes the key of the row whose observation group it continues
-    (`materialise.continued_series.continuation_leads`): the first row, in frame order, holding
+    (`materialise.continued_series.continuation_leads`): the first row, in frame order, with
     the same cells on every other dimension under the method it continues. So an observation group and the
     estimates continuing it are one observation group, as the manifest and a description count them. A
     continuing row with no such row keys an observation group of its own. With no continuation, or a frame
@@ -190,7 +190,7 @@ def _dimension_view(
 ) -> DimensionView:
     """`values`, `total_count` and `truncated` cover the bindable, non-null values of every
     row, and `holds_null` says whether any row has a null. `plural` counts the values
-    `series` hold, a null included, so `{USDollar, None}` is plural."""
+    `series` contain, a null included, so `{USDollar, None}` is plural."""
     distinct = sorted({_cell_text(row[index]) for row in rows if row[index] is not None})
     total_count = len(distinct)
     capped = tuple(distinct[:PER_DIMENSION_LISTING_CAP])

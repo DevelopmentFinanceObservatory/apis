@@ -50,10 +50,10 @@ _ROLE_COLUMNS: dict[Role, str] = {"donor": DONOR_COLUMN, "recipient": RECIPIENT_
 class PartyCounts:
     """The distinct parties in one role, split by their kind in the code index.
 
-    `parties` counts parties with numbers of their own (a country, an organisation),
+    `parties` counts parties with numbers attributed to them (a country, an organisation),
     `private` those of them whose class is private (a foundation), a subset of `parties`,
-    `totals` parties that hold other parties' numbers ("Africa, Total"; a whole total such as
-    `Official Donors, Total` is one), and `residual` parties holding numbers no other party
+    `totals` parties representing totals for other parties ("Africa, Total" or a whole total such as
+    `Official Donors, Total` is one), and `residual` parties with numbers no other party
     does ("Africa, unallocated by country"). `unclassified` counts parties the code index
     does not list or publishes on no dataset on the role's axis. Each party counts once, under
     the first of `party`, `residual` and `total` it takes on the role's axis
@@ -110,7 +110,7 @@ class VariableSummary:
 
     @property
     def observations(self) -> int:
-        """The observations every facet holds, summed."""
+        """The sum of observation counts across facets."""
         return sum(facet.observations for facet in self.facets)
 
     @property
@@ -151,7 +151,7 @@ class VariableSummary:
 def _split_by_kind(
     held: Mapping[str, Collection[str]], parties: Mapping[str, PartyRow], *, axis: RoleAxis
 ) -> PartyCounts:
-    """`held`'s parties, each mapped to the provenances of the facets holding it, counted once
+    """`held`'s parties, each mapped to the provenances of the facets that include it, counted once
     under the first kind of `_KIND_PRECEDENCE` it takes there on the role's `axis`, and as
     unclassified where it takes none there. A party counted as a `party` is private when its
     class as a `party` is (`PartyRow.class_of`)."""
