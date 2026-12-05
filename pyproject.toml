@@ -178,10 +178,14 @@ build-backend = "uv_build"
 default-groups = ["lint", "typecheck", "test"]
 # Release-age gate: resolution ignores any PyPI file uploaded in the last seven
 # days, so a compromised release has a week to be found and yanked before a
-# relock can pick it up. uv records the computed cutoff in uv.lock and moves it
-# only when it resolves again (`uv lock --upgrade`, `--upgrade-package`,
-# `--refresh`), so `uv lock --check` and `uv sync --frozen` stay stable as time
-# passes. Git sources such as dfo-spec-kit are not subject to the gate.
+# relock can pick it up. uv.lock records the span (`exclude-newer-span =
+# "P7D"`; its `exclude-newer` timestamp is a placeholder), and uv computes the
+# cutoff from the current time only when it resolves. Locked versions stay put
+# until a resolution moves them (`uv lock --upgrade`, `--upgrade-package`, a
+# new dependency), and `uv lock --check` and `uv sync --frozen` stay stable as
+# time passes. Git sources such as dfo-spec-kit are not subject to the gate.
+# A relative span needs uv 0.9.17 and the `false` exemption below needs 0.10.0,
+# hence `required-version`.
 #
 # A security fix younger than seven days stays blocked, Dependabot's included.
 # To take it, add the narrowest exemption for that one package and relock:
@@ -189,6 +193,7 @@ default-groups = ["lint", "typecheck", "test"]
 #   uv lock --upgrade-package <package>
 # and remove the entry once the release is older than the gate.
 exclude-newer = "7 days"
+required-version = ">=0.10.0"
 
 [tool.uv.build-backend]
 module-name = ["search", "dfo_apis", "dataset_store", "spec_registry", "datasets_api", "artifact_store", "graph_api", "presentation_store", "presentation_api", "skills_api"]

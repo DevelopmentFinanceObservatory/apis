@@ -1,8 +1,10 @@
 """Check the `ci` fan-in and the shard count in ci.yml without running a workflow.
 
-`ci` is the check the branch rulesets require, so it must need every job a run can fail
-in, and its rule runs here under bash with jq. The `test` job's durations merge counts
-one file per shard as a literal, which must equal the test-shard matrix length.
+`ci` is the one check the branch rulesets need to require, so it must need every job a run
+can fail in, and its rule runs here under bash with jq. The `test` job's durations merge
+counts one file per shard as a literal, which must equal the test-shard matrix length.
+`just workflow-lint` must run the actionlint image and zizmor release the workflow-lint
+job runs, since no updater keeps the two copies in step.
 """
 
 import json
@@ -20,6 +22,17 @@ _JOBS = yaml.safe_load(_WORKFLOW_PATH.read_text())["jobs"]
 _CI = "ci"
 _LOOKUP = "passed-tree"
 _RECORD = "record-passed-tree"
+
+
+def test_just_workflow_lint_runs_the_versions_ci_pins():
+    """A bump to one copy of the actionlint digest or zizmor release leaves the other stale."""
+    steps = {step["name"]: step["run"] for step in _JOBS["workflow-lint"]["steps"] if "run" in step}
+    image = re.search(r"rhysd/actionlint:\S+@sha256:[0-9a-f]{64}", steps["actionlint"]).group()
+    zizmor = re.search(r"zizmor==\S+", steps["zizmor"]).group()
+    justfile = (_WORKFLOW_PATH.parents[2] / "justfile").read_text()
+    recipe = justfile.split("\nworkflow-lint:\n", 1)[1].split("\n\n", 1)[0]
+    assert image in recipe
+    assert f"uvx {zizmor} " in recipe
 
 
 def test_ci_needs_every_job_but_the_record():

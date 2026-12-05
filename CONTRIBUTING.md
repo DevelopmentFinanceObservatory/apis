@@ -6,7 +6,7 @@ Please follow the [Code of Conduct](https://github.com/DevelopmentFinanceObserva
 
 ## Set up
 
-You need Python 3.12 through [uv](https://docs.astral.sh/uv/), the [just](https://just.systems) command runner, and Docker, which `just check` uses to run actionlint over the workflows. The tests run offline against recorded fixtures, so no cloud access is needed.
+You need Python 3.12 through [uv](https://docs.astral.sh/uv/), the [just](https://just.systems) command runner, and Docker, which `just check` uses to run actionlint over the workflows. The tests run offline against recorded fixtures, so no cloud access is needed. `just check` still needs a network connection to pull the actionlint image, fetch zizmor, and install the package for the smoke check.
 
 ```bash
 just setup    # env file, dependencies, pre-commit hooks

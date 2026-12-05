@@ -692,10 +692,12 @@ jobs:
   # a job that skipped, as each does on a draft, tested nothing. A run that
   # passed on a record writes none, so every record comes from a run that ran
   # the suite. A re-run writes none either, and the lookup refuses a token
-  # from one, so seven days bounds how long a record outlives the one input a
-  # tree leaves unnamed, the runner image; the actions, the Docker base images
-  # and the uv release are pinned in the tree. `continue-on-error` keeps a
-  # failed upload from failing a run whose suite passed.
+  # from one, so seven days bounds how long a record outlives the inputs a tree
+  # leaves unnamed: the runner image, the Debian packages the image build
+  # installs, the PyPI releases package-install resolves without the lock, and
+  # the dependencies pipx resolves for zizmor. The actions, the Docker base
+  # images and the uv release are pinned in the tree. `continue-on-error`
+  # keeps a failed upload from failing a run whose suite passed.
   record-passed-tree:
     continue-on-error: true
     needs: [passed-tree, lint, test-shard, test, install, datasets_only_install, graph_only_install, package-install, docker, workflow-lint]
