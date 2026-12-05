@@ -895,7 +895,7 @@ class PartyRow:
 
     `whole` is empty for every row but a whole total: a `total` that has the whole
     population of some classes on its one axis in the datasets it includes a marker for
-    (`WholeMarker`), sorted by dataset, one per dataset. "Official Donors, Total"
+    (`WholeMarker`), sorted by dataset, one per dataset. `Official Donors, Total`
     (`DACOfficialDonors`) covers every `official` provider in DAC2A and DAC2B. A dataset with no
     marker reads the party as an ordinary `total`. The kind stays `total`, so a reader of
     `kind == "total"` stays correct.
@@ -1146,7 +1146,7 @@ def marked_datasets(parties: Iterable[PartyRow]) -> frozenset[str]:
 class WholeTotalSet:
     """Whole totals read as one population under a phrase.
 
-    `phrase` is the query wording that names the union ("all donors including private"), `axis` the
+    `phrase` is the query wording that names the union (`all donors including private`), `axis` the
     flow axis it stands on, and `members` the dcids of the whole totals it joins, which
     are each marked in at least one dataset where all are marked
     (`marked_datasets`), and cover disjoint classes there, so their sum counts no

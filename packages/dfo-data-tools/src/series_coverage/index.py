@@ -1977,7 +1977,7 @@ class CoverageIndex:
         An observation group has key `(variable, recipient, donor)`. Each group
         contributes one observation per year after facets sharing provenance, method
         and unit are collapsed (`materialise.facet_collapse`). The wire format keeps
-        `observations` and `series` separate as "N observations across M series".
+        `observations` and `series` separate as `"N observations across M series"`.
         `role_counts` omits roles absent from all active rows. `_held_cut` filters
         partial periods and projected facets unless enabled in `include`.
 

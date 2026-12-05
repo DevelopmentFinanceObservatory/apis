@@ -422,8 +422,7 @@ def _cell_sort_key(cell: object) -> tuple:
     independent of the grammar's `cell_sort_key` (imported nowhere in
     this module). Once a table has been reshaped it is no longer a `Frame`,
     and no reshape output's row order includes identity meaning (see the
-    module docstring). `None` sorts first. Every other cell sorts by its
-    own string form.
+    module docstring). `None` sorts first. Every other cell sorts by `str(cell)`.
     """
     if cell is None:
         return (0, "")
@@ -821,8 +820,8 @@ def _plan_groupby_sum_fold(
     columns and no column outside this call's grouping columns (raises
     `ValueError` otherwise). `population_index` is then
     `expected_population.members` keyed by each member's non-axis column
-    values, with every axis member sharing a key collected into that key's
-    own list: what a membership check reads to tell "this member never
+    values, with every axis member sharing a key collected under that key: what a membership check
+    reads to tell "this member never
     appeared" from "this member was never expected".
     """
     if axis not in columns or axis not in summable_axes:
@@ -1737,7 +1736,7 @@ def pivot_chunks(
     """`pivot`'s streaming twin: a thin, always-raising wrapper over
     `fold_pivot_chunks` (`outcome.violation`, when present, is raised
     here. Otherwise `outcome.table` is returned) -- see that function's
-    own docstring for the one-pass accumulation this wraps.
+    docstring for the one-pass accumulation this wraps.
 
     A caller not needing to interleave an external, higher-precedence
     check between reading `chunks` and this function's violation
