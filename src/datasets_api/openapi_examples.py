@@ -6,16 +6,16 @@ Most read or mint net bilateral ODA disbursements from DAC providers to Kenya, t
 and production environments. A content version and its artefacts' digests depend on the data an
 environment read, so an environment that minted the spec later has it under other versions,
 which `GET /api/datasets/{id}/versions` lists. The description routes read gross ODA
-disbursements to Kenya from each provider, a version both environments hold whose providers,
+disbursements to Kenya from each provider, a version available in both environments whose providers,
 cooperation modalities, purposes and types of finance each take more than one value.
 
 A derived frame, its recipe, a background operation and an export are named by ids an earlier
 call returns: `POST /api/datasets/analysis`, a background `POST /api/datasets` and
-`POST /api/datasets/exports`. No such id is kept as a fixture, so the examples that read one hold
+`POST /api/datasets/exports`. No such id is kept as a fixture, so the examples that read one use
 ids of the right shape made of zeros, which every environment answers 404. The publish example
-writes a frame under ids of its own, made of ones, and the recipe write names that frame, so the
+writes a frame under ids made of ones, and the recipe write names that frame, so the
 two run in turn. The recipe is the canonical one (`schema_version` 2) the analysis route stores
-for a sum of net ODA to Kenya over its series, its hashes computed at import by
+for a sum of net ODA to Kenya over its observation groups, its hashes computed at import by
 `recipe_store.recipe_hashes` under this build's execution identity.
 
 `SpecIdPath`, `ContentVersionPath` and the other aliases declare a path parameter with its
@@ -174,7 +174,7 @@ PUBLISH_BODY = openapi_example(
 
 
 def _kenya_oda_sum_recipe() -> dict[str, object]:
-    """The canonical recipe of a sum of net ODA to Kenya over its series, as the analysis route
+    """The canonical recipe of a sum of net ODA to Kenya over its observation groups, as the analysis route
     stores it: one root read as the route reads a root with no columns, under the hashes
     `recipe_hashes` gives it and this build's execution identity."""
     body: dict[str, object] = {

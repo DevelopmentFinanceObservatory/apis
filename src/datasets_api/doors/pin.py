@@ -36,7 +36,7 @@ the copy. Unknown specs and versions, revoked versions, unknown artefacts, and
 expired working-tier artefacts retain their distinct refusals. A named artefact whose working
 bytes are gone at the copy refuses `ArtifactExpired` as well.
 
-The reference write also holds the version's link lock (`lock_version_links`)
+The reference write also uses the version's link lock (`lock_version_links`)
 and refuses `ArtifactNotFound` when the version does not link the digest. A
 re-render may replace a link whose working copy expired while the copy ran,
 before the pinned location existed. The pin then refuses, because snapshot
@@ -46,7 +46,7 @@ sees the pinned location and keeps the link.
 Pinning any artefact of a definition version also retains a frame that serves that version.
 The door walks the version's serving frames (`recorded_rendering.serving_frames`) in the order a
 render tries them: a raw version's frame. A derived version's (`base_content_version` set: a
-groupby collapse or a party-totals cut) own frame, then its base version's, or its base version's
+groupby collapse or a party-totals cut) derived frame, then its base version's, or its base version's
 alone when the record cannot say what its frame has. For each it takes the frame retention
 reads (`retention.retained_frame_location`: the servable frame, else the aged one, each its
 canonical frame or else its frame1 document), and stops at the first that ends up pinned. It
@@ -337,11 +337,11 @@ def build_pin_door(
 ) -> DoorContribution:
     """Build the pin door over the surface's dependency cell.
 
-    The route admits every caller. The principal header, read before the body, says whether
-    the caller has the `pin` grant (`datasets_api.principals`), held by `allowed_principals`,
-    which defaults to `settings.pin_first_party_principal`. The header defaults to
-    `settings.principal_header`. Any other caller is resolved (`resolve_caller`) and pins under
-    its limit and the open callers' ceiling.
+    The route admits every caller and reads the principal header before the body. A caller
+    whose header value is in `allowed_principals` receives the `pin` grant
+    (`datasets_api.principals`). The default set comes from `settings.pin_first_party_principal`
+    and the default header from `settings.principal_header`. Resolve other callers
+    (`resolve_caller`) and apply their limit and the open callers' ceiling.
     """
     principals = Principals.resolve(
         settings=settings, principal_header=principal_header, pin=allowed_principals
@@ -374,7 +374,7 @@ def build_pin_door(
         granted: Principal = request.state.principal
         caller: Caller | None = None
         if Grant.pin in granted.grants:
-            # A grant is held only by a presented value, so the label is set.
+            # A grant applies only to a presented value, so the label is set.
             assert granted.label is not None
             principal = granted.label
         else:

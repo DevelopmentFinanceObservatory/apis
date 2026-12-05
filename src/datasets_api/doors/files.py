@@ -320,7 +320,7 @@ def _renewed_bytes(location: StoredArtifactLocation, *, deps: DefinitionDeps) ->
     """The bytes of `location`'s renewed object (`_renew`), or `None` when they are gone or
     corrupt. `get` verifies the bytes against the digest. The caller has a ledger reservation
     priced for the read from before this call until it has dropped the bytes, since they are
-    held whole (`current.render_frame_read`)."""
+    loaded wholly in memory (`current.render_frame_read`)."""
     try:
         return deps.artifact_store.get(artifact_digest=location.artifact_digest, tier=Tier.working)
     except (ArtifactNotFoundError, ArtifactIntegrityError):
@@ -345,7 +345,7 @@ def _render_from_stored_frame(
     party-totals cut cannot read), does a frame past retention renew (`_renew`) and the
     render read the renewed object's bytes (`_renewed_bytes`, `current.read_located_frame`,
     which drops the bytes once decoded), reading the frame once (`current.render_frame_read`).
-    The renewal and the coverage snapshot come before the ledger reservation, which holds from
+    The renewal and the coverage snapshot come before the ledger reservation, which applies from
     before the read to the end of the render's store write, so the holder waits only on the
     store I/O of the bytes it prices. Bytes that are gone render nothing and return `None`.
     Before an aged frame renews, `plan_stored_render` decides from the version's record the
@@ -597,7 +597,7 @@ def listed_file_location(
     """The servable location of the file the version `stored` links under the rendering
     `requested` names, or `None` when its snapshot lists none. The version's listable files are
     the ones its snapshot lists (`doors.snapshot.servable_listable_locations`), and a file
-    holding party cells is the one linked under a key current for `enrichment_digest`, the
+    containing party cells is the one linked under a key current for `enrichment_digest`, the
     serving code index's. A derived version whose files record no minting options refuses
     `ArtifactExpired` naming `id`, the id the request named."""
     keys = artifact_rendering_keys(
@@ -682,7 +682,7 @@ def render_file_location(
     content_version = stored.version.content_version
     options = _version_options(stored, requested, id=id)
     rendering = artifact_rendering(options, site=deps.settings.site)
-    # A file linked under an earlier code index's digest holds stale party cells, so only a
+    # A file linked under an earlier code index's digest contains stale party cells, so only a
     # file under a current key renews.
     keys = current_rendering_keys(rendering, deps.code_index.enrichment_digest)
     aged = next((loc for loc in stored.aged_out if loc.rendering_key in keys), None)

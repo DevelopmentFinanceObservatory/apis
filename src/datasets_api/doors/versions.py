@@ -29,7 +29,7 @@ reaches the end of the list, and `next_cursor` is null there.
 The door also serves `GET /api/datasets/{id}/renderings/{content_version}`, the row naming the
 frame `{id, content_version}`, written with the link of its file or by a mint
 (`datasets_api.rendering_names`): the dataset version it was read from, the rendering members it
-was named by, the artefact digest and enrichment stamp the name holds, and the whole rendering
+was named by, the artefact digest and enrichment stamp the name records, and the whole rendering
 the version store records for the link of that file (`artifact_rendering`), an incomplete
 twin's `metadata` marker included. It answers only while the name is current: the file is
 linked under the version with a pinned or unexpired working location, as a snapshot read judges
@@ -295,8 +295,8 @@ class RenderingVersionNotStored(SnapshotNotFound):
 
 
 class RenderingFileGone(ArtifactExpired):
-    """The file a frame name holds is not the file served its dataset version links
-    for its rendering: it aged out, or a later render replaced the link under a new digest.
+    """The file named by a frame is no longer the file its dataset version links for its
+    rendering: it aged out, or a later render replaced the link under a new digest.
     Maps to `artifact_expired` (410)."""
 
     def __init__(self, *, name: RenderingName) -> None:
@@ -381,7 +381,7 @@ def read_rendering_name(
 def _named_file(
     name: RenderingName, servable: list[StoredArtifactLocation]
 ) -> StoredArtifactLocation | None:
-    """The servable location of the file `name` holds whose link's rendering gives `name`
+    """The servable location of the file named by `name` whose link's rendering gives `name`
     (`frame_name.link_name`), a complete rendering before an incomplete twin of the same bytes,
     else the first in reading order. `None` when no servable link of the file gives it."""
     named = [location for location in servable if _gives(location, name)]
@@ -390,7 +390,7 @@ def _named_file(
 
 
 def _gives(location: StoredArtifactLocation, name: RenderingName) -> bool:
-    """Whether the link of `location` is the file `name` holds and its rendering, read under
+    """Whether the link of `location` is the file named by `name` and its rendering, read under
     `name`'s stamp, gives `name`'s frame version."""
     if location.artifact_digest != name.artifact_digest:
         return False

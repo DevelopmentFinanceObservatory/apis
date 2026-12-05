@@ -10,7 +10,7 @@ than `rows` is decoded whole, once the walk has found that it ends within what i
 top-level value that is no object included. `rows` is decoded one row at a time and handed on in slices of at
 most `ROW_SLICE_CHARS` characters of JSON text or `ROW_SLICE_ROWS` rows, whichever comes first,
 or of one row alone when it spans more: a slice is checked before a row that would include it past
-`ROW_SLICE_CHARS` is decoded. The row bound keeps a slice of short rows from holding more objects
+`ROW_SLICE_CHARS` is decoded. The row bound keeps a slice of short rows from containing more objects
 than a slice of long ones. A slice's decoded rows have at most `SLICE_DECODED_MAX_BYTES`, and the
 members other than rows at most `MEMBERS_DECODED_MAX_BYTES`, which together fit the 128 MiB base
 of `pricing.publish_charge`.
@@ -261,7 +261,7 @@ Validate = Callable[[object], tuple[Any, list[dict[str, Any]]]]
 class DecodedPublish:
     """A publish body that decoded and validated.
 
-    `request` has every member but `rows`, which it holds empty. `rows` is how many rows the
+    `request` has every member but `rows`, which it sets to an empty list. `rows` is how many rows the
     body posted. `frame` is the frame they build, `None` past `ceiling` or when the grammar
     refused them, and `frame_error` that refusal."""
 
@@ -272,9 +272,9 @@ class DecodedPublish:
 
 
 def decode_publish_body(texts: list[str], *, validate: Validate, ceiling: int) -> DecodedPublish:
-    """Decode and validate the publish body whose text `texts` holds (module docstring), which
+    """Decode and validate the publish body whose text `texts` contains (module docstring), which
     this call takes out of it, building the frame of at most `ceiling` rows. The text goes
-    before the slices' tables are joined into the frame, so the two are never held together.
+    before the slices' tables are joined into the frame, so both are never in memory together.
 
     Raises:
         json.JSONDecodeError: What `json.loads` raises for the text.

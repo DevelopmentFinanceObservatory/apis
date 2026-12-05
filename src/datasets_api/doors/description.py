@@ -41,12 +41,12 @@ other render answers an `ETag` over its body and `Cache-Control: max-age=60, mus
 The body has no signed URL. Its data link is `/api/datasets/{id}/{content_version}`.
 
 A values page reads the record and the code index alone, and answers with the description's
-cache policy. Values are ordered by the variables holding each, most first, with the value's
+cache policy. Values are ordered by the variables associated with each, most first, with the value's
 dcid breaking ties, an order the stored record fixes. `limit` runs from 1 to `VALUES_PAGE_MAX`.
 The cursor has the last value's count and dcid, and the next page starts after that key; it
 is bound to the subject, content version and property, and one that does not decode or was
 issued for another refuses `request_invalid` at `/cursor`. `complete` is true on the page that
-reaches the end of the list. A property the record does not have open, or holds with
+reaches the end of the list. A property the record does not list, or lists with
 unknown values, refuses `request_invalid` at `/property`.
 
 Reads run on the surface's read executor. A full executor refuses retryable
@@ -181,7 +181,7 @@ class Described:
 
 
 def read_described(*, id: str, content_version: str, deps: Deps) -> Described:
-    """The record of a servable version: under a served id for a `spec_` id, or the frame's own
+    """The record of a servable version: under a served id for a `spec_` id, or under its frame
     for an `ops_` id, with what its version row marks partial, read in the same state read.
 
     Raises:
@@ -288,7 +288,7 @@ def _vocabulary(
     index: CodeIndex,
 ) -> tuple[Vocabulary, bool]:
     """Today's words for `record`, and whether a graph read failed. A failed read leaves its
-    labels or source documents out, so the composer falls back to the record's own. Each of
+    labels or source documents out, so the composer falls back to the record's labels. Each of
     `inputs`, the records of the versions `record` was computed from, is labelled by its title
     (`version_title`), worded from the same label read. The vocabulary's revision names the
     graph generation stamped as the reads start and the build of the catalogue the request is

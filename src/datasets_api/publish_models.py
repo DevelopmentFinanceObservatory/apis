@@ -1,6 +1,6 @@
 """The pinned frame grammar builds publish results from `role_keys` and `rows`. `spec_id` and
 `content_version` use `ops_` and `ocv_` identities. Input versions accept both `cv_` and `ocv_` for
-chained derivations. The JSON Schema holds identifier patterns.
+chained derivations. The JSON Schema defines identifier patterns.
 This module duplicates them in Python. Keep both aligned with the envelope schema.
 
 The fixed caps are 256 input versions (68 characters each), 16 role keys, 22 row keys, 1,024
@@ -18,7 +18,7 @@ string, a converted unit, or `{"stat_var": "dcid:..."}`. A mapping with `numerat
 applies. This module bounds each mapping's size and depth and `Frame.build` judges its
 members. A `StatVar` ref in a unit matches `^dcid:.` and is at most 200 characters, the bound the components catalogue puts on `counted_stat_var`.
 `Frame.build` stores a unit string in NFC, which can be longer than the string sent, so the 200
-and 1,024 character bounds on a unit's strings hold for the NFC form too. A converted unit's
+and 1,024 character bounds on a unit's strings also apply to the NFC form. A converted unit's
 `base_year`, alone or as a side, is within 1900 to 2100, the range the components catalogue
 gives `structured_unit`. A validator checks row and unit key lengths on the raw body and
 refuses a mapping under any row key but `unit`, before any cell is parsed, so no error can
@@ -49,12 +49,12 @@ that names a step naming an earlier one, so the steps form no cycle. A version r
 version the steps name is one of the frame's root inputs, which the record lists, and a record
 with steps lists at least one. `input_content_versions` names the immediate input frames, a
 different list for a chained derivation, so the steps are not checked against it. A
-`continue_series` step states the fact a continuation is read from, so its `params` must hold
+`continue_series` step states the fact a continuation is read from, so its `params` must include
 `method`, a non-empty string, and `periods`, two strings, the first and last period the
-continuing series supplies. A step's `reporters_combined` is dropped, since a read states it
+continuation supplies. A step's `reporters_combined` is dropped, since a read states it
 from the frame's serving run row. The door refuses a posted `reporters_summed` its record would
 store (`doors.publish._refuse_posted_reporters_summed`). The byte bound
-is the kit's own. The count bound is `description.steps.MAX_COMPUTED_STEPS`, the kit's 64 less the
+is the kit's limit. The count bound is `description.steps.MAX_COMPUTED_STEPS`, the kit's 64 less the
 two steps a card drawn from the frame adds, so the card's description stays within the kit's
 bound. The largest chain the nine
 analysis operations plausibly produce is 17 steps and 42,343 bytes: eight labelled retrievals,
@@ -121,7 +121,7 @@ MAX_STEPS = MAX_COMPUTED_STEPS
 _NORMAL_FORM_HASH_PATTERN = r"^rnf_[0-9a-f]{32}$"
 _REPLAY_KEY_PATTERN = r"^rpk_[0-9a-f]{32}$"
 
-# Columns that name no observation groups. A left-out series' coordinates must have `stat_var` or a column
+# Columns that name no observation groups. A left-out observation group's coordinates must have `stat_var` or a column
 # outside these, the columns `assembler.bind.series_label` labels an observation group by.
 _UNNAMING_COLUMNS = frozenset(
     {

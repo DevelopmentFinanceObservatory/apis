@@ -43,9 +43,9 @@ MAX_GROUPBY_LEVEL_DEPTH = 99
 # A `groupby.codes` entry: a code dcid, whose characters leave `|` and `,` free to separate
 # the entries of the `groupby.codes` query value, which splits each at its first `:`.
 GROUPBY_CODE_PATTERN = r"^[A-Za-z0-9_./:-]+$"
-# The most codes a `groupby.codes` list holds on one axis. The largest summable code system,
-# `crsPurpose`, holds 289 codes across its levels, so a list naming every code fits with room
-# for that system to grow threefold, and a list past it names codes no system holds.
+# The most codes a `groupby.codes` list can name on one axis. The largest summable code system,
+# `crsPurpose`, has 289 codes across its levels, so a list naming every code fits with room
+# for that system to grow threefold, and a longer list names codes no system defines.
 MAX_GROUPBY_CODES_PER_AXIS = 1000
 # The longest `groupby.codes` entry. Code dcids run to about 30 characters
 # (`CRSCooperationModalityCodeA01`), so this bounds the work an entry costs well above any.

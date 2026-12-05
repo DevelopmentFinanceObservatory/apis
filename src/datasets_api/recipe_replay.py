@@ -1,6 +1,6 @@
 """Stored recipes computed again on their root versions, storing nothing.
 
-`StoredRootSource` is an `analysis.RootSource` that reads only what the stores already hold: a
+`StoredRootSource` is an `analysis.RootSource` that reads only what the stores already contain: a
 root read with no `columns` is its version's stored frame, and a root read with `columns` is
 the frame-layout file of those columns its version links in the render format and code index
 the root's recorded frame pair names, so a file a later format rendered is never read under an
@@ -146,7 +146,7 @@ class _Located:
 
 @dataclass(kw_only=True)
 class StoredRootSource:
-    """`analysis.RootSource` over what the stores hold, for one replay, since it keeps the
+    """`analysis.RootSource` over what the stores contain, for one replay, since it keeps the
     root records of the recipe it expands. `frame1_max_bytes` is Datasets'
     `frame1_decode_max_bytes` (`config.Frame1DecodeSettings`), the largest frame1 document a
     read decodes. See the module docstring."""
@@ -326,7 +326,7 @@ def _recorded_file(
 ) -> StoredArtifactLocation | None:
     """The frame-layout file `record`, a root record as read (`_as_read`) with `columns`,
     read: one of its rendering linked under the key of the render format and code index its
-    frame is named by, or `None` when none is held.
+    frame is named by, or `None` when none is available.
 
     The frame's pair is the only record of the format its file was written in and the rule its
     sums were added by: it is `analysis_roots.frame_ref_under` of the record's options and
@@ -552,7 +552,7 @@ def replay_recipe(
     stored frame is located from records before either, and the names its facts need are
     taken from the computed facts between them. An unreadable stored frame answers
     `frame_unreadable` whatever the computation did, and a refusal for capacity on the stored
-    frame's read answers `over_job_budget`, as when both frames were read under one hold."""
+    frame's read answers `over_job_budget`, as when both frames were read under one reservation."""
     family = recipe_family(recipe["tree"])
     replay = functools.partial(
         Replay,
