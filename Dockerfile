@@ -60,14 +60,26 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 ENV RESOLVEKIT_CACHE_DIR=/app/resolvekit-cache
 RUN /app/.venv/bin/python scripts/warm_resolvekit_cache.py
 
+# The managed CPython ships pip in its own site-packages, and pip vendors
+# setuptools 70.3.0 (pkg_resources), which carries CVE-2025-47273. The venv has
+# no pip and nothing at runtime installs packages, so the interpreter's pip is
+# removed before /opt/uv-python is copied to the runtime stage.
+RUN rm -rf /opt/uv-python/*/lib/python3*/site-packages/pip \
+    /opt/uv-python/*/lib/python3*/site-packages/pip-*.dist-info
 
 # Runtime stage: the interpreter, the venv, and the warmed resolvekit cache.
 FROM --platform=linux/amd64 debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS runtime
 
 # ca-certificates is required: every outbound call (the Data Commons graph, the
 # Gemini API) is HTTPS and fails certificate verification without it.
+#
+# The --only-upgrade packages carry fixes the pinned base digest lacks:
+# libpam-* (CVE-2025-6020), libzstd1 (CVE-2026-124851), zlib1g (CVE-2026-85091).
+# Drop them once the pinned bookworm-slim digest includes the fixed versions.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates \
+    && apt-get install -y --no-install-recommends --only-upgrade \
+        libpam-modules libpam-modules-bin libpam-runtime libpam0g libzstd1 zlib1g \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=build /opt/uv-python /opt/uv-python
