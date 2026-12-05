@@ -1,9 +1,9 @@
 """Every verb reads `reporting_organisation`, the member provenance that reported a row of a
 declared dataset, as an attribute: it names no entity, an output row keeps the member its input
-rows share and holds null where it folds rows of two members, and a join's row keeps its
+rows share and has a null value where it folds rows of two members, and a join's row keeps its
 side's member. A frame without the column builds an output without it.
 
-The root is a two-member Ledger: `dataset/Ledger` has the series of `provenance/LedgerNorth`
+The root is a two-member Ledger: `dataset/Ledger` has the observation groups of `provenance/LedgerNorth`
 and `provenance/LedgerSouth`, one member per provider.
 """
 
@@ -80,7 +80,7 @@ def _members_by_donor(frame: Frame) -> dict[str, object]:
 
 _A, _B = {"donor": "dcid:A"}, {"donor": "dcid:B"}
 
-# Each verb over the Ledger root, and the member every output row has: the provider's own
+# Each verb over the Ledger root, and the member every output row has: the provider's
 # where a row reads one provider's rows, and null where it reads both providers'.
 _VERBS: dict[str, tuple[Callable[[Frame], Frame], list[object] | dict[str, object]]] = {
     "filter": (lambda f: run_filter(f, predicates=[]).frame, [_NORTH, _NORTH, _SOUTH, _SOUTH]),
@@ -233,8 +233,8 @@ def test_a_join_row_keeps_its_own_side_s_member(right: Frame, expected_right: li
 
 
 def test_a_series_two_members_report_in_turn_is_one_series_to_the_rolling_anchor() -> None:
-    """Provider A's 2021 row is North's and its 2022 row South's: one observation group holding 2022, so the
-    anchor at 2022 does not leave any series out."""
+    """Provider A's 2021 row is North's and its 2022 row South's: one observation group ending in 2022, so the
+    anchor at 2022 does not leave any observation group out."""
     spec = "spec_" + "0" * 32
     table = pa.table(
         {

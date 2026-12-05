@@ -1,6 +1,6 @@
 """Fixture frames: development-finance shapes the verbs need, built the way
 `materialise` builds them -- through `Frame.build` alone, never the bare
-dataclass constructor -- so every fixture already includes the grammar's own
+dataclass constructor -- so every fixture already includes the grammar's
 guarantees (NFC normalisation, finite values, row-key uniqueness) rather
 than a hand-assembled shape that merely looks like a `Frame`.
 
@@ -240,8 +240,8 @@ _ODA_IMPUTED_MULTILATERAL_FRA_GTM_BY_YEAR: dict[str, float] = {
 
 def two_source_sum_frame_pair() -> tuple[Frame, Frame]:
     """France's ODA to Guatemala from two datasets, for `sum_of`. The first
-    holds reported bilateral flows (2010-2024) and the second modelled
-    imputed multilateral shares (2011-2023), both in USD, each with its own
+    contains reported bilateral flows (2010-2024) and the second modelled
+    imputed multilateral shares (2011-2023), both in USD, each with its
     `provenance` and `measurementMethod`. The periods overlap on 2011-2023."""
     bilateral = Frame.build(
         role_keys=["donor", "recipient"],
@@ -279,7 +279,7 @@ def two_source_sum_frame_pair() -> tuple[Frame, Frame]:
 
 
 def time_series_with_gap_year_frame() -> Frame:
-    """One reporter's series across seven years with 2021 missing --
+    """One reporter's observation group across seven years with 2021 missing --
     a genuine interior gap, which `growth` computes across and reports."""
     return Frame.build(
         role_keys=["reporter"],
@@ -301,7 +301,7 @@ def unit_disjoint_by_reporter_frame() -> Frame:
     the same two years -- each reporter internally unit-homogeneous, unlike
     `multi_unit_frame` (where USA itself includes both units). A caller
     narrowed to one reporter's scope (comparing USA's 2020 against its
-    own 2021, say) resolves cleanly, though the frame at large is
+    2021, say) resolves cleanly, though the frame at large is
     heterogeneous."""
     return Frame.build(
         role_keys=["reporter"],
@@ -365,7 +365,7 @@ def unit_disjoint_facet_leak_frame() -> Frame:
 def facet_disjoint_by_reporter_frame() -> Frame:
     """USA and GBR, both in USD across 2021-2022, each declaring a different
     `provenance` -- unlike the unit-disjoint fixtures, they agree on `unit`
-    so only a facet axis distinguishes them. Each reporter's own
+    so only a facet axis distinguishes them. Each reporter's
     slice resolves cleanly independently (one `provenance` value apiece). A
     two-sided verb pairing one reporter's slice against the other's must
     refuse the pairing, since resolving either side alone never exposes the

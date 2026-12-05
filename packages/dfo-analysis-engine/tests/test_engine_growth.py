@@ -140,7 +140,7 @@ def test_many_entities_compute_where_both_endpoints_exist_and_exclude_the_rest()
 
 
 def _holding(years_by_donor: dict[str, set[str]]) -> dict[str, set[str]]:
-    """The `missing` map for providers holding only the years given."""
+    """The `missing` map for providers that have only the years given."""
     return {donor: set(_YEARS) - years for donor, years in years_by_donor.items()}
 
 
@@ -279,7 +279,7 @@ def test_row_key_order_and_entity_by_order_perturbation_produce_an_equivalent_re
     """The two perturbations that reach this engine (row order
     itself is absorbed by `Frame.build`'s sort, so shuffling it proves
     nothing): each row mapping's key insertion order, and `entity_by`'s
-    own column order. `entity_by` needs two role columns -- facet-identity
+    column order. `entity_by` needs two role columns -- facet-identity
     columns are disallowed as entity columns (`engine.common._DISALLOWED_
     ENTITY_COLUMNS`) -- so a fresh two-role, two-entity frame is built here
     instead of reusing `time_series_with_gap_year_frame`'s single reporter.
@@ -458,7 +458,7 @@ def test_heterogeneous_unit_frame_refuses() -> None:
 
 
 def test_an_absolute_change_over_a_share_reads_in_points() -> None:
-    """The e2e recipe's worked example: a dimensionless series (as a
+    """The e2e recipe's worked example: a dimensionless observation group (as a
     keyed `share_of` result would produce, `unit=None` on every row) moving
     0.10 -> 0.15 reads `absolute` as `0.05` (five percentage points, with
     `unit=None` since there was no unit to keep) and `relative` as `0.5`
@@ -589,12 +589,12 @@ def test_absolute_overflow_still_refuses_non_finite() -> None:
 def test_pinned_unit_narrows_before_resolving_facets() -> None:
     """The declared narrow-before-resolve policy: pinning `pinned_unit` to
     USD already excludes every GBR/Percent row from the computation -- it
-    must exclude those rows from facet resolution too, so GBR's own
+    must exclude those rows from facet resolution too, so GBR's
     `measurementMethod=dcid:M2` never gets stamped onto (or refused
-    against) a USD-scoped result whose own rows only ever declared M1.
+    against) a USD-scoped result whose rows only ever declared M1.
     `unit_disjoint_facet_leak_frame` is facet-heterogeneous at
-    the whole-frame level (M1 vs M2) -- a resolver that lets GBR's own
-    rows leak into the pinned computation's facet check would refuse
+    the whole-frame level (M1 vs M2) -- a resolver that lets GBR's facet
+    values leak into the pinned computation's facet check would refuse
     `FacetHeterogeneousError` here, not merely mislabel the result, which
     a fixture with only one declared facet value could never catch."""
     frame = unit_disjoint_facet_leak_frame()

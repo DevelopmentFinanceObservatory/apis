@@ -95,7 +95,7 @@ def test_golden_worked_aggregate_matches_the_committed_fixture() -> None:
 
 def test_replay_from_raw_parameters_alone_is_bit_identical() -> None:
     """No `AggregateOpSpec` in the loop -- exactly `execution_record.content`'s
-    own `parameters` shape, parsed as plain JSON."""
+    `parameters` shape, parsed as plain JSON."""
     frame = plain_single_unit_frame()
     original = run_aggregate(frame, group_by=("reporter",), aggregation="sum")
 
@@ -143,20 +143,20 @@ def test_row_key_order_and_group_by_order_perturbation_produce_an_equivalent_res
     """The two perturbations that reach this engine (row order
     itself is absorbed by `Frame.build`'s sort, so shuffling it proves
     nothing): each row mapping's key insertion order, and `group_by`'s
-    own column order. `group_by=("reporter", "recipient")` -- two
+    column order. `group_by=("reporter", "recipient")` -- two
     same-typed role columns, not a role column and `time_period` -- makes
     the second dimension non-trivial without also making a mis-association
     unobservable: `time_period` is regex-bound
     (`^[0-9]{4}(-[0-9]{2}(-[0-9]{2})?)?$`) while a role value like
     `dcid:USA` never matches it, so pairing `group_by` with the wrong
     `key` value (`run_aggregate`'s `group_key_map = dict(zip(group_by,
-    key, strict=True))`) would crash inside this function's own
+    key, strict=True))`) would crash inside this function's
     `Frame.build(role_keys=role_in_group_by, rows=output_rows)` call before
     either of this test's assertions ever runs -- proving the crash
     happened, not that the mis-association was ever caught by the
     invariance check below. Two role columns are both plain `dcid:`
     strings, so the identical mis-association instead produces a
-    well-formed (but wrong) frame, which is what makes this test's own
+    well-formed (but wrong) frame, which is what makes this test's
     assertions the thing that catches it. `run_aggregate` never
     canonicalises `group_by` itself (see `calls.canonical_columns`, which `calls.call_verb` calls before this
     function ever runs), so `group_key`'s tuple order does move with the
@@ -274,7 +274,7 @@ def test_sum_and_mean_stamp_every_row_with_the_call_wide_span(
     rows: list[dict], label: str, aggregation: str
 ) -> None:
     """Every output row includes the one label covering every period the
-    call reduced, including a group whose own rows stop earlier."""
+    call reduced, including a group whose rows stop earlier."""
     result = run_aggregate(_frame(rows), group_by=("reporter",), aggregation=aggregation)
     time_idx = result.frame.columns.index("time_period")
     assert [row[time_idx] for row in result.frame.rows] == [label, label]
@@ -305,7 +305,7 @@ def test_single_row_group_under_max_carries_that_rows_own_period() -> None:
 
 
 def test_output_row_time_period_carries_the_winning_period_under_max() -> None:
-    """With `time_period` outside `group_by`, the output row's own
+    """With `time_period` outside `group_by`, the output row's
     `time_period` cell names the period that supplied the max
     value, not only the span's latest year."""
     frame = _frame(
@@ -659,7 +659,7 @@ def test_a_sum_over_a_frame_mixing_a_composed_and_a_plain_unit_refuses_as_hetero
 @pytest.mark.parametrize("aggregation", ["sum", "max"])
 def test_a_null_role_cell_in_group_by_refuses_at_the_output_frame(aggregation: str) -> None:
     """A stored frame (`Frame.from_table`) can have a null role cell, which no output frame
-    may hold, so grouping by that role refuses with the frame grammar's error."""
+    may include, so grouping by that role refuses with the frame grammar's error."""
     built = _frame([_row(reporter="dcid:USA", year="2020"), _row(reporter="dcid:USA", year="2021")])
     position = built.table.schema.get_field_index("reporter")
     table = built.table.set_column(position, "reporter", pa.array([None, None], pa.string()))

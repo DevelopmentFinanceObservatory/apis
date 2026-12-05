@@ -144,7 +144,7 @@ def test_collapse_mode_output_frame_is_unchanged_byte_for_byte() -> None:
     ]
     # `Frame.build` sorts its rows (by role key, not by rank), so the
     # comparison is order-insensitive -- the row *content*, not the row
-    # *order*, is this test's regression bar; `entity_ranks`' own order
+    # *order*, is this test's regression bar; `entity_ranks` order
     # is already covered by the golden test above.
     actual_rows = [dict(zip(result.frame.columns, row, strict=True)) for row in result.frame.rows]
     assert sorted(actual_rows, key=lambda row: row["reporter"]) == sorted(
@@ -181,7 +181,7 @@ def test_policy_tied_values_share_a_competition_rank_number() -> None:
 
 def test_policy_tie_order_is_broken_by_the_frame_grammars_total_ordering() -> None:
     """A genuine tie: two entities share a value. The rank NUMBER ties, but
-    the ORDER they're listed in is deterministic -- the frame grammar's own
+    the ORDER they're listed in is deterministic -- the frame grammar's
     total ordering over `rank_by`'s values (Unicode code point of the NFC
     form), not insertion order or a hash."""
     frame = _frame(
@@ -393,7 +393,7 @@ _USA_2018_TO_2022_GBR_2020 = [
         ),
         pytest.param(
             # USA's four rows outrank GBR's one, so the limit keeps USA, whose
-            # own rows span 2019/2022. The label is the population's extent.
+            # rows span 2019/2022. The label is the population's extent.
             [("dcid:GBR", "2018"), *(("dcid:USA", str(year)) for year in range(2019, 2023))],
             ("2018", "2022"),
             1,
@@ -508,7 +508,7 @@ def test_row_key_order_and_rank_by_order_perturbation_produce_an_equivalent_resu
     """The two perturbations that reach this engine (row order
     itself is absorbed by `Frame.build`'s sort, so shuffling it proves
     nothing): each row mapping's key insertion order, and `rank_by`'s
-    own column order. `rank_by` needs two role columns -- `time_period` is
+    column order. `rank_by` needs two role columns -- `time_period` is
     disallowed as an entity column (`engine.common._DISALLOWED_ENTITY_
     COLUMNS`), so unlike `aggregate`'s `group_by` this can't reuse
     `plain_single_unit_frame`'s single role and borrow `time_period` as the
@@ -697,7 +697,7 @@ def test_per_entity_coverage_fraction_uses_the_same_denominator_as_the_overall_f
     `EntityRank.coverage_fraction` specifically: USA has a row in both of
     the window's two years, GBR's rows are both excluded (wholly
     unitless), and GBR's exclusion must not silently narrow the grid USA's
-    own coverage is measured against. USA's two present periods over
+    coverage is measured against. USA's two present periods over
     the *pre-exclusion* two-period grid is 1.0 either way here, so this
     fixture adds a third window year with no rows for anyone at all --
     present only in the frame's pinned_unit-free declared-unit
@@ -882,7 +882,7 @@ def test_per_period_emits_one_row_per_entity_per_period() -> None:
 
 
 def test_per_period_frame_carries_the_position_as_its_value() -> None:
-    """The output *frame*'s own `value` column has the rank position, with
+    """The output *frame*'s `value` column has the rank position, with
     `unit=None` -- `EntityRank.value` itself stays the measured value (read
     off `result.entity_ranks`), only the frame's column changes
     meaning."""
@@ -1154,7 +1154,7 @@ def test_limit_keeps_every_entity_sharing_the_boundary_value() -> None:
 
 
 def test_limit_inside_a_shared_rank_keeps_only_the_better_ranks() -> None:
-    """No entity holds rank 4 when two share rank 3, so a limit of 4 keeps
+    """No entity has rank 4 when two share rank 3, so a limit of 4 keeps
     the same four entities as a limit of 3."""
     assert _frame_reporters(_rank_six(limit=4)) == _frame_reporters(_rank_six(limit=3))
 
@@ -1517,7 +1517,7 @@ def test_a_partitioned_per_period_rank_cuts_each_partition_in_each_period() -> N
 
 def test_allow_sparse_breakdowns_relaxes_the_floor_and_keeps_the_held_periods() -> None:
     """Each purpose has one of two years. Without the breakdown its reporter has both,
-    so the floor reads a whole grid, while each purpose still reports the one year it holds."""
+    so the floor reads a whole grid, while each purpose still reports its one year."""
     frame = _frame(
         [
             _row(reporter="dcid:AAA", year=year, value=1.0, stat_var_crsPurpose=purpose)

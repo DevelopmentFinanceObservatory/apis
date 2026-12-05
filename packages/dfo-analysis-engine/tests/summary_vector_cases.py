@@ -1,9 +1,9 @@
 """The verb calls the client contract's bounded-summary vectors were recorded from
 (`dfo_client_contract` rule `analysis-summary`), by vector name, and `expand`, which
-builds the `$expand` objects a vector's full summary holds in place of long values.
+builds the `$expand` objects a vector's full summary includes in place of long values.
 
 The recorded cases (`bounded_summary_cases`) are named with dashes for underscores. The
-rest hold ties at the cut, period axes past `PERIOD_CAP`, the reviewer's 20 keys by
+other cases include ties at the cut, period axes past `PERIOD_CAP`, the reviewer's 20 keys by
 10,957 days, a rank leaving out 1,000 party totals, keys long enough to pass
 `SUMMARY_MAX_BYTES`, two-sided calls whose cells pair one `StatVar` with itself in
 every cell, in none, or in some (`same_stat_var_cell_count`), a join whose matched keys
@@ -256,7 +256,7 @@ def _paired_compare_same_stat_vars() -> tuple[dict[str, Frame], dict[str, Any]]:
 
 
 def _paired_compare_crossed_stat_vars() -> tuple[dict[str, Frame], dict[str, Any]]:
-    """Both sides hold statistical variables A and B, KEN's and TZA's crossed."""
+    """Both sides contain statistical variables A and B, KEN's and TZA's crossed."""
     return _donor_pair(
         {"KEN": "dcid:SvA", "TZA": "dcid:SvB"},
         {"KEN": "dcid:SvB", "TZA": "dcid:SvA"},
@@ -287,7 +287,7 @@ def _compare_stat_var_changes() -> tuple[dict[str, Frame], dict[str, Any]]:
 
 
 def _sum_of_two_donors() -> tuple[dict[str, Frame], dict[str, Any]]:
-    """GBR's and FRA's one series each in one frame, summed over four years."""
+    """GBR's and FRA's one observation group each in one frame, summed over four years."""
     both = _donor_frame(
         {("GBR", "KEN"): ODA, ("FRA", "KEN"): ODA}, ("2019", "2020", "2021", "2022")
     )
@@ -298,8 +298,8 @@ def _sum_of_two_donors() -> tuple[dict[str, Frame], dict[str, Any]]:
 
 
 def _join_ties() -> tuple[dict[str, Frame], dict[str, Any]]:
-    """A join of 30 matched keys, R02 to R31, the left side holding R00 and R01 alone and the
-    right R32 and R33: an even key's larger side is 10 in magnitude, an odd key's 7, so the
+    """A join of 30 matched keys, R02 to R31, with R00 and R01 only on the left and R32 and R33
+    only on the right: an even key's larger side is 10 in magnitude, an odd key's 7, so the
     cut keeps the 15 tens and the 5 earliest sevens."""
     sides = {
         0: (-10.0, 3.0),

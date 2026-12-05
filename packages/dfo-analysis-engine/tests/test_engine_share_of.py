@@ -97,7 +97,7 @@ def test_golden_worked_share_of_matches_the_committed_fixture() -> None:
 
 def test_numerator_by_empty_reproduces_the_output_frame_byte_for_byte() -> None:
     """`numerator_by=()` (the default) builds one row per matched period and
-    no role columns, each row stating what it holds: the share in per cent,
+    no role columns, each row stating what it contains: the share in per cent,
     the `Percent` unit a published share includes, and the caller's minted
     `stat_var`. The result identifies the `StatVar` each side resolved to."""
     golden = json.loads((_FIXTURES / "share_of_golden.json").read_text())
@@ -255,7 +255,7 @@ def test_overflow_refuses_non_finite(
 def test_share_normalises_negative_zero() -> None:
     """`numerator_value / denominator_value` lands on IEEE-754
     negative zero when `numerator_value=0.0` and `denominator_value` is
-    negative (`0.0 / -5.0 == -0.0`) -- `two_sided.divide_cell`'s own
+    negative (`0.0 / -5.0 == -0.0`) -- `two_sided.divide_cell`'s
     `quotient + 0.0` normalises that at the engine boundary, not left to the
     digest's render-time formatting, so `percent` is what the output
     frame itself stores, not only what the digest renders."""
@@ -387,7 +387,7 @@ def test_facet_left_wholly_unbound_on_one_side_succeeds_rather_than_refusing() -
     frame = _frame([_row(reporter="dcid:USA", provenance="dcid:P1"), _row(reporter="dcid:GBR")])
 
     # USA (declares P1) as numerator: the trace's resolved_facets
-    # record includes P1 -- share_of always records the numerator's own
+    # record includes P1 -- share_of always records the numerator's
     # facet selections.
     usa_numerator = run_share_of(
         frame,
@@ -639,7 +639,7 @@ def _keyed_frame(rows: list[dict[str, object]], *, role_keys: list[str]) -> Fram
 
 
 def test_per_axis_keyed_share_of_yields_one_share_per_donor_per_period() -> None:
-    """A two-provider numerator over a per-axis denominator: each provider's own
+    """A two-provider numerator over a per-axis denominator: each provider's
     share of its denominator total, one row per (provider, period)."""
     numerator = _keyed_frame(
         [
@@ -919,7 +919,7 @@ def test_a_key_with_no_denominator_group_is_left_out_and_recorded() -> None:
 def test_no_numerator_key_with_a_denominator_group_refuses() -> None:
     """With no numerator key matching a denominator group there is no
     share, so the call refuses with a sample of each side's keys and how
-    many each holds, as `quotient_of` refuses."""
+    many each has, as `quotient_of` refuses."""
     numerator = _keyed_frame(
         [
             {"stat_var": "dcid:X", "donor": donor, "time_period": "2020", "value": 10.0}
