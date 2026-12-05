@@ -807,8 +807,8 @@ def detached(llm: SupportsLLM) -> SupportsLLM:
 
 def uncached(llm: SupportsLLM) -> SupportsLLM:
     """`llm` with every call live: a shallow copy with no memo and no extraction store,
-    sharing its client. A parser replay's other stages call it. Any other `SupportsLLM`
-    comes back as it is."""
+    sharing its client. A parser replay's other stages and a skip_cache resolve call it.
+    Any other `SupportsLLM` comes back as it is."""
     if not isinstance(llm, LLM):
         return llm
     clone = copy.copy(llm)
