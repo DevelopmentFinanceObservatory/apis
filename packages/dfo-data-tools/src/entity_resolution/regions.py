@@ -1,7 +1,7 @@
 """Translate resolvekit IDs to graph dcids.
 
-Custom-pack IDs carry the dcid after the namespace prefix. `m49/*` and `wikidataId/*` use
-`region_ids.json`. A group whose membership has its own graph node takes that node's dcid from
+Custom-pack IDs include the dcid after the namespace prefix. `m49/*` and `wikidataId/*` use
+`region_ids.json`. A group whose membership has its graph node takes that node's dcid from
 `group_ids.json`, which retires the resolvekit id it replaces. Other IDs are graph dcids."""
 
 from __future__ import annotations

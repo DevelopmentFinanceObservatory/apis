@@ -17,7 +17,7 @@ def extract_sqlstate(exc: BaseException) -> str | None:
 # (constraint violation), and 0A (unsupported feature). Retrying a constraint violation repeats it.
 # All others are transient,
 # including 08 (connection), 53 (resources), 57 (operator intervention), and 40
-# (transaction rollback, including serialization and deadlock aborts).
+# (transaction rollback, including serialisation and deadlock aborts).
 _PERMANENT_STORE_FAILURE_SQLSTATE_CLASSES = frozenset({"42", "22", "23", "0A"})
 
 

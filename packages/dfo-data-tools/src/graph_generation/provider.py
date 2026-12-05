@@ -1,7 +1,7 @@
 """Live generation provider backed by an injected source.
 
 `stamp()` reads an immutable snapshot without I/O and starts at most one refresh thread per
-60-second poll interval. With a catalogue, each stamp also carries the build id of the catalogue
+60-second poll interval. With a catalogue, each stamp also includes the build id of the catalogue
 the calling request is bound to, and a change of the loaded build clears every registered cache.
 A token change clears them too and marks a heap refreeze due (`dfo_platform.heap`), so their
 frozen cycles are collected.

@@ -381,15 +381,15 @@ def log_problem(
 
 
 class Refusal(Exception):
-    """A refusal a surface renders as a problem from the attributes it carries.
+    """A refusal a surface renders as a problem from the attributes it includes.
 
     A subclass sets `code` and, when a retry can succeed, `retryable`. Every other member is
-    absent by default, and an instance sets the ones it carries. `detail` falls back to the
+    absent by default, and an instance sets the ones it includes. `detail` falls back to the
     exception's message. The status is the code registry's for `code` on the endpoint the
     request's route serves (`registered_status`).
     `strip_pointer` removes the top-level pointer and every issue's pointer, for a route whose
     request has no body the pointers could name. A refusal with a `cause` extension renders
-    through its surface's own classifier, since the materialise conversion refusals name their
+    through its surface's classifier, since the materialise conversion refusals name their
     cause as a bare code.
     """
 
@@ -570,7 +570,7 @@ class Envelope:
 
     def problem(self, spec: ProblemSpec) -> ProblemDetails:
         """The body of a classified refusal, every field of `spec`, which a JSON failure and
-        an SSE terminal error both carry."""
+        an SSE terminal error both include."""
         return self.details(
             status=spec.status,
             code=spec.code,

@@ -1,10 +1,10 @@
 """Sample data that the OpenAPI examples of more than one service share.
 
 Pure constants with no import of a service package, so a service installed alone imports it.
-The spec is net bilateral ODA disbursements from DAC donors to Kenya (OECD DAC2a), the spec
+The spec is net bilateral ODA disbursements from DAC providers to Kenya (OECD DAC2a), the spec
 `POST /api/search/resolve` answers for "ODA to Kenya". `KENYA_ODA_CONTENT_VERSION` and
-`KENYA_ODA_FRAME_DIGEST` name a version stored in the dev and production environments; an
-environment that minted the spec later holds it under other versions.
+`KENYA_ODA_FRAME_DIGEST` name a version stored in the dev and production environments. An
+environment that minted the spec later has it under other versions.
 """
 
 from __future__ import annotations

@@ -104,7 +104,7 @@ _STREAM_BATCH_BLOCK_SIZE = 1 << 16
 # The mixer returns 501 for these `/availability` range operators. Reject before HTTP.
 _TIME_PERIOD_OPERATOR_PREFIXES = ("ge:", "le:", "gt:", "lt:", "ne:")
 
-# The proxy returns HTTP 414 above roughly 8 KiB. Sixty CRS StatVars averaging
+# The proxy returns HTTP 414 above roughly 8 KiB. Sixty CRS statistical variables averaging
 # 126 characters fit at 7,980 query characters. 61 fail. The 7,800-byte budget
 # covers encoded query parameters only, below the measured 8,192-byte ceiling.
 # It excludes the endpoint path and host. Override with `url_budget_bytes`.
@@ -135,9 +135,9 @@ second hedges about one request in twenty and cuts the tail beyond it."""
 # cover the 3% tail across a mint's fetch workers and cap the extra load.
 _HEDGE_SLOTS = 2
 
-# Losers run on after their race until their own timeout, as do sends whose read gave up at its
-# deadline or on a sibling's failure, and each running duplicate holds a place from its launch.
-# While this many are still running the mixer is answering slowly, so the client sends no new
+# Losers run on after their race until their timeout, as do sends whose read gave up at its
+# deadline or on a sibling's failure, and each running duplicate has a place from its launch.
+# While this many are still running the mixer is answering slowly, so the client does not send any new
 # duplicate until one of them settles. The cap also bounds the sends beyond the total slots.
 _HEDGE_LOSER_CAP = 4
 
@@ -178,7 +178,7 @@ class _DeadlineGuard:
     A read's deadline is the earlier of its caller's and the bound request
     deadline (`dfo_platform.request_deadline`).
 
-    `window_seconds` bounds the read from the moment its first GET holds a slot
+    `window_seconds` bounds the read from the moment its first GET has a slot
     (`open_window`), so time spent waiting for a slot does not count against it.
     """
 
@@ -213,7 +213,7 @@ class _DeadlineGuard:
 
     def open_window(self) -> None:
         """Narrow `deadline` to `window_seconds` from now, on the first call only. Called once
-        a GET holds its slot."""
+        a GET has its slot."""
         with self._lock:
             if self.window_seconds is None or self._window_opened or not self._active:
                 return
@@ -315,7 +315,7 @@ class _DeadlineGuard:
             self._abort(response)
 
     def _end(self) -> None:
-        """Settle `ended`, once. Callers hold `_lock`."""
+        """Settle `ended`, once. Callers have `_lock`."""
         if not self.ended.done():
             self.ended.set_result(None)
 
@@ -361,7 +361,7 @@ def _on_chunk_future_done(future: Future[Any], *, plan_index: int, guard: _Deadl
 
 class _TotalSlot:
     """One acquired total-concurrency slot, shared by the read that acquired it and each send
-    that read launches on its own thread. Each holder takes a lease, and the slot is freed when
+    that read launches on its thread. Each holder takes a lease, and the slot is freed when
     the last lease is released. It is built in the context that acquired the slot, and frees
     the slot under that context's claim (`slots.claiming`), whichever thread releases the last
     lease, so `ClaimedSlots` counts the release against the claim that took it."""
@@ -434,7 +434,7 @@ class _ConcurrentChunkRead:
         wake_when: Callable[[], bool] | None,
     ) -> Future[Any] | None:
         """Submit an already-slot-backed worker while the read is active. The worker receives
-        the slot's lease, so a send it launches can hold the slot past the worker until the
+        the slot's lease, so a send it launches can have the slot past the worker until the
         send settles or loses a decided race (`SdmxClient._hedged_send`)."""
         lease = _TotalSlot(self._client._total_semaphore).lease()
         with self.guard._admission_lock:
@@ -556,7 +556,7 @@ class Among:
     bilateral-side recipients.
 
     Requests send `members` as the role's OR-list, as a list of dcids is sent. A reader of
-    rows reads `members`; a reader of the names a caller asked for reads the role as open."""
+    rows reads `members`. A reader of the names a caller asked for reads the role as open."""
 
     members: tuple[str, ...]
     side: str
@@ -589,7 +589,7 @@ class SdmxClient:
     `threading.BoundedSemaphore` to coordinate several instances. An integer
     creates a per-instance limit. Defaults are defined by the module constants.
 
-    A request to a `*.run.app` host carries a Cloud Run ID token
+    A request to a `*.run.app` host includes a Cloud Run ID token
     (`dfo_platform.cloud_run_auth`).
 
     With `hedge_after`, a `/data` request that has no response headers after that many seconds
@@ -600,8 +600,8 @@ class SdmxClient:
     before the duplicate is sent, or with none sent, ends the read. Every wait ends when its
     read's deadline passes or the read is stopped.
 
-    Both requests run on their own threads, so a slow loser holds no caller's thread. The
-    request holds its read's total-concurrency slot and the duplicate a loser place. A request
+    Both requests run on their threads, so a slow loser has no caller's thread. The
+    request has its read's total-concurrency slot and the duplicate a loser place. A request
     that loses a decided race trades its slot for the winner's place, so the total limit
     governs live reads and the loser cap the sends left running. The sends running at once
     never exceed the slots plus `_HEDGE_LOSER_CAP`. A loser ends at its httpx timeout, which a
@@ -612,7 +612,7 @@ class SdmxClient:
     At most `_HEDGE_SLOTS` races are undecided per instance. No duplicate is sent while
     `_HEDGE_LOSER_CAP` sends are still running after their reads returned or raised, or when
     the read's deadline has less than `hedge_after` left, and a request that cannot hedge
-    waits for its own answer. A read counts the duplicates it sends as `sdmx_hedges` and those
+    waits for its answer. A read counts the duplicates it sends as `sdmx_hedges` and those
     whose 2xx SDMX-CSV response wins as `sdmx_hedge_wins` (`dfo_platform.timings.count`), and
     `sdmx_requests` counts the duplicates too. `/availability` requests are sent once.
     """
@@ -722,10 +722,10 @@ class SdmxClient:
         """Fetch observations for `variables` filtered by entity roles.
 
         `entities` maps roles to OR-lists of dcids or `ContainedIn` filters.
-        Without `time_period`, the full matched series is returned. Explicit
+        Without `time_period`, the full matched indicator is returned. Explicit
         periods form an OR-list. `"LATEST"` returns one latest row per
-        variable/entity/facet series. A USA `Count_Person` query returned 16
-        latest rows from its 496-row full series. This deployment ignores
+        variable/entity/facet indicator. A USA `Count_Person` query returned 16
+        latest rows from its 496-row full indicator. This deployment ignores
         standard SDMX time parameters, so `time_period` is its only time filter.
 
         Query strings over `url_budget_bytes` split into chunks. One chunk
@@ -949,7 +949,7 @@ class SdmxClient:
         `max_bytes` caps this response. Cumulative bytes and all row counts
         are checked by the coordinator as chunks land. The shared guard
         enforces the deadline and aborts sibling responses. The coordinator
-        holds this worker's total-concurrency slot (`slot`) until its future settles.
+        has this worker's total-concurrency slot (`slot`) until its future settles.
         Raises `TimeoutError` when the deadline expires mid-read.
         """
         with self._open_chunk_rows(
@@ -987,7 +987,7 @@ class SdmxClient:
         Multiple chunks are read sequentially, with one response open at a
         time, and merged in request order. The method pre-scans every header
         to return the full role union before yielding rows. This doubles
-        chunked request count to avoid holding all connections open. Supplying
+        chunked request count to avoid with all connections open. Supplying
         `roles` skips the pre-scan and requires each chunk's header to match
         that role set, in the caller's order. Mismatches raise
         `SdmxResponseError` with the chunk's variables and differing roles.
@@ -1253,7 +1253,7 @@ class SdmxClient:
     ) -> Iterator[tuple[tuple[str, ...], Iterator[SdmxObservation], _CappedByteReader]]:
         """Open one `/data` chunk and resolve its header before returning `(roles, rows, reader)`.
 
-        Header errors carry the response status. `reader.bytes_read` lets
+        Header errors include the response status. `reader.bytes_read` lets
         merge callers count cumulative bytes after draining rows. Caps apply
         to this chunk. Merge callers pass the remaining budget, while buffered
         workers cap each body at the caller's full `max_bytes`.
@@ -1386,7 +1386,7 @@ class SdmxClient:
 
         `roles` is the resolved union or the caller's supplied tuple.
         Rows omit role keys absent from their chunk. Supplied roles are
-        checked against each chunk's header. `initial_bytes_read` carries
+        checked against each chunk's header. `initial_bytes_read` includes
         pre-scan bytes into the total byte cap.
         """
         rows_so_far = 0
@@ -1550,8 +1550,8 @@ class SdmxClient:
         shared guard across chunks. `max_bytes` caps successful and error
         bodies. The caller reads successful bodies and applies row caps.
 
-        By default this method acquires the GET slot and releases its own hold on exit. `slot`
-        is a coordinator's lease, released when its worker settles. A hedged send holds the
+        By default this method acquires the GET slot and releases its hold on exit. `slot`
+        is a coordinator's lease, released when its worker settles. A hedged send has the
         slot too, until it settles (`_hedged_send`). Guarded slot waits and requests use the
         remaining deadline.
         """
@@ -1639,16 +1639,16 @@ class SdmxClient:
         `_HEDGE_SLOTS` races are undecided. The duplicate's timeout is the time left.
 
         What decides the race, and what waits for the other send, is the rule in the
-        `SdmxClient` docstring. When both sends fail, the request's own outcome reaches the
+        `SdmxClient` docstring. When both sends fail, the request's outcome reaches the
         caller. Every wait for the request, with or without a duplicate, ends with
         `TimeoutError` when the read's deadline passes and with `_ReadStoppedError` when the
         read is stopped. The race leaves the undecided count as soon as it ends.
 
-        Each send runs on its own thread and holds a place until it settles. The request holds
+        Each send runs on its thread and has a place until it settles. The request has
         a lease on the read's total-concurrency slot (`slot`), and the duplicate a loser place
         reserved when it launches. When the duplicate wins while the request still runs, the
-        request releases its lease and takes over the winner's place, so a straggler holds no
-        slot a live read could use, and the read's own lease covers the winner. A request still
+        request releases its lease and takes over the winner's place, so a straggler has no
+        slot a live read could use, and the read's lease covers the winner. A request still
         running when its read gave up on it keeps its lease and also takes a loser place, which
         stops new duplicates while it runs. A send settles when it fails, when its response
         arrives after it lost or was abandoned (the response is closed unread, even while the
@@ -1671,7 +1671,7 @@ class SdmxClient:
                 response.close()
             return
 
-        # Each launched send, with its slot lease and whether it holds a loser place.
+        # Each launched send, with its slot lease and whether it has a loser place.
         holds: dict[Future[httpx.Response], tuple[_TotalSlotLease | None, bool]] = {
             primary: (slot.retain(), False)
         }
@@ -1698,13 +1698,13 @@ class SdmxClient:
         holds: dict[Future[httpx.Response], tuple[_TotalSlotLease | None, bool]],
         winner: Future[httpx.Response] | None,
     ) -> tuple[_TotalSlotLease | None, bool]:
-        """Have each send in `holds` other than `winner` settle as soon as it ends, holding a
+        """Have each send in `holds` other than `winner` settle as soon as it ends, with a
         loser place while it runs, and return the winner's slot lease and place, which the
         caller frees when its block exits. `winner` is None when the read gave up on every
         send. The slot and loser-place accounting is described in `_hedged_send`. When a
         duplicate wins while `primary` still runs, `primary` gives back its slot and takes
         over the duplicate's loser place. When `primary` has settled, the place is freed here,
-        so a winner holds no loser place while its body is read."""
+        so a winner has no loser place while its body is read."""
         if winner is not None and winner is not primary:
             holds[winner] = (None, False)
             if primary.done():
@@ -1783,7 +1783,7 @@ class SdmxClient:
     def _settle_send(
         self, sent: Future[httpx.Response], *, lease: _TotalSlotLease | None, place: bool
     ) -> None:
-        """Close a settled send's response and free the slot lease and loser place it held."""
+        """Close a settled send's response and free the slot lease and loser place it had."""
         try:
             _close_sent_response(sent)
         finally:
@@ -1868,7 +1868,7 @@ class SdmxClient:
         requested component's union. `max_bytes` caps each body and the
         cumulative bytes. Caps raise `SdmxCapExceededError`. `deadline` is an
         absolute monotonic bound over the full read. `read_seconds` also bounds
-        it, counted from when its first GET holds a slot, so a wait for a slot
+        it, counted from when its first GET has a slot, so a wait for a slot
         does not count. Either expiry raises `TimeoutError`.
 
         Raises `SdmxQueryError` for empty or duplicate variables, invalid
@@ -1975,7 +1975,7 @@ class SdmxClient:
         the full body before returning.
 
         By default it acquires the GET slot itself. With `slot`, the
-        coordinator's lease holds the slot until the worker settles. A guard
+        coordinator's lease has the slot until the worker settles. A guard
         bounds slot acquisition and the request deadline.
         """
         params = {"c[variableMeasured]": _or_list("variableMeasured", variables)}
@@ -2235,7 +2235,7 @@ def _raise_if_read_ended(guard: _DeadlineGuard) -> None:
 
 
 def _decides(sent: Future[httpx.Response]) -> bool:
-    """Whether a settled send holds a 2xx SDMX-CSV response or a client error a resend would
+    """Whether a settled send has a 2xx SDMX-CSV response or a client error a resend would
     repeat."""
     if sent.exception() is not None:
         return False
@@ -2450,7 +2450,7 @@ def plan_request_chunks(
     """Split variables in order into lane-sized groups, then pack by URL byte budget.
 
     Each group has `ceil(len(variables) / lanes)` entries before the encoded
-    query cost is applied. Fixed entity, facet, and time filters count toward
+    query cost is applied. Fixed entity, facet, and time filters count towards
     the URL budget. The client uses `lanes=1`. The coverage estimator passes
     its dispatch lane count so both share the same request plan.
     """
@@ -2486,7 +2486,7 @@ def place_slices(
     """Split `places` in order so a `/data` request naming one slice on `role`, the longest of
     `variables`, `facet_ids` and `time_period` fits the URL budget. `data()` packs the
     variables beside each slice, so a fetch over many places issues one or more requests per
-    slice. A list that fits returns as one slice; a place that cannot fit beside one variable
+    slice. A list that fits returns as one slice. A place that cannot fit beside one variable
     raises `SdmxQueryError`."""
     longest = max(variables, key=len)
     fixed_params = {"c[variableMeasured]": _or_list("variableMeasured", [longest])}
@@ -2596,11 +2596,11 @@ class _CappedByteReader(io.RawIOBase):
 
     The counter includes headers and partial records. It is maintained here
     because `response.num_bytes_downloaded` misses pre-buffered bodies.
-    `bytes_read` lets chunk mergers carry the total into the next response.
+    `bytes_read` lets chunk mergers include the total into the next response.
 
     With `require_line_end`, a non-empty body whose last byte is not a line
     feed raises `SdmxResponseError` at end of stream. The mixer ends every
-    CSV record, the last included, with CRLF and sends no `Content-Length`,
+    CSV record, the last included, with CRLF and does not send any `Content-Length`,
     so a body that stops mid-record is truncated. The CSV parser alone
     accepts a record cut inside its last field as a complete row.
     """

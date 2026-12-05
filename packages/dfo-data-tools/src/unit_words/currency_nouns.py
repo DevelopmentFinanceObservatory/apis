@@ -1,7 +1,7 @@
 """The plural English noun the byline's unit token gives each currency: "euros", "Guatemalan
 quetzales", "Japanese yen".
 
-The graph names a currency in the singular and in title case ("Quetzal", "Brazilian Real"),
+The graph gives a currency label in the singular and in title case ("Quetzal", "Brazilian Real"),
 which reads wrong after an amount's price basis ("constant 2024 Quetzal"), so the nouns are
 authored here for every ISO 4217 code the unit binder accepts
 (`unit_words.currency_codes.ISO_4217_CODES`). A code outside the table reads as the

@@ -2,18 +2,18 @@
 
 `entity_records` builds the records from the parties block of a release's code index, the
 graph's whole populations of `ENTITY_TYPES` and each entity's `name`, `typeOf`, `alternateName`
-and `dacCode` arcs, so the resolver knows an organisation whether or not a dataset holds it. It
-holds every node typed `Organization`, `DACRecipientUnallocatedByCountry` or
+and `dacCode` arcs, so the resolver knows an organisation whether or not a dataset has it. It
+has every node typed `Organization`, `DACRecipientUnallocatedByCountry` or
 `DACUnspecifiedParty`, and every declared total a request names as a whole party: a total some
-dataset publishes as a donor, a whole total (`PartyRow.whole`) and a total of the bilateral
+dataset publishes as a provider, a whole total (`PartyRow.whole`) and a total of the bilateral
 destinations (`scope_conventions.bilateral_side_total`). A record's `dac_code` is the entity's
 numerically lowest `dacCode`; its other codes join its aliases, since a resolvekit entity holds
-one code per system and every code must resolve. A total that holds a resolver group
+one code per system and every code must resolve. A total that has a resolver group
 (`PartyRow.totals`) lists only its codes, under its dcid as name: its names resolve to the group,
 and its DAC codes name the total itself. It has no record when it has no DAC code. Two records
-merge only where `SAME_ENTITY` declares their nodes one organisation; records that share a name
+merge only where `SAME_ENTITY` declares their nodes one organisation. Records that share a name
 stay apart. A node that cannot make a record refuses the part only when the code index names it as
-a party; any other such node is left out and logged.
+a party. Any other such node is left out and logged.
 
 `parse_entities` reads the part back, refusing a malformed one.
 """
@@ -61,7 +61,7 @@ alternate name "AFC" and is the creditor the IDS series in the DFO layer name;
 
 
 class EntityRefused(ValueError):
-    """A party the `entities` part cannot hold, or a part that does not parse."""
+    """A party the `entities` part cannot have, or a part that does not parse."""
 
 
 class ArcAnswers(Protocol):
@@ -88,7 +88,7 @@ class EntityRecord:
 @dataclass(frozen=True, slots=True)
 class ReleaseEntities:
     """The records of a release's `entities` part and the part's SHA-256, which names them: two
-    releases with one `digest` hold the same records."""
+    releases with one `digest` have the same records."""
 
     records: tuple[EntityRecord, ...]
     digest: str
@@ -105,10 +105,10 @@ def entity_records(
     populations (`ENTITY_TYPES`), sorted by dcid, with names, aliases and codes from `arcs`.
 
     A party takes its code-index label as its name, any other entity its graph name. A record
-    `same_entity` maps to another record merges into it (`_merge_same`); every other record stands
+    `same_entity` maps to another record merges into it (`_merge_same`). Every other record stands
     alone, whatever name it shares.
 
-    An entity with no graph name, one `arcs` holds no node for, a population node of none of
+    An entity with no graph name, one `arcs` has no node for, a population node of none of
     `ENTITY_TYPES`, a `dacCode` that is not numeric, or a merge of two kinds or of two different
     DAC codes raises `EntityRefused` where it touches one of `index`'s parties. Elsewhere it
     drops the node, the merge's mapped node for a merge, and logs every dropped node in one
@@ -271,7 +271,7 @@ def entities_json(records: Sequence[EntityRecord]) -> bytes:
 def parse_entities(data: bytes) -> tuple[EntityRecord, ...]:
     """The records of an `entities` part. Raises `EntityRefused` for a part that is not a list
     of records with a string `dcid` and `name`, a known `kind`, string `aliases` and a string or
-    null `dac_code`, that lists a dcid twice, or that holds a record the resolver pack cannot:
+    null `dac_code`, that lists a dcid twice, or that has a record the resolver pack cannot:
     one whose `dcid` or `name` is empty or only whitespace."""
     try:
         rows = json.loads(data)

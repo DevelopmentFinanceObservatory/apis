@@ -12,26 +12,26 @@ declared role axes give (`graph_release.coverage`), takes each covered facet's m
 reads a staged document through `staged_code_indexes`, which first checks that its blocks hash
 to the `content_hash` its stamp states, so an exporter that stamps the wrong hash fails the
 gate. A serving process skips that check: `graph_release.format` already checks each part it
-downloads against the manifest's SHA-256, and the manifest names the part the gate passed.
+downloads against the manifest's SHA-256, and the manifest identifies the part the gate passed.
 
 For a published release, `release_coverage_index` takes the role axes from the `declarations`
 part and the build year from the manifest's `read_timestamp`. `release_code_indexes` reads the
-`code_index_blocks` part alone, so its view holds only what the blocks determine and one index
+`code_index_blocks` part alone, so its view has only what the blocks determine and one index
 serves every release whose blocks are equal. The index's lineage belongs to the release that
-serves it. The release id names the coverage the export joined, and `exported_at` gives the
+serves it. The release id identifies the coverage the export joined, and `exported_at` gives the
 manifest's read time in the stamp's format. Its `content_hash` covers the blocks alone, so it
 moves only when the index does.
 
 Each `release_*` view of a published release builds from the `ViewBuild` its `*_view_build`
-gives. That holds the function that builds the view, the arguments it takes, and `ViewBuild.key`,
-which names what those arguments hold (`view_build`). Two releases whose view has one key build that view from
+gives. That has the function that builds the view, the arguments it takes, and `ViewBuild.key`,
+which names the argument contents (`view_build`). Two releases whose view has one key build that view from
 the same arguments, so the release service hands a release the served release's view when
 their keys match (`graph_release.service.ViewReuse`). What a view reads of the bound release at
 request time stays outside its key, and the view reads it from the release each request binds.
-The coverage index's held-back cut, for one, maps each provenance to its dataset in the bound
+The coverage index's exclusion filter, for one, maps each provenance to its dataset in the bound
 code index (`series_coverage.index.CoverageIndex._held_facets`). The code index's key names
 the `code_index_blocks` part alone, so a swap that leaves the blocks equal keeps the served
-index object and every memo held per index (`code_index.shared.per_index`).
+index object and every memo keyed by index (`code_index.shared.per_index`).
 """
 
 from __future__ import annotations
@@ -72,7 +72,7 @@ class ViewRefused(Exception):
 @dataclass(frozen=True, eq=False)
 class ViewBuild[T]:
     """One view of a published release: `build`, the function that builds it, the `arguments`
-    it takes, and `key`, the digest of what those arguments hold (`view_build`), or `None` when
+    it takes, and `key`, the digest of the argument contents (`view_build`), or `None` when
     one of them has no digest."""
 
     build: Callable[..., T]
@@ -87,13 +87,13 @@ class ViewBuild[T]:
 def view_build[T](
     loaded: LoadedRelease, build: Callable[..., T], /, **arguments: object
 ) -> ViewBuild[T]:
-    """`build` over `arguments`, keyed on the SHA-256 of what each argument holds.
+    """`build` over `arguments`, keyed on the SHA-256 of each argument.
 
     An argument that is one of `loaded`'s tables or blobs, the object itself, is named by its
     part's name and the SHA-256 of each file the manifest lists for it, in manifest order, which
     is the order the files were joined in. Any other argument is named by its JSON. An argument
-    that is neither, or a part the manifest lists no file of, leaves the build without a key.
-    The key trusts `loaded` to hold the bytes its manifest names, which `open_release` checks.
+    that is neither, or a part the manifest does not list any file of, leaves the build without a key.
+    The key trusts `loaded` to have the bytes its manifest names, which `open_release` checks.
     """
     named: dict[str, object] = {}
     for name, value in arguments.items():
@@ -111,7 +111,7 @@ def view_build[T](
 
 def _part_hashes(loaded: LoadedRelease, value: object) -> list[object] | None:
     """`["part", name, [sha256, ...]]` for the table or blob of `loaded` that `value` is, or
-    `None` for a value that is neither or a part the manifest lists no file of."""
+    `None` for a value that is neither or a part the manifest does not list any file of."""
     parts = (*loaded.tables.items(), *loaded.blobs.items())
     for name, held in parts:
         if held is value:
@@ -150,7 +150,7 @@ def coverage_index(
 
 def _facet_metadata(facets: pa.Table, rows: pa.Table) -> dict[str, FacetMetadata]:
     """Each facet of `rows` with its `facets` row's metadata. `scaling_factor` stays `None`,
-    as the coverage build's `facets.json` holds it, since `TimeSeries` carries none."""
+    as the coverage build's `facets.json` has it, since `TimeSeries` includes none."""
     covered = rows[FACET_COLUMN].cast(pa.string()).unique()
     held = facets.filter(pc.is_in(facets["facet_id"], value_set=covered))
     return {
@@ -201,7 +201,7 @@ def read_document(data: bytes) -> dict[str, object]:
 
 
 def declared_role_axes(data: bytes) -> Mapping[str, RoleAxis]:
-    """The `role_axes` of a `declarations` part. Raises `ViewRefused` for a part that holds
+    """The `role_axes` of a `declarations` part. Raises `ViewRefused` for a part that contains
     none."""
     try:
         role_axes = json.loads(data)["role_axes"]
@@ -289,7 +289,7 @@ def imported_data_digest(loaded: LoadedRelease) -> str:
     """`sha256:` and the hex digest of what a mint reads from `loaded` that only an import or a
     serving-view change moves: the import execution id, the hashes of the platform parts (the
     copy of Spanner the import left), the `code_index_blocks` part's hash (the code index,
-    which carries composites, parties and families), and of the `declarations` part the role
+    which includes composites, parties and families), and of the `declarations` part the role
     axes and build year the coverage view takes (`release_coverage_index`). The DC serving
     revision, the builder and declarations hashes, the rest of the `declarations` part and the
     `base_parties` part, which reaches a mint only through the code index, stay out. Raises

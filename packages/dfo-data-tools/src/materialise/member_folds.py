@@ -1,14 +1,14 @@
 """The facts a dataset id reads from sources that record them per member provenance.
 
 From the read boundary on, a facet's provenance-axis value, a row's `provenance` cell and every
-answer-level ref carry a dataset id (`code_index.shared.dataset_of`). A series of a declared
-Dataset's member provenance carries the Dataset's id, and a plain table's series carries its
+answer-level ref include a dataset id (`code_index.shared.dataset_of`). an observation group of a declared
+Dataset's member provenance includes the Dataset's id, and a plain table's observation group includes its
 provenance. The origin catalogue, the graph's `lastDataRefreshDate` and `conversionRecipe` arcs, the packaged
-`method_status.json` and a StatVar's declared defaults record their facts per provenance. Every
+`method_status.json` and a `StatVar`'s declared defaults record their facts per provenance. Every
 reader that joins the two goes through this module, which answers for the dataset a ref
 belongs to, whichever of the two vocabularies the ref is in: it reads the members of
 `dataset_of(ref)` (`members_of`), so a member provenance and its dataset's id read one fact.
-A plain table is its own sole member, so each fold reads its own fact unchanged.
+A plain table is its sole member, so each fold reads its fact unchanged.
 
 The rule of each fact:
 
@@ -16,19 +16,19 @@ The rule of each fact:
   value every member the catalogue lists gives (`shared_row_fact`), else `None`. The name
   falls back to the dataset's declared label.
 - the partial mark (`partial_marks`, `partial_mark`): the mark of every member the read admits
-  (`admitted_members`), judged by the one that starts first, so the dataset holds back each
-  period any admitted member marks, and a read of one member is held back by its own mark.
+  (`admitted_members`), judged by the earliest-starting mark. The dataset excludes every
+  period marked by an admitted member; a single-member read applies that member's mark.
 - projection methods (`projection_methods`, `is_projection`): the union of the members'
-  declarations, so a facet's rows and its held runs agree whichever id they read by. A
-  member that declares no projection holds no row under another member's projection method.
+  declarations, so a facet's rows and excluded periods agree whichever id a reader uses. A
+  member that declares no projection has no row under another member's projection method.
 - reported status (`reported_sources`, `status_of`): a dataset's method-less values count as
   reported when every member is a reported provenance, so a member and its dataset agree.
 - the refresh date (`refresh_nodes`, `newest_refresh`): the newest of the Dataset node's
-  date and every member's. Its revision (`members_revision`) digests each member with its own
+  date and every member's. Its revision (`members_revision`) digests each member with that member's
   date, so a dependency fingerprint sees a member move under a newer member's date, and is
   unknown while a member's date is. The member set (`member_set_digest`) digests the members
   alone, so it is known whatever dates the graph serves.
-- the conversion recipe (`dataset_recipe_id`): the Dataset node's own, else the one every
+- the conversion recipe (`dataset_recipe_id`): the recipe named on the Dataset node, else the one every
   member names, else none (`recipe_undeclared` at the mint).
 - a declared default policy (`dataset_policy`, `dataset_policies`): a provenance default
   naming a member compares as the member's dataset.
@@ -111,7 +111,7 @@ def admitted_members(ref: str, *, catalogue: Catalogue) -> tuple[str, ...]:
 
 
 def agreed[T](values: Iterable[T | None]) -> T | None:
-    """The value every one of `values` holds, `None` when one is `None`, two differ or there
+    """The value every one of `values` has, `None` when one is `None`, two differ or there
     are none."""
     found: list[T] = []
     for value in values:
@@ -144,7 +144,7 @@ def dataset_origin(ref: str, *, catalogue: Catalogue) -> tuple[SourceRef, DataCo
 def dataset_name(ref: str, *, catalogue: Catalogue) -> str | None:
     """The name the catalogue rows of `ref`'s members share (`shared_row_fact`), else the
     declared label of `ref`'s dataset in the bound release's code index where the dataset has
-    members of its own (`provenances_of` differs from the dataset), else `None`. A plain table
+    member provenances (`provenances_of` excluding the dataset), else `None`. A plain table
     states the name its catalogue row gives it or none."""
     if (name := shared_row_fact(ref, catalogue=catalogue, fact=lambda row: row.name)) is not None:
         return name
@@ -215,7 +215,7 @@ def _warn_undocumented_member(source: str, member: str) -> None:
 def partial_mark(catalogue: Catalogue, source: str) -> str | None:
     """The partial mark `source`'s rows are judged by, the one of `partial_marks` that starts
     first (`partial_period.start_of`). It reaches every period a later one reaches, so a
-    dataset holds back each period any member marks. `None` where none is marked.
+    dataset excludes each period any member marks. `None` where none is marked.
 
     Raises:
         Undocumented: as `partial_marks` does."""
@@ -252,7 +252,7 @@ def is_projection(provenance: str | None, method: str | None) -> bool:
 def reported_sources() -> frozenset[str]:
     """The provenances and dataset ids whose values with no `measurementMethod` count as
     reported: each id whose dataset's every member is among `method_status.reported_provenances`,
-    the dataset's own id included."""
+    the dataset's id included."""
     return _reported_sources(get_index())
 
 
@@ -268,7 +268,7 @@ def _reported_sources(index: CodeIndex) -> frozenset[str]:
 
 
 def status_of(method: str | None, provenance: str | None) -> StatusClass | None:
-    """The status of the values a facet with `method` under `provenance` holds. It is the
+    """The status of a facet with `method` under `provenance`. It is the
     method's class (`method_status.method_status_classes`), or for no method `reported` when
     `provenance` is among `reported_sources`, and `None` when unknown."""
     if method is None:
@@ -278,7 +278,7 @@ def status_of(method: str | None, provenance: str | None) -> StatusClass | None:
 
 def refresh_nodes(ref: str) -> tuple[str, ...]:
     """The graph nodes whose `lastDataRefreshDate` dates `ref`'s dataset, which are the
-    dataset's own node, then each member provenance (`members_of`). `(ref,)` for a plain
+    dataset's node, then each member provenance (`members_of`). `(ref,)` for a plain
     table."""
     return tuple(dict.fromkeys((get_index().dataset_of(ref), *members_of(ref))))
 
@@ -292,16 +292,16 @@ def newest_refresh(dates: Iterable[str | None]) -> str | None:
 def member_set_digest(members: Iterable[str]) -> str:
     """`sha256:` and the hex digest of the JSON list of `members`, the member provenances of a
     dataset (`members_of`), sorted and distinct. It moves when a member is added or removed,
-    whatever dates the members carry."""
+    whatever dates the members include."""
     encoded = json.dumps(sorted(set(members)), separators=(",", ":")).encode("utf-8")
     return f"sha256:{hashlib.sha256(encoded).hexdigest()}"
 
 
 def members_revision(dates: Mapping[str, str | None]) -> str | None:
     """`sha256:` and the hex digest of the JSON list of `[member, date]` pairs of `dates`,
-    sorted by member, each member provenance of a dataset (`members_of`) with its own
+    sorted by member, each dataset member provenance (`members_of`) paired with its
     `lastDataRefreshDate`. It moves when any member's date moves or the member set changes,
-    which the newest date (`newest_refresh`) misses when another member holds a newer date.
+    which the newest date (`newest_refresh`) misses when another member has a newer date.
     `None`, unknown, when a member's date is `None`, so a date the graph stops serving reads
     as a refresh date with no value does (`dependencies.dependency_changes`). The member set
     alone (`member_set_digest`) stays known then."""
@@ -313,9 +313,9 @@ def members_revision(dates: Mapping[str, str | None]) -> str | None:
 
 
 def dataset_recipe_id(ref: str, *, recipe_of: Callable[[str], str | None]) -> str | None:
-    """The conversion recipe id of `ref`'s dataset, `recipe_of` naming each node's own
+    """The conversion recipe id of `ref`'s dataset, `recipe_of` naming each node's selected
     election: the dataset node's, else the one every member provenance names (`agreed`), else
-    `None`. A plain table reads its own."""
+    `None`. For a plain table, this is the recipe id `recipe_of` returns for its node."""
     dataset = get_index().dataset_of(ref)
     if (own := recipe_of(dataset)) is not None:
         return own
@@ -325,7 +325,7 @@ def dataset_recipe_id(ref: str, *, recipe_of: Callable[[str], str | None]) -> st
 
 def dataset_policy(axis: str, policy: FacetDefaultPolicy) -> FacetDefaultPolicy:
     """`policy`, a default `axis` declares, as a reader of the dataset vocabulary compares it.
-    A provenance default naming a member provenance names the member's dataset
+    A provenance default naming a member provenance identifies the member's dataset
     (`CodeIndex.dataset_of`). Any other axis, and a plain table's provenance, is unchanged."""
     if axis != _PROVENANCE_AXIS:
         return policy

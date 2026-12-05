@@ -1,5 +1,5 @@
 """The code and measure indexes a request reads, `dataset_of`, the dataset a provenance's rows
-carry, `per_index`, the memo for values derived from one code index, and `per_index_read`, the
+include, `per_index`, the memo for values derived from one code index, and `per_index_read`, the
 memo for values that also report the index's lineage.
 
 Both indexes are the serving views of the graph release bound to the current context
@@ -47,7 +47,7 @@ def per_index[T](build: Callable[[CodeIndex], T]) -> Callable[[CodeIndex], T]:
     cached per index. Entries are keyed on the index object, as
     `code_index.members` keys its views, since in-memory indexes share placeholder content
     hashes, and each entry is dropped when its index is collected. `build` must return a value
-    that does not hold its index, or the entry would keep the index alive.
+    that does not have its index, or the entry would keep the index alive.
     """
     values: dict[int, T] = {}
 
@@ -72,8 +72,8 @@ def per_index_read[T](build: Callable[[CodeIndex], T]) -> Callable[[CodeIndex], 
     (`graph_release.service.Release.exported_at`), for a value that reports the index's lineage.
 
     One index serves every release whose `code_index_blocks` part is equal, and its lineage is
-    the serving release's, so a value naming it is held per index and read time. Each index
-    holds the values of the last `_READ_TIMES_PER_INDEX` read times it was called under and
+    the serving release's, so a value naming it is stored per index and read time. Each index
+    has the values of the last `_READ_TIMES_PER_INDEX` read times it was called under and
     drops the oldest first. Raises `graph_release.context.ReleaseNotBound` when no release is
     bound.
     """

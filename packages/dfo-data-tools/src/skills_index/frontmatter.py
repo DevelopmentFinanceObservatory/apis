@@ -44,13 +44,13 @@ _WIRE_FRONT_MATTER: TypeAdapter[dict[str, FrontMatterValue]] = TypeAdapter(
 
 
 class FrontMatterInvalid(ValueError):
-    """The text carries no usable front matter. The message says why."""
+    """The text has no usable front matter. The message indicates why."""
 
 
 @dataclass(frozen=True, slots=True)
 class ParsedFrontMatter:
     """The whole parsed `mapping`, with its string `name` and `description`, and
-    `end`, the offset in the parsed text just past the closing `---` line and the
+    `end`, the offset in the parsed text only past the closing `---` line and the
     newline after it. `text[:end]` is the block verbatim."""
 
     name: str
@@ -64,7 +64,7 @@ def _refuse_unbounded_events(source: str) -> None:
     `_MAX_NESTING_DEPTH`. Reads parser events, which build no values."""
     depth = 0
     for event in yaml.parse(source, Loader=yaml.BaseLoader):
-        # An alias event carries the name it refers to in `anchor`.
+        # An alias event includes the name it refers to in `anchor`.
         if isinstance(event, yaml.NodeEvent) and event.anchor is not None:
             raise FrontMatterInvalid("front matter uses a YAML anchor or alias")
         if isinstance(event, yaml.CollectionStartEvent):

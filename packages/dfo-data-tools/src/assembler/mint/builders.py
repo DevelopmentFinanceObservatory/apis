@@ -1,4 +1,4 @@
-"""Builds catalogue components from bound series and frame labels.
+"""Builds catalogue components from bound observation group and frame labels.
 
 Authored axis scale and range pass through. Defaults are linear and
 unbounded. A stat card's change defaults to the `difference` derivation. A stat
@@ -10,7 +10,7 @@ card draws its headline alone.
 The builders read period labels. `assembler.rolling` resolves an intent's
 relative periods before the builders see it.
 
-`note_narration` is frameless and carries text. `source_card` resolves a
+`note_narration` is frameless and includes text. `source_card` resolves a
 frame and lists every distinct provenance ref."""
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ from materialise.unit_cells import composed_unit_words
 
 _TITLE_MAX = 200
 _TEXT_MAX = 2000
-# The label a table row carries for a dimension its series leaves null.
+# The label a table row includes for a dimension its observation group leaves null.
 _ABSENT_COORDINATE_LABEL = "Not specified"
 
 
@@ -45,7 +45,7 @@ def default_window(*, resolved_frame: ResolvedFrame) -> Mapping[str, str]:
     This supplies a line chart's `x_axis.window` and the stat card's binding window."""
     coverage = resolved_frame.structural_view.coverage
     if coverage is None:
-        # Resolution refuses empty frames; keep a fallback for totality.
+        # Resolution refuses empty frames. Keep a fallback for totality.
         return {"start": "1900", "end": "1900"}
     return {"start": coverage[0], "end": coverage[1]}
 
@@ -83,7 +83,7 @@ def _build_line_chart(
     ]
     if len(stat_var_labels) > 1:
         # `BoundSeries.label` names entity roles alone, so lines that differ only on stat_var
-        # would share a label. Each line leads with its own stat-var label, fitted with the
+        # would share a label. Each line leads with its stat-var label, fitted with the
         # role labels in one pass so each role stays in the label.
         for payload, resolved, bound in zip(payload_series, series, bound_series, strict=True):
             coordinates = dict(resolved.coordinates)
@@ -128,10 +128,10 @@ def _build_bar_chart(
 ) -> tuple[dict[str, object], frozenset[str]]:
     """Builds a bar chart in entity or period mode.
 
-    A select that lists values on one dimension draws one bar per value, in series order
-    (member-id order, or the intent's `order`). A select that resolves to one series
-    draws it across the window. Otherwise, when the series vary on exactly one dimension and
-    each holds a value in the one period with data, the chart draws one bar per value of
+    A select that lists values on one dimension draws one bar per value, in observation group order
+    (member-id order, or the intent's `order`). A select that resolves to one observation group
+    draws it across the window. Otherwise, when the observation groups vary on exactly one dimension and
+    each has a value in the one period with data, the chart draws one bar per value of
     that dimension, largest first unless the intent has an `order`. `assembler.reply` states
     this default in the fact summary. Any other selection refuses `binding_invalid`."""
     stat_var_labels = _stat_var_labels(resolved_frame=resolved_frame, series=series)
@@ -190,11 +190,11 @@ def _bar_chart_category(
     series: Sequence[ResolvedSeries],
     bound_series: Sequence[BoundSeries],
 ) -> _BarCategory | None:
-    """What a bar chart of `select` compares, or `None` when it draws its one series across
+    """What a bar chart of `select` compares, or `None` when it draws its one observation group across
     periods. A select that lists values compares them, and no other dimension may vary;
-    otherwise several series compare the one dimension they vary on
-    (`_default_category_dimension`). Bars of several series stand at the latest period every
-    series holds a value in (`_shared_observed_period`). A select a bar chart cannot draw
+    otherwise several observation groups compare the one dimension they vary on
+    (`_default_category_dimension`). Bars of several observation groups stand at the latest period every
+    observation group has a value in (`_shared_observed_period`). A select a bar chart cannot draw
     refuses `binding_invalid`."""
     if has_arrayed_dimension(select=select):
         category_dimension = next(name for name, value in select.items() if isinstance(value, list))
@@ -224,9 +224,9 @@ def _bar_chart_entity_mode(
     source_id_by_raw_ref: Mapping[str | None, str],
     largest_first: bool,
 ) -> tuple[list[dict[str, object]], dict[str, object], frozenset[str]]:
-    """Builds one bar per value of `category.dimension` at `category.period`, in series
+    """Builds one bar per value of `category.dimension` at `category.period`, in observation group
     order (member-id order, or the intent's `order`) or, with `largest_first`, by value from
-    largest to smallest. Each bar carries its value's label on that dimension, which is what
+    largest to smallest. Each bar includes its value's label on that dimension, which is what
     tells the bars apart."""
     category_dimension, shared_period = category
     payload_series: list[dict[str, object]] = [
@@ -242,7 +242,7 @@ def _bar_chart_entity_mode(
         for resolved, bound in zip(series, bound_series, strict=True)
     ]
     if largest_first:
-        # Every series is observed at the shared period, so each bar holds a value.
+        # Every observation group is observed at the shared period, so each bar has a value.
         bar_values = [
             cast(float, cast("list[dict[str, object]]", bar["points"])[0]["value"])
             for bar in payload_series
@@ -265,7 +265,7 @@ def _bar_chart_period_mode(
     primary: BoundSeries,
     source_id_by_raw_ref: Mapping[str | None, str],
 ) -> tuple[list[dict[str, object]], dict[str, object], frozenset[str]]:
-    """Builds one series of bars across the selected window."""
+    """Builds one observation group of bars across the selected window."""
     window = complete_window(
         window=cast(Mapping[str, object] | None, merged_intent.get("window")),
         resolved_frame=resolved_frame,
@@ -288,11 +288,11 @@ def _default_category_dimension(
     series: Sequence[ResolvedSeries],
     bound_series: Sequence[BoundSeries],
 ) -> str:
-    """The one dimension a bar chart can compare when select lists no values.
+    """The one dimension a bar chart can compare when select does not list any values.
 
-    The series must vary on exactly one dimension other than a facet and hold data in one
-    period, and every series must hold a value in it. A facet that varies here pairs with
-    another dimension, since resolution refuses a facet that splits a series. Any other
+    The observation group must vary on exactly one dimension other than a facet and have data in one
+    period, and every observation group must have a value in it. A facet that varies here pairs with
+    another dimension, since resolution refuses a facet that splits an observation group. Any other
     selection is a choice the caller makes, so it refuses `binding_invalid` naming the values
     and the next call."""
     varying = tuple(
@@ -322,7 +322,7 @@ def _default_category_dimension(
             )
         return varying[0]
 
-    # Resolution refuses a facet that splits a series, so several series vary on at least
+    # Resolution refuses a facet that splits an observation group, so several observation groups vary on at least
     # one dimension other than a facet.
     assert varying
     listed, *others = varying
@@ -372,8 +372,8 @@ def _require_no_other_varying_dimension(
     resolved_frame: ResolvedFrame,
     series: Sequence[ResolvedSeries],
 ) -> None:
-    """Refuses `binding_invalid` when two series share a value of `category_dimension`. A bar
-    names only that value, so those bars would carry one label; they differ on a dimension
+    """Refuses `binding_invalid` when two observation groups share a value of `category_dimension`. A bar
+    names only that value, so those bars would include one label; they differ on a dimension
     select leaves unbound, which the refusal names."""
     category_values = [dict(one.coordinates).get(category_dimension) for one in series]
     if len(set(category_values)) == len(category_values):
@@ -385,7 +385,7 @@ def _require_no_other_varying_dimension(
         )
         if name not in facet_dimension_names()
     )
-    # Resolution refuses a facet that splits a series, so series sharing a category value
+    # Resolution refuses a facet that splits an observation group, so observation group sharing a category value
     # differ on another unbound dimension.
     assert others
     first = others[0]
@@ -418,7 +418,7 @@ def _require_every_value_at(
 ) -> None:
     """Refuses `binding_invalid` when a value of the compared dimension has no observed
     value at the one period the default draws, so the default never drops a value the
-    caller did not leave out. `legal_values` holds the values observed there."""
+    caller did not leave out. `legal_values` has the values observed there."""
     observed: list[str | None] = []
     unobserved: list[str | None] = []
     for resolved, bound in zip(series, bound_series, strict=True):
@@ -456,7 +456,7 @@ def _point_at(*, points: Sequence[Mapping[str, object]], period: str) -> Mapping
 
 
 def _shared_observed_period(*, bound_series: Sequence[BoundSeries]) -> str:
-    """Latest period with an observed value in every selected series."""
+    """Latest period with an observed value in every selected observation group."""
     observed_by_series = [
         {cast(str, point["period"]) for point in one.points if "value" in point}
         for one in bound_series
@@ -479,10 +479,10 @@ def _varying_unselected_dimensions(
     series: Sequence[ResolvedSeries],
     selected_names: frozenset[str],
 ) -> tuple[str, ...]:
-    """Unselected dimensions that vary across table series, ordered by frame columns.
+    """Unselected dimensions that vary across table observation group, ordered by frame columns.
 
     They distinguish rows when unbound entity or stat-var values expand into
-    separate series. A null value counts as a distinct value, so a series
+    separate observation group. A null value counts as a distinct value, so an observation group
     that lacks the dimension stays distinguishable from one that sets it.
     Omitted frame columns sort alphabetically."""
     values_by_name: dict[str, set[object]] = {}
@@ -538,7 +538,7 @@ def _build_table(
     )
     title_text = cast(str | None, merged_intent.get("title")) or ", ".join(selected_names)
 
-    # A header names its column by noun (`dfo_platform.columns`), as the card's download does;
+    # A header identifies its column by noun (`dfo_platform.columns`), as the card's download does;
     # `resolved_frame.labels` names cell values only.
     columns = [{"key": name, "label": column_title(name)} for name in dimension_names] + [
         {"key": "period", "label": column_title(TIME_PERIOD_COLUMN)},
@@ -573,8 +573,8 @@ def _build_table(
         source_ref = source_id_by_raw_ref[bound.source_ref]
         cells_by_period = {cells[TIME_PERIOD_COLUMN]: cells for cells in resolved.rows}
         for point in bound.points:
-            # A series continued by its source's estimates holds rows under two methods, so a
-            # row labels a dimension by its own cell where that differs from the series'.
+            # an observation group continued by its source's estimates has rows under two methods, so a
+            # row labels a dimension by its cell where that differs from the observation group's.
             cells = cells_by_period.get(point["period"], {})
             own = {
                 name: _coordinate_label(
@@ -588,8 +588,8 @@ def _build_table(
                 "dimensions": {**dimensions, **own} if own else dimensions,
                 "period": point["period"],
                 "source_ref": source_ref,
-                # Tables can mix stat_vars with different units, so each row carries its
-                # own unit, like a chart series.
+                # Tables can mix stat_vars with different units, so each row includes its
+                # own unit, like a chart observation group.
                 "unit": bound.unit,
             }
             if "value" in point:
@@ -615,7 +615,7 @@ def _build_stat_card(
     series: Sequence[ResolvedSeries],
     bound_series: Sequence[BoundSeries],
 ) -> tuple[dict[str, object], frozenset[str], ChangeLeftOut | None]:
-    """The stat card, the periods its primary series observes, and the change it leaves out,
+    """The stat card, the periods its primary observation group observes, and the change it leaves out,
     `None` when it draws the change its intent asks for or asks for none."""
     primary = bound_series[0]
     observed_values = _series_observed_values(points=primary.points)
@@ -627,7 +627,7 @@ def _build_stat_card(
     else:
         from_period, to_period = cast("Sequence[str]", change_intent["basis"])
         # The headline stays at or before the change's end period, so a card whose end period
-        # holds no value shows the nearest earlier one, which new data after it leaves alone.
+        # has no value shows the nearest earlier one, which new data after it leaves alone.
         headline = _headline_point(points=primary.points, through=to_period)
         change, left_out = _stat_card_change(
             from_period=from_period,
@@ -654,7 +654,7 @@ def _build_stat_card(
 
 
 def _series_observed_values(*, points: Sequence[Mapping[str, object]]) -> dict[str, float]:
-    """Observed primary-series values keyed by period for stat-card change calculations."""
+    """Observed primary-observation group values keyed by period for stat-card change calculations."""
     return {
         cast(str, point["period"]): cast(float, point["value"])
         for point in points
@@ -669,10 +669,10 @@ def _stat_card_change(
     derivation: str,
     observed_values: Mapping[str, float],
 ) -> tuple[dict[str, object] | None, ChangeLeftOut | None]:
-    """The `change` from `from_period` to `to_period` over the primary series' observed values
+    """The `change` from `from_period` to `to_period` over the primary observation group's observed values
     in its window, or the reason it is left out.
 
-    The change is left out as `basis_unobserved` when either period holds no observed value,
+    The change is left out as `basis_unobserved` when either period has no observed value,
     naming those periods, and as `change_undefined`, naming both, when its value is not finite
     or a `percent_change` starts from a value at or below zero."""
     basis = (from_period, to_period)
@@ -752,7 +752,7 @@ def _value_axis_scale_and_range(
 def _stat_var_labels(
     *, resolved_frame: ResolvedFrame, series: Sequence[ResolvedSeries]
 ) -> tuple[str, ...]:
-    """The distinct stat-var labels across `series`, in series order, raw refs when
+    """The distinct stat-var labels across `series`, in observation group order, raw refs when
     unlabelled."""
     refs = dict.fromkeys(
         value
@@ -764,8 +764,8 @@ def _stat_var_labels(
 
 
 def _axis_label(*, stat_var_labels: Sequence[str]) -> str:
-    """The value axis names the one stat-var the series share, distinct from the series
-    labels. Series over several stat-vars share only their unit, which the series carry, so
+    """The value axis names the one stat-var the observation group share, distinct from the observation group
+    labels. Observation group over several stat-vars share only their unit, which the observation groups include, so
     the axis reads `Value`."""
     return stat_var_labels[0] if len(stat_var_labels) == 1 else "Value"
 
@@ -773,7 +773,7 @@ def _axis_label(*, stat_var_labels: Sequence[str]) -> str:
 def _default_title(
     *, bound_series: Sequence[BoundSeries], y_label: str, stat_var_labels: Sequence[str]
 ) -> str:
-    """Fallback title: the measure plus the sole series label, or every stat-var the series
+    """Fallback title: the measure plus the sole observation group label, or every stat-var the observation group
     show."""
     if len(bound_series) == 1:
         return f"{y_label} — {bound_series[0].label}"

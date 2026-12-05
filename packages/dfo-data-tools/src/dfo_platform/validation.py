@@ -101,7 +101,7 @@ def _unwrap_annotation(annotation: Any) -> Any:
 
 def _strip_optional(annotation: Any) -> Any:
     """`annotation` with a `Optional`/`X | None` wrapper removed, every other
-    layer (an `Annotated[...]` carrying a union's own `Discriminator`
+    layer (an `Annotated[...]` with a union's `Discriminator`
     metadata) left in place."""
     current = annotation
     while True:
@@ -168,7 +168,7 @@ def _discriminated_arms(annotation: Any, hoisted: Any) -> tuple[Any, tuple[Any, 
         return None
     arms = typing.get_args(inner)
     # FastAPI body `FieldInfo` preserves arm `Tag` metadata and drops the enclosing
-    # `Discriminator`. Tagged arms therefore identify a discriminated union on their own.
+    # `Discriminator`. Tagged arms therefore identify a discriminated union independently.
     if not isinstance(discriminator, (str, Discriminator)) and not any(
         _arm_tag(arm) is not None for arm in arms
     ):
@@ -365,8 +365,8 @@ def refusal_with_alternatives(
 ) -> PydanticCustomError:
     """A validator error that `validation_problem` maps to one issue listing `alternatives`.
 
-    Raise it from a validator where the valid values are known. The issue carries the error's
-    pointer, `axis` when given, and `alternatives` in the order given, each as its own ref and
+    Raise it from a validator where the valid values are known. The issue includes the error's
+    pointer, `axis` when given, and `alternatives` in the order given, each as its ref and
     label."""
     context: dict[str, object] = {_ALTERNATIVES_CTX: alternatives}
     if axis is not None:

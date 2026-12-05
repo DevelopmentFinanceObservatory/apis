@@ -4,7 +4,7 @@ Cloud Run's IAM layer checks a caller's Google ID token and strips its signature
 before the container sees the header, so the payload read here is unverified. It
 names the caller for logs and says nothing about authorisation.
 
-`X-Serverless-Authorization` carries the token when a caller sends one, as Cloud
+`X-Serverless-Authorization` includes the token when a caller sends one, as Cloud
 Run checks it ahead of `Authorization`. `Authorization` is the fallback. Neither
 header's value, signature included, reaches a log line. Only the `email` and `aud`
 claims and a presence flag do.
@@ -19,44 +19,44 @@ entry. While the service is open to every caller, filtering these lines for a
 missing token or an unexpected `email` lists the callers an invoker-only service
 would turn away.
 
-The same line carries the SDK's `X-DFO-Client` header, which names the client
+The same line includes the SDK's `X-DFO-Client` header, which names the client
 as `<name>/<version> (<runtime>)`, for example `dfo-python/0.1.0 (CPython 3.14)`.
 The caller writes the value, so it is logged with non-printable characters removed
 and clipped, as `client_header`, and split into `client_name`, `client_version` and
 `client_runtime` when it has that shape. A request without the header logs none of
 these fields.
 
-`resolve_caller` names the caller an allowance counts against, as a `Caller`. An address
+`resolve_caller` names the caller an limit counts against, as a `Caller`. An address
 caller (`kind="address"`) has a key of `ip:` and the first 32 hex digits of HMAC-SHA-256 over
 the client's address, folded (`fold_address`), under `DFO_CALLER_HMAC_KEY`. The website
 computes the same key for the callers it forwards (its `src/lib/proxy/caller.ts`), so a client
 has one key on either path and no raw address is stored. An account caller (`kind="account"`)
 has a key of `user:` and 32 lowercase hex digits, a digest of the account's id that the website
-computes for a request made with an API key, so its allowances count per account. The
+computes for a request made with an API key, so its limits count per account. The
 website derives the account key, and this service accepts it as named. A request whose
-`x-dfo-caller-principal` matches `DFO_CALLER_PRINCIPAL` comes from an upstream that holds the
+`x-dfo-caller-principal` matches `DFO_CALLER_PRINCIPAL` comes from an upstream that has the
 secret, such as the website or the Studio harness, which names its client in `x-dfo-caller`, as
-`ip:<digest>`, `user:<digest>` or `conversation:<digest>`. A request that carries
+`ip:<digest>`, `user:<digest>` or `conversation:<digest>`. A request that includes
 `x-dfo-caller-principal` without matching it, or while `DFO_CALLER_PRINCIPAL` is unset, refuses
 `CallerUnresolved` and logs the mismatch at ERROR, since counting it by
-address would put every client of the website on the website's own allowance. A request with no
+address would put every client of the website on the website's limit. A request with no
 `x-dfo-caller-principal` is named from the X-Forwarded-For entry `DFO_TRUSTED_PROXY_HOPS` places
 from the right, the entry the proxies in front of this service appended. `request.client` goes
 unused, because `ProxyHeadersMiddleware` sets it from the leftmost entry, which the client writes.
 A vouched `x-dfo-caller` of the form `conversation:<32 hex digits>`, which the Studio harness sends,
-names a `Caller` of `kind="conversation"` keyed on that value, so each conversation holds its own
-allowances and the vouched path never reads the request's address.
+names a `Caller` of `kind="conversation"` keyed on that value, so each conversation has its own
+limits and the vouched path never reads the request's address.
 
 `delivery_identity` names the consumer of a request for its delivery log line
 (`datasets_api.delivery`), and never raises. `dfo_platform.app` resolves it once per request and
 binds it for `current_delivery_identity`. A vouched request's caller is its `x-dfo-caller` (`ip:`,
 `user:` or `conversation:`), or none when that header is missing, repeated or malformed, since the
-request's own address is the upstream's. An unvouched request's caller is its own address key,
+request's address is the upstream's. An unvouched request's caller is its address key,
 else none. The surface is the `x-dfo-surface` header beside a valid principal, checked against
 `DeliverySurface`, except that a `conversation:` caller is always `studio`. A request no
 principal vouches for is `direct`, whatever it claims. The client is the `<name>/<version>`
 product token of `X-DFO-Client`. The user agent is a vouched request's `x-dfo-user-agent`, the
-end client's User-Agent an upstream forwards, else the request's own User-Agent, and none for a
+end client's User-Agent an upstream forwards, else the request's User-Agent, and none for a
 `conversation:` caller. The MCP client is an `ip:` or `user:` caller's vouched
 `x-dfo-mcp-client`, the name the end client gave in its MCP `initialize` request
 (`Anthropic/ClaudeAI`, `openai-mcp`, `claude-code`), which data-mcp and analysis-mcp forward for
@@ -140,7 +140,7 @@ def _claim(claims: Mapping[str, object], name: str) -> str | None:
 
 
 def _unverified_claims(credential: str) -> Mapping[str, object]:
-    """Decode a JWT's payload segment, or return no claims when it cannot be read."""
+    """Decode a JWT's payload segment, or do not return any claims when it cannot be read."""
     if len(credential) > _MAX_CREDENTIAL_LENGTH:
         return {}
     segments = credential.split(".")
@@ -278,7 +278,7 @@ _TURN_ID = re.compile(r"tr_[0-9a-f]{16}")
 
 @dataclass(frozen=True, slots=True)
 class Caller:
-    """Who an allowance counts against. `kind="address"` keys a client by its network address,
+    """Who an limit counts against. `kind="address"` keys a client by its network address,
     `kind="account"` keys an account the website named for a request made with an API key, and
     `kind="conversation"` keys a Studio conversation by the vouched `conversation:` value."""
 
@@ -287,9 +287,9 @@ class Caller:
 
 
 class CallerHeaderInvalid(Refusal):
-    """An upstream vouched for a request with `CALLER_PRINCIPAL_HEADER` but sent no single
+    """An upstream vouched for a request with `CALLER_PRINCIPAL_HEADER` but did not send any single
     well-formed `CALLER_HEADER`. Counting it by address would put every client of the site on
-    one allowance, so it answers 400."""
+    one limit, so it answers 400."""
 
     code = "request_invalid"
 
@@ -343,7 +343,7 @@ def _single(request: Request, header: str) -> str | None:
 
 
 def _vouched(request: Request, settings: CallerSettings) -> bool:
-    """Whether `request` carries the configured caller principal once, compared in constant
+    """Whether `request` includes the configured caller principal once, compared in constant
     time."""
     secret = settings.caller_principal.get_secret_value()
     presented = _single(request, CALLER_PRINCIPAL_HEADER)
@@ -368,7 +368,7 @@ def _principal_mismatch(settings: CallerSettings) -> CallerUnresolved:
 
 
 def resolve_caller(request: Request, settings: CallerSettings) -> Caller:
-    """Name the caller of `request` for an allowance. See the module docstring.
+    """Name the caller of `request` for an limit. See the module docstring.
 
     Raises:
         CallerHeaderInvalid: The caller principal matches, and `x-dfo-caller` is missing,
@@ -463,7 +463,7 @@ class DeliveryIdentity:
     """Who a request delivers data to, as its delivery log line names them.
 
     `caller` is the vouched `x-dfo-caller` (`caller_source="vouched"`), else, on an unvouched
-    request, this service's own address key for it (`"address"`), else `None` (`"none"`).
+    request, this service's address key for it (`"address"`), else `None` (`"none"`).
     `upstream` is the unverified `email` claim of the request's ID token. `client` is the
     `<name>/<version>` product token of the `X-DFO-Client` value, `None` when the header is
     absent or has another shape. `user_agent` is the end client's User-Agent, cleaned and
@@ -529,7 +529,7 @@ def _mcp_client_of(request: Request) -> str | None:
 def _caller_of(
     request: Request, settings: CallerSettings, *, vouched: bool
 ) -> tuple[str | None, CallerSource]:
-    """The caller and its source for `delivery_identity`. A vouched request's own address is
+    """The caller and its source for `delivery_identity`. A vouched request's address is
     the upstream's, so one without a valid `x-dfo-caller` names no caller."""
     if vouched:
         named = _single(request, CALLER_HEADER)
@@ -569,7 +569,7 @@ def delivery_identity(request: Request, settings: CallerSettings) -> DeliveryIde
         else:
             surface = _named_surface(request)
         turn = _single(request, TURN_HEADER)
-        # `conversation` is true only for a vouched caller, so it carries the vouch.
+        # `conversation` is true only for a vouched caller, so it includes the vouch.
         turn_id = turn if conversation and turn and _TURN_ID.fullmatch(turn) else None
         forwarded = _clean(request.headers.get(USER_AGENT_HEADER, "")) if vouched else ""
         own = _clean(request.headers.get("user-agent", ""))

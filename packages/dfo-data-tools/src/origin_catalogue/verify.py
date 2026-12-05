@@ -4,11 +4,11 @@ its origin catalogue. It loads the build `current.json` names with
 startup (`CatalogueSettings`), which reads the build's UN tables once, and
 checks only this image's format root. It prints the
 build id, row counts and age, then the UN tables' row counts, size in memory
-and each agency's series and variable counts, notes a build whose UN rows,
-refused places and UN tables were carried forward from an earlier one, and
+and each agency's indicator and variable counts, notes a build whose UN rows,
+refused places and UN tables were included forward from an earlier one, and
 returns a non-zero status when no build loads or its UN tables do not.
 
-Pass an artifact URI as an argument, or set `ORIGIN_CATALOGUE_URI`. A job
+Pass an artefact URI as an argument, or set `ORIGIN_CATALOGUE_URI`. A job
 run that skips or discards its build exits 0 without publishing, so deploys
 run this check before moving services to the image.
 

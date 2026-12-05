@@ -2,8 +2,8 @@
 
 Every statement runs in the snapshot the caller opens, so the release reads one database state.
 The first re-reads the import key. The rest read what the platform parts copy. Rows stream into
-Arrow record batches of `CHUNK_ROWS`, so no read holds a whole table as Python rows. Each
-statement carries a request tag, `app=graph-release,action=<read>`, so Spanner's query
+Arrow record batches of `CHUNK_ROWS`, so no read has a whole table as Python rows. Each
+statement includes a request tag, `app=graph-release,action=<read>`, so Spanner's query
 statistics name it.
 
 The statements copy Spanner and apply no rule. `graph_release.platform` decides what the parts
@@ -38,7 +38,7 @@ _KEY = pa.dictionary(pa.int32(), pa.string())
 
 
 def _mask_columns() -> str:
-    """`period_mask_<w>`: bit `b` of word `w` set when the series has an observation in year
+    """`period_mask_<w>`: bit `b` of word `w` set when the indicator has an observation in year
     `epoch + 64w + b`. Annual periods only. `graph_release.platform` refuses a facet with another
     `observation_period`. The shift reaches bit 63, so a word is a signed INT64 as Spanner stores
     it.
@@ -66,8 +66,8 @@ def _mask_columns() -> str:
 
 
 # One row per `TimeSeries` row with observations: its key, `entity2` and `entity3`, and the
-# summary of its `Observation` rows. `Observation` is interleaved in `TimeSeries` on the series
-# key, so the join runs within each split and the plan holds no hash join.
+# summary of its `Observation` rows. `Observation` is interleaved in `TimeSeries` on the indicator
+# key, so the join runs within each split and the plan has no hash join.
 SERIES_SQL: Final[str] = f"""SELECT t.variable_measured, t.entity1, t.extra_entities_id, t.facet_id,
   t.entity2, t.entity3,
   COUNT(*) AS observation_count, MIN(o.date) AS earliest_date, MAX(o.date) AS latest_date,
@@ -78,7 +78,7 @@ JOIN Observation o
   AND o.extra_entities_id = t.extra_entities_id AND o.facet_id = t.facet_id
 GROUP BY t.variable_measured, t.entity1, t.extra_entities_id, t.facet_id, t.entity2, t.entity3"""
 
-# Each facet's JSON twice, so `graph_release.platform` can refuse a facet whose series disagree.
+# Each facet's JSON twice, so `graph_release.platform` can refuse a facet whose indicator disagree.
 FACETS_SQL: Final[str] = """SELECT facet_id, MIN(TO_JSON_STRING(facet)) AS facet_min,
   MAX(TO_JSON_STRING(facet)) AS facet_max
 FROM TimeSeries
@@ -151,7 +151,7 @@ RAW_SERIES = pa.schema(
         ("earliest_date", pa.string()),
         ("latest_date", pa.string()),
         *((f"period_mask_{word}", pa.int64()) for word in range(MASK_WORDS)),
-        # Read for `graph_release.platform`'s checks; the `series` part does not carry them.
+        # Read for `graph_release.platform`'s checks. The `series` part does not include them.
         ("mask_years", pa.int64()),
         ("outside_mask", pa.bool_()),
     ]
@@ -196,7 +196,7 @@ class RawInputs:
     empty. `edges_raw` is every edge read, deduplicated: the live variables', the code enum
     members', the `AgentSkill` nodes', the `isPartOf` edges of the provenances the facets
     name, and those of the typed targets and constraint-value ancestors the variables reach.
-    `nodes_raw` holds the `Node` rows of every subject and object in `edges_raw`, of every
+    `nodes_raw` has the `Node` rows of every subject and object in `edges_raw`, of every
     live variable and of every id in `declared`, the ids the declarations declare a dataset
     under (`DatasetDeclaration.id`), so a declared `Dataset` that no provenance is part of
     still reads its type (`code_index.export.resolve_dataset_members`).
@@ -237,7 +237,7 @@ def snapshot_at(database: Any, *, read_timestamp: datetime) -> AbstractContextMa
 
 def read_inputs(snapshot: Snapshot, *, declared: Sequence[str] = ()) -> RawInputs:
     """Runs every statement in `snapshot`, which must be multi-use: the import key's three, then
-    the live variables, the facets, the edge reads, the nodes, series and imports. The node
+    the live variables, the facets, the edge reads, the nodes, indicator and imports. The node
     read covers the ids of `declared`, the declared datasets (`RawInputs.declared`)."""
     import_key = read_import_key(_Tagged(snapshot, action="import_key"))
 
@@ -317,7 +317,7 @@ def read_inputs(snapshot: Snapshot, *, declared: Sequence[str] = ()) -> RawInput
 
 def read_ingested_imports(snapshot: Snapshot, *, execution_id: str) -> tuple[str, ...]:
     """`IngestionHistory.IngestedImports` of the run `execution_id`, in stored order, empty when
-    the row holds none. Raises `LookupError` when no row has that id."""
+    the row has none. Raises `LookupError` when no row has that id."""
     from google.cloud.spanner_v1 import param_types as types
 
     rows = snapshot.execute_sql(
@@ -381,7 +381,7 @@ def _specialized(snapshot: Snapshot, values: list[str]) -> list[str]:
 
 
 class _Tagged:
-    """A snapshot whose `execute_sql(sql)` carries the request tag of `action`, for
+    """A snapshot whose `execute_sql(sql)` includes the request tag of `action`, for
     `read_import_key`."""
 
     def __init__(self, snapshot: Snapshot, *, action: str) -> None:

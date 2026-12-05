@@ -2,24 +2,24 @@
 
 A base provenance the registry excludes as `superseded_by_un_system` keeps
 its variables in the withheld set, and the registry entry says how one of
-their ids reads as a series code and a set of constraint pairs
+their ids reads as an indicator code and a set of constraint pairs
 (`registry.UnSupersededProvenance.constraint_key`). `derive_successors`
-reads the withheld variables carrying an entry's `variable_prefix` that DFO
+reads the withheld variables with an entry's `variable_prefix` that DFO
 does not hold, the superseded variables, and gives each a row naming its
 successor: the successor agency's variable of the same code whose
 constraint pairs equal the superseded variable's, order ignored, when the
 UN tables admit it.
 
 A row names no successor when the agency's variable of that code and pairs
-belongs to a series the registry excludes, and when the UN tables hold no
+belongs to an indicator the registry excludes, and when the UN tables have no
 such variable, whether the UN names a dimension or spells a value otherwise
-or holds the breakdown not at all. Two agency variables with one code and
+or has the breakdown not at all. Two agency variables with one code and
 one set of pairs make the declared rule pick none, even when one of them
-has the superseded variable's own id: the row names no successor and the
+has the superseded variable's id: the row names no successor and the
 variable is listed in `Successors.ambiguous`, which the job refuses. A variable DFO holds has no row, since DFO's data stands.
 Every superseded variable stays withheld.
 
-Every successor is a key of `UnMirror.variables`, so no row names an
+Every successor is a key of `UnMirror.variables`, so no row identifies an
 excluded or absent variable. `unheld_successors` checks a table against UN
 tables.
 """
@@ -40,7 +40,7 @@ class Successors:
 
     `rows` maps each superseded variable to its successor UN variable, or
     to `None`. `twins` counts the rows naming the UN variable of the same
-    id and `reordered` those naming one that holds the same pairs in
+    id and `reordered` those naming one that has the same pairs in
     another order. `series_excluded` and `unmatched` count the rows naming
     no successor, by cause, and `held_by_dfo` the variables left without a
     row. `ambiguous` maps each variable whose code and pairs two UN

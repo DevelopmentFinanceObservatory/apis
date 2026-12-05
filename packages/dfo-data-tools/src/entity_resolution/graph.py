@@ -127,7 +127,7 @@ def _listing_nodes(
     """The nodes `arc` answers for each text, outside `known`, in the arc's order, as
     `(exact, folded)`.
 
-    `exact` holds the nodes whose normalised names list the text. With `fold`, `folded` holds,
+    `exact` has the nodes whose normalised names list the text. With `fold`, `folded` holds,
     for each text with no exact node, the nodes that list it under `listing_key`; otherwise it
     is empty. A text with neither is left out."""
     names = list(dict.fromkeys(texts.values()))
@@ -167,7 +167,7 @@ def _listing_nodes(
 
 
 def normalize_or_none(normalize: Callable[[str], str], text: str) -> str | None:
-    """Return the normalized text, or `None` when normalization raises `NormalizationError`."""
+    """Return the normalised text, or `None` when normalisation raises `NormalizationError`."""
     try:
         return normalize(text)
     except NormalizationError:

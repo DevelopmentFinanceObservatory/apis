@@ -1,4 +1,4 @@
-"""Renders the README.md and SOURCES.md every download bundle carries.
+"""Renders the README.md and SOURCES.md every download bundle includes.
 
 Both documents read as plain text in any editor and as Markdown on GitHub. Curated metadata
 (headings, source names, labels, attribution text) is neutralised before it lands in either:
@@ -82,7 +82,7 @@ def _markdown_cell(text: str) -> str:
 
 
 def _code(text: str) -> str:
-    """`text` as a code span, or as escaped text when it holds a backtick itself."""
+    """`text` as a code span, or as escaped text when it has a backtick itself."""
     if "`" in text:
         return _inline(text)
     return f"`{text.translate(_CONTROL_CHARS)}`"
@@ -170,7 +170,7 @@ def build_readme(
 
     `sources` are the distinct sources across `members`, and `codes_path` is the codes table's
     bundle path, `None` when the bundle has none. `composites` are the distinct composites
-    the members' rows carry, each named with what it adds or reads (`_composites_section`).
+    the members' rows include, each named with what it adds or reads (`_composites_section`).
     `definition_id` is the spec id the Version section names. A card export (`export` set)
     names the card revision and its frame's identity in place of a Version section.
     """
@@ -369,7 +369,7 @@ def _licence_section(sources: Sequence[SourceProvenance]) -> str:
 
 
 def _source_citation(source: SourceProvenance) -> str:
-    """The publisher's own attribution text, else publisher, name and page."""
+    """The publisher's attribution text, else publisher, name and page."""
     documentation = source.documentation
     if documentation is not None and (attribution := blank_to_none(documentation.attribution)):
         return _inline(attribution.strip())

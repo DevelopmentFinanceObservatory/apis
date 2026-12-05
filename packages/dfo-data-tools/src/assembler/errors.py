@@ -51,14 +51,14 @@ class AssemblerRefusal(Exception):
     """Base for every refusal below. `pointer` names the offending field of
     the *submitted intent* -- a raise site working against the resolved
     component subtree (a constraint check, say) is responsible for
-    translating its own component-relative pointer into an intent-relative
+    translating its component-relative pointer into an intent-relative
     one before raising. The one exception is a `SchemaInvalid` raised on
     minted output, which points into the envelope a write or render mints,
     from its root. A pointer with a segment below `/component`,
     `/description` or `/provenance` marks a minted fault; a bare one of
     those, an envelope scalar or `/` can come from either side
     (`assembler.mint.validate`). `detail` is the
-    human-readable explanation the wire's `detail` field carries through
+    human-readable explanation the wire's `detail` field passes through
     unchanged.
     """
 
@@ -72,9 +72,9 @@ class BindingInvalid(AssemblerRefusal):
     """Selector resolution failed against the frame.
 
     `dimension` is empty for frame-wide refusals. `legal_values` and
-    `truncated` describe the offending dimension; an unknown dimension gets
+    `truncated` describe the offending dimension. An unknown dimension gets
     the frame's dimension names. `structural_view` is set for an unbound facet
-    that splits a series. `labels` maps refs to frame labels, with refs as the fallback."""
+    that splits an observation group. `labels` maps refs to frame labels, with refs as the fallback."""
 
     def __init__(
         self,
@@ -98,7 +98,7 @@ class BindingInvalid(AssemblerRefusal):
 class ResourceExhausted(AssemblerRefusal):
     """A pre-resolution or resolved quantity exceeds a maximum `assembler.limits` names.
     `resolve.py` raises this for the selector-count cap, checked before any selector is
-    matched against frame rows, and for the series a select resolves, counted once every
+    matched against frame rows, and for the observation group a select resolves, counted once every
     binding resolves. `limit_name` is a name the spec-kit limit registry
     holds (`dfo_platform.codes.RegisteredLimitName`)."""
 
@@ -109,10 +109,10 @@ class ResourceExhausted(AssemblerRefusal):
 
 class SchemaInvalid(AssemblerRefusal):
     """The intent, or the envelope minted from it, fails its catalogue schema. A missing
-    required intent field carries `minimal_intent`, and a missing or unknown type gets the
-    catalogue's closed type union as `minimal_intent`. Other intent errors carry the intent's
+    required intent field includes `minimal_intent`, and a missing or unknown type gets the
+    catalogue's closed type union as `minimal_intent`. Other intent errors include the intent's
     legal top-level fields as `legal_fields`. A failure in the minted envelope points into it
-    and carries the field names of the component's or envelope's schema as `legal_fields`
+    and includes the field names of the component's or envelope's schema as `legal_fields`
     (`assembler.mint.validate`)."""
 
     def __init__(
@@ -134,7 +134,7 @@ class SchemaInvalid(AssemblerRefusal):
 class ConstraintViolation(AssemblerRefusal):
     """A blocking catalogue constraint failed. `pointer` addresses the submitted intent.
 
-    `fix` carries corrective text."""
+    `fix` includes corrective text."""
 
     def __init__(self, *, constraint_id: str, pointer: str, detail: str, fix: str) -> None:
         super().__init__(pointer=pointer, detail=detail)

@@ -1,4 +1,4 @@
-"""Enumerate StatVar members, confirm graph reads, and reduce to the minimal antichain.
+"""Enumerate `StatVar` members, confirm graph reads, and reduce to the minimal antichain.
 
 Server-side filters cover concrete five-tuple values and `value` slots. Other
 bindings need client checks. Re-probes reconcile dropped batch arcs before a
@@ -48,7 +48,7 @@ def slot_bindings_from_identity(
     the caller-supplied `widen` function. `value` and `set` refs are widened.
     Multiple descendants promote a `value` binding to `set`, which forfeits the server-side
     filter and the completeness proof. `exact` denotes its ref alone, so it maps to `value`
-    without widening; unknown states map to `unbound`. Set refs are
+    without widening. Unknown states map to `unbound`. Set refs are
     widened and deduplicated in first-seen order, and a set that widens to one ref maps to
     `value`, the binding the `value` spelling of the same ref maps to: the spec kit hashes
     the two spellings to one `spec_id`. The caller supplies the code
@@ -465,7 +465,7 @@ class DegenerateObservationProperties(Exception):
 
 
 class MultiValuedConstraint(Exception):
-    """A matching constraint property carries more than one value.
+    """A matching constraint property includes more than one value.
 
     The walk raises it only when no later read under the same generation can change the
     block (`MemberGroup.multi_valued_candidates`), so the refusal is settled: the shared
@@ -486,13 +486,13 @@ class MultiValuedConstraint(Exception):
     @property
     def rests_on_unresolved_value(self) -> bool:
         """Whether the conflict needs a value the graph could not resolve (`UNRESOLVED_NODE`):
-        the arc holds one other value, so the conflict turns on what the unresolved target
+        the arc has one other value, so the conflict turns on what the unresolved target
         is, which no read under the same generation tells."""
         return UNRESOLVED_NODE in self.values and len(set(self.values) - {UNRESOLVED_NODE}) < 2
 
 
 class NotAStatisticalVariable(Exception):
-    """A trusted antichain re-read identifies a non-StatVar candidate.
+    """A trusted antichain re-read identifies a non-`StatVar` candidate.
 
     This includes a dcid with no graph node, whose `typeOf` read back absent on the first read."""
 
@@ -507,7 +507,7 @@ class NotAStatisticalVariable(Exception):
 class MemberRoleDisagreement(Exception):
     """Antichain members declare different role sets: a tie `elect_role_class` cannot
     break, between members no one of whose role sets sits inside all the others, or whose
-    fewest-role members hold constraint keys the others lack.
+    fewest-role members have constraint keys the others lack.
     Checked only on final survivors, whose roles must agree for materialisation."""
 
     def __init__(
@@ -536,14 +536,14 @@ def enumerate_members(
     open_role_keys: Collection[str] = (),
     candidate_cap: int = CANDIDATE_CAP,
 ) -> MemberGroup:
-    """Enumerate matching StatVars and reduce them to the minimal-constraint antichain.
+    """Enumerate matching statistical variables and reduce them to the minimal-constraint antichain.
 
-    `role_keys` holds the role keys the ask binds entities under (`observationAbout`,
+    `role_keys` has the role keys the ask binds entities under (`observationAbout`,
     `origin`, `destination`, or a declared role name), and `open_role_keys` the flow axes
     it asks every member of. `elect_role_class` keeps the members whose declared roles
     cover the bound keys and the open ones that join them (`electing_role_keys`) and
     reduces over constraint properties, then over declared roles, so a member lacking a
-    role its sibling carries is the aggregate over that role.
+    role its sibling includes is the aggregate over that role.
 
     `extra_candidates` joins the reverse-query results before confirmation and
     follows the same membership, reduction, and trusted re-read checks. It skips
@@ -553,7 +553,7 @@ def enumerate_members(
     `readings` defines how absent constraints affect domination. Unspecified
     properties default to `aggregate`. Callers with `not_declared` properties
     must supply their registry-backed mapping. `member_cap` limits the reduced
-    result and defaults to 700. `MemberEnumerator` passes its own `member_cap`.
+    result and defaults to 700. `MemberEnumerator` passes its `member_cap`.
 
     `candidate_cap` bounds the first page, `CANDIDATE_CAP` by default. `subject_ceiling`,
     when set, settles a first page that truncates without proof by
@@ -602,14 +602,14 @@ def group_of_arcs(
     role_keys: Collection[str] = (),
     open_role_keys: Collection[str] = (),
 ) -> MemberGroup:
-    """Return the group `enumerate_members` resolves when the graph holds exactly
-    `arcs_by_dcid`, each StatVar's out-arcs as a forward read returns them, with no graph
+    """Return the group `enumerate_members` resolves when the graph has exactly
+    `arcs_by_dcid`, each `StatVar`'s out-arcs as a forward read returns them, with no graph
     read.
 
-    Each StatVar passes the walk's admission (`_confirm_member`), and the admitted ones go
+    Each `StatVar` passes the walk's admission (`_confirm_member`), and the admitted ones go
     through the walk's election, member cap and role-agreement check, raising what the walk
     raises. The arcs are trusted as read, so the group is complete and untruncated. The
-    caller vouches that `arcs_by_dcid` holds every StatVar of `five_tuple` the walk could
+    caller vouches that `arcs_by_dcid` has every `StatVar` of `five_tuple` the walk could
     admit, as the code index export proves for the five-tuples of its listed rows
     (`code_index.members.listed_group`)."""
     role_keys = frozenset(role_keys)
@@ -667,9 +667,9 @@ class _Confirmer:
     """Confirm the candidates of one walk (`_confirm_member`), recording each candidate a
     read finds conflicted (`_Confirmation.conflict`) with the union, over its conflicted
     reads, of the constraint keys and observation properties they name. A batch read drops
-    an arc whole and never adds a value, so the union holds what the fullest read names, and
+    an arc whole and never adds a value, so the union has what the fullest read names, and
     a read that dropped some keys cannot make a candidate look root-keyed. `complete_reads`
-    says every read holds each candidate's arcs whole (`group_of_arcs`), so an empty
+    says every read has each candidate's arcs whole (`group_of_arcs`), so an empty
     `observationProperties` arc shows the candidate declares the subject alone.
 
     A conflict a batch read alone showed rests on arcs that read may have dropped, so before
@@ -728,12 +728,12 @@ class _Confirmer:
         """Settle each conflict of `dcids` from a trusted read, and return how many needed a
         read alone, those past `budget` included.
 
-        A conflict the reader holds complete is settled from that read. One read alone
+        A conflict with a complete read is settled from that read. One read alone
         earlier in the walk is settled from that read, and up to `budget` others are read
         alone now, 8 at a time (`_read_alone`). The read confirms the candidate again with
         its `typeOf` trusted, as `_read_root_twins` does: one whose read shows a `typeOf`
         without `StatisticalVariable`, or no conflict and no member, is no conflict and drops
-        out. One whose read finds no node, or a member, contradicts the read that showed the
+        out. One whose read does not find any node, or a member, contradicts the read that showed the
         conflict and is marked `contradicted`. One past the budget rests on its batch reads:
         it is marked `unread` and noted in `_SingleReads.budget_left`."""
         reads = self.reads
@@ -792,7 +792,7 @@ class _Confirmer:
         Every conflict blocks when no root is confirmed. Under a confirmed root, a root-keyed
         conflict (`root_keyed`) blocks unless a trusted read showed its roles and the
         election over `confirmed` under `bound_role_keys` and `open_role_keys` is the same
-        with it as without it, read as a member holding the bound values
+        with it as without it, read as a member with the bound values
         (`_Conflict.moves_election`). One whose roles place no key the election reads so
         drops out.
 
@@ -802,7 +802,7 @@ class _Confirmer:
         one (`read_alone`, under `refusal_budget`), and the conflicts are classified again.
         Some cases leave a later read room, and none of them raises: without a confirmed
         root, `root_rereadable` says a later read may confirm one, and the group's
-        undismissed candidates already hold it; and a blocking conflict whose read alone
+        undismissed candidates already have it, and a blocking conflict whose read alone
         contradicted the read that showed it, or that a budget left unread
         (`_Conflict.left_undismissed`), joins the undismissed candidates. A truncated
         unproven group stands as it is, and the full read meets the conflict again.
@@ -907,7 +907,7 @@ class _Conflict:
 
     def note_roles(self, arcs: Mapping[str, tuple[str, ...]], *, trusted: bool) -> None:
         """Join the `observationProperties` `arcs` name, marking the conflict `trusted` when
-        the read holds the candidate's arcs whole."""
+        the read has the candidate's arcs whole."""
         self.observation_properties += tuple(
             name
             for name in arcs.get("observationProperties", ())
@@ -933,7 +933,7 @@ class _Conflict:
         self, dcid: str, election: _Election, slots: Mapping[str, SlotBinding]
     ) -> bool:
         """Whether this root-keyed conflict could change `election`: its roles are unknown or
-        degenerate, or the election read with the candidate as a member holding the bound
+        degenerate, or the election read with the candidate as a member with the bound
         value of each of its keys differs from the one read without it."""
         if not self.roles_known or _OBSERVATION_ABOUT in self.observation_properties:
             return True
@@ -995,12 +995,12 @@ def _rereadable(
     """Whether a later walk can settle `dcid`, a candidate this walk left undismissed,
     otherwise (`MemberGroup.undismissed_rereadable`).
 
-    Not when the reader holds its arcs complete. A trusted read is a read alone
-    (`_SingleReads.arcs`) or a read with no probe budget that found no node
-    (`_SingleReads.absent`). One that found no node, or carries no definition arc
+    Not when the reader has its arcs complete. A trusted read is a read alone
+    (`_SingleReads.arcs`) or a read with no probe budget that did not find any node
+    (`_SingleReads.absent`). One that did not find any node, or has no definition arc
     (`_is_stub`), settles the candidate unless another read showed a definition arc
     (`_SingleReads.defined`), as `_read_root_twins` trusts such a read. A read alone that
-    carries a definition arc settles it too: a pass that leaves a candidate so read
+    includes a definition arc settles it too: a pass that leaves a candidate so read
     undismissed does so because the read contradicts the reverse index, which named the
     candidate under arcs that read lacks. The exception is a candidate a pass needed to read
     alone again and left past its budget (`_SingleReads.budget_left`). That candidate, and one
@@ -1144,7 +1144,7 @@ def _read_whole_set(
     candidate_cap: int,
     arcs_complete: Callable[[str], bool],
 ) -> MemberGroup:
-    """Settle a truncated first page, read at `candidate_cap`. Confirm it when it may hold a root that proves it
+    """Settle a truncated first page, read at `candidate_cap`. Confirm it when it may have a root that proves it
     complete, and otherwise read the whole filtered set up to `subject_ceiling` and
     confirm that.
 
@@ -1152,13 +1152,13 @@ def _read_whole_set(
     the arcs of subjects past the page. A page settles only under a confirmed root, a
     member whose constraint keys are exactly the `value`-bound slot keys. A read can only
     drop an arc, so a candidate whose read names a constraint outside those
-    keys is no root, and a page holding only such candidates goes straight to the full
+    keys is no root, and a page with only such candidates goes straight to the full
     read, as does a binding no root can prove complete (`root_can_prove_complete`). The
     full read runs under `full_read_deadline`."""
     properties = _candidate_properties(slots)
     page_arcs = graph.node_arcs_many(page, properties=properties)
     if extra_candidates or _page_may_hold_root(page_arcs, slots=slots, readings=readings):
-        # A root past the page can dominate the members the page holds, so a cap or role
+        # A root past the page can dominate the members listed on the page, so a cap or role
         # refusal of the page alone defers to the full read.
         with suppress(MemberEnumerationTooLarge, MemberRoleDisagreement):
             group = _confirm_group(
@@ -1421,7 +1421,7 @@ def five_tuple_arcs_match(
     measurement_denominator: str | None,
     denominator_unresolved: bool = False,
 ) -> bool:
-    """Check the five-tuple arcs exactly. A `None` field requires an empty candidate arc;
+    """Check the five-tuple arcs exactly. A `None` field requires an empty candidate arc.
     unresolved denominators match `UNRESOLVED_NODE`. Pass `None` for fields already
     proven by the lead reverse arc. Scalar arguments support other tuple types."""
     if not _matches_optional_arc(arcs, "populationType", population_type):
@@ -1484,16 +1484,16 @@ def _confirm_group(
     """Confirm walked and caller-supplied candidates, reduce survivors, and enforce
     `member_cap` on the antichain result. The reverse-query page is capped at
     `candidate_cap`. Supplied candidates use a separate probe budget. A walked
-    candidate in `prior_arcs` takes that batch read in place of its own.
+    candidate in `prior_arcs` uses that batch read.
     `truncated` and `candidate_cap` pass through unchanged. Completeness is computed
-    from the final antichain. Drop candidates with a present, non-StatVar `typeOf`.
+    from the final antichain. Drop candidates with a present, non-`StatVar` `typeOf`.
     Missing `typeOf` is inconclusive, so winners receive a trusted re-read.
     A candidate rejected for an absent arc is re-read (`_reconcile_absence_rejected`)
-    unless `arcs_complete` says its read holds every arc, which makes it a non-member.
-    Under a confirmed root, a possible root twin whose trusted read carries no definition
+    unless `arcs_complete` says its read has every arc, which makes it a non-member.
+    Under a confirmed root, a possible root twin whose trusted read has no definition
     arc, and which no read showed one, is settled out (`MemberGroup.stub_candidates`).
     Every read confirms through one `_Confirmer`, which records each candidate whose
-    constraint arc carries two or more values. Such a candidate joins no member list,
+    constraint arc includes two or more values. Such a candidate joins no member list,
     absence suspect or re-read, and `_Confirmer.settle` classifies the recorded ones after
     the final election (`MemberGroup.multi_valued_candidates`).
 
@@ -1724,7 +1724,7 @@ def _root_covers_bound_keys(
     election and dominates every candidate with more constraint keys, under the bindings
     `_antichain_proven_complete` accepts. The election then reads members of the root's
     constraint map whatever sits unread, and the members that place an open key for it
-    hold that map too. A root that covers the elected keys covers a bound key among
+    have that map too. A root that covers the elected keys covers a bound key among
     them. With no bound key only a subject-only root does: beside a role-bearing root
     alone, an unread subject-only member of more constraint keys would be read in its
     place, and an open key would join only if a twin of that member placed it."""
@@ -1797,7 +1797,7 @@ def _possible_root_twins(
     A read can drop an arc but never add one, so a constraint name any read showed
     outside the `value`-bound slot keys makes the candidate a non-member or a member the
     root dominates. Any other candidate may be a same-keyset twin of the root: a survivor
-    whose roles no trusted read has checked. Call only when `root_can_prove_complete` holds,
+    whose roles no trusted read has checked. Call only when `root_can_prove_complete` is true,
     as it does under `_antichain_proven_complete`, so every unbound property reads
     `aggregate` and no slot is `set`-bound."""
     bound_keys = frozenset(name for name, binding in slots.items() if binding[0] == "value")
@@ -1824,13 +1824,13 @@ def _read_root_twins(
     those that have none, 8 at a time (`_read_alone`).
 
     A read is trusted when it is a single-dcid read (`_SingleReads.arcs`), a read with no
-    probe budget that found no node (`_SingleReads.absent`), or a read `arcs_complete` holds
-    whole. A twin whose trusted read carries none of `_FIVE_TUPLE_PROPERTIES`, or finds no
+    probe budget that did not find any node (`_SingleReads.absent`), or a read that `arcs_complete` records
+    whole. A twin whose trusted read includes none of `_FIVE_TUPLE_PROPERTIES`, or does not find a
     node, is settled as a stub (`MemberGroup.stub_candidates`), unless some read showed it a
     definition arc (`_SingleReads.defined`), when it stays unsettled. A twin with no trusted
     read is read alone while the budget lasts, and stays unsettled on its batch read past it.
 
-    From a single-dcid read that carries a definition arc, a confirmed member joins the group
+    From a single-dcid read that includes a definition arc, a confirmed member joins the group
     (a root twin survives beside the root, any other the root dominates), and a non-match is
     dismissed. A twin in `walked` is the exception when its read lacks a filter-covered arc:
     the reverse query proved that arc, so the read contradicts the index and settles nothing,
@@ -1870,9 +1870,9 @@ def _read_root_twins(
 
 
 def _is_stub(arcs: Mapping[str, tuple[str, ...]] | None) -> bool:
-    """Whether a read carries none of `_FIVE_TUPLE_PROPERTIES`: no `typeOf`, no
+    """Whether a read includes none of `_FIVE_TUPLE_PROPERTIES`: no `typeOf`, no
     `populationType`, `measuredProperty` or `statType`, and no other definition arc. An
-    absent node's `None` read carries none either."""
+    absent node's `None` read includes none either."""
     return not any((arcs or {}).get(name) for name in _FIVE_TUPLE_PROPERTIES)
 
 
@@ -1903,10 +1903,10 @@ def _check_role_agreement(five_tuple: FiveTuple, members: Sequence[Member]) -> N
     a tie `elect_role_class` left standing.
 
     Call when no unresolved candidate can remove a survivor: after every candidate is
-    verified, or under a confirmed root, whose members hold exactly the `value`-bound
+    verified, or under a confirmed root, whose members have exactly the `value`-bound
     keys that no unresolved candidate can dominate. An unresolved candidate can still
     add a role set, so a disagreement among the survivors is certain either way, and
-    `undismissed_candidates` carries the candidates whose roles stay unread."""
+    `undismissed_candidates` includes the candidates whose roles stay unread."""
     role_sets = {frozenset(member.declared_roles) for member in members}
     if len(role_sets) > 1:
         raise MemberRoleDisagreement(
@@ -2035,7 +2035,7 @@ def _confirm_member(
     refs, so unbound unresolved markers fail. A constraint with multiple values passes its
     binding when any of them does, whatever their order. Every other check applies as well, so
     a candidate any of them rejects is rejected. One that would otherwise confirm yields no
-    member and carries its first multi-valued constraint (`_Confirmation.conflict`), which
+    member and includes its first multi-valued constraint (`_Confirmation.conflict`), which
     the walk settles after its final election (`_Confirmer.settle`).
 
     Check `typeOf` only when `trust_type_of=True`, on trusted winner re-reads.
@@ -2133,7 +2133,7 @@ def _reconcile_role_rejected(
     flow role key. A present role cannot be fabricated, so a member that reads
     role-bearing is trusted. Suspects exist only when some member covers `role_keys`,
     since otherwise coverage drops nothing. One batch read covers every suspect, whatever
-    their number: an empty arc is the ordinary state of a subject-only StatVar, so this read
+    their number: an empty arc is the ordinary state of a subject-only `StatVar`, so this read
     recovers an arc the first batch dropped. A suspect whose arc reads empty a second time
     stands as subject-only until `_settle_role_absence` reads it alone, and one that no
     longer confirms leaves the members. Return the members with each re-read one
@@ -2162,9 +2162,9 @@ def _reconcile_role_rejected(
 
 class _SingleReads:
     """Read arcs through `graph`, keeping what its reads of `properties` settle: each dcid's
-    latest single-dcid read (`arcs`), the dcids a read with no probe budget found no node for
+    latest single-dcid read (`arcs`), the dcids a read with no probe budget did not find any node for
     (`absent`), and the dcids any read showed a definition arc (`defined`). `budget_left`
-    holds the dcids a pass needed to read alone again and left past its budget
+    contains the dcids a pass needed to read alone again and left past its budget
     (`_reverify_antichain`), which `_rereadable` reads.
 
     A batch read can drop an arc and a single-dcid read does not, so a kept read settles a
@@ -2185,7 +2185,7 @@ class _SingleReads:
     def note(
         self, read: Mapping[str, Mapping[str, tuple[str, ...]] | None], *, probed: bool
     ) -> None:
-        """Record a read of `properties` made elsewhere; `probed` when it had no probe budget."""
+        """Record a read of `properties` made elsewhere. `probed` when it had no probe budget."""
         with self._lock:
             for dcid, arcs in read.items():
                 if arcs is None:
@@ -2271,7 +2271,7 @@ def _settle_role_absence(
     suspect has no read, the walk reads it alone together with the suspects after it that
     have none, 8 at a time (`_read_alone`), so a later election that still suspects one
     settles it from that read. `_ROLE_PROBE_BUDGET` is charged for each read a suspect then
-    uses, and holds room for the reads still among the suspects. A read a re-election clears
+    uses, and reserves room for reads that are still suspects. A read a re-election clears
     before any suspect uses it is not charged, and the pass sends at most 8 such reads past
     the budget. One that reads no node, like a winner `_reverify_antichain` sees vanish, is
     unsettled, and so is every suspect with no read once the budget is spent, which rests on
@@ -2340,7 +2340,7 @@ def _role_absence_suspects(
     open_role_keys: frozenset[str],
 ) -> list[str]:
     """Return the subject-only members whose place in the election would change if their
-    `observationProperties` arc held a role, fewest constraint keys first.
+    `observationProperties` arc had a role, fewest constraint keys first.
 
     They are the suspects of the election under `role_keys` and `open_role_keys`
     (`_election_suspects`). When an open key joined, the suspects of the election under
@@ -2366,12 +2366,12 @@ def _election_suspects(
     readings: Mapping[str, AbsentReading],
 ) -> list[Member]:
     """The subject-only members whose place in `election`, run over `members`, would
-    change if their `observationProperties` arc held a role.
+    change if their `observationProperties` arc had a role.
 
     When a subject-only member does not cover the election's keys and another member does,
     coverage drops it. A member any winner's constraint keys dominate
-    (`dominates_constraint_keys`) falls to that winner whatever it declares; every other
-    one is a suspect. When a subject-only member covers, which needs no role key or
+    (`dominates_constraint_keys`) falls to that winner whatever it declares. Every other
+    one is a suspect. When a subject-only member covers, which does not need any role key or
     `observationAbout` alone, a subject-only winner is a suspect once some member declares
     a role: declaring one would take it out of the class. A family in which every member
     reads subject-only offers the election no other class and yields no suspect, since
@@ -2422,7 +2422,7 @@ def _matches_five_tuple(
     arcs: Mapping[str, tuple[str, ...]], five_tuple: FiveTuple
 ) -> tuple[bool, bool]:
     """Return `(matches, absence_caused)`. For unresolved-denominator asks, an empty
-    denominator arc sets `absence_caused=True`; reverse filters establish value
+    denominator arc sets `absence_caused=True`. Reverse filters establish value
     presence, while candidate reads establish absence. `UNRESOLVED_NODE` is a value.
     Unresolved asks match only markers, and concrete dcids reject them;
     `_ProvisionalDenominatorReader` has already written the marker for a target typed
@@ -2455,7 +2455,7 @@ def _matches_five_tuple(
 
 def constraints_resolve(declared: Collection[str], constraints: Mapping[str, str]) -> bool:
     """Whether every constraint property in `declared`, the properties a member lists in
-    `constraintProperties`, carries a value in `constraints` that resolves to a node.
+    `constraintProperties`, includes a value in `constraints` that resolves to a node.
 
     The walk admits no member that declares a constraint property with no value, or whose
     value reads as `UNRESOLVED_NODE`, bound or not (`_confirm_member`). Search applies this
@@ -2587,7 +2587,7 @@ def electing_role_keys(
 
     `role_keys` are bound and `open_role_keys` open. An open key guides the election as a
     preference, and joins the bound keys only where the ids the bound keys alone elect
-    publish a series by it: one of those ids, or an id of `order` holding the constraint
+    publish an indicator by it: one of those ids, or an id of `order` with the constraint
     map of one, its role twin, places it. A by-creditor twin places an open creditor and
     displaces its total. A two-role id of other constraint values is a twin of no total,
     so it places nothing for a question the totals answer, and the key is set aside.
@@ -2619,12 +2619,12 @@ def admitting_roles(
     role_keys: Collection[str],
     readings: Mapping[str, AbsentReading],
 ) -> set[tuple[str, ...]]:
-    """Return the role tuples of the series the ids of `order` publish for a question that
+    """Return the role tuples of the indicator the ids of `order` publish for a question that
     binds `role_keys`: those of the ids `role_keys` alone elect, every id the election
-    leaves when it ties, and those of the ids of `order` that hold the constraint map of
+    leaves when it ties, and those of the ids of `order` that have the constraint map of
     one of them under another role set, its role twins.
 
-    A key one of these tuples places is one the ids hold a series by, so it joins an
+    A key one of these tuples places is one the ids have an indicator by, so it joins an
     election as an open key (`electing_role_keys`). Asked with no role key, they are the
     roles a dataset publishing the ids declares."""
     class_of = facts.class_of
@@ -2675,7 +2675,7 @@ def elect_role_class(
 
     `open_role_keys` join `role_keys` where the ids `role_keys` alone elect, or a role twin
     of one, place them, and are set aside otherwise (`electing_role_keys`).
-    `RoleClassElection.role_keys` holds the keys the election ran under. Role coverage
+    `RoleClassElection.role_keys` has the keys the election ran under. Role coverage
     runs first: an id whose roles do not place every key (`covers_role_keys`) is dropped.
     When no id covers them, every id stays, and the caller's reproducibility check names
     the roles no member declares. An identity that binds no role key is about its
@@ -2691,13 +2691,13 @@ def elect_role_class(
     Of the role sets the ids left declare, the smallest is elected when every other one
     contains it and the constraint keys of each id left that declares it are among those
     of each id left that declares another: an id declaring a role the keys do not ask for
-    leaves when ids with fewer roles and its own constraint keys can answer. A
-    by-creditor series with no total at its own constraint values leaves for the totals
-    that hold other values of the same keys, and answers once the creditor is bound. The
+    leaves when ids with fewer roles and its constraint keys can answer. A
+    by-creditor indicator with no total at its constraint values leaves for the totals
+    with other values of the same keys, and answers once the creditor is bound. The
     family is every covering id of the elected role set and the members are the antichain
     of the family alone, since an id of a role set the election does not read dominates
     nothing. Role sets none of which sits inside all the others all survive, as do nested
-    role sets whose ids hold other constraint keys: a series with fewer roles is the
+    role sets whose ids use other constraint keys: an indicator with fewer roles is the
     total of none that breaks down by another property. `tied` reports both. Nested role
     sets on other keys elect the smallest when twins prove it the totals
     (`_twin_proven_totals`): each id left that declares it displaced its twin, and no
@@ -2813,7 +2813,7 @@ def _twin_proven_totals(
     role_set: frozenset[str],
 ) -> bool:
     """Whether the survivors declaring `role_set` are totals their dataset publishes over
-    the roles the other survivors add, and those others are series it publishes only by
+    the roles the other survivors add, and those others are indicators it publishes only by
     those roles.
 
     Each survivor declaring `role_set` displaced a role twin among the ids elected over
@@ -2821,10 +2821,10 @@ def _twin_proven_totals(
     has a role twin among those ids, so none is a breakdown of a total the election reads.
     World Bank IDS publishes its recipient totals of disbursements by creditor type, debtor
     type, maturity, guarantee and netting, each beside its by-creditor twin, and two
-    by-creditor series keyed on the financing resource that hold one lender each, the
+    by-creditor indicator keyed on the financing resource that have one lender each, the
     International Monetary Fund and the International Development Association. A question
     binding the recipient alone elects the totals. One binding the creditor too elects the
-    lender's series, which alone place it. A recipient-only series with no twin proves no
+    lender's indicator, which alone place it. A recipient-only indicator with no twin proves no
     total, so a guaranteed debt total beside debt by creditor still ties."""
     displaced_maps = {facts.twin_of[dcid][0] for dcid in displaced}
     totals = False
@@ -2863,7 +2863,7 @@ def _elect(
     role_keys: frozenset[str],
     open_role_keys: frozenset[str] = frozenset(),
 ) -> RoleClassElection:
-    """Run `elect_role_class` over confirmed members, keyed by StatVar."""
+    """Run `elect_role_class` over confirmed members, keyed by `StatVar`."""
     by_dcid = {member.stat_var: member for member in members}
     return elect_role_class(
         {dcid: member.constraints for dcid, member in by_dcid.items()},
@@ -2876,7 +2876,7 @@ def _elect(
 
 
 def _sorted_members(members: Sequence[Member], kept: Sequence[str]) -> tuple[Member, ...]:
-    """Return the members named in `kept`, sorted by NFC-normalised StatVar."""
+    """Return the members named in `kept`, sorted by NFC-normalised `StatVar`."""
     by_dcid = {member.stat_var: member for member in members}
     return tuple(
         sorted(
@@ -2902,7 +2902,7 @@ def _minimal_antichain(
 
     An `unbound` slot selects the least-constrained member that covers it, while
     `set` expands across values. Equal key sets remain together because domination
-    requires a proper subset. The shared reducer preserves order and keys by StatVar."""
+    requires a proper subset. The shared reducer preserves order and keys by `StatVar`."""
     return _sorted_members(
         members,
         _elect(
@@ -2970,7 +2970,7 @@ def _reverify_antichain(
     so suspicious winners get a single-dcid fallback, a round's fallbacks read together
     (`_read_alone`). `_REPROBE_BUDGET` caps fallbacks, and excess winners are reported as
     inconsistent and noted in `_SingleReads.budget_left`. A winner whose re-read
-    carries a conflict (`_Confirmation.conflict`) leaves the antichain without a fallback.
+    includes a conflict (`_Confirmation.conflict`) leaves the antichain without a fallback.
 
     Re-reading only winners suffices: a dropped arc can create a wrongful winner,
     which a trusted read removes or replaces. Each round settles at least one

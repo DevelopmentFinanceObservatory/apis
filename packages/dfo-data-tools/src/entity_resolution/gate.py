@@ -1,6 +1,6 @@
 """Keep only resolvekit candidates named by the query, then rank the survivors.
 
-Each candidate uses its pack's normalizer. This prevents resolvekit's cross-pack preference for
+Each candidate uses its pack's normaliser. This prevents resolvekit's cross-pack preference for
 `RESOLVED` over `AMBIGUOUS` from discarding stronger listed matches. For “World Bank”, IBRD and
 IDA survive even when the geo pack's income-group result wins the merge.
 """
@@ -44,7 +44,7 @@ def _pack_normalize(resolver: Resolver, text: str, candidate: CandidateSummary) 
 def _listed_as(normalized_text: str, entity: EntityRecord) -> MatchedAs | None:
     """How `entity` lists the text: its canonical name, then a code, then any other name.
 
-    A text a record holds both as a code and as an alias (`KE` for Kenya) matches as `code`."""
+    A text a record has both as a code and as an alias (`KE` for Kenya) matches as `code`."""
     if normalized_text == entity.canonical_name_norm or any(
         normalized_text == name.value_norm and name.kind == _CANONICAL for name in entity.names
     ):

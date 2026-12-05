@@ -47,12 +47,12 @@ from dfo_platform.roles import RoleAxis
 
 @dataclass(frozen=True)
 class DeclaredParent:
-    """A parent code DFO declares in a code system whose graph enum holds none for `children`.
+    """A parent code DFO declares in a code system whose graph enum has none for `children`.
 
     The export writes it as a code row of the system with no `classificationCode`, named
     `name`, and gives each of `children` it as their parent, as a graph `specializationOf`
     arc would. `definition` is the sentence that says what the code means. While the graph
-    holds no node of `dcid`, the export writes this row. Once the graph enumerates a node of
+    has no node of `dcid`, the export writes this row. Once the graph enumerates a node of
     `dcid` whose children are exactly `children`, the graph's row is the parent, with the
     graph's name and definition, and the declaration may stay or go. A node of `dcid` with
     other children, or a graph parent of one of `children`, is refused
@@ -60,9 +60,9 @@ class DeclaredParent:
 
     `named_for` is the child whose measure the parent's name means, `None` when it means
     the sum alone. A part binding the parent states the children its data sums
-    (`search.engine.departures` `codes_summed`), unless that data holds `named_for` alone,
-    whose figures are what the name says. The engine reads `named_for` from this
-    declaration, so the declaration stays once the graph holds the parent.
+    (`search.engine.departures` `codes_summed`), unless that data has `named_for` alone,
+    whose numbers are what the name says. The engine reads `named_for` from this
+    declaration, so the declaration stays once the graph has the parent.
     """
 
     dcid: str
@@ -76,17 +76,17 @@ class DeclaredParent:
 class CodeSystemConfig:
     """One code system's graph enum and semantic declarations.
 
-    `enum_dcid` is the enumeration the system's codes are `typeOf`. The declaration carries it
+    `enum_dcid` is the enumeration the system's codes are `typeOf`. The declaration includes it
     as the system's graph id. `hierarchical` is derived from graph rows and checked against the expected value.
 
-    `declared_by_every_statvar_of` lists the provenances of the datasets whose every StatVar
-    declares this property. CRS StatVars all declare `crsPurpose`, `crsTypeOfFinance`, and
-    `crsTypeOfFlow`. Imputed multilateral StatVars all declare `crsPurpose`, `crsTypeOfFlow`, and
-    `dac2aAidType`, and none declares `crsTypeOfFinance`. IATI StatVars all declare the four CRS
-    systems and `iatiTransactionType`. DAC1 StatVars all declare `dac1AidType`
-    and no CRS code system, and DAC2a and DAC2b StatVars all declare their own table's aid type
+    `declared_by_every_statvar_of` lists the provenances of the datasets whose every `StatVar`
+    declares this property. CRS statistical variables all declare `crsPurpose`, `crsTypeOfFinance`, and
+    `crsTypeOfFlow`. Imputed multilateral statistical variables all declare `crsPurpose`, `crsTypeOfFlow`, and
+    `dac2aAidType`, and none declares `crsTypeOfFinance`. IATI statistical variables all declare the four CRS
+    systems and `iatiTransactionType`. DAC1 statistical variables all declare `dac1AidType`
+    and no CRS code system, and DAC2a and DAC2b statistical variables all declare their table's aid type
     (`dac2aAidType`, `dac2bAidType`) and no CRS code system. `crsCooperationModality` is
-    optional for older CRS StatVars. A dataset is enumerated only through systems that list it,
+    optional for older CRS statistical variables. A dataset is enumerated only through systems that list it,
     and the export checks every exported row against the listing.
 
     `plain_name` is the singular lowercase noun used after "any". `defaults` lists the
@@ -100,20 +100,20 @@ class CodeSystemConfig:
     `bound_code_names_measure` makes a code bound alone the answer's measure label, by its
     short name (`CodeSystemDeclaration.bound_code_names_measure`).
 
-    `classification_codes` says whether the enum's values carry a `classificationCode` arc,
+    `classification_codes` says whether the enum's values include a `classificationCode` arc,
     the publisher's code. The export refuses a value that breaks the declaration either way,
-    so a system's rows all carry a code (`CodeRow.code`) or none do. The climate policy
-    objectives are DFO's own values and no publisher codes them. `uncoded` lists the dcids of a
+    so a system's rows all include a code (`CodeRow.code`) or none do. The climate policy
+    objectives are DFO's values and no publisher codes them. `uncoded` lists the dcids of a
     system with `classification_codes=True` that the publisher left without a code. Such a row
-    exports with `code` `None` and must carry no `classificationCode`, and every other value of
-    the system must carry one. `declared_parents` lists the parent codes DFO declares where the
-    graph holds none (`DeclaredParent`). Each exports uncoded.
+    exports with `code` `None` and must have no `classificationCode`, and every other value of
+    the system must include one. `declared_parents` lists the parent codes DFO declares where the
+    graph has none (`DeclaredParent`). Each exports uncoded.
 
     `table_local` and `nested_within` reach the declaration when the index loads
     (`code_index.loader.parse_index`, `CodeSystemDeclaration.table_local`,
     `CodeSystemDeclaration.nested_within`), so a deploy changes them without a new release. The
     export and the loader refuse a `nested_within` pair naming a code the system does not
-    hold.
+    list.
     """
 
     code_system: str
@@ -149,7 +149,7 @@ _UNFCCC_BTR = "provenance/UNFCCCBiennialTransparencyReports"
 # whose `isPartOf` names it (`code_index.export.resolve_dataset_members`).
 _IATI = "dataset/InternationalAidTransparencyInitiative"
 
-# Codes only one dataset carries, which the scope conventions name through these constants.
+# Codes only one dataset includes, which the scope conventions name through these constants.
 CRS_PURPOSE_HEALTH = "CRSPurposeCode120"
 CRS_PURPOSE_REPRODUCTIVE_HEALTH = "CRSPurposeCode130"
 CRS_PURPOSE_EMERGENCY_RESPONSE = "CRSPurposeCode720"
@@ -165,32 +165,32 @@ IATI_DISBURSEMENT = "IATITransactionType3"
 IATI_EXPENDITURE = "IATITransactionType4"
 IATI_REIMBURSEMENT = "IATITransactionType7"
 IATI_EQUITY = "IATITransactionType8"
-# DFO's parent of IATI transaction types 3, 4, 7 and 8, the types whose StatVars state
-# `financialFlowType: Disbursement`, which the graph does not hold yet (`DeclaredParent`). Its
+# DFO's parent of IATI transaction types 3, 4, 7 and 8, the types whose statistical variables state
+# `financialFlowType: Disbursement`, which the graph does not have yet (`DeclaredParent`). Its
 # sum is the disbursement the CRS reports.
 IATI_DISBURSEMENTS_ALL = "IATITransactionTypeDisbursements"
 
-# The stacked composites of a donor's bilateral flows and its imputed share of multilateral
+# The stacked composites of a provider's bilateral flows and its imputed share of multilateral
 # spending (`COMPOSITES`): one over the CRS and ONE's imputed multilateral table, one over
-# DAC2a's own two lines.
+# DAC2a's two lines.
 CRS_INCLUSIVE = "provenance/ONEBilateralAndImputedMultilateral"
 DAC2A_INCLUSIVE = "provenance/ONEDAC2aBilateralAndImputedMultilateral"
 
 # DAC2a's total ODA read to its bilateral recipients alone (`COMPOSITES`).
 DAC2A_BILATERAL = "provenance/ONEDAC2aBilateral"
 
-# The DAC's published total of the multilateral organisations' own outflows, a provider of DAC1,
+# The DAC's published total of the multilateral organisations' outflows, a provider of DAC1,
 # DAC2a and DAC2b.
 DAC_MULTILATERALS = "DACMultilaterals"
 
-# Datasets whose StatVars declare no code system, so no code read reaches them. The export lists
-# every StatVar a series of theirs measures into `listed_statvars` (`listed_dcids`), each with
-# its series codes (`export_source_codes`).
+# Datasets whose statistical variables declare no code system, so no code read reaches them. The export lists
+# every `StatVar` an indicator of theirs measures into `listed_statvars` (`listed_dcids`), each with
+# its indicator codes (`export_source_codes`).
 LISTED_DATASETS: tuple[str, ...] = (_IDS, _WEO)
 
-# The unit a publisher's series code names, where the code pins one. The graph holds a StatVar's
-# codes as an unordered set and its units on facets, so it cannot say which code names which
-# unit; `export_source_codes` checks each row against the graph. The WEO rows copy the `unit`
+# The unit a publisher's indicator code names, where the code pins one. The graph has a `StatVar`'s
+# codes as an unordered set and its units on facets, so it cannot say which code identifies which
+# unit. `export_source_codes` checks each row against the graph. The WEO rows copy the `unit`
 # column of dfo-pipelines `dbt/seeds/imf/weo/weo_indicator_mapping.csv`: `NGDPD` and `NGDPDPC`
 # name `CurrencyUSD`, and `NGDP` and `NGDPPC` leave it empty, which the pipeline fills with each
 # country's national currency (identity v1's national-currency binding on the place observed).
@@ -201,8 +201,8 @@ SOURCE_CODE_UNITS: Mapping[tuple[str, str], UnitPin] = {
     (_WEO, "NGDPDPC"): "CurrencyUSD",
 }
 
-# IATI StatVars declare these codes for a transaction that states no purpose, flow, finance type
-# or modality. The CRS has no such code, so none carries a `classificationCode`.
+# IATI statistical variables declare these codes for a transaction that states no purpose, flow, finance type
+# or modality. The CRS has no such code, so none includes a `classificationCode`.
 _CRS_NOT_REPORTED_PURPOSE = "CRSPurposeCodeNotReported"
 _CRS_NOT_REPORTED_FLOW = "CRSTypeOfFlowNotReported"
 _CRS_NOT_REPORTED_FINANCE = "CRSTypeOfFinanceNotReported"
@@ -273,10 +273,10 @@ CODE_SYSTEMS: tuple[CodeSystemConfig, ...] = (
         no_vocabulary_terms=("non-concessional",),
         uncoded=frozenset({_CRS_NOT_REPORTED_FLOW}),
     ),
-    # Imputed multilateral and DAC2a StatVars carry `dac2aAidType`, and CRS StatVars do not. DAC2a
-    # aid types nest totals over their parts ("ODA grants" under "ODA"), and a net total holds
+    # Imputed multilateral and DAC2a statistical variables include `dac2aAidType`, and CRS statistical variables do not. DAC2a
+    # aid types nest totals over their parts ("ODA grants" under "ODA"), and a net total includes
     # gross parts and the repayments netted off them, so siblings neither sum nor exclude the
-    # parent. Every imputed row holds the one root code its table's invariant names.
+    # parent. Every imputed row has the one root code its table's invariant names.
     CodeSystemConfig(
         code_system="dac2aAidType",
         enum_dcid="DAC2aAidTypeEnum",
@@ -287,7 +287,7 @@ CODE_SYSTEMS: tuple[CodeSystemConfig, ...] = (
         declared_by_every_statvar_of=(_IMPUTED_MULTILATERAL_SECTORS, DAC2A),
         plain_name="aid type",
         # A DAC2a question that names no aid type asks about total ODA. The imputed table's
-        # slot holds its invariant code alone, so the default binds nothing there.
+        # slot has its invariant code alone, so the default binds nothing there.
         defaults=(
             DeclaredDefault(
                 code=DAC2A_TOTAL_ODA,
@@ -325,7 +325,7 @@ CODE_SYSTEMS: tuple[CodeSystemConfig, ...] = (
         ),
     ),
     # DAC2b flow types nest totals over their parts (OOF under official non-concessional
-    # flows), and a net total holds gross parts and the repayments netted off them, so siblings
+    # flows), and a net total includes gross parts and the repayments netted off them, so siblings
     # neither sum nor exclude the parent.
     CodeSystemConfig(
         code_system="dac2bAidType",
@@ -336,8 +336,8 @@ CODE_SYSTEMS: tuple[CodeSystemConfig, ...] = (
         absent_reading="not_declared",
         declared_by_every_statvar_of=(_DAC2B,),
         plain_name="official flow type",
-        # A DAC2b question that names no flow type asks about the net total, the one root
-        # holding every other code but interest received. The table publishes it net alone.
+        # A DAC2b question that names no flow type asks about the net total, the root
+        # that includes every code except interest received. The table publishes it net alone.
         defaults=(
             DeclaredDefault(
                 code="DAC2bAidType296",
@@ -350,9 +350,9 @@ CODE_SYSTEMS: tuple[CodeSystemConfig, ...] = (
             ),
         ),
     ),
-    # Every climate finance StatVar states its objective: the total
+    # Every climate finance `StatVar` states its objective: the total
     # (`ClimateChangePolicyObjective`) or one of the parts under it, adaptation only,
-    # mitigation only, cross-cutting and unspecified, which add up to it. A total holds its
+    # mitigation only, cross-cutting and unspecified, which add up to it. A total has its
     # parts, so siblings neither exclude the parent nor sum in a rollup beside it. DFO mints
     # the objectives, so no publisher codes them.
     CodeSystemConfig(
@@ -378,12 +378,12 @@ CODE_SYSTEMS: tuple[CodeSystemConfig, ...] = (
         ),
         classification_codes=False,
     ),
-    # Every IATI StatVar states the IATI transaction type its figures record: an outgoing
+    # Every IATI `StatVar` states the IATI transaction type its numbers record: an outgoing
     # commitment (2), a disbursement (3), an expenditure (4), a reimbursement (7), a purchase
     # of equity (8) or a credit guarantee (10). The types are distinct transactions, so a sum
-    # across them adds no amount twice. `IATI_DISBURSEMENTS_ALL` is the parent of types 3, 4, 7
+    # across them does not add any amount twice. `IATI_DISBURSEMENTS_ALL` is the parent of types 3, 4, 7
     # and 8, the four that state `financialFlowType: Disbursement`, so a part binding it reads
-    # their StatVars and sums them, the disbursement the CRS reports.
+    # their statistical variables and sums them, the disbursement the CRS reports.
     CodeSystemConfig(
         code_system="iatiTransactionType",
         enum_dcid="IATITransactionTypeEnum",
@@ -400,7 +400,7 @@ CODE_SYSTEMS: tuple[CodeSystemConfig, ...] = (
         bound_code_names_measure=True,
         # "disbursements" names the CRS measure, so it is no synonym of type 3, and a part
         # saying it binds the disbursements parent through this default, as does a part naming
-        # no transaction type. Type 3 alone takes IATI's own words ("transaction type 3").
+        # no transaction type. Type 3 alone takes IATI's words ("transaction type 3").
         defaults=(
             DeclaredDefault(
                 code=IATI_DISBURSEMENTS_ALL,
@@ -417,10 +417,10 @@ CODE_SYSTEMS: tuple[CodeSystemConfig, ...] = (
                 ),
             ),
         ),
-        # The export writes this parent while the graph holds no disbursements node. A graph
+        # The export writes this parent while the graph has no disbursements node. A graph
         # node of the same dcid over types 3, 4, 7 and 8 takes its place, and one over other
         # children is refused (`export.DECLARED_PARENT_IN_GRAPH`). IATI gives the sum no
-        # code, so a graph node of it carries none (`uncoded`).
+        # code, so a graph node of it includes none (`uncoded`).
         uncoded=frozenset({IATI_DISBURSEMENTS_ALL}),
         declared_parents=(
             DeclaredParent(
@@ -437,7 +437,7 @@ CODE_SYSTEMS: tuple[CodeSystemConfig, ...] = (
                     " reimbursements and purchases of equity together, the four IATI"
                     " transaction types that record funds placed at a recipient's disposal."
                 ),
-                # The IATI Standard calls type 3 alone a disbursement, so a sum holding any
+                # The IATI Standard calls type 3 alone a disbursement, so a sum with any
                 # other type, such as a publisher filing expenditure alone, says so.
                 named_for=IATI_DISBURSEMENT,
             ),
@@ -446,16 +446,16 @@ CODE_SYSTEMS: tuple[CodeSystemConfig, ...] = (
 )
 
 
-# One declaration per published table. CRS commitments and some disbursement purpose codes carry
+# One declaration per published table. CRS commitments and some disbursement purpose codes include
 # explicit zero rows, so a missing row for those cells reads as zero, and the imputed sectors table
 # reads the same way. DAC1, DAC2a and DAC2b read a missing row as unknown, the reading for a table
 # with no zero-row evidence. A question answers from the imputed table only when it names the
 # table, or names or ranks a breakdown such as a sector that no other table of its measure
 # offers, so DAC2a's imputed multilateral line answers the rest (`phase_rank_bind._without_unasked_opt_in`).
 # Of two tables that can serve one family, the lower rank serves it. DAC1, DAC2a and DAC2b
-# share the CRS five-tuples under their own codes (`dac1AidType`, `dac2aAidType`,
+# share the CRS five-tuples under their codes (`dac1AidType`, `dac2aAidType`,
 # `dac2bAidType`), and DAC2a's one `attributedAmount` row declares fewer properties than the
-# imputed rows, so each forms families of its own (`CodeIndex.family_of`) and its rank orders it
+# imputed rows, so each forms a separate family (`CodeIndex.family_of`) and its rank orders it
 # against no other table. Every imputed row is an ODA flow of the imputed multilateral aid type,
 # declared as invariants the loader checks against every row. Each of the five is a table a
 # provider reports, so each gives the provider's account of a flow. Every row of the CRS is a
@@ -468,25 +468,25 @@ CODE_SYSTEMS: tuple[CodeSystemConfig, ...] = (
 # `attributedAmount` row, imputed multilateral aid, and DAC1, whose aid types split bilateral
 # from multilateral, state nothing. "Multilateral" names a party of DAC2a and DAC2b
 # (`DatasetDeclaration.party_words`): their provider `DACMultilaterals` is the DAC's published
-# total of the multilateral organisations' own outflows, so a DAC2a or DAC2b `amount` row to a
+# total of the multilateral organisations' outflows, so a DAC2a or DAC2b `amount` row to a
 # country is multilateral where its provider is that total. DAC1, whose aid type 2000 codes the
-# word as donors' contributions, the CRS and the imputed table name no party. The three
-# climate finance tables declare `climatePolicyObjective`, so they form families of their own
+# word as providers' contributions, the CRS and the imputed table name no party. The three
+# climate finance tables declare `climatePolicyObjective`, so they form separate families
 # and their ranks order them against each other alone. ONE Data Climate Finance answers a
-# climate question that names no table. The OECD's CRDF figures are a second facet of ONE
-# Data's commitment series, and the UNFCCC reports give each party's own totals by its own
+# climate question that names no table. The OECD's CRDF numbers are a second facet of ONE
+# Data's commitment indicator, and the UNFCCC reports give each party's totals by its own
 # method, so each answers only a question that names it. ONE Data Climate Finance and the CRDF
 # count every official provider's climate finance, other official flows as well as ODA, so
 # "aid", "ODA" and "official development assistance" name their rows loosely. A part
 # answering from either reads the word and says the figure is wider than aid alone
-# (`DatasetDeclaration.noted_words`). A UNFCCC report totals what its party counts by its own
-# method, which can reach past official finance, so no one note holds and the words stay
+# (`DatasetDeclaration.noted_words`). A UNFCCC report totals what its party counts by its
+# method, which can reach past official finance, so no single note applies and the words stay
 # unread there. IATI is one graph Dataset whose member provenances are its publishers, each a
-# provider giving its own account of its transactions. Like the CRS it is a register of
+# provider giving its account of its transactions. Like the CRS it is a register of
 # transactions, in which no published transaction is a reported zero, so a missing row reads
 # as zero: UNFPA and UNRWA publish expenditure alone, and a sum over transaction types counts
-# their absent disbursements as nothing. Its StatVars share the CRS five-tuples but also
-# declare `iatiTransactionType`, so they form families of their own. It answers a question
+# their absent disbursements as nothing. Its statistical variables share the CRS five-tuples but also
+# declare `iatiTransactionType`, so they form separate families. It answers a question
 # that names it, or names a transaction type no other table offers.
 _AID_WORDS = ("aid", "oda", "official development assistance")
 
@@ -643,8 +643,8 @@ DATASETS: tuple[DatasetDeclaration, ...] = (
         absent_observation="zero",
         account="provider",
         rank=80,
-        # Each member is an organisation reporting its own transactions, so one flow can
-        # appear as a donor's disbursement and again as the implementer's expenditure.
+        # Each member is an organisation reporting its transactions, so one flow can
+        # appear as a provider's disbursement and again as the implementer's expenditure.
         members_report_overlapping_accounts=True,
         default_after_others=True,
     ),
@@ -653,7 +653,7 @@ DATASETS: tuple[DatasetDeclaration, ...] = (
 
 # The quantities several datasets publish (`Quantity`). The CRS, DAC1, DAC2a and DAC2b are the
 # OECD's reports of official flows, and IATI's publishers report the same flows transaction by
-# transaction under the CRS codes, each publisher filing its own account. DAC2a publishes
+# transaction under the CRS codes, each publisher filing its account. DAC2a publishes
 # official development assistance alone, and DAC2b official non-concessional flows alone.
 QUANTITIES: tuple[Quantity, ...] = (
     Quantity(
@@ -669,27 +669,27 @@ QUANTITIES: tuple[Quantity, ...] = (
 )
 
 
-# The provenances declared as composites of other tables' series (`CompositeDeclaration`). The
-# graph holds no node for either: the mint composes each from its components' frames
+# The provenances declared as composites of other tables' indicators (`CompositeDeclaration`). The
+# graph has no node for either: the mint composes each from its components' frames
 # (`code_index.composites`, `materialise.composite`).
 #
-# A donor's spending including its imputed share of multilateral spending stacks the CRS's
+# A provider's spending including its imputed share of multilateral spending stacks the CRS's
 # bilateral flows and the imputed multilateral sectors table on the same years. The imputed
-# component binds its table, the one imputed multilateral aid type every imputed row holds, and
+# component binds its table, the one imputed multilateral aid type every imputed row has, and
 # the measure the table publishes it under, and leaves out the modality and type-of-finance
 # slots its rows do not declare. The imputed table reads a missing row as zero, so inside the
 # years both tables cover a recipient the CRS serves and the imputed table does not gets an
 # imputed zero row. The CRS's absence is left unfilled: the composite then equals bilateral plus
 # imputed on every year it serves.
 #
-# DAC2a's own total ODA (aid type 206) stacks on its imputed multilateral ODA (aid type 106)
-# for the same donors and recipients. DAC2a publishes the imputed line as gross disbursements
+# DAC2a's total ODA (aid type 206) stacks on its imputed multilateral ODA (aid type 106)
+# for the same providers and recipients. DAC2a publishes the imputed line as gross disbursements
 # alone, an estimate that is neither gross nor net in substance, and the convention adds it to
 # total ODA on either basis, so the imputed component reads the gross line whatever basis the
-# composite asks for. Both components read DAC2a, so each binds its own aid type, and a row's
+# composite asks for. Both components read DAC2a, so each binds its aid type, and a row's
 # aid type names the one component it belongs to (`code_index.composites.component_of`).
 # DAC2a reads a missing row as unknown, so the imputed component writes no zero rows.
-# A groupby sum then serves, for a cell holding one of the two lines, the line it holds
+# A groupby sum then serves, for a cell with one of the two lines, that line
 # (`code_index.composites.components_sum`).
 #
 # The OECD headline ODA splices DAC1's net flows to 2017 and its grant equivalents from 2018,
@@ -776,15 +776,15 @@ COMPOSITES: tuple[CompositeDeclaration, ...] = (
 
 
 # The kind each graph type gives a party of a declared dataset (`code_index.types.party_kind`).
-# Every type a donor or recipient of a declared or listed dataset carries is named here. The export refuses
+# Every type a provider or recipient of a declared or listed dataset includes is named here. The export refuses
 # a party with a type this table does not name, or whose types give it no single kind. A type
-# mapped to `None` names no kind of its own and sits beside a type that does: `Place` beside
+# mapped to `None` has no kind; a second type supplies one: `Place` beside
 # `Country` (India), `ProvisionalNode` beside `Organization` (IDA), `LendingEntityEnum` beside
 # `Organization` (EUROFIMA), the administrative types beside `Country` (Hong Kong, Mayotte). IDS
 # publishes World Bank regions ("Sub-Saharan Africa, excluding high income") and lending groups
-# ("IDA total") as debtors beside the countries they hold, and its unidentified creditors
-# ("bondholders", "multiple lenders") as creditors that hold no other creditor's figures. IATI
-# gives each publisher its own unresolved party (`IATIUnresolvedParty/fcdo`) for the provider
+# ("IDA total") as debtors beside the countries they group, and its unidentified creditors
+# ("bondholders", "multiple lenders") as creditors that have no other creditor's numbers. IATI
+# gives each publisher its unresolved party (`IATIUnresolvedParty/fcdo`) for the provider
 # organisations it names that resolve to no node.
 PARTY_TYPE_KINDS: Mapping[str, PartyKind | None] = {
     "Country": "party",
@@ -814,9 +814,9 @@ PARTY_TYPE_KINDS: Mapping[str, PartyKind | None] = {
 class KindOverride:
     """The kind one party takes in place of its graph types' kind, and why.
 
-    `datasets` are the provenances the override holds in, each publishing the party; in every
-    other dataset the party keeps its types' kind (`PartyRow.dataset_kinds`). `None` holds it in
-    every dataset. `reviewed` are the provenances publishing the party whose figures the override
+    `datasets` lists the provenances where the override applies, each publishing the party; in every
+    other dataset the party keeps its types' kind (`PartyRow.dataset_kinds`). With `datasets=None`, it applies in
+    every dataset. `reviewed` are the provenances publishing the party whose numbers the override
     was checked against, `datasets` among them; the export refuses a scoped override whose party
     another dataset publishes, so a dataset that starts publishing it is reviewed first."""
 
@@ -828,20 +828,20 @@ class KindOverride:
 
 # The parties whose kind differs from what their graph types give. An organisation is typed
 # `Organization` and so reads as a `party`, yet DAC2A and DAC2B publish a group of organisations
-# beside its members, so a sum across donors counts the members twice. A row stands when, in every
+# beside its members, so a sum across providers counts the members twice. A row stands when, in every
 # year the group reports (1960 to 2024), its gross and net disbursements equal the sum of its
 # members' within one dollar per member: DAC2A's ODA (aid type 206) and DAC2B's total (aid type
 # 972), at DACAllRecipients and, wherever the group reports there, at Bangladesh, Ethiopia, India
-# and Kenya. A search over every subset of the other donors' gross disbursements at
-# DACAllRecipients, for each of the 122 organisation donors of the two datasets, finds a sum for
+# and Kenya. A search over every subset of the other providers' gross disbursements at
+# DACAllRecipients, for each of the 122 organisation providers of the two datasets, finds a sum for
 # these four and for the IMF only.
 #
-# An override holds in the datasets it names, and a party keeps its types' kind in the others.
-# The IMF reports alone in 1977 to 1981 (Kenya 1977: 6.0m; Bangladesh 1977: 15.6m in DAC2A gross
-# ODA), so it is no sum of its trust funds and holds no row. Each IMF trust fund equals the IMF in
-# every year and series it reports in DAC2A and DAC2B, so there it is a `total` that the IMF's own
+# An override applies in the datasets it names, and a party keeps its types' kind in the others.
+# The IMF reports alone in 1977 to 1981 (Kenya 1977: 6.0m. Bangladesh 1977: 15.6m in DAC2A gross
+# ODA), so it is no sum of its trust funds and has no row. Each IMF trust fund equals the IMF in
+# every year and indicator it reports in DAC2A and DAC2B, so there it is a `total` that the IMF's own
 # row already counts. The CRS publishes both trust funds and never the IMF, so there each stays a
-# `party` and a sum of CRS donors keeps the IMF's figures. DAC2A publishes the Concessional Trust
+# `party` and a sum of CRS providers keeps the IMF's numbers. DAC2A publishes the Concessional Trust
 # Funds and not the Resilience and Sustainability Trust, and DAC2B the reverse, so each override
 # names the one dataset that publishes it beside the IMF.
 PARTY_KIND_OVERRIDES: Mapping[str, KindOverride] = {
@@ -880,7 +880,7 @@ PARTY_KIND_OVERRIDES: Mapping[str, KindOverride] = {
 
 @dataclass(frozen=True)
 class TotalGroup:
-    """The group one total holds, as search names the group, and how it holds it.
+    """The group a total covers, as Search names it, and how it is represented.
 
     With `sums_members` true the total equals the sum of the group's members plus
     `residuals`, the residuals it counts beside them, sorted. With `sums_members` false the
@@ -900,26 +900,26 @@ def _unallocated(*regions: str) -> tuple[str, ...]:
     return tuple(sorted(f"DAC{region}Unallocated" for region in regions))
 
 
-# The group each total holds, as search names the group: a graph place, or a resolver group's
+# The group each total covers, as search names the group: a graph place, or a resolver group's
 # dcid (`entity_resolution.regions.identity_to_dcid`). The graph links no total to its group, so
-# this table is reviewed by hand. A row holds its group in one of two ways. A summing row
+# this table is reviewed by hand. A row has its group in one of two ways. A summing row
 # (`sums_members` true) stands when, in every year from 2000 to 2023, the total equals the sum of
 # the group's members plus the residuals the row counts beside them: France's DAC2A ODA
-# disbursements for the recipient totals, DAC1 ODA by donor for the donor ones. A published row
+# disbursements for the recipient totals, DAC1 ODA by provider for the provider ones. A published row
 # (`sums_members` false) names the figure the source publishes for a group whose members' sum
 # differs from it, and counts no residuals: DAC countries, total, which DAC1, DAC2A and DAC2B
-# publish as a donor, differs from the sum over the DAC's members where members report late.
+# publish as a provider, differs from the sum over the DAC's members where members report late.
 # A continent's residuals include those of its subregions ("South of Sahara, unallocated by
 # country" within Africa). The DAC regions whose members differ from the graph's places (Asia,
-# Europe, North and South of Sahara, among others) hold resolvekit's DAC region groups, which
-# list the DAC's own members. A region already keyed to a graph place stays there, since a total
-# holds one group. The East African Community and the Indus Basin count inside DAC's Eastern
+# Europe, North and South of Sahara, among others) include resolvekit's DAC region groups, which
+# list the DAC's members. A region already keyed to a graph place stays there, since a total
+# has one group. The East African Community and the Indus Basin count inside DAC's Eastern
 # Africa and South and Central Asia, but they are parties, not residuals, and their amounts stop
-# before 1994, so no row counts them. Totals that hold no group: DAC's lower and upper middle
+# before 1994, so no row counts them. Totals that have no group: DAC's lower and upper middle
 # income and small island states totals differ from the sums over the resolver's members, and
 # Northern America has no amounts after 1996. DAC countries, total, alone declares providers
 # (`TotalGroup.declares_providers`). The non-DAC providers' total and the G7's declare none, so
-# those providers fall to the coverage rule: the non-DAC group holds major recipients such as
+# those providers fall to the coverage rule: the non-DAC group has major recipients such as
 # Iraq and Timor-Leste, whose question named without a direction is about the aid they receive.
 TOTAL_GROUPS: Mapping[str, TotalGroup] = {
     "DACAfrica": TotalGroup(
@@ -1013,17 +1013,16 @@ TOTAL_GROUPS: Mapping[str, TotalGroup] = {
     "WorldBankLowIncome": TotalGroup("groups/WB.IncomeGroup.Low"),
 }
 
-# The private providers of development finance, by OECD donor code (`dacCode` in the graph) and the
-# party each code names. The OECD donor code list
-# (`dfo-pipelines/dbt/seeds/oecd/dac_codelists/dac_donor_code_codelist.csv`) types 48 donors
+# Private providers of development finance by `dacCode` and party. The OECD DAC codelist
+# (`dfo-pipelines/dbt/seeds/oecd/dac_codelists/dac_donor_code_codelist.csv`) types 48 providers
 # `Private donor`, codes 1601 to 1650, and the graph types them `Organization` like any
 # multilateral, so the table is the only record of the grouping until the ontology types them. A
-# listed party takes the class `private` (`PartyRow.party_class`); every other party is `official`.
+# listed party takes the class `private` (`PartyRow.party_class`). Every other party is `official`.
 # A listed party keeps the kind `party` its types give. 46 of the 48 codes name a
 # party a declared dataset publishes. Code 1645 (CHANEL Foundation) has no graph node, and 1649
 # (`NovoNordiskFoundation`) has one that no dataset publishes;
 # `code_index.export._check_private_providers` aborts the export when either, or any other code
-# from 1601 to 1699, reaches a published donor unlisted.
+# from 1601 to 1699, reaches a published provider unlisted.
 # Code 1014 (Private Infrastructure Development Group) is a multilateral on the same list and stays
 # `official`; the Postcode Lottery Group (20035) stays a `total` override, and its five national
 # lotteries are `private`.
@@ -1079,10 +1078,10 @@ PRIVATE_PROVIDERS: Mapping[int, str] = {
 
 @dataclass(frozen=True)
 class WholeWindow:
-    """What a total holds in one dataset: every party of the classes in `covers` on its axis, from
+    """What a total covers in one dataset: every party of the classes in `covers` on its axis, from
     `first_year` through the last year the dataset publishes the total, or in every year it
     publishes it when `first_year` is `None` (`code_index.types.WholeMarker`). The export reads
-    the last year from the release's series coverage (`graph_release.dfo`), so the window grows
+    the last year from the release's indicator coverage (`graph_release.dfo`), so the window grows
     as the dataset adds years."""
 
     covers: tuple[PartyClass, ...]
@@ -1091,34 +1090,34 @@ class WholeWindow:
 
 @dataclass(frozen=True)
 class WholePopulationTotal:
-    """A total that holds a whole population on `axis`, with the datasets where it does: in
+    """A total that has a whole population on `axis`, with the datasets where it does: in
     each it covers every party of the classes its window names (`WholeWindow.covers`), so it
-    and the sum of those parties count the same population. A total that holds a named group
+    and the sum of those parties count the same population. A total that has a named group
     and not a whole class is a containing total (`ContainingTotal`).
 
-    `datasets` maps a provenance to what the total holds there. A dataset that publishes the total
+    `datasets` maps a provenance to which parties the total covers there. A dataset that publishes the total
     and is not named reads it as an ordinary total. `reason` states the composition check and the
-    figures it found."""
+    numbers it found."""
 
     axis: RoleAxis
     datasets: Mapping[str, WholeWindow]
     reason: str
 
 
-# The totals that hold a whole population on their axis, per dataset: in a named dataset the total
+# The totals that have a whole population on their axis, per dataset: in a named dataset the total
 # covers every party of the classes given on its axis, so a sum of those parties and the total count
 # the same population. The published figure can still differ from the sum of the listed members,
 # by late reporters for example, as the DACOfficialDonors paragraph below records. The index
 # loader checks that no two markers cover a class in common on one dataset and axis, and the frame
-# cells mark a total whole (in the window's years, in the named dataset). A dataset is named when the total's composition check holds
+# cells mark a total whole (in the window's years, in the named dataset). A dataset is named when the total's composition check passes
 # there, from the first year given through the last year the dataset publishes the total, or in
 # every year it publishes it when no first year is given. The checks read the dev graph on
-# coverage build 20261013T115221Z-ab2a6880. A party sum is the sum of the official party donors'
-# own rows, and a component with no row in a year counts zero.
+# coverage build 20261013T115221Z-ab2a6880. A party sum is the sum of the official party providers'
+# rows, and a component with no row in a year counts zero.
 #
 # DACOfficialDonors equals DACCountriesTotal + DACNonDACCountries + DACMultilaterals to the dollar
 # in every year it is published, 1960 to 2024, at Bangladesh, Ethiopia, India and Kenya, in DAC2A
-# (aid type 206) and DAC2B (aid type 972). The sum of the official party donors differs from the total by
+# (aid type 206) and DAC2B (aid type 972). The sum of the official party providers differs from the total by
 # what late reporters leave out (Ethiopia 2021: 4,267.6m against 4,250.8m). The total has no row
 # at DACAllRecipients in either dataset.
 #
@@ -1126,7 +1125,7 @@ class WholePopulationTotal:
 # India or Kenya, 1960 to 2024). It equals the sum of the PRIVATE_PROVIDERS rows to the dollar in
 # every year at Ethiopia, Kenya and India (Ethiopia 2021: 310.8m).
 #
-# DACAllRecipients is published in DAC2A and DAC2B and holds in DAC2A alone. The sum of its official
+# DACAllRecipients is published in DAC2A and DAC2B but is a whole total in DAC2A alone. The sum of its official
 # and residual recipients equals the total from 1984 to 2024 for France, the United States,
 # Germany, Japan, the United Kingdom, IDA and the EU institutions, except in Japan 1988 (members
 # 19.5m above the total, 0.19%), Germany 2002 (14.8m, 0.22%) and France 2008 (0.04m), which are
@@ -1135,8 +1134,8 @@ class WholePopulationTotal:
 # developing-country population, so the window starts in 1984. The export ends the window in the
 # last year DAC2A publishes the total, so a year after 2024 joins it without a composition check:
 # the check covers 1984 to 2024 alone. In DAC2B the check fails in nearly every year for every
-# DAC donor checked, because DAC2B publishes regional totals with no country rows for most donors
-# (France 2020: 965.1m at DACAllRecipients against 77.9m of residual rows and no country row;
+# DAC provider checked, because DAC2B publishes regional totals with no country rows for most providers
+# (France 2020: 965.1m at DACAllRecipients against 77.9m of residual rows and no country row.
 # Japan 2020: short by 8.6bn), so DAC2B is not named.
 WHOLE_POPULATION_TOTALS: Mapping[str, WholePopulationTotal] = {
     "DACAllRecipients": WholePopulationTotal(
@@ -1170,9 +1169,9 @@ WHOLE_POPULATION_TOTALS: Mapping[str, WholePopulationTotal] = {
 @dataclass(frozen=True)
 class ContainingTotal:
     """A published group total that Search binds on a flow side a question leaves open, in the
-    one dataset that publishes it there. It holds the members of the group `TOTAL_GROUPS` gives
+    one dataset that publishes it there. It has the members of the group `TOTAL_GROUPS` gives
     it, which the membership registry lists, and not every party of a class, so it is no
-    whole-population total (`WholePopulationTotal`): other parties the dataset holds on the
+    whole-population total (`WholePopulationTotal`): other parties the dataset has on the
     side stay outside it. `reason` states why the total contains a part on that side."""
 
     total: str
@@ -1180,9 +1179,9 @@ class ContainingTotal:
 
 
 # The total each dataset serves on a flow side the question leaves open, by dataset and axis
-# (`search.engine.region.whole_totals.containing_reading`). DAC1 publishes donor totals for
-# DAC countries, non-DAC countries, multilaterals and official donors. The DAC countries'
-# total is the one a DAC member's figure sits in: a sum over every donor would count each
+# (`search.engine.region.whole_totals.containing_reading`). DAC1 publishes provider totals for
+# DAC countries, non-DAC countries, multilaterals and official providers. The DAC countries'
+# total is the one a DAC member's figure sits in: a sum over every provider would count each
 # multilateral's outflows on top of the members' core contributions to it, which DAC1's
 # total ODA already counts.
 CONTAINING_TOTALS: Mapping[tuple[str, RoleAxis], ContainingTotal] = {
@@ -1213,8 +1212,8 @@ DAC_RECIPIENT_LIST_DATASETS: tuple[str, ...] = (
 
 # Whole totals read as one population under a phrase. The members cover disjoint classes of party
 # and are published together in one dataset (`code_index.loader._check_whole_totals`). Official
-# plus private donors is 4,578.4m for Ethiopia 2021 (4,267.6m and 310.8m). "All donors" and
-# "every donor" name the same population as "all donors including private"; the first phrase
+# plus private providers is 4,578.4m for Ethiopia 2021 (4,267.6m and 310.8m). `All donors` and
+# `every donor` name the same population as `all donors including private`. The first phrase
 # labels it.
 WHOLE_TOTAL_SETS: tuple[WholeTotalSet, ...] = (
     WholeTotalSet(
@@ -1237,7 +1236,7 @@ WHOLE_TOTAL_SETS: tuple[WholeTotalSet, ...] = (
 
 # Axis order controls partition election.
 # `measuredProperty` is the basis axis, and either basis value generalises.
-# `label` names an axis the graph gives no plain name for, as a description's dimension.
+# `label` names an axis the graph does not give any plain name for, as a description's dimension.
 MEASURE_AXES: tuple[MeasureAxis, ...] = (
     MeasureAxis(
         axis="populationType",
@@ -1288,10 +1287,10 @@ class MeasureValueText:
     lookup. `amount` keeps a display label but skips text indexing because queries use it as a
     determiner. `same_reading_as` names the canonical value of an alias dcid. Query text naming
     the alias resolves to the canonical value, so authored synonyms belong on the canonical one.
-    `named_by` are further texts that name the value wherever a text holds one as a run of
+    `named_by` are further texts that name the value wherever a text has one as a run of
     words, beside its whole names, when Search asks which basis values a phrase names
     (`qualifier_match.measure_values_named`). The qualifier matcher reads no `named_by` text,
-    so one takes no span from a code that reads it.
+    so one does not take any span from a code that reads it.
     """
 
     label: str | None = None
@@ -1303,7 +1302,7 @@ class MeasureValueText:
 
 # Text overrides merge into measure rows.
 # Unmapped dcids keep graph names and aliases, and stay matchable.
-# A text names a value when it holds a whole name of the value (its label, a synonym or a
+# A text names a value when it has a whole name of the value (its label, a synonym or a
 # graph name) or one of its `named_by` texts as a run of words
 # (`qualifier_match.measure_values_named`).
 MEASURE_VALUE_TEXT: Mapping[str, MeasureValueText] = {
@@ -1335,7 +1334,7 @@ MEASURE_VALUE_TEXT: Mapping[str, MeasureValueText] = {
     # synonym the bare verb would read in any question using "attributed to" ("deaths
     # attributed to air pollution") and warn that it was not applied. "Imputed multilateral"
     # is the name DAC2a's imputed multilateral ODA and the imputed multilateral commitments
-    # give the measure; as a synonym it would take "imputed" from DAC2aAidType106 in "imputed
+    # give the measure. As a synonym it would take "imputed" from DAC2aAidType106 in "imputed
     # multilateral aid". Both name the value only for the declared basis preference.
     "attributedAmount": MeasureValueText(
         synonyms=("attributed aid", "attributed to donors"),
@@ -1343,8 +1342,8 @@ MEASURE_VALUE_TEXT: Mapping[str, MeasureValueText] = {
     ),
 }
 
-# Values exported whether or not a CRS StatVar row carries them. The price bases below are
-# carried by World Bank, IMF and DC-native series outside the index, and a query names them.
+# Values exported whether or not a CRS `StatVar` row includes them. The price bases below are
+# carried by World Bank, IMF and DC-native indicators outside the index, and a query names them.
 DECLARED_MEASURE_VALUES: Mapping[str, tuple[str, ...]] = {
     "measurementQualifier": ("InflationAdjusted", "PurchasingPowerParity", "RealValue"),
 }
@@ -1354,8 +1353,8 @@ DECLARED_MEASURE_VALUES: Mapping[str, tuple[str, ...]] = {
 # Qualifier matching uses text alone, so `aid` would bind ODA for any phrase containing it.
 # `when_named=("aid",)` handles `aid` as the extracted variable when the flow slot is open and
 # qualifier matching leaves the slot unmatched or ambiguous.
-# "Imputed" names DAC2a's imputed multilateral line when the query holds no longer label of it
-# ("imputed aid from Norway"), so DAC1's donor totals, which read nothing, do not cover it.
+# "Imputed" names DAC2a's imputed multilateral line when the query has no longer label of it
+# ("imputed aid from Norway"), so DAC1's provider totals, which read nothing, do not cover it.
 CODE_SYNONYMS: Mapping[str, tuple[str, ...]] = {
     # DFO convention: "reproductive health" means the whole sector 130 (population policies and
     # reproductive health), broader than 13020 "reproductive health care".
@@ -1377,7 +1376,7 @@ CODE_SYNONYMS: Mapping[str, tuple[str, ...]] = {
     "ClimateChangePolicyObjective": ("climate finance", "climate"),
     # ONE Data counts a project marked for both objectives once, as cross-cutting, so
     # "adaptation" reads the adaptation-only part and the heading's short name says so. The
-    # phrases holding "climate" or "finance" name the objective in any code system
+    # phrases that include "climate" or "finance" identify the objective in any code system
     # (`CODE_SYNONYMS_WITHIN_VOCABULARY`).
     "AdaptationOnlyClimateChangePolicyObjective": (
         "adaptation",
@@ -1390,7 +1389,7 @@ CODE_SYNONYMS: Mapping[str, tuple[str, ...]] = {
         "mitigation finance",
     ),
     "CrossCuttingClimateChangePolicyObjective": ("cross-cutting",),
-    # The graph names each IATI transaction type with an "(IATI Transaction Type)" suffix,
+    # The graph identifies each IATI transaction type with an "(IATI Transaction Type)" suffix,
     # which the label keeps, so each type's plain name is a synonym. "commitment" and
     # "disbursement" are left out. They name the CRS measures (`financialObligationType`,
     # `financialFlowType`), and a code synonym of the same text ties with the measure value
@@ -1407,12 +1406,12 @@ CODE_SYNONYMS: Mapping[str, tuple[str, ...]] = {
     IATI_DISBURSEMENTS_ALL: ("spending", "spend"),
 }
 
-# Code synonyms that name their code only on a shape of its own code system. Such a shape
+# Code synonyms that name their code only on a shape of its code system. Such a shape
 # reads them as it reads any synonym, so "Germany climate commitments" binds the climate total
 # and "climate finance for adaptation" the adaptation-only part. Read in every code system
-# together they name nothing (`qualifier_match.cross_vocabulary_codes`), so recall adds no
+# together they name nothing (`qualifier_match.cross_vocabulary_codes`), so recall does not add
 # family of a recalled five-tuple for them (`clients.graph.with_reading_families`): beside a
-# CRS question the bare words carry other senses, as in "disaster risk mitigation" (CRS
+# CRS question the bare words include other senses, as in "disaster risk mitigation" (CRS
 # purpose 43060) and "social mitigation of HIV and AIDS" (a CRS purpose label). The climate
 # phrases among `CODE_SYNONYMS` ("climate finance", "adaptation finance", "climate
 # mitigation") name the objective there and still bring its family in.
@@ -1431,9 +1430,9 @@ CODE_SYNONYMS_WITHIN_VOCABULARY: Mapping[str, frozenset[str]] = {
 
 # Names a question uses for a code that no matcher reads, exported as `CodeRow.also_called`.
 # Only the closest-match test reads them (`search.engine.closest_match`): "aid" answered with
-# DAC1's or DAC2a's bound ODA code names the measure asked. As a code synonym "aid" would bind
-# ODA for any phrase holding the word, and as a declared default's `when_named` it would drive
-# the binding of those aid types. CRS ODA needs no entry: its default's `when_named` is "aid".
+# DAC1's or DAC2a's bound ODA code identifies the measure asked. As a code synonym "aid" would bind
+# ODA for any phrase with the word, and as a declared default's `when_named` it would drive
+# the binding of those aid types. CRS ODA does not need any entry: its default's `when_named` is "aid".
 CODE_ALSO_CALLED: Mapping[str, tuple[str, ...]] = {
     DAC1_TOTAL_ODA: ("aid",),
     "DAC2aAidType206": ("aid",),
@@ -1472,11 +1471,11 @@ def _one(code_system: str, *codes: str, relation: ConceptRelation = "exact") -> 
 
 _DAC_AID_TYPES = ("dac1AidType", "dac2aAidType", "dac2bAidType")
 
-# Concepts the tables state in their own codes (`Concept`), each code system once. A question's
+# Concepts the tables state in their codes (`Concept`), each code system once. A question's
 # bound codes translate through them from one table's vocabulary to another's
 # (`CodeIndex.counterpart`). The export gives the codes of each concept's single-code `exact`
 # members the union of their labels and synonyms as synonyms (`_apply_concept_groups`), less
-# the measure words they hold (`_strip_measure_words`). The five-tuple family election compares
+# the measure words they include (`_strip_measure_words`). The five-tuple family election compares
 # the query phrases each table's codes read
 # (`search.engine.retrieval.bound_values.elect_five_tuple_family`), so a table whose code misses
 # a text another table's code of the same concept reads loses every question naming it.
@@ -1494,9 +1493,9 @@ CONCEPTS: tuple[Concept, ...] = (
         ),
         absent=("dac2bAidType",),
     ),
-    # DAC2a's grants (201) hold its debt forgiveness grants (212), which the CRS files under
+    # DAC2a's grants (201) have its debt forgiveness grants (212), which the CRS files under
     # the debt-relief finance types, so the CRS's ODA grants are narrower. Its loans and other
-    # long-term capital (218) hold rescheduled debt (214) and equity (217). The CRS member
+    # long-term capital (218) include rescheduled debt (214) and equity (217). The CRS member
     # names debt instruments (420, the parent of standard loans 421), mezzanine finance (430)
     # and equity (500), and leaves rescheduling under debt relief. It names the withdrawn loan
     # type 400 too, the parent of 410 and 411, which IATI loans state. Only IATI's ontology
@@ -1538,8 +1537,8 @@ CONCEPTS: tuple[Concept, ...] = (
         ),
         absent=("dac1AidType", "dac2bAidType"),
     ),
-    # The CRS binds humanitarian aid as the three purposes under 700, which its StatVars
-    # carry. DAC1 holds humanitarian aid only for the West Bank and Gaza Strip.
+    # The CRS binds humanitarian aid as the three purposes under 700, which its statistical variables
+    # include. DAC1 includes humanitarian aid only for the West Bank and Gaza Strip.
     Concept(
         id="humanitarian_aid",
         members=(
@@ -1564,7 +1563,7 @@ CONCEPTS: tuple[Concept, ...] = (
             _one("dac1AidType", "DAC1AidType1820"),
         ),
     ),
-    # DAC2a holds official development assistance alone.
+    # DAC2a publishes official development assistance alone.
     Concept(
         id="non_export_credit_oof",
         members=(
@@ -1583,7 +1582,7 @@ CONCEPTS: tuple[Concept, ...] = (
         ),
         absent=("dac2aAidType",),
     ),
-    # DAC2b's official non-concessional flows (296) hold other official flows, export credits
+    # DAC2b's official non-concessional flows (296) include other official flows, export credits
     # and private sector instrument flows (260). The CRS and DAC1 members leave out the last.
     Concept(
         id="official_non_concessional_flows",
@@ -1673,7 +1672,7 @@ CONCEPTS: tuple[Concept, ...] = (
     ),
 )
 
-# The graph holds no `shortName` arc on the CRS flow-type or finance-type codes. A flow type's
+# The graph has no `shortName` arc on the CRS flow-type or finance-type codes. A flow type's
 # name reads inside a possessive heading ("Germany's gross ODA disbursements"), a finance
 # type's after "as" ("as grants"). A graph `shortName` arc, where one exists, wins over the
 # name authored here.
@@ -1775,7 +1774,7 @@ CODE_SHORT_NAMES: Mapping[str, str] = {
 # names a full partition. `measurementQualifier` stays outside the key, because no measure
 # label states the price basis (`code_index.labels.compose_measure_label`).
 #
-# Each label's `definition` restates the OECD's own words: the DAC Glossary for commitments,
+# Each label's `definition` restates the OECD's words: the DAC Glossary for commitments,
 # disbursements, imputed multilateral flows and the grant element
 # (https://www.oecd.org/dac/dac-glossary.htm), the ODA definition for grant equivalents
 # (https://www.oecd.org/dac/financing-sustainable-development/development-finance-standards/officialdevelopmentassistancedefinitionandcoverage.htm),
@@ -1787,7 +1786,7 @@ _MOBILISED = (
 )
 _CLIMATE = (("climatePolicyObjective", CLIMATE_FINANCE),)
 # The climate labels match every climate table, so their definitions leave out how much of a
-# project each one counts; the dataset descriptions state it.
+# project each one counts. The dataset descriptions state it.
 _CLIMATE_TARGET = "for activities that target climate change adaptation or mitigation"
 _ATTRIBUTED_CLIMATE = (
     "A provider's share of the climate finance that development banks and climate funds {verb}, "
@@ -1859,7 +1858,7 @@ MEASURE_PARTITION_LABELS: tuple[MeasurePartitionLabel, ...] = (
         ),
     ),
     # A family spanning both netting bases (CRS and DAC1 disbursements) reads as this
-    # label. A gross or net partition matches its own, more specific label.
+    # label. A gross or net partition matches its more specific label.
     MeasurePartitionLabel(
         axis_values=(
             ("financialFlowType", "Disbursement"),
@@ -1905,7 +1904,7 @@ MEASURE_PARTITION_LABELS: tuple[MeasurePartitionLabel, ...] = (
             ("nettingBasis", "Gross"),
             ("populationType", "FinancialFlow"),
         ),
-        # ONE imputed multilateral StatVars and DAC2a's imputed multilateral row hold this
+        # ONE imputed multilateral statistical variables and DAC2a's imputed multilateral row have this
         # partition, all gross disbursements of one aid type, so the aid type is the
         # measure's name.
         label="imputed multilateral ODA",
@@ -1918,7 +1917,7 @@ MEASURE_PARTITION_LABELS: tuple[MeasurePartitionLabel, ...] = (
             "recipients in proportion to where those agencies disbursed their funds that year."
         ),
     ),
-    # Only ONE Data Climate Finance holds this partition, under the climate label below.
+    # Only ONE Data Climate Finance has this partition, under the climate label below.
     MeasurePartitionLabel(
         axis_values=(
             ("financialObligationType", "Commitment"),
@@ -1944,7 +1943,7 @@ MEASURE_PARTITION_LABELS: tuple[MeasurePartitionLabel, ...] = (
             "for the share given through terms softer than the market's."
         ),
     ),
-    # Only DAC1 StatVars hold `amountMobilised`, the private finance that official flows mobilise.
+    # Only DAC1 statistical variables have `amountMobilised`, the private finance that official flows mobilise.
     MeasurePartitionLabel(
         axis_values=(
             ("financialFlowType", "Disbursement"),
@@ -1987,7 +1986,7 @@ MEASURE_PARTITION_LABELS: tuple[MeasurePartitionLabel, ...] = (
 
 
 # Nouns for IDS and WEO measures, which no measure partition covers. A heading would
-# otherwise read the graph name, which carries the unit inside it: "Debt service on
+# otherwise read the graph name, which includes the unit inside it: "Debt service on
 # external debt (current US$)". Each entry is keyed on exact five-tuple and constraint
 # values, read on the dev graph, and matched with `label_for_pairs`. A heading or card matches
 # nouns on its measure's pairs less the price basis (`measurementQualifier`) and the
@@ -1997,16 +1996,16 @@ MEASURE_PARTITION_LABELS: tuple[MeasurePartitionLabel, ...] = (
 # states the basis ("GNI, PPP", "GDP, PPP"), and its names that state none name it only in a
 # request that names the basis too (`search.engine.qualifier_match.declared_measures_named`):
 # "GDP" answered at purchasing power parity departs from the question, and "GDP per capita
-# PPP" holds.
-# No entry keys on `financialFlowType = Disbursement` alone, since CRS disbursements carry
+# PPP" applies.
+# No entry keys on `financialFlowType = Disbursement` alone, since CRS disbursements include
 # that value and take their partition's label (`_verify_measure_nouns`).
 #
 # A noun names every measure whose pairs contain its key, and a card shows the constraints
 # beyond the key (`maturityBand = LongTermMaturity`, an `economicSector`) beside the
-# definition. So each noun's `definition` states only what its key states, and holds for every
-# measure the noun names. It follows its publisher's note on the series named beside it, less
+# definition. So each noun's `definition` states only what its key states, and applies to every
+# measure the noun names. It follows its publisher's note on the indicator named beside it, less
 # any clause on maturity, IMF credit, guarantee, sector or price basis: the World Bank's
-# indicator notes for IDS and World Development Indicators series
+# indicator notes for IDS and World Development Indicators indicator
 # (https://api.worldbank.org/v2/indicator/<code>), and the IMF's WEO indicator descriptions
 # (https://api.imf.org/external/sdmx/3.0/structure/codelist/IMF.RES/CL_WEO_INDICATOR/+).
 _POPULATION = "populationType"
@@ -2020,13 +2019,13 @@ _GDP_BASIS = (
 # The IMF's WEO descriptor of NGDPD and PPPGDP, and the World Bank's note on NY.GDP.MKTP.CD:
 # GDP "is the total income earned through the production of goods and services in an economic
 # territory during an accounting period", measured by the expenditure, income or production
-# approach. It names no sector, so it holds for the sector series the WDI noun also names.
+# approach. It names no sector, so it applies to the sector indicator the WDI noun also names.
 _GDP_DEFINITION = (
     "The total income earned through the production of goods and services in an economy "
     "during a period, measured by what is spent, earned or produced."
 )
-# The graph names GDP series "gross domestic product" ("Nominal gross domestic product"), and
-# a heading reads that name where no noun covers the series' pairs, so "GDP" names it.
+# The graph names GDP indicator "gross domestic product" ("Nominal gross domestic product"), and
+# a heading reads that name where no noun covers the indicator's pairs, so "GDP" names it.
 _GDP_ALSO_CALLED = ("gross domestic product",)
 
 
@@ -2096,7 +2095,7 @@ MEASURE_NOUNS: tuple[MeasurePartitionLabel, ...] = (
             "external debt."
         ),
     ),
-    # An IDS StatVar declaring `netOf` nets one of two things off disbursements: principal
+    # An IDS `StatVar` declaring `netOf` nets one of two things off disbursements: principal
     # repayments, or servicing payments (principal and interest). Each value has its noun.
     _noun(
         "net flows on external debt",
@@ -2123,7 +2122,7 @@ MEASURE_NOUNS: tuple[MeasurePartitionLabel, ...] = (
             "and interest they paid in it."
         ),
     ),
-    # The four IDS StatVars declaring `includesIMFCredit = WithIMFCredit` are long-term
+    # The four IDS statistical variables declaring `includesIMFCredit = WithIMFCredit` are long-term
     # disbursements and principal repayments. The shared entry names a pair of them.
     _noun(
         "flows on long-term external debt with IMF credit",
@@ -2260,8 +2259,8 @@ MEASURE_NOUNS: tuple[MeasurePartitionLabel, ...] = (
         (_PROPERTY, "primaryIncome"),
         (_STAT_TYPE, "measuredValue"),
         ("fixedCapitalConsumptionBasis", "GrossOfFixedCapitalConsumption"),
-        # PrimaryIncome_EconomicUnit_GrossOfFixedCapitalConsumption_Nominal: the graph names the
-        # series by its property, "primary income", which the sentence cannot promote.
+        # PrimaryIncome_EconomicUnit_GrossOfFixedCapitalConsumption_Nominal: the graph identifies the
+        # indicator by its property, "primary income", which the sentence cannot promote.
         definition=(
             "The income earned by an economy's residents from production and from abroad, "
             "before any deduction for the wear on fixed capital."
@@ -2280,7 +2279,7 @@ MEASURE_NOUNS: tuple[MeasurePartitionLabel, ...] = (
             "inventories or valuables."
         ),
     ),
-    # Base Data Commons series that WEO questions elect (World Development Indicators).
+    # Base Data Commons indicator that WEO questions elect (World Development Indicators).
     _noun(
         "GDP",
         (_POPULATION, "EconomicActivity"),
@@ -2300,9 +2299,9 @@ MEASURE_NOUNS: tuple[MeasurePartitionLabel, ...] = (
         # NY.GDP.MKTP.KD.ZG: "the percentage change over each previous year"
         definition="The change in gross domestic product from the year before, as a percentage.",
     ),
-    # The graph holds the World Bank's gross national income only at purchasing power parity
+    # The graph has the World Bank's gross national income only at purchasing power parity
     # (`Amount_EconomicActivity_GrossNationalIncome_PurchasingPowerParity` and its per capita
-    # twin). A description matches the twins alike, since its measure pairs carry no
+    # twin). A description matches the twins alike, since its measure pairs include no
     # denominator, so the definition names the measure and no aggregate.
     _noun(
         "GNI, PPP",
@@ -2369,7 +2368,7 @@ SHAPE_SLOT_DEFAULTS: tuple[ShapeSlotDefault, ...] = (
 
 # The World Bank's "publicly guaranteed" debt is the private-sector debt a public body
 # guarantees, but the words alone ask for public and publicly guaranteed debt, the aggregate.
-# Every IDS series of the guaranteed claim is the private-sector debtor's, so a question names
+# Every IDS indicator of the guaranteed claim is the private-sector debtor's, so a question names
 # the narrow category exactly when it names a debtor ("publicly guaranteed private-sector
 # debt").
 BROAD_READINGS: tuple[BroadReading, ...] = (
@@ -2387,10 +2386,10 @@ BROAD_READINGS: tuple[BroadReading, ...] = (
     ),
 )
 
-# The noun naming each constraint property of the index's StatVars that no code system declares,
+# The noun naming each constraint property of the index's statistical variables that no code system declares,
 # singular, as a question names its slot ("across all types of finance", "held in different
-# currencies"). A code system's own noun is its `CodeSystemConfig.plain_name`. A graph label
-# carries its publisher's prefix ("DAC type of finance", "IDS creditor type"), and a single word
+# currencies"). A code system's noun is its `CodeSystemConfig.plain_name`. A graph label
+# includes its publisher's prefix ("DAC type of finance", "IDS creditor type"), and a single word
 # of it names no slot, so a slot without a noun here is named by its whole label.
 SLOT_PLAIN_NAMES: Mapping[str, str] = {
     "currencyOfDenomination": "currency",
@@ -2412,9 +2411,9 @@ SLOT_PLAIN_NAMES: Mapping[str, str] = {
 }
 
 # Life expectancy is life expectancy at birth, and gross domestic product is the product of
-# all economic activities. The headline series of each states nothing on the property, and
-# the series stating the value covers fewer years (`LifeExpectancy_Person_0Years` runs 1980
-# to 2020). A live test fails on a declaration no StatVar of the measure states in the graph
+# all economic activities. The headline indicator of each states nothing on the property, and
+# the indicator stating the value covers fewer years (`LifeExpectancy_Person_0Years` runs 1980
+# to 2020). A live test fails on a declaration no `StatVar` of the measure states in the graph
 # (`tests/code_index/test_implied_values_live.py`).
 IMPLIED_VALUES: tuple[ImpliedValue, ...] = (
     ImpliedValue(
@@ -2431,8 +2430,8 @@ IMPLIED_VALUES: tuple[ImpliedValue, ...] = (
     ),
 )
 
-# The lender-named IDS debt series state financingResource=DebtInstrument and the debt totals
-# state no financingResource, though both hold debt instruments. The export refuses a
+# The lender-named IDS debt indicator state financingResource=DebtInstrument and the debt totals
+# state no financingResource, though both include debt instruments. The export refuses a
 # declaration with no five-tuple where the dataset has a row stating the value and a row
 # stating nothing on the property (`code_index.loader._check_partly_stated_values`).
 PARTLY_STATED_VALUES: tuple[PartlyStatedValue, ...] = (
@@ -2447,7 +2446,7 @@ PARTLY_STATED_VALUES: tuple[PartlyStatedValue, ...] = (
 # Incidence also reads from "new" followed within three tokens by "infection(s)" or
 # "case(s)", as in "Number of new HIV infections per 1,000 uninfected population" and
 # "Number Of New Reported Cases Of ...". A bare "cases" names no class: most "Number of X
-# Cases" series are notified or cumulative counts. "Living with" names a population ("people
+# Cases" labels describe notified or cumulative counts. "Living with" names a population ("people
 # living with HIV"), which is a prevalence only when no measure word names another class:
 # "Deaths among people living with HIV" is a mortality.
 MEASURE_CLASSES: tuple[MeasureClassDeclaration, ...] = (
@@ -2472,8 +2471,8 @@ STAT_TYPE_WORDS: tuple[StatTypeWordDeclaration, ...] = (
 # GiniIndex_EconomicActivity. Its full term finds the aggregate. U5MR and IMR hit unrelated
 # variables, while their full terms find the mortality variables. CO2's full term scores higher
 # than the acronym. GDP recalls correctly without expansion. PPG recalls no variable for "debt
-# service for PPG debt"; its full term finds the public and publicly guaranteed debt service
-# series.
+# service for PPG debt". Its full term finds the public and publicly guaranteed debt service
+# indicator.
 VARIABLE_ALIASES: Mapping[str, str] = {
     "gni": "gross national income",
     "co2": "carbon dioxide emissions",

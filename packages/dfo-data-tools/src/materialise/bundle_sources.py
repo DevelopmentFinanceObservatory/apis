@@ -3,7 +3,7 @@
 Both bundle producers cite sources from the same stored shape: a Datasets version body's
 `citation.sources[]` entry, as `datasets_api.manifest_models.CitationSource` writes it in JSON
 mode. `render` dumps its parsed citation to that form, and a card export reads it from the
-frame manifest, where derived frames carry the same shape. A composite provenance's rows are
+frame manifest, where derived frames include the same shape. A composite provenance's rows are
 cited by its component tables, and `composite_notes` names the composite itself from its
 declaration. Nothing here reads the graph.
 """
@@ -35,7 +35,7 @@ def composite_bundle_label(index: CodeIndex, composite: CompositeDeclaration) ->
     the label is one of its component tables' labels in `index`, so the composite and the
     table read apart in one bundle ("OECD DAC2a (bilateral flows)" beside "OECD DAC2a").
     The Search provenance facet (`search.observations.composite_facet_ref`) and a bundle's
-    provenance cells carry this name."""
+    provenance cells include this name."""
     tables = {
         declared.label
         for recipe in composite.components
@@ -63,7 +63,7 @@ def composite_summary(index: CodeIndex, composite: CompositeDeclaration) -> str:
     the years its periods hold. A component binding its destinations to the bilateral side
     (`ComponentRecipe.destinations`) states what that reading counts
     (`BILATERAL_SOURCES`) where it binds the source's published total, once for the whole
-    composite where its one component does, and beside its own component where there are
+    composite where its one component does, and beside its component where there are
     several, so a component that adds an imputed share is not worded as the bilateral total."""
     shared = len(composite.components) == 1 and composite.components[0].destinations is not None
     phrases = [
@@ -134,7 +134,7 @@ def composite_notes(
     provenance_refs: Sequence[str | None], *, index: CodeIndex
 ) -> tuple[CompositeNote, ...]:
     """Each declared composite (`code_index.composites.DECLARED_COMPOSITES`) among
-    `provenance_refs`, the provenances a member's rows carry, once each in first-seen order,
+    `provenance_refs`, the provenances a member's rows include, once each in first-seen order,
     with its bundle name (`composite_bundle_label`) and what it adds or reads
     (`composite_summary`)."""
     return tuple(

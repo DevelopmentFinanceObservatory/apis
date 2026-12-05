@@ -2,14 +2,14 @@
 code index's listed rows alone.
 
 IDS publishes a ratio, such as the US-dollar share of the public and publicly guaranteed
-debt stock, as one StatVar per role set: the aggregate share divides by the PPG stock and
+debt stock, as one `StatVar` per role set: the aggregate share divides by the PPG stock and
 declares the debtor, and the share by creditor divides by the PPG stock broken down by
-creditor and declares both roles. The two StatVars differ in their denominator, so each
+creditor and declares both roles. The two statistical variables differ in their denominator, so each
 role class is a five-tuple of its own. `ratio_twins` maps every such class five-tuple to its
 family (`RatioTwins`), so Search derives the family as one shape whatever recall returns.
 
 Only five-tuples of listed rows (`CodeIndex.listed_by_five_tuple`) are candidates. The
-export refuses a release unless every StatVar of such a five-tuple is an index row
+export refuses a release unless every `StatVar` of such a five-tuple is an index row
 (`code_index.export._verify_listed_five_tuples`), so the rows of each class are its whole
 family and the mapping reads no recall.
 """
@@ -47,7 +47,7 @@ class RatioClass:
 
     @property
     def denominator(self) -> str:
-        """The StatVar the class divides by."""
+        """The `StatVar` the class divides by."""
         denominator = self.five_tuple.measurement_denominator
         assert denominator is not None, "a ratio class divides by a StatVar"
         return denominator
@@ -80,9 +80,9 @@ type _BucketKey = tuple[FiveTuple, FiveTuple, frozenset[tuple[str, str]]]
 def ratio_twins(index: CodeIndex) -> Mapping[FiveTuple, RatioTwins]:
     """Every class five-tuple of a ratio family of `index`, mapped to its family.
 
-    Candidates are the five-tuples of listed rows that divide by a StatVar. They bucket by
-    five-tuple with the denominator replaced by the denominator row's own five-tuple and
-    constraint map, so a bucket holds the ratios of one numerator over a denominator and its
+    Candidates are the five-tuples of listed rows that divide by a `StatVar`. They bucket by
+    five-tuple with the denominator replaced by the denominator row's five-tuple and
+    constraint map, so a bucket has the ratios of one numerator over a denominator and its
     role twins. A bucket of two or more becomes one `RatioTwins` when all of these hold:
 
     1. No class five-tuple has an index family (`CodeIndex.families_by_five_tuple`), and each
@@ -92,7 +92,7 @@ def ratio_twins(index: CodeIndex) -> Mapping[FiveTuple, RatioTwins]:
     3. Denominators and classes order alike: one denominator's roles nest in another's
        exactly when the classes' roles do, by the same extra roles.
     4. One class's roles sit inside every other's. That class is the base.
-    5. Every row of every class is held by one set of provenances, so a source scope that
+    5. Every row of every class is stored by one set of provenances, so a source scope that
        admits the family's shape admits every class its election may pick
        (`phase_rank_bind._in_scope` reads the base's rows).
 

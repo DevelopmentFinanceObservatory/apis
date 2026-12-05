@@ -54,7 +54,7 @@ def _utc_now() -> datetime.datetime:
 def _series_coordinates_for_storage(
     *, series: Sequence[ResolvedSeries]
 ) -> tuple[dict[str, object], ...]:
-    """Stores one `{id, coordinates}` entry per resolved series, in source order.
+    """Stores one `{id, coordinates}` entry per resolved observation group, in source order.
 
     Fact summaries use these coordinates. Table rows use `series_id` to
     recover the same entries on readback."""
@@ -69,7 +69,7 @@ def _series_coordinates_equal(
     """Checks candidate coordinates against stored entries in order.
 
     Candidate fields must match. Extra stored fields are allowed. `None` is
-    empty, so coordinate-free members compare equal while real series require
+    empty, so coordinate-free members compare equal while real observation group require
     stored coordinates."""
     stored_entries = tuple(stored or ())
     if len(candidate) != len(stored_entries):
@@ -129,10 +129,10 @@ def write_component(
 ) -> WriteReply:
     """Create a component, or revise the one at `component_id`.
 
-    The revision written carries its description, worded from `vocabulary_source`, when it
-    draws series from a frame whose version holds a description record
+    The revision written includes its description, worded from `vocabulary_source`, when it
+    draws observation group from a frame whose version has a description record
     (`assembler.pipeline.candidate`). Without a
-    `vocabulary_source` no revision carries one. A revise whose envelope equals the head's in
+    `vocabulary_source` no revision includes one. A revise whose envelope equals the head's in
     everything a reader sees is a no-op (`_structurally_equal`). One that gains, loses or
     rewords a description, or changes a source, citation or warning, writes a revision.
 
@@ -146,9 +146,9 @@ def write_component(
     token, and a create into an existing composition needs that composition's token. Both
     checks run before any frame work. A create mints the new
     component's token, plus the new composition's token for `composition_id="new"`, and the
-    reply carries each once.
+    reply includes each once.
 
-    `create_write_token` is a `cmw_` token the client minted for this create; it becomes the
+    `create_write_token` is a `cmw_` token the client minted for this create. It becomes the
     new component's token and keys the create. A create whose token a stored component already
     holds, sent with the same intent and `composition_id`, returns that component's create
     reply rebuilt from its revision 1, without resolving a frame. The same token
@@ -245,11 +245,11 @@ def remint_component(
     """Revise the component at `component_id` with an empty patch, as an owner's revise
     that changes nothing does, so its head is minted again over today's frame, description
     records and words. A head that comes out equal in everything a reader sees is a no-op, and
-    the reply carries the head (`_structurally_equal`). Otherwise the reply carries the next
+    the reply includes the head (`_structurally_equal`). Otherwise the reply includes the next
     revision.
 
     The write path is `write_component`'s, without its write-token check, for operators'
-    maintenance jobs, which hold no card's token. Without `apply` the revision is minted inside
+    maintenance jobs, which have no card's token. Without `apply` the revision is minted inside
     the write transaction and not appended, so the reply shows what an apply would store and
     nothing is written. Its `composition_revision` is `None`.
 
@@ -310,7 +310,7 @@ def _write(
             raise EditConflict
         _require_release_not_behind(head=current, release=release)
 
-    # Allocate before the candidate so its description names the component. The store owns
+    # Allocate before the candidate so its description identifies the component. The store owns
     # id formats.
     working_component_id = component_id if not is_create else revision_store.allocate_component_id()
 
@@ -382,7 +382,7 @@ def _write(
                 # Two intents can mint one envelope on this frame and differ on a later one:
                 # a stated window beside an omitted one, a label beside the relative period
                 # resolving to it, a listed select beside the default that draws the same
-                # values. The head must store the intent just sent.
+                # values. The head must store the intent only sent.
                 and candidate.stored_intent == current.stored_intent
             ):
                 is_noop = True
@@ -569,7 +569,7 @@ def _require_release_not_behind(*, head: RevisionRecord | None, release: Catalog
 
 
 def _calver(catalog_version: str) -> tuple[int, ...]:
-    """Split a `YYYY.M.N` catalog version, the envelope schema's pattern, into integers."""
+    """Split a `YYYY.M.N` catalogue version, the envelope schema's pattern, into integers."""
     return tuple(int(part) for part in catalog_version.split("."))
 
 

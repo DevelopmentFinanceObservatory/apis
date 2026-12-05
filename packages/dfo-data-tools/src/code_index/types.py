@@ -31,7 +31,7 @@ class CodeRow:
     `short_name` is the graph `shortName` arc when the code has one, else the
     name the export authors, else `None`. `definition` is the graph `description`
     arc, the sentence that says what the code means, or `None` when the graph
-    holds none. `also_called` are the authored names a question uses for the code
+    has none. `also_called` are the authored names a question uses for the code
     (`declarations.CODE_ALSO_CALLED`): "aid" for ODA. They name the code for judgement
     and never bind: the closest-match test reads them, and no matcher does.
     """
@@ -49,17 +49,17 @@ class CodeRow:
 
 @dataclass(frozen=True, slots=True)
 class StatVarRow:
-    """One StatVar constrained by one or more code rows.
+    """One `StatVar` constrained by one or more code rows.
 
-    `constraint_properties` holds this row's declared properties and values.
+    `constraint_properties` has this row's declared properties and values.
     An absent key differs from an `Open` query binding. Shape fields sit
-    outside that mapping. `observation_properties` holds declared roles.
-    CRS StatVars carry no `unit` arc, so this row has no unit field.
+    outside that mapping. `observation_properties` lists declared roles.
+    CRS statistical variables have no `unit` arc, so this row has no unit field.
 
-    `datasets` holds the id of every dataset that publishes
-    observations of this StatVar, sorted. The export joins it from every series
-    of the release, whatever roles the StatVar declares. A StatVar no series
-    measures carries `()` and belongs to no dataset.
+    `datasets` has the id of every dataset that publishes
+    observations of this `StatVar`, sorted. The export joins it from every indicator
+    of the release, whatever roles the `StatVar` declares. A `StatVar` no indicator
+    measures includes `()` and belongs to no dataset.
     """
 
     dcid: str
@@ -100,7 +100,7 @@ class DeclaredDefault:
     other systems whose subtrees trigger the default. `when_named` lists
     lowercase whole words that trigger it case-insensitively. `when_open` fires it on every
     open slot, with no other trigger. A default fires on an open slot or on a reply value
-    above it that the question does not name. On a system whose bound code names the measure
+    above it that the question does not name. On a system whose bound code identifies the measure
     (`CodeSystemDeclaration.bound_code_names_measure`), a default that a `when_named` word
     fires also replaces the reply's one value beside it that the question does not name. The
     scoping code must belong to a different system than `code`. All other
@@ -108,8 +108,8 @@ class DeclaredDefault:
     where unspecified.
 
     `note` is the sentence an answer states whenever the default fires. A default that
-    fires on an open slot carries one, since the query holds no word that names the slot;
-    one without a note warns only where the query names the slot (`defaulted_slots_named`).
+    fires on an open slot includes one, since the query has no word that names the slot;
+    one without a note warns only where the query identifies the slot (`defaulted_slots_named`).
     """
 
     code: str
@@ -157,13 +157,13 @@ class CodeSystemDeclaration:
     one code per transaction per axis, so those populations are disjoint.
     `summable` says sibling values can reconstruct a parent total. `absent_reading`
     defines how missing constraints read, and `plain_name` supplies the axis
-    noun. `defaults` lists the system's open-slot defaults in the order they are tried; the
+    noun. `defaults` lists the system's open-slot defaults in the order they are tried. The
     first that fires on a slot binds it, and a default that fires on every open slot
     (`DeclaredDefault.when_open`) comes last.
 
     `enum_dcid` is the system's graph id, the enumeration its codes are `typeOf`
-    (`CRSPurposeCodeEnum` for `crsPurpose`). Every exported declaration carries
-    one; a declaration built in memory may name none.
+    (`CRSPurposeCodeEnum` for `crsPurpose`). Every exported declaration includes
+    one. A declaration built in memory may name none.
 
     `no_vocabulary_terms` lists lowercase words naming a distinction of this axis that no
     code of the system expresses. A question naming one on a shape declaring the system
@@ -178,12 +178,12 @@ class CodeSystemDeclaration:
     disbursement partition, and an answer binding expenditure (type 4) is expenditure. The
     answer's measure label is then the code's short name (`CodeRow.short_name`).
 
-    `table_local` says the system's codes are one table's own bookkeeping that no other
+    `table_local` says the system's codes are one table's bookkeeping that no other
     table's codes translate, as IATI's transaction types are. A code of it stays with its
     table.
 
     `nested_within` pairs a code of the system with a code of the same system whose scope
-    holds it where the graph gives no `specializationOf` arc between them, as DAC2a's
+    has it where the graph does not give any `specializationOf` arc between them, as DAC2a's
     humanitarian aid (216) lies within its official development assistance (206). Only the
     containment reader reads them (`CodeIndex.code_within`). The code rows' parents, and
     every traversal of them, follow the graph.
@@ -208,8 +208,8 @@ class CodeSystemDeclaration:
 class ShapeSlotDefault:
     """The value an open constraint slot takes on every shape of one `populationType`.
 
-    A code system declares defaults for its own slots (`CodeSystemDeclaration.defaults`).
-    This declares one for a graph property no code system of the index carries.
+    A code system declares defaults for its slots (`CodeSystemDeclaration.defaults`).
+    This declares one for a graph property no code system of the index includes.
     """
 
     population_type: str
@@ -222,9 +222,9 @@ class BroadReading:
     """A constraint value a question's words read as a broader value of the same property,
     unless the question also names a value on another property.
 
-    A binding holding `value_dcid` on `property_dcid` holds `reads_as` in its place unless a
-    binding on `unless_bound` holds `held_with`. Every series holding `value_dcid` holds
-    `unless_bound=held_with`, which the export checks, so a question names the narrow value
+    A binding with `value_dcid` on `property_dcid` reads as `reads_as` unless the question also
+    binds `unless_bound` to `held_with`. Every indicator with `value_dcid` must declare
+    `unless_bound=held_with`. The export checks this, so a question names the narrow value A question names the narrow value
     exactly when it names that value on `unless_bound`. The World Bank's "publicly
     guaranteed" debt is private-sector debt under a public guarantee, and the words alone
     read as public and publicly guaranteed debt.
@@ -242,11 +242,11 @@ class BroadReading:
 
 @dataclass(frozen=True, slots=True)
 class ImpliedValue:
-    """A constraint value the headline series of one measure already means.
+    """A constraint value the headline indicator of one measure already means.
 
     The measure is a `populationType` and `measuredProperty` pair, whatever its statType,
-    qualifier or denominator. Its headline series states nothing on the property, and the
-    series stating the value read the same thing: life expectancy is life expectancy at
+    qualifier or denominator. Its headline indicator states nothing on the property, and the
+    indicator stating the value read the same thing: life expectancy is life expectancy at
     age 0, and gross domestic product is the product of all economic activities. A binding
     of the value adds nothing where the family's totals state nothing on the property, so
     election releases it and the headline answers.
@@ -260,11 +260,11 @@ class ImpliedValue:
 
 @dataclass(frozen=True, slots=True)
 class PartlyStatedValue:
-    """A constraint value a dataset states on only some of the series that hold it.
+    """A constraint value a dataset states on only some of the indicator that have it.
 
-    The series that state the value and the series that leave it unsaid hold the same kind
+    The indicator that state the value and the indicator that leave it unsaid have the same kind
     of thing, so the value separates no reading a question can name: the debt statistics
-    state ``financingResource=DebtInstrument`` on the series that name a lender and on no
+    state ``financingResource=DebtInstrument`` on the indicator that name a lender and on no
     debt total. The value is stated partly on a five-tuple where one of the dataset's
     rows states the value and another states nothing on the property
     (`CodeIndex.partly_stated_on`).
@@ -363,13 +363,13 @@ class StatedWord:
 
 @dataclass(frozen=True, slots=True)
 class NotedWord:
-    """One word a question uses for a table's rows that their figures do not mean exactly
+    """One word a question uses for a table's rows that their numbers do not mean exactly
     (`DatasetDeclaration.noted_words`).
 
     `word` is one lowercase word or a phrase of them joined by single spaces ("official
     development assistance"), and `note` the sentence an answer from the table states when
-    the question holds the word. "Aid" on ONE Data Climate Finance reads the table's
-    climate finance, which counts other official flows as well as ODA, and the note says so.
+    the question has the word. "Aid" on ONE Data Climate Finance reads the table's
+    climate finance, which counts other official flows as well as ODA, and the note indicates so.
     """
 
     word: str
@@ -404,62 +404,62 @@ no flow axis (`recipient`), or only donors (`donor`). Each kind has one house de
 
 @dataclass(frozen=True, slots=True)
 class DatasetDeclaration:
-    """One published table, keyed by `id`, which is the provenance its observations carry or a
-    graph `Dataset` whose member provenances carry them. The export resolves the members from
+    """One published table, keyed by `id`, which is the provenance its observations include or a
+    graph `Dataset` whose member provenances include them. The export resolves the members from
     the provenances whose `isPartOf` names the Dataset
     (`code_index.export.resolve_dataset_members`), and `CodeIndex.provenances_of` and
-    `CodeIndex.dataset_of` read them. A plain table is its own sole member.
+    `CodeIndex.dataset_of` read them. A plain table is its sole member.
 
     `label` is the name a sentence uses for the dataset. Its words must describe
     every row the table serves: a phrase the bind model leaves unplaced reads as
     applied when each of its words occurs in the answering table's label
     (`search.engine.region.phase_rank_bind._names_answering_dataset`), so a label
     word true of only some rows would drop that qualifier with no refusal.
-    `description` says in one plain sentence what the table measures; the bind
+    `description` says in one plain sentence what the table measures. The bind
     menu's source slot shows it beside the label (`search.engine.bind`). `opt_in`
     marks a table a question answers from only when it names the table, or on a
     five-tuple no other table publishes (the imputed multilateral sectors table).
     Any other table (CRS) answers any question its five-tuples fit. Several
-    datasets may publish one five-tuple, and one StatVar row may belong to several.
+    datasets may publish one five-tuple, and one `StatVar` row may belong to several.
     `rank` orders them: of the datasets that can serve a family, the lowest
     rank serves it (`code_index.members.elect_dataset`). Ranks are unique
     across an index's declarations.
 
-    `absent_observation` says whether an observation the table carries no row
+    `absent_observation` says whether an observation the table has no row
     for reads as zero. This per-dataset reporting fact differs from
     `CodeSystemDeclaration.absent_reading`, which governs an undeclared
-    constraint property on a StatVar row.
+    constraint property on a `StatVar` row.
 
     `account` says whose account of a flow the table gives
     (`dfo_platform.roles.FlowAccount`). It names the two parties of a
-    role-bearing series and says which one leads a heading.
+    role-bearing indicator and says which one leads a heading.
 
-    A StatVar row belongs to the dataset when `StatVarRow.datasets` names
+    A `StatVar` row belongs to the dataset when `StatVarRow.datasets` names
     its `id`.
 
     `invariants` maps a constraint property to the code every row the dataset
-    publishes carries explicitly. The loader refuses an index with a row of the
+    publishes includes explicitly. The loader refuses an index with a row of the
     dataset that does not (`code_index.loader._check_datasets`), whatever the
     property's `absent_reading`. A canonical identity that names the dataset binds
     each invariant (`code_index.members.invariant_bindings`), so an invariant is a
     contract: dropping one changes what stored identities mean, and a table whose
-    invariant stops holding takes a new provenance.
+    invariant changes gets a new provenance.
 
     `stated_words` lists the words the table's rows state (`StatedWord`): a word every
     row with the measured property states, and where `StatedWord.where` is non-empty
     only the rows whose party on each named axis is of the named kind. Every row of the
     CRS states "bilateral", since the import leaves out core contributions to
-    multilateral organisations; a DAC2a or DAC2b `amount` row states it only where its
+    multilateral organisations. A DAC2a or DAC2b `amount` row states it only where its
     recipient is a country, since a flow to a multilateral organisation is a core
     contribution. A query word the table states restricts nothing on those rows, so
     search reads it there without a code. A word belongs here only when the table's
     import guarantees it of every such row.
 
-    `noted_words` lists the words a question uses for the table's rows that their figures
-    do not mean exactly (`NotedWord`): "aid" on the climate finance tables, whose figures
+    `noted_words` lists the words a question uses for the table's rows that their numbers
+    do not mean exactly (`NotedWord`): "aid" on the climate finance tables, whose numbers
     count other official flows as well as ODA. A part answering from the table reads the
     word and states the note. Recall reads no noted word, and the family election reads one
-    only on a family that reads a phrase of its own codes, so the word alone draws no
+    only on a family that reads a phrase of its codes, so the word alone draws no
     question to the table: "climate ODA" answers from it, and "aid to Kenya" keeps its DAC
     and CRS answers.
 
@@ -471,38 +471,38 @@ class DatasetDeclaration:
 
     `house_default_for` lists the kinds of question (`HouseDefaultCase`) the table answers
     by house convention when several datasets' shapes measure the phrase: the CRS for a
-    sector, DAC2a for a recipient total, DAC1 for a donor total. The loader refuses an
+    sector, DAC2a for a recipient total, DAC1 for a provider total. The loader refuses an
     index where two datasets claim one kind (`code_index.loader._check_datasets`).
 
-    `ratio_base_axis` names the flow axis whose party's own total a ratio of the table
-    divides by: DAC1 states ODA as a share of the donor's GNI (`origin`), DAC2a as a share
+    `ratio_base_axis` names the flow axis whose party's total a ratio of the table
+    divides by: DAC1 states ODA as a share of the provider's GNI (`origin`), DAC2a as a share
     of the recipient's GNI (`destination`). `None` declares nothing, as in a
     release exported without the field.
 
     `members_report_overlapping_accounts` says the dataset's member provenances are
-    reporting organisations that each file their own account of the flows they report, so
+    reporting organisations that each file their account of the flows they report, so
     money one disburses to another can appear in both accounts. A figure folding rows of two
-    or more such members carries the `reporters_summed` warning, and an absent observation
-    reads zero only in the years the row's member provenance holds any observation
+    or more such members includes the `reporters_summed` warning, and an absent observation
+    reads zero only in the years the row's member provenance has any observation
     (`code_index.members.absent_reads_zero_in`). False, the default, declares a table whose
     rows count each flow once.
 
     `default_after_others` marks an opt-in table that answers a question naming no dataset
     in the years the default tables have yet to publish: IATI's publishers report the
     current year while the CRS lags behind. When a part's pass ends with no observations on
-    a default shape, its window starts after the last year that shape's family holds at any
+    a default shape, its window starts after the last year that shape's family has at any
     place, and a family of the same five-tuple published only by tables declaring the field
-    and holding that family's measure values holds a year of the window, a second pass
+    and with that family's measure values has a year of the window, a second pass
     resolves the part as a part naming those tables does. Its answer stands when it is definite, applies every value the
-    question named on a property its shape declares and carries no departure that answers
+    question named on a property its shape declares and has no departure that answers
     another question. It states `dataset_defaulted`, and `measure_not_applied` where its
     measure values differ from the first pass's
     (`search.engine.region.pipeline._default_after_others`). So "gross disbursements to
     Kenya in 2026" answers from IATI, and "aid to Kenya in 2026", which DAC2a reads as net
-    ODA, answers from IATI's gross disbursements and says so. A window touching a year the
-    default holds, a request for the latest year and a part excluding the table keep the
+    ODA, answers from IATI's gross disbursements and says so. A window that overlaps a year the
+    default covers, a request for the latest year and a part excluding the table keep the
     default tables' answer or no data, and so does a question naming a value the table does
-    not hold: "net ODA to Kenya in 2026" keeps DAC2a's no data, with no option. Only an
+    not publish: "net ODA to Kenya in 2026" keeps DAC2a's no data, with no option. Only an
     opt-in table may declare it.
     """
 
@@ -559,24 +559,24 @@ class ComponentRecipe:
     `dataset` is the provenance of the table the component reads, and `provenance` the
     provenance its identity binds, `dataset` itself for a table a question answers from only
     when it names it (the imputed table) and `None` where the component's shape elects the
-    table as an unpinned identity does (the CRS, DAC1). `periods` limits the component to its own
-    years, `None` for every year of the composite.
+    table as an unpinned identity does (the CRS, DAC1). `periods` limits the component to
+    the listed years, `None` for every year of the composite.
 
     `measured_property` replaces the shape's measured property and leaves every slot as it
     is. `basis` sets a declared measure basis instead (`code_index.measure_basis.edit_basis`):
-    its measured property and netting basis, `None` for a measure that carries none, with the
+    its measured property and netting basis, `None` for a measure that includes none, with the
     population and flow-type slots the basis declares. A recipe sets one of the two at most.
     `bind` binds each named slot to its code. `drop_unbound` names the slots the component's
     rows do not declare. An unbound slot on them is removed, and a bound one makes the
     composite unservable (`code_index.composites.CompositeNotServable`).
 
     `zero_absent` says the component's absence in a covered cell is a zero. The composite
-    writes a zero row for each of its members holding no row in a cell another component
+    writes a zero row for each of its members with no row in a cell another component
     fills, inside the composite's years. A component without it contributes nothing where it
-    holds no row. Only a stacked composite's component sets it: a spliced one's zeros would
+    has no row. Only a stacked composite's component sets it: a spliced one's zeros would
     fill years it does not cover, and the loader refuses it.
 
-    `destinations` binds the component's destination role to one side of a donor's aid.
+    `destinations` binds the component's destination role to one side of a provider's aid.
     `"bilateral"` reads the destinations whose `code_index.scope_conventions.destination_side`
     is `bilateral`: countries, regions, groups of countries and the DAC's unallocated lines
     (`code_index.composites.component_identities`). `None` reads the destinations the
@@ -596,18 +596,18 @@ class ComponentRecipe:
 
 @dataclass(frozen=True, slots=True)
 class Quantity:
-    """One quantity several datasets publish, each in its own StatVars and codes.
+    """One quantity several datasets publish, each in its statistical variables and codes.
 
     A family of a five-tuple whose `stat_type` and `measurement_denominator` equal
     `stat_type` and `denominator`, whose `measured_property` is one of
     `measured_properties` and whose `population_type` is one of `population_types` measures
-    the quantity when every dataset publishing it is one of `datasets`. Official flows hold
-    `amount` and `grantEquivalent` over the CRS, DAC1, DAC2a, DAC2b and IATI. An answer
-    from one table states the figure another table holds for the same codes once its codes
+    the quantity when every dataset publishing it is one of `datasets`. Official flows use
+    `amount` and `grantEquivalent` in the CRS, DAC1, DAC2a, DAC2b and IATI. An answer
+    from one table states the figure another table has for the same codes once its codes
     are translated through the `Concept` rows (`CodeIndex.counterpart`).
 
     `caveats` maps a dataset to the machine codes every figure it gives for the quantity
-    carries, such as `overlapping_reporters` on IATI. `scopes` maps a dataset to the id of
+    includes, such as `overlapping_reporters` on IATI. `scopes` maps a dataset to the id of
     the `Concept` its whole table lies within. DAC2a publishes official development
     assistance alone and DAC2b official non-concessional flows alone, so a figure from either
     covers that concept even where a question binds no flow type. A dataset `scopes` omits
@@ -658,10 +658,10 @@ class MemberCodes:
     """Codes of one code system that a `ConceptMember` binds together.
 
     `dataset_codes` pairs a dataset id with the codes of `codes` that only that dataset's
-    import defines, so a graph without the dataset holds no node of them. The CRS's withdrawn
+    import defines, so a graph without the dataset has no node of them. The CRS's withdrawn
     loan type `CRSTypeOfFinance400` reaches the graph only through IATI's ontology. It is a
     tuple of pairs so the entry stays hashable. Withholding the dataset drops its codes
-    (`graph_release.declarations.withhold_datasets`), and an index that holds no row of the
+    (`graph_release.declarations.withhold_datasets`), and an index that has no row of the
     dataset serves the entry without them (`code_index.loader.parse_index`)."""
 
     code_system: str
@@ -692,7 +692,7 @@ class MemberCodes:
 class ConceptMember:
     """The codes that state a concept in one table's vocabulary.
 
-    `codes` holds one entry per code system, and most members bind one system. DAC2a's ODA
+    `codes` has one entry per code system, and most members bind one system. DAC2a's ODA
     grant (201) reads in the CRS as type of flow 10 together with type of finance 100, so its
     CRS member binds two systems. An entry with several codes binds them as one set: the
     CRS states humanitarian aid as purposes 720, 730 and 740. `relation` compares the
@@ -716,8 +716,8 @@ class Concept:
     """One concept stated in several tables' codes, each code system stated once.
 
     A binding of exactly one member's codes reads as the concept, and translates to the
-    member whose code systems a target table holds (`CodeIndex.counterpart`). `absent`
-    names the code systems that hold no counterpart. DAC2b publishes no official development
+    member whose code systems a target table has (`CodeIndex.counterpart`). `absent`
+    names the code systems that have no counterpart. DAC2b publishes no official development
     assistance, so `oda` lists `dac2bAidType`. A code system neither a member binds nor
     `absent` names is undeclared for the concept. The export gives the codes of the members
     binding one code with relation `exact` each other's labels and synonyms as synonyms
@@ -736,8 +736,8 @@ class Counterpart:
     """A target table's reading of codes bound in another table's vocabulary
     (`CodeIndex.counterpart`).
 
-    `status` is `counterpart` where the concept the codes read as has a member the target
-    holds: `target` is that member, `source` the member the codes matched, and `relation`
+    `status` is `counterpart` where the concept the codes read as has a member present in the target's
+    vocabulary: `target` is that member, `source` the member the codes matched, and `relation`
     compares the target member's scope with the bound codes'. It is `absent` where the
     concept names a code system of the target in `Concept.absent`, and `undeclared` where
     the codes read as no concept (`concept` is `None`) or the concept states nothing for
@@ -756,7 +756,7 @@ class CompositeDeclaration:
 
     An identity whose `facets.provenance` binds `provenance` as a value is served as one frame
     composed from one materialisation per component (`code_index.composites`), every row
-    carrying `provenance`. The graph holds no node for it: every graph or catalogue read uses
+    with `provenance`. The graph has no node for it: every graph or catalogue read uses
     the component provenances. `label` names the composite for a reader. `measure_noun` is
     the words a sentence names its measure by. It follows the measure label of a stacked
     composite, whose components share the measure, and replaces it for a spliced one, whose
@@ -767,7 +767,7 @@ class CompositeDeclaration:
     several components reads none (`PartyRow.marker_over`). The export refuses a whole marker
     in any table of a composite of several tables
     (`code_index.export.check_composite_whole_totals`). A whole total under a composite of
-    several components needs its own marker declared on the composite, backed by its own
+    several components needs a marker declared on the composite, backed by a
     composition check on recorded data."""
 
     provenance: str
@@ -804,15 +804,15 @@ total whose markers cover it stands for a population (`CodeIndex.population_tota
 
 @dataclass(frozen=True, slots=True)
 class WholeMarker:
-    """What a total holds in one dataset: every party of the classes in `covers` on its axis.
+    """What parties a total covers in one dataset: every party of the classes in `covers` on its axis.
 
     `dataset` is a provenance that publishes the party (`PartyRow.published`), and `covers` a
     non-empty, sorted subset of `PartyClass`. `years` is the first and last year, inclusive, in
-    which the total holds that population in `dataset`, or `None` for every year the dataset
+    which the total has that population in `dataset`, or `None` for every year the dataset
     publishes it.
     "All Recipients, Total" (`DACAllRecipients`) covers every `official` and `residual`
-    recipient in DAC2A from the year its composition check starts, and in DAC2B it holds
-    nothing of the kind, so it has no marker there.
+    recipient in DAC2A from the year its composition check starts, and in DAC2B it covers
+    no such group, so it has no marker there.
     """
 
     dataset: str
@@ -830,10 +830,10 @@ def party_kind(
 ) -> PartyKind | None:
     """The kind of a party whose graph types are `types`, by the declared `type_kinds`.
 
-    A type declared `None` says nothing on its own: `Place` sits beside `Country` on
+    A type declared `None` says nothing independently: `Place` sits beside `Country` on
     India, and `ProvisionalNode` beside `Organization` on IDA. The party takes the one kind
-    its other types share. `None` when a type is undeclared, when no type carries a kind,
-    or when two types carry different kinds, so a reader that needs the kind refuses rather
+    its other types share. `None` when a type is undeclared, when no type includes a kind,
+    or when two types include different kinds, so a reader that needs the kind refuses rather
     than guesses.
     """
     kinds: set[PartyKind] = set()
@@ -869,10 +869,10 @@ the kinds the party takes in every dataset that publishes it, on either axis."""
 
 @dataclass(frozen=True, slots=True)
 class PartyRow:
-    """One party a declared dataset publishes, as donor or recipient, and its kind.
+    """One party a declared dataset publishes, as provider or recipient, and its kind.
 
-    `totals` is the group a total holds, as search names the group: a graph place
-    (`africa`, `Caribbean`) or a resolver group (`GroupOfSeven`). A total holds its group in
+    `totals` is the group a total covers, as search names the group: a graph place
+    (`africa`, `Caribbean`) or a resolver group (`GroupOfSeven`). A total has its group in
     one of two ways. When `sums_members` is true it equals the sum of every member of its
     group plus `residuals`, the residuals it counts beside them ("Africa, unallocated by
     country"), sorted. When `sums_members` is false it is the figure the source publishes
@@ -882,10 +882,10 @@ class PartyRow:
     matches (`DACAllRecipients`, or "lower middle-income countries", whose DAC members
     differ from the World Bank list). `label` is the party's
     graph name ("Africa, unallocated by country (DAC)"), `None` when the graph gives it none.
-    `published` holds each `(dataset, axis)` pair that publishes the party, sorted: the
+    `published` has each `(dataset, axis)` pair that publishes the party, sorted: the
     provenance of a declared or listed dataset and the flow axis it publishes the party on
-    (`origin` as a donor, `destination` as a recipient). A reader asks it through
-    `publishes`, so a party published as a donor in one dataset and a recipient in another
+    (`origin` as a provider, `destination` as a recipient). A reader asks it through
+    `publishes`, so a party published as a provider in one dataset and a recipient in another
     reads as each only where it is. A whole total stands on one axis (`sole_axis`).
 
     `party_class` is `private` for a party the export's `PRIVATE_PROVIDERS` lists and
@@ -893,10 +893,10 @@ class PartyRow:
     takes the one class its whole markers cover (`covered_class`), `None` when they cover more
     than one or it has no marker.
 
-    `whole` is empty for every row but a whole total: a `total` that holds the whole
-    population of some classes on its one axis in the datasets it carries a marker for
-    (`WholeMarker`), sorted by dataset, one per dataset. "Official Donors, Total"
-    (`DACOfficialDonors`) covers every `official` donor in DAC2A and DAC2B. A dataset with no
+    `whole` is empty for every row but a whole total: a `total` that has the whole
+    population of some classes on its one axis in the datasets it includes a marker for
+    (`WholeMarker`), sorted by dataset, one per dataset. `Official Donors, Total`
+    (`DACOfficialDonors`) covers every `official` provider in DAC2A and DAC2B. A dataset with no
     marker reads the party as an ordinary `total`. The kind stays `total`, so a reader of
     `kind == "total"` stays correct.
 
@@ -906,15 +906,15 @@ class PartyRow:
     the IMF, and a `total` in DAC2A, which publishes it beside the IMF it equals. A reader serving
     one dataset reads `kind_in`, and one serving several or none reads `kinds_over` or `kind_over`
     on the axis of the role it serves, so a kind a dataset gives the party on one axis applies only
-    to roles on that axis. `party_class` is the class of `kind`; where the party takes another kind it
+    to roles on that axis. `party_class` is the class of `kind`. Where the party takes another kind it
     takes that kind's class (`class_of`).
 
-    `types` holds the party's graph types (`typeOf`), sorted and each once, as the export read
+    `types` has the party's graph types (`typeOf`), sorted and each once, as the export read
     them. It is empty for a party whose `PARTY_KIND_OVERRIDES` row sets its kind everywhere and
-    whose node carries no type.
+    whose node has no type.
 
     `parent` is the party's nearest ancestor through the graph's `parentEntity` arcs (an
-    entity's closest controlling country or organisation) that the index also holds as a party,
+    entity's closest controlling country or organisation) that the index also has as a party,
     `None` for a party with none: Global Affairs Canada's is `country/CAN`. The export skips an
     ancestor no dataset publishes, so the chain through the index reaches every published
     ancestor (`CodeIndex.party_ancestors`, `CodeIndex.party_descendants`).
@@ -965,8 +965,8 @@ class PartyRow:
         table or several, reads none, since no composition check covers their sum. A
         composite whose component binds the table's destinations to one side reads a
         population that drops the destinations off that side, so a recipient's marker, which
-        covers the table's whole population, holds there only for the bound population's total
-        (`CompositeRead.bound_total`); a donor's marker holds unchanged. `None` where it has
+        covers the table's whole population, applies there only to the total for the bound population
+        (`CompositeRead.bound_total`). A provider's marker remains unchanged. `None` where it has
         none there, or the composite reads none."""
         read = declared_composite_reads().get(provenance)
         if read is None:
@@ -989,10 +989,10 @@ class PartyRow:
         either axis for `ANY_AXIS`), or in every dataset that publishes it there for an empty
         `datasets`, a reader that serves every dataset. A declared composite among `datasets`
         reads as its component tables (`code_index.composites.provenance_datasets`), since a
-        composite's rows carry its provenance and no dataset publishes it. A party no dataset
-        publishes on `axis` takes no kind there. A row without `dataset_kinds` takes `kind`
+        composite's rows include its provenance and no dataset publishes it. A party no dataset
+        publishes on `axis` does not take any kind there. A row without `dataset_kinds` takes `kind`
         alone wherever some dataset publishes it on `axis`, whether or not one of `datasets`
-        does, since every dataset gives it that kind. A row with `dataset_kinds` takes no kind
+        does, since every dataset gives it that kind. A row with `dataset_kinds` does not take any kind
         over `datasets` none of which publishes it on `axis`, whatever kind another dataset
         gives it."""
         publishing = {
@@ -1000,7 +1000,7 @@ class PartyRow:
             for dataset, published_axis in self.published
             if axis is ANY_AXIS or published_axis == axis
         }
-        # A row with one kind holds it wherever it is published, so a provenance cell the
+        # A row with one kind has it wherever it is published, so a provenance cell the
         # index does not list for it still reads that kind. A row with a kind per dataset
         # needs a read dataset that publishes it, or it would borrow another dataset's kind.
         if not self.dataset_kinds:
@@ -1018,15 +1018,14 @@ class PartyRow:
 
     def class_of(self, kind: PartyKind) -> PartyClass | None:
         """The party's class where it takes `kind` (`kind_in`, `kind_over`): `party_class` for
-        its own `kind`, and for another kind the class that kind gives a row with no whole
+        its `kind`, and for another kind the class that kind gives a row with no whole
         marker (`KIND_CLASSES`)."""
         return self.party_class if kind == self.kind else KIND_CLASSES[kind]
 
 
 def party_ancestors(dcid: str, *, parties: Mapping[str, PartyRow]) -> tuple[str, ...]:
     """The `parties` rows above `dcid` through `PartyRow.parent`, nearest first: `country/CAN`
-    for Global Affairs Canada. Empty for a party with no parent and for a dcid `parties` does
-    not hold. The index refuses a parent chain that cycles or leaves `parties`
+    for Global Affairs Canada. Empty for a party with no parent or a dcid absent from `parties`. The index refuses a parent chain that cycles or leaves `parties`
     (`code_index.query.CodeIndex`), so the walk ends."""
     ancestors: list[str] = []
     row = parties.get(dcid)
@@ -1138,7 +1137,7 @@ export's class for a party (`code_index.export.export_parties`) and the class of
 
 
 def marked_datasets(parties: Iterable[PartyRow]) -> frozenset[str]:
-    """The datasets in which every one of `parties` carries a whole marker. Empty for no party."""
+    """The datasets in which every one of `parties` includes a whole marker. Empty for no party."""
     sets = [frozenset(marker.dataset for marker in party.whole) for party in parties]
     return frozenset.intersection(*sets) if sets else frozenset()
 
@@ -1147,7 +1146,7 @@ def marked_datasets(parties: Iterable[PartyRow]) -> frozenset[str]:
 class WholeTotalSet:
     """Whole totals read as one population under a phrase.
 
-    `phrase` is the words that name the union ("all donors including private"), `axis` the
+    `phrase` is the query wording that names the union (`all donors including private`), `axis` the
     flow axis it stands on, and `members` the dcids of the whole totals it joins, which
     are each marked in at least one dataset where all are marked
     (`marked_datasets`), and cover disjoint classes there, so their sum counts no
@@ -1186,16 +1185,16 @@ def unit_pin_to_json(pin: UnitPin) -> str | dict:
 
 @dataclass(frozen=True, slots=True)
 class SourceCodeRow:
-    """The StatVars a publisher's series code names under one provenance.
+    """The statistical variables a publisher's indicator code names under one provenance.
 
-    `code` is the publisher's series code as its `sourceIndicatorCode` arcs carry it,
-    upper-cased ("DT.TDS.DEGG.CD"). `dcids` are the StatVar rows carrying the code under
-    `provenance`, sorted. An IDS code names the aggregate series and, where the World Bank
-    publishes one, its by-creditor variant. One StatVar can carry several codes.
+    `code` is the publisher's indicator code as its `sourceIndicatorCode` arcs include it,
+    upper-cased ("DT.TDS.DEGG.CD"). `dcids` are the `StatVar` rows with the code under
+    `provenance`, sorted. An IDS code identifies the aggregate indicator and, where the World Bank
+    publishes one, its by-creditor variant. One `StatVar` can include several codes.
 
     `unit` is the unit the publisher's code names (`SOURCE_CODE_UNITS`), where the code
-    pins one: WEO's `NGDPD` names US dollars and `NGDP` the national currency. A StatVar that
-    holds a pinned code holds every one of its codes pinned, to different units."""
+    pins one: WEO's `NGDPD` names US dollars and `NGDP` the national currency. A `StatVar` that
+    has a pinned code has every one of its codes pinned, to different units."""
 
     provenance: str
     code: str
@@ -1206,14 +1205,14 @@ class SourceCodeRow:
 @dataclass(frozen=True, slots=True)
 class IndexStamp:
     """Export provenance and counts. Both count mappings use `code_system` keys.
-    `statvar_shape_counts` counts StatVar rows. `code_counts` counts codes.
+    `statvar_shape_counts` counts `StatVar` rows. `code_counts` counts codes.
     `content_hash`
     gives the same stamp for identical exported rows.
 
-    `statvars_without_coverage` counts the rows no series of the coverage the export joined
-    `StatVarRow.datasets` from measures, whatever roles a StatVar declares. The stamp holds
+    `statvars_without_coverage` counts the rows no indicator of the coverage the export joined
+    `StatVarRow.datasets` from measures, whatever roles a `StatVar` declares. The stamp reflects
     only what the exported blocks determine, so one index serves every release whose blocks
-    are equal. The release that serves it carries its lineage: `Release.release_id` names the
+    are equal. The release that serves it includes its lineage: `Release.release_id` names the
     coverage it joined and `Release.exported_at` its read time (`graph_release.service`).
     """
 
@@ -1242,7 +1241,7 @@ class BoundSet:
 
 @dataclass(frozen=True, slots=True)
 class Open:
-    """Match rows regardless of whether they declare this property or which value they hold.
+    """Match rows regardless of whether they declare this property or which value they name.
 
     An "any modality" query must preserve rows without
     `crsCooperationModality`, including pre-2010 observations. Expanding the
@@ -1303,7 +1302,7 @@ class MeasureValueRow:
     or is `None` for a canonical value. Query text naming an alias resolves to
     its canonical value, and an alias ranks inside its canonical value's reading.
 
-    `definition` is the graph `description` arc, or `None` when the graph holds none.
+    `definition` is the graph `description` arc, or `None` when the graph has none.
     """
 
     dcid: str
@@ -1325,16 +1324,16 @@ class MeasurePartitionLabel:
 
     `named_values` are the `(constraint property, code)` pairs outside the key that the
     label's text names: "imputed multilateral ODA" names `dac2aAidType = DAC2aAidType106`
-    and `crsTypeOfFlow = CRSTypeOfFlow10`. A series carrying such a value reads it in the
+    and `crsTypeOfFlow = CRSTypeOfFlow10`. an indicator including such a value reads it in the
     label alone, so no other phrase repeats it.
 
     `definition` is the authored sentence that says what the measure counts, taken from the
     publisher's glossary or methodology, or `None` where the export authors none.
 
-    `codes` are `(constraint property, code)` pairs a series must hold, at the code or a code
-    below it, for the label to name it (`label_for_pairs`'s `held_codes`). They split a
+    `codes` are `(constraint property, code)` pairs an observation group must match, at the
+    named code or one below it, for the label to name it (`label_for_pairs`'s `held_codes`). They split a
     partition two tables share: ONE Data's attributed climate disbursements and the imputed
-    multilateral ODA rows hold one partition, and only the first hold
+    multilateral ODA rows match one partition, and only the first declares
     `climatePolicyObjective` at or below `ClimateChangePolicyObjective`.
 
     `also_called` are other whole names of the measure a question uses: "gross domestic
@@ -1345,7 +1344,7 @@ class MeasurePartitionLabel:
     declared acronym of one (`CodeIndex.variable_aliases`, so "GNI per capita" names gross
     national income) states
     the noun's constraint values, and a shape of its population type every member of which
-    carries another value on one of them is refused `variable_not_resolved` before bind
+    includes another value on one of them is refused `variable_not_resolved` before bind
     (`search.engine.region.admissibility`, rule 4).
     """
 
@@ -1376,11 +1375,11 @@ def label_for_pairs(
     held_codes: Collection[tuple[str, str]] = frozenset(),
 ) -> PartitionLabelMatch | None:
     """Match the most specific authored label whose pairs are contained in `pairs` and whose
-    `codes` the series holds.
+    `codes` the observation group matches.
 
-    `held_codes` are the `(property, code)` pairs the series holds, each code with its
-    ancestors (`code_index.labels.held_codes`). They decide a label's `codes` and count
-    toward its specificity, and are never uncovered text. `None` values in `pairs` are
+    `held_codes` are the `(property, code)` pairs an observation group matches, each code
+    with its ancestors (`code_index.labels.held_codes`). They decide a label's `codes` and count
+    towards its specificity, and are never uncovered text. `None` values in `pairs` are
     ignored. A tie between equally specific labels raises `ValueError`. No match returns
     `None`.
     """
@@ -1427,7 +1426,7 @@ class MeasureIndex:
     for a deployment that declares no measure family at all, which is a
     supported state.
 
-    `nouns` name measures outside the measure family (IDS and WEO series), each keyed
+    `nouns` name measures outside the measure family (IDS and WEO indicator), each keyed
     on five-tuple and constraint pairs (`populationType`, `measuredProperty`,
     `statType`, or a constraint property) and matched with `label_for_pairs`.
     """
@@ -1471,7 +1470,7 @@ class MeasureIndex:
 
 @dataclass(frozen=True, slots=True)
 class LevelOption:
-    """A menu value, its relation to the bound node, and its directly coded StatVar count.
+    """A menu value, its relation to the bound node, and its directly coded `StatVar` count.
 
     `relation` is `"child"` or `"parent"` for a bound hierarchical system, and `"root"`
     for each other root beside a bound root. An unbound

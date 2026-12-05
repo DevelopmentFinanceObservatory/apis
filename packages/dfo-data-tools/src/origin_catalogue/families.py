@@ -3,7 +3,7 @@
 Search groups recalled variables by five-tuple and role class
 (`search.engine.retrieval.derive`). A group whose membership the code index
 does not decide reads its slot keys, slot taxonomy and label from every member
-of its family the catalogue holds, and its members are that family's, where it would
+of its family the catalogue has, and its members are that family's, where it would
 otherwise read all of them from the recalled sample alone. The catalogue job computes that
 summary once per family (`family_tables`) from the variables of the `dfo` and `base` arc
 tables and, apart, from the admitted UN variables, so serving reads one row
@@ -13,8 +13,8 @@ A variable's family key is its five-tuple as search reads it from the
 variable's `->*` arcs (`search.engine.retrieval.facts.read_five_tuple`) and
 whether it declares a role (`derive.member_group_class`): a property's first
 literal, else its first node; a missing population type, measured property or
-stat type reads as the empty string; a `measurementQualifier` whose every
-target is typed only `ProvisionalNode` reads as none; a `measurementDenominator`
+stat type reads as the empty string. A `measurementQualifier` whose every
+target is typed only `ProvisionalNode` reads as none. A `measurementDenominator`
 with targets but no value, or whose every target is a `ProvisionalNode`, is
 unresolved. A variable declares a role when its `observationProperties` arc
 names any node (`materialise.roles.declared_roles` reads an arc naming only
@@ -84,7 +84,7 @@ class FamilyTables:
         release: ReleaseFamilies,
     ) -> FamilySummary | None:
         """The summary of every member of `key`: `release`'s arc-table part, then the build's
-        UN variables, left out with the UN origin off. None when they hold none."""
+        UN variables, left out with the UN origin off. None when they have none."""
         return _joined(release.family(key), self.un.get(key) if un_system_enabled else None)
 
 

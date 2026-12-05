@@ -166,7 +166,7 @@ def freeze_public_body(
 
     Gzip at level 6 is kept only when smaller than identity. `mtime=0` gives identical gzip
     bytes and ETags across processes serving the same body. Each encoding takes a strong ETag
-    of its own bytes, or `etag` on both where the caller gives one, such as a weak tag naming
+    of its bytes, or `etag` on both where the caller gives one, such as a weak tag naming
     the identity bytes."""
     gzip_candidate = gzip.compress(body, compresslevel=6, mtime=0)
     gzip_body = gzip_candidate if len(gzip_candidate) < len(body) else None
@@ -246,11 +246,11 @@ def gapped_public_json(
     transient_gap: bool,
     max_age: int = 300,
 ) -> Response:
-    """Serve a payload that may carry gaps, choosing its cache policy from where they came from.
+    """Serve a payload that may include gaps, choosing its cache policy from where they came from.
 
     The caller sets `transient_gap` when any gap in `payload` comes from a failed read or an
     unloaded index. Such a payload answers `no-store` with no `ETag`, so a shared cache never
-    holds a transient fault. Otherwise every gap is permanent, and the payload answers
+    has a transient fault. Otherwise every gap is permanent, and the payload answers
     `public, max-age=<max_age>` with a strong `ETag` over the identity body, honouring
     `If-None-Match` with 304."""
     if transient_gap:

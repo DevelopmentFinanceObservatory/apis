@@ -27,7 +27,7 @@ __all__ = [
     "with_null_cells",
 ]
 
-# The `retrieved_on` every fixture frame carries unless a test names its
+# The `retrieved_on` every fixture frame includes unless a test names its
 # own: the `retrieved` date the catalogue bundle's worked fixtures state.
 FIXTURE_RETRIEVED_ON = datetime.date(2026, 6, 12)
 
@@ -74,9 +74,9 @@ def build_resolved_frame(
 
 
 def with_null_cells(resolved_frame: ResolvedFrame, *, column: str, value: str) -> ResolvedFrame:
-    """`resolved_frame` with each `column` cell holding `value` set to null, its structural
+    """`resolved_frame` with each `column` cell with `value` set to null, its structural
     view computed again. `Frame.build` refuses a null role cell, which a frame read from a
-    stored table can hold."""
+    stored table can have."""
     frame = resolved_frame.frame
     index = list(cast("Sequence[str]", frame["columns"])).index(column)
     rows = [
@@ -95,7 +95,7 @@ def with_null_cells(resolved_frame: ResolvedFrame, *, column: str, value: str) -
 
 def malaria_ethiopia_frame_ref() -> FrameRef:
     """The `frame_ref` the catalogue bundle's worked line_chart fixture
-    carries (`fixtures/line_chart/intent.json`)."""
+    includes (`fixtures/line_chart/intent.json`)."""
     return FrameRef(
         spec_id="spec_9f2e41a7c03b58d2a4c1f6b2e8d35790",
         content_version="cv_f4a81c22d9075e3ba61c2ee98f83b405",
@@ -103,7 +103,7 @@ def malaria_ethiopia_frame_ref() -> FrameRef:
 
 
 def malaria_ethiopia_rows() -> tuple[dict[str, object], ...]:
-    """Observations for the worked line-chart series, excluding 2018.
+    """Observations for the worked line-chart observation group, excluding 2018.
 
     Binding derives its `status: "missing"` point from the absent row."""
     values = {

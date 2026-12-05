@@ -1,26 +1,25 @@
-"""The price basis of a series, current or constant prices, which belongs to its unit.
+"""The price basis of an indicator, current or constant prices, which belongs to its unit.
 
 A measure noun states no price basis, so it reads "gross disbursements" whatever the prices. The
 byline's unit token (`models.departure.UNIT_REF`) states it with the currency: "current US
 dollars", "constant 2022 US dollars". Two measure partitions that differ only in price basis
 are that token's options, so `measure_label` and the measure menu name neither.
 
-Three facts set the price basis, and the first that holds wins:
+The price basis follows this precedence:
 
-- the prices and base year of a unit request on the identity, which converts the answer to
-  them;
-- the price basis the unit registry gives a priced money unit (`UnitClass.prices`):
+1. A unit request on the identity, which can convert the answer to those prices.
+2. The unit registry for a priced money unit (`UnitClass.prices`):
   `SDG_CU_USD` current, `CR_USD_K` constant, `ChainedUSDollarBaseYr2017` chained 2017;
-- the price basis the data states for the served unit (Search's unit facet
-  `stated_prices`), which a priced `measurementQualifier` states: `Nominal` current prices,
+3. The data stated for the served unit (Search's unit facet `stated_prices`), which a priced
+   `measurementQualifier` states: `Nominal` current prices,
   `RealValue` constant prices. A currency unit no fact prices states no basis and reads as
   its currency noun alone ("US dollars").
 
 A conversion to constant prices also names whose prices deflate the amount
 (`materialise.recipes.deflation_basis`), since two recipes can deflate one currency and
-base year by different parties: "constant 2024 Nigerian naira, donor prices" for aid a
-donor's deflator converts, "constant 2024 Nigerian naira, recipient prices" for debt the
-debtor's converts.
+base year by different parties: `"constant 2024 Nigerian naira, donor prices"` for aid
+converted with the provider's deflator, and "constant 2024 Nigerian naira, recipient prices"
+for debt converted with the recipient's deflator.
 """
 
 from __future__ import annotations
@@ -41,7 +40,7 @@ US_DOLLARS: Final = "US dollars"
 class PriceBasis:
     """Current or constant prices, with the base year of constant prices when known,
     whether constant prices are chain-linked, and whose prices deflated a conversion to
-    constant prices (`deflated_by`), `None` for a source's own prices."""
+    constant prices (`deflated_by`), `None` when source prices were not converted."""
 
     prices: PricesKind
     base_year: int | None
@@ -62,7 +61,7 @@ def price_basis(
             converts the answer.
         unit_class: the class of the served unit (`classify_unit`).
         stated: the price basis the data states for the served unit, None where it
-            states none or the unit's series state different ones.
+            states none or the indicator reports different ones.
     """
     if requested is not None:
         return requested
@@ -94,8 +93,8 @@ def price_basis_phrase(basis: PriceBasis | None, *, currency_noun: str) -> str:
 
 
 def deflation_phrase(deflated_by: DeflationBasis) -> str:
-    """Whose prices deflated a conversion to constant prices: "donor prices", "recipient
-    prices", "national prices"."""
+    """Whose prices deflated a conversion to constant prices: `"donor prices"`, "recipient
+    prices", or "national prices"."""
     return f"{deflated_by} prices"
 
 

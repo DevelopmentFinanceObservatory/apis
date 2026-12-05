@@ -1,4 +1,4 @@
-"""Labels the release's code indexes override: a measure partition, a StatVar family, an index
+"""Labels the release's code indexes override: a measure partition, a `StatVar` family, an index
 family, and a node's display label."""
 
 from __future__ import annotations
@@ -175,9 +175,9 @@ _SHAPE_AXIS_FIELDS = {
 
 
 def normalize_label(dcid: str, raw_label: str, *, index: CodeIndex) -> str:
-    """Return the index label for `dcid` when the index holds a row, otherwise `raw_label`.
+    """Return the index label for `dcid` when the index has a row, otherwise `raw_label`.
 
-    The graph names a code with its code-system suffix (`standard grant (CRS Finance)`). The
+    The graph identifies a code with its code-system suffix (`standard grant (CRS Finance)`). The
     index label drops it. Every surface that shows a graph node label passes it through here.
     """
     row = index.code_by_dcid(dcid)
@@ -216,8 +216,8 @@ def family_label(
     `value` and `exact` bindings contribute their one ref, and a `set` binding joins its
     refs' labels with `/`. Measure-axis slots, slots whose refs the partition label names
     (`MeasurePartitionLabel.named_values`), slots pinned by the dataset the identity
-    elects (`code_index.members.elected_pins`), unbound slots and refs the index holds no
-    row for contribute nothing. A composite identity elects as its own shape and slots do,
+    elects (`code_index.members.elected_pins`), unbound slots and refs the index has no
+    row for contribute nothing. A composite identity elects as its shape and slots do,
     with no provenance pin (`code_index.composites.without_composite`), and is named by its
     declaration (`CompositeDeclaration.label`): after the measure label for a stacked
     composite, whose components share the measure, and in its place for a spliced one, whose
@@ -227,7 +227,7 @@ def family_label(
     bilateral destinations), and its declaration label, the table's own, adds nothing
     unless no measure label leads. Returns `None` when neither part has a label. The
     presentation door labels a collapsed family's `dcid:<spec_id>` ref with this, and the
-    datasets door's `stat_vars_summed` warning carries the same string as `stat_var_label`.
+    datasets door's `stat_vars_summed` warning includes the same string as `stat_var_label`.
     """
     shape = cast("Mapping[str, object]", identity.get("shape", {}))
     bound = identity_bound_refs(identity)
@@ -287,10 +287,10 @@ def index_family_label(
     """Name an index family by what every one of its rows shares, and its serving dataset.
 
     The label leads with `population_type_label` and the measure partition label of the
-    family's shape axes and of the constraint measure axes every row holds at one value
+    family's shape axes and of the constraint measure axes every row has at one value
     (`compose_measure_label`), as in "Financial flow disbursements", else with
     `population_type_label` alone. A ratio adds "as a share of" `denominator_noun`. The codes of
-    the other properties every row holds at one value follow, by `CodeRow.label` in property
+    the other properties every row has at one value follow, by `CodeRow.label` in property
     order, except those the partition label's text names. The serving dataset's
     `DatasetDeclaration.label` closes the label. A property whose value differs across rows
     contributes nothing, so the label is the family's whichever member recall ranks first.
@@ -337,10 +337,10 @@ def index_family_label(
 def held_codes(
     index: CodeIndex, values: Mapping[str, Collection[str]]
 ) -> frozenset[tuple[str, str]]:
-    """The `(property, code)` pairs a series holds when `values` gives each property the
-    values its rows or binding carry: per property, the codes of `index` that every one of
+    """The `(property, code)` pairs an indicator holds when `values` gives each property the
+    values its rows or binding include: per property, the codes of `index` that every one of
     its values is, or sits below (`CodeRow.parent`). A set of adaptation-only and
-    mitigation-only objectives holds `ClimateChangePolicyObjective` alone. A partition
+    mitigation-only objectives has `ClimateChangePolicyObjective` alone. A partition
     label's `codes` match these (`label_for_pairs`)."""
     held: set[tuple[str, str]] = set()
     for prop, refs in values.items():
@@ -363,7 +363,7 @@ def rows_held_codes(
 
 
 def _code_chain(index: CodeIndex, dcid: str) -> list[str]:
-    """`dcid` and the codes above it, nearest first, or nothing when `index` holds no code
+    """`dcid` and the codes above it, nearest first, or nothing when `index` has no code
     `dcid`. The index refuses a parent cycle when it loads."""
     chain: list[str] = []
     row = index.code_by_dcid(dcid)
@@ -395,17 +395,17 @@ def bound_code_label(
     index: CodeIndex,
     members: Collection[str] | None = None,
 ) -> PartitionLabelMatch:
-    """`match` renamed by the code `bound` holds alone on a system whose bound code names the
+    """`match` renamed by the code `bound` holds alone on a system whose bound code identifies the
     measure (`CodeSystemDeclaration.bound_code_names_measure`). The label becomes the code's
     short name (`CodeRow.short_name`), the named values that code alone, and the definition
-    the code's. `bound` maps each property to the refs its binding or row holds.
+    the code's. `bound` maps each property to the refs its binding or row has.
 
-    IATI's transaction types share one gross disbursement partition, so a series of
+    IATI's transaction types share one gross disbursement partition, so an indicator of
     expenditure (type 4) reads "expenditure", and one of the disbursements parent reads
     "disbursements". Search's spec label and measure alternatives, the candidate fold, Datasets' family label and the
     description's measure all name a measure this way. Where `members`, a partition's
-    StatVar dcids, is given, one of them must hold the code or a code under it, so a sibling
-    partition that holds none of it keeps its own label. `match` is returned unchanged where
+    `StatVar` dcids, is given, one of them must have the code or a code under it, so a sibling
+    partition that has none of it keeps its label. `match` is returned unchanged where
     no such code is bound or the code has no short name.
     """
     for prop, refs in bound.items():
@@ -436,11 +436,11 @@ def bound_code_label(
 def _partition_members(
     index: CodeIndex, query: FamilyQuery, pairs: Sequence[tuple[str, str | None]]
 ) -> tuple[str, ...]:
-    """The StatVar dcids of the identity's measure partition, being the rows on its five-tuple
-    (`five_tuple_rows`) that hold each measure-axis value `pairs` gives a slot axis, whatever
+    """The `StatVar` dcids of the identity's measure partition, being the rows on its five-tuple
+    (`five_tuple_rows`) that have each measure-axis value `pairs` gives a slot axis, whatever
     their other slots. Search passes the same partition's members
     (`spec_build.partition_bound_code_label`), so `bound_code_label` names a measure by a
-    code only where the partition holds it, as Search does."""
+    code only where the partition has it, as Search does."""
     shape_fields = frozenset(_SHAPE_AXIS_FIELDS)
     axis_values = {
         axis: value for axis, value in pairs if value is not None and axis not in shape_fields

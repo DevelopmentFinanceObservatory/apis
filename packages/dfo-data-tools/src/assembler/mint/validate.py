@@ -4,7 +4,7 @@ A refusal points into the envelope a write or render mints, from the envelope's 
 pointer with a segment below `/component`, `/description` or `/provenance`
 (`/component/title/text`) names a member of minted output, since intent validation refuses an
 unknown intent key at the key itself. A bare `/component`, `/description` or `/provenance`, an
-envelope scalar such as `/revision`, or `/` (the envelope's own root, for a missing or extra
+envelope scalar such as `/revision`, or `/` (the envelope's root, for a missing or extra
 envelope field) can come from either the intent or the minted envelope.
 """
 
@@ -51,7 +51,7 @@ def _validate(
 ) -> None:
     """Validates minted output. `at` is the path of `instance` in the envelope: `("component",)`
     for a minted component, `()` for the envelope itself. A failure's pointer is the failing
-    member's path from the envelope's root, `/` for a failure at that root. Failures carry the
+    member's path from the envelope's root, `/` for a failure at that root. Failures include the
     schema's field names as `legal_fields` because the payload has no submitted-intent field
     for a precise pointer."""
     validator = (

@@ -1,5 +1,5 @@
 """Reads the member walk's table: the first page of the largest base families' reverse
-reads and the `->*` arcs of the subjects on them that no other arc table holds.
+reads and the `->*` arcs of the subjects on them that no other arc table has.
 
 The member walk (`statvar_members.enumerate`) of a base family reads the first
 `CANDIDATE_CAP` subjects of its reverse request (`statvar_members.reverse.reverse_request`
@@ -12,16 +12,16 @@ reads them from our mixer. This stage stores both reads in the build:
    `CatalogueSnapshot.base_families`), role classes collapsed and those with no measured
    property left out, each as the walk's request for it.
 2. Selection: a build that reads the base tables afresh reads every family's request (the
-   sweep) and selects those whose page holds more than `SELECTED_UNLISTED` subjects no arc
-   table holds, UN dcids aside. A build that carries the base tables takes the published
+   sweep) and selects those whose page has more than `SELECTED_UNLISTED` subjects no arc
+   table has, UN dcids aside. A build that includes the base tables takes the published
    build's selection (`read_walk_table`'s `selection`).
 3. Pages: each selected request's page is read on every build, since an ingestion adds DFO
    variables to base families, and stored as read (`arc_tables.WalkPages`).
-4. Arcs: each subject of a stored page that no arc table holds joins the `walk` arc table
+4. Arcs: each subject of a stored page that no arc table has joins the `walk` arc table
    with its `->*` arcs, withheld variables included, then every `measurementDenominator`
-   StatVar their arcs name that no table holds, until none is new, then the label of every
+   `StatVar` their arcs name that no table has, until none is new, then the label of every
    node only `walk` rows name. Rows and labels the published build read by the same code
-   carry forward, as the base arcs do, and only the rest is read.
+   include forward, as the base arcs do, and only the rest is read.
 5. Deadline: families are read in descending order of their unlisted subjects. A family
    whose page, arcs or labels fail to read or pass `deadline` is left out whole, page and
    rows, and the build publishes. A partial table is correct, since a request or a dcid the
@@ -37,9 +37,9 @@ The `walk` table stays out of `ArcTables.arcs`, so it changes no family summary,
 `Catalogue.held_arcs` answer and no reader of a listed variable.
 
 Pages and arcs are read through our mixer, which answers base nodes from the public base
-Data Commons graph. That graph publishes no revision, so the walk table carries and serves
-under the same ISO-week base freshness as the `base` arc table. Rows and labels carry while
-the published build's `job.base_tables_key`, which holds the ISO week, equals the new
+Data Commons graph. That graph publishes no revision, so the walk table includes and serves
+under the same ISO-week base freshness as the `base` arc table. Rows and labels include while
+the published build's `job.base_tables_key`, which has the ISO week, equals the new
 build's and that build recorded the same `walk_code`. Serving checks the DFO import
 (`catalogue.release_walk_current`), which catches an ingestion, and the ISO week in the
 build identity bounds base staleness to a week.
@@ -106,7 +106,7 @@ class WalkTable:
     """What `read_walk_table` read: `arcs`, the build's arc tables with the `walk` table
     and its labels, `pages`, the stored pages, and `selection`, the requests selected and
     whether a complete sweep chose them. `families` counts the distinct requests of the
-    base families, `swept` the requests the sweep read (none when the selection carried),
+    base families, `swept` the requests the sweep read (none when the selection included),
     `left_out` the selected requests the stage did not finish, `rows_read` and
     `rows_carried` the `walk` nodes read from the mixer and taken from the published build,
     `labels_read` the labels read, `reverse_reads` and `node_requests` the reverse reads
@@ -164,7 +164,7 @@ def read_walk_table(
     deadline: float | None = None,
 ) -> WalkTable:
     """`tables` with the `walk` table, and the pages it serves, read as this module's
-    docstring describes. `selection` is the published build's selection to carry, `None` to
+    docstring describes. `selection` is the published build's selection to include, `None` to
     sweep every family of `tables.base`. `carried_rows` and `carried_labels` are the
     published build's `walk` rows and the labels of the nodes they alone name, taken in place
     of a read for every node they hold. `deadline` is an absolute `time.monotonic()`
@@ -232,7 +232,7 @@ def _read_pages(
     deadline: float | None,
 ) -> tuple[dict[WalkRequest, tuple[SubjectPage, list[str]]], int]:
     """Each request's first page, `CANDIDATE_CAP` subjects as the walk reads it, with its
-    unlisted subjects (`_unlisted`), for each page holding at least `least` of them, and
+    unlisted subjects (`_unlisted`), for each page with at least `least` of them, and
     the count of reads that failed or passed `deadline`. `READ_CONCURRENCY` reads are in
     flight, and a page below `least` is let go as it lands."""
 
@@ -265,7 +265,7 @@ def _read_pages(
 
 class _WalkReads:
     """The `walk` table as families are added to it (`hold`): the rows of every node held
-    so far and the labels of the nodes only they name. The builder holds the `walk` table
+    so far and the labels of the nodes only they name. The builder has the `walk` table
     alone, so `build` shares `tables`' other tables and rows."""
 
     def __init__(
@@ -290,10 +290,10 @@ class _WalkReads:
         self.labels_read = 0
 
     def hold(self, request: WalkRequest, subjects: Sequence[str]) -> bool:
-        """Holds `subjects`, the unlisted subjects of `request`'s page, in the `walk` table
+        """Has `subjects`, the unlisted subjects of `request`'s page, in the `walk` table
         with the denominators their arcs name and the labels of the nodes only their rows
         name. Returns whether every read landed. A family whose read failed or passed the
-        deadline holds nothing it added, counts nothing, and logs its request."""
+        deadline has nothing it added, counts nothing, and logs its request."""
         if self._deadline is not None and time.monotonic() >= self._deadline:
             _log_left_out(request, stage="deadline", error=None)
             return False
@@ -412,7 +412,7 @@ def _log_left_out(request: WalkRequest, *, stage: str, error: GraphReadError | N
 
 def budget_order(pages: WalkPages, arcs: ArcTables) -> list[WalkRequest]:
     """The stored requests in the order the job takes them out to fit the memory budget:
-    ascending by the subjects of their page the `walk` table holds, then by request, so the
+    ascending by the subjects of their page the `walk` table has, then by request, so the
     family whose cold walk the table saves most goes last."""
     return sorted(
         pages.pages,
@@ -428,7 +428,7 @@ def walk_without(
 ) -> tuple[ArcTables, WalkPages]:
     """`arcs` and `pages` without the families of `drop`: their pages, and every `walk` node
     and label no kept family needs. A kept family needs the subjects of its page the `walk`
-    table holds, every `walk` node their `DENOMINATOR_PROPERTY` arcs reach, and the labels
+    table has, every `walk` node their `DENOMINATOR_PROPERTY` arcs reach, and the labels
     of the nodes only those rows name."""
     kept = {request: page for request, page in pages.pages.items() if request not in drop}
     needed: set[str] = set()

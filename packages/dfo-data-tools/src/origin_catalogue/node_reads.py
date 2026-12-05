@@ -130,7 +130,7 @@ class NodeRun:
             time.sleep(wait)
 
     def page(self, payload: dict, given: set[str]) -> dict:
-        """One page of a paged read, whose answer carries no token or one
+        """One page of a paged read, whose answer has no token or one
         outside `given`, the tokens the read has been given so far. An
         answer repeating one of them is dropped and the page requested again
         after each of `REPEATED_PAGE_WAITS_SECONDS`. Raises `_NotAdvancing`
@@ -375,7 +375,7 @@ def iter_node_arcs(
     `{"nodes": [...]}` as `dc_graph.GraphClient.node_arcs_batch` returns them
     and `{}` for a node answered with no arcs, read by `read_arcs`' rules:
     `per_request` nodes a read, `READ_CONCURRENCY` reads in flight, a read
-    that carries a `nextToken` or that the front door refuses split in half,
+    that includes a `nextToken` or that the front door refuses split in half,
     a node a read naming several leaves out read again alone, as is one it
     answers empty unless `reread_empty` is false, and a single node's pages
     followed. Nodes come read by read, in the order given, and a read's
