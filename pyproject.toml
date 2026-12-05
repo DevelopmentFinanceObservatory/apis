@@ -61,7 +61,7 @@ sdmx = ["dfo-data-tools[sdmx]"]
 # and sdmx-live.yml syncs this extra.
 coverage = ["dfo-data-tools[coverage]"]
 engine = [
-    "google-genai>=2.6.0",
+    "google-genai>=3.6.1",
     "httpx>=0.28.1",
     # binders/jev_client.py's System One client. Pinned exactly: the SDK's 0.6.0 and 0.7.0
     # releases broke its API. `zstd` brings backports-zstd, without which the SDK sends
