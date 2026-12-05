@@ -48,12 +48,9 @@ def env_validation_error_message(
 
 
 class _PlatformSettings(BaseSettings):
-    """Read at call time, not at import: in the deployed factory
-    (dfo_apis.app), this module is imported before search.engine.config,
-    whose own import triggers the repo-root .env seeding. Constructing
-    this at import time would run before that seeding and silently ignore
-    a value set only in .env. `parse_cors_origins`/`executor_max_workers`
-    each construct a fresh instance rather than caching one at import.
+    """Read settings when `parse_cors_origins` or `executor_max_workers` runs. The
+    platform factory imports this module before `search.engine.config` loads
+    the repository root's `.env`. Reading at import would miss those values.
     """
 
     model_config = SettingsConfigDict(env_prefix="DFO_")

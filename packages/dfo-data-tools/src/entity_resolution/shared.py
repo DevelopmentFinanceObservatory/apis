@@ -72,8 +72,8 @@ logger = logging.getLogger(__name__)
 
 
 class _ResolverEnv(BaseSettings):
-    """`acquire_shared`'s own env read: the pack cache directory, when the
-    caller doesn't pass one explicitly.
+    """Read the pack cache directory from the environment when `acquire_shared`
+    receives no explicit path.
     """
 
     model_config = SettingsConfigDict()

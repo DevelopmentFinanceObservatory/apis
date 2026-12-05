@@ -164,8 +164,8 @@ class FacetProfile:
 
 
 class ProfileGap(StrEnum):
-    """Why a variable has no profile. None is stored, so a response carrying one is not
-    cached, and the next read tries again."""
+    """Why a variable has no profile. Leave this outcome uncached and try again on
+    the next read."""
 
     TIMEOUT = "timeout"
     """The flight, or the caller's wait for it, passed its deadline."""

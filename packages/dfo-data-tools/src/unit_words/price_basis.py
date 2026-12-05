@@ -77,7 +77,7 @@ def price_basis_phrase(basis: PriceBasis | None, *, currency_noun: str) -> str:
 
     Constant prices with no known base year read "constant US dollars", and chain-linked
     ones "chained 2017 US dollars". A conversion to constant prices adds whose prices
-    deflated it: "constant 2024 Nigerian naira, donor prices". No price basis reads the
+    deflated it: `"constant 2024 Nigerian naira, donor prices"`. No price basis reads the
     currency noun alone.
     """
     if basis is None:
