@@ -1237,8 +1237,8 @@ class LiveFrameStore:
         deadline: float,
         rendering: Mapping[str, object] | None = None,
     ) -> ResolvedFrame:
-        """`_cached_or_resolved_frame`, its manifest with the `incomplete_after` `stored`
-        holds (`_with_stored_record`)."""
+        """Return `_cached_or_resolved_frame` with the stored `incomplete_after` in its
+        manifest (`_with_stored_record`)."""
         frame = self._cached_or_resolved_frame(
             frame_ref, stored=stored, canonical=canonical, deadline=deadline, rendering=rendering
         )
@@ -2244,8 +2244,8 @@ class LiveFrameStore:
         and in a label read of their the other refs a card's description of `record`
         labels (`graph_named_refs` without dimension values), in step order
         (`step_named_refs`) and then by dcid, then add the name of each variable
-        `record` and `composed` name (`_computed_labels`), under the ref its `stat_var` cells
-        hold, and read the description of the World Development Indicators variable `record`
+        `record` and `composed` name (`_computed_labels`), under the ref in its `stat_var` cells,
+        and read the description of the World Development Indicators variable `record`
         resolved to (`_world_bank_descriptions`). `_Words.resolved` says the frame's label
         reads and the World Development Indicators description read succeeded, and
         `_Words.unread` names the refs the description label read left unread."""

@@ -67,7 +67,7 @@ read the types the read answered. A type is unknown when the graph answers a `ty
 cannot resolve (the build's `unresolved_types` for a document node), when `_Unread.fault` names
 it, or when it is an id of the UN origin whether the document has it or not, since the build
 lists base ranges' descendants on the mixer alone. The value is in range when a type the document
-holds has an ancestry that meets a `rangeIncludes` class, whatever its other types. It gets
+lists has an ancestry that meets a `rangeIncludes` class, whatever its other types. It gets
 `value_outside_range` when no type is in range, no type is unknown, every `rangeIncludes`
 class is in the build's `closed_ranges`, and the property has no `rangeIncludes` target the
 graph cannot resolve (the build's `unresolved_ranges`): the document has a closed range's
@@ -353,8 +353,7 @@ def check_rows(
         reader: the graph reads for nodes the document does not have, called only when
             `reads` names an id.
         code_index: the code index whose `StatVar` rows the rows' dcids are compared with.
-        catalogue: the request's origin catalogue, whose UN tables name the UN System series
-            a population type may be.
+        catalogue: the request's origin catalogue, whose UN tables contain population-type IDs of UN variables.
         un_served: whether the deployment serves the UN origin, as `plan_reads` was told.
         generation: the generation the response includes, which counts towards its size.
         deadline: the absolute monotonic deadline passed to every read.
@@ -414,8 +413,8 @@ def _read_value(prop: str, value: ConstraintValue, unread: _Unread) -> str | Non
 
 
 def _is_un_series(dcid: str, catalogue: Catalogue) -> bool:
-    """Whether `dcid` is a UN System series, which UN variables name as their population type:
-    one the catalogue's UN tables have members of, or one the registry excludes."""
+    """Whether `dcid` is a UN System population type with members in the UN tables or
+    an entry excluded by the registry."""
     return is_un_dcid(dcid) and (
         bool(catalogue.un_series_members(dcid))
         or catalogue.un_excluded_series_name(dcid) is not None

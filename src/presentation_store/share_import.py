@@ -145,7 +145,7 @@ def import_website_share(
 
     Raises:
         DraftNotFound, RevisionNotFound: A slot names a card revision this service does not
-            hold.
+            contain.
         SlotDrawsNoFrame: A slot names no frame, and its card revision draws none.
         FrameUnavailable: A frame the share shows cannot be pinned.
         ShareIdTaken: The id identifies another share, or this one under another digest, or another

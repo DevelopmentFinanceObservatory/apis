@@ -133,8 +133,8 @@ def rewrite_old_formats(store: DatasetStore) -> Iterator[int]:
 
     The scan runs a page at a time: each page finds, after the last key the page before it
     reached, up to `REWRITE_BATCH_ROWS` rows with an old format in primary key order (a
-    keyset), and rewrites them by key, in one transaction of its own. A failure loses only its
-    own page. A later run scans from the start. Rows earlier pages rewrote have the new format,
+    keyset), and rewrites each page in a single transaction. A failure loses only its
+    page. A later run scans from the start. Rows earlier pages rewrote have the new format,
     so it rewrites only rows still in the old format. The page that finds fewer rows than a
     full page is the last. `count_old_format_rows` counts the rows left in an old format: a row
     a concurrent rewrite cleared between a page's find and its update is found but not
@@ -143,7 +143,7 @@ def rewrite_old_formats(store: DatasetStore) -> Iterator[int]:
     Each page defines the functions of `REWRITE_SQL` and drops them before it commits. The file
     is sent without parameters, so through the simple query protocol, which accepts its several
     statements, and each of its patterns with a backslash is an escape string, so it reads
-    the same whatever `standard_conforming_strings` is. A row lock a running writer holds for
+    the same whatever `standard_conforming_strings` is. A row lock a running writer keeps for
     more than `REWRITE_LOCK_TIMEOUT` fails the page, which a later run retries."""
     after: tuple[str, str] | None = None
     while True:

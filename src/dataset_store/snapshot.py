@@ -96,7 +96,7 @@ class ManifestFacts:
     manifest member of that name as the wire model dumps it. `series_count` and
     `series_coverage_stamp` are `None` on a version minted before the manifest included them.
     `output_profile` is the version's `OutputProfile` JSON, `None` on a version minted before
-    versions stored it. `series_conversions` has one conversion record per converted series,
+    versions stored it. `series_conversions` has one conversion record per converted observation group,
     `None` on an unconverted version and on a derived one. Otherwise it is the list of
     per-group entries `materialise.series_conversion.encode_series_conversions` gives, or the
     packed object `decode_series_conversion_entries` also reads.
@@ -137,13 +137,13 @@ class ManifestFacts:
 class FrameLineage:
     """The facts a published derived frame stores: the versions it was derived from, the
     composed statistical variables its stored body described, `None` when it described none, and the
-    continuations of its series. The publish door stores no composed statistical variables. The description
+    continuations of its observation groups. The publish door stores no composed statistical variables. The description
     record reads the stored entries (`datasets_api.description_record.composed_variables`).
 
     `continuations` has the entries the publish door derived from the versions the frame was
     computed from (`datasets_api.lineage_continuations`), each a
-    `materialise.continued_series.ContinuedSeries.as_entry`, empty when nothing continues its
-    series, and `None` on a version recorded before versions stored them, until the
+    `materialise.continued_series.ContinuedSeries.as_entry`, empty when the frame has no
+    continued groups, and `None` on a version recorded before versions stored them, until the
     `backfill-descriptions` task fills it.
 
     `incomplete_after` has the entries the publish door derived from the same versions for
@@ -188,7 +188,7 @@ VERSION_FACT_COLUMNS = (
 
 # The `coverage` member stored in its column, outside `coverage` and the `coverage` of
 # `immutable_body`, since an image whose `CoverageModel` does not name it refuses a coverage
-# holding it (migration 0063).
+# object containing it (migration 0063).
 _OWN_COLUMN_COVERAGE = "missing_year"
 
 
@@ -744,7 +744,7 @@ class SharedVersionReads:
         self._versions: dict[tuple[str, str], StoredVersion] = {}
 
     def close(self) -> None:
-        """Pass every later read through to `inner`, and forget the reads held."""
+        """Pass every later read through to `inner`, and forget the reads recorded."""
         self._open = False
         self._states.clear()
         self._versions.clear()
