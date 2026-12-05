@@ -1497,21 +1497,42 @@ class CoverageIndex:
         self, rows: pa.Table, excluded: Iterable[tuple[str, Role, str]]
     ) -> np.ndarray:
         """Whether each of `rows` binds, for its variable, an `excluded` dcid on that role.
-        Each role's dictionary is tested once per variable naming it."""
+        Each role's dictionary is tested once per variable naming it, into a table of
+        `(variable, dictionary entry)` hits that every row then reads in one lookup."""
         by_role: dict[Role, dict[int, set[str]]] = {}
         for variable, role, dcid in excluded:
             if (code := self._variable_codes.get(variable)) is not None:
                 by_role.setdefault(role, {}).setdefault(code, set()).add(dcid)
         mask = np.zeros(rows.num_rows, dtype=bool)
-        if not by_role:
+        if not by_role or rows.num_rows == 0:
             return mask
         rows = rows.combine_chunks()
-        variables = _codes(rows[VARIABLE_COLUMN])
+        variables = _codes(rows[VARIABLE_COLUMN]).astype(np.int64)
         for role, by_variable in by_role.items():
             column = rows[_ROLE_COLUMNS[role]]
-            for code, dcids in by_variable.items():
-                hit = _key_is_in(column, dcids).to_numpy(zero_copy_only=False)
-                mask |= (variables == code) & hit
+            chunk = column.chunk(0) if column.num_chunks == 1 else None
+            if chunk is None or not pa.types.is_dictionary(chunk.type) or chunk.null_count:
+                for code, dcids in by_variable.items():
+                    hit = (
+                        _key_is_in(column, dcids)
+                        .fill_null(pa.scalar(False))
+                        .to_numpy(zero_copy_only=False)
+                    )
+                    mask |= (variables == code) & hit
+                continue
+            encoded = cast("pa.DictionaryArray", chunk)
+            # Each excluded variable's row in `hits`, -1 for a variable excluding nothing here.
+            slot = np.full(max(int(variables.max()), *by_variable) + 1, -1, dtype=np.int64)
+            hits = np.zeros((len(by_variable), len(encoded.dictionary)), dtype=bool)
+            for i, (code, dcids) in enumerate(by_variable.items()):
+                slot[code] = i
+                hits[i] = pc.is_in(
+                    encoded.dictionary, value_set=pa.array(sorted(dcids), pa.string())
+                ).to_numpy(zero_copy_only=False)
+            row_slots = slot[variables]
+            named = np.flatnonzero(row_slots >= 0)
+            entries = encoded.indices.to_numpy(zero_copy_only=False)
+            mask[named] |= hits[row_slots[named], entries[named]]
         return mask
 
     def _filtered(

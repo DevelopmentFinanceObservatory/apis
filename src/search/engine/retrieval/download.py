@@ -28,18 +28,25 @@ last year unknown, since the file's years could then run past either bound. The 
 the one served provenance's source-index entry's, as the origin catalogue contains it
 (`origin_catalogue.CardFacts`), and a declared dataset's the one its members' entries share
 (`materialise.member_folds.entry_licence`), so stating it reads nothing over the network.
+
+The years with data (`ResolvedSpec.years_with_data`, `answer_years`) read the same sources
+for the plan the answer builds with its window removed (`window_free`), with no opt-in, so
+they reach past the identity's window.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING, Literal
+
+import numpy as np
 
 from materialise.member_folds import entry_licence
 from origin_catalogue import current_catalogue
 from search.engine.retrieval.coverage import (
     counted_rows,
     coverage_exclusions,
+    held_rows,
     latest_election,
 )
 from search.engine.retrieval.read_plan import (
@@ -49,19 +56,26 @@ from search.engine.retrieval.read_plan import (
     ReadPlan,
     dated_without_complete_dates,
     facet_dates,
+    kept_points,
     opt_in,
     series_dates,
     series_point_dates,
     series_points,
     year_of,
 )
-from search.engine.unit.conversion import CountConversion, CountedConversion, counted_exact
-from search.models import DownloadFacts, DownloadLicence, TimeWindow
-from series_coverage.schema import ABSENT_ENTITY
+from search.engine.unit.conversion import (
+    UNDECIDED,
+    CountConversion,
+    CountedConversion,
+    counted_exact,
+)
+from search.models import DownloadFacts, DownloadLicence, TimeWindow, YearsWithData
+from series_coverage.schema import ABSENT_ENTITY, MASK_WORD_BITS
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
 
+    from search.engine.clients.graph import Facet
     from search.models import RequestedWindow
     from series_coverage.index import CoverageIndex, KeptYears
     from series_coverage.index import Role as CoverageRole
@@ -234,6 +248,153 @@ def _coverage_extent(
         window=TimeWindow(start_year=extent.first_year, end_year=extent.last_year),
         exact=True,
     )
+
+
+def window_free(plan: ReadPlan) -> ReadPlan | None:
+    """The plan the same answer builds with its window removed and no opt-in, whose years
+    `answer_years` states. Every plan keeps the groups and facets its window elected, the
+    ones a card binding the answer's facets fetches, and reads them over every date: a
+    per-series plan then holds each series whose elected group has a point on any date
+    (`PairPlan.held`), and a bulk plan, whose candidates hold only the pairs of its own year
+    list (`BulkPlan.candidates`), reads every pair of them, which no window narrows
+    (`coverage.served_rows`). No group is elected again, so stating the years reads nothing
+    beyond the answer's own plan. None for a plan `read_in_years` narrowed
+    (`served_years`), which has dropped series another window holds."""
+    if plan.served_years is not None:
+        return None
+    return replace(plan, years=None, held_runs=None)
+
+
+def answer_years(
+    plan: ReadPlan,
+    coverage_index: CoverageIndex | None,
+    *,
+    conversion: CountConversion,
+    rates: frozenset[int] | Literal["undecided"] | None,
+) -> YearsWithData | None:
+    """The years `plan`, a plan with its window removed (`window_free`), serves data in
+    (`YearsWithData`): the years a read of it under a window of that year alone counts a
+    row in. Each series holds the years of the points its facets keep with no opt-in, so a
+    source's partly reported period and projected facets hold no year. Under a unit request
+    each series keeps the years `conversion` keeps, as the download counts them
+    (`CountedConversion.kept_years`), and only the years `rates` holds
+    (`rate_years.request_rate_years`), since the door narrows an answer to the years
+    the exchange-rate table rates.
+
+    - A role-bearing plan reads the coverage index (`CoverageIndex.series_years`) once,
+      over the rows it holds (`coverage.held_rows`) less those a conversion leaves out
+      (`coverage.coverage_exclusions`).
+    - A standard plan reads its held series' facet metadata alone (`_facet_years`), so it
+      needs no coverage index.
+
+    None when the conversion's effect or its rates cannot be read in memory (`UNDECIDED`), for
+    a role-bearing plan with no coverage index or one lacking a member the plan reads, for a
+    standard plan with a data-bearing facet whose first or last date is unknown or whose
+    first or last stated year no facet proves (`_years_with_data`), and when no series holds
+    a year."""
+    if conversion == UNDECIDED or rates == UNDECIDED:
+        return None
+    kept = conversion if isinstance(conversion, CountedConversion) else None
+    if isinstance(plan, PairPlan) and plan.roles is None:
+        proven: set[int] = set()
+        possible: set[int] = set()
+        for s in plan.held:
+            stated = _held_series_years(s)
+            if stated is None:
+                return None
+            allowed = kept.kept_years(dict(s.role_tuple)) if kept is not None else None
+            if rates is not None:
+                allowed = rates if allowed is None else allowed & rates
+            series_proven, series_possible = stated
+            proven.update(series_proven if allowed is None else series_proven & allowed)
+            possible.update(series_possible if allowed is None else series_possible & allowed)
+        return _years_with_data(proven, possible)
+    if (
+        plan.roles is None
+        or coverage_index is None
+        or not all(coverage_index.covers(sv) for sv in plan.members)
+    ):
+        return None
+    found = coverage_index.series_years(
+        variables=plan.members,
+        bound=plan.roles.bound,
+        served=held_rows(plan),
+        excluded=coverage_exclusions(plan),
+        kept_years=(coverage_kept_years(kept, plan.roles.role_names) if kept is not None else None),
+    )
+    if found is None:
+        return None
+    masks = found.masks
+    epoch = coverage_index.horizon.epoch_year
+    held_words = np.bitwise_or.reduce(masks, axis=0).tolist() if masks.shape[0] else []
+    found_years = {
+        epoch + MASK_WORD_BITS * word + bit
+        for word, value in enumerate(held_words)
+        for bit in range(int(value).bit_length())
+        if int(value) >> bit & 1
+    }
+    held_years = found_years if rates is None else found_years & rates
+    return _years_with_data(held_years, held_years)
+
+
+def _held_series_years(series: PlanSeries) -> tuple[frozenset[int], frozenset[int]] | None:
+    """The years a read of `series` over every date serves, as the union of `_facet_years`
+    over its group's facets, a continuing facet included, as the download extent counts them
+    (`pair_extent`, `series_point_dates`): those its facets prove hold a point, and those
+    they can hold one in. None when a facet's span has an unknown bound."""
+    proven: set[int] = set()
+    possible: set[int] = set()
+    for facet in series.group:
+        stated = _facet_years(facet)
+        if stated is None:
+            return None
+        proven.update(stated[0])
+        possible.update(stated[1])
+    return frozenset(proven), frozenset(possible)
+
+
+def _facet_years(facet: Facet) -> tuple[frozenset[int], frozenset[int]] | None:
+    """The years `facet` holds under every date with no opt-in: those it proves hold a point,
+    and those it can hold one in. A facet listing all its dates proves the years of the dates
+    it keeps (`kept_points`), and can hold no other. A facet listing none can hold every year
+    of its kept span (`facet_dates`) and proves the span's ends, its own first observation
+    and, unless the partial mark moved it (`kept_dates`), its own last. Both are
+    empty for a facet holding no point, and None when its span has an unknown bound."""
+    if facet.obs_count <= 0:
+        return frozenset(), frozenset()
+    if facet.dates and facet.dates_complete:
+        held = frozenset(
+            year
+            for d in kept_points(facet, facet.dates, include=frozenset())
+            if (year := year_of(d)) is not None
+        )
+        return held, held
+    span = facet_dates(facet, None)
+    if span is None:
+        return frozenset(), frozenset()
+    first, last = year_of(span[0]), year_of(span[1])
+    if first is None or last is None:
+        return None
+    observed_last = facet.latest_date or max(facet.dates, default=None)
+    proven = frozenset({first, last}) if span[1] == observed_last else frozenset({first})
+    return proven, frozenset(range(first, last + 1))
+
+
+def _years_with_data(proven: set[int], possible: set[int]) -> YearsWithData | None:
+    """The years from the first to the last of `possible`, the years the series can hold a
+    point in, when `proven`, the years they are known to hold one in, holds both: an end
+    no facet proves leaves the field out, since it could lie inside the stated range. Where
+    every possible year is proven the years between missing from them are the gaps;
+    otherwise the middle is unproven, so no gaps are stated and `gaps_known` is false."""
+    if not possible:
+        return None
+    first, last = min(possible), max(possible)
+    if first not in proven or last not in proven:
+        return None
+    if proven != possible:
+        return YearsWithData(start_year=first, end_year=last, gaps_known=False)
+    gaps = sorted(set(range(first, last + 1)) - proven)
+    return YearsWithData(start_year=first, end_year=last, gap_years=gaps or None)
 
 
 @dataclass(frozen=True)

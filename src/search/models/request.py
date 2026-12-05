@@ -1398,7 +1398,7 @@ class ResolveOptions(StrictModel):
             "memo and the extraction store, so it extracts, recalls and binds as a "
             "first-time query does. The graph, SDMX, rate-table and options client caches "
             "and the Studio router's verdict memo still serve it. Any vouched user: "
-            "caller (an API-key request, through the website or data-mcp) may set it; "
+            "caller (an API-key request to POST /api/search/resolve) may set it; "
             "any other caller is refused request_invalid (400) with pointer "
             "/response_options/skip_cache."
         ),

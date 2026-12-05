@@ -74,6 +74,7 @@ from search.models import (
     SlotValue,
     StatVar,
     TimeWindow,
+    YearsWithData,
 )
 from statvar_members import MemberFamily
 
@@ -1757,6 +1758,27 @@ def _merged_data_years(group: list[RegionResult]) -> tuple[int, int] | None:
     return min(first for first, _last in spans), max(last for _first, last in spans)
 
 
+def _merged_years_with_data(group: list[RegionResult]) -> YearsWithData | None:
+    """The merged Spec's `years_with_data`: the union of the years the members state, with
+    the gaps recomputed over the union, `None` when any member states none (a member's
+    absent years may hold data its siblings lack). The union's gaps are unknown when any
+    member's are."""
+    stated = [region.spec.resolved.years_with_data for region in group]
+    if any(years is None for years in stated):
+        return None
+    held: set[int] = set()
+    known = True
+    for years in stated:
+        assert years is not None
+        known = known and years.gaps_known
+        held |= set(range(years.start_year, years.end_year + 1)) - set(years.gap_years or ())
+    start, end = min(held), max(held)
+    if not known:
+        return YearsWithData(start_year=start, end_year=end, gaps_known=False)
+    gaps = [year for year in range(start, end + 1) if year not in held]
+    return YearsWithData(start_year=start, end_year=end, gap_years=gaps or None)
+
+
 def _merged_composite(
     identity: BaseIdentity, member: Spec, *, reads: ComponentReads | None
 ) -> CompositeMint:
@@ -1931,7 +1953,9 @@ def _merge_group(
             .stating_continued(any(region.spec.resolved.continued for region in group))
         )
         if composite is None:
-            resolved = resolved.stating_data_years(_merged_data_years(group))
+            resolved = resolved.stating_data_years(_merged_data_years(group)).model_copy(
+                update={"years_with_data": _merged_years_with_data(group)}
+            )
         merged_spec = _with_merged_held_back(
             merged_spec.model_copy(update={"resolved": resolved}), group
         )

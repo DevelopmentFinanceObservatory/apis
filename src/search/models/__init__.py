@@ -53,6 +53,7 @@ from .coverage import (
     HeldBack,
     MissingYear,
     ReportedShare,
+    YearsWithData,
     coverage_is_empty,
 )
 from .departure import (
@@ -636,6 +637,7 @@ __all__ = [
     "WholeRequest",
     "WindowAskedKind",
     "YearSpan",
+    "YearsWithData",
     "asked_open_axes",
     "coverage_is_empty",
     "departures_in_precedence_order",
