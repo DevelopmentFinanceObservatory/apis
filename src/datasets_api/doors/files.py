@@ -107,6 +107,7 @@ from datasets_api.headers import ARTIFACT_TIER_HEADER, no_store_headers
 from datasets_api.manifest import stored_manifest, stored_manifest_facts
 from datasets_api.manifest_models import CitationModel, Manifest
 from datasets_api.mint_models import MintOptions
+from datasets_api.openapi_examples import ContentVersionPath, DigestPath, SpecIdPath
 from datasets_api.operations.renewal import renew_if_expiring
 from datasets_api.party_totals import PartyTotalsCut
 from datasets_api.query_options import QueryOptionsInvalid, parse_query_options, pointer_for_key
@@ -128,6 +129,7 @@ from datasets_api.timings import door_call, phase, run_with_timings
 from datasets_api.version_store import current_rendering_keys, rendering_key
 from dfo_platform import ProblemSpec
 from dfo_platform.doors import DoorContribution, route_registry_endpoints
+from dfo_platform.examples import openapi_example
 from materialise.errors import OverCeilingError
 from materialise.formats import ExcelIllegalCharacterError, ExcelLimitError, ParquetSizeBoundError
 from materialise.reshape import RollupNotSummableError
@@ -743,6 +745,7 @@ SELECTOR_QUERY_PARAMETERS: list[dict[str, object]] = [
         "required": False,
         "description": "the file format; csv when absent",
         "schema": _option_query_schema("format"),
+        "examples": openapi_example("Parquet", "parquet"),
     },
     {
         "name": "bundle",
@@ -750,6 +753,7 @@ SELECTOR_QUERY_PARAMETERS: list[dict[str, object]] = [
         "required": False,
         "description": "true for a zip bundle with its documentation; true when absent",
         "schema": _option_query_schema("bundle"),
+        "examples": openapi_example("The bare file", False),
     },
     {
         "name": "layout",
@@ -757,6 +761,7 @@ SELECTOR_QUERY_PARAMETERS: list[dict[str, object]] = [
         "required": False,
         "description": "frame for a bare parquet file in the frame layout; needs format=parquet and bundle=false",
         "schema": _option_query_schema("layout"),
+        "examples": openapi_example("The frame layout", "frame"),
     },
 ]
 
@@ -782,7 +787,9 @@ def build_files_door(*, deps: DepsCell) -> DoorContribution:
         response_class=RedirectResponse,
         responses={302: REDIRECT_RESPONSE},
     )
-    async def get_file(id: str, content_version: str, digest: str) -> RedirectResponse:
+    async def get_file(
+        id: SpecIdPath, content_version: ContentVersionPath, digest: DigestPath
+    ) -> RedirectResponse:
         current = deps.get()
         with door_call("files", logger=logger, delivers=True) as call:
             link = await current.read_executor.run(
@@ -826,7 +833,9 @@ def build_files_door(*, deps: DepsCell) -> DoorContribution:
         responses={302: REDIRECT_RESPONSE},
         openapi_extra={"parameters": SELECTOR_QUERY_PARAMETERS},
     )
-    async def get_version_file(id: str, content_version: str, request: Request) -> RedirectResponse:
+    async def get_version_file(
+        id: SpecIdPath, content_version: ContentVersionPath, request: Request
+    ) -> RedirectResponse:
         """Redirect to the version's file in the format, bundle and layout the query names,
         renewing an aged copy whose bytes survive, else rendering it from the version's stored
         frame."""

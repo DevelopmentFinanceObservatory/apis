@@ -82,6 +82,7 @@ from datasets_api.manifest_models import (
     Manifest,
 )
 from datasets_api.move_facts import serving_facts_stamp, stored_judged
+from datasets_api.openapi_examples import ContentVersionPath, SpecIdPath
 from datasets_api.output_options import derive_output_options
 from datasets_api.refusals import classify_datasets_refusal
 from datasets_api.render import (
@@ -557,7 +558,7 @@ def build_snapshot_door(*, deps: DepsCell) -> DoorContribution:
     router = APIRouter()
 
     @router.get("/api/datasets/{id:dfo_spec_id}/{content_version}", response_model=Manifest)
-    async def get_snapshot(id: str, content_version: str) -> JSONResponse:
+    async def get_snapshot(id: SpecIdPath, content_version: ContentVersionPath) -> JSONResponse:
         current = deps.get()
 
         def _read(subject_id: str, subject_ids: tuple[str, ...]) -> Manifest:
@@ -606,7 +607,9 @@ def build_snapshot_door(*, deps: DepsCell) -> DoorContribution:
         "/api/datasets/{id:dfo_spec_id}/{content_version}/definition",
         response_model=VersionDefinition,
     )
-    async def get_version_definition(id: str, content_version: str) -> JSONResponse:
+    async def get_version_definition(
+        id: SpecIdPath, content_version: ContentVersionPath
+    ) -> JSONResponse:
         current = deps.get()
         with door_call("version_definition", logger=logger) as call:
             answer = await current.read_executor.run(

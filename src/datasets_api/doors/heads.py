@@ -47,6 +47,7 @@ from datasets_api.backpressure import Backpressure
 from datasets_api.current import stored_head_servable
 from datasets_api.deps import DepsCell
 from datasets_api.kinds.spec_id import served_spec_id
+from datasets_api.openapi_examples import HEADS_SPEC_ID
 from datasets_api.refusals import classify_datasets_refusal
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.timings import count, door_call, phase, run_with_timings
@@ -226,7 +227,8 @@ def build_heads_door(*, deps: DepsCell) -> DoorContribution:
                     "maxItems": HEADS_MAX,
                     "uniqueItems": True,
                     "items": {"type": "string", "pattern": _SPEC_ID_PATTERN},
-                }
+                },
+                openapi_examples=HEADS_SPEC_ID,
             ),
         ] = None,
     ) -> JSONResponse:

@@ -143,6 +143,7 @@ from graph_api.doors.members import (
     limit_openapi,
     page_limit,
 )
+from graph_api.openapi_examples import VARIABLES_DATASET, VARIABLES_ORIGIN, VARIABLES_SOURCE
 from graph_api.variables_table import TABLE_MEDIA_TYPE, VariablesBuiltFrom, encode_table
 from graph_release.context import served_origin_key
 from origin_catalogue import CatalogueSnapshot, current_catalogue
@@ -679,13 +680,22 @@ async def list_variables(
         Query(
             description="keep one origin group's StatVars",
             json_schema_extra={"enum": list(ORIGIN_GROUPS)},
+            openapi_examples=VARIABLES_ORIGIN,
         ),
     ] = None,
     source: Annotated[
-        str | None, Query(description="keep the StatVars any Dataset of this source holds")
+        str | None,
+        Query(
+            description="keep the StatVars any Dataset of this source holds",
+            openapi_examples=VARIABLES_SOURCE,
+        ),
     ] = None,
     dataset: Annotated[
-        str | None, Query(description="keep the StatVars this source-index entry holds")
+        str | None,
+        Query(
+            description="keep the StatVars this source-index entry holds",
+            openapi_examples=VARIABLES_DATASET,
+        ),
     ] = None,
     cursor_token: Annotated[str | None, Query(alias="cursor")] = None,
 ) -> Response:

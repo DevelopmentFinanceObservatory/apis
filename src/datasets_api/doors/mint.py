@@ -34,8 +34,9 @@ import contextlib
 import functools
 import logging
 import time
+from typing import Annotated
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Body, Request
 from fastapi.responses import JSONResponse
 
 from datasets_api.background_admission import BACKGROUND_HEADER, BACKGROUND_VALUE
@@ -59,6 +60,7 @@ from datasets_api.ledger import CallerClass, admitting_as
 from datasets_api.manifest_models import Manifest
 from datasets_api.mint_deps import MintDeps
 from datasets_api.mint_models import MintRequest, StatVarSetInput
+from datasets_api.openapi_examples import MINT_BODY
 from datasets_api.operation_store import OperationBacklogFull
 from datasets_api.operations.submit import (
     OperationSubmitted,
@@ -206,7 +208,9 @@ def build_mint_door(*, deps: DepsCell) -> DoorContribution:
     router = APIRouter()
 
     @router.post("/api/datasets", response_model=Manifest, responses=OPERATION_SUBMITTED_RESPONSES)
-    async def mint(body: MintRequest, request: Request) -> JSONResponse:
+    async def mint(
+        body: Annotated[MintRequest, Body(openapi_examples=MINT_BODY)], request: Request
+    ) -> JSONResponse:
         admission = request.headers.get(BACKGROUND_HEADER, "")
         return await _mint_response(
             body, deps=deps.get(), background=admission.strip().lower() == BACKGROUND_VALUE

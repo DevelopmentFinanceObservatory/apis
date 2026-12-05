@@ -127,6 +127,11 @@ from datasets_api.manifest_models import (
 )
 from datasets_api.mint_models import MintOptions
 from datasets_api.move_facts import serving_facts_stamp
+from datasets_api.openapi_examples import (
+    DerivedContentVersionPath,
+    DerivedDigestPath,
+    DerivedIdPath,
+)
 from datasets_api.publish_models import RecipeAnchor, RecipeDroppedSeries
 from datasets_api.query_options import QueryOptionsInvalid
 from datasets_api.recipe_store import RecipeReader
@@ -594,7 +599,9 @@ class _DerivedRoutes:
     def __init__(self, cell: DepsCell) -> None:
         self._cell = cell
 
-    async def get_derived(self, id: str, content_version: str) -> JSONResponse:
+    async def get_derived(
+        self, id: DerivedIdPath, content_version: DerivedContentVersionPath
+    ) -> JSONResponse:
         """A derived frame's retention, recipe, roots, citation, resolved periods and the
         series its steps left out for missing data."""
         current = self._cell.get()
@@ -616,7 +623,10 @@ class _DerivedRoutes:
         )
 
     async def get_derived_link(
-        self, id: str, content_version: str, digest: str
+        self,
+        id: DerivedIdPath,
+        content_version: DerivedContentVersionPath,
+        digest: DerivedDigestPath,
     ) -> RedirectResponse:
         """Redirect to the derived member's file its ref names by digest, cacheable for as
         long as the signed URL and the frame's hold allow."""
@@ -659,7 +669,9 @@ class _DerivedRoutes:
             )
         )
 
-    async def get_derived_file(self, id: str, content_version: str, request: Request) -> Response:
+    async def get_derived_file(
+        self, id: DerivedIdPath, content_version: DerivedContentVersionPath, request: Request
+    ) -> Response:
         """The derived frame's rows as a file in the format and bundle the query names."""
         options = selector_options(request.query_params.multi_items())
         accept_encoding = ", ".join(request.headers.getlist("accept-encoding"))
