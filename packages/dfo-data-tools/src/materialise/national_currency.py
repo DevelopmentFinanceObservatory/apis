@@ -146,7 +146,7 @@ def narrow_to_national_currency(
 
 def _require_subject_probe(probe: MemberProbe, national_currency: NationalCurrency) -> None:
     """Raise `FacetBindingUnsupportedError` unless the binding names `observationAbout` and
-    `probe` holds facets by place."""
+    `probe` has facets by place."""
     if national_currency.role != _SUBJECT_ROLE or not isinstance(probe.admission, PlaceAdmission):
         raise FacetBindingUnsupportedError(
             "a national-currency unit binding serves a subject-only variable at its "
@@ -159,11 +159,10 @@ def _require_subject_probe(probe: MemberProbe, national_currency: NationalCurren
 def national_currency_facets(
     facets: Sequence[Facet], held: frozenset[str]
 ) -> tuple[list[Facet], GapReason | None]:
-    """The facets of one place in its one national currency, `Currency<ISO>` units first
-    (`facets.currency_native_matches`), and why none serve: `held` is the ISO codes of the
-    currencies whose `nationalCurrencyOf` names the place, and a place two or none name holds
-    no facet. A mint (`narrow_to_currencies`) and a Search read under a national-currency
-    hold (`NationalCurrencyHold`) keep the same facets."""
+    """Return facets in the place's national currency, `Currency<ISO>` units first
+    (`facets.currency_native_matches`). Return the gap reason if `held` has zero or
+    multiple ISO codes or no facet matches its single code. A mint (`narrow_to_currencies`)
+    and a Search read (`NationalCurrencyHold`) select the same facets."""
     if len(held) != 1:
         return [], "no_national_currency" if not held else "several_national_currencies"
     (code,) = held
@@ -173,9 +172,9 @@ def national_currency_facets(
 
 @dataclass(frozen=True)
 class NationalCurrencyHold:
-    """A unit hold (`origin_catalogue.unit_hold.UnitHold`) keeping, at each place, the facets
-    of `stat_vars` in its one national currency (`national_currency_facets`). `codes` is the
-    ISO codes of the currencies whose `nationalCurrencyOf` names each place. The hold's key
+    """A facet filter (`origin_catalogue.unit_hold.UnitHold`) selecting, at each place, the facets
+    of `stat_vars` in its one national currency (`national_currency_facets`). `codes` lists the
+    ISO codes of the currencies whose `nationalCurrencyOf` names each place. The filter key
     includes a digest of `codes` and `stat_vars`, so a memo keyed on it never serves a read
     made under another map, as after a conversion catalogue reload."""
 
@@ -204,7 +203,7 @@ def narrow_to_currencies(
     *,
     codes: Mapping[str, frozenset[str]],
 ) -> tuple[MemberProbe, tuple[CoverageGap, ...]]:
-    """`probe` holding, at each probed place, only its facets in the one currency `codes`
+    """`probe` with, at each probed place, only its facets in the one currency `codes`
     names for it (the ISO codes of the currencies whose `nationalCurrencyOf` names the
     place), `Currency<ISO>` units first (`facets.currency_native_matches`), and the places
     left with none, by reason. The candidates, admission and observation group breadth are rebuilt

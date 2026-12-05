@@ -193,10 +193,9 @@ def bound_roles(identity: Mapping[str, object]) -> BoundRoles:
 def table_years(
     index: CodeIndex, coverage: CoverageIndex, identity: Mapping[str, object]
 ) -> frozenset[int]:
-    """The years the table a component `identity` reads covers: those any observation groups of its
-    index family (`family_variables`) holds in `coverage`, under any place
-    (`CoverageIndex.years_held`), under the source scope bound to the caller's context, less
-    the years its window excludes unless it opts in to them (`window_include`)."""
+    """Return years with data anywhere in the component table's index family
+    (`family_variables`). Read `coverage` under the caller's source scope and use
+    `window_include` to decide which excluded rows count."""
     variables = family_variables(index, identity)
     if not variables:
         return frozenset()
@@ -206,12 +205,10 @@ def table_years(
 def held_years(
     index: CodeIndex, coverage: CoverageIndex, identity: Mapping[str, object]
 ) -> frozenset[int]:
-    """The years some observation group of the index family component `identity` reads
-    (`family_variables`) holds in `coverage` under the places its entities bind
-    (`bound_roles`), over the snapshot's whole horizon and under the source scope bound to
-    the caller's context. These are the years `CoverageIndex.series_by_year` counts an observation group
-    in for the same binding, less the years its window excludes unless it opts in to them
-    (`window_include`)."""
+    """Return years with data in the index family (`family_variables`) at the component's
+    bound places (`bound_roles`). Read the whole snapshot under the caller's source scope.
+    Use `window_include` to decide which excluded rows count, as in
+    `CoverageIndex.series_by_year`."""
     variables = family_variables(index, identity)
     if not variables:
         return frozenset()
@@ -249,10 +246,10 @@ def read_table_years(
 def read_component_years(
     index: CodeIndex, coverage: CoverageIndex, component: ComponentIdentity
 ) -> ComponentYears:
-    """The years `component` of a stacked composite reads in `coverage` (`ComponentYears`),
-    its held years from the snapshot too, under the provenances its identity pins alone
-    (`component_reads`), as the mint reads its rows. Search states a composite's years
-    from these, and the mint reads held years from its rows (`compose_components`)."""
+    """Read a stacked component's table years from the coverage snapshot under the
+    provenances its identity pins (`component_reads`). If missing rows count as unknown,
+    also read the years with data at its bound places. Search uses these years, while the
+    mint gets the years with data from its rows (`compose_components`)."""
     with component_reads(component.identity):
         return ComponentYears(
             table=table_years(index, coverage, component.identity),
@@ -268,9 +265,9 @@ def stacked_years(components: Iterable[ComponentYears]) -> frozenset[int]:
     """The years a stacked composite serves: those every component's table covers, in which
     every component that reads a missing row as unknown has an observation group under some of the
     frame's places. The rule reads the frame as a whole, the union over its keys. A year
-    one component holds for one key and another holds for another serves, and a cell of it
-    one line lacks keeps the other line's row alone. A zero-filling component (`held` None)
-    bounds the years by its table alone, since its zero rows fill the places it lacks.
+    qualifies even if the components have data at different keys. Where one line lacks a
+    cell, keep the other line's row. A zero-filling component (`held` is `None`) bounds
+    the years by its table alone because its zero rows fill the places it lacks.
 
     Search states the years from the coverage snapshot (`read_component_years`), and the
     mint from the rows it read for the frame's keys (`compose_components`), so a year a

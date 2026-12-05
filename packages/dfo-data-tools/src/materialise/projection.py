@@ -10,8 +10,8 @@ the writer:
   for a party role (`materialise.enrichment.is_party_role`) its party's kind in words
   (`<role>_kind`, `long_kind_cell`), and any requested enrichment (`_iso2`, `_iso3`, `_type`);
 - each decoded code system in property order, as `<code_system>` (the cell's code dcid) and
-  `<code_system>_label` (the code's label). A cell with a code's label, as a version summed
-  before decoded cells held dcids does, reads the dcid of the one code of the axis with that
+  `<code_system>_label` (the code's label). A cell with a code's label, as in a version summed
+  before decoding cells to dcids, reads the dcid of the one code of the axis with that
   label, and a label several codes share leaves the code cell empty and counted unavailable;
 - `time_period` (an integer year for a frame of year points, `period_cell`), `value`;
 - the unit split into `unit` (the unit node dcid), `unit_label`, `currency` (ISO 4217),
@@ -27,7 +27,7 @@ Names come from a `names` mapping (cell value to name) read by the caller for ea
 lookup (`LongProjection.refs_to_name`). Kinds come from the code index's `parties` rows, read per
 row: a `<role>_kind` cell is `long_kind_cell` of the party for the row's `provenance` and the year
 of its `time_period`, a composite's rows reading the composite's component tables, so a whole
-total reads `whole total` only in the dataset and years its marker holds (`PartyRow.whole`). A
+total reads `whole total` only in the dataset and years listed by its marker (`PartyRow.whole`). A
 table with no `provenance` or `time_period` column, or a row with no readable value in one, gives
 `total`. A name or kind cell left empty beside a non-empty entity counts as unavailable. `apply` reports those counts per column so the caller can warn. The machine
 party cells (`materialise.enrichment.PARTY_FIELDS`) belong to the frame layout. The long layout's
@@ -312,7 +312,7 @@ def split_unit(
     constant prices it includes its `deflation_basis`. A
     native unit is a currency when `currency_of` gives its currency. A unit that states its
     prices keeps them, with its base year and chaining. Any other takes `native_price_basis`,
-    the price basis of the row's `StatVar`. A composed cell (`ComposedUnit`) is no one currency: `unit` holds
+    the price basis of the row's `StatVar`. A composed cell (`ComposedUnit`) is no one currency: `unit` contains
     the JCS text of its `as_json`, as the tabular writers render it, and the rest are `None`.
     """
     if isinstance(cell, ComposedUnit):
@@ -434,8 +434,8 @@ def plan_long_projection(
     decoded `stat_var_<code_system>` cell has its code's dcid, the code a groupby grouped the
     row under, so the code column copies it and the label column reads its label. A cell the
     mapping lacks is a declared absence's `absent_reading`, which the label column has with an
-    empty code cell. An empty decode gap leaves both empty. A cell that is a code's label, as a
-    version summed before decoded cells held dcids holds, gives the code column the dcid of the
+    empty code cell. An empty decode gap leaves both empty. A cell that is a code's label, as in a
+    version summed before decoding cells to dcids, gives the code column the dcid of the
     one code of the axis with that label (`_codes_by_label`), and a label several codes of the
     axis share leaves it empty and counts it unavailable.
     """
@@ -652,7 +652,7 @@ def _name_missing(cell: object, names: Mapping[str, object]) -> bool:
 
 
 def _codes_by_label(labels: Mapping[str, str]) -> tuple[dict[str, str], frozenset[str]]:
-    """From one axis's `{code dcid: label}`, each label one code holds mapped to that code's
+    """From one axis's `{code dcid: label}`, each label assigned to one code maps to that code's
     dcid, and the labels several codes share."""
     by_label: dict[str, str] = {}
     shared: set[str] = set()

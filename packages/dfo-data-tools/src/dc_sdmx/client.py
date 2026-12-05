@@ -122,7 +122,7 @@ budget alone decide how many chunks that becomes."""
 _DEFAULT_CHUNK_CONCURRENCY = 8
 
 # Per-instance GET cap, shared by all methods and concurrent calls. A shared
-# semaphore can coordinate several clients. Each instance owns its own by default.
+# semaphore can coordinate several clients. Each instance has a separate one by default.
 _DEFAULT_TOTAL_CONCURRENCY = 8
 
 DATA_HEDGE_AFTER_SECONDS = 0.5
@@ -806,7 +806,7 @@ class SdmxClient:
         armed responses immediately. The coordinator reports the earliest
         genuine failure in plan order. Open body reads are interrupted, while
         workers stalled in transport setup drain in the background with their
-        leases held. The abort path cancels queued futures and returns without
+        leases active. The abort path cancels queued futures and returns without
         waiting for those workers. One shared guard enforces the whole-read
         deadline and sibling cancellation, including when no deadline is set.
         """
@@ -991,7 +991,7 @@ class SdmxClient:
         `roles` skips the pre-scan and requires each chunk's header to match
         that role set, in the caller's order. Mismatches raise
         `SdmxResponseError` with the chunk's variables and differing roles.
-        Pre-scanning avoids holding every response open, which could exhaust
+        Pre-scanning avoids keeping every response open, which could exhaust
         httpx's connection pool and deadlock a large read.
 
         `entities`, `facet_ids`, and `time_period` follow `data()`. Row and
@@ -1485,7 +1485,7 @@ class SdmxClient:
         Without a guard, wait until a slot is free. With a guard, poll for
         slots and recheck expiry and abort between waits. `wake_when` lets a
         coordinator pop a completed sibling while a slot is contended. Return
-        `True` with a slot held. Return `False` on abort or wake.
+        `True` with a slot acquired. Return `False` on abort or wake.
         Recheck conditions after acquisition and release the slot if they
         changed during the wait.
         """
@@ -1550,7 +1550,7 @@ class SdmxClient:
         shared guard across chunks. `max_bytes` caps successful and error
         bodies. The caller reads successful bodies and applies row caps.
 
-        By default this method acquires the GET slot and releases its hold on exit. `slot`
+        By default this method acquires the GET slot and releases it on exit. `slot`
         is a coordinator's lease, released when its worker settles. A hedged send has the
         slot too, until it settles (`_hedged_send`). Guarded slot waits and requests use the
         remaining deadline.
@@ -2056,7 +2056,7 @@ class SdmxClient:
         it to a future lease. Completed siblings wake slot waits. Any genuine
         failure aborts the read immediately. The reported failure is the
         earliest in plan order. Armed responses close, while workers stalled
-        in transport setup drain in the background with their leases held.
+        in transport setup drain in the background with their leases active.
         The abort path cancels queued futures without waiting for those
         workers. A shared guard enforces the whole-read deadline and sibling
         cancellation, including when no deadline is set.
@@ -2210,7 +2210,7 @@ def _wait_for_sends(
     for one).
 
     With a guard, the wait also wakes the moment the read is stopped, raising
-    `_ReadStoppedError`, and lasts no longer than the read's deadline, raising `TimeoutError`
+    `_ReadStoppedError`, and ends by the read's deadline, raising `TimeoutError`
     once it passes.
     """
     sends = set(sends)

@@ -5,11 +5,11 @@ made. Words are joined when a description is served, so facts name things by dci
 evidence keeps the labels read at mint. A card's `SelectionFacts` have what the card draws,
 computed per card and never stored in the record.
 
-A fact nothing recorded is `None`, never 0: status counts the table does not record,
-`with_data` on a body stored without observation counts, a span the observation group statistics no
-longer hold, the values of a role a backfill did not find any statistics for. Each such field is required, so a writer states an unknown rather than
-defaulting into one. A dimension whose values a variable with data took with it when it
-left the code index is marked `partial`.
+An unrecorded fact is `None`. Examples include missing status counts, `with_data` on a
+body stored without observation counts, a span absent from observation group statistics,
+and role values a backfill could not find. Each field is required, so the writer marks
+unknown facts explicitly. Mark a dimension `partial` if a variable with data left the
+code index and its values are missing.
 """
 
 from __future__ import annotations
@@ -459,8 +459,7 @@ class DescriptionRecord(Stored):
 
     @property
     def known_steps(self) -> list[Step]:
-        """The steps the record knows were taken, in order: `steps`, else the steps known to
-        follow unknown ones (`steps_after_unknown`), else none."""
+        """Return `steps` if recorded, otherwise `steps_after_unknown` or an empty list."""
         if self.steps is not None:
             return self.steps
         return [] if self.steps_after_unknown is MISSING else self.steps_after_unknown

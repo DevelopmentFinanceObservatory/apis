@@ -4,8 +4,8 @@
 operation's template and clipped to `LONG_TEXT_MAX_LENGTH`, since a template copies posted
 strings such as a source step's description. `name_computed` names what a step list computes, such as "gross ODA
 disbursements per gross national income". `left_out_of` words what one step left out, for a
-caveat that points at it. `bound_entities` lists the entities a step's sides hold, whose
-labels the vocabulary must hold for a sentence to name them. All are pure and read only the
+caveat that points at it. `bound_entities` lists the entities on a step's sides, whose
+labels the vocabulary must contain for a sentence to name them. All are pure and read only the
 steps, the vocabulary and, for `describe_steps`, the labels the record kept at mint.
 
 Every noun comes from data. An input is named by the vocabulary's label of its version, then
@@ -25,7 +25,7 @@ pooled role's parties stays out of that total and is named by the role's noun ("
 1 provider that totals other providers").
 
 A reference no label names is served without one and named in `gaps`, as is an operation or a
-reason the templates do not hold. Neither raises.
+reason the templates cannot describe. Neither raises.
 """
 
 from __future__ import annotations
@@ -74,7 +74,7 @@ class DescribedSteps:
     `served` has each step record's JSON with its labels joined and its sentence in `text`,
     or `None` when the record has no steps. `gaps` has the dotted description paths of what
     could not be worded: `steps` when there are none, `steps.<id>.op` for an operation the
-    templates do not hold, `steps.<id>.left_out.<n>.reason` for an unknown reason,
+    templates cannot describe, `steps.<id>.left_out.<n>.reason` for an unknown reason,
     `steps.<id>.left_out.<n>.role` for a pooled role no flow axis names,
     `steps.<id>.params.description` for a source pipeline step recorded without its
     description, and the `label` path of each reference no label names.
@@ -184,7 +184,7 @@ _DCID_PREFIX: Final = "dcid:"
 
 
 def bound_entities(step: Step) -> list[str]:
-    """The bare dcids of the entities `step`'s sides hold, in role order (`_sides`), then of
+    """The bare dcids of the entities on `step`'s sides, in role order (`_sides`), then of
     those its `<role>_entity` parameters narrow a side to (`_bindings`)."""
     return [
         *(dcid for side in _sides(step).values() for dcid in side.values()),
@@ -313,7 +313,7 @@ class _Words:
     def entities_apart(self, role: str, other: str) -> tuple[str, str] | None:
         """The labels of the entities that tell the step's inputs in two roles apart. They are
         the entities in the one role column of the two sides (`_sides`) that differs, such as
-        "donor" in `{"donor": GBR, "recipient": KEN}` against `{"donor": FRA, "recipient":
+        `donor` in `{"donor": GBR, "recipient": KEN}` against `{"donor": FRA, "recipient":
         KEN}`. `None` when no column, or more than one, differs, or a value has no label."""
         sides = _sides(self.step)
         first, second = sides.get(role, {}), sides.get(other, {})
@@ -430,7 +430,7 @@ _NESTED_BRACKETS: Final = str.maketrans("()", "[]")
 
 def _entity_words(label: str) -> str:
     """An entity's label as a side's brackets name it: its words, with any round brackets
-    it holds written square, so one round bracket never sits in another ("non-DAC countries
+    replaced by square brackets, so one round bracket never sits in another ("non-DAC countries
     (DAC)" reads "non-DAC countries [DAC]")."""
     return label.translate(_NESTED_BRACKETS)
 
@@ -974,7 +974,7 @@ def unit_label(side: SimpleUnit | VariableSide, vocabulary: Vocabulary) -> str |
 
 def _unit_words(unit: Unit | None, vocabulary: Vocabulary) -> str | None:
     """A unit as a sentence names it: "US dollars in constant 2023 prices", or
-    "Nigerian naira in constant 2024 donor prices" for a converted unit."""
+    `"Nigerian naira in constant 2024 donor prices"` for a converted unit."""
     if isinstance(unit, ComposedUnit):
         numerator = unit_label(unit.numerator, vocabulary)
         denominator = unit_label(unit.denominator, vocabulary)

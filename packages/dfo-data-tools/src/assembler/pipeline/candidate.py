@@ -207,10 +207,8 @@ def _build_candidate(
         resolved_frame = frame_store.load(frame_ref=frame_ref)
 
     if member == "source_card":
-        # The write-side grammar names only {type, frame_ref} for this
-        # member -- no select -- so it skips the select/window gates and
-        # observation group resolution: a metadata-only read of the resolved frame's
-        # own provenance.
+        # The write-side grammar names only {type, frame_ref}. Read the frame's
+        # provenance metadata and skip select, window and observation group resolution.
         return _finish_candidate(
             member=member,
             merged_intent=merged,
@@ -726,11 +724,11 @@ def _line_chart_offer(
     *, drawn: Mapping[str, object], series: tuple[ResolvedSeries, ...], draw: _Draw
 ) -> str:
     """The end of a line chart's observation group refusal (`resolve_selectors` at
-    `line_chart_limit`): the types `_other_types_drawing` finds drawing the same select, whose
-    own write passes on the same resolved `series`, or nothing when none does.
+    `line_chart_limit`): the chart types `_other_types_drawing` can write with the same
+    select and resolved `series`. Return an empty string if none work.
 
     A listed array past the cap refuses before this (`_refuse_line_chart_list_past_cap`). The
-    resolved observation groups count holds for a select that leaves a dimension unbound too. A write is
+    resolved observation groups also count toward the cap when select leaves a dimension unbound. A write is
     limited to the cap when it creates a line chart or changes its select. A revision that keeps
     the stored select, a title edit say, and a render of a stored revision are limited to
     `MAX_SERIES_PER_COMPONENT` alone, so a line chart stored over its cap renders and takes
@@ -798,8 +796,8 @@ def _comparable_values(
     *, resolved_frame: ResolvedFrame, select: Mapping[str, object], one: ResolvedSeries
 ) -> tuple[str, tuple[str, ...]] | None:
     """The first dimension, in frame order and other than a facet, with two or more values
-    that each hold exactly one observation group alongside the values `one` holds on the other
-    dimensions select binds, with those values up to `COMPONENT_SERIES_LIMIT`'s cap. Select
+    that each identify exactly one observation group when combined with `one`'s values on
+    the other dimensions select binds. Return those values up to `COMPONENT_SERIES_LIMIT`'s cap. Select
     with that dimension listing them resolves one observation group per value, so a bar chart draws one
     bar each. A dimension is a candidate only when select binds no other dimension to a
     list. `None` when no dimension qualifies."""
@@ -1007,8 +1005,8 @@ def _refuse_line_chart_list_past_cap(*, select: Mapping[str, object], limit: Lim
     (`series_limit_exhausted`, as `check_resolved_series` raises it): the list's dimension,
     one observation group per value, stays the observation group and is to be bound to at most the cap. `select`
     has passed schema validation and is in canonical form (`canonical_select`), so each list
-    holds strings without repeats. A write checks it where it creates a line chart or
-    changes its select, as it holds the resolved observation group to the cap
+    contains distinct strings. A write checks it where it creates a line chart or
+    changes its select, as it limits the resolved observation groups to the cap
     (`resolve_selectors` at `line_chart_limit`)."""
     for dimension, values in select.items():
         if not isinstance(values, list) or len(values) <= limit.cap:

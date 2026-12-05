@@ -135,7 +135,7 @@ class PolicyData:
 
     `root` is the resolvekit id of the World, which every region sits under and which is no
     region itself. `compositions` maps a region's resolvekit id to the containers whose
-    countries it holds."""
+    countries it contains."""
 
     root: str
     compositions: Mapping[str, tuple[str, ...]]
@@ -377,7 +377,7 @@ class MembershipPolicy:
             raise UnknownMembership(ref) from None
 
     def __contains__(self, ref: object) -> bool:
-        """Whether the policy has `ref` as a group or region. The deployment holds such a ref
+        """Whether the policy lists `ref` as a group or region. The deployment includes such a ref
         with or without a graph node: resolve, the node route and the members route all read
         this rule."""
         return ref in self._by_ref
@@ -387,7 +387,7 @@ class MembershipPolicy:
         `continent` when its authority classes it a continent, else `subregion`. The graph's
         types for the node play no part. `None` for any other ref, an omitted region included.
         The resolver, on every path, and the Graph API's node route both class by this rule,
-        so they give a held ref one kind."""
+        so they give a listed ref one kind."""
         membership = self._by_ref.get(ref)
         if membership is None:
             return None
@@ -401,10 +401,10 @@ class MembershipPolicy:
         return membership is not None and membership.kind == "group"
 
     def holds_region(self, ref: str) -> bool:
-        """Whether `ref` is a continent or subregion by the policy: one it holds, which answers
+        """Whether `ref` is a continent or subregion by the policy: one it lists, which answers
         its countries, or one it omits (`omitted_regions`), which answers no members. Search
         keys every region path on this, never on the node's graph types. A node the policy
-        neither holds nor omits is no region, whatever its type."""
+        neither lists nor omits is no region, whatever its type."""
         if ref in self.omitted_regions:
             return True
         membership = self._by_ref.get(ref)
@@ -484,14 +484,13 @@ def build_regions(
     and the dcids of the regions left out.
 
     The World (the policy file's `root`) is no region and is skipped outright. A region the
-    policy file composes has the countries of each container it names. Any other region holds
+    policy file composes has the countries of each container it names. Any other region follows
     its containment. A region whose containment has no country (Antarctica) is left out,
     so a lookup refuses it instead of answering an empty list, and its dcid is returned as
     omitted (`MembershipPolicy.omitted_regions`).
 
     Raises:
-        ValueError: the policy file composes, or declares as root, a region resolvekit does
-            not hold.
+        ValueError: the policy file composes or declares as root a region absent from resolvekit.
     """
     declared = policy_data()
     region_authority = authority(resolver, "resolvekit UN M49 containment")

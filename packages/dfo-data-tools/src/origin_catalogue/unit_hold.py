@@ -1,11 +1,10 @@
-"""A unit binding, held at facet admission.
+"""A unit binding applied at facet admission.
 
-A catalogue with a unit (`Catalogue.unit_hold`) admits, at each (`StatVar`, entity) pair of
-a `StatVar` the hold scopes (`UnitHold.stat_vars`), only the facets the hold keeps of those
-its provenance admission keeps (`origin_catalogue.graph.admit_facets`). Every read that
-decides availability, window gaps, year spans, coverage and the election of those statistical variables
-then sees only facets in the bound unit, and every other `StatVar` read under the hold, a
-related measure's among them, sees all of its facets. A hold keeps a set of unit dcids
+A catalogue's `Catalogue.unit_hold` filters the facets its provenance admission allows
+(`origin_catalogue.graph.admit_facets`) for each (`StatVar`, entity) pair in scope
+(`UnitHold.stat_vars`). The filter applies to availability, window gaps, year spans,
+coverage and variable election. Variables outside its scope keep all admitted facets.
+The facet filter can select a set of unit dcids
 (`UnitRefHold`), each place's national currency
 (`materialise.national_currency.NationalCurrencyHold`), or one currency whatever its ref
 (`search.engine.region.facets.CurrencyHold`).
@@ -25,13 +24,13 @@ class UnitHold(Protocol):
 
     @property
     def stat_vars(self) -> frozenset[str]:
-        """The statistical variables the hold narrows. Every other `StatVar` keeps all of its facets."""
+        """Variables in scope. All other variables keep their admitted facets."""
         ...
 
     @property
     def key(self) -> str:
-        """The hold's memo key: two holds with one key keep the same facets wherever the
-        graph generation is the same. A memo keyed on the catalogue's scope keys on it too."""
+        """The filter's memo key. Filters with the same key select the same facets in the
+        same graph generation. The catalogue's scope key includes it."""
         ...
 
     def admit(self, stat_var: str, entity: str, facets: Sequence[Facet]) -> list[Facet]:

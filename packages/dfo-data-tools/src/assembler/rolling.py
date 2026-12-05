@@ -8,10 +8,10 @@ each write or render resolves it again on the frame it draws.
 
 "latest" is `ResolvedFrame.anchor.period` when the frame includes an anchor. Otherwise it is
 `dfo_frame_grammar.latest_anchor` over one population, the component's selected observation group, each
-with the periods of its rows without a status: the newest period at least half of them
-hold. On a frame that keeps a selection in each period (`assembler.bind.selects_per_period`),
+with the periods of its rows without a status: the newest period present for at least half
+of the population. On a frame that keeps a selection in each period (`assembler.bind.selects_per_period`),
 where an observation group has no row in the periods it was not chosen in, "latest" is the newest
-period any selected observation group holds, and no observation group is named as left out at it. A select value
+period present for any selected observation group, and no observation group is named as left out at it. A select value
 the frame has no row for is dropped from a rolling selection and named, where a selection
 of fixed periods refuses it.
 
@@ -197,12 +197,12 @@ class StoredSelect:
 
     A bound value the frame does not have that is the label of one code dcid the frame has
     for `D` (`ResolvedFrame.codes_by_label`) first reads as that dcid, so a revision written
-    on a frame whose `stat_var_<code_system>` cells held labels binds a frame whose cells have
+    on a frame whose `stat_var_<code_system>` cells contained labels binds a frame whose cells have
     dcids. A label two codes of the code system include reads as itself. Each binding of a
     dimension `D` then binds the frame by the first rule that applies:
 
     1. The frame has every value: the binding is kept.
-    2. A list binding on a dimension other than a facet whose values held every value the
+    2. A list binding on a dimension other than a facet whose values included every value the
        stored frame has for `D` binds every value the frame has for `D`. The stored
        frame's values the frame lacks are named.
     3. Any other list binding on a dimension other than a facet drops the values the frame
@@ -229,7 +229,7 @@ def resolve_rolling(
     limit: Limit = COMPONENT_SERIES_LIMIT,
     offer: Callable[[tuple[ResolvedSeries, ...]], str] | None = None,
 ) -> ResolvedRolling | None:
-    """Resolve the relative periods `intent` holds on `resolved_frame`.
+    """Resolve the relative periods in `intent` against `resolved_frame`.
 
     Returns `None` when `intent` has no relative period. `stored_select` is set for a
     render of a stored revision, and the select binds by its rules. Where the periods count
@@ -333,7 +333,7 @@ def period_mode(*, intent: Mapping[str, object], component: Mapping[str, object]
     side, since the omitted side runs to the edge of the frame's coverage
     (`assembler.mint.builders.complete_window`). A card that draws one period it chooses
     inside a stated window, a stat card without a change at its latest observed point and an
-    entity-mode bar chart at the latest period every observation group holds, is `"fixed"` when that
+    entity-mode bar chart at the latest period available for every observation group, is `"fixed"` when that
     period is the window's end, which caps it, and `"rolling"` otherwise. Any other card draws
     every point the frame has in its window, so it is `"rolling"` when the last period any
     observation group draws with a value is earlier than its stated `window.end`, since newer data fills
@@ -586,7 +586,7 @@ def _anchor_of_selection(
     }
     if selects_per_period(resolved_frame=resolved_frame):
         # an observation group without a row in a period was not chosen there, so "latest" is the newest
-        # period any selected observation group holds, and no observation group is left out at it.
+        # period present for any selected observation group, and no observation group is left out at it.
         population = {"selected": [period for periods in population.values() for period in periods]}
     try:
         found = latest_anchor([population])

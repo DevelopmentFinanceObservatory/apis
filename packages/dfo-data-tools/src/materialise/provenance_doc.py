@@ -65,7 +65,7 @@ the children only, because Datasets include neither.
 
 The four document properties (`dataTransformationDescription`,
 `dataTransformationChangelog`, `sourceMethodologyDescription`, `dataNotes`)
-hold Markdown stored MCF-escaped. Each is decoded with
+contain Markdown stored MCF-escaped. Each is decoded with
 `dfo_provenance_docs.decode_mcf_text` and parsed against its template by the
 matching `dfo_provenance_docs` parser. Identical repeated values collapse to
 one. A stored value longer than six characters per byte of
@@ -274,7 +274,7 @@ class ProvenanceGraphReader(NodeArcsReader, Protocol):
 
 
 class SourceDocumentNotFound(Exception):
-    """The root `dcid` is not held by this deployment's graph, or its Dataset
+    """The root `dcid` is absent from this deployment's graph, or its Dataset
     has no Provenance child the caller's catalogue admits."""
 
     def __init__(self, dcid: str, *, detail: str | None = None) -> None:
@@ -526,8 +526,8 @@ def read_provenance_doc(
     Raise `SourceDocumentNotFound` for a missing node or, with a catalogue, a
     Dataset none of whose children it admits, `NotASourceNode` for another
     type, or `TooManyChildProvenances` when the child page truncates.
-    A direct Dataset uses its first read. An orphan Provenance is its own
-    sole child. With a catalogue, an admitted Provenance whose row names no
+    A direct Dataset uses its first read. For an orphan Provenance, use that node as
+    the sole child. With a catalogue, an admitted Provenance whose row names no
     Dataset is an orphan whatever its `isPartOf` parents, so the page matches
     its catalogue entry. Dataset takes precedence if both types appear.
 
@@ -923,7 +923,7 @@ def provenance_names(
     other (`unnamed_provenances`, or `unlisted` when the caller has them) is read in one
     `node_arc_targets_many` of
     `PROVENANCE_NAME_PROPERTIES`, bounded by `deadline`. A node typed Dataset is named by its
-    own `name`. Any other is named by its first `isPartOf` target typed Dataset
+    `name`. Any other is named by its first `isPartOf` target typed Dataset
     (`first_dataset_parent`'s rule), from the name the read includes beside that target, else
     by its `name`. Each name passes `display_name`'s guard, and a dcid with no name is
     absent. A target includes the first of several names where `display_name` takes the
@@ -1001,7 +1001,7 @@ def read_source_citations(
     `licenseType`, the licence those rows share (`member_folds.row_licence`):
 
     - `name`: the parent Dataset's `name` when the node is a Provenance with an `isPartOf`
-      parent typed Dataset (`first_dataset_parent`), else the node's own, each through
+      parent typed Dataset (`first_dataset_parent`), else the node's `name`, each through
       `node_label`'s self-reference guard. A node whose parents are missing or are not
       Datasets is its publication, as for `read_provenance_doc`.
     - `url`: the node's `url`, else the publication's. The import's page resolves where
@@ -1121,7 +1121,7 @@ def _catalogued_documentation(
 def _read_unlisted_citations(
     graph: NodeArcsReader, dcids: Sequence[str], *, deadline: float | None
 ) -> dict[str, SourceCitation]:
-    """The graph's citation of each of `dcids` it holds, from at most two batched reads.
+    """The graph's citation of each of `dcids` it contains, from at most two batched reads.
     An empty `dcids` reads nothing."""
     if not dcids:
         return {}
