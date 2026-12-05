@@ -1525,7 +1525,7 @@ class GraphClient:
         deadline: float | None = None,
     ) -> dict[str, dict[str, tuple[ArcTarget, ...]] | None]:
         """Each distinct dcid's `properties` with their targets (`parse_arc_targets`), so a
-        target's name and types need no separate read, or `None` for a node the graph
+        target's name and types do not need any separate read, or `None` for a node the graph
         answers with none of them. The dcids are read as `node_arcs_many` reads them, in its
         chunks and pages bounded by `deadline`, and `individual_probe_budget` has its meaning
         there. The default 0 returns the first read's answer, an empty one included. `None`

@@ -11,8 +11,9 @@ spec-kit's rules for `lead`.
 - If every group has the same labelled variable, use that variable's label as
   the subject, for example "Official development assistance (gross disbursements)".
   Otherwise, use the measure's label.
-- For one group, use `<Subject> for <series> stood at <value> in <P>.` Leave out
-  `for <series>` if its coordinates add no name. For several groups, use
+- For one group, use `<Subject> for <series> stood at <value> in <P>.` or
+  `<Subject> stood at <value> in <P>.` if its coordinates give it no separate name.
+  For several groups, use
   `In <P>, <A> had the highest <subject>, at <value>, and <Z> the lowest, at <value>.`
   When fewer than all `<n>` groups report P, end either form with
   `; <k> of <n> series report <P>` (`reports` when `<k>` is one). If all values
@@ -25,8 +26,8 @@ spec-kit's rules for `lead`.
   include all coordinates. For groups that report P and share a name, add the
   distinguishing facet labels in brackets, starting with the source.
 
-Return None without a gap if the card has no measure or reported value. Add a
-`lead` gap if the groups reporting P use different units, a named group lacks a
+Return `None` without a gap if the card has no measure or reported value. Return
+`None` with a `lead` gap if the groups reporting P use different units, a named group lacks a
 coordinate or facet label, the two names still match, `value_words` cannot format
 a value, or the sentence exceeds `LEAD_MAX_LENGTH`.
 

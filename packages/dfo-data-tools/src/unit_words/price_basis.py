@@ -17,8 +17,8 @@ The price basis follows this precedence:
 
 A conversion to constant prices also names whose prices deflate the amount
 (`materialise.recipes.deflation_basis`), since two recipes can deflate one currency and
-base year by different parties: "constant 2024 Nigerian naira, donor prices" for aid
-converted with the donor's deflator, and "constant 2024 Nigerian naira, recipient prices"
+base year by different parties: `"constant 2024 Nigerian naira, donor prices"` for aid
+converted with the provider's deflator, and "constant 2024 Nigerian naira, recipient prices"
 for debt converted with the recipient's deflator.
 """
 
@@ -93,7 +93,7 @@ def price_basis_phrase(basis: PriceBasis | None, *, currency_noun: str) -> str:
 
 
 def deflation_phrase(deflated_by: DeflationBasis) -> str:
-    """Whose prices deflated a conversion to constant prices: "donor prices", "recipient
+    """Whose prices deflated a conversion to constant prices: `"donor prices"`, "recipient
     prices", or "national prices"."""
     return f"{deflated_by} prices"
 

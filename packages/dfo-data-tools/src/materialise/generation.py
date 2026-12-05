@@ -1071,7 +1071,7 @@ def _without_held_back(
     `elected` reads for a year are cut by the same rule.
 
     The initial `LATEST` response contains only the newest row for each observation
-    group. If that row is excluded, the initial response contains no earlier row
+    group. If that row is excluded, the initial response has no earlier row
     for the same group. When a served row (one the selection
     and admission keep) in a source's partial period is excluded, the member is read again
     through `elected` at the newest year before that period (`columnar.held_back_through`), at

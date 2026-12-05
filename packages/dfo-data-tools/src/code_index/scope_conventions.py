@@ -291,7 +291,7 @@ class OptionLabels:
     differently (`REGION_READINGS`): the OECD's region with its `count` of member countries
     and its residuals, and the graph region's `count` countries. `measure_basis` names a measure basis from
     its `words` (`BasisMeasure.words`), the `prices` of the identity's price basis
-    ("current", "constant 2024") and its `currency` ("USD", "donor currency"), and
+    ("current", "constant 2024") and its `currency` ("USD", `donor currency`), and
     `measure_basis_unpriced` from its words alone, for an identity that states no price
     basis or divides by something other than a head count. `oecd_headline` names the
     OECD's headline basis per year. `provider_bilateral`, `provider_inclusive`,

@@ -1013,8 +1013,7 @@ TOTAL_GROUPS: Mapping[str, TotalGroup] = {
     "WorldBankLowIncome": TotalGroup("groups/WB.IncomeGroup.Low"),
 }
 
-# The private providers of development finance, by the OECD DAC donor codelist code (`dacCode` in the graph)
-# and the party each code names. The OECD DAC donor codelist
+# Private providers of development finance by `dacCode` and party. The OECD DAC codelist
 # (`dfo-pipelines/dbt/seeds/oecd/dac_codelists/dac_donor_code_codelist.csv`) types 48 providers
 # `Private donor`, codes 1601 to 1650, and the graph types them `Organization` like any
 # multilateral, so the table is the only record of the grouping until the ontology types them. A
@@ -1213,8 +1212,8 @@ DAC_RECIPIENT_LIST_DATASETS: tuple[str, ...] = (
 
 # Whole totals read as one population under a phrase. The members cover disjoint classes of party
 # and are published together in one dataset (`code_index.loader._check_whole_totals`). Official
-# plus private providers is 4,578.4m for Ethiopia 2021 (4,267.6m and 310.8m). "All donors" and
-# "every donor" name the same population as "all donors including private". The first phrase
+# plus private providers is 4,578.4m for Ethiopia 2021 (4,267.6m and 310.8m). `All donors` and
+# `every donor` name the same population as `all donors including private`. The first phrase
 # labels it.
 WHOLE_TOTAL_SETS: tuple[WholeTotalSet, ...] = (
     WholeTotalSet(

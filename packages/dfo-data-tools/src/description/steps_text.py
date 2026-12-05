@@ -986,7 +986,7 @@ def _unit_words(unit: Unit | None, vocabulary: Vocabulary) -> str | None:
 
 
 def price_basis_words(unit: SimpleUnit) -> str | None:
-    """The price basis a unit states: "constant 2023 prices", "constant 2024 donor prices"
+    """The price basis a unit states: "constant 2023 prices", `"constant 2024 donor prices"`
     for a conversion that names whose prices deflated it, or "current prices". `None` when
     the unit states none."""
     prices = _held(unit.prices)

@@ -16,19 +16,19 @@ The rule of each fact:
   value every member the catalogue lists gives (`shared_row_fact`), else `None`. The name
   falls back to the dataset's declared label.
 - the partial mark (`partial_marks`, `partial_mark`): the mark of every member the read admits
-  (`admitted_members`), judged by the one that starts first, so the dataset holds back each
-  period any admitted member marks, and a read of one member is excluded by its mark.
+  (`admitted_members`), judged by the earliest-starting mark. The dataset excludes every
+  period marked by an admitted member; a single-member read applies that member's mark.
 - projection methods (`projection_methods`, `is_projection`): the union of the members'
-  declarations, so a facet's rows and its held runs agree whichever id they read by. A
+  declarations, so a facet's rows and excluded periods agree whichever id a reader uses. A
   member that declares no projection has no row under another member's projection method.
 - reported status (`reported_sources`, `status_of`): a dataset's method-less values count as
   reported when every member is a reported provenance, so a member and its dataset agree.
 - the refresh date (`refresh_nodes`, `newest_refresh`): the newest of the Dataset node's
-  date and every member's. Its revision (`members_revision`) digests each member with its own
+  date and every member's. Its revision (`members_revision`) digests each member with that member's
   date, so a dependency fingerprint sees a member move under a newer member's date, and is
   unknown while a member's date is. The member set (`member_set_digest`) digests the members
   alone, so it is known whatever dates the graph serves.
-- the conversion recipe (`dataset_recipe_id`): the Dataset node's own, else the one every
+- the conversion recipe (`dataset_recipe_id`): the recipe named on the Dataset node, else the one every
   member names, else none (`recipe_undeclared` at the mint).
 - a declared default policy (`dataset_policy`, `dataset_policies`): a provenance default
   naming a member compares as the member's dataset.
@@ -144,7 +144,7 @@ def dataset_origin(ref: str, *, catalogue: Catalogue) -> tuple[SourceRef, DataCo
 def dataset_name(ref: str, *, catalogue: Catalogue) -> str | None:
     """The name the catalogue rows of `ref`'s members share (`shared_row_fact`), else the
     declared label of `ref`'s dataset in the bound release's code index where the dataset has
-    members of its own (`provenances_of` differs from the dataset), else `None`. A plain table
+    member provenances (`provenances_of` excluding the dataset), else `None`. A plain table
     states the name its catalogue row gives it or none."""
     if (name := shared_row_fact(ref, catalogue=catalogue, fact=lambda row: row.name)) is not None:
         return name
@@ -268,7 +268,7 @@ def _reported_sources(index: CodeIndex) -> frozenset[str]:
 
 
 def status_of(method: str | None, provenance: str | None) -> StatusClass | None:
-    """The status of the values a facet with `method` under `provenance` holds. It is the
+    """The status of a facet with `method` under `provenance`. It is the
     method's class (`method_status.method_status_classes`), or for no method `reported` when
     `provenance` is among `reported_sources`, and `None` when unknown."""
     if method is None:
@@ -299,7 +299,7 @@ def member_set_digest(members: Iterable[str]) -> str:
 
 def members_revision(dates: Mapping[str, str | None]) -> str | None:
     """`sha256:` and the hex digest of the JSON list of `[member, date]` pairs of `dates`,
-    sorted by member, each member provenance of a dataset (`members_of`) with its own
+    sorted by member, each dataset member provenance (`members_of`) paired with its
     `lastDataRefreshDate`. It moves when any member's date moves or the member set changes,
     which the newest date (`newest_refresh`) misses when another member has a newer date.
     `None`, unknown, when a member's date is `None`, so a date the graph stops serving reads
@@ -313,9 +313,9 @@ def members_revision(dates: Mapping[str, str | None]) -> str | None:
 
 
 def dataset_recipe_id(ref: str, *, recipe_of: Callable[[str], str | None]) -> str | None:
-    """The conversion recipe id of `ref`'s dataset, `recipe_of` naming each node's own
+    """The conversion recipe id of `ref`'s dataset, `recipe_of` naming each node's selected
     election: the dataset node's, else the one every member provenance names (`agreed`), else
-    `None`. A plain table reads its own."""
+    `None`. For a plain table, this is the recipe id `recipe_of` returns for its node."""
     dataset = get_index().dataset_of(ref)
     if (own := recipe_of(dataset)) is not None:
         return own

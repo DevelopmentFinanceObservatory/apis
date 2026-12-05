@@ -557,7 +557,7 @@ _checks: TLRUCache[_ChecksKey, _PlaceChecks] = TLRUCache(
 def clear_memo() -> None:
     """Drop every memoised scope and place answer. A generation provider calls it on a token or
     catalogue change (`GenerationProvider.register`). Reads still running memoise under their
-    own, older key."""
+    previous key."""
     with _lock:
         _memo.clear()
         _checks.clear()
@@ -603,7 +603,7 @@ def read_default_presence(
     leaves a probe unsettled. Any other error propagates. With `settle`, it waits for every
     `StatVar`'s read to end, past `EVERY_PLACE_SECONDS` and the per-request cap.
 
-    Every read lifts the bound catalogue's unit hold (`origin_catalogue.unit_lifted_reads`),
+    Every read bypasses the bound catalogue's unit restriction (`origin_catalogue.unit_lifted_reads`),
     so the countries fallback counts every unit, as a Datasets mint's scope does, and a
     Search answer limited to a unit covers the places its mint covers.
     """
@@ -1014,8 +1014,8 @@ def waiting_once() -> Iterator[None]:
     """Bind a record of the reads one request has waited its window for, or keep the one bound,
     so a request waits `EVERY_PLACE_SECONDS` for each read at most once. While a read the
     record has still runs, a later call of the request takes that `StatVar`'s countries for the
-    request with no wait, and keeps a consulted scope `known` holds unsettled without reading it
-    again; a read that has ended answers from the memo, and a new read is waited for. Search
+    request without waiting or rereading a consulted scope in `known` while the read is unsettled.
+    The request uses the memo for a completed read and waits for a new one. Search
     binds one for each request (`core.resolve_events`) and keeps it for each part it resolves.
     A call outside any record waits for each read it joins."""
     if _request_waits.get() is not None:
@@ -1245,7 +1245,7 @@ def _probe_outcome(
 ) -> frozenset[str] | None:
     """The places `probe_check` found, waited on until `window` ends. A check still running then
     gives `None` and logs one warning naming the statistical variables of `probe_only`. A check that gave
-    `None` has logged its own. With `tolerant`, a check that failed on a graph read
+    `None` has already logged its warning. With `tolerant`, a check that failed on a graph read
     (`GraphReadError`) or met the request's deadline gives `None` the same way. Any other
     error, and any error without `tolerant`, propagates."""
     try:

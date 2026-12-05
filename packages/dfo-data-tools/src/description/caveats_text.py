@@ -9,8 +9,8 @@
 - `coverage_gap` that points at a step words what that step left out, with the party noun and
   reason phrases of the step's sentence: "16 recipients, among them South Sudan and
   Somalia, left out of the division: 9 with no gross national income figure, 5 sharing no year
-  with it and 2 with zero gross national income." Series it names lead: "Tuberculosis grant
-  disbursements for Kenya left out of the selection in 2022."
+  with it and 2 with zero gross national income." Named observation groups lead:
+  "Tuberculosis grant disbursements for Kenya left out of the selection in 2022."
 - `coverage_gap` without a step names who has no data: "South Sudan and Somalia have no data
   in 2024."
 - `reporters_summed` reads as one fixed sentence, `REPORTERS_SUMMED_TEXT`.
