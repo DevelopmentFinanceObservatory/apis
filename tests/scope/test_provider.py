@@ -37,7 +37,12 @@ from search.engine.entry import dataset_resubmit
 from search.engine.events import DoneEvent, ResponseEvent
 from search.engine.region import pipeline
 from search.engine.region.result import RegionResult
-from search.engine.region.scope_decision import decide_scope
+from search.engine.region.scope_decision import (
+    ScopeDecision,
+    carries_withheld,
+    decide_scope,
+    stated_scope_warnings,
+)
 from search.engine.response_cache import ResponseCache
 from search.engine.spec_id import identity_spec_id
 from search.heading.departure_fact import DepartureFact
@@ -64,6 +69,8 @@ from search.models import (
     SlotBinding,
     SourceMention,
     Spec,
+    TextOrigin,
+    Warning,
 )
 from search.models.asked import MAX_EXCLUDED_DATASETS, MAX_MEASURE_AXES
 from search.models.request import _MAX_EXCLUDED_SOURCES
@@ -81,6 +88,7 @@ from search.scope.provider import (
     inclusive_reach,
     provider_rule,
     settle_provider,
+    without_unoffered_multilateral,
 )
 from search.scope.rules import AXIS_RULES
 from search.scope.state import AxisRecord, ScopeState
@@ -225,6 +233,18 @@ def _switch(option_id: str, choice: ScopeChoice) -> Entry:
         provenance="explicit",
         origin=ChoiceOrigin(choice_id=choice.id),
     )
+
+
+def _answer_warnings(decision: ScopeDecision) -> tuple[Warning, ...]:
+    """The warnings a definite answer attaching `decision` carries: the decision's own, then
+    the `stated_choice_not_applied` warnings of its scope (`pipeline._with_decided_scope`)."""
+    stated = stated_scope_warnings(
+        decision.spec_id,
+        decision.scope,
+        facts=decision.facts,
+        withheld=carries_withheld(decision.spec_id, decision.warnings),
+    )
+    return (*decision.warnings, *stated)
 
 
 def _served_window_texts(spec: Spec) -> dict[str, object]:
@@ -659,21 +679,130 @@ def test_a_stated_inclusive_scope_both_tables_cover_departs_nothing(monkeypatch,
         pytest.param("multilateral ODA received by Kenya in 2022", id="received-by"),
     ],
 )
-def test_multilateral_oda_words_on_a_crs_part_state_no_provider_choice(monkeypatch, message):
+def test_multilateral_oda_words_on_a_crs_part_are_reported_not_offered(monkeypatch, message):
     """Words naming "multilateral ODA" name DAC1's multilateral row, which the CRS does not
-    publish, so on a CRS part they state no provider entry: the axis takes its default and
-    no provider choice is reported as not applied."""
+    publish, and the CRS part binds no multilateral party, so the axis takes its default and
+    the stated entry is reported as not applied with `provider_not_offered`, beside a part
+    warning naming both options."""
     _cover(monkeypatch, _FROM_2011)
 
-    spec = _ask(message, time=None)
-    scope = _scope(spec)
+    part = _ask_part(message, time=None)
+    scope = _scope(part.spec)
 
-    assert (_provider(spec).active, _provider(spec).provenance) == (
+    assert (_provider(part.spec).active, _provider(part.spec).provenance) == (
         "provider:bilateral",
         "default",
     )
     assert not [e for e in scope.entries if e.axis == "provider"]
-    assert not [d for d in scope.dropped_entries if d.entry.axis == "provider"]
+    (dropped,) = (d for d in scope.dropped_entries if d.entry.axis == "provider")
+    assert (dropped.entry.option_id, dropped.code, dropped.cause) == (
+        "provider:multilateral",
+        "stated_choice_not_applied",
+        "provider_not_offered",
+    )
+    (warning,) = (w for w in part.warnings if w.code == "stated_choice_not_applied")
+    assert (warning.severity, warning.spec_id, warning.params) == (
+        "info",
+        part.spec.spec_id,
+        {
+            "axis": "provider",
+            "stated": "provider:multilateral",
+            "served": "provider:bilateral",
+            "cause": "provider_not_offered",
+        },
+    )
+
+
+_MERGED_TEXT = "health aid to multilaterals"
+
+
+@pytest.mark.parametrize(
+    ("senegal_text", "senegal_states"),
+    [
+        pytest.param(_MERGED_TEXT, True, id="both-state"),
+        pytest.param("health aid", False, id="kenya-states"),
+    ],
+)
+def test_multilateral_oda_words_on_crs_parts_a_merge_folds_warn_from_the_merged_scope(
+    monkeypatch, senegal_text: str, senegal_states: bool
+):
+    """Two CRS parts, Kenya's naming multilateral ODA ("to multilaterals", DAC1's row; the
+    words "multilateral ODA" in a part's own text refuse as a qualifier the CRS does not
+    bind), fold into one Spec. The merged scope reads each stated entry its members left
+    out and reports it as a single part does, and each part, the folded one included,
+    carries the `dropped_entries` row and the `stated_choice_not_applied` warning of the
+    entries its own words state, offsets into its own text, keyed to the merged spec_id.
+    Senegal's "health aid" states none, so it carries neither."""
+    rows, extra = _coverage_rows(_FROM_2011)
+    senegal = [(dcid, source, donor, _SEN, years) for dcid, source, donor, _, years in rows]
+    patch_coverage(monkeypatch, [*rows, *senegal], **extra)
+    recall = {"svs": list(_CRS_MEMBERS), "cosine_scores": [0.9, 0.9]}
+    graph = FakeGraph(
+        nodes={
+            _USA: {"label": "United States", "type": "Country"},
+            _KEN: {"label": "Kenya", "type": "Country"},
+            _SEN: {"label": "Senegal", "type": "Country"},
+            **{dcid: basis._member_node(dcid) for dcid in _CRS_MEMBERS},
+        },
+        detect={_MERGED_TEXT: recall, senegal_text: recall},
+        resolve={"United States": _USA, "Kenya": _KEN, "Senegal": _SEN},
+    )
+    response = offline_resolve(
+        ResolveRequest(
+            input=ParsedInput(
+                parts=[
+                    ParsedPart(
+                        variable_text=text,
+                        entities=[
+                            ParsedEntity(text="United States", role_text="from"),
+                            ParsedEntity(text=place, role_text="to"),
+                        ],
+                    )
+                    for place, text in (("Kenya", _MERGED_TEXT), ("Senegal", senegal_text))
+                ],
+            )
+        ),
+        graph=graph,
+        llm=_PickingLLM(),
+        sdmx=FakeSdmxClient(observations={}, availability={}),
+    )
+
+    assert isinstance(response, Resolution), response
+    parts = [part for part in response.parts if isinstance(part, DefinitePart)]
+    assert len(parts) == 2
+    assert parts[0].spec.spec_id == parts[1].spec.spec_id
+    spec_id = parts[0].spec.spec_id
+    assert any(w.code == "binding_folded" for w in parts[1].warnings)
+    stated_row = (
+        "provider:multilateral",
+        "stated_choice_not_applied",
+        "provider_not_offered",
+        ("to multilaterals", 11, 27),
+    )
+    stated_warning = (
+        spec_id,
+        {
+            "axis": "provider",
+            "stated": "provider:multilateral",
+            "served": "provider:bilateral",
+            "cause": "provider_not_offered",
+        },
+    )
+    for part, states in zip(parts, (True, senegal_states), strict=True):
+        scope = _scope(part.spec)
+        assert [
+            (
+                d.entry.option_id,
+                d.code,
+                d.cause,
+                (d.entry.origin.text, d.entry.origin.start, d.entry.origin.end),
+            )
+            for d in scope.dropped_entries
+            if d.entry.axis == "provider" and isinstance(d.entry.origin, TextOrigin)
+        ] == ([stated_row] if states else [])
+        assert [
+            (w.spec_id, w.params) for w in part.warnings if w.code == "stated_choice_not_applied"
+        ] == ([stated_warning] if states else [])
 
 
 def test_a_carried_inclusive_scope_the_imputed_table_covers_in_part_is_dropped(monkeypatch):
@@ -1584,15 +1713,20 @@ def test_a_resubmit_of_a_dac1_line_and_its_total_answers_two_specs(monkeypatch, 
 def test_bilateral_and_multilateral_dac1_parts_fold_into_their_set(monkeypatch):
     """A guard on the fold: DAC1's bilateral and multilateral ODA do not nest, so
     the two parts fold into one answer binding both aid types, which states no provider
-    choice."""
+    choice. The set serves each line a part's words state, so neither part reports its
+    entry as not applied."""
     first, second = _ask_dac1_parts(
         monkeypatch, ("bilateral ODA net disbursements", "multilateral ODA net disbursements")
     )
 
     assert first.spec.spec_id == second.spec.spec_id
     assert _aid_type(first) == [_DAC1_BILATERAL_ODA, _DAC1_MULTILATERAL_ODA]
-    assert not any(c.axis == "provider" for c in _scope(first.spec).choices)
     assert "binding_folded" in {w.code for w in second.warnings}
+    for part in (first, second):
+        scope = part.spec.resolved.scope_choices
+        assert scope is None or not any(c.axis == "provider" for c in scope.choices)
+        assert scope is None or not any(d.entry.axis == "provider" for d in scope.dropped_entries)
+        assert "stated_choice_not_applied" not in {w.code for w in part.warnings}
 
 
 def test_a_scope_compiling_another_identity_is_refused_by_with_scope_choices(monkeypatch):
@@ -2353,9 +2487,12 @@ def test_only_a_published_total_offers_a_provider_option_binding_another_code():
         dataclasses.replace(dac1, published=False)
 
 
-def test_a_stated_provider_scope_on_the_multilaterals_dac1_total_is_reported_absent(monkeypatch):
-    """The multilaterals' DAC1 total has no provider axis, so a typed "bilateral" on it is
-    reported as not applied with `axis_absent`."""
+def test_a_stated_provider_scope_on_the_multilaterals_dac1_total_is_reported_not_offered(
+    monkeypatch,
+):
+    """The multilaterals' DAC1 total is an aid part with no provider axis, so a typed
+    "bilateral" on it is reported as not applied with `provider_not_offered`, and the part
+    warns that it cannot count the scope."""
     members = (*_DAC1_TOTAL_MEMBERS, *_DAC1_BILATERAL_MEMBERS)
     patch_coverage(
         monkeypatch,
@@ -2400,19 +2537,28 @@ def test_a_stated_provider_scope_on_the_multilaterals_dac1_total_is_reported_abs
     assert (dropped.entry.option_id, dropped.code, dropped.cause) == (
         "provider:bilateral",
         "stated_choice_not_applied",
-        "axis_absent",
+        "provider_not_offered",
     )
+    (warning,) = (w for w in part.warnings if w.code == "stated_choice_not_applied")
+    assert warning.params == {
+        "axis": "provider",
+        "stated": "provider:bilateral",
+        "cause": "provider_not_offered",
+    }
 
 
 @pytest.mark.parametrize(
     "origin",
     [pytest.param((), id="no-donor"), pytest.param((_DAC_MULTILATERALS,), id="multilaterals")],
 )
-def test_a_stated_provider_scope_on_a_dac1_total_with_no_provider_axis_is_dropped_absent(
+def test_a_stated_provider_scope_on_a_dac1_total_with_no_provider_axis_is_not_offered(
     origin: tuple[str, ...],
 ):
-    """A DAC1 total naming no donor, or the multilaterals' total, has no provider axis, so
-    the scope reports a stated "bilateral" read for it as not applied with `axis_absent`."""
+    """A DAC1 total naming no donor, or the multilaterals' total, is an aid part with no
+    provider axis, so the scope reports a stated "bilateral" read for it as not applied with
+    `provider_not_offered`, which tells it from a part, as GNI, that counts no provider. A
+    part with no choice keeps that scope where it compiles the answer's own Spec, so the
+    warning it raises has its row, and attaches none, raising nothing, where it does not."""
     facts = _dac1_facts(_DAC1_TOTAL_ODA, _DAC1_BILATERAL_ODA)
     identity = _dac1_identity(_DAC1_TOTAL_ODA, origin)
     entry = explicit("provider:bilateral")
@@ -2428,8 +2574,204 @@ def test_a_stated_provider_scope_on_a_dac1_total_with_no_provider_axis_is_droppe
     assert (dropped.entry, dropped.code, dropped.cause) == (
         entry,
         "stated_choice_not_applied",
-        "axis_absent",
+        "provider_not_offered",
     )
+    # A record on an axis the part lacks attaches the entry; with no donor it settles no
+    # choice, and the part still states a scope, so the warning has its row.
+    sector = AxisRecord(axis="sector", rule="test", active="sector:120", provenance="default")
+    selection = ScopeState(entries=(entry,), records={"sector": sector})
+    answer = identity_spec_id(identity)
+    decision = decide_scope(answer, identity, selection=selection, facts=facts)
+    assert decision.scope is not None
+    assert [d.cause for d in decision.scope.dropped_entries] == ["provider_not_offered"]
+    assert [w.params["cause"] for w in _answer_warnings(decision)] == ["provider_not_offered"]
+    if not origin:
+        # With no donor the scope has no choice and compiles the answer's identity, so it
+        # attaches as built: hashing its identities gives its ids, as the checks that a
+        # scope states its answer's Spec read (`result.unserved_scope_refusal`,
+        # `same_shape._collapse_group`).
+        scope = decision.scope
+        assert scope.choices == []
+        assert scope.compiled.spec_id == identity_spec_id(scope.compiled.identity) == answer
+        assert scope.id == scope.base.spec_id == identity_spec_id(scope.base.identity)
+        # An answer whose Spec that scope does not compile attaches none, so it carries
+        # neither the row nor the warning.
+        other = decide_scope("spec_other", identity, selection=selection, facts=facts)
+        assert other.scope is None
+        assert _answer_warnings(other) == ()
+
+
+@pytest.mark.parametrize(
+    ("aid_type", "option"),
+    [
+        pytest.param(_DAC1_BILATERAL_ODA, "provider:bilateral", id="bilateral-oda"),
+        pytest.param(_DAC1_MULTILATERAL_ODA, "provider:multilateral", id="multilateral-oda"),
+    ],
+)
+@pytest.mark.parametrize("path", ["read", "posted"])
+def test_a_stated_provider_scope_the_dac1_total_counts_is_served_with_no_provider_axis(
+    aid_type: str, option: str, path: str
+):
+    """ "Bilateral ODA in 2022" names no donor, so DAC1's bilateral ODA has no provider axis,
+    yet the answer is bilateral ODA: the stated entry is served, with no dropped row and no
+    warning, whether the fresh scope reads it or a merge posts it and compile refuses it.
+    So for "multilateral ODA in 2022" on DAC1's multilateral ODA."""
+    facts = _dac1_facts(_DAC1_TOTAL_ODA, aid_type)
+    identity = _dac1_identity(aid_type, ())
+    entry = explicit(option)
+    sector = AxisRecord(axis="sector", rule="test", active="sector:120", provenance="default")
+
+    if path == "read":
+        decision = decide_scope(
+            "spec_served",
+            identity,
+            selection=ScopeState(entries=(entry,), records={"sector": sector}),
+            facts=facts,
+        )
+        dropped = [] if decision.scope is None else decision.scope.dropped_entries
+        assert _answer_warnings(decision) == ()
+    else:
+        built = build_part_scope(
+            base=identity, entries=[entry], records={}, facts=facts, refuse=False
+        )
+        assert isinstance(built, PartScope)
+        dropped = built.dropped_entries
+
+    assert dropped == []
+
+
+@pytest.mark.parametrize(
+    ("make", "listed", "unlisted"),
+    [
+        pytest.param(explicit, "provider_not_offered", "provider_not_offered", id="stated"),
+        pytest.param(switch, "option_unknown", "axis_absent", id="switched"),
+        pytest.param(carried, "option_unknown", "axis_absent", id="carried"),
+    ],
+)
+def test_only_a_stated_provider_entry_the_part_cannot_offer_is_provider_not_offered(
+    make, listed: str, unlisted: str
+):
+    """A multilateral entry on a CRS part, whose table lists no such option, and a bilateral
+    one on a DAC1 total naming no donor, which has no provider table, are
+    `provider_not_offered` only where the request's words stated them. A carried or
+    switched entry keeps `option_unknown` or `axis_absent`."""
+    crs_facts, crs = _facts(), _bilateral_identity()
+    multilateral = make("provider:multilateral")
+    record = settle_provider(crs, ScopeState(entries=(multilateral,)), crs_facts)
+    assert record is not None
+    dac1_facts = _dac1_facts(_DAC1_TOTAL_ODA, _DAC1_BILATERAL_ODA)
+    bilateral = make("provider:bilateral")
+
+    on_crs = build_part_scope(
+        base=crs,
+        entries=[],
+        records={"provider": record},
+        facts=crs_facts,
+        read=(multilateral,),
+        refuse=False,
+    )
+    on_dac1 = build_part_scope(
+        base=_dac1_identity(_DAC1_TOTAL_ODA, ()),
+        entries=[],
+        records={},
+        facts=dac1_facts,
+        read=(bilateral,),
+        refuse=False,
+    )
+
+    assert isinstance(on_crs, PartScope)
+    assert isinstance(on_dac1, PartScope)
+    assert [d.cause for d in on_crs.dropped_entries] == [listed]
+    assert [d.cause for d in on_dac1.dropped_entries] == [unlisted]
+
+
+def test_a_stated_provider_scope_on_an_eu_pool_over_the_headline_is_not_offered_and_warns():
+    """A pool of a member state and the EU institutions has no provider record, and over a
+    window spanning 2018 it reads the OECD headline, which splices DAC1's total. The part
+    still counts a provider scope, so a stated "bilateral" is reported as
+    `provider_not_offered` and warns, as it does over one grant-equivalent year."""
+    facts = _dac1_facts(_DAC1_TOTAL_ODA, _DAC1_BILATERAL_ODA)
+    identity = _dac1_identity(
+        _DAC1_TOTAL_ODA, (_DEU, _EU_INSTITUTIONS), window=(2015, 2020), headline=True
+    )
+    headline = AxisRecord(
+        axis="measure_basis",
+        rule=BASIS_RULE,
+        active="measure_basis:oecd_headline",
+        provenance="default",
+    )
+    selection = ScopeState(
+        entries=(explicit("provider:bilateral"),), records={"measure_basis": headline}
+    )
+
+    decision = decide_scope("spec_pool", identity, selection=selection, facts=facts)
+
+    assert decision.scope is not None
+    assert [d.cause for d in decision.scope.dropped_entries] == ["provider_not_offered"]
+    assert [(w.code, w.params) for w in _answer_warnings(decision)] == [
+        (
+            "stated_choice_not_applied",
+            {
+                "axis": "provider",
+                "stated": "provider:bilateral",
+                "cause": "provider_not_offered",
+                "why": "pooled_providers",
+            },
+        )
+    ]
+
+
+@pytest.mark.parametrize(
+    ("aid_type", "causes"),
+    [
+        pytest.param(_DAC1_TOTAL_ODA, ["provider_not_offered"], id="total-oda"),
+        pytest.param(_DAC1_BILATERAL_ODA, [], id="bilateral-oda"),
+    ],
+)
+@pytest.mark.parametrize("path", ["read", "posted"])
+def test_a_stated_provider_entry_on_an_eu_pool_is_judged_alike_posted_or_read(
+    aid_type: str, causes: list[str], path: str
+):
+    """A pool of a member state and the EU institutions has no provider record. A stated
+    "bilateral" a same-shape merge posts from its members ("bilateral ODA from Germany" and
+    "bilateral ODA from EU Institutions") compiles nowhere, and is reported as the same
+    entry read by a fresh part asking for the pool: served on the pool's bilateral ODA, and
+    `provider_not_offered` on its total ODA."""
+    facts = _dac1_facts(_DAC1_TOTAL_ODA, _DAC1_BILATERAL_ODA)
+    identity = _dac1_identity(aid_type, (_DEU, _EU_INSTITUTIONS))
+    entry = explicit("provider:bilateral")
+
+    built = build_part_scope(
+        base=identity,
+        entries=[entry] if path == "posted" else [],
+        records={},
+        facts=facts,
+        read=() if path == "posted" else (entry,),
+        refuse=False,
+    )
+
+    assert isinstance(built, PartScope)
+    assert [d.cause for d in built.dropped_entries] == causes
+
+
+def test_a_merged_stated_entry_is_judged_after_compile_drops_the_posted_one():
+    """A merge posts one member's stated "bilateral" and reads another member's stated
+    "including multilateral" it left out. Compile drops the posted entry on the EU pool,
+    which has no provider record, so the read entry is judged on a part no entry settles:
+    both are `provider_not_offered`, and neither is lost to `entry_on_axis`."""
+    facts = _dac1_facts(_DAC1_TOTAL_ODA, _DAC1_BILATERAL_ODA)
+    identity = _dac1_identity(_DAC1_TOTAL_ODA, (_DEU, _EU_INSTITUTIONS))
+    posted, read = explicit("provider:bilateral"), explicit("provider:inclusive")
+
+    built = build_part_scope(
+        base=identity, entries=[posted], records={}, facts=facts, read=(read,), refuse=False
+    )
+
+    assert isinstance(built, PartScope)
+    assert [(d.entry.option_id, d.cause) for d in built.dropped_entries] == [
+        ("provider:inclusive", "provider_not_offered"),
+        ("provider:bilateral", "provider_not_offered"),
+    ]
 
 
 def test_a_carried_inclusive_scope_on_dac1_bilateral_oda_is_dropped_with_the_reason():
@@ -3354,6 +3696,219 @@ def test_a_fresh_dac2a_total_reads_its_bilateral_destinations_unless_it_names_an
     assert scope is None or scope.dropped_entries == []
 
 
+@pytest.mark.parametrize(
+    ("donor", "destination"),
+    [
+        pytest.param(_USA, None, id="donor-to-every-recipient"),
+        pytest.param(_GROUP_OF_SEVEN, "DACAfrica", id="g7-to-africa"),
+    ],
+)
+def test_a_stated_inclusive_scope_at_constant_prices_warns_with_the_reason(
+    donor: str, destination: str | None
+):
+    """The imputed multilateral lines are published at current prices alone, so DAC2a ODA in
+    constant 2024 USD stating "including imputed multilateral" holds the bilateral scope,
+    reports the entry as `provider_not_offered`, and warns with why `constant_prices`, the
+    message naming both options and the reason: from one donor to every recipient, and from
+    the G7's total to Africa's."""
+    facts = _dac2a_facts(_ALL_YEARS, donor=donor, destinations=(destination or _KEN,))
+    identity = BaseIdentity.model_validate(
+        {
+            **_dac2a_identity("Net", donor=donor, destination=destination).model_dump(
+                mode="json", exclude_none=True
+            ),
+            "facets": {
+                "unit": {
+                    "state": "value",
+                    "request": {"currency": "USD", "prices": "constant", "base_year": 2024},
+                }
+            },
+        }
+    )
+
+    decision = decide_scope(
+        "spec_constant",
+        identity,
+        selection=ScopeState(entries=(explicit("provider:inclusive"),)),
+        facts=facts,
+    )
+
+    assert decision.scope is not None
+    assert [d.cause for d in decision.scope.dropped_entries] == ["provider_not_offered"]
+    (warning,) = _answer_warnings(decision)
+    assert (warning.code, warning.severity, warning.spec_id, warning.params) == (
+        "stated_choice_not_applied",
+        "info",
+        "spec_constant",
+        {
+            "axis": "provider",
+            "stated": "provider:inclusive",
+            "served": "provider:bilateral",
+            "cause": "provider_not_offered",
+            "why": "constant_prices",
+        },
+    )
+    assert OPTION_LABELS.provider_inclusive in warning.message
+    assert "constant prices" in warning.message
+
+
+@pytest.mark.parametrize(
+    ("entries", "warned"),
+    [
+        pytest.param((explicit("provider:multilateral"),), True, id="stated-multilateral"),
+        pytest.param((explicit("provider:contributions"),), False, id="served-by-default"),
+    ],
+)
+def test_multilateral_words_on_a_dac2a_total_of_all_donors_are_reported_not_offered(
+    entries: tuple[Entry, ...], warned: bool
+):
+    """DAC2a ODA from every donor has no provider axis and binds no multilateral party, so
+    a stated "multilateral ODA" entry stays, applies nowhere, and is reported as
+    `provider_not_offered` with a warning that names no served option. A stated total ODA
+    entry the part's default serves is neither reported nor warned."""
+    facts = _dac2a_facts(_ALL_YEARS)
+    identity = _dac2a_identity("Net", donor=None, destination=None)
+    measure_basis = AxisRecord(
+        axis="measure_basis", rule=BASIS_RULE, active="measure_basis:net", provenance="default"
+    )
+
+    decision = decide_scope(
+        identity_spec_id(identity),
+        identity,
+        selection=ScopeState(entries=entries, records={"measure_basis": measure_basis}),
+        facts=facts,
+    )
+
+    dropped = [] if decision.scope is None else decision.scope.dropped_entries
+    assert [(d.entry, d.cause) for d in dropped] == (
+        [(entries[0], "provider_not_offered")] if warned else []
+    )
+    assert [w.params for w in _answer_warnings(decision)] == (
+        [
+            {
+                "axis": "provider",
+                "stated": "provider:multilateral",
+                "cause": "provider_not_offered",
+            }
+        ]
+        if warned
+        else []
+    )
+
+
+@pytest.mark.parametrize(
+    ("identity", "kept"),
+    [
+        pytest.param(
+            _dac2a_identity("Net", donor=_DAC_MULTILATERALS, destination=_KEN),
+            False,
+            id="dac2a-to-a-country",
+        ),
+        pytest.param(
+            _dac2a_identity("Net", donor=_DAC_MULTILATERALS, destination="DACAfrica"),
+            True,
+            id="dac2a-to-a-region-total",
+        ),
+        pytest.param(_dac1_identity(_DAC1_TOTAL_ODA, (_DAC_MULTILATERALS,)), True, id="dac1-total"),
+    ],
+)
+def test_multilateral_words_leave_only_a_part_reading_the_declared_party_rows(
+    identity: BaseIdentity, kept: bool
+):
+    """DAC2a declares that "multilateral" names `DACMultilaterals` on its amounts to a
+    country. Stated "multilateral ODA" leaves a part binding that party only where it reads
+    those rows: DAC2a's flows from the multilaterals to Kenya serve the words as the party,
+    while their flows to Africa's total and DAC1's grant-equivalent total of the
+    multilaterals do not, so the entry stays for the scope to report."""
+    entry = explicit("provider:multilateral")
+    state = ScopeState(entries=(entry,))
+
+    left = without_unoffered_multilateral(identity, state, _dac2a_facts(_ALL_YEARS))
+
+    assert (left is state) is kept
+    assert left.entries == ((entry,) if kept else ())
+
+
+def test_multilateral_words_stay_on_a_table_that_declares_no_party_for_them():
+    """DAC2a declares "multilateral" for its amounts to a country, so a part of another
+    table measuring `amount` and binding `DACMultilaterals` to Kenya keeps the stated entry
+    for the scope to report, as the table the part reads declares no such party."""
+    document = _dac1_identity(_DAC1_TOTAL_ODA, (_DAC_MULTILATERALS,)).model_dump(
+        mode="json", exclude_none=True
+    )
+    document["shape"]["measured_property"] = "amount"
+    document["entities"]["destination"] = [_KEN]
+    identity = BaseIdentity.model_validate(document)
+    entry = explicit("provider:multilateral")
+    state = ScopeState(entries=(entry,))
+
+    left = without_unoffered_multilateral(identity, state, _dac2a_facts(_ALL_YEARS))
+
+    assert left is state
+
+
+@pytest.mark.parametrize(
+    ("destination", "excluded", "rows", "warned"),
+    [
+        pytest.param(
+            None,
+            frozenset(),
+            ["provider_not_offered"],
+            [("bilateral_reading_unavailable", {"why": "destination_unclassified"})],
+            id="withheld",
+        ),
+        pytest.param(
+            _KEN,
+            frozenset({_DAC2A}),
+            ["source_excluded"],
+            [
+                (
+                    "stated_choice_not_applied",
+                    {
+                        "axis": "provider",
+                        "stated": "provider:bilateral",
+                        "cause": "source_excluded",
+                    },
+                )
+            ],
+            id="source-excluded",
+        ),
+    ],
+)
+def test_a_stated_bilateral_scope_the_default_cannot_serve_states_why_once(
+    destination: str | None,
+    excluded: frozenset[str],
+    rows: list[str],
+    warned: list[tuple[str, dict[str, str]]],
+):
+    """DAC2a ODA from every donor has no provider axis. Where its bilateral default is
+    withheld, here for a destination on no side, the scope reports a stated "bilateral"
+    entry with the reason its bilateral option states (`provider_not_offered`, why
+    `destination_unclassified`), and the `bilateral_reading_unavailable` warning alone says
+    why, so it raises no second warning. Where the part's source mentions exclude the
+    table the default reads ("bilateral ODA to Kenya" leaving DAC2a out), the default is not
+    withheld, and the entry is reported and warned as `source_excluded`."""
+    base = _dac2a_facts(_ALL_YEARS, destinations=(_KEN, _UNCLASSIFIED))
+    facts = dataclasses.replace(base, part=PartFacts(excluded=excluded))
+    identity = _dac2a_identity("Net", donor=None, destination=destination)
+    measure_basis = AxisRecord(
+        axis="measure_basis", rule=BASIS_RULE, active="measure_basis:net", provenance="default"
+    )
+
+    decision = decide_scope(
+        identity_spec_id(identity),
+        identity,
+        selection=ScopeState(
+            entries=(explicit("provider:bilateral"),), records={"measure_basis": measure_basis}
+        ),
+        facts=facts,
+    )
+
+    dropped = [] if decision.scope is None else decision.scope.dropped_entries
+    assert [d.cause for d in dropped] == rows
+    assert [(w.code, w.params) for w in _answer_warnings(decision)] == warned
+
+
 @pytest.mark.parametrize("netting", ["Gross", "Net"])
 def test_a_dac2a_total_to_an_agency_offers_no_bilateral_reading_and_says_why(netting: str):
     """DAC2a ODA to the European Commission is the donor's core contribution to it: the
@@ -3805,7 +4360,8 @@ def test_a_bilateral_composite_that_refuses_its_part_is_not_offered_for_that_rea
 ):
     """A bilateral composite whose components cannot serve what the part binds is not
     offered, naming the slot at fault, as the inclusive option names it; it does not read as
-    a composite serving no year (`option_not_covered`)."""
+    a composite serving no year (`option_not_covered`). A stated bilateral scope warns with
+    that reason, whose words name the slot and not the imputed multilateral line."""
     served_components = provider.served_components
 
     def refusing(document, *, facts):
@@ -3831,6 +4387,19 @@ def test_a_bilateral_composite_that_refuses_its_part_is_not_offered_for_that_rea
         "provider_not_offered",
         {"why": "slot_not_served", "slot": "dac2aAidType"},
     )
+    decision = decide_scope(
+        "spec_refused",
+        identity,
+        selection=ScopeState(entries=(explicit("provider:bilateral"),)),
+        facts=_dac2a_facts(_ALL_YEARS),
+    )
+    (warning,) = (w for w in _answer_warnings(decision) if w.code == "stated_choice_not_applied")
+    assert (warning.params["stated"], warning.params["why"]) == (
+        "provider:bilateral",
+        "slot_not_served",
+    )
+    assert "dac2aAidType" in warning.message
+    assert "imputed" not in warning.message
 
 
 @pytest.mark.parametrize("pointer", ["/entities/destination", "/facets/provenance", "/shape"])

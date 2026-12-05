@@ -29,6 +29,7 @@ from search.engine.extract import DateRequest
 from search.engine.region.codes import (
     DEFLATOR_PROJECTED,
     ELECTED_SHAPE_NO_DATA,
+    STATED_CHOICE_NOT_APPLIED,
     UN_SYSTEM_UNAVAILABLE,
 )
 from search.engine.region.facet_probe import FacetProbe, merge_facet_probes
@@ -87,6 +88,7 @@ if TYPE_CHECKING:
         PlanPreview,
     )
     from search.engine.region.option_coverage import RoleServedFilter
+    from search.engine.region.scope_decision import ScopeDecision
     from search.engine.retrieval.member_facts import MemberFacts
     from search.engine.retrieval.read_plan import ReadPlan
     from search.models import (
@@ -96,7 +98,6 @@ if TYPE_CHECKING:
         FacetOptions,
         GraphRef,
         Headline,
-        PartScope,
         RequestedWindow,
         ResolvedFacet,
         ResolvedQualifier,
@@ -110,9 +111,10 @@ if TYPE_CHECKING:
     from search.scope.composite import CompositeMint
     from series_coverage.index import CoverageIndex
 
-ScopeReader = Callable[["RegionResult", "Sequence[RegionResult]"], "PartScope | None"]
-"""Build the scope of a merged region from it and the group it folds
-(`region.pipeline.merged_scope_choices` bound to the request's coverage snapshot)."""
+ScopeReader = Callable[["RegionResult", "Sequence[RegionResult]"], "ScopeDecision | None"]
+"""Decide the scope of a merged region, and the warnings that scope states, from it and
+the group it folds (`region.pipeline.merged_scope_choices` bound to the request's coverage
+snapshot)."""
 
 FacetOptionsReader = Callable[[FacetProbe], "tuple[list[FacetOptions], Warning | None]"]
 """Build facet options over a probe, with a warning when the read fails
@@ -748,8 +750,11 @@ def _collapse_group(
     """Merge one group; keep the first member and residualise the rest on refusal, so each
     member answers its Spec. A group of composite answers, which merges into the
     composite over the merged identity (`_with_merged_preview`), refuses without
-    `preview_reads`. The merged region states the scope `scope_for` builds over its
-    identity, none without it.
+    `preview_reads`. The merged region states the scope `scope_for` decides over its
+    identity, none without it, and carries that decision (`RegionResult.scope_decision`). It
+    carries none of its members' `stated_choice_not_applied` warnings: each part of the group
+    states the rows of that scope its own words stated and their warnings
+    (`conjoin._merged_part_scope`, `conjoin._merged_stated_warnings`).
 
     A group whose merged scope compiles to another identity refuses, and the whole group
     answers apart: the members' entries would label the merged answer with a choice it does
@@ -761,13 +766,14 @@ def _collapse_group(
         if preview_reads is None and _binds_composite(group[0].spec):
             raise _RefuseMerge
         merged_region = _merge_group(group, set_ref_for, facet_options_for, preview_reads)
-        scope = scope_for(merged_region, group) if scope_for is not None else None
+        decision = scope_for(merged_region, group) if scope_for is not None else None
+        scope = None if decision is None else decision.scope
         if scope is not None and scope.compiled.spec_id != merged_region.spec.spec_id:
             raise _RefuseMerge
     except _RefuseMerge:
         residual = [(r.variable_text, r.earliest_index) for r in group[1:]]
         return [group[0]], residual
-    return [dataclasses.replace(merged_region, scope_choices=scope)], []
+    return [dataclasses.replace(merged_region, scope_choices=scope, scope_decision=decision)], []
 
 
 def _binds_composite(spec: Spec) -> bool:
@@ -1434,6 +1440,9 @@ def _finalize_merged_region(
     Clear pending option tasks so enrichment can relaunch them for the new
     spec id, and retain place-option relaunch state. Remap group warnings to the merged spec
     id so they remain attached to their result, and add the facet-options read's warning.
+    A member's `stated_choice_not_applied` warning is dropped. Each part of the group states
+    its own from the merged scope (`conjoin._merged_stated_warnings`), so each has its
+    `dropped_entries` row there.
     The merged region is one answer, so a warning several members raise appears once. Its
     preview is a read of the merged identity, of `preview_read` where the merge rebuilt its
     read plan (`_with_merged_preview`). `composite` is the composite `merged_spec` was
@@ -1453,6 +1462,7 @@ def _finalize_merged_region(
         w.model_copy(update={"spec_id": merged_spec.spec_id}) if w.spec_id in group_spec_ids else w
         for r in group
         for w in r.warnings
+        if not (w.code == STATED_CHOICE_NOT_APPLIED and w.spec_id in group_spec_ids)
     )
     facet_warnings = (facet_warning,) if facet_warning is not None else ()
     # The merged answer is one part whose `asked` records every member's question, so a

@@ -205,7 +205,8 @@ class _Derive:
         the part's entries, less those on `axis` and on the `dropped` axes whose parties the
         whole replaces, with the switch to `asked` where `axis` is not a side axis, compiled
         over the axes a fresh answer reads. An entry on an axis the served identity provides
-        no table for is left out, since the identity has its option (a provider side summed
+        no table for (a choice the trial compile states none on) is left out, whatever row
+        the compile writes for it, since the identity has its option (a provider side summed
         over its members reads no provider axis on DAC1). Refuses `whole_not_restated`
         if the recompiled result differs from the original whole."""
         entries = [e for e in self.part.entries if e.axis != axis and e.axis not in dropped]
@@ -225,8 +226,8 @@ class _Derive:
 
         trial = build(entries, refuse=False)
         assert isinstance(trial, PartScope)
-        unread = [d.entry for d in trial.dropped_entries if d.cause == "axis_absent"]
-        whole = build([e for e in entries if e not in unread], refuse=True)
+        offered = {choice.axis for choice in trial.choices}
+        whole = build([e for e in entries if e.axis in offered], refuse=True)
         if isinstance(whole, Refusal) or whole.compiled.spec_id != compiled.compiled.spec_id:
             return WholeRefusal(code="requested_option_unavailable", cause="whole_not_restated")
         return whole.model_copy(update={"dropped_entries": list(self.part.dropped_entries)})

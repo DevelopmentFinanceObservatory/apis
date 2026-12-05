@@ -831,7 +831,8 @@ def test_a_word_naming_a_party_answers_from_the_table_declaring_it(
     DAC2a declares that "multilateral" names its provider `DACMultilaterals`, so recall
     adds its series, the DAC2a shape binds that party beside Kenya and reads all the CRS
     reads, and the part answers from DAC2a with the multilaterals total as its provider
-    and departs nothing. Without the word no provider is bound."""
+    and departs nothing. Without the word no provider is bound. The answer serves the words
+    as the party, so it reports no stated provider entry as not applied and warns nothing."""
     response = _resolve_scripted(
         f"{variable} to Kenya", _ScriptedLLM(variable), graph=_party_graph(variable, without_word)
     )
@@ -842,6 +843,12 @@ def test_a_word_naming_a_party_answers_from_the_table_declaring_it(
     if source is not None:
         assert _sources(spec) == [source]
         assert _unapplied(response) == []
+    scope = spec.resolved.scope_choices
+    dropped = [] if scope is None else scope.dropped_entries
+    assert not [d for d in dropped if d.entry.axis == "provider"]
+    assert not [
+        w for part in response.parts for w in part.warnings if w.code == "stated_choice_not_applied"
+    ]
 
 
 def _reply(response: ResolveResponse) -> dict:

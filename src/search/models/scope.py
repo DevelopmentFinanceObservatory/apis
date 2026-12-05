@@ -245,7 +245,9 @@ class DroppedEntry(StrictModel):
             "why the entry cannot apply: entry_on_axis (another entry settles the axis), "
             "axis_absent, option_unknown, the option's unavailability reason (a "
             "ScopeReasonCode), not_served when the option is available but the answer "
-            "serves another, or, where compile weighs the entry, option_unavailable, "
+            "serves another, provider_not_offered for a provider option the request's "
+            "words state that the part's table lacks or on an aid part with no provider "
+            "table, or, where compile weighs the entry, option_unavailable, "
             "conflicts_with_entry or the conflict that blocks it"
         )
     )

@@ -183,6 +183,11 @@ WHOLE_TOTAL_AVAILABLE = "whole_total_available"
 # (`scope_decision.bilateral_withheld_warning`), so its numbers include core contributions to
 # multilateral agencies. Its params name why.
 BILATERAL_READING_UNAVAILABLE = "bilateral_reading_unavailable"
+# A fresh part attaching its scope leaves out a scope choice the request's words state that
+# the data cannot serve there, or serves another option of (`scope_decision.stated_scope_warnings`).
+# The code joins the part's `dropped_entries` row. Its params name the axis, the stated and
+# served options and the cause.
+STATED_CHOICE_NOT_APPLIED = "stated_choice_not_applied"
 # The app has loaded no conversion catalogue yet, so a currency answer states no
 # unit_conversion offer. The null says nothing about whether it converts.
 UNIT_CONVERSION_UNAVAILABLE = "unit_conversion_unavailable"

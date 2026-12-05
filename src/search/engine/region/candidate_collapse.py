@@ -913,7 +913,7 @@ async def _assemble_candidate_set(
     (`note_denominator_unverified`), as each one listing a side whose total its dataset
     publishes does (`whole_totals.whole_total_warnings`), read over the identity its rows
     were read for (`state.whole_totals_as_read`). Each candidate includes the warning of the
-    scope decided for it (`ScopeDecision.warning`), as a definite answer of its reading does.
+    scope decided for it (`ScopeDecision.warnings`), as a definite answer of its reading does.
     For a reading the bilateral default could not reach, that is
     `bilateral_reading_unavailable`.
     """
@@ -1022,14 +1022,14 @@ def _shown(
 def _decision_warnings(
     stated: Sequence[Warning], grounded: _GroundedCandidates, specs: Sequence[Spec]
 ) -> list[Warning]:
-    """The warning of the scope decided for each of `specs` (`ScopeDecision.warning`), keyed
+    """The warnings of the scope decided for each of `specs` (`ScopeDecision.warnings`), keyed
     to its spec_id, leaving out any `stated` already includes. Two candidates whose
     readings the bilateral default cannot reach for the same reason each includes it."""
     found: list[Warning] = []
     for spec in specs:
-        warning = grounded[spec.spec_id].decision.warning
-        if warning is not None and warning not in stated and warning not in found:
-            found.append(warning)
+        for warning in grounded[spec.spec_id].decision.warnings:
+            if warning not in stated and warning not in found:
+                found.append(warning)
     return found
 
 
