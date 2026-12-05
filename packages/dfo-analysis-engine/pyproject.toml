@@ -5,7 +5,7 @@ description = "The DFO analysis engine: the nine verbs over frames, the op-spec 
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
-    "pyarrow>=24",
+    "pyarrow>=26.0.1",
     "pydantic>=2.13",
     # rolling.py and recipe.py hash their preimages as RFC 8785 canonical JSON.
     "rfc8785>=0.1.4",
