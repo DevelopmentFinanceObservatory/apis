@@ -209,7 +209,6 @@ from .response import (
     RESOLVE_RESPONSE_ADAPTER,
     CandidatesPart,
     CatalogueAnswer,
-    DatasetOption,
     DeclinedAnswer,
     DefinitePart,
     EntityRefs,
@@ -225,7 +224,6 @@ from .response import (
     StudioRoute,
     Unsupported,
     UnsupportedPart,
-    dataset_options,
 )
 from .scope import (
     ChoiceOrigin,
@@ -432,7 +430,6 @@ __all__ = [
     "CoverageKind",
     "DataCommonsId",
     "DataCommonsRef",
-    "DatasetOption",
     "DatasetResubmitInput",
     "DateRange",
     "DeclinedAnswer",
@@ -637,7 +634,6 @@ __all__ = [
     "YearSpan",
     "asked_open_axes",
     "coverage_is_empty",
-    "dataset_options",
     "departures_in_precedence_order",
     "elect_no_data_reason",
     "in_window",

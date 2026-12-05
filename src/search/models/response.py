@@ -79,58 +79,6 @@ class PartSourceYears(StrictModel):
     last: int = Field(description="the last year it holds within the question's window")
 
 
-class DatasetOption(StrictModel):
-    """Deprecated: read `PartSource`. One offered equivalent row of a part's `sources` that
-    carries a request, in the shape clients read before `sources`. One entry of
-    DefinitePart.dataset_options or NoDataPart.dataset_options."""
-
-    model_config = ConfigDict(json_schema_extra={"deprecated": True})
-
-    dataset: GraphRef = Field(
-        description=(
-            "the dataset the option answers the part from, as its catalogue Dataset ref and "
-            "display name, the row's `key` and `label`, such as "
-            "dataset/InternationalAidTransparencyInitiative, International Aid Transparency "
-            "Initiative"
-        )
-    )
-    measure_label: str = Field(
-        description=(
-            "the row's `measure_label`, the measure an answer from the dataset shows, such "
-            "as 'gross disbursements'. Clients must not parse it"
-        )
-    )
-    measure_differs: bool = Field(description="the row's `measure_differs`")
-    years: list[int] = Field(
-        description="every year from the row's first year to its last, ascending"
-    )
-    input: DatasetResubmitInput = Field(
-        description="the row's `request`, the complete input of /api/search/resolve to post unchanged"
-    )
-
-
-def dataset_options(sources: list[PartSource]) -> list[DatasetOption]:
-    """The deprecated `dataset_options` of a part listing `sources`: each offered equivalent
-    row carrying a request and a measure label, in list order."""
-    return [
-        DatasetOption(
-            dataset=GraphRef(ref=row.key, label=row.label),
-            measure_label=row.measure_label,
-            measure_differs=row.measure_differs,
-            years=[] if row.years is None else list(range(row.years.first, row.years.last + 1)),
-            input=row.request,
-        )
-        for row in sources
-        if row.kind == "equivalent" and row.request is not None and row.measure_label is not None
-    ]
-
-
-_DATASET_OPTIONS_DESCRIPTION = (
-    "Deprecated and never set, so left out of every response. Clients read `sources`, "
-    "whose offered equivalent rows carry the request this member listed"
-)
-
-
 class PartSource(StrictModel):
     """One source of a part's answer: a dataset the code index declares to publish the
     quantity the part's first answer showed, or another publisher of the answer's own
@@ -529,12 +477,6 @@ class DefinitePart(_PartBase):
             "quantity and its Spec lists no other publisher. Left out when empty"
         ),
     )
-    dataset_options: list[DatasetOption] = Field(
-        default_factory=list,
-        exclude_if=_is_empty,
-        description=_DATASET_OPTIONS_DESCRIPTION,
-        json_schema_extra={"deprecated": True},
-    )
     excluded_sources: list[str] = Field(
         default_factory=list,
         exclude_if=_is_empty,
@@ -602,12 +544,6 @@ class NoDataPart(_PartBase):
             "DefinitePart.sources lists for the same origin, minted from the flagged "
             "series or the origin. Left out when empty"
         ),
-    )
-    dataset_options: list[DatasetOption] = Field(
-        default_factory=list,
-        exclude_if=_is_empty,
-        description=_DATASET_OPTIONS_DESCRIPTION,
-        json_schema_extra={"deprecated": True},
     )
 
 
