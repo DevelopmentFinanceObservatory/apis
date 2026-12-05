@@ -60,7 +60,7 @@ class ExecutionIdentity:
 
 
 def current_execution_identity() -> ExecutionIdentity:
-    """The engine's execution identity as of this build."""
+    """The execution identity for the current engine build."""
     return ExecutionIdentity(
         engine_version=ENGINE_VERSION,
         frame_grammar_version=FRAME_GRAMMAR_VERSION,

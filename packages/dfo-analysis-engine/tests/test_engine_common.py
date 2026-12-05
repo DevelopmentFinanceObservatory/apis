@@ -149,7 +149,7 @@ def test_facet_axis_uniformly_declared_selects_silently() -> None:
 
 
 def test_facet_axis_partially_bound_selects_with_a_warning() -> None:
-    """One row declares the axis, another leaves it unbound -- clearly
+    """One row declares the axis, another leaves it unbound --
     selectable."""
     frame = _frame([_row(provenance="dcid:OECD_DAC2A"), _row(reporter="dcid:GBR")])
     resolved = _resolved(frame)

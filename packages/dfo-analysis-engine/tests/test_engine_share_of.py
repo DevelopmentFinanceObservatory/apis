@@ -253,7 +253,7 @@ def test_overflow_refuses_non_finite(
 
 
 def test_share_normalises_negative_zero() -> None:
-    """`numerator_value / denominator_value` genuinely lands on IEEE-754
+    """`numerator_value / denominator_value` lands on IEEE-754
     negative zero when `numerator_value=0.0` and `denominator_value` is
     negative (`0.0 / -5.0 == -0.0`) -- `two_sided.divide_cell`'s own
     `quotient + 0.0` normalises that at the engine boundary, not left to the
@@ -427,8 +427,8 @@ def test_entity_matching_no_rows_with_a_real_pinned_unit_refuses_grain_mismatch_
     None
 ):
     """An `entity` binding matching zero rows must not be checked against
-    `pinned_unit` at all -- `plain_single_unit_frame` genuinely declares
-    `dcid:USDollar`, just not for a reporter that doesn't exist in it. The
+    `pinned_unit` at all -- `plain_single_unit_frame` declares
+    `dcid:USDollar`, but no such reporter exists in it. The
     real problem is the empty denominator, which `ShareOfGrainMismatchError`
     names. `UnitNotPresentError` would misreport it as declaring nothing."""
     frame = plain_single_unit_frame()
@@ -450,7 +450,7 @@ def test_both_sides_empty_refuses_instead_of_a_vacuous_zero_period_success() -> 
     grain-mismatch check alone would never fire. Left unguarded, this falls
     through the empty `period_shares` loop and returns clean:
     `is_error=False`, a registered pair, "0 matched period(s)" -- a vacuous
-    success a caller could easily mistake for a genuine (if unlucky) empty
+    success a caller could mistake for a genuine (if unlucky) empty
     overlap, rather than the row-selection mistake it is. This
     must refuse the same as any other grain mismatch, not merely return
     with nothing shared."""
@@ -839,7 +839,7 @@ def test_denominator_by_partial_mapping_refuses_at_the_engine() -> None:
     """`denominator_by` non-empty but leaving a `numerator_by` column out --
     a partial mapping has no defined pairing for the column it omits. Every
     `denominator_by` key here *is* one `numerator_by` names (so the
-    op-spec's membership check would pass). The mapping is simply
+    op-spec's membership check would pass). The mapping
     incomplete, which only `run_share_of` itself can tell."""
     numerator = _keyed_frame(
         [

@@ -433,7 +433,7 @@ class PlaceLevelPredicate(BaseModel):
 # The closed predicate vocabulary: a row-value predicate is one of these
 # shapes, discriminated on `kind`, and nothing else. Scope-narrowing
 # predicates (roles, windows, facet bindings) are out of this grammar
-# entirely. They are Datasets-door input, and a verb's parameters
+# They are Datasets-door input, and a verb's parameters
 # cannot express them (see `FilterOpSpec`'s docstring).
 Predicate = Annotated[
     OrderedThresholdPredicate | CategoryMatchPredicate | PlaceLevelPredicate,

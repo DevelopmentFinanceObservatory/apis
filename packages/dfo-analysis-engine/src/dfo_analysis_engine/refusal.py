@@ -241,8 +241,9 @@ def _deflated_apart(left: UnitCell, right: UnitCell) -> bool:
     the same provider are that provider's prices from two source tables, as a current-price unit
     leaves its exchange-rate table out of its identity. A converted cell includes no
     recipe, so the unit key has none either. Two bases read from one table, such as a
-    debtor's `recipient` and the same country's `national`, refuse here, and the refusal
-    asks for current prices, under which a share of the two amounts is the same.
+    debtor's `recipient` and the same country's `national`, refuse here. The
+    refusal message recommends current prices, under which a share of the two
+    amounts is the same.
     dfo-ai's analysis-mcp (`tool_errors._deflated_apart`) applies the same rule."""
     return (
         isinstance(left, UnitRequest)
@@ -671,8 +672,8 @@ class Refusal:
         includes more than one unit -- here each side resolved to exactly
         one unit independently, and it's the pairing across sides that's
         unsafe to combine. When either side is a growth rate (`RelativeChange`),
-        no pin, binding or quotient makes it agree with another unit, so the message
-        asks for two sides of one kind, whatever the other side has. Otherwise, when
+        no pin, binding or quotient makes it agree with another unit. The message
+        recommends two sides of one kind, whatever the other side has. Otherwise, when
         either side has a converted unit, the message requests both sides again in
         one unit. A composed unit is
         written by `quotient_of`, so no `get_data` binding and no pin changes
@@ -727,7 +728,7 @@ class Refusal:
     def cross_frame_unit_unbound(
         cls, *, unbound_label: str, bound_label: str, bound_unit: UnitCell
     ) -> Self:
-        """One side's rows leave `unit` unbound entirely, while the
+        """One side's rows leave `unit` unbound, while the
         other resolved to a real declared unit. Distinct from
         `cross_frame_unit_mismatch`, which fires when both sides resolve to
         a real, differing unit. Here one side has no declared unit at all,

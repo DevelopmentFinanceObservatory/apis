@@ -134,8 +134,8 @@ def rewrite_old_formats(store: DatasetStore) -> Iterator[int]:
     The scan runs a page at a time: each page finds, after the last key the page before it
     reached, up to `REWRITE_BATCH_ROWS` rows with an old format in primary key order (a
     keyset), and rewrites them by key, in one transaction of its own. A failure loses only its
-    own page. A later run scans from the start, and the rows earlier pages rewrote no longer
-    have an old format, so it rewrites only what is left. The page that finds fewer rows than a
+    own page. A later run scans from the start. Rows earlier pages rewrote have the new format,
+    so it rewrites only rows still in the old format. The page that finds fewer rows than a
     full page is the last. `count_old_format_rows` counts the rows left in an old format: a row
     a concurrent rewrite cleared between a page's find and its update is found but not
     rewritten, so the pages cannot state that count.

@@ -1632,7 +1632,7 @@ def test_a_rank_with_one_partition_per_row_ranks_each_row_first(per_period: bool
 
 def test_a_partitioned_rank_names_every_party_total_it_left_out() -> None:
     """Each of 25 recipients leaves out its provider total beside a provider. The merged record
-    names all 25 totals, as a ranking without partitions names every total it leaves out."""
+    lists all 25 totals, as a ranking without partitions names every total it leaves out."""
     rows = [
         {
             "stat_var": "dcid:X",

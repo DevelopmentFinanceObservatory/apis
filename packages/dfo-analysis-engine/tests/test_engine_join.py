@@ -429,7 +429,7 @@ def _matched_key(matched) -> tuple[object, ...]:
     """`MatchedKey` equality with `key` order-insensitive -- `key`'s
     tuple order mirrors whatever order `join_keys` was called with
     (`run_join`'s `role_values = dict(zip(key_columns, ...))`), so two
-    calls differing only in `join_keys`'s column order produce genuinely
+    calls differing only in `join_keys`'s column order produce
     different `key` tuples describing the identical matched pair."""
     return (frozenset(matched.key), matched.time_period, matched.left_value, matched.right_value)
 

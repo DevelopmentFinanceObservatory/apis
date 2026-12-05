@@ -165,8 +165,8 @@ class FilterPredicateValueTypeMismatchError(Exception):
     against `value` (numeric), or a numeric operand against `time_period`
     (an ordered string). Distinct from `FilterPredicateTypeMismatchError`,
     which fires when the column cannot take this predicate kind at all.
-    Here the column is right, so a retry with the operand type this column
-    expects can fix it.
+    Here the column is right, so retrying with the type required by the
+    predicate can fix it.
     """
 
     def __init__(self, *, column: str, actual_type: str, expected_type: str) -> None:
