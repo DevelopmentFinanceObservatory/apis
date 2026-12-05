@@ -22,7 +22,7 @@ cover its whole closure, none is truncated and it has at most `RANGE_CLOSURE_CAP
 descendants. A base range past the cap does not list any more once the classes found pass it and adds
 none of its listed classes. Each class is listed once, whichever closures it is in.
 `Schema.closed_ranges` records the range classes whose whole descendant tree the document
-holds.
+includes.
 
 The reads run as a pipeline, at most `BUILD_CONCURRENCY` at once: the index-named nodes are read
 while the term listings run, each node read of at most 12 dcids is expanded the moment it lands,
@@ -829,7 +829,7 @@ def resolved_entry(
 
 def _next_phase(phase: str) -> str:
     """The phase a read's successors are timed under: the seed's are level 2, a level's the
-    next level's, and the instances', the subclasses' and the range classes' their own."""
+    next level's, and the instances', the subclasses' and the range classes' respective phases."""
     if phase in (_INSTANCES, _SUBCLASSES, _RANGE_CLASSES):
         return phase
     if phase == _SEED:
@@ -878,7 +878,7 @@ def _instances(reads: _Reads, index_named: Collection[str]) -> dict[str, SchemaI
 
     The value lists are the DFO Classes `_Reads.lists_in_full` names, and every base Class whose
     chain reaches `Enumeration`. A DFO list covers itself, each read class whose ancestry
-    reaches it, and each descendant its `<-subClassOf` listings found, and holds, for each
+    reaches it, and each descendant whose `<-subClassOf` listing was found, and records, for each
     class it covers, the subjects of a DFO Class's listing and the index-named nodes typed by
     any other class. A base list has the index-named nodes typed by it or any read subclass.
     A list is `complete` when it is DFO, every class it covers is a listed DFO Class whose

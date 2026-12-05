@@ -3,9 +3,9 @@
 A definition names the population type, measured property and statistical type, the measure,
 the roles a variable's observations include, the publisher's indicator codes, and its constraints,
 each constraint as a `{property, value}` pair of references, ordered by property dcid. Its
-`definitions` list the prose the graph has for each part, in order: the variable's definition, then
+`definitions` list the prose the graph gives for each part, in order: the variable's definition, then
 the measure's, then each constraint value's. A World Development Indicators variable's prose
-leaves out the series code its import appends (`description.world_bank`). Each part has a separate entry.
+leaves out the indicator code its import appends (`description.world_bank`). Each part has a separate entry.
 
 A variable the code index has takes its shape and constraints from its row. Its indicator
 codes come from the node door's arc read, as every variable's do. Any other
@@ -499,7 +499,7 @@ def _roles(observation_properties: tuple[str, ...]) -> list[str]:
 
 def _variable_prose(dcid: str, description: str | None) -> str | None:
     """A variable's prose: a World Development Indicators variable's description without
-    the series code its import appends (`world_bank_definition`), any other's as the graph
+    the indicator code its import appends (`world_bank_definition`), any other's as the graph
     has it."""
     if dcid.startswith(WORLD_BANK_NAMESPACE):
         return world_bank_definition(dcid, description)

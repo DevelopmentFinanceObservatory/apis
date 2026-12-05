@@ -411,7 +411,7 @@ class Refusal:
         cls, *, parameter: str, column: str, role: str, places: list[str]
     ) -> Self:
         """`role_ambiguous` for a two-input verb keyed by `parameter` on `column`, an ISO code
-        column of `role`, where a key both inputs hold reads `untyped`, the code of a place with
+        column of `role`, where a key both inputs contain reads `untyped`, the code of a place with
         none, and the key pairs no `role` column of the two: the match cannot tell which places
         it equates, even one place with itself, and keying by `role` beside it on both inputs
         is the fix. `places` are the places the matched key has on either input, sorted."""
@@ -432,7 +432,7 @@ class Refusal:
 
     @classmethod
     def rank_rows_unreduced(cls, *, rank_by: list[str], available: list[str]) -> Self:
-        """`role_ambiguous` for a `rank` left without `aggregation` whose entities hold
+        """`role_ambiguous` for a `rank` left without `aggregation` whose entities have
         more than one row in the window. The rows need reducing, which `aggregation` (the
         SDK's `how`) does, or a longer `rank_by` keeps apart."""
         return cls(
@@ -449,7 +449,7 @@ class Refusal:
     def paired_member_ambiguous(
         cls, *, side: str, members: list[str], entity: list[str], available: list[str]
     ) -> Self:
-        """`role_ambiguous` for a side of a paired `compare` or `sum_of` that holds
+        """`role_ambiguous` for a side of a paired `compare` or `sum_of` that has
         more than one row for one member and period: its `{side}_entity` binding
         (`entity`, the columns it binds) leaves a role unbound, and binding one more
         is the fix. `members` are the side's member columns under `on`."""
@@ -496,7 +496,7 @@ class Refusal:
     @classmethod
     def unit_heterogeneous(cls, *, parameter: str, units: Sequence[UnitCell]) -> Self:
         """`parameter` names the calling verb's unit-pin parameter
-        (`unit`, or, for a two-sided verb, both sides' own names together,
+        (`unit`, or, for a two-sided verb, both sides' names together,
         e.g. `"left_unit or right_unit"`), since `compare`/`share_of`/`join`
         have no single `unit` field.
 
@@ -801,7 +801,7 @@ class Refusal:
         suggested_window_entities: int,
     ) -> Self:
         """No entity has a row in both endpoint years. The counts cover every
-        entity the input holds. `suggested_window` is a window
+        entity present in the input. `suggested_window` is a window
         `suggested_window_entities` entities have both ends of, `[]` when no
         entity has two years inside the requested window.
         """
