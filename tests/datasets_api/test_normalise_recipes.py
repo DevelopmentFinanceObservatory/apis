@@ -6,6 +6,7 @@ Presentation store fake."""
 
 from __future__ import annotations
 
+import copy
 import dataclasses
 import functools
 import hashlib
@@ -1798,8 +1799,24 @@ def test_a_stored_row_whose_recipe_hashes_as_the_write_does_once_anchored_stands
     assert _stored(stores) == before
 
 
+def test_the_runner_form_keeps_the_first_entry_of_an_anchor_root_named_twice():
+    """Of two entries naming one root, the runner form keeps the first, as `with_root_index`
+    does, so a write carrying that first entry and the row listing both place one entry."""
+    stores = Stores()
+    anchored = _routed(stores, {"tree": _RANKED})
+    recipe = {key: value for key, value in anchored["recipe"].items() if key not in _HASHES}
+    (anchor,) = recipe["tree"]["anchor_roots"]
+    first = {**anchor, "label": "first"}
+    second = {**anchor, "label": "second"}
+    stored = {**recipe, "tree": {**recipe["tree"], "anchor_roots": [first, second]}}
+    written = {**recipe, "tree": {**recipe["tree"], "anchor_roots": [first]}}
+
+    assert recipe_store._runner_form(stored) == recipe_store._runner_form(written)
+    assert recipe_store._runner_form(stored)["tree"]["anchor_roots"] == [first]
+
+
 @pytest.mark.parametrize(
-    "stored", ["other-anchors", "other-member", "root-options", "new-other-anchors"]
+    "stored", ["other-member", "root-options", "anchor-roots-subset", "anchor-roots-superset"]
 )
 def test_a_stored_recipe_differing_by_more_than_its_derived_anchor_roots_diverges(stored: str):
     stores = Stores()
@@ -1808,20 +1825,25 @@ def test_a_stored_recipe_differing_by_more_than_its_derived_anchor_roots_diverge
     tree = recipe["tree"]
     body = anchored["recipe"]
     hashes = (anchored["normal_form_hash"], anchored["replay_key"])
-    if stored == "new-other-anchors":
-        # The stored recipe lacks only the derived anchors; the write names others.
-        recipe["tree"] = {key: value for key, value in tree.items() if key != "anchor_roots"}
-        doubled = [*tree["anchor_roots"], *tree["anchor_roots"]]
-        body = {**body, "tree": {**tree, "anchor_roots": doubled}}
-        hashes = _hashes(body)
-    elif stored == "other-anchors":
-        # Anchors a request named itself, though not the ones the route derives.
-        recipe["tree"] = {**tree, "anchor_roots": [*tree["anchor_roots"], *tree["anchor_roots"]]}
-    elif stored == "root-options":
+    if stored == "root-options":
         unanchored = {key: value for key, value in tree.items() if key != "anchor_roots"}
         (root,) = recipe["roots"]
         options = {**root["options"], "columns": ["financingRecipient_type"]}
         recipe |= {"tree": unanchored, "roots": [{**root, "options": options}]}
+    elif stored in ("anchor-roots-subset", "anchor-roots-superset"):
+        (anchor,) = tree["anchor_roots"]
+        (root,) = recipe["roots"]
+        options = {**root["options"], "columns": ["financingRecipient_type"]}
+        wide = {
+            **recipe,
+            "tree": {**tree, "anchor_roots": [anchor, {**anchor, "root": 1}]},
+            "roots": [root, {**root, "options": options}],
+        }
+        if stored == "anchor-roots-superset":
+            recipe = wide
+        else:
+            hashes = _hashes(wide)
+            body = {**wide, "normal_form_hash": hashes[0], "replay_key": hashes[1]}
     else:
         unanchored = {key: value for key, value in tree.items() if key != "anchor_roots"}
         recipe |= {"tree": unanchored, "execution_identity": "engine-0"}
@@ -3197,9 +3219,10 @@ def test_the_frozen_cards_are_read_before_the_run_commits_and_unknown_when_unrea
 
 def _legacy_and_canonical(stores: Stores, legacy: str) -> tuple[dict[str, Any], dict[str, Any]]:
     """A route-stored canonical row and the body a writer from before the canonical form
-    sends for its frame: `anchorless`, a rolling tree naming no anchor roots, or
+    sends for its frame: `anchorless`, a rolling tree naming no anchor roots,
     `inner-anchored`, a derived root's anchors on its node and roots numbered there, out of
-    the route's walk order."""
+    the route's walk order, or `doubled-anchors`, the canonical form at version 2 with its top
+    anchor roots naming its first root twice."""
     if legacy == "anchorless":
         canonical = _routed(stores, {"tree": _RANKED})
         body = {key: value for key, value in canonical["recipe"].items() if key not in _HASHES}
@@ -3209,12 +3232,18 @@ def _legacy_and_canonical(stores: Stores, legacy: str) -> tuple[dict[str, Any], 
         return canonical, {**body, "normal_form_hash": normal, "replay_key": key}
     _hold_aid(stores)
     canonical = _routed_after(stores, _ROUTE_WRITES["stated-anchors-over-derived"])
+    if legacy == "doubled-anchors":
+        body = copy.deepcopy({k: v for k, v in canonical["recipe"].items() if k not in _HASHES})
+        first, *others = body["tree"]["anchor_roots"]
+        body["tree"]["anchor_roots"] = [first, first, *others]
+        normal, key = _hashes(body)
+        return canonical, {**body, "normal_form_hash": normal, "replay_key": key}
     body = _inner_anchored(canonical, [0, 2])
     assert body["roots"] != canonical["recipe"]["roots"]
     return canonical, body
 
 
-@pytest.mark.parametrize("legacy", ["anchorless", "inner-anchored"])
+@pytest.mark.parametrize("legacy", ["anchorless", "inner-anchored", "doubled-anchors"])
 @pytest.mark.parametrize("stored_form", ["canonical", "legacy"])
 def test_a_legacy_and_a_canonical_write_of_one_recipe_meet_in_either_order(
     legacy: str, stored_form: str
