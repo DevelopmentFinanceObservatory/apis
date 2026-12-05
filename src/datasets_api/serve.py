@@ -528,7 +528,7 @@ class SeriesStatisticsFacts:
 @dataclass(frozen=True)
 class _BuildFacts:
     """The members `BuiltVersion` and `LabelledVersion` share: every one but
-    `output_profile`, which `LabelledVersion` holds labelled."""
+    `output_profile`, which `LabelledVersion` stores labelled."""
 
     content_version: str
     frame_sha256: str

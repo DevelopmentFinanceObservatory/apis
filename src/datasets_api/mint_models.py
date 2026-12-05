@@ -123,7 +123,7 @@ class UnitRequestBindingBase(BaseModel):
     """The `currency` member every unit-request form shares: an upper-case ISO
     4217 code or a role shape (`UnitCurrencyRole`), resolved per row to that
     entity's current currency. Each concrete form below declares `prices`, the
-    price basis, as its own `Literal`.
+    price basis, as a `Literal`.
     """
 
     model_config = ConfigDict(extra="forbid")
