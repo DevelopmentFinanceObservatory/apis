@@ -4,7 +4,7 @@ request or operation.
 `get_coverage_service()` returns `ReleaseCoverage`, which reads the bound release's coverage
 view (`graph_release.service.ReleaseViews.coverage`). That release's code index comes from the same
 release, so the two always agree. Its stamp and build id are the release id. A release swap
-holds the whole byte ledger through the release service's swap guard
+has the whole byte ledger through the release service's swap guard
 (`ReleaseService.register_swap_guard`). A request still bound to the replaced release is refused
 at the Datasets admission checks, since it read its code index from that release.
 """
@@ -58,7 +58,7 @@ class ServedCoverage(Protocol):
 class ReleaseCoverage:
     """The coverage view of the graph release bound to the current context, read on every call,
     so a request serves the coverage of the release it bound and the next request after a swap
-    serves the new one. Holds no index, so a swapped-out release dies with the last request that
+    serves the new one. Has no index, so a swapped-out release dies with the last request that
     bound it.
 
     Every read raises `graph_release.context.ReleaseNotBound` when no release is bound.

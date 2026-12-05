@@ -13,13 +13,13 @@ it admits, and the projections it records. A projection splits the members by cl
 - `territories`: every other country that exists today, which leaves dependent territories.
 - `former_states`: countries resolvekit records as dissolved (`valid_until` set).
 - `institutions`: members that are bodies, not countries (G20's EU and African Union). No
-  authority DFO holds records them, so every membership answers `NotRecorded` for it.
+  authority DFO contains records them, so every membership answers `NotRecorded` for it.
 
 Groups take their rows from resolvekit's curated membership (`groups.py`). Regions take theirs
-from resolvekit's UN M49 containment, which holds no dates, so a region refuses `as_of`. The
+from resolvekit's UN M49 containment, which has no dates, so a region refuses `as_of`. The
 policy file composes a region from several resolvekit containers where M49 and the continent a
 reader means differ (North America), and names the region projections resolvekit leaves
-incomplete, whose answers carry a `membership_incomplete` gap. Raw graph containment answers a
+incomplete, whose answers include a `membership_incomplete` gap. Raw graph containment answers a
 different question (places with data) and stays with `materialise.place_scope`.
 
 The builders read resolvekit's stores, which are thread-affine: run them on the thread that
@@ -49,7 +49,7 @@ if TYPE_CHECKING:
     from entity_resolution.groups import GroupRegistry
 
 MembershipKind = Literal["group", "region"]
-# The kind a ref the policy holds takes on every route (`MembershipPolicy.kind_of`).
+# The kind a ref the policy has takes on every route (`MembershipPolicy.kind_of`).
 PolicyKind = Literal["group", "continent", "subregion"]
 # The resolvekit classes a region's authority gives it.
 RegionClass = Literal["geo.continent", "geo.subregion"]
@@ -62,7 +62,7 @@ REGION_CLASSES: tuple[RegionClass, ...] = get_args(RegionClass)
 GEO_DOMAIN = "geo"
 MEMBERSHIP_INCOMPLETE = "membership_incomplete"
 _POLICY_FILE = "membership_policy.json"
-# Names the rule `Sovereignty.classify` applies; change it with the rule.
+# Names the rule `Sovereignty.classify` applies. Change it with the rule.
 CLASSING_RULE = "sovereign-and-un-unended"
 
 
@@ -121,7 +121,7 @@ class Authority:
 
 @dataclass(frozen=True, slots=True)
 class Gap:
-    """A projection the authority is known to hold only in part. `code` is machine-readable."""
+    """A projection the authority is known to have only in part. `code` is machine-readable."""
 
     code: str
     projection: Projection
@@ -135,7 +135,7 @@ class PolicyData:
 
     `root` is the resolvekit id of the World, which every region sits under and which is no
     region itself. `compositions` maps a region's resolvekit id to the containers whose
-    countries it holds."""
+    countries it contains."""
 
     root: str
     compositions: Mapping[str, tuple[str, ...]]
@@ -175,7 +175,7 @@ class Row:
     valid_until: date | None = None
 
     def active(self, day: date) -> bool:
-        """Whether the row holds on `day`."""
+        """Whether the row has on `day`."""
         return (self.valid_from is None or self.valid_from <= day) and (
             self.valid_until is None or day < self.valid_until
         )
@@ -195,7 +195,7 @@ class Sovereignty:
     which joined in 2002, is a country in 1995 because `starts` dates it from 1945. The rule
     never reads today's date.
 
-    `states` holds the UN rows, `dissolved` resolvekit's dissolved countries, `other_states`
+    `states` has the UN rows, `dissolved` resolvekit's dissolved countries, `other_states`
     the declared states outside the UN, and `starts` the day each state became sovereign where
     that is before its UN entry."""
 
@@ -224,9 +224,9 @@ class Sovereignty:
 class Membership:
     """One group's or region's membership under its declared authority.
 
-    `ref` is the dcid callers use; `entity_id` is the authority's own id for it. Counts follow
+    `ref` is the dcid callers use. `entity_id` is the authority's id for it. Counts follow
     the projection: the African Union's `member_count()` is 54 under `countries`, since Western
-    Sahara falls under `territories`. `incomplete` names the projections whose answers carry a
+    Sahara falls under `territories`. `incomplete` names the projections whose answers include a
     `membership_incomplete` gap. `member_labels` maps each member's dcid to the authority's
     canonical name for it. `region_class` is the class the authority gives a region, a
     continent or a UN M49 subregion, and `None` for a group.
@@ -287,7 +287,7 @@ class Membership:
         )
 
     def gap(self, projection: Projection) -> Gap | None:
-        """The gap an answer under `projection` carries, or `None` when the authority is whole."""
+        """The gap an answer under `projection` includes, or `None` when the authority is whole."""
         if projection not in self.incomplete:
             return None
         return Gap(code=MEMBERSHIP_INCOMPLETE, projection=projection, authority=self.authority)
@@ -304,7 +304,7 @@ class Membership:
 
         A change is a row bound, or for a country member in the group on `as_of` its sovereign
         start or a bound of its UN rows, since those move which projection it falls in.
-        `None` for an undated membership, whose composition carries no date."""
+        `None` for an undated membership, whose composition has no date."""
         day = self._day(as_of)
         if not self.dated:
             return None
@@ -340,7 +340,7 @@ class Evidence:
 class MembershipAnswer:
     """Members under one projection, with the membership's effective date and the evidence.
 
-    `gap` is set when the authority holds this projection only in part."""
+    `gap` is set when the authority has this projection only in part."""
 
     members: tuple[str, ...] | NotRecorded
     effective_date: date | None
@@ -351,9 +351,9 @@ class MembershipAnswer:
 class MembershipPolicy:
     """Every group and region membership, keyed by dcid, and the regions it leaves out by rule.
 
-    `omitted_regions` holds the continents and subregions `build_regions` leaves out because
-    their containment holds no country (Antarctica). A lookup refuses them as it refuses an id
-    the policy never heard of; a reader that must tell the two apart checks `holds_region`."""
+    `omitted_regions` has the continents and subregions `build_regions` leaves out because
+    their containment has no country (Antarctica). A lookup refuses them as it refuses an id
+    the policy never heard of. A reader that must tell the two apart checks `holds_region`."""
 
     def __init__(
         self, memberships: Iterable[Membership], *, omitted_regions: Iterable[str] = ()
@@ -377,17 +377,17 @@ class MembershipPolicy:
             raise UnknownMembership(ref) from None
 
     def __contains__(self, ref: object) -> bool:
-        """Whether the policy holds `ref` as a group or region. The deployment holds such a ref
+        """Whether the policy lists `ref` as a group or region. The deployment includes such a ref
         with or without a graph node: resolve, the node route and the members route all read
         this rule."""
         return ref in self._by_ref
 
     def kind_of(self, ref: str) -> PolicyKind | None:
-        """The kind of `ref` when the policy holds it: `group` for a group, and for a region
+        """The kind of `ref` when the policy has it: `group` for a group, and for a region
         `continent` when its authority classes it a continent, else `subregion`. The graph's
         types for the node play no part. `None` for any other ref, an omitted region included.
         The resolver, on every path, and the Graph API's node route both class by this rule,
-        so they give a held ref one kind."""
+        so they give a listed ref one kind."""
         membership = self._by_ref.get(ref)
         if membership is None:
             return None
@@ -396,15 +396,15 @@ class MembershipPolicy:
         return "continent" if membership.region_class == CONTINENT_CLASS else "subregion"
 
     def is_group(self, ref: str) -> bool:
-        """Whether the policy holds `ref` as a group."""
+        """Whether the policy has `ref` as a group."""
         membership = self._by_ref.get(ref)
         return membership is not None and membership.kind == "group"
 
     def holds_region(self, ref: str) -> bool:
-        """Whether `ref` is a continent or subregion by the policy: one it holds, which answers
+        """Whether `ref` is a continent or subregion by the policy: one it lists, which answers
         its countries, or one it omits (`omitted_regions`), which answers no members. Search
         keys every region path on this, never on the node's graph types. A node the policy
-        neither holds nor omits is no region, whatever its type."""
+        neither lists nor omits is no region, whatever its type."""
         if ref in self.omitted_regions:
             return True
         membership = self._by_ref.get(ref)
@@ -444,7 +444,7 @@ class MembershipPolicy:
 def authority(resolver: Resolver, name: str) -> Authority:
     """An authority read from the resolver's bundled data.
 
-    The version names the resolvekit data, the classing rule (`CLASSING_RULE`), and a digest of
+    The version identifies the resolvekit data, the classing rule (`CLASSING_RULE`), and a digest of
     the bytes of `data/membership_policy.json`, so it moves when any input to a member's class
     moves."""
     return Authority(
@@ -480,18 +480,17 @@ def parse_date(value: str | None) -> date | None:
 def build_regions(
     resolver: Resolver, *, sovereignty: Sovereignty
 ) -> tuple[list[Membership], frozenset[str]]:
-    """One membership per continent and UN M49 subregion that maps to a dcid and holds a country,
+    """One membership per continent and UN M49 subregion that maps to a dcid and has a country,
     and the dcids of the regions left out.
 
     The World (the policy file's `root`) is no region and is skipped outright. A region the
-    policy file composes holds the countries of each container it names; any other region holds
-    its own containment. A region whose containment holds no country (Antarctica) is left out,
+    policy file composes has the countries of each container it names. Any other region follows
+    its containment. A region whose containment has no country (Antarctica) is left out,
     so a lookup refuses it instead of answering an empty list, and its dcid is returned as
     omitted (`MembershipPolicy.omitted_regions`).
 
     Raises:
-        ValueError: the policy file composes, or declares as root, a region resolvekit does
-            not hold.
+        ValueError: the policy file composes or declares as root a region absent from resolvekit.
     """
     declared = policy_data()
     region_authority = authority(resolver, "resolvekit UN M49 containment")
@@ -540,8 +539,8 @@ def build_regions(
 def build_policy(resolver: Resolver, *, groups: GroupRegistry) -> MembershipPolicy:
     """The policy over `groups` and resolvekit's regions, sharing the groups' sovereignty.
 
-    A group whose id `group_ids.json` maps to a region the policy holds ("Africa (DAC)" to
-    `africa`) is answered by that region, so the policy holds the region alone under the id.
+    A group whose id `group_ids.json` maps to a region the policy has ("Africa (DAC)" to
+    `africa`) is answered by that region, so the policy has the region alone under the id.
 
     Raises:
         ValueError: such a group's members under the default projection differ from the

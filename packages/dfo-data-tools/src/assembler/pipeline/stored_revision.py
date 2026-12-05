@@ -14,7 +14,7 @@ def read_stored_revision(
     The head is read only when the revision is missing, to name it in the refusal.
 
     Raises:
-        DraftNotFound: The store holds no such component.
+        DraftNotFound: The store has no such component.
         RevisionNotFound: The component has a head and no revision with that number.
         EditConflict: The component has no head.
     """

@@ -16,7 +16,7 @@ from dfo_platform.config import env_validation_error_message
 class _GraphGenerationSettings(BaseSettings):
     # Cache lifetime for entries with a known generation token. At most one day, the lifetime of
     # the UN backend's generation (`origin_catalogue.graph.UnGeneration`), because caches keyed
-    # on our generation also hold answers built from UN reads.
+    # on our generation also cache answers built from UN reads.
     cache_max_age_seconds: int = Field(
         default=86_400, ge=1, le=86_400, alias="GRAPH_CACHE_MAX_AGE_SECONDS"
     )

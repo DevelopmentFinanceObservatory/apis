@@ -4,8 +4,8 @@
 operation's template and clipped to `LONG_TEXT_MAX_LENGTH`, since a template copies posted
 strings such as a source step's description. `name_computed` names what a step list computes, such as "gross ODA
 disbursements per gross national income". `left_out_of` words what one step left out, for a
-caveat that points at it. `bound_entities` lists the entities a step's sides hold, whose
-labels the vocabulary must hold for a sentence to name them. All are pure and read only the
+caveat that points at it. `bound_entities` lists the entities on a step's sides, whose
+labels the vocabulary must contain for a sentence to name them. All are pure and read only the
 steps, the vocabulary and, for `describe_steps`, the labels the record kept at mint.
 
 Every noun comes from data. An input is named by the vocabulary's label of its version, then
@@ -15,17 +15,17 @@ then the label stored with the step, then the label the record kept at mint. The
 inputs of a comparison are told apart by the one role column of its `sides` (`{"left":
 {"donor": "dcid:country/GBR"}, ...}`) whose entity differs between them, each named by the
 vocabulary's label of its entity. A side the step itself narrows (`left_entity`,
-`numerator_entity`) is named with the labels of the entities it narrows to that its own words
+`numerator_entity`) is named with the labels of the entities it narrows to that its words
 do not state, in brackets (`_Words.side`), in every sentence and name built from that side.
 Parties are named by the role wording of the roles a step's parameters group by (`numerator_by:
 ["recipient"]` reads "recipients"), else by what a count counts ("entities"). Periods are named
 by the version's grain ("year"), else "period". Counts come from `kept`, `left_out` and the
 coverage members only: "38 of 54" is the kept count plus the entities left out. A count of a
-pooled role's parties stays out of that total and is named by the role's own noun ("left out
+pooled role's parties stays out of that total and is named by the role's noun ("left out
 1 provider that totals other providers").
 
 A reference no label names is served without one and named in `gaps`, as is an operation or a
-reason the templates do not hold. Neither raises.
+reason the templates cannot describe. Neither raises.
 """
 
 from __future__ import annotations
@@ -71,10 +71,10 @@ def _spaced(first: str, joiner: str, second: str) -> str:
 class DescribedSteps:
     """Steps as a description serves them.
 
-    `served` holds each step record's JSON with its labels joined and its sentence in `text`,
-    or `None` when the record holds no steps. `gaps` holds the dotted description paths of what
+    `served` has each step record's JSON with its labels joined and its sentence in `text`,
+    or `None` when the record has no steps. `gaps` has the dotted description paths of what
     could not be worded: `steps` when there are none, `steps.<id>.op` for an operation the
-    templates do not hold, `steps.<id>.left_out.<n>.reason` for an unknown reason,
+    templates cannot describe, `steps.<id>.left_out.<n>.reason` for an unknown reason,
     `steps.<id>.left_out.<n>.role` for a pooled role no flow axis names,
     `steps.<id>.params.description` for a source pipeline step recorded without its
     description, and the `label` path of each reference no label names.
@@ -95,7 +95,7 @@ def describe_steps(
     """Word each step and join its labels.
 
     Args:
-        steps: the record's steps in order, or `None` when it holds none.
+        steps: the record's steps in order, or `None` when it has none.
         vocabulary: today's words.
         grain: the version's period grain ("year"), which names its periods. Without one
             they read "periods".
@@ -184,7 +184,7 @@ _DCID_PREFIX: Final = "dcid:"
 
 
 def bound_entities(step: Step) -> list[str]:
-    """The bare dcids of the entities `step`'s sides hold, in role order (`_sides`), then of
+    """The bare dcids of the entities on `step`'s sides, in role order (`_sides`), then of
     those its `<role>_entity` parameters narrow a side to (`_bindings`)."""
     return [
         *(dcid for side in _sides(step).values() for dcid in side.values()),
@@ -290,7 +290,7 @@ class _Words:
         return mid_sentence(label) if label is not None else None
 
     def variable(self, role: str) -> str | None:
-        """The variable the step's input in `role` carries: the version it traces back to
+        """The variable the step's input in `role` includes: the version it traces back to
         through the steps that keep a variable, else the step that made it. `None` when the
         role has no input."""
         step_input = _inputs(self.step).get(role)
@@ -306,14 +306,14 @@ class _Words:
         return step_input if isinstance(step_input, str) else None
 
     def same_variable(self, role: str, other: str) -> bool:
-        """Whether the step's inputs in two roles carry one variable."""
+        """Whether the step's inputs in two roles include one variable."""
         variable = self.variable(role)
         return variable is not None and variable == self.variable(other)
 
     def entities_apart(self, role: str, other: str) -> tuple[str, str] | None:
         """The labels of the entities that tell the step's inputs in two roles apart. They are
         the entities in the one role column of the two sides (`_sides`) that differs, such as
-        "donor" in `{"donor": GBR, "recipient": KEN}` against `{"donor": FRA, "recipient":
+        `donor` in `{"donor": GBR, "recipient": KEN}` against `{"donor": FRA, "recipient":
         KEN}`. `None` when no column, or more than one, differs, or a value has no label."""
         sides = _sides(self.step)
         first, second = sides.get(role, {}), sides.get(other, {})
@@ -337,9 +337,9 @@ class _Words:
         """The labels of the entities the step itself narrowed its input in `role` to that
         `name`, the words for that input, does not state (`_states`): the values of its
         `<role>_entity` parameter (`left_entity: {"donor": "dcid:FRA"}`) in column order, each
-        as a bracket holds it (`_entity_words`), joined by ", ". `None` when the parameter is
+        as a bracket has it (`_entity_words`), joined by ", ". `None` when the parameter is
         absent or empty, a value has no label, or `name` states every value. An input
-        retrieved for one entity holds it in `sides` but binds none here.
+        retrieved for one entity has it in `sides` but binds none here.
 
         Whether the input's version already binds an entity is not recorded with the step, so
         the words decide: a version's label is composed from the entities it binds ("net
@@ -368,7 +368,7 @@ class _Words:
         return f"{name} ({entity})" if entity is not None else name
 
     def same_series(self, role: str, other: str) -> bool:
-        """Whether the step's inputs in two roles are one series: one variable (`same_variable`)
+        """Whether the step's inputs in two roles are one observation group: one variable (`same_variable`)
         that the step narrows alike on both sides, or on neither."""
         bindings = _bindings(self.step)
         return self.same_variable(role, other) and bindings.get(role) == bindings.get(other)
@@ -429,8 +429,8 @@ _NESTED_BRACKETS: Final = str.maketrans("()", "[]")
 
 
 def _entity_words(label: str) -> str:
-    """An entity's label as a side's brackets name it: its own words, with any round brackets
-    it holds written square, so one round bracket never sits in another ("non-DAC countries
+    """An entity's label as a side's brackets name it: its words, with any round brackets
+    replaced by square brackets, so one round bracket never sits in another ("non-DAC countries
     (DAC)" reads "non-DAC countries [DAC]")."""
     return label.translate(_NESTED_BRACKETS)
 
@@ -513,7 +513,7 @@ def _kept_and_left(words: _Words) -> list[str]:
 
 
 def _fewer_periods(words: _Words, kept: Mapping[str, int]) -> str | None:
-    """How many kept entities hold fewer periods than the window: from `kept`, else from a
+    """How many kept entities have fewer periods than the window: from `kept`, else from a
     rank's entity coverage. `None` when no count says so, or none falls short."""
     fewer = kept.get("entities_with_fewer_periods")
     periods = kept.get("periods")
@@ -725,7 +725,7 @@ def _filter(words: _Words) -> str:
 def _compare(words: _Words) -> str:
     """A comparison reads as its name (`_difference`), from its inputs' names, else the ids
     they are stored under. One variable with nothing to tell its sides apart reads as the
-    difference between two series of it."""
+    difference between two observation groups for that variable."""
     left, right = words.input_words("left"), words.input_words("right")
     difference = _difference(words, left, right)
     head = (
@@ -795,7 +795,7 @@ def _convert(words: _Words) -> str:
 
 
 def _continue_series(words: _Words) -> str:
-    """The values read as estimated: the operation continues a series only with a method
+    """The values read as estimated: the operation continues an observation group only with a method
     `materialise.method_status` classes as estimated, so the sentence takes the word from the
     operation and leaves the method's code in `params`."""
     periods = _params(words.step).get("periods")
@@ -938,7 +938,7 @@ def _difference(words: _Words, left: str, right: str) -> str | None:
     narrowed it to (`_Words.side`): "gross ODA disbursements (France)". Two
     versions whose sides read differently give "<right> minus <left>". One version, or two
     whose sides read alike, give "<variable>, <right entity> minus <left entity>" when one role
-    column tells the sides apart (`entities_apart`). `None` when nothing tells them apart."""
+    column indicates the sides apart (`entities_apart`). `None` when nothing tells them apart."""
     left_side, right_side = words.side("left", left), words.side("right", right)
     if not words.same_variable("left", "right") and left_side != right_side:
         return words.join(right_side, "minus", left_side)
@@ -973,8 +973,8 @@ def unit_label(side: SimpleUnit | VariableSide, vocabulary: Vocabulary) -> str |
 
 
 def _unit_words(unit: Unit | None, vocabulary: Vocabulary) -> str | None:
-    """A unit as a sentence names it: "US dollars in constant 2023 prices", or "Nigerian naira
-    in constant 2024 donor prices" for a conversion that names whose prices deflated it."""
+    """A unit as a sentence names it: "US dollars in constant 2023 prices", or
+    `"Nigerian naira in constant 2024 donor prices"` for a converted unit."""
     if isinstance(unit, ComposedUnit):
         numerator = unit_label(unit.numerator, vocabulary)
         denominator = unit_label(unit.denominator, vocabulary)
@@ -986,9 +986,9 @@ def _unit_words(unit: Unit | None, vocabulary: Vocabulary) -> str | None:
 
 
 def price_basis_words(unit: SimpleUnit) -> str | None:
-    """The price basis a unit states: "constant 2023 prices", "constant 2024 donor prices"
-    for a conversion that names whose prices deflated it, "current prices". `None` when the
-    unit states none."""
+    """The price basis a unit states: "constant 2023 prices", `"constant 2024 donor prices"`
+    for a conversion that names whose prices deflated it, or "current prices". `None` when
+    the unit states none."""
     prices = _held(unit.prices)
     if prices is None:
         return None
@@ -999,7 +999,7 @@ def price_basis_words(unit: SimpleUnit) -> str | None:
 
 
 def _set_label(served: _Json, label: str | None, *, current: bool) -> bool:
-    """Write `label` into a served reference. A current label drops `at_mint`; a stored one
+    """Write `label` into a served reference. A current label drops `at_mint`. A stored one
     keeps it. Returns whether a label was found."""
     if label is None:
         return False
@@ -1044,7 +1044,7 @@ def _join_unit_side(
 
 
 def _join_labels(step: Step, served: _Json, words: _Words) -> None:
-    """Join today's label, else the stored one, into every reference a served step carries,
+    """Join today's label, else the stored one, into every reference a served step includes,
     and name each reference left without one in `gaps`."""
     path = f"steps.{step.id}"
     if isinstance(step.input, VersionRef):

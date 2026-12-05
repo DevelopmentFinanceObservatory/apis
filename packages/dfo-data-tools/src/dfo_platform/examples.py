@@ -1,9 +1,9 @@
 """Request examples for the OpenAPI document.
 
-Every operation that takes a JSON body or path or query parameters carries one named example for
+Every operation that takes a JSON body or path or query parameters includes one named example for
 each, which the API reference sends from its "Try it" box. `openapi_example` builds one in the
 form FastAPI's `openapi_examples` takes on `Body`, `Path` and `Query`, and in the form an
-`openapi_extra` parameter object holds under `examples`.
+`openapi_extra` parameter object has under `examples`.
 `tests/platform/test_openapi_examples.py` sends each operation's examples as one request and
 checks that they pass request validation.
 """
@@ -28,7 +28,7 @@ def openapi_example(summary: str, value: object) -> dict[str, Example]:
     value.
 
     Raises:
-        ValueError: `value` holds a `None`. FastAPI writes the document with `exclude_none`,
+        ValueError: `value` has a `None`. FastAPI writes the document with `exclude_none`,
             which would drop it, so a field set to null would reach the document absent.
     """
     if _holds_none(value):

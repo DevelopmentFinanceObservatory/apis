@@ -1,6 +1,6 @@
 """Compose FastAPI surfaces with shared problem responses, code registry, and trace IDs.
 
-Surface routers carry full paths. `prefix` selects exception and admission handling.
+Surface routers include full paths. `prefix` selects exception and admission handling.
 """
 
 from __future__ import annotations
@@ -122,11 +122,11 @@ class Surface:
     `datasets.mint`, so two methods on one path can serve two endpoints. Admission checks
     and exception classification for a request that route matches run with that
     endpoint bound (`codes.bound_registry_endpoint`), so `registered_status`
-    reads the route's own status for a code.
+    reads the route's status for a code.
 
     `finish` runs on every refusal a request this surface serves answers with, whichever
     produced it: an admission check, `classify`, the platform default when `classify` returns
-    `None` (a timeout, an uncaught exception, a routing 404 or 405), or the platform's own
+    `None` (a timeout, an uncaught exception, a routing 404 or 405), or the platform's
     refusal of a code the surface did not register. It runs with the route's registry endpoint
     bound and returns the spec to render, so a member every body states is decided once. A
     `finish` that raises is logged, and the refusal renders as it was classified.
@@ -140,7 +140,7 @@ class Surface:
     default executor and probes its ownership after startup and shutdown.
     Surfaces pass private pools to `run_in_executor`. Changing the loop's
     default executor is rejected. The guard covers the serving loop. Separate
-    loops in other threads keep their own executors.
+    loops in other threads keep their executors.
 
     `public_paths` names the route paths any origin may read with `GET`. The CORS layer gives
     every `GET` reply on one `Access-Control-Allow-Origin: *`, a refusal sent before routing
@@ -148,7 +148,7 @@ class Surface:
     lists (`dfo_platform.cors`).
 
     `description` is the one line the OpenAPI document gives the surface's tag. Every
-    route the surface serves carries that one tag, `name` capitalised, and the operation
+    route the surface serves includes that one tag, `name` capitalised, and the operation
     id `{name}_{handler}`, so a new route leaves every other route's id as it was.
     """
 
@@ -170,7 +170,7 @@ class Surface:
 
     @property
     def tag(self) -> str:
-        """The OpenAPI tag every route of this surface carries."""
+        """The OpenAPI tag every route of this surface includes."""
         return self.name.capitalize()
 
 
@@ -624,7 +624,7 @@ async def _trace_id_dispatch(
 
     Logs a `request_received` line on entry, with the count of requests in flight, and
     stores the entry time on `request.state.received` (a `time.monotonic()` reading)
-    for a route to measure its own start against. `InFlightMiddleware`, outside this
+    for a route to measure its start against. `InFlightMiddleware`, outside this
     layer, has already counted the request.
     """
     trace_id = new_trace_id()
@@ -669,7 +669,7 @@ async def _trace_id_dispatch(
             )
         except Exception as exc:
             # A logging failure must not replace the response. The header value stays
-            # out of the record, as it can carry a credential.
+            # out of the record, as it can include a credential.
             logger.warning("request log line failed: %s", type(exc).__name__)
         finally:
             # The inner task retains its copied trace context after this outer task resets.
@@ -876,7 +876,7 @@ async def _lifespan(
 class _AppContext:
     """Request-time state resolved once by `create_app`.
 
-    It holds the surfaces, the platform envelope, and each surface's merged
+    It has the surfaces, the platform envelope, and each surface's merged
     envelope keyed by name.
     """
 
@@ -906,8 +906,8 @@ def _registry_endpoint(surface: Surface, scope: Scope) -> str | None:
 
 def _log_refusal(surface: Surface | None, spec: ProblemSpec, exc: BaseException | None) -> None:
     """Log the line a classifier or admission check named for this refusal, after the name of
-    the surface that classified it, with `exc`'s traceback when the spec asks for it, so both
-    stay pure. The platform default's line, `surface` `None`, carries no name."""
+    the surface that classified it, with `exc`'s traceback when the spec requests it, so both
+    stay pure. The platform default's line, `surface` `None`, has no name."""
     log_problem(spec, exc, logger=logger, context=None if surface is None else surface.name)
 
 
@@ -1086,7 +1086,7 @@ def _code_registry_route(ctx: _AppContext) -> Callable[[str], Any]:
     """Build the `/codes/{code}` handler from the merged platform registry.
 
     Registry entries return code metadata without an envelope. Unknown codes
-    render through the envelope and carry `PLATFORM_CAPABILITY_VERSION`.
+    render through the envelope and include `PLATFORM_CAPABILITY_VERSION`.
     """
 
     async def get_code(
@@ -1104,7 +1104,7 @@ def _code_registry_route(ctx: _AppContext) -> Callable[[str], Any]:
 
 
 def _caller_settings_from_env() -> CallerSettings:
-    """`CallerSettings.from_env()`, or the empty settings when the environment holds an invalid
+    """`CallerSettings.from_env()`, or the empty settings when the environment has an invalid
     value. The app then starts, logs the fault at ERROR, and every delivery line names no caller
     and the `direct` surface. The surfaces that resolve callers read the same variables and
     refuse the value themselves."""
@@ -1131,7 +1131,7 @@ def create_app(
 
     Resolve `executor_max_workers` at call time so configuration loaded by
     surface imports is available. Platform-level refusals use the platform
-    capability version. Matched surfaces use their own catalogue and version.
+    capability version. Matched surfaces use their catalogue and version.
 
     The dispatcher tries the matched surface's `classify`, then the platform
     default. Defaults map validation errors to 400, timeouts to retryable
@@ -1184,7 +1184,7 @@ def create_app(
     _install_problem_details_openapi(app)
 
     # Empty origins disable CORS outside the surfaces' public paths. `expose_headers`
-    # controls which response headers browser scripts can read, beside each response's own.
+    # controls which response headers browser scripts can read, beside each response.
     # `allow_headers` controls request headers. Install CORS outside ServerErrorMiddleware to
     # cover catch-all responses.
     _install_cors_outermost_middleware_stack(

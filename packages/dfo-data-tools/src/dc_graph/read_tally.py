@@ -3,20 +3,20 @@
 A caller binds a `ReadTally` with `tallying_reads` and names its phases with
 `set_read_phase`. `GraphClient`'s request and response hooks find the tally and phase in the
 sending thread's context (`note_sent`, `note_answered`), so a read reaches the tally on any
-thread its context was carried to: `asyncio.to_thread`, `submit_with_context`,
-`ContextCarryingExecutor` and `request_deadline.submit_detached` carry it, while a bare
+thread its context was included to: `asyncio.to_thread`, `submit_with_context`,
+`ContextCarryingExecutor` and `request_deadline.submit_detached` include it, while a bare
 `Executor.submit` or `loop.run_in_executor` drops it. A read sent with no phase named counts
 under `UNPHASED`.
 
 Each request counts once when it is sent, retries included. Its time runs from sending it to
 its response headers, as the response log line measures it, and is summed per phase: reads
-running at once each add their own time, so a phase's figure can exceed its wall time. A
+running at once each add their time, so a phase's figure can exceed its wall time. A
 request that ends in a transport error counts with no time. A read of one dcid that confirms
 an empty answer from a batch, a probe or a group retry of one dcid, also counts once as a
 probe (`note_probe`), across phases. A dcid a read answers `None` without confirming the
-empty answer alone, past its probe budget or with none, is held as unread (`note_unread`), so a
+empty answer alone, past its probe budget or with none, is recorded as unread (`note_unread`), so a
 caller can tell the dcids a read left unconfirmed from those whose `None` answers the graph
-confirmed. Only the innermost bound tally holds them, since only the read that bound it asks.
+confirmed. Only the innermost bound tally has them, since only the read that bound it asks.
 
 A tally bound inside another adds every request, time and probe to the outer tally too, so an
 inner tally hides no request from its caller's.
@@ -89,14 +89,14 @@ class ReadTally:
             return self._probes
 
     def left_unread(self, dcids: Iterable[str]) -> None:
-        """Hold `dcids`, which a read answered `None` unconfirmed, as unread, on this tally
+        """Have `dcids`, which a read answered `None` unconfirmed, as unread, on this tally
         alone."""
         with self._lock:
             self._unread.update(dcids)
 
     @property
     def unread(self) -> frozenset[str]:
-        """The dcids held as unread so far."""
+        """The dcids recorded as unread so far."""
         with self._lock:
             return frozenset(self._unread)
 
@@ -145,8 +145,8 @@ def note_probe() -> None:
 
 
 def note_unread(dcids: Iterable[str]) -> None:
-    """Hold `dcids`, which a read answered `None` unconfirmed, as unread on the bound tally, if
-    one is bound and `dcids` holds any."""
+    """Have `dcids`, which a read answered `None` unconfirmed, as unread on the bound tally, if
+    one is bound and `dcids` has any."""
     dcids = tuple(dcids)
     if dcids and (tally := _tally.get()) is not None:
         tally.left_unread(dcids)

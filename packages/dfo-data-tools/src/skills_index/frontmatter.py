@@ -6,8 +6,8 @@ scalar as a string, so `version: 1.10` stays `"1.10"`. A block with an anchor
 or alias, or nesting deeper than `_MAX_NESTING_DEPTH` collections, is refused
 before any value is built: aliases let a few bytes expand into an unbounded
 value, and composing deep nesting recurses once per level. Any other failure
-to parse is also `FrontMatterInvalid`, so a malformed block costs only its own
-skill. The parsed mapping must hold a string `name` equal to the skill id and a
+to parse is also `FrontMatterInvalid`, so a malformed block costs only the
+malformed skill. The parsed mapping must contain a string `name` equal to the skill id and a
 string `description`, and must serialise to JSON as the Skills API wire model's
 `frontmatter` field, `dict[str, FrontMatterValue]`, so every admitted mapping
 can be served.
@@ -44,13 +44,13 @@ _WIRE_FRONT_MATTER: TypeAdapter[dict[str, FrontMatterValue]] = TypeAdapter(
 
 
 class FrontMatterInvalid(ValueError):
-    """The text carries no usable front matter. The message says why."""
+    """The text has no usable front matter. The message indicates why."""
 
 
 @dataclass(frozen=True, slots=True)
 class ParsedFrontMatter:
     """The whole parsed `mapping`, with its string `name` and `description`, and
-    `end`, the offset in the parsed text just past the closing `---` line and the
+    `end`, the offset in the parsed text only past the closing `---` line and the
     newline after it. `text[:end]` is the block verbatim."""
 
     name: str
@@ -64,7 +64,7 @@ def _refuse_unbounded_events(source: str) -> None:
     `_MAX_NESTING_DEPTH`. Reads parser events, which build no values."""
     depth = 0
     for event in yaml.parse(source, Loader=yaml.BaseLoader):
-        # An alias event carries the name it refers to in `anchor`.
+        # An alias event includes the name it refers to in `anchor`.
         if isinstance(event, yaml.NodeEvent) and event.anchor is not None:
             raise FrontMatterInvalid("front matter uses a YAML anchor or alias")
         if isinstance(event, yaml.CollectionStartEvent):

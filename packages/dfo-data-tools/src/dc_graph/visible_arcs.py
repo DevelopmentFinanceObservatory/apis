@@ -1,7 +1,7 @@
 """Which arcs every reader counts, from raw Spanner `Edge` rows or from mixer `/v2/node` reads.
 
 The rule has two stages. `mixer_visible` keeps the edges the mixer returns, so a part built from
-Spanner rows holds what a live read can see. `dfo_visible` is DFO's normalisation, applied to mixer
+Spanner rows has what a live read can see. `dfo_visible` is DFO's normalisation, applied to mixer
 rows and release rows alike. `visible_mask` applies both stages to Arrow columns. Every reader calls
 these functions, so the release and a live read agree about each variable.
 """
@@ -41,7 +41,7 @@ def mixer_visible(predicate: str) -> bool:
 
 def mixer_target(object_id: str, *, value: str | None, types: Sequence[str] | None) -> str:
     """The mixer's name for an edge's target, given the target's `Node` row: a literal (no types,
-    a value of its own) answers as its `value`, every other target, with or without a `Node` row,
+    a separate value) answers as its `value`, every other target, with or without a `Node` row,
     as its dcid."""
     if not types and value is not None and value != object_id:
         return value
@@ -58,7 +58,7 @@ def dfo_visible(predicate: str, object_id: str | None) -> bool:
 
 def mixer_visible_mask(predicates: pa.Array) -> pa.BooleanArray:
     """Stage one over an Arrow column, for the builder writing `edges`. A null predicate hides
-    nothing: `is_in` answers false for a null, so the mask holds no nulls."""
+    nothing: `is_in` answers false for a null, so the mask has no nulls."""
     import pyarrow as pa
     import pyarrow.compute as pc
 
@@ -69,7 +69,7 @@ def mixer_visible_mask(predicates: pa.Array) -> pa.BooleanArray:
 def visible_mask(predicates: pa.Array, object_ids: pa.Array) -> pa.BooleanArray:
     """Both stages over Arrow columns, for the builder's gate and `ReleaseService` reads. A null
     predicate or object id hides nothing, as in the scalar functions: `is_in` answers false for a
-    null, so the mask holds no nulls."""
+    null, so the mask has no nulls."""
     import pyarrow as pa
     import pyarrow.compute as pc
 

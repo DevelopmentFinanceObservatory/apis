@@ -42,7 +42,7 @@ def slugify(text: str, *, max_length: int = SLUG_MAX_LENGTH) -> str:
 
     Accents fold to their base letter and other non-ASCII characters drop. The cut falls at
     the last hyphen that fits. A first word longer than `max_length` is cut inside the word.
-    Returns an empty string when `text` holds no ASCII letter or digit."""
+    Returns an empty string when `text` has no ASCII letter or digit."""
     ascii_text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
     slug = _NON_ALPHANUMERIC.sub("-", ascii_text.lower()).strip("-")
     if len(slug) <= max_length:
@@ -56,7 +56,7 @@ def sources_slug(source_names: Sequence[str]) -> str:
     """The slug naming a bundle by its sources, at most `SLUG_MAX_LENGTH` characters.
 
     Parentheticals drop ("OECD Creditor Reporting System (CRS)" gives
-    `oecd-creditor-reporting-system`). One source gives its own slug, two give
+    `oecd-creditor-reporting-system`). One source gives its slug, two give
     `<a>-and-<b>`, and more give `<a>-and-<n>-more`, where `n` counts the other sources.
     Repeated names count once. Returns `dataset` when no name yields a slug."""
     names = [slug for name in dict.fromkeys(source_names) if (slug := _name_slug(name))]

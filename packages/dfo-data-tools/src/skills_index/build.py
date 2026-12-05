@@ -31,24 +31,24 @@ Each skill's manifest lists `SKILL.md` and its references with the size and
 digest of their decoded bytes, and its content version digests the manifest.
 
 A `skillAppliesToProvenance` target is a `ProvenanceAttachment` by its arc. It
-needs no read, reaches only itself at hop 0, and adds no StatVars to the count.
+does not need any read, reaches only itself at hop 0, and does not add any statistical variables to the count.
 For `skillAppliesTo` targets, six attachment properties are probed in batches.
 Unresolved targets use a type-then-range lookup. Incomplete pages yield
 `UnconfirmedAttachment`. Unsafe graph property names are rejected. Attachments
-sharing a counting property expand together. StatVar counts are deduplicated and
+sharing a counting property expand together. `StatVar` counts are deduplicated and
 capped at `SKILLS_BREADTH_COUNT_MAX_RESULTS`. `max_nodes` bounds the total across
 all counting-property groups and provenance attachments. Constraint-property
 attachments count through their admissible values. A classification read that
-raises fails every target in its batch, and a reach or StatVar count read that
+raises fails every target in its batch, and a reach or `StatVar` count read that
 raises fails its skill. Each such skill stays served with
 `skill_build_unconfirmed`, an excluded empty reach, and a count of 0. The build
 aborts when every classification read raises, or when reach and count reads
 were made and every one raised, so a graph outage leaves the previous
-generation serving. A skill whose reach needs no read, such as a
+generation serving. A skill whose reach does not need any read, such as a
 provenance-only skill, neither masks nor causes an abort.
 
 The index is incomplete, and search warns `skills_index_incomplete`, when
-`index_may_omit_published_skills` holds: an issue code in
+`index_may_omit_published_skills` is true: an issue code in
 `INDEX_INCOMPLETE_CODES` marks a skill left out or partial because a read or
 the corpus stopped at a budget or a read did not confirm, and a capped
 hierarchy read marks a served reach understated.
@@ -182,7 +182,7 @@ class _IndexBuildState:
     retained_content_bytes: int = 0
     # `skillAppliesTo` targets, classified by `_classify_targets`.
     targets_by_skill: dict[str, tuple[str, ...]] = field(default_factory=dict)
-    # `skillAppliesToProvenance` targets, which need no classification.
+    # `skillAppliesToProvenance` targets, which do not need any classification.
     provenance_targets_by_skill: dict[str, tuple[str, ...]] = field(default_factory=dict)
     reference_dcids_by_skill: dict[str, tuple[str, ...]] = field(default_factory=dict)
     all_targets: set[str] = field(default_factory=set)
@@ -194,7 +194,7 @@ class _IndexBuildState:
 def _leave_out(state: _IndexBuildState, skill_id: str, *, code: SkillIssueCode, why: str) -> None:
     """Records that `skill_id` stays out of the catalogue, under its roster dcid.
 
-    Issues already recorded under its id are dropped, since no entry will carry
+    Issues already recorded under its id are dropped, since no entry will include
     them. The caller removes the id from `state.skill_ids`.
     """
     dcid = f"{SKILL_DCID_PREFIX}{skill_id}"
@@ -209,7 +209,7 @@ def _leave_out(state: _IndexBuildState, skill_id: str, *, code: SkillIssueCode, 
 
 
 def _read_roster(state: _IndexBuildState, *, graph: SkillsGraph) -> None:
-    """Reads the capped `AgentSkill` roster and keeps dcids that carry a valid id.
+    """Reads the capped `AgentSkill` roster and keeps dcids that include a valid id.
 
     Records roster truncation and each rejected dcid in `state.issues`.
     """
@@ -450,9 +450,9 @@ def _read_references(state: _IndexBuildState, *, graph: SkillsGraph) -> None:
     full, so the check sees exactly the bytes that will be served.
 
     Each read reference passes through its skill's `_SkillReferences`, which
-    holds only the content of a path exactly one retained reference carries
-    and returns the change in held bytes. That change is charged at once, so
-    counted reference bytes equal held reference bytes at every budget check.
+    has only the content of a path exactly one retained reference includes
+    and returns the change in stored bytes. That change is charged at once, so
+    counted reference bytes equal stored reference bytes at every budget check.
     Peak retained bytes are bounded by the corpus budget, one admitted reference
     list (`SKILL_REFERENCES_MAX_ENTRIES * SKILL_REFERENCE_MAX_BYTES`), and the
     arcs of the one chunk being judged, fewer than `_REFERENCE_CHUNK_SIZE`
@@ -536,7 +536,7 @@ def _assemble_skills(
     """Builds each `SkillEntry` and the inverse node-to-skills map.
 
     A skill with a target whose classification read raised, or whose reach or
-    StatVar count read raised, stays served with `skill_build_unconfirmed`, an
+    `StatVar` count read raised, stays served with `skill_build_unconfirmed`, an
     excluded empty reach, and a count of 0. When reach and count reads were made
     and every one raised, the last error propagates.
     """
@@ -575,7 +575,7 @@ def _assemble_skills(
         except Exception as exc:
             return exc
 
-    # Each skill's reads chain hop by hop, but skills share no state, so they run side by side.
+    # Each skill's reads chain hop by hop, but skills do not share any state, so they run side by side.
     outcomes = dict(
         zip(
             expanded,
@@ -730,7 +730,7 @@ def _skill_attachments(
 
 
 def _failed_targets(attachments: Sequence[Attachment], classified: _ClassifiedTargets) -> list[str]:
-    """The attachments whose classification read raised. A provenance attachment needs no
+    """The attachments whose classification read raised. A provenance attachment does not need a
     classification read, so another skill's failed read of the same dcid says nothing
     about it."""
     return [
@@ -819,7 +819,7 @@ def _reach_and_breadth(
     max_nodes: int,
     max_results_per_lead: int,
 ) -> tuple[SkillReach, list[SkillIssue], int, bool]:
-    """Returns a skill's reach, its issues, and its StatVar count and truncation."""
+    """Returns a skill's reach, its issues, and its `StatVar` count and truncation."""
     reach, issues, groups, constraint_properties = _expand_by_counting_property(
         skill_id,
         attachments,
@@ -921,7 +921,7 @@ class _ReferenceRetained:
 @dataclass(frozen=True, slots=True)
 class _ReferenceRejected:
     """A reference node `_judge_reference` drops. `reason` is the exact message
-    its `skill_resource_rejected` issue carries."""
+    its `skill_resource_rejected` issue includes."""
 
     reason: str
 
@@ -994,11 +994,11 @@ def _judge_reference(
 class _SkillReferences:
     """One skill's references as their chunks are read.
 
-    `rejections` holds each rejected reference's issue message in declaration
-    order. `dcids_by_path` lists every retained reference by path. A path carried
-    by more than one names no single file, so every reference carrying it is
-    dropped. `content_by_path` holds the content of each path exactly one
-    retained reference carries, the only reference bytes the build keeps.
+    `rejections` has each rejected reference's issue message in declaration
+    order. `dcids_by_path` lists every retained reference by path. A path included
+    by more than one names no single file, so every reference including it is
+    dropped. `content_by_path` has the content of each path exactly one
+    retained reference includes, the only reference bytes the build keeps.
     """
 
     rejections: list[str] = field(default_factory=list)
@@ -1006,7 +1006,7 @@ class _SkillReferences:
     content_by_path: dict[str, str] = field(default_factory=dict)
 
     def record(self, reference_dcid: str, verdict: _ReferenceVerdict) -> int:
-        """Records one reference's verdict and returns the change in held bytes.
+        """Records one reference's verdict and returns the change in stored bytes.
 
         A first reference at a path adds its content. A second drops the first's,
         and any later one at that path adds nothing.
@@ -1071,7 +1071,7 @@ def _classify_targets(
     absence on an empty page. Complete evidence with an unsafe
     graph-sourced property yields `RejectedAttachment`. Tuple properties come
     from a fixed safe vocabulary. A batched read that raises marks every target
-    in its batch failed; failure of every batched read propagates.
+    in its batch failed. Failure of every batched read propagates.
     """
     if not targets:
         return _ClassifiedTargets(kind_by_target={}, failure_by_target={})
@@ -1193,7 +1193,7 @@ def _reaches(attachment: Attachment) -> bool:
 
 
 def _counting_property(attachment: Attachment) -> str | None:
-    """Returns the StatVar counting property. Rejected, unconfirmed, and
+    """Returns the `StatVar` counting property. Rejected, unconfirmed, and
     provenance attachments map to `None`. Constraint-property attachments count
     through their admissible values.
     """
@@ -1227,7 +1227,7 @@ def _expand_by_counting_property(
     `max_nodes` bounds the deduplicated total across groups. Groups run in
     sorted order. Exceeding the bound excludes the skill before another
     group starts. Each `expand_skill` call may itself read past the combined
-    bound, which is checked between calls. The returned groups feed StatVar
+    bound, which is checked between calls. The returned groups feed `StatVar`
     counting. Constraint properties count through admissible values.
     """
     dcids_by_property: dict[str, list[str]] = {}
@@ -1328,11 +1328,11 @@ def _count_statvars(
     graph: SkillsGraph,
     max_results_per_lead: int,
 ) -> tuple[int, bool]:
-    """Counts the deduplicated StatVars reached through each counting property.
+    """Counts the deduplicated statistical variables reached through each counting property.
 
     Counts stop once they exceed `SKILLS_BREADTH_WARN_STATVARS`. Incomplete
     pages mark the result truncated. Constraint properties count through
-    `_admissible_values`. StatVars point to property values, so counting
+    `_admissible_values`. statistical variables point to property values, so counting
     traverses those values.
     """
     statvars: set[str] = set()

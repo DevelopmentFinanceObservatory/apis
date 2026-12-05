@@ -17,7 +17,7 @@ def env_validation_errors(
     A field with a string `validation_alias` of `settings` is read from the variable the alias
     names, with no prefix, so that name is returned as is. Any other field is read from
     `env_prefix` and its upper-cased name. An error of the whole model, a model validator's,
-    names no variable: it is returned with an empty name and the validator's own message, which
+    names no variable: it is returned with an empty name and the validator's message, which
     names the variables it compares."""
     aliases = {
         field.validation_alias
@@ -40,7 +40,7 @@ def env_validation_error_message(
     exc: ValidationError, *, env_prefix: str, settings: type[BaseSettings] | None = None
 ) -> str:
     """Format each validation error with its environment variable and Pydantic's reason
-    (`env_validation_errors`), and a model validator's error as its own message."""
+    (`env_validation_errors`), and a model validator's error as its message."""
     return "; ".join(
         f"invalid env var {variable}: {reason}" if variable else reason
         for variable, reason in env_validation_errors(exc, env_prefix=env_prefix, settings=settings)
@@ -48,12 +48,9 @@ def env_validation_error_message(
 
 
 class _PlatformSettings(BaseSettings):
-    """Read at call time, not at import: in the deployed factory
-    (dfo_apis.app), this module is imported before search.engine.config,
-    whose own import triggers the repo-root .env seeding. Constructing
-    this at import time would run before that seeding and silently ignore
-    a value set only in .env. `parse_cors_origins`/`executor_max_workers`
-    each construct a fresh instance rather than caching one at import.
+    """Read settings when `parse_cors_origins` or `executor_max_workers` runs. The
+    platform factory imports this module before `search.engine.config` loads
+    the repository root's `.env`. Reading at import would miss those values.
     """
 
     model_config = SettingsConfigDict(env_prefix="DFO_")
@@ -63,7 +60,7 @@ class _PlatformSettings(BaseSettings):
 
 
 def parse_cors_origins() -> list[str]:
-    """Parse comma-separated `DFO_CORS_ORIGINS`. An empty value adds no CORS headers.
+    """Parse comma-separated `DFO_CORS_ORIGINS`. An empty value does not add any CORS headers.
 
     Read at app creation time so environment changes after import are honoured."""
     raw = _PlatformSettings().cors_origins
@@ -95,7 +92,7 @@ class PublicSiteSettings(BaseSettings):
     @classmethod
     def _origin(cls, value: str) -> str:
         """An `http` or `https` origin with the trailing slash removed. User info, a path, query
-        or fragment is refused, because bundles append their own paths and print the origin."""
+        or fragment is refused, because bundles append their paths and print the origin."""
         parts = urlsplit(value.rstrip("/"))
         if parts.scheme not in ("http", "https") or not parts.hostname:
             raise ValueError("must be an http or https origin, such as https://example.org")

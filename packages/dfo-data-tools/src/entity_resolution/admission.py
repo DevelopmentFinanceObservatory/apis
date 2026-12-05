@@ -2,9 +2,9 @@
 
 Both arcs are read through the graph lookup's `node_arcs_many`. Through the origin client
 (`origin_catalogue.graph.OriginGraphClient`), a role property and the classes its range reaches
-are answered from the request's catalogue, whose arc tables hold every role property with its
+are answered from the request's catalogue, whose arc tables have every role property with its
 `rangeIncludes` and the `subClassOf` chain of each class in that range; a class outside them,
-such as an entity's own type below the range, is read from the graph. Reads use
+such as an entity's type below the range, is read from the graph. Reads use
 generation-keyed caches. Missing graph nodes contribute no parent or range arcs. A read takes
 the caller's absolute monotonic deadline, and one due after it has passed raises
 `GraphDeadlineExceededError` without reading."""
@@ -37,7 +37,7 @@ _ttu = ttu_from_stamp_key
 
 class Admission:
     """`graph_executor=None` uses the running loop's default executor for
-    every graph call, matching `EntityResolver`'s own discipline.
+    every graph call, matching `EntityResolver`'s discipline.
     `generation` defaults to `UNKNOWN_GENERATION`, so an uninjected
     instance keys and expires every entry under the "unknown" stamp (1h).
     """
@@ -79,7 +79,7 @@ class Admission:
         """`role_property` is a graph property dcid such as `observationAbout`.
 
         `graph_type` is the entity's `typeOf` value. Return `False` when it is empty. Every
-        read takes the absolute monotonic `deadline`; `None` leaves them unbounded.
+        read takes the absolute monotonic `deadline`. `None` leaves them unbounded.
 
         Raises:
             GraphDeadlineExceededError: a read was due after `deadline`.
@@ -129,7 +129,7 @@ class Admission:
     ) -> dict[str, tuple[str, ...]]:
         """Return cached and fetched parents without re-reading after fetch.
 
-        A concurrent `clear()` can evict a just-written cache entry between lock acquisitions."""
+        A concurrent `clear()` can evict a newly written cache entry between lock acquisitions."""
         result: dict[str, tuple[str, ...]] = {}
         uncached: list[str] = []
         with self._cache_lock:

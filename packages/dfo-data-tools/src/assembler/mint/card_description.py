@@ -1,34 +1,34 @@
 """Composes a card revision's description from the record of the version it draws.
 
-A card over a frame whose version holds a description record carries a `card_revision`
+A card over a frame whose version has a description record includes a `card_revision`
 description. A line chart, bar chart, table or stat card takes it from `describe_card`, over
 that record, the card's selection facts (`assembler.mint.selection.selection_facts`) and today's
-words; a stat card's change is the step after its selection. A source card takes it from
+words. A stat card's change is the step after its selection. A source card takes it from
 `describe_source_card`, over the documents of the sources it lists.
 
 A card with a description keeps lineage alone in provenance (`lineage_only`), and names each
-source by its dcid, a `description.sources[].ref` (`assembler.mint.source_refs`). A series of a
+source by its dcid, a `description.sources[].ref` (`assembler.mint.source_refs`). an observation group of a
 computed version whose rows name no source was computed from the inputs its variable was
 computed from (`description.blocks.drawn_inputs`): the card's description lists the sources
 those inputs' records credit (`ResolvedFrame.input_records`) and then those inputs as sources,
-its citation line names those sources, and the series names the first of those inputs whose id
-the record knows. The version's caveats reach it through its record. The card adds caveats only for facts
-about its selection: the series a rolling card leaves out make `coverage_gap` caveats on its
-`select` step, at the period they hold no value at, one per set of entities they are about,
+its citation line names those sources, and the observation group names the first input whose id
+appears in the record. The version's caveats reach it through its record. The card adds caveats only for facts
+about its selection: the observation group a rolling card leaves out make `coverage_gap` caveats on its
+`select` step, at the period they have no value at, one per set of entities they are about,
 naming those entities and the variables left out for them, which the composer words. A caveat
-leaves its variables unnamed when they are every variable the card draws. A series known by
-facet values alone, such as a unit the frame holds no row in, is named by those values. A stat
+leaves its variables unnamed when they are every variable the card draws. an observation group known by
+facet values alone, such as a unit the frame has no row in, is named by those values. A stat
 card that leaves out the change its intent asks for (`MintedComponent.change_left_out`) makes a
 `change_left_out` caveat naming the one or two basis periods it concerns and its reason.
 
 A card over a version with no record, a card naming a source with no dcid and no input to
-name in its place, a source card listing no source and a note narration carry no description.
-Nor does a card whose series name no source where the record knows no input id, as on an
-`ops_` version published without steps, or where another series names the source the frame
-cites first, which provenance names those series by (`assembler.mint.provenance`); its
+name in its place, a source card listing no source and a note narration have no description.
+Nor does a card whose observation group names no source when the record has no input id, as on an
+`ops_` version published without steps, or where another observation group names the source the frame
+cites first, which provenance names those observation groups by (`assembler.mint.provenance`); its
 provenance lists every source the frame cites.
 A source card lists the sources of the frame's rows, so one over a computed version whose rows
-name none carries no description.
+name none has no description.
 
 The words are the `VocabularySource`'s, with the frame's labels filling what they lack: the
 labels the frame store resolved for the frame's refs, under a variable's bare dcid, the label
@@ -36,7 +36,7 @@ and publisher of each source the frame's manifest cites, and what each source's 
 its last download and next release, as the frame store read it
 (`ResolvedFrame.source_documents`), and the title of each version a computed version was
 computed from, worded from the input records the frame store read
-(`ResolvedFrame.input_records`). They add no read, and are clipped and blank-filtered as
+(`ResolvedFrame.input_records`). They do not add any read, and are clipped and blank-filtered as
 the Datasets description door's are (`build_vocabulary`). The description's vocabulary
 revision hashes the source's code index with the graph generation and
 catalogue build the frame store read the frame under (`ResolvedFrame.graph_generation`,
@@ -86,7 +86,7 @@ __all__ = ["DescribedRevision", "with_card_description"]
 class DescribedRevision:
     """The card revision a description describes, and where its words come from.
 
-    `live` marks a render, whose description carries `rendering: "live"` and the frame it drew
+    `live` marks a render, whose description includes `rendering: "live"` and the frame it drew
     on, and is stored nowhere."""
 
     vocabulary_source: VocabularySource
@@ -107,10 +107,10 @@ def with_card_description(
     left_out: LeftOut | None = None,
 ) -> MintedComponent:
     """`minted` with its description, its sources named by dcid and lineage-only provenance,
-    or `minted` unchanged when the card carries no description.
+    or `minted` unchanged when the card has no description.
 
     `merged_intent` is the intent the card is minted from, its relative periods resolved.
-    `left_out` names the series a rolling card leaves out."""
+    `left_out` names the observation group a rolling card leaves out."""
     record = resolved_frame.description_record if resolved_frame is not None else None
     if record is None:
         return minted
@@ -204,7 +204,7 @@ def with_card_description(
 
 
 def _lead_periods(minted: MintedComponent, *, member: str) -> dict[str, frozenset[str]]:
-    """The periods each series' lead is chosen from: the periods the card draws, and for a stat
+    """The periods each observation group's lead is chosen from: the periods the card draws, and for a stat
     card the headline period alone, so the lead states the headline figure or none and never a
     change's basis period."""
     if member != "stat_card":
@@ -214,10 +214,10 @@ def _lead_periods(minted: MintedComponent, *, member: str) -> dict[str, frozense
 
 
 def _computed_from(record: DescriptionRecord, selection: SelectionFacts | None) -> str | None:
-    """The id a series naming no source of its own names: of the first input the series the
-    card draws were computed from (`description.blocks.drawn_inputs`), which its description
-    lists, else of the version's first, whose id the record knows. `None` for a dataset
-    version or where no such input id is known."""
+    """Return the first eligible input ID for the card. With a selection, use only inputs
+    from drawn groups without a source (`description.blocks.drawn_inputs`). Without a
+    selection, use the version's input list. Return `None` for a dataset version or when
+    no eligible input has an ID."""
     if record.computed is None:
         return None
     inputs = record.computed.inputs if selection is None else drawn_inputs(record, selection)
@@ -225,15 +225,12 @@ def _computed_from(record: DescriptionRecord, selection: SelectionFacts | None) 
 
 
 def _left_out_caveats(left_out: LeftOut, *, drawn_variables: Set[str]) -> list[CaveatFact]:
-    """The `coverage_gap` caveats on the card's selection for the series a rolling card leaves
-    out at `left_out.period`: one per set of variables left out, naming them by bare dcid and
-    the entities they are left out for, in the order the series first name them.
+    """Return `coverage_gap` caveats for groups left out at `left_out.period`. Group by
+    omitted variables, using bare dcids, and list the affected entities in encounter order.
 
-    A series' entities are the values of its dimensions other than the variable and the facets.
-    Entities whose left-out variables are every variable in `drawn_variables`, or whose series
-    name no variable, are left out whole, and their caveat names no variable. A series naming
-    neither a variable nor an entity, such as a unit value the frame holds no row in, is named
-    by its facet values."""
+    Entity values come from dimensions other than the variable and facets. Omit variable
+    names when a group names none or when the entity is missing from every drawn variable.
+    For a group with neither variable nor entity, name its facet values."""
     facets = facet_dimension_names()
     variables_by_entities: dict[tuple[str, ...], list[str | None]] = {}
     for one in left_out.series:
@@ -286,7 +283,7 @@ def _card_vocabulary(*, vocabulary: Vocabulary, resolved_frame: ResolvedFrame) -
     frame was read at. A cited source's facts are the frame's
     (`ResolvedFrame.source_documents`), with the publisher its citation names and the last
     update its cited documentation records filling what those lack. Each input record the
-    frame holds (`ResolvedFrame.input_records`) is labelled by its title in those words
+    frame has (`ResolvedFrame.input_records`) is labelled by its title in those words
     (`version_title`), as the Datasets description door labels it."""
     labels = {
         ref.removeprefix(STAT_VAR_REF_PREFIX): label for ref, label in resolved_frame.labels.items()

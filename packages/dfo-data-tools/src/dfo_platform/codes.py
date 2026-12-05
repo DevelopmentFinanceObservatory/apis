@@ -1,6 +1,6 @@
 """Shared refusal codes and the response body for `GET /codes/{code}`.
 
-Each API owns its surface-specific catalogue. This module holds codes shared across
+Each API owns its surface-specific catalogue. This module defines codes shared across
 surfaces. The response combines catalogue titles and details with optional metadata from
 `dfo_spec_kit.registry.REGISTRY`.
 """
@@ -133,8 +133,8 @@ class CodeMappingEntry(BaseModel):
 RetryMode = Literal["correct_and_retry", "refresh_then_retry", "retry_after_delay", "do_not_retry"]
 
 # The limit a `resource_exhausted` refusal crossed, stated on its problem body as `limit_name`:
-# the names `dfo_spec_kit.registry.LIMIT_NAMES` registers, spelled out so a type checker holds
-# every raise site to them. `tests/assembler/test_limit_names.py` holds the two equal.
+# the names registered in `dfo_spec_kit.registry.LIMIT_NAMES`, spelled out so the type checker
+# checks each raise site against them. `tests/assembler/test_limit_names.py` checks the two match.
 RegisteredLimitName = Literal[
     "MAX_ENVELOPE_BYTES",
     "MAX_INTENT_BYTES",
@@ -216,7 +216,7 @@ def registry_entry_body(
 class CodeCollision(Exception):
     """Raised when a code appears in multiple catalogues, even with identical entries.
 
-    Put shared codes in `PLATFORM_CODE_CATALOGUE`. Surface catalogues hold
+    Put shared codes in `PLATFORM_CODE_CATALOGUE`. Surface catalogues list
     surface-specific codes."""
 
     def __init__(self, code: str) -> None:

@@ -27,9 +27,8 @@ TUPLE_PROPERTIES: frozenset[str] = frozenset(
     }
 )
 
-# The incoming arc that marks a node as a constraint property in its own
-# right (some class lists it in that class's own constraintProperties).
-# Not itself a hierarchy or tuple property, so it needs its own name here.
+# This incoming arc marks a node that some class lists as a constraint property.
+# Not itself a hierarchy or tuple property, so it needs its name here.
 CONSTRAINT_PROPERTIES_ARC = "constraintProperties"
 
 # Exclude the universal root by name. Its descendants span every platform spec.
@@ -70,12 +69,12 @@ SKILLS_APPLIES_TO_MAX_TARGETS = DEFAULT_MAX_NODES
 # unbounded arc (`<-statType` on `measuredValue`, 10 September 2026).
 DEFAULT_MAX_RESULTS_PER_LEAD = 1000
 
-# Reaches above this distinct-StatVar count warn while keeping the skill eligible.
+# Reaches above this distinct-`StatVar` count warn while keeping the skill eligible.
 # The corpus gate handles regressions. A `typeOf` read found 600,000 subjects
 # in 446 seconds (10 September 2026), and the mixer's page size is fixed at 1000.
 SKILLS_BREADTH_WARN_STATVARS = 5000
 
-# The breadth count stops at the first StatVar beyond the warning threshold.
+# The breadth count stops at the first `StatVar` beyond the warning threshold.
 SKILLS_BREADTH_COUNT_MAX_RESULTS = SKILLS_BREADTH_WARN_STATVARS + 1
 
 # Cap the single AgentSkill roster read at 10,000, above the expected single-digit
@@ -103,7 +102,7 @@ SKILLS_INDEX_FIRST_BUILD_RETRY_INITIAL_SECONDS = 2.0
 # offers little benefit.
 SKILLS_INDEX_FIRST_BUILD_RETRY_CEILING_SECONDS = 60.0
 
-# An `acquire_shared_index` call that waits for the first build holds its caller for up to
+# An `acquire_shared_index` call that waits for the first build has its caller for up to
 # 120 seconds, counted from the index's creation, so acquirers waiting in turn wait once.
 # The application's lifespans do not wait, so an instance serves Datasets and Graph reads
 # while the first build runs.
@@ -117,7 +116,7 @@ SKILLS_INDEX_REQUEST_WAIT_SECONDS = 30.0
 
 def classify_attachment(properties: frozenset[str]) -> AttachmentKind:
     """Classify observed incoming arcs, excluding schema arcs and the skill
-    publisher's own arcs (`SKILL_PUBLISHER_ARCS`) first.
+    publisher's arcs (`SKILL_PUBLISHER_ARCS`) first.
 
     Accept a target marked by `constraintProperties`. Otherwise accept one
     tuple position or one other property. Reject empty or ambiguous sets.
@@ -141,7 +140,7 @@ def classify_attachment(properties: frozenset[str]) -> AttachmentKind:
 # names such as `healthz` take precedence over templated skill routes.
 RESERVED_SKILL_IDS: frozenset[str] = frozenset({"healthz"})
 
-# An AgentSkill node's own type, read by build.build_index's roster walk
+# An AgentSkill node's type, read by build.build_index's roster walk
 # (<-typeOf).
 SKILL_TYPE = "AgentSkill"
 
@@ -174,7 +173,7 @@ def skill_id_from_dcid(dcid: str) -> str | None:
     return skill_id
 
 
-# A reference node's own type, mirroring SKILL_TYPE for the bundle files a skill
+# A reference node's type, mirroring SKILL_TYPE for the bundle files a skill
 # declares.
 REFERENCE_TYPE = "AgentSkillReference"
 
@@ -182,24 +181,24 @@ REFERENCE_TYPE = "AgentSkillReference"
 # front matter because reverse arcs are writable by anyone.
 SKILL_REFERENCES_ARC = "agentSkillReferences"
 
-# The content arc: a skill's own inline body and a reference's inline
-# content are both carried by this one arc.
+# The content arc: a skill's inline body and a reference's inline
+# content are both stored on this arc.
 CONTENT_ARC = "text"
 
-# The arc on a reference node that holds its bundle-relative path.
+# The arc on a reference node that has its bundle-relative path.
 REFERENCE_PATH_ARC = "name"
 
-# The bundle-relative path of a skill's own text, first in its manifest.
+# The bundle-relative path of a skill's text, first in its manifest.
 SKILL_FILE_PATH = "SKILL.md"
 
 # A node arc `decode.DecodedTextGraph` adds when a node's `text` value does not
-# decode. It holds the decoder's explanation, and `text` is empty beside it.
+# decode. It has the decoder's explanation, and `text` is empty beside it.
 # The name is internal to the index build, and no graph read requests it.
 UNDECODABLE_CONTENT_ARC = "textUndecodable"
 
 # A node arc `decode.DecodedTextGraph` adds when a node's stored `text` value is
 # longer than the escaped form of its decoded byte limit, which it then refuses
-# before decoding. It holds the explanation, and `text` is empty beside it.
+# before decoding. It has the explanation, and `text` is empty beside it.
 # The name is internal to the index build, and no graph read requests it.
 OVERSIZED_CONTENT_ARC = "textOversized"
 
@@ -209,7 +208,7 @@ JSON_ESCAPE_EXPANSION_FACTOR = 6
 
 # A skill node's arcs, read in one batched node_arcs_many call in
 # build.build_index's roster walk. The skill's front matter comes from the head of
-# its CONTENT_ARC text, so this tuple omits the node's own `name` and `description` arcs.
+# its CONTENT_ARC text, so this tuple omits the node's `name` and `description` arcs.
 SKILL_NODE_ARCS: tuple[str, ...] = (
     "url",
     CONTENT_ARC,
@@ -219,7 +218,7 @@ SKILL_NODE_ARCS: tuple[str, ...] = (
 )
 
 # The arcs the skill publisher writes from a skill node. A skill pointing at a
-# node says nothing about how StatVars use that node, so none of them is evidence
+# node says nothing about how statistical variables use that node, so none of them is evidence
 # for an attachment kind. `Provenance <-rangeIncludes` returns
 # `skillAppliesToProvenance` on the dev graph, which would otherwise classify a
 # provenance named on `skillAppliesTo` as a constraint value.
@@ -241,7 +240,7 @@ SKILL_REFERENCE_MAX_BYTES = 256 * 1024
 # every path the index lists is one the door accepts.
 RESOURCE_PATH_MAX_LENGTH = 512
 
-# The one extension a bundle file's last path segment carries.
+# The one extension a bundle file's last path segment includes.
 BUNDLE_PATH_EXTENSION = ".md"
 
 # The directory every reference path sits under, with at least one segment below it.
@@ -251,7 +250,7 @@ REFERENCES_DIRECTORY = "references"
 def reference_path_rejection(path: str) -> str | None:
     """Return why `path` is not a valid reference path, or `None` when it is.
 
-    A valid path fits `RESOURCE_PATH_MAX_LENGTH`, holds no backslash, does not start
+    A valid path fits `RESOURCE_PATH_MAX_LENGTH`, has no backslash, does not start
     with a slash, ends in `BUNDLE_PATH_EXTENSION`, and sits under
     `REFERENCES_DIRECTORY` with at least one segment below it. Each of its
     `/`-separated segments matches `SKILL_ID_PATTERN` once that extension is

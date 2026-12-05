@@ -4,7 +4,7 @@ card table's headers and a download's column docs.
 A role column takes the noun of its graph role name, so `financingRecipient` reads
 "recipient" and `creditor` reads "creditor". A role this module does not name reads "entity".
 A reserved frame column (`stat_var`, `time_period`, `value`, `unit`, `status`,
-`measurementMethod`, `provenance`, `reporting_organisation`) takes its own noun. Graph role names and column keys never
+`measurementMethod`, `provenance`, `reporting_organisation`) takes its noun. Graph role names and column keys never
 reach a header. This standard-library module keeps `assembler` and `materialise` reading one
 table.
 """
@@ -75,7 +75,7 @@ def plural_noun(noun: str) -> str:
 
 
 def column_noun(column: str) -> str:
-    """The noun for a frame column: a reserved column's own noun, else its role's noun."""
+    """The noun for a frame column: a reserved column's noun, else its role's noun."""
     return RESERVED_COLUMN_NOUNS.get(column) or role_noun(column)
 
 

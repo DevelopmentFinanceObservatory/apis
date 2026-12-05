@@ -1,6 +1,6 @@
 """Build the `dfo_graph` resolvekit pack from a release's entity records and the curated aliases.
 
-The records are the bound graph release's `entities` part (`graph_release.entities`); the curated
+The records are the bound graph release's `entities` part (`graph_release.entities`). The curated
 aliases are `curated_aliases.json`, authored by hand. The pack uses `domain="org"` and is
 registered with the shared resolver (`entity_resolution.shared`). The name reads below
 (`organisations_named`, `stored_name_forms` and the rest) read the bound release's records,
@@ -137,7 +137,7 @@ def _geo_place_keys() -> frozenset[str]:
 
 def names_a_geo_place(text: str) -> bool:
     """Whether `text`, casing, spacing and punctuation aside (`_geo_word_key`), is a name the
-    committed export (`geo_names`) holds for a country or a region, a continent or subregion `region_ids.json` maps:
+    committed export (`geo_names`) contains for a country or a region, a continent or subregion `region_ids.json` maps:
     "Nigeria", "Sub-Saharan Africa". A group's name, as "G7" or "OECD Development
     Assistance Committee", names no place."""
     return _geo_word_key(text) in _geo_place_keys()
@@ -153,7 +153,7 @@ def longest_geo_name_tokens() -> int:
 
 
 def geo_name_forms(text: str) -> tuple[str, ...]:
-    """Each name of a country, region or group the committed export holds (`geo_names`) that
+    """Each name of a country, region or group contained in the committed export (`geo_names`) that
     is `text` casing and spacing aside, as the export writes it: ("South Africa",) for
     "south africa". Empty when `text` names none."""
     return _geo_forms().get(_geo_key(text), ())
@@ -170,8 +170,8 @@ def dangling_curated(
     records: Sequence[EntityRecord], curated: Mapping[str, Sequence[str]] | None = None
 ) -> list[str]:
     """The dcids `curated`, the packaged curated aliases by default, names that no record of
-    `records` holds, sorted. The pack leaves their aliases out: a release that no longer
-    holds a party has nothing for its alias to name."""
+    `records` has, sorted. The pack leaves their aliases out: a release without a party
+    has nothing for its alias to name."""
     names = curated_aliases() if curated is None else curated
     return sorted(set(names) - {record.dcid for record in records})
 
@@ -185,7 +185,7 @@ def _entity_type(kind: str) -> str:
 
 
 def _deduped_aliases(*, name: str, raw_aliases: Sequence[str], normalizer) -> list[str]:
-    """Keep aliases in order, dropping empty or duplicate normalized names.
+    """Keep aliases in order, dropping empty or duplicate normalised names.
 
     `OrgNormalizer` catches legal-suffix collisions that casefolding misses."""
     seen = {normalizer.normalize_name(name)}
@@ -205,7 +205,7 @@ def _rows(
     *, records: Sequence[EntityRecord], curated: Mapping[str, Sequence[str]], normalizer
 ) -> list[dict]:
     """One pack row per record, with its aliases and the curated aliases of its dcid. A curated
-    alias of a dcid no record holds is left out (`dangling_curated`)."""
+    alias of a dcid no record has is left out (`dangling_curated`)."""
     rows = []
     for record in records:
         aliases = _deduped_aliases(
@@ -247,7 +247,7 @@ class AliasIndex:
         acronym sources skip `alias` rows, so `OAPEC` misses its organisation. Resolvekit
         offers only `groups/OPEC`, which the gate rejects. The BYOD build stores each alias
         with its punctuation, which the org query profile strips, so `C&A Foundation` misses
-        in every source. Appended owners carry no confidence, so they rank after resolvekit's
+        in every source. Appended owners have no confidence, so they rank after resolvekit's
         candidates, and they pass the listed-name gate like any other candidate."""
         present = {candidate.entity_id for candidate in candidates}
         owners = tuple(owner for owner in self.owners_of(text) if owner.entity_id not in present)
@@ -259,8 +259,8 @@ def build_alias_index(
 ) -> AliasIndex:
     """Index the canonical name and every alias of each row `build_pack` writes.
 
-    The rows come from the same `_rows` call on the same inputs, so the index holds exactly
-    the names the pack holds. Each candidate carries no confidence."""
+    The rows come from the same `_rows` call on the same inputs, so the index has exactly
+    the names the pack contains. Each candidate has no confidence."""
     from resolvekit.core.model.result import CandidateSummary
     from resolvekit.packs.org.normalizer import OrgNormalizer
 
@@ -432,8 +432,8 @@ def build_pack(*, records: Sequence[EntityRecord], curated: Mapping[str, Sequenc
     The pack depends on the served release, so it is built in writable scratch space and never
     in the resolvekit cache (`RESOLVEKIT_CACHE_DIR`), which the image bakes and a serving
     process mounts read-only. Sets `RESOLVEKIT_OFFLINE=1`. A curated alias of a dcid no record
-    holds is left out (`dangling_curated`)."""
-    # The build step `Resolver.from_records` runs before it loads the pack; it reports the
+    contains is left out (`dangling_curated`)."""
+    # The build step `Resolver.from_records` runs before it loads the pack. It reports the
     # pack directory, which the public constructor does not. resolvekit is pinned exactly.
     from resolvekit.core.api._byod import prepare_standalone_pack
     from resolvekit.packs.org.normalizer import OrgNormalizer

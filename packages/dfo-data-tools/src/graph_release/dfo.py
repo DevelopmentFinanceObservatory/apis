@@ -6,23 +6,23 @@
 `ReleaseGraphReader`, a reader over the `edges` and `nodes` parts. It takes each variable's
 datasets, and so the listed datasets' variables, from every row of `series`, whatever roles
 the variable declares, and the parties from `coverage_rows` over `series`, so the code index and
-coverage read one release. The document's stamp holds only what its
+coverage read one release. The document's stamp has only what its
 blocks determine, so an unchanged index keeps its bytes and its part across releases. `graph_release.views` stamps
 the release id and read time from the manifest when it opens the index.
 
-The parties block needs each donor's and recipient's type, name and OECD donor codes
-(`dacCode`). DFO's Spanner holds the type and name for organisations but not for the countries
-of the base Data Commons graph, which it holds as placeholder `Node` rows (types `Thing` or
-`Country`, the dcid as name) or not at all. A party is release-held only when `edges` carries
-its `typeOf` and `name` arcs, and its donor codes are then the `dacCode` edges it has, if any.
+The parties block needs each provider's and recipient's type, name and OECD provider codes
+(`dacCode`). DFO's Spanner has the type and name for organisations but not for the countries
+of the base Data Commons graph, which it represents as placeholder `Node` rows (types `Thing` or
+`Country`, the dcid as name) or not at all. A party is present in the release only when `edges` includes
+its `typeOf` and `name` arcs, and its provider codes are then the `dacCode` edges it has, if any.
 The builder reads every other party (`base_party_ids`) from the mixer once, with its `typeOf`,
 `name`, `dacCode` and `parentEntity` arcs and every `parentEntity` ancestor's
 (`read_base_parties`), and stores the answer as the `base_parties` part. `export_parties` reads
 the release first and `base_parties` for the rest, so a base party's parent reaches the code
-index (`PartyRow.parent`); every other block reads the release alone. The base-party read also
+index (`PartyRow.parent`). Every other block reads the release alone. The base-party read also
 reads the graph's whole entity populations (`graph_release.entities.ENTITY_TYPES`, by
 `<-typeOf`) and takes every node's `alternateName`, which `entities` reads.
-The export also checks each national-currency series-code pin against the place each facet is
+The export also checks each national-currency indicator-code pin against the place each facet is
 at (`DfoInputs.place_units`) and the currency the graph's `nationalCurrencyOf` arcs name for
 that place. The builder reads those arcs once (`read_national_currency_blob`) and stores
 them as the `national_currencies` part.
@@ -34,9 +34,9 @@ Every part serialises deterministically, so a rebuild from the stored parts give
 bytes with no mixer call.
 
 Declarations that withhold datasets (`Declarations.withheld`) build from the platform parts less
-the withheld datasets' members' facets and series and less every StatVar binding a removed code
+the withheld datasets' members' facets and indicator and less every `StatVar` binding a removed code
 system's property, observed or not, with its edges and node row (`_without_withheld`), before
-any read. So no read of the DFO layer sees a withheld dataset, whatever the graph holds.
+any read. So no read of the DFO layer sees a withheld dataset, whatever the graph has.
 """
 
 from __future__ import annotations
@@ -143,7 +143,7 @@ class Page(Protocol):
 
 
 class ArcReader(Protocol):
-    """The reads `read_base_parties` makes; `dc_graph.GraphClient` implements them."""
+    """The reads `read_base_parties` makes. `dc_graph.GraphClient` implements them."""
 
     def node_subjects(
         self,
@@ -184,7 +184,7 @@ class DfoParts:
 class DfoInputs:
     """What the DFO layer reads of one release: `declarations`, the coverage view `coverage`
     (`coverage_rows` over `series`), each facet's provenance, each variable's sorted
-    provenances and facet units from every series of it, the places of its series
+    provenances and facet units from every indicator of it, the places of its indicator
     (`PlaceUnits`), a `ReleaseGraphReader` over `edges` and `nodes`, and each declared
     dataset's member provenances (`datasets`, `code_index.export.resolve_dataset_members`)."""
 
@@ -198,7 +198,7 @@ class DfoInputs:
     datasets: DatasetMembers
 
     def facet_dataset(self, facet_id: str) -> str:
-        """The dataset of the provenance facet `facet_id` carries."""
+        """The dataset of the provenance facet `facet_id` includes."""
         provenance = self.facet_provenances[facet_id]
         return self.datasets.dataset_of.get(provenance, provenance)
 
@@ -211,9 +211,9 @@ def dfo_inputs(platform: PlatformParts, declarations: Declarations) -> DfoInputs
     `PlatformRefusal` where `role_map` or `coverage_rows` refuses, with code `dangling_edge`
     where an edge names a node the `nodes` part lacks, or with code `code_index_export_refused`
     where the declared datasets' members do not resolve (`resolve_dataset_members`) or two
-    members of one dataset hold the same series (`check_member_series`), carrying the
+    members of one dataset have the same indicator (`check_member_series`), with the
     export's code, rows and count of rows left out, or with detail code
-    `WITHHELD_SYSTEM_COVERED` where a kept dataset measures a StatVar of a removed system.
+    `WITHHELD_SYSTEM_COVERED` where a kept dataset measures a `StatVar` of a removed system.
     """
     empty = [
         name
@@ -260,12 +260,12 @@ def dfo_inputs(platform: PlatformParts, declarations: Declarations) -> DfoInputs
 
 
 def _without_withheld(platform: PlatformParts, withheld: Withheld) -> PlatformParts:
-    """`platform` less the facets of the `withheld` datasets' members and their series, and
-    less every StatVar with an edge whose predicate is a code system `withheld` removed: its
+    """`platform` less the facets of the `withheld` datasets' members and their indicator, and
+    less every `StatVar` with an edge whose predicate is a code system `withheld` removed: its
     edges, the edges naming it and its node row. A withheld dataset's members are read as the
     build reads a declared dataset's (`resolve_dataset_members`), where a withheld `Dataset`
-    the graph does not hold yet has none. Raises `PlatformRefusal` with detail code
-    `WITHHELD_SYSTEM_COVERED` where a kept series measures such a StatVar."""
+    the graph does not have yet has none. Raises `PlatformRefusal` with detail code
+    `WITHHELD_SYSTEM_COVERED` where a kept indicator measures such a `StatVar`."""
     facet_provenances = _facet_provenances(platform.facets)
     ids = [dataset.id for dataset in withheld.datasets]
     try:
@@ -341,7 +341,7 @@ def _without_withheld(platform: PlatformParts, withheld: Withheld) -> PlatformPa
 
 
 def base_party_ids(inputs: DfoInputs) -> tuple[str, ...]:
-    """The parties of the declared and listed datasets the release does not hold, sorted. These
+    """The parties of the declared and listed datasets absent from the release, sorted. These
     are the ids `read_base_parties` reads."""
     parties = _parties(inputs, _party_datasets(inputs.declarations))
     return tuple(party for party in sorted(parties) if not _release_held(inputs.reader, party))
@@ -357,7 +357,7 @@ ENTITY_POPULATION_CEILING: Final[int] = 5000
 
 
 class EntityPopulationOverCeiling(PlatformRefusal):
-    """An entity population (`ENTITY_TYPES`) holds more than `ENTITY_POPULATION_CEILING` nodes.
+    """An entity population (`ENTITY_TYPES`) has more than `ENTITY_POPULATION_CEILING` nodes.
     The graph's state refuses the release, whatever the code under build: a cut population would
     leave out an arbitrary share of the organisations, so the release is refused with code
     `entities_refused`, and `graph_release.rebuild` exits as for a graph that cannot answer."""
@@ -375,9 +375,9 @@ def read_base_parties(party_ids: Sequence[str], *, graph: ArcReader) -> bytes:
     answers them, and the same arcs of every node on their `parentEntity` chains, as JSON with
     sorted keys and sorted values. The ancestors let `export_parties` walk a chain through a node
     no dataset publishes up to a party that one does. Raises `MissingBaseParties` when `graph`
-    holds no node for a party or population node, and `EntityPopulationOverCeiling` when a
-    population has more than `ENTITY_POPULATION_CEILING` nodes; an
-    ancestor `graph` holds no node for is left out, ending its chain. A read error propagates."""
+    has no node for a party or population node, and `EntityPopulationOverCeiling` when a
+    population has more than `ENTITY_POPULATION_CEILING` nodes. An
+    ancestor `graph` has no node for is left out, ending its chain. A read error propagates."""
     population: set[str] = set()
     for graph_type in ENTITY_TYPES:
         page = graph.node_subjects(
@@ -434,8 +434,8 @@ def build_dfo_parts(
     place owns.
 
     Raises `PlatformRefusal` with code `code_index_export_refused` where the code-index export
-    refuses the graph, as for a party neither the release nor `base_parties` answers, carrying
-    the export's own code and rows where it gives them (`ExportRefused.code`, `.rows`), with
+    refuses the graph, as for a party neither the release nor `base_parties` answers, including
+    the export's code and rows where it gives them (`ExportRefused.code`, `.rows`), with
     code `code_index_unloadable` where the exported document does not load, and with code
     `entities_refused` where an entity record does not build (`entity_records`).
     """
@@ -489,7 +489,7 @@ def _code_index_document(
     national_currencies: Mapping[str, Sequence[str]],
 ) -> dict:
     """The code index document (`code_index.export.export_index`) over the release, each
-    variable's datasets from every series (`_variable_datasets`), parties from the coverage
+    variable's datasets from every indicator (`_variable_datasets`), parties from the coverage
     view, party types and names from `party_reader`, and `GRAPH_ENDPOINT` as its source."""
     declarations = inputs.declarations
     return export_index(
@@ -548,10 +548,10 @@ def _party_datasets(declarations: Declarations) -> set[str]:
 
 
 def _release_held(reader: ReleaseGraphReader, party: str) -> bool:
-    """Whether `edges` carries the `typeOf` and `name` arcs of `party`. A placeholder `Node`
+    """Whether `edges` includes the `typeOf` and `name` arcs of `party`. A placeholder `Node`
     row's types and name are not the party's. The mixer answers those parties from the base
-    graph. A release-held party needs no `dacCode` edge: `export_parties` reads one where the
-    release has it and no donor code where it has none."""
+    graph. A party in the release does not need any `dacCode` edge: `export_parties` reads one where the
+    release has it and no provider code where it has none."""
     return all(reader.asserts(party, prop) for prop in _PARTY_PROPERTIES)
 
 
@@ -573,17 +573,17 @@ MEMBER_SERIES_WITNESSES: Final[int] = 100
 def _member_series(
     series: pa.Table, facet_provenances: Mapping[str, str], datasets: DatasetMembers
 ) -> tuple[list[tuple[tuple[str, ...], str]], int]:
-    """The series keys of the platform `series` (variable, entities and extra-entities id) that
-    two member provenances of one dataset hold: some as witnesses, and their count.
+    """The indicator keys of the platform `series` (variable, entities and extra-entities id) that
+    two member provenances of one dataset have: some as witnesses, and their count.
 
-    The count is the number of `(dataset, series key)` pairs two members hold. The witnesses are
-    each series key of the first `MEMBER_SERIES_WITNESSES` of those pairs by dictionary code,
-    which is key order in a conformed part, with each member provenance whose facets hold it.
-    Only the facets of datasets of several members are read. The platform series carries
-    place-keyed series that the role coverage view leaves out. The count of distinct member
-    provenances per dataset and series key runs in Arrow over dictionary codes, and only the
+    The count is the number of `(dataset, series key)` pairs two members have. The witnesses are
+    each indicator key of the first `MEMBER_SERIES_WITNESSES` of those pairs by dictionary code,
+    which is key order in a conformed part, with each member provenance whose facets have it.
+    Only the facets of datasets of several members are read. The platform indicator includes
+    place-keyed indicator that the role coverage view leaves out. The count of distinct member
+    provenances per dataset and indicator key runs in Arrow over dictionary codes, and only the
     witnesses' keys become strings, so a release decodes at most `MEMBER_SERIES_WITNESSES`
-    keys whether its members partition their series or share all of them."""
+    keys whether its members partition their indicator or share all of them."""
     provenances = sorted(
         {
             provenance
@@ -646,9 +646,9 @@ def _member_series(
 
 
 def _dictionary(column: pa.ChunkedArray) -> pa.DictionaryArray:
-    """`column` as one dictionary array, its chunks on one dictionary, whose dictionary holds
+    """`column` as one dictionary array, its chunks on one dictionary, whose dictionary contains
     each value once and no null, and whose indices are signed. A column that arrives otherwise
-    is decoded and encoded again, so a code names one string for any series table. A conformed
+    is decoded and encoded again, so a code identifies one string for any indicator table. A conformed
     part already has this form and is not decoded."""
     if not pa.types.is_dictionary(column.type):
         column = pc.dictionary_encode(column)
@@ -676,7 +676,7 @@ def _decoded(codes: pa.ChunkedArray, dictionary: pa.Array) -> list[str]:
 
 
 def _variable_datasets(inputs: DfoInputs) -> dict[str, tuple[str, ...]]:
-    """Each variable's sorted datasets, from the provenances of every series of it
+    """Each variable's sorted datasets, from the provenances of every indicator of it
     (`DfoInputs.provenances`), each provenance read as its dataset (`DatasetMembers.dataset_of`)."""
     dataset_of = inputs.datasets.dataset_of
     return {
@@ -693,15 +693,15 @@ def _variable_facets(
     PlaceUnits,
 ]:
     """Each variable of `series` with its sorted provenances, with the units of its facets
-    under each provenance (a facet with no unit gives `None`), from its series' facets
-    (`facets`, whose provenances `facet_provenances` holds by facet), grouping `series` once,
-    and the `(place, unit)` pairs of each variable's series (`PlaceUnits`), grouped for a
+    under each provenance (a facet with no unit gives `None`), from its indicator's facets
+    (`facets`, whose provenances `facet_provenances` maps by facet), grouping `series` once,
+    and the `(place, unit)` pairs of each variable's indicator (`PlaceUnits`), grouped for a
     variable when it is first asked for.
 
-    Every series counts, whatever roles its variable declares. A variable whose
-    `observationProperties` name no donor or recipient (one observed `observationAbout` a
+    Every indicator counts, whatever roles its variable declares. A variable whose
+    `observationProperties` name no provider or recipient (one observed `observationAbout` a
     place alone) has no coverage row, and its facets' datasets publish it. Raises
-    `PlatformRefusal` with code `unknown_facet` for a series naming a facet
+    `PlatformRefusal` with code `unknown_facet` for an indicator naming a facet
     `facet_provenances` lacks.
     """
     pairs = (
@@ -737,11 +737,11 @@ def _variable_facets(
 
 
 class PlaceUnits(Mapping[str, Mapping[str, frozenset[tuple[str, str | None]]]]):
-    """The `(place, unit)` pair of each series of a variable (`entity1` and its facet's unit)
-    under each provenance, by variable. Only a national-currency series-code pin reads it
-    (`code_index.export._check_national_currency_pins`), for its code's few StatVars, so a
-    variable's series are grouped by place when it is first asked for (`grouped`), and the
-    release's millions of series are never grouped by place whole."""
+    """The `(place, unit)` pair of each indicator of a variable (`entity1` and its facet's unit)
+    under each provenance, by variable. Only a national-currency indicator-code pin reads it
+    (`code_index.export._check_national_currency_pins`), for its code's few statistical variables, so a
+    variable's indicators are grouped by place when it is first asked for (`grouped`), and the
+    release's millions of indicators are never grouped by place whole."""
 
     def __init__(
         self,
@@ -759,7 +759,7 @@ class PlaceUnits(Mapping[str, Mapping[str, frozenset[tuple[str, str | None]]]]):
 
     @property
     def grouped(self) -> frozenset[str]:
-        """The variables whose series have been grouped by place so far."""
+        """The variables whose indicators have been grouped by place so far."""
         return frozenset(self._grouped)
 
     def __getitem__(self, variable: str) -> Mapping[str, frozenset[tuple[str, str | None]]]:
@@ -795,8 +795,8 @@ class PlaceUnits(Mapping[str, Mapping[str, frozenset[tuple[str, str | None]]]]):
 
 
 def _parties(inputs: DfoInputs, datasets: set[str]) -> dict[str, PartyPublication]:
-    """Every donor and recipient on a row of `datasets`, with each `(dataset, axis)` pair that
-    publishes it (`origin` as a donor, `destination` as a recipient) and the first and last
+    """Every provider and recipient on a row of `datasets`, with each `(dataset, axis)` pair that
+    publishes it (`origin` as a provider, `destination` as a recipient) and the first and last
     year each dataset publishes it."""
     years: dict[str, dict[str, tuple[int, int]]] = {}
     pairs: dict[str, set[tuple[str, RoleAxis]]] = {}
@@ -826,14 +826,14 @@ class ReleaseGraphReader:
     """`code_index.export.ExportReader` over the `edges` and `nodes` parts, answering as the
     mixer's `/v2/node` reads do after `dc_graph.visible_arcs.visible_mask`.
 
-    A node is held when it has an edge or its `Node` row carries a name, value or types. A
+    A node counts as present when it has an edge or its `Node` row includes a name, value or types. A
     target answers as `visible_arcs.mixer_target` names it. A node whose `typeOf` or `name` has
     no edge answers from its `Node` row's types or name, as the mixer does for the nodes DFO
     authors. Values come distinct and sorted. Raises `PlatformRefusal` with code
     `dangling_edge` for an edge whose subject or object has no `nodes` row.
 
     It is also the `statvar_members.types.MemberArcReader` a member walk reads for a family the
-    release holds (`graph_release.origin.ReleaseOrigin.reader`). Reads are in memory, so the
+    release contains (`graph_release.origin.ReleaseOrigin.reader`). Reads are in memory, so the
     walk's `deadline` and `individual_probe_budget` are accepted and ignored.
     """
 
@@ -982,7 +982,7 @@ class ReleaseGraphReader:
 
 
 class _PartyReader:
-    """The reader `export_parties` reads: the release for a party it holds (`_release_held`),
+    """The reader `export_parties` reads: the release for a party marked present (`_release_held`),
     the stored `base_parties` answer for any other."""
 
     def __init__(self, release: ReleaseGraphReader, *, base: Mapping[str, dict | None]) -> None:

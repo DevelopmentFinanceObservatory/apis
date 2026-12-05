@@ -4,11 +4,10 @@ The models mirror the `spec-kit` repository's `steps.schema.json` member for mem
 list the schema accepts validates here, and one it refuses is refused here, with one
 exception: a count written as a float with no fraction, such as `3.0`, which the schema reads as an
 integer and these models refuse. `op`, `policy` and `left_out[].reason` are bounded names,
-so an operation or reason the kit's list does not hold still validates.
+so an operation or reason absent from the kit's list still validates.
 
-A member the schema makes optional is absent until it is set, and a model dumps only the
-members it holds. `null` is accepted only where the schema accepts it: a unit that the data
-declares none of. The structure rules (unique ids, inputs that name an earlier step, the
+Optional fields appear in dumps only after they are set. The schema allows `null` for
+a unit the data does not declare. The structure rules (unique ids, inputs that name an earlier step, the
 count and size bounds) belong to `dfo_descriptions.check_steps`, since they span the list.
 `MAX_COMPUTED_STEPS` is the kit's count bound less the steps a card adds, so a card drawn
 from the longest computation the publish door accepts stays within the kit's bound.

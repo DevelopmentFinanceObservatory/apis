@@ -182,7 +182,7 @@ _declared_role_refresh_deadline: contextvars.ContextVar[float | None] = contextv
 
 def is_front_door_refusal(*, status: int, content_type: str | None, body: str) -> bool:
     """Whether a response is the UN front door's refusal: HTTP 403 with the Cloud Armor default
-    HTML page, whose body carries `<title>403</title>403 Forbidden`. It refuses observation GETs
+    HTML page, whose body includes `<title>403</title>403 Forbidden`. It refuses observation GETs
     naming certain places, and some `/v2/node` POSTs whose dcids it accepts one by one. A 403 in
     any other shape comes from somewhere else and is an upstream error."""
     return (
@@ -214,7 +214,7 @@ class FrontDoorRefused(Exception):
 def declared_role_refresh_deadline(deadline: float | None):
     """Bound how long `node_observation_properties_batch` waits, by an absolute monotonic
     deadline. Expiry raises `TimeoutError` in this caller only. The shared read runs on under its
-    own deadline and publishes. `None` means no deadline beyond the bound request deadline.
+    deadline and publishes. `None` means no deadline beyond the bound request deadline.
     """
     token = _declared_role_refresh_deadline.set(deadline)
     try:
@@ -228,12 +228,12 @@ class Facet:
     """One facet for a `(stat_var, entity)` pair. Reads by this client report `obs_count` as the
     mixer's `obsCount`, or 0 when it is absent.
 
-    `dates` and `values` are index-aligned and hold one entry per dated observation. Both are
+    `dates` and `values` are index-aligned and have one entry per dated observation. Both are
     empty unless the read selected dates. `dates_complete` is `False` only when a dated read
     returned fewer dated observations than `obs_count`.
 
     `reads_annual` is whether the facet's dates are evidence that it is annual. A facet as
-    read judges its own dates (`_reads_annual`). Merging facets of one id
+    read judges its dates (`_reads_annual`). Merging facets of one id
     (`_merge_facets_by_id`, `materialise.facets.merge_facets`) stores the AND of the merged
     facets' evidence in `annual_evidence`, never a judgement of the widened bounds, so one
     place dated by month keeps the merged facet from reading as annual. A coverage facet
@@ -241,14 +241,16 @@ class Facet:
     `None` on a facet no merge built, and on a merge of coverage facets alone
     (`materialise.facets.merge_facets`).
 
-    `first_series_end` is the latest date of the series that ends first among those the facet
-    holds: a merge across places or StatVars (`materialise.facets.merge_facets`) keeps the
-    earliest of theirs, and a coverage facet its earliest row's. `None` when every series
-    the facet holds ends at `latest_date` (`earliest_series_end`), as on a facet of one.
+    `first_series_end` is the earliest of the observation groups' end dates.
+    A merge across places or statistical variables retains the earliest of
+    the input facets' group ends (`materialise.facets.merge_facets`). A coverage
+    facet uses the earliest group end in its rows. The field is `None` when
+    every group ends at `latest_date`, including a facet for a single group
+    (`earliest_series_end`).
 
     `dataset_id` is the id of the declared dataset the facet's provenance is a member of
     (`code_index.query.CodeIndex.dataset_of`), set where a mint reads the facet
-    (`materialise.facets.read_as_datasets`), and the value the facet carries on the
+    (`materialise.facets.read_as_datasets`), and the value the facet continues the
     provenance axis (`materialise.facets.facet_axis_value`). `None` on a facet as read, and
     on a plain table's, whose provenance is its dataset.
     """
@@ -265,7 +267,7 @@ class Facet:
     dates: tuple[str, ...] = ()
     values: tuple[float | None, ...] = ()
     dates_complete: bool = True
-    # True when the dates are coverage's years rather than the graph's own: they are bare
+    # True when the dates are coverage's years rather than the graph's dates: they are bare
     # years whatever the facet's cadence (`materialise.facets._facet_from_coverage_candidate`,
     # `search.engine.retrieval.role_scope.facet_from_coverage`).
     dates_coarsened: bool = False
@@ -275,18 +277,18 @@ class Facet:
 
     @property
     def earliest_series_end(self) -> str | None:
-        """The latest date of the series that ends first (`first_series_end`), or
-        `latest_date` on a facet of one series."""
+        """The latest date of the indicator that ends first (`first_series_end`), or
+        `latest_date` on a facet of one indicator."""
         return self.first_series_end if self.first_series_end is not None else self.latest_date
 
     @property
     def reads_annual(self) -> bool:
-        """The merged evidence, or this facet's own dates' (`_reads_annual`)."""
+        """The merged evidence, or this facet's dates' (`_reads_annual`)."""
         return self.annual_evidence if self.annual_evidence is not None else _reads_annual(self)
 
 
 def _reads_annual(facet: Facet) -> bool:
-    """Whether `facet`'s own dates are evidence that it is annual. With a complete date list
+    """Whether `facet`'s dates are evidence that it is annual. With a complete date list
     (`dates_complete`), every listed date and each known bound must be a bare year, so a
     month inside bare-year bounds is caught. Without one, both bounds, as the graph reports
     them, must be bare years. A coverage facet's years are coverage's whatever its cadence
@@ -324,7 +326,7 @@ def _count_request(request: httpx.Request) -> None:
 
 def _log_response(response: httpx.Response) -> None:
     """Log each response with its method, path, status and the milliseconds from sending the
-    request to its response headers, retries each on their own line. The line is DEBUG, or
+    request to its response headers, retries each on their line. The line is DEBUG, or
     WARNING with the threshold when the response took longer than `_SLOW_RESPONSE_SECONDS`.
     The milliseconds also add to the read tally `_count_request` counted the request on."""
     request = response.request
@@ -356,8 +358,8 @@ class ProvenanceRefresh:
     """A provenance's `lastDataRefreshDate`, `None` if the node or the arc is absent.
 
     `declared_dataset` marks a declared dataset's id with member provenances, whose
-    `members_revision` is a digest of its sorted member provenances, each with its own date,
-    so a member's move or a change of membership changes it where the newest date can hold.
+    `members_revision` is a digest of its sorted member provenances, each with its date,
+    so a member's move or a change of membership changes it even if the newest date stays the same.
     The revision is `None` when a member's date is unknown, as a refresh date is, and for a
     plain table, whose date is its revision. `member_set` is a digest of the member
     provenances alone, known whatever their dates, and `None` for a plain table."""
@@ -371,10 +373,10 @@ class ProvenanceRefresh:
 @dataclass(frozen=True)
 class ArcTarget:
     """One target of a node's arc as `/v2/node` answers it: its dcid, or a literal's `value`,
-    and for a node target the `name` and `types` the answer carries beside the dcid. A target
-    with several names carries the first of them, sorted, where `display_name` takes the
-    greatest. `provenances` holds the distinct `provenanceId`s of every entry declaring the
-    target, sorted, `()` where no entry carries one. `literal` is true when the target is a
+    and for a node target the `name` and `types` the answer includes beside the dcid. A target
+    with several names includes the first of them, sorted, where `display_name` takes the
+    greatest. `provenances` has the distinct `provenanceId`s of every entry declaring the
+    target, sorted, `()` where no entry includes one. `literal` is true when the target is a
     literal `value` and false when it is a node `dcid`."""
 
     value: str
@@ -398,8 +400,8 @@ class SubjectPage:
 class ArcSubject:
     """One subject of a reverse arc as `/v2/node` answers it: its `dcid`, `names`, the distinct
     names over every entry for the subject, sorted, and `provenances`, the distinct
-    `provenanceId`s over every entry for the subject, sorted. `names` and `provenances` are `()` where no entry carries one. Each
-    provenance can name a subject its own way, so `display_name` over `names` gives one name
+    `provenanceId`s over every entry for the subject, sorted. `names` and `provenances` are `()` where no entry includes one. Each
+    provenance can name a subject its way, so `display_name` over `names` gives one name
     whatever order the entries arrive in.
     """
 
@@ -419,7 +421,7 @@ class ArcSubjectPage:
 @dataclass(frozen=True)
 class InArcSubject:
     """One subject of a bracket in-arc read: its `dcid`, the `property` it points through, its
-    `name` (`display_name` over the names its entries carry, `None` for none), its `types`
+    `name` (`display_name` over the names its entries include, `None` for none), its `types`
     (distinct, in first-occurrence order) and `provenances` (distinct, sorted). A subject
     reached through two properties is two `InArcSubject`s."""
 
@@ -435,7 +437,7 @@ class InArcs:
     """What `node_in_arcs` read for one node: `subjects` grouped by property in the order the
     caller named the properties, each property's subjects in first-occurrence order, and
     `capped`, the properties whose listing stopped at `max_results` with more subjects behind
-    it. A node with no in-arcs holds `subjects=()` and `capped=frozenset()`."""
+    it. A node with no in-arcs has `subjects=()` and `capped=frozenset()`."""
 
     subjects: tuple[InArcSubject, ...]
     capped: frozenset[str]
@@ -467,7 +469,7 @@ class GraphClient:
     `node_arcs_many` call, `node_arc_chunk_size` limits dcids per POST and
     `node_arc_call_concurrency` limits in-flight chunks. Single-dcid confirmation probes run on
     one process-wide pool of `_PROBE_WORKERS` (16) threads. `single_arc_batch_chunk_size` limits label
-    and type batches, which use no pool and run `node_arc_call_concurrency` chunks at a time.
+    and type batches, which run `node_arc_call_concurrency` chunks at a time without a pool.
     `node_arc_batch_chunk_size` limits arc and observation-property batches, which halve chunks on
     continuation.
 
@@ -489,7 +491,7 @@ class GraphClient:
     provenance URL hostname ends with one of them. Presence reads select no facet, and the mixer
     ignores the filter there.
 
-    A request to a `*.run.app` host carries a Cloud Run ID token (`dfo_platform.cloud_run_auth`).
+    A request to a `*.run.app` host includes a Cloud Run ID token (`dfo_platform.cloud_run_auth`).
     """
 
     def __init__(
@@ -770,7 +772,7 @@ class GraphClient:
         the front door's refusal raises `FrontDoorRefused`; without it, the read error it raises
         has a `FrontDoorRefused` cause (`_post_node`). A bound request deadline narrows
         `deadline` (`dfo_platform.request_deadline`). A read `_sent_payload` doubled whose answer
-        carries a `nextToken` is read again as given, and that answer stands. The reread counts
+        includes a `nextToken` is read again as given, and that answer stands. The reread counts
         as an attempt of the same `max_attempts` budget, and always runs once, so a failed
         reread is retried only while attempts remain."""
         deadline = bounded_deadline(deadline)
@@ -857,8 +859,8 @@ class GraphClient:
         """Send one streamed request and return its body with its byte count. The cap error fires
         once `already_read` plus this body's bytes exceed `max_bytes`, so split reads share one cap.
         `front_door_refusals`, the bound request deadline and the reread as given of a doubled
-        read whose answer carries a `nextToken` follow `_request`; the discarded doubled answer
-        counts toward no cap, and only the reread's bytes are returned.
+        read whose answer includes a `nextToken` follow `_request`. The discarded doubled answer
+        counts towards no cap, and only the reread's bytes are returned.
         """
         deadline = bounded_deadline(deadline)
         sent = self._sent(path, payload)
@@ -981,7 +983,7 @@ class GraphClient:
 
     def node_type(self, dcid: str) -> str | None:
         """Return the first `->typeOf` dcid, or `None`. It reads through `node_types_batch` and
-        shares its cache, which holds every type.
+        shares its cache, which has every type.
         """
         types = self.node_types_batch([dcid]).get(dcid)
         return types[0] if types else None
@@ -1203,8 +1205,8 @@ class GraphClient:
         max_bytes: int | None,
         already_read: int = 0,
     ) -> tuple[dict | None, int]:
-        """`_post_node_counted` holding a `semaphore` slot for the POST when one is given.
-        `deadline` bounds the wait and raises `_ChunkDeadlineExpired` when time expires; a bound
+        """`_post_node_counted` with a `semaphore` slot for the POST when one is given.
+        `deadline` bounds the wait and raises `_ChunkDeadlineExpired` when time expires. A bound
         request deadline that expires first raises the configured deadline error."""
         count = len(payload["nodes"])
         detail = (
@@ -1245,8 +1247,8 @@ class GraphClient:
         and merge every page's arcs in page order. The pages share one `max_bytes` cap,
         `first_bytes` of it spent on `first`, so the read raises the cap error once their sum
         passes it. A repeated token or a continuation on page `_NODE_ARCS_MANY_MAX_PAGES` raises
-        the read error from `GraphNotAdvancingError` without sending another page; a refused or
-        malformed page raises the read error. Each page holds a `semaphore` slot."""
+        the read error from `GraphNotAdvancingError` without sending another page. A refused or
+        malformed page raises the read error. Each page has a `semaphore` slot."""
         merged: dict[str, dict] = {}
         body = first
         read = first_bytes
@@ -1300,7 +1302,7 @@ class GraphClient:
         max_bytes: int | None = None,
     ) -> dict:
         """Fetch `property_arc` in chunks of at most `chunk_size`. Multiple chunks run in a
-        per-call pool sized by `node_arc_call_concurrency`, each holding a `semaphore` slot for
+        per-call pool sized by `node_arc_call_concurrency`, each with a `semaphore` slot for
         its POST when one is given. A failure cancels pending futures. One absolute `deadline`
         bounds every chunk's semaphore wait and request, and `max_bytes` caps each response.
         """
@@ -1350,12 +1352,12 @@ class GraphClient:
         continuation tokens for this shape, so chunks halve on continuation. An absent or empty
         result is retried once as a group, except for a single-dcid request. Missing retry results
         raise the configured read error. A node the graph answered with empty arcs when read alone
-        (a single-dcid request or a single-suspect retry) caches as `None` under the stamp; an empty
+        (a single-dcid request or a single-suspect retry) caches as `None` under the stamp. An empty
         answer from a multi-dcid group retry is returned uncached, because a `->*` batch can empty
         an entry depending on which other dcids share it. A dcid the response omitted caches
         nothing. Results are deduplicated in
         first-occurrence order. They share the optional cache with `node_arcs`. One absolute
-        `deadline` bounds every request and semaphore wait; past it the configured deadline error
+        `deadline` bounds every request and semaphore wait. Past it the configured deadline error
         raises.
         """
         if not dcids:
@@ -1479,7 +1481,7 @@ class GraphClient:
         individual_probe_budget: int | None = None,
         deadline: float | None = None,
     ) -> dict[str, dict[str, tuple[str, ...]] | None]:
-        """Return every requested dcid. Missing graph nodes map to `None`. Held nodes map each
+        """Return every requested dcid. Missing graph nodes map to `None`. Present nodes map each
         property to distinct values in first-occurrence order, using `()` for an absent arc.
 
         The mixer caps rows globally and paginates with top-level `nextToken`. Pages merge by dcid
@@ -1494,10 +1496,10 @@ class GraphClient:
         dcid's probe, sent once and counted as one on the bound read tally (`note_probe`). A
         budget of 0 sends neither: the first read's answer stands, and a dcid it omits maps to
         `None`. Probes run on the process-wide probe pool, 16 at a time across all calls, each
-        holding a `node_arc_many_total_concurrency` slot. Missing retry or probe entries raise the read
+        with a `node_arc_many_total_concurrency` slot. Missing retry or probe entries raise the read
         error, and a failed probe raises after cancelling the probes not yet sent. Unprobed
         entries map to `None` and are counted in one log message and, with a budget of 0's
-        unconfirmed `None` entries, held as unread on the bound read tally (`note_unread`). A
+        unconfirmed `None` entries, recorded as unread on the bound read tally (`note_unread`). A
         single-dcid empty result is trusted.
 
         One absolute `deadline` bounds every request. An entry without `dcid` or `value` contributes
@@ -1523,14 +1525,14 @@ class GraphClient:
         deadline: float | None = None,
     ) -> dict[str, dict[str, tuple[ArcTarget, ...]] | None]:
         """Each distinct dcid's `properties` with their targets (`parse_arc_targets`), so a
-        target's name and types need no read of their own, or `None` for a node the graph
+        target's name and types do not need any separate read, or `None` for a node the graph
         answers with none of them. The dcids are read as `node_arcs_many` reads them, in its
         chunks and pages bounded by `deadline`, and `individual_probe_budget` has its meaning
         there. The default 0 returns the first read's answer, an empty one included. `None`
         reads each empty answer again alone, so `None` for a dcid is the graph's answer for that
         dcid read alone.
 
-        With `cached`, the cache (sized `label_cache_size`) answers the dcids it holds under the
+        With `cached`, the cache (sized `label_cache_size`) answers the cached dcids under the
         generation stamp, and a node answered with arcs joins it. An empty answer does not,
         since a batch can empty an entry depending on which other dcids share it. A caller
         whose reads no other caller repeats passes `cached=False`, which leaves the cache
@@ -1684,20 +1686,20 @@ class GraphClient:
         `read_again` each retry and probe. An empty answer from a batch of several dcids is
         read again alone (a probe). With `individual_probe_budget=None` every such dcid is
         probed. With a budget, the empties are first read again as a group, and each still
-        empty is probed up to the budget; a group of one is that read alone. Probes run on the
+        empty is probed up to the budget. A group of one is that read alone. Probes run on the
         process-wide probe pool. Only an empty answer for a dcid read alone is
         kept as `None`, beside the unprobed ones, which one log message counts and the bound
-        read tally holds as unread (`note_unread`). A dcid a retry
+        read tally records as unread (`note_unread`). A dcid a retry
         or probe omits raises the read error, and a failed probe raises its error after
-        cancelling the probes not yet sent. A budget of 0 sends no retry or probe and returns
+        cancelling the probes not yet sent. A budget of 0 does not send any retry or probe and returns
         the first read's answers, `None` for a dcid it omits, each `None` but a single dcid's
-        empty answer held as unread. Each read carries the caller's
+        empty answer recorded as unread. Each read includes the caller's
         deadline, and the wait for the probes ends at it (`_probe_alone`), so a read past it
         raises and stops the probes."""
         data = read_all(dcids)
         if individual_probe_budget == 0:
             answered = {dcid: (data.get(dcid) or {}).get("arcs") or None for dcid in dcids}
-            # Only a single dcid's empty answer is confirmed; an omitted dcid never is.
+            # Only a single dcid's empty answer is confirmed. An omitted dcid never is.
             note_unread(
                 dcid
                 for dcid, arcs in answered.items()
@@ -1775,7 +1777,7 @@ class GraphClient:
         the read error. The first failure cancels the reads not yet sent and raises. The wait
         ends at `deadline`, narrowed by a bound request deadline, whether the probes still
         queue behind other callers' or are in flight: it cancels the probes not yet sent and
-        raises the deadline error. Each probe's read carries the same deadline and counts on
+        raises the deadline error. Each probe's read includes the same deadline and counts on
         the bound read tally (`note_probe`)."""
 
         def probe(dcid: str) -> dict | None:
@@ -1945,7 +1947,7 @@ class GraphClient:
         Empty results map to `[]`. Pages follow top-level `nextToken` up to
         `_NODE_ARCS_MANY_MAX_PAGES`. A non-empty `Earth`/`Country` result is memoised when
         `single_value_cache_enabled` is true. An empty one is read again on the next call: Earth
-        holds every country, so a listing naming none is a failed read. Other calls are uncached.
+        has every country, so a listing naming none is a failed read. Other calls are uncached.
         """
         if not parent_dcids:
             return {}
@@ -2032,7 +2034,7 @@ class GraphClient:
         no entry, raises `GraphNotAdvancingError`. A page of entries advances the walk even when
         every entry repeats a subject read before, as a listing that names a subject once per
         declaring provenance does. `filters` narrows subjects by value-bound arcs. One absolute
-        `deadline` bounds every page. The walk holds only the subjects' dcids.
+        `deadline` bounds every page. The walk has only the subjects' dcids.
         """
         dcids, truncated = self._walk_subjects(
             dcid,
@@ -2080,7 +2082,7 @@ class GraphClient:
         """The reverse-arc walk `node_subjects` documents: the distinct subject dcids in
         first-occurrence order, capped at `max_results`, and whether the walk proved
         truncation. `fold`, where given, receives each subject's dcid and wire entry as the
-        page arrives. The walk itself keeps no entry."""
+        page arrives. The walk itself does not keep any entry."""
         spec = _reverse_arc_spec(property, filters)
         dcids: list[str] = []
         seen: set[str] = set()
@@ -2159,7 +2161,7 @@ class GraphClient:
         uncapped leads return `"budget_exhausted"`. Capped leads retain `"capped"`.
 
         Empty reverse arcs are ordinary leaf results. One absolute `deadline` bounds every page.
-        The walk holds only the subjects' dcids.
+        The walk has only the subjects' dcids.
         """
         return self._walk_subjects_many(
             dcids, property=property, max_results=max_results, deadline=deadline, fold=None
@@ -2205,7 +2207,7 @@ class GraphClient:
         """The shared-token walk `node_subjects_many` documents: for each distinct lead, its
         distinct subject dcids in first-occurrence order, capped at `max_results`, with the
         lead's coverage flag. `fold`, where given, receives the lead, the subject's dcid and
-        its wire entry as the page arrives. The walk itself keeps no entry."""
+        its wire entry as the page arrives. The walk itself does not keep any entry."""
         if not dcids:
             return {}
         unique_dcids = list(dict.fromkeys(dcids))
@@ -2275,17 +2277,17 @@ class GraphClient:
     ) -> dict[str, InArcs]:
         """Read the incoming arcs of every `dcids` node through every one of `properties` with
         the bracket form `<-[p]`, one walk per property, the properties in turn. Return every
-        input dcid with its `InArcs`. Each subject carries its name, types and provenances. A
+        input dcid with its `InArcs`. Each subject includes its name, types and provenances. A
         subject is distinct within a property and capped at `max_results` per node and property.
         A further subject marks the property in `InArcs.capped`. A missing node or one with no
         in-arcs maps to an empty `InArcs`. `max_total` caps a property's subjects summed over
-        every node: once a walk holds that many, it sends no further page and marks the
+        every node: once a walk has that many, it does not send any further page and marks the
         property capped for each node whose listing it may not have finished.
 
         A property's pages share one `nextToken` walk, which ends once the token is gone or
         every node is capped under that property, and a capped node leaves the walk's later
         requests. So one property with many subjects pages no further than its cap, whatever
-        the other properties hold. A repeated token or more than
+        values the other properties contain. A repeated token or more than
         `_NODE_SUBJECTS_MANY_MAX_PAGES` pages in one walk raises the read error. A front-door
         refusal walks the property again over two halves of the dcids. `max_bytes` caps each
         decoded response, and one absolute `deadline` bounds every page.
@@ -2435,7 +2437,7 @@ class GraphClient:
 
         Each caller, the one that started the flight included, stops waiting at the earlier of
         its `declared_role_refresh_deadline` and its bound request deadline, while the flight runs
-        on and publishes. A passed refresh deadline raises `TimeoutError`; otherwise the passed
+        on and publishes. A passed refresh deadline raises `TimeoutError`. Otherwise the passed
         request deadline raises the configured deadline error, as every other read does. An error
         the flight raises reaches every waiter unchanged.
         """
@@ -2581,12 +2583,12 @@ class GraphClient:
         domains: tuple[str, ...] | None = None,
         deadline: float | None = None,
     ) -> dict[str, dict[str, list[Facet]]]:
-        """Return facets for every requested StatVar and entity pair, through the optional
+        """Return facets for every requested `StatVar` and entity pair, through the optional
         observation cache keyed `(stamp, stat_var, entity, needs_dates, domains)`. `needs_dates`
-        adds per-observation dates and values. `domains` filters facets by provenance hostname;
-        `None` sends no filter. Missing pairs map to `[]`. Empty input returns `{}`.
+        adds per-observation dates and values. `domains` filters facets by provenance hostname.
+        `None` does not send any filter. Missing pairs map to `[]`. Empty input returns `{}`.
 
-        One read covers the StatVars and entities of the missed pairs. `max_bytes` caps that
+        One read covers the statistical variables and entities of the missed pairs. `max_bytes` caps that
         read's response bytes and raises the cap error while reading, and `deadline` bounds it
         as `post` does. A cache hit is returned whatever the cap and deadline.
         """
@@ -2642,8 +2644,8 @@ class GraphClient:
         domains: tuple[str, ...] | None = None,
     ) -> list[list[str]]:
         """`stat_vars` split, in order, into the groups an `observation_facets_batch` read of
-        them at `entities` sends apart. A POST read names every StatVar in one request, so it
-        is one group. A GET read packs the StatVars under the URL budget
+        them at `entities` sends apart. A POST read names every `StatVar` in one request, so it
+        is one group. A GET read packs the statistical variables under the URL budget
         (`_pack_observation_query`), so each group is one request, or one per entity group
         when the entities need packing too. A caller that may stop reading early reads a
         group at a time. Entities the front door refuses are left out, as the read leaves
@@ -2673,7 +2675,7 @@ class GraphClient:
         max_bytes: int | None = None,
         domains: tuple[str, ...] | None = None,
     ) -> dict[str, dict[str, list[Facet]]]:
-        """Fetch the Cartesian product of StatVars and entities with `select=["variable", "entity",
+        """Fetch the Cartesian product of statistical variables and entities with `select=["variable", "entity",
         "facet"]`, adding `date` and `value` under `needs_dates`. Empty pairs map to `[]`. Empty
         input returns `{}`. This read is uncached. `deadline` follows `post`; `needs_dates`,
         `max_bytes` and `domains` follow `observation_facets_batch`.
@@ -2766,7 +2768,7 @@ class GraphClient:
 
         def send(var_group: list[str], entity_group: list[str]) -> None:
             """GET one group and merge its body. A front-door refusal naming several entities
-            halves them; one naming a single entity records it as blocked and leaves it out."""
+            halves them. One naming a single entity records it as blocked and leaves it out."""
             nonlocal read
             params = httpx.QueryParams(
                 [
@@ -2875,7 +2877,7 @@ class GraphClient:
     def default_facet_policy(self, *, stat_var: str, axis: str) -> FacetDefaultPolicy | None:
         """The default `stat_var` declares for `axis` on its `DEFAULT_FACET_ARCS` arc, read
         from its `->*` arcs through `node_arcs` and its cache (`declared_facet_policy`). An axis
-        without an arc reads nothing. `stat_var` may carry the `dcid:` prefix materialise
+        without an arc reads nothing. `stat_var` may include the `dcid:` prefix materialise
         requests use."""
         arc = DEFAULT_FACET_ARCS.get(axis)
         if arc is None:
@@ -2997,14 +2999,14 @@ class GraphClient:
 
     def currency_units(self, *, deadline: float | None = None) -> dict[str, str]:
         """Map currency unit dcids to ISO 4217 alpha-3 codes, from three sources in rising
-        precedence: `CURRENCY_UNIT_OF_MEASURE_ISO_CODES`; the base Data Commons `Currency`
-        members, which the graph names by their code (`INR`, `KES`) and gives no
-        `iso4217AlphaCode`, each mapped to its own dcid when it is three capital letters; and
+        precedence: `CURRENCY_UNIT_OF_MEASURE_ISO_CODES`. The base Data Commons `Currency`
+        members, which the graph names by their code (`INR`, `KES`) but does not give an
+        `iso4217AlphaCode`, each mapped to its dcid when it is three capital letters; and
         the `CurrencyUnit` members' `->iso4217AlphaCode`. One paged `<-typeOf` read lists both
         classes. Drop and log `CurrencyUnit` members with other than one code. An empty
         `CurrencyUnit` roster raises the read error. Cache one generation-scoped value when
         `single_value_cache_enabled`. An absolute monotonic `deadline` bounds every page, and
-        expiry raises the deadline error before the next one; only a complete read is cached.
+        expiry raises the deadline error before the next one. Only a complete read is cached.
         """
         stamp = self._generation.stamp()
         if self._single_value_cache_enabled:
@@ -3119,7 +3121,7 @@ class GraphClient:
         *,
         max_bytes: int | None = None,
     ) -> list[str]:
-        """Return entities with data for any requested StatVar. StatVars are chunked by
+        """Return entities with data for any requested `StatVar`. statistical variables are chunked by
         `entities_with_data_variable_chunk_size`. Each POST uses all entities and fetching stops
         once every entity is covered. `max_bytes` applies to each response.
         """
@@ -3144,7 +3146,7 @@ class GraphClient:
     def entities_with_data_by_variable(
         self, variable_dcids: list[str], entity_dcids: list[str], *, deadline: float | None = None
     ) -> dict[str, list[str]]:
-        """Return entity presence per StatVar in one POST under `deadline`."""
+        """Return entity presence per `StatVar` in one POST under `deadline`."""
         if not variable_dcids or not entity_dcids:
             return {}
         body = self._read_observations(
@@ -3268,8 +3270,8 @@ def declared_facet_policy(
 ) -> FacetDefaultPolicy | None:
     """The default facet policy `stat_var` declares through `refs`, the distinct targets of its
     `arc` (`DEFAULT_FACET_ARCS`). The policy names `arc` as its `policy_node`, so a trace
-    records which declaration chose the facet. `None` when the StatVar carries no target, and
-    `None` with an error log, once per process for each StatVar and arc, when it carries
+    records which declaration chose the facet. `None` when the `StatVar` has no target, and
+    `None` with an error log, once per process for each `StatVar` and arc, when it includes
     several, since two defaults decide nothing and the unbound axis takes the deployment
     ranking, as it does without a declaration."""
     if not refs:
@@ -3296,9 +3298,9 @@ def declared_facet_policy(
 def declared_facet_policies(
     arcs_by_dcid: Mapping[str, dict | None],
 ) -> dict[str, dict[str, FacetDefaultPolicy]]:
-    """The default each StatVar of `arcs_by_dcid`, its `->*` arcs, declares on each facet
-    axis (`DEFAULT_FACET_ARCS`, `declared_facet_policy`), by StatVar and then by axis. A
-    StatVar or axis declaring nothing is absent."""
+    """The default each `StatVar` of `arcs_by_dcid`, its `->*` arcs, declares on each facet
+    axis (`DEFAULT_FACET_ARCS`, `declared_facet_policy`), by `StatVar` and then by axis. Omit
+    a `StatVar` or axis without a declaration."""
     declared: dict[str, dict[str, FacetDefaultPolicy]] = {}
     for dcid, arcs in arcs_by_dcid.items():
         axes = {
@@ -3348,7 +3350,7 @@ def parse_arc_targets(
 ) -> dict[str, tuple[ArcTarget, ...]]:
     """Each of `properties` with its distinct targets in first-occurrence order, `()` for a
     missing property. A target is a node `dcid` or a literal `value`, so a node and a literal
-    with the same text are two targets, each with the provenances of its own entries. A
+    with the same text are two targets, each with the provenances of its entries. A
     target's name and types come from its first entry, its provenances from all of them. An
     entry with neither `dcid` nor `value` is dropped, or with `mark_unresolved` is one node
     target `UNRESOLVED_NODE` per property. Entries are read through `_arc_entries`."""
@@ -3441,15 +3443,15 @@ class _InArcFold:
 
 
 def _entry_provenances(entries: Iterable[dict]) -> tuple[str, ...]:
-    """The distinct `provenanceId`s of `entries`, sorted and interned, so the targets a cache
-    holds share one string per provenance. Entries without one add nothing."""
+    """The distinct `provenanceId`s of `entries`, sorted and interned, so cached
+    targets share one string per provenance. Entries without one add nothing."""
     return tuple(sorted({sys.intern(p) for entry in entries if (p := entry.get("provenanceId"))}))
 
 
 def display_name(names: Iterable[str], dcid: str) -> str | None:
     """The one display name of node `dcid` among its `name` values: the greatest by code point,
-    `None` where it has none. The graph keys arcs on provenance, so a node can carry several names
-    in an order the read does not fix; taking the greatest gives the same name whatever the order.
+    `None` where it has none. The graph keys arcs on provenance, so a node can include several names
+    in an order the read does not fix. Taking the greatest gives the same name whatever the order.
     A name equal to the dcid, which some imports assert, an empty name, and `UNRESOLVED_NODE` are
     no name."""
     return max(
@@ -3458,7 +3460,7 @@ def display_name(names: Iterable[str], dcid: str) -> str | None:
 
 
 def label_or_self_name(names: Collection[str], dcid: str) -> str | None:
-    """The `display_name` of node `dcid`, or the dcid itself for a node named only by its own
+    """The `display_name` of node `dcid`, or the dcid itself for a node named only by its
     dcid. `node_label` answers this, and `exists_batch` reads the self-name as evidence the
     node exists."""
     return display_name(names, dcid) or (dcid if dcid in names else None)
@@ -3474,7 +3476,7 @@ def _sent_payload(path: str, payload: dict | None) -> dict | None:
     that dcid once.
 
     A mixer pages a doubled list counting each edge once per copy, so a doubled read is kept
-    only when it is complete in one page (`_carries_token`); a paged or limited read goes as
+    only when it is complete in one page (`_carries_token`). A paged or limited read goes as
     given, and so does every page after the first."""
     if path != NODE_PATH or payload is None:
         return payload
@@ -3501,7 +3503,7 @@ def _carries_token(body: object) -> bool:
 
 def _arc_spec(properties: Sequence[str]) -> str:
     """`"->[p1,p2,...]"`, bracketed for one property too. The dev mixer answers a one-node
-    `->name` read with an empty entry for nodes that hold a name (`country/NGA`), and answers
+    `->name` read with an empty entry for nodes that have a name (`country/NGA`), and answers
     `->[name]` with the name, alone and grouped."""
     for prop in properties:
         reject_unsafe_property_token(prop)
@@ -3558,7 +3560,7 @@ def _facet_select(with_dates: bool) -> list[str]:
 def _observation_get_fixed(
     select: Sequence[str], *, all_dates: bool, domains: tuple[str, ...] | None
 ) -> list[tuple[str, str]]:
-    """The query params every request of one GET observation read carries."""
+    """The query params every request of one GET observation read includes."""
     fixed = [("select", field) for field in select]
     if all_dates:
         fixed.append(("date", ""))

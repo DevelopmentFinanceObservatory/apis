@@ -54,7 +54,7 @@ class GraphDeadlineExceededError(GraphReadError):
 class GraphNotAdvancingError(GraphReadError):
     """A paged read whose `nextToken` repeats, that still reports one at its page cap, or, in
     `node_subjects`, that sees 3 fresh-token pages with no new dcids. Each would page the
-    same way again. `node_subjects` raises a stuck cursor itself; every other case raises
+    same way again. `node_subjects` raises a stuck cursor itself. Every other case raises
     the read's `read_error_cls` from it. `dcid` names the stuck read's dcids, comma-joined
     when it pages several, and `property` its arc expression.
     """

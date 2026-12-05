@@ -9,11 +9,11 @@ from __future__ import annotations
 # Keywords whose text annotates the schema they sit in and never reaches a response body.
 _ANNOTATION_KEYWORDS = frozenset({"description", "title"})
 
-# Keywords holding a map of names to subschemas. The names are wire field names and stay,
+# Keywords with a map of names to subschemas. The names are wire field names and stay,
 # so a field called `description` or `title` keeps its key and its type in the hash.
 _NAMED_SUBSCHEMA_KEYWORDS = frozenset({"properties", "patternProperties", "$defs", "definitions"})
 
-# Keywords holding instance data or a tag mapping. Their values are hashed verbatim, so a
+# Keywords containing instance data or a tag mapping. Their values are hashed verbatim, so a
 # `const` or `enum` value spelled `title` survives.
 _LITERAL_KEYWORDS = frozenset({"enum", "const", "default", "examples", "discriminator"})
 

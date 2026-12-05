@@ -1,25 +1,25 @@
 """The flow family of an elected shape, read from its members.
 
-A family decides how a heading names the roles of a role-bearing series
+A family decides how a heading names the roles of a role-bearing indicator
 (`dfo_platform.roles.role_wording`): "Germany's gross ODA disbursements to Kenya" for
 aid, "Ghana's external debt service owed to China" for debt. Role names cannot decide it,
-because OECD aid StatVars and World Bank IDS StatVars both declare `financingProvider` and
+because OECD aid statistical variables and World Bank IDS statistical variables both declare `financingProvider` and
 `financingRecipient`.
 
-A StatVar the code index holds takes its family from the account its datasets declare
+A `StatVar` the code index has takes its family from the account its datasets declare
 (`code_index.types.DatasetDeclaration.account`): the provider's account reads as aid. The
 datasets are those of the index family the row's provenances assign it
 (`CodeIndex.family_by_dcid`).
 
-A StatVar outside the index is read from its population type and constraint values, which
-the dev graph declares for World Bank IDS series:
+A `StatVar` outside the index is read from its population type and constraint values, which
+the dev graph declares for World Bank IDS indicator:
 
 - IDS flows are `FinancialFlow` with `financialFlowType` `ServicingPayment`,
   `InterestPayment`, `PrincipalRepayment` or `Disbursement`.
 - IDS stocks are `FinancialPosition` with `financialPositionType` `AmountOutstanding`,
   `PrincipalArrears`, `InterestArrears` or `AmountUndisbursed`.
 
-A total and its by-creditor twin carry the same values, so both read in one family.
+A total and its by-creditor twin include the same values, so both read in one family.
 """
 
 from __future__ import annotations
@@ -54,8 +54,8 @@ _DEBT_POSITION_FAMILIES: Final[Mapping[str, FlowFamily]] = {
 
 
 def _declared_account(index: CodeIndex, dcid: str) -> FlowAccount | None:
-    """The account the datasets of `dcid`'s index family declare, or `None` for a StatVar
-    the index does not hold or whose datasets declare different accounts."""
+    """The account the datasets of `dcid`'s index family declare, or `None` for a `StatVar`
+    the index does not have or whose datasets declare different accounts."""
     family = index.family_by_dcid.get(dcid)
     if family is None:
         return None
@@ -89,16 +89,16 @@ def flow_family(
     Args:
         index: the code index whose rows and dataset declarations decide the family.
         population_type: the shape's `populationType` dcid (`Shape.population_type.dcid`).
-        stat_vars: the members' StatVar dcids. When one is an index row, the index
+        stat_vars: the members' `StatVar` dcids. When one is an index row, the index
             decides the family.
         members: each member's constraint values, property dcid to value dcid
-            (`StatVar.constraint_properties`), read when no StatVar is an index row.
+            (`StatVar.constraint_properties`), read when no `StatVar` is an index row.
 
     Returns:
         The shared family. `None` when there are no members, when a member falls in no
         family, when members fall in different families (debt service beside debt
-        disbursements), or when an index row sits beside a StatVar the index does not
-        hold or whose account differs. A renderer reads `None` as
+        disbursements), or when an index row is beside a `StatVar` the index does not
+        contain or whose account differs. A renderer reads `None` as
         `GENERIC_ROLE_WORDING`.
     """
     accounts = {_declared_account(index, dcid) for dcid in stat_vars}
