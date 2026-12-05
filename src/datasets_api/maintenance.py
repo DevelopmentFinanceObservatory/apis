@@ -455,6 +455,13 @@ axis. Each root's options are then written as the analysis route writes a reques
 empty, and `groupby.by` sorted, every other member of options the route's request cannot say
 kept as stored.
 
+Roots that then hold one record are made one root, numbered by the first root holding each
+record (`recipe_store.merged_recipe`), as the analysis route merges them before it numbers a
+tree (`analysis.merged_roots`); the merge moves the replay key alone. A row at schema version 2
+that lists one record twice, as the route stored a tree reading one frame through two request
+roots before it merged them, is left as it is: a run of its tree writes the merged recipe, which
+`recipe_store.names_same_recipe` reads as the same recipe, so the run answers the stored row.
+
 Every tree is rewritten to the canonical form the analysis route stores
 (`recipe_store.canonical_recipe`): its `anchor_roots` on its top node alone, each `{"frame",
 "root"}`, and its roots numbered as the route numbers them. A top node naming `anchor_roots`
@@ -876,6 +883,7 @@ from datasets_api.recipe_store import (
     constant_without_basis,
     form_faults,
     form_refusal,
+    merged_recipe,
     recipe_hashes,
     side_without_basis,
     states_scope,
@@ -6379,7 +6387,8 @@ def _normalised_recipe(
     """`recipe` with each mint-record copy judged (`_with_rendering_marks`), read from its
     options as stored, then each root's request rewritten as the analysis route writes it
     (`_with_canonical_roots`), each scope that is a fixed point of its root's spec cleared
-    (`_with_cleared_scopes`), its tree given the canonical form (`_with_anchor_roots`), and
+    (`_with_cleared_scopes`), the roots that then hold one record made one root
+    (`recipe_store.merged_recipe`), its tree given the canonical form (`_with_anchor_roots`), and
     each pin of a constant-price unit without its basis given its roots' basis, or the basis
     `bases` names for it where they cannot (`_basis_pinned`). The pair-wide basis in `bases`
     settles the pins no named basis settles only when it is a candidate of every one."""
@@ -6388,7 +6397,7 @@ def _normalised_recipe(
     cleared, unverified = _with_cleared_scopes(
         marked if rooted is None else rooted, scope_verified=scope_verified
     )
-    anchoring = _with_anchor_roots(dict(cleared))
+    anchoring = _with_anchor_roots(dict(merged_recipe(cleared)))
     rewritten = dict(anchoring.recipe)
     given = dict(bases or {})
     wide = given.pop(None, None)

@@ -3537,7 +3537,9 @@ def _marked(planned: PlannedRoot, resolved: ResolvedRoot) -> ResolvedRoot:
 
 
 def _with_roots(node: Any, index: Mapping[int, int]) -> Any:
-    """The working node `node` with each root renumbered by `index`."""
+    """The working node `node` with each root renumbered by `index`, and its anchor roots
+    naming each renumbered root once, in the order first named, as `recipe_store.merged_recipe`
+    renumbers a stored recipe's."""
     if not isinstance(node, Mapping):
         return node
     if "root" in node:
@@ -3547,26 +3549,38 @@ def _with_roots(node: Any, index: Mapping[int, int]) -> Any:
         slot: _with_roots(child, index) for slot, child in node["inputs"].items()
     }
     if _ANCHOR_ROOTS in node:
-        renumbered[_ANCHOR_ROOTS] = [_with_roots(child, index) for child in node[_ANCHOR_ROOTS]]
+        anchors: list[Any] = []
+        named: set[int] = set()
+        for child in node[_ANCHOR_ROOTS]:
+            anchor = _with_roots(child, index)
+            if isinstance(anchor, Mapping) and "root" in anchor:
+                if anchor["root"] in named:
+                    continue
+                named.add(anchor["root"])
+            anchors.append(anchor)
+        renumbered[_ANCHOR_ROOTS] = anchors
     return renumbered
 
 
 def merged_roots[R: ResolvedRoot](
-    working: dict[str, Any], resolved: Sequence[R], planned: Sequence[PlannedRoot]
+    working: dict[str, Any], resolved: Sequence[R]
 ) -> tuple[dict[str, Any], list[R]]:
-    """`working` and `resolved`, planned as `planned`, with the roots planned from one request
-    root that resolved to one record made one root. A root reached under two sets of path
-    words is planned twice (`_Plan.root`), and reads one frame when the words imply the same
-    rendering, as they do for a root of one `StatVar`, so the recipe, its ids and the rows read
-    are those of a tree naming the root once. Two request roots that resolve alike stay two.
-    A merged root keeps the first `sum_refused` among those it merges, with the `by` it is
-    logged with (`sum_refused_by`), and names `stat_var` when any of them did
-    (`ResolvedRoot.stat_var_named`)."""
+    """`working` and `resolved` with the roots that resolved to one record made one root,
+    numbered by first reach. The record names the frame read, its dataset version and its
+    mint options, so two roots containing one record read one frame: one request root reached
+    under two sets of path words (`_Plan.root`) whose words imply one rendering, as they do
+    for a root of one `StatVar`, two request roots listing the same `columns` or `groupby.by`
+    in another order, a sum read for the steps beside the same sum stated, a stated
+    rendering beside a stored recipe's root, or a Spec root beside the version it reads. The
+    recipe, its ids and the rows read are then those of a tree naming the root once, however
+    the request spells it. A merged root keeps the first `sum_refused` among those it
+    merges, with the `by` it is logged with (`sum_refused_by`), and names `stat_var` when any
+    of them did (`ResolvedRoot.stat_var_named`)."""
     index: dict[int, int] = {}
     kept: list[R] = []
-    first: dict[tuple[str, bytes], int] = {}
-    for at, (root, plan) in enumerate(zip(resolved, planned, strict=True)):
-        key = _merge_key(root, plan)
+    first: dict[bytes, int] = {}
+    for at, root in enumerate(resolved):
+        key = _merge_key(root)
         if key not in first:
             first[key] = len(kept)
             kept.append(root)
@@ -3584,10 +3598,9 @@ def merged_roots[R: ResolvedRoot](
     return _with_roots(working, index), kept
 
 
-def _merge_key(root: ResolvedRoot, planned: PlannedRoot) -> tuple[str, bytes]:
-    """What `merged_roots` makes one root by: the request root `root` was planned from and the
-    record it resolved to."""
-    return _root_key(planned.root), rfc8785.dumps(dict(root.record))
+def _merge_key(root: ResolvedRoot) -> bytes:
+    """What `merged_roots` makes one root by: the record `root` resolved to."""
+    return rfc8785.dumps(dict(root.record))
 
 
 def locate_roots(
@@ -4116,7 +4129,7 @@ def compute_analysis(
     """
     working, roots = plan_roots(request, source=source, bounds=bounds)
     resolved = resolve_roots(roots, source=source, latest=request.latest, trace_id=trace_id)
-    working, resolved = merged_roots(working, resolved, roots)
+    working, resolved = merged_roots(working, resolved)
     located = locate_roots(resolved, source=source, cap=bounds.max_root_rows)
     with permit(run_price(working, located, bounds=bounds, ledger=None)):
         computed = _evaluated(
@@ -4241,7 +4254,7 @@ def prepare_analysis(
         working, roots = plan_roots(request, source=source, bounds=bounds, stores_answer=True)
         working, roots = _read_anchors_only(working, roots)
         resolved = resolve_roots(roots, source=source, latest=request.latest, trace_id=trace_id)
-        working, resolved = merged_roots(working, resolved, roots)
+        working, resolved = merged_roots(working, resolved)
     latest = request.latest is True
     with phase("request_key"):
         key = request_key(
@@ -4799,8 +4812,10 @@ resolves it reading a column or rendering (`_staged_roots`)."""
 
 
 def _needed_key(needed: RenderNeeded, planned: PlannedRoot) -> tuple[object, ...]:
-    """What makes two roots a render resolves one root of the run: the request root they were
-    planned from and the rendering of the version they render, which makes one record
+    """What makes two roots a render resolves one rendering: the request root they were
+    planned from and the rendering of the version they render. Each such root is made in
+    memory on its own (`_made_in_memory`), so roots of two request roots are counted and
+    priced apart even when their renderings make one record, which the run reads once
     (`_merge_key`). Roots whose options wait on their version's statistical variables (`StatVarsNeeded`)
     are keyed by the request root and the version alone, and counted once with the fewest rows
     the records say the root can be read with (`StatVarsNeeded.rows`), so the bound before any
@@ -4830,7 +4845,7 @@ def _bounded(staged: Sequence[_Staged], *, cap: int) -> None:
             key = _needed_key(held, planned)
             rows[key] = max(rows.get(key, 0), held.rows)
         else:
-            rows.setdefault(_merge_key(held, planned), held.rows or 0)
+            rows.setdefault((_merge_key(held),), held.rows or 0)
     recorded = sum(rows.values())
     if recorded > cap:
         raise AnalysisTooLarge(ceiling_kind="analysis_root_rows", count=recorded, cap=cap)
@@ -4877,7 +4892,7 @@ def _verification_ask(
             if known is None or (known.held, known.rows) < (read.held, read.rows):
                 reads[key] = read
         else:
-            reads.setdefault(_merge_key(held, planned), *root_reads([held]))
+            reads.setdefault((_merge_key(held),), *root_reads([held]))
     return pricing.analysis(
         roots=list(reads.values()),
         steps=tree_steps(working, _staged_rows(working, staged)),
@@ -5020,9 +5035,9 @@ def _read_needed(
 
 def _distinct_roots(located: Sequence[tuple[PlannedRoot, LocatedRoot]]) -> list[LocatedRoot]:
     """`located`, the roots `merged_roots` makes one read once, in the order first met."""
-    first: dict[tuple[str, bytes], LocatedRoot] = {}
-    for planned, root in located:
-        first.setdefault(_merge_key(root, planned), root)
+    first: dict[bytes, LocatedRoot] = {}
+    for _, root in located:
+        first.setdefault(_merge_key(root), root)
     return list(first.values())
 
 
@@ -5360,9 +5375,7 @@ def _computed_under(
             unavailable=unavailable,
         )
         return None
-    working, merged = merged_roots(
-        working, [root for _, root in located], [planned for planned, _ in located]
-    )
+    working, merged = merged_roots(working, [root for _, root in located])
     frames = _read_every_root(
         merged, source=source, cap=bounds.max_root_rows, unavailable=unavailable
     )

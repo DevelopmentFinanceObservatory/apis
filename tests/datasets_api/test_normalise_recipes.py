@@ -2662,7 +2662,7 @@ def _top_anchor_frames(row: dict[str, Any]) -> list[str]:
         ("rolling-over-derived-rolling", [AID_V1, AID_V2]),
         # The derived root's stated anchors, the second version outside its tree included,
         # and the path over the first version.
-        ("stated-anchors-over-derived", [AID_V1, AID_V1, AID_V2]),
+        ("stated-anchors-over-derived", [AID_V1, AID_V2]),
     ],
 )
 def test_a_tree_over_a_derived_rolling_root_anchors_each_rolling_path(
@@ -2690,11 +2690,42 @@ def _routed_after(stores: Stores, write: Any) -> dict[str, Any]:
     return row
 
 
+def _apart(recipe: dict[str, Any]) -> dict[str, Any]:
+    """`recipe` as the route stored it while it kept apart the roots of one record that two
+    request roots read: each input reach after the first of a root reads a copy of it, which
+    the top node's anchor roots name beside the root wherever they name the root, numbered
+    by the route's walk."""
+    roots = list(recipe["roots"])
+    reached: set[int] = set()
+    copies: dict[int, list[int]] = {}
+
+    def split(node: dict[str, Any]) -> dict[str, Any]:
+        if "root" in node:
+            if node["root"] not in reached:
+                reached.add(node["root"])
+                return node
+            roots.append(roots[node["root"]])
+            copies.setdefault(node["root"], []).append(len(roots) - 1)
+            return {**node, "root": len(roots) - 1}
+        slots = sorted(node["inputs"], key=lambda slot: (slot != "frame_ref", slot))
+        return {**node, "inputs": {slot: split(node["inputs"][slot]) for slot in slots}}
+
+    tree = split(recipe["tree"])
+    if "anchor_roots" in tree:
+        tree["anchor_roots"] = [
+            {**anchor, "root": root}
+            for anchor in tree["anchor_roots"]
+            for root in (anchor["root"], *copies.get(anchor["root"], ()))
+        ]
+    return dict(recipe_store.canonical_recipe({**recipe, "tree": tree, "roots": roots}))
+
+
 def _inner_anchored(row: dict[str, Any], inner: list[int]) -> dict[str, Any]:
     """`row`'s recipe as the route stored it while it kept a derived root's anchor roots on
-    the derived root's node, `inner` the roots they named, and its roots numbered by a walk
-    reaching them there: the top node names none."""
-    recipe = {key: value for key, value in row["recipe"].items() if key not in _HASHES}
+    the derived root's node, and the roots of one record two request roots read apart
+    (`_apart`), `inner` the roots they named, and its roots numbered by a walk reaching them
+    there: the top node names none."""
+    recipe = _apart({key: value for key, value in row["recipe"].items() if key not in _HASHES})
     roots = recipe["roots"]
     tree = {key: value for key, value in recipe["tree"].items() if key != "anchor_roots"}
     derived = tree["inputs"]["frame_ref"]
@@ -3261,8 +3292,9 @@ def _legacy_and_canonical(stores: Stores, legacy: str) -> tuple[dict[str, Any], 
     """A route-stored canonical row and the body a writer from before the canonical form
     sends for its frame: `anchorless`, a rolling tree naming no anchor roots,
     `inner-anchored`, a derived root's anchors on its node and roots numbered there, out of
-    the route's walk order, or `doubled-anchors`, the canonical form at version 2 with its top
-    anchor roots naming its first root twice."""
+    the route's walk order, or `apart`, the canonical form with its anchors hoisted and the
+    roots of one record two request roots read kept apart, as the route stored it before it
+    merged them, so the hoist ran before the merge."""
     if legacy == "anchorless":
         canonical = _routed(stores, {"tree": _RANKED})
         body = {key: value for key, value in canonical["recipe"].items() if key not in _HASHES}
@@ -3272,10 +3304,9 @@ def _legacy_and_canonical(stores: Stores, legacy: str) -> tuple[dict[str, Any], 
         return canonical, {**body, "normal_form_hash": normal, "replay_key": key}
     _hold_aid(stores)
     canonical = _routed_after(stores, _ROUTE_WRITES["stated-anchors-over-derived"])
-    if legacy == "doubled-anchors":
-        body = copy.deepcopy({k: v for k, v in canonical["recipe"].items() if k not in _HASHES})
-        first, *others = body["tree"]["anchor_roots"]
-        body["tree"]["anchor_roots"] = [first, first, *others]
+    if legacy == "apart":
+        body = _apart({k: v for k, v in canonical["recipe"].items() if k not in _HASHES})
+        assert recipe_store.form_faults(body) == []
         normal, key = _hashes(body)
         return canonical, {**body, "normal_form_hash": normal, "replay_key": key}
     body = _inner_anchored(canonical, [0, 2])
@@ -3283,7 +3314,7 @@ def _legacy_and_canonical(stores: Stores, legacy: str) -> tuple[dict[str, Any], 
     return canonical, body
 
 
-@pytest.mark.parametrize("legacy", ["anchorless", "inner-anchored", "doubled-anchors"])
+@pytest.mark.parametrize("legacy", ["anchorless", "inner-anchored", "apart"])
 @pytest.mark.parametrize("stored_form", ["canonical", "legacy"])
 def test_a_legacy_and_a_canonical_write_of_one_recipe_meet_in_either_order(
     legacy: str, stored_form: str
