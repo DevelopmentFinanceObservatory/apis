@@ -14,8 +14,8 @@ and fact summary are minted under it, whichever release the stored revision was 
 The stored payload is not read, so a revision whose payload shape an older release wrote
 renders too.
 
-The stored select binds the target frame by `assembler.rolling.StoredSelect`'s rules, so a
-observation group the target no longer holds is dropped and named where a write refuses it.
+The stored select binds the target frame by `assembler.rolling.StoredSelect`'s rules, so an
+observation group absent from the target is dropped and named where a write refuses it.
 
 `render_component` does not decide whether the target frame may stand in for the stored one.
 The caller accepts the frame first. `render_on_frame` is the shared core that
@@ -122,7 +122,7 @@ def render_on_frame(
             return None
 
     # An empty patch merges to the stored intent. `merge_intent` refuses a patch naming the
-    # create-only `type` or `frame_ref`, which the stored intent holds.
+    # create-only `type` or `frame_ref`, which the stored intent contains.
     candidate = _build_candidate(
         patch={},
         current=record,

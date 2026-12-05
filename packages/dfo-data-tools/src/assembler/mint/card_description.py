@@ -11,8 +11,8 @@ source by its dcid, a `description.sources[].ref` (`assembler.mint.source_refs`)
 computed version whose rows name no source was computed from the inputs its variable was
 computed from (`description.blocks.drawn_inputs`): the card's description lists the sources
 those inputs' records credit (`ResolvedFrame.input_records`) and then those inputs as sources,
-its citation line names those sources, and the observation group names the first of those inputs whose id
-the record knows. The version's caveats reach it through its record. The card adds caveats only for facts
+its citation line names those sources, and the observation group names the first input whose id
+appears in the record. The version's caveats reach it through its record. The card adds caveats only for facts
 about its selection: the observation group a rolling card leaves out make `coverage_gap` caveats on its
 `select` step, at the period they have no value at, one per set of entities they are about,
 naming those entities and the variables left out for them, which the composer words. A caveat
@@ -23,7 +23,7 @@ card that leaves out the change its intent asks for (`MintedComponent.change_lef
 
 A card over a version with no record, a card naming a source with no dcid and no input to
 name in its place, a source card listing no source and a note narration have no description.
-Nor does a card whose observation group name no source where the record knows no input id, as on an
+Nor does a card whose observation group names no source when the record has no input id, as on an
 `ops_` version published without steps, or where another observation group names the source the frame
 cites first, which provenance names those observation groups by (`assembler.mint.provenance`); its
 provenance lists every source the frame cites.
@@ -214,10 +214,10 @@ def _lead_periods(minted: MintedComponent, *, member: str) -> dict[str, frozense
 
 
 def _computed_from(record: DescriptionRecord, selection: SelectionFacts | None) -> str | None:
-    """The id an observation group naming no source of its names: of the first input the observation group the
-    card draws were computed from (`description.blocks.drawn_inputs`), which its description
-    lists, else of the version's first, whose id the record knows. `None` for a dataset
-    version or where no such input id is known."""
+    """Return the first eligible input ID for the card. With a selection, use only inputs
+    from drawn groups without a source (`description.blocks.drawn_inputs`). Without a
+    selection, use the version's input list. Return `None` for a dataset version or when
+    no eligible input has an ID."""
     if record.computed is None:
         return None
     inputs = record.computed.inputs if selection is None else drawn_inputs(record, selection)
@@ -225,15 +225,12 @@ def _computed_from(record: DescriptionRecord, selection: SelectionFacts | None) 
 
 
 def _left_out_caveats(left_out: LeftOut, *, drawn_variables: Set[str]) -> list[CaveatFact]:
-    """The `coverage_gap` caveats on the card's selection for the observation group a rolling card leaves
-    out at `left_out.period`: one per set of variables left out, naming them by bare dcid and
-    the entities they are left out for, in the order the observation group first name them.
+    """Return `coverage_gap` caveats for groups left out at `left_out.period`. Group by
+    omitted variables, using bare dcids, and list the affected entities in encounter order.
 
-    an observation group's entities are the values of its dimensions other than the variable and the facets.
-    Entities whose left-out variables are every variable in `drawn_variables`, or whose observation group
-    name no variable, are left out whole, and their caveat names no variable. an observation group naming
-    neither a variable nor an entity, such as a unit value the frame has no row in, is named
-    by its facet values."""
+    Entity values come from dimensions other than the variable and facets. Omit variable
+    names when a group names none or when the entity is missing from every drawn variable.
+    For a group with neither variable nor entity, name its facet values."""
     facets = facet_dimension_names()
     variables_by_entities: dict[tuple[str, ...], list[str | None]] = {}
     for one in left_out.series:

@@ -28,9 +28,9 @@ Each drawn observation group includes:
   recorded for the row reaches it (`assembler.mint.provenance.drawn_partial_entries`). The
   points the card draws are the periods its builder drew for the observation group
   (`assembler.mint.dispatch.MintedComponent.drawn_periods`), the same the card shows and its
-  export holds, such as an entity-mode bar chart's one shared period. For a stat card they
+  export includes, such as an entity-mode bar chart's one shared period. For a stat card they
   narrow to its headline period (`with_card_description`), so its lead states the headline
-  figure or none. an observation group the card draws no point of, such as a line chart's observation group holding
+  figure or none. An observation group with no drawn point, such as a line chart's group with
   no value in its window, has none.
 
 The facts also name the frame's entity-role columns (`assembler.bind.role_columns`), whose
@@ -319,7 +319,7 @@ def _unit_side(*, part: object, labels: Mapping[str, str]) -> SimpleUnit | Varia
 
 def _simple_unit(*, part: object, labels: Mapping[str, str]) -> SimpleUnit:
     """Maps a unit ref or a converted unit `{currency, prices, base_year?, deflation_basis?}`
-    to a `SimpleUnit`. A ref keeps the frame's label where it has one. A converted unit names
+    to a `SimpleUnit`. A ref uses the frame's label where available. A converted unit specifies
     its ISO 4217 `currency`, and keeps `prices` and any `base_year` and `deflation_basis`."""
     if isinstance(part, str):
         return SimpleUnit(ref=part, label=_label(ref=part, labels=labels))

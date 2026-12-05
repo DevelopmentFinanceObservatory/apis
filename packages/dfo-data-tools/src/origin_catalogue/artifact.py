@@ -9,7 +9,7 @@ them with `publish_build`. Dfo-apis loads the published build with
   `licence` (`{type, label, url}`, each member a string or null).
 - `dfo_variables.parquet`: one `variable` column (about 22,000 rows).
 - `base_variables.parquet`: `variable`, `provenances` (the admitted base
-  provenances holding it) and `places`, a little-endian bitset over the scan
+  provenances that contain it) and `places`, a little-endian bitset over the scan
   places, `ceil(len(scan_places) / 8)` bytes wide (up to about 160,000 rows).
 - `provenance_places.parquet`: `provenance` and `places`, the scan places
   where the provenance has a base variable, as the same bitset (one row
@@ -68,9 +68,9 @@ tables' shape:
 - `dfo_arcs.parquet`, `base_arcs.parquet`, `schema_arcs.parquet` and
   `walk_arcs.parquet`: one row per node, `node` and `arcs`, row numbers into
   `arc_targets.parquet`. An empty `arcs` has the node empty. The first two
-  hold listed DFO and base variables, the third the schema nodes their arcs
-  depend on, and the fourth the subjects of the walk pages none of the three
-  holds, with the denominators their arcs name.
+  list DFO and base variables, the third the schema nodes their arcs
+  depend on, and the fourth lists subjects of walk pages absent from all three,
+  with the denominators named by their arcs.
 - `arc_targets.parquet`: one row per distinct arc target, with the columns
   of `un_arcs.parquet` and `label`, the label of the node the row names
   (`ArcTables.labels`), null for a literal and for a node with no name.
@@ -417,7 +417,7 @@ def encode_build(
     being encoded. The manifest records each file's SHA-256. Refuses, with
     `CatalogueArtifactError`, arc tables that disagree with the variables
     `tables` lists (`_check_arc_scope`) and walk pages whose subjects the arc
-    tables do not hold (`_check_walk_pages`)."""
+    tables do not contain (`_check_walk_pages`)."""
     if built_at.tzinfo is None:
         raise ValueError(f"built_at {built_at!r} has no UTC offset")
     label = f"build {build_id!r} before publication"
@@ -597,7 +597,7 @@ def _check_arc_scope(tables: CatalogueTables, arcs: ArcTables, *, label: str) ->
     resolver index names, so a `base` node may be any node admission admits. A `dfo` or
     `base` node must not be one admission refuses, a withheld variable that is not DFO's,
     whose arcs would reach the family summaries. A `schema` node must not be listed. Every
-    listed variable must be held by the `dfo` or `base` table, so none reads live."""
+    listed variable must appear in the `dfo` or `base` table, so none reads live."""
     listed = tables.dfo_variables | tables.base_variables.keys()
     refused = tables.withheld_variables - tables.dfo_variables
     for name, outside in (
@@ -1025,7 +1025,7 @@ def load_catalogue(
     file, a manifest of another format or build, a table whose rows disagree
     with the manifest's counts, UN tables whose row counts or agency counts
     disagree with the manifest's, a file whose SHA-256 the manifest does not
-    record, arc tables whose row counts disagree with the manifest's, that hold
+    record, arc tables whose row counts disagree with the manifest's, that list
     a node outside their scope or that have no row for a listed variable
     (`_check_arc_scope`), tables breaking
     `CatalogueTables`', `UnMirror`'s or `ArcTables`' invariants, family
@@ -1190,7 +1190,7 @@ for UN entries."""
 @dataclass(frozen=True, slots=True)
 class BuildUnTables:
     """One build directory's UN rows, the card facts and documentation facts
-    it holds for their entries (none before format 7), the places the UN
+    it records for their entries (none before format 7), the places the UN
     front door refused it, and its UN tables, with the build's id and
     format."""
 

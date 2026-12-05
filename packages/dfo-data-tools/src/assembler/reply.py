@@ -404,7 +404,7 @@ def _order_entry(
     `period` is the period the draw ranked at, `assembler.order.order_period` over the
     payload's points, and `detail` is null when the draw ranked as the intent asked. Otherwise
     `detail` says what the draw did instead: a render whose stated period no drawn observation group
-    holds ranks at the fallback period. A table whose observation group are in more than one unit
+    has ranks at the fallback period. A table whose observation groups are in more than one unit
     (`mixed_units`, `assembler.order.units_differ`) or whose observation groups have no value is drawn
     unranked, with `period` null. The payload has exactly the drawn observation group, so a write and
     a readback agree."""
@@ -586,12 +586,12 @@ def _table_series_entry(
 
 
 def _table_row_label(*, dimensions: Mapping[str, object], role_keys: Sequence[str]) -> str:
-    """`bind._label`'s rule, replayed over a stored table row's own
+    """`bind._label`'s rule, replayed over a stored table row's
     `dimensions` map: the label-mapped value of every entity-role
     dimension the row includes (`role_keys`, already excluding `stat_var`
     and the facet-identity columns and already sorted into the same order
     `bind._label` joins in), joined with `" / "`. Falls back to the row's
-    own `stat_var` value when it has no entity-role dimension.
+    `stat_var` value when it has no entity-role dimension.
     `assembler.mint.builders`'s table `dimensions` values are already
     label-mapped, so no further lookup against `ResolvedFrame.labels` is
     needed here."""

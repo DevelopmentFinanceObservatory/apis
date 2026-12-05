@@ -135,8 +135,8 @@ class Dependency(StrEnum):
 class GateFinding:
     """A deterministic failure. `examples` has a few of the rows or ids at fault, sorted.
     A finding raised for a step's coded refusal includes that step's code in `detail_code`
-    and its first offending rows in `rows` (`PlatformRefusal.detail_code`, `.rows`), at most
-    as many as `examples` holds, with `rows_omitted` counting the rest: the refusal's rows past
+    and its first offending rows in `rows` (`PlatformRefusal.detail_code`, `.rows`), up to
+    the gate's example limit. `rows_omitted` counts the refusal's rows past
     that cut and the rows it left out itself (`PlatformRefusal.omitted`). Any other finding
     leaves `detail_code` `None`, `rows` empty and `rows_omitted` zero."""
 
@@ -716,7 +716,7 @@ def check_blind_spots(
     origin: ReleaseOrigin, *, parts: PlatformParts, graph: FamilyReader
 ) -> GateResult:
     """Finds the variables a member walk over the release's reader may miss
-    (`ReleaseOrigin.holds_family`) in a family the release holds, one of the five-tuples of its
+    (`ReleaseOrigin.holds_family`) in a family the release includes, one of the five-tuples of its
     DFO variables (`release_five_tuples`).
 
     A StatisticalVariable the release's edges declare with no observation in its indicator
@@ -814,7 +814,7 @@ def unlisted_candidates(
     graph: FamilyReader, five_tuple: FiveTuple, *, listed: Collection[str]
 ) -> tuple[tuple[str, ...], bool]:
     """The variables of `five_tuple` that `graph`'s reverse read finds and `listed` does not
-    hold: each subject of the walk's reverse query, up to `DEFAULT_SUBJECT_CEILING`, whose
+    include: each subject of the walk's reverse query, up to `DEFAULT_SUBJECT_CEILING`, whose
     five-tuple arcs match `five_tuple` exactly. Also whether the read stopped at that
     ceiling, leaving subjects unread."""
     if five_tuple.measured_property is None:

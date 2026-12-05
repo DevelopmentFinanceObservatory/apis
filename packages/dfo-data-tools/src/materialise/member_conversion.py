@@ -92,8 +92,7 @@ def _is_iso_currency(currency: str) -> bool:
 
 
 def _natively_satisfied(unit_request: UnitRequest, *, native_iso: str | None) -> bool:
-    """Whether a current-price request identifies the native currency itself, which needs no
-    conversion."""
+    """Whether a current-price request identifies the native currency and does not require conversion."""
     return (
         unit_request.prices == "current"
         and _is_iso_currency(unit_request.currency)
@@ -484,8 +483,8 @@ def omit_unmapped_rows(
 def without_unmapped(
     plan: MemberConversionPlan | None, table: pa.Table, currencies: EntityCurrencies | None
 ) -> pa.Table:
-    """`table` less the rows binding, on a role-shaped target's role, an entity `currencies`
-    holds as unmapped (`omit_unmapped_rows`). `table` itself when `currencies` names none."""
+    """`table` without rows whose role-shaped target role has an unmapped entity currency
+    (`omit_unmapped_rows`). Returns `table` unchanged when `currencies` names none."""
     if plan is None or plan.graph_role is None or currencies is None or not currencies.unmapped:
         return table
     unmapped = pa.array(currencies.unmapped, type=pa.string())
@@ -771,7 +770,7 @@ def require_decision_coverage(
     rate_cache: RateTableCache | None,
     deadline: float | None = None,
 ) -> DecisionCoverage:
-    """Raise the refusal converting the rows `served` holds under `decision` raises, before
+    """Raise the refusal that converting rows in `served` under `decision` would raise, before
     any row is read, or return what the conversion keeps.
 
     A role-shaped target resolves the currency of every entity the blocks bind on its role
@@ -780,8 +779,8 @@ def require_decision_coverage(
     `rate_cache` whenever any block was served, even when every row was dropped, as a read
     loads them for any role-shaped member, so a table that fails to load refuses here as it
     refuses the read. The remaining terms go to `convert.require_conversion_coverage`, the
-    lookup `convert_member_marked` itself runs, and a term missing its deflator keeps no
-    row there. A block left with no entity on that role keeps no
+    lookup `convert_member_marked` itself runs, and a term missing its deflator drops its
+    row there. A block left with no entity on that role also drops its
     row. Dropping an entity is exact for a block of one row; in a block of several, an
     entity on another role keeps its year even when its rows paired it only with dropped
     entities, so such a block can over-check.

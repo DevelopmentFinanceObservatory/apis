@@ -41,7 +41,7 @@ _UNATTRIBUTED_SOURCE_ID = "src_unattributed"
 _UNATTRIBUTED_SOURCE_NAME = "Unattributed source"
 _DERIVED_SPEC_PREFIX = "ops_"  # a derived frame's spec id, its recipe's roots cited on it
 # The envelope requires a non-empty `licence`. This states that the graph
-# declares no licence for the source. It names no licence of its own.
+# declares no licence for the source. It names no licence belonging to it.
 _LICENCE_NOT_STATED = "Not stated"
 
 # Maps materialiser warning codes to the envelope vocabulary.
@@ -205,7 +205,7 @@ class _RefField:
     card, and the noun, one and many, that counts them when no name fits. A field `with_years`
     is `{count, entities}`, each entity a `{ref, years}` (`datasets_api.manifest_models.
     CountedEntityYearsModel`); any other is `{count, refs}` (`CountedRefsModel`). A field of
-    `provenance` refs holds provenances, which a card names as a source citation does
+    `provenance` refs list provenances, which a card names as source citations do
     (`warned_provenance_refs`), not entities, members or observation group."""
 
     key: str
@@ -468,7 +468,7 @@ def drawn_partial_entries(
     *, resolved_frame: ResolvedFrame, rows: Sequence[Mapping[str, object]] | None
 ) -> list[Mapping[str, object]] | None:
     """The `partial` entries of the frame's version record (`recorded_incomplete_after`) that a
-    row the card draws, of `rows` or else the whole frame's, reaches: a row whose own
+    row the card draws, from `rows` or else the whole frame, reaches: a row whose
     `provenance` and `stat_var` cells the entry names, and whose period reaches the entry's
     `partial_period` (`materialise.partial_period.reaches`). A row with no `provenance` cell is
     named by an entry with none. `unmarked` and `unknown` entries are never drawn partial.
@@ -504,7 +504,7 @@ def _partial_period(
     *, resolved_frame: ResolvedFrame, rows: Sequence[Mapping[str, object]] | None
 ) -> bool:
     """Whether a row the card draws reaches a partial period its version recorded for the row's
-    own cells (`drawn_partial_entries`), so the card has only part of that source's data
+    cells (`drawn_partial_entries`), so the card has only part of that source's data
     there. A version that recorded nothing reads as complete."""
     return bool(drawn_partial_entries(resolved_frame=resolved_frame, rows=rows))
 
@@ -537,7 +537,7 @@ def _build_provenance(
 ) -> dict[str, object]:
     """The provenance of a card drawn from `resolved_frame`, citing `sources`. The citation
     routes through the DFO as the steps known to have made the card's numbers decide
-    (`description.citation.figures_processed`): the version's, then the card's own
+    (`description.citation.figures_processed`): the version's, then the card's
     `card_steps`. `freshness.partial_period` judges the rows the card draws, `drawn`
     (`drawn_rows`), or the whole frame's for `None`."""
     manifest = resolved_frame.manifest

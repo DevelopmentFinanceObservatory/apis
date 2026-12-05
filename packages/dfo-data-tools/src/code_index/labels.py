@@ -224,7 +224,7 @@ def family_label(
     measure changes between its periods (the OECD headline). A stacked composite of one
     component reads a cut of one table's rows, so its measure label names the cut by the
     declaration's `measure_noun`, as a sentence does ("... (bilateral flows)" for DAC2a's
-    bilateral destinations), and its declaration label, the table's own, adds nothing
+    bilateral destinations), and its declaration label, the table's, adds nothing
     unless no measure label leads. Returns `None` when neither part has a label. The
     presentation door labels a collapsed family's `dcid:<spec_id>` ref with this, and the
     datasets door's `stat_vars_summed` warning includes the same string as `stat_var_label`.
@@ -337,7 +337,7 @@ def index_family_label(
 def held_codes(
     index: CodeIndex, values: Mapping[str, Collection[str]]
 ) -> frozenset[tuple[str, str]]:
-    """The `(property, code)` pairs an indicator holds when `values` gives each property the
+    """The `(property, code)` pairs an indicator uses when `values` gives each property the
     values its rows or binding include: per property, the codes of `index` that every one of
     its values is, or sits below (`CodeRow.parent`). A set of adaptation-only and
     mitigation-only objectives has `ClimateChangePolicyObjective` alone. A partition
@@ -395,7 +395,7 @@ def bound_code_label(
     index: CodeIndex,
     members: Collection[str] | None = None,
 ) -> PartitionLabelMatch:
-    """`match` renamed by the code `bound` holds alone on a system whose bound code identifies the
+    """`match` renamed by the code `bound` maps to on a system whose bound code identifies the
     measure (`CodeSystemDeclaration.bound_code_names_measure`). The label becomes the code's
     short name (`CodeRow.short_name`), the named values that code alone, and the definition
     the code's. `bound` maps each property to the refs its binding or row has.

@@ -420,7 +420,7 @@ def enrichment_unavailable_warning(*, column: str, count: int) -> EnrichmentUnav
 def _cell_sort_key(cell: object) -> tuple:
     """A lightweight local collation for reshape output row order --
     independent of the grammar's `cell_sort_key` (imported nowhere in
-    this module). Once a table has been reshaped it is no longer a `Frame`,
+    this module). A reshaped table is not a `Frame`,
     and no reshape output's row order includes identity meaning (see the
     module docstring). `None` sorts first. Every other cell sorts by `str(cell)`.
     """
@@ -1779,7 +1779,7 @@ class DecodePlan:
 @dataclass(frozen=True)
 class GroupbyPlan:
     """One `groupby_sum` invocation's parameters, everything but `table`
-    and `classification` -- `apply_reshapes` supplies those from its own
+    and `classification` -- `apply_reshapes` supplies those from its
     inputs.
     """
 
@@ -1893,7 +1893,7 @@ def enrichment_qualifies(entity_column: str, field_name: str) -> bool:
 @dataclass(frozen=True)
 class PivotPlan:
     """One `pivot` invocation's parameters, everything but `table` and
-    `classification` -- `apply_reshapes` supplies those from its own
+    `classification` -- `apply_reshapes` supplies those from its
     inputs, the same way it does for `GroupbyPlan`.
     """
 

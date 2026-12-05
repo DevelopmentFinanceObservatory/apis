@@ -316,7 +316,7 @@ def _served_concepts(
 
     Raises `IndexFormatError` where a concept id repeats, a concept states a code system
     twice, two concepts bind the same codes as served, or a quantity scopes a dataset to a
-    concept the declarations do not hold."""
+     concept the declarations do not list."""
     system_of = {row.dcid: row.code_system for row in codes}
     declared = {declaration.code_system for declaration in declarations}
 
@@ -1345,7 +1345,7 @@ def _check_source_codes(
     is the declared dataset whose `members` (each dataset's member provenances) list the
     code's provenance, else the provenance itself, as `CodeIndex.dataset_of` reads it. A code
     row includes the provenance that asserted the code's arc and a `StatVar` row the datasets
-    holding it.
+    that contain it.
     Search answers a code with these rows, so each must be a `StatVar` it serves from that source."""
     dataset_of = {provenance: dataset for dataset, held in members.items() for provenance in held}
     provenances = {row.dcid: row.datasets for row in statvars}
@@ -1484,7 +1484,7 @@ def _parse_measure_partition_label(payload: Mapping) -> MeasurePartitionLabel:
 def _check_same_readings(values: Sequence[MeasureValueRow]) -> None:
     """Checks that every `same_reading_as` names a canonical value on the alias's axis.
 
-    Raises `IndexFormatError` for a target the block does not hold on that axis, or a target
+    Raises `IndexFormatError` for a target the block does not list on that axis, or a target
     that is itself an alias, since a chain would leave the canonical reading ambiguous."""
     by_key = {(row.axis, row.dcid): row for row in values}
     for row in values:

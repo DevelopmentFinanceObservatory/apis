@@ -4,7 +4,7 @@
 The select stays a set; this module only reorders the observation group a draw has already resolved,
 bound and trimmed (`_leave_out`), so every consumer of the observation group reads one order.
 
-an observation group is ranked by its value at one period: the stated `period` when a drawn observation group holds
+an observation group is ranked by its value at one period: the stated `period` when a drawn observation group has
 a value there, otherwise `ranking_period`. Observation group with no value at that period follow every
 valued observation group in either direction, and ties keep their incoming order, which is the order the
 select resolves to.
@@ -73,7 +73,7 @@ def order_series(
 
     Raises:
         BindingInvalid: a write whose table draws observation group of more than one unit
-            (`/order`), or whose stated `period` no drawn observation group holds or that sits beside
+            (`/order`), or whose stated `period` no drawn observation group has or that sits beside
             a relative period (`/order/period`).
     """
     order = cast("Mapping[str, object] | None", intent.get("order"))
@@ -129,7 +129,7 @@ def value_order(*, values: Sequence[float | None], descending: bool) -> list[int
 def units_differ(
     *, entries: Iterable[tuple[object, object]], frame_unit_keys: Mapping[str, object] | None
 ) -> bool:
-    """Whether `entries`, a `(series_id, payload_unit)` pair per observation group or table row, hold
+    """Whether `entries`, a `(series_id, payload_unit)` pair per observation group or table row, contain
     more than one unit, compared by `unit_identity`: by each observation group's frame `unit` coordinate
     where `frame_unit_keys` has its id, so two units whose labels read alike are two units.
     A draw and `assembler.reply` both read this rule."""

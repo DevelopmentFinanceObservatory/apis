@@ -3,7 +3,7 @@
 `Declarations` has what `graph_release.dfo` and `graph_release.platform` pass on: the
 code-index declarations `code_index.export` takes as arguments, the quantities and concepts
 among them, `ROLE_AXES` and the authored rows. `declarations_json` serialises them with the
-tables `code_index.export`, `dc_graph.visible_arcs` and `search.scope` read from their own
+tables read by `code_index.export`, `dc_graph.visible_arcs` and `search.scope` from their
 modules (the synonym tables, short names, composites, measure value texts, slot plain names, the
 scope conventions and `IMPORT_ADDED_CONSTRAINT_PROPERTIES`), so the declarations hash moves when
 any input of the DFO layer does.
@@ -175,7 +175,7 @@ def _plain(value: object) -> object:
     """`value` as JSON values: a dataclass as an object of its fields, a mapping as an object
     (an integer key as its decimal text, a tuple of strings as its JSON array text), a set as
     a sorted array, a compiled pattern as its pattern and flags. Raises `TypeError` for
-    anything else that JSON cannot hold, and for a mapping key of any other type."""
+    anything else that JSON cannot represent, and for a mapping key of any other type."""
     if dataclasses.is_dataclass(value) and not isinstance(value, type):
         return {
             field.name: _plain(getattr(value, field.name)) for field in dataclasses.fields(value)
@@ -452,8 +452,8 @@ def _concepts_without(
 def _overrides_without(
     overrides: Mapping[str, KindOverride], withheld: frozenset[str]
 ) -> dict[str, KindOverride]:
-    """`overrides`, each scoped one less the `withheld` datasets, and less every scoped one
-    that held in `withheld` datasets alone."""
+    """`overrides` with the `withheld` datasets removed from each scope, and with every
+    override scoped only to withheld datasets removed."""
     kept: dict[str, KindOverride] = {}
     for party, override in overrides.items():
         if override.datasets is None:

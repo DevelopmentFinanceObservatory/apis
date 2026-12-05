@@ -18,7 +18,7 @@ With a `target_frame`, the export is of the revision's intent rendered on that f
 `assembler.pipeline.render.render_on_frame`. The shown pairs come from that rendering and the
 rows from the same frame, so they match by construction. The bundle identifies the target frame, is
 dated by that frame's retrieval date, and has no `dfo.reproducing_call`, because the route
-that serves it needs a credential a reader does not hold. Its `links.version` is the stored
+that serves it needs a credential a reader does not have. Its `links.version` is the stored
 revision's export.
 
 The file has a `series` column with the card's label for the row, then the frame's
@@ -39,7 +39,7 @@ at those periods, group totals, aggregates and `untyped` members included, in fr
 in one of those rows, its description identifies that column as marking the totals. On the place role,
 where those rows' places sit at more than one level
 (`dfo_analysis_engine.place_type.at_one_level`), it names the type column as giving each row's
-place type (`_column_note`). `stat_var` is limited to the statistical variables the card's shown observation groups hold, at
+place type (`_column_note`). `stat_var` is limited to the statistical variables in the card's shown observation groups, at
 the periods it shows them, even where `select` leaves it unbound. Every other dimension `select`
 leaves unbound, `unit`, `measurementMethod` and `provenance` among them when unbound, is free, so a
 member served under another method or source is kept. The revision does not record whether the
@@ -555,7 +555,7 @@ class _AllMembers:
 
 @dataclass(frozen=True)
 class _KeyedFrame:
-    """A frame's column positions, its rows, and each row's own and continued observation group keys, as
+    """A frame's column positions, its rows, and each row's primary and continued observation group keys, as
     `resolve_selectors` groups them."""
 
     index: Mapping[str, int]

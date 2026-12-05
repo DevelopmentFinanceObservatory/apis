@@ -16,7 +16,7 @@ read (`Catalogue.walk_current`), which a release serving the same views from ano
 changes, so the identity has it beside the content key. The identity is built once per call.
 
 A call reads the request's graph release (`graph_release.context.current_release`), and
-raises when none is bound. A family the release holds
+raises when none is bound. A family available in the release
 (`graph_release.origin.ReleaseOrigin.holds_family`) walks the release's graph reader in place
 of the caller's, and every entry's key also has the release's content key
 (`graph_release.service.Release.content_key`), so a swap that changes a view walks afresh and a
@@ -58,7 +58,7 @@ on the call's inputs, such as its seeds, readings or role keys, leaves the page 
 is. Concurrent misses on one page run one read (`_PageFlight`). The others wait, bounded by
 their `deadline` narrowed by the bound request deadline, only until that read records
 its page, then walk over it while the reading walk runs on; when that walk ends without
-recording one, a waiter takes the next read in its place. A family the release holds reads
+recording one, a waiter takes the next read in its place. A family available in the release uses
 the release's in-memory reader, which does not need any page.
 
 Each walk logs one INFO line, `statvar_members.walk`, whose `cache` field names how the
@@ -872,7 +872,7 @@ def _served_walk(
 ) -> tuple[MemberArcReader, ReadIdentity, str, bool]:
     """The reader `five_tuple`'s walk reads, the read identity and content key its group and
     page key on, and whether the release has the family: the release's graph reader for a
-    family the release holds, else `graph`, the identity of `graph`'s reads under `stamp_key`
+    family available in the release, else `graph`, the identity of `graph`'s reads under `stamp_key`
     (`origin_catalogue.read_identity`), and the bound release's content key
     (`graph_release.service.Release.content_key`). Raises
     `graph_release.context.ReleaseNotBound` when no release is bound."""

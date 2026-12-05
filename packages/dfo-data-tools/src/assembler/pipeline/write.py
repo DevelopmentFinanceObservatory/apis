@@ -136,13 +136,13 @@ def write_component(
     everything a reader sees is a no-op (`_structurally_equal`). One that gains, loses or
     rewords a description, or changes a source, citation or warning, writes a revision.
 
-    A write pins nothing. A card's frame stays in the working tier, held 30 days from when DFO
+    A write pins nothing. A card's frame stays in the working tier for 30 days from when DFO
     stored it, until a share first includes the card (`presentation_store.pin_card_frames`).
     Each revision stores the rendering of the frame it draws (`RevisionRecord.frame_rendering`).
     A create stores the one the frame's records give, and every revise keeps the one the
     component was created with, `None` for a component created before renderings were recorded.
 
-    `write_token` is the caller's `x-dfo-write-token`. A revise needs the component's own
+    `write_token` is the caller's `x-dfo-write-token`. A revise needs the component's
     token, and a create into an existing composition needs that composition's token. Both
     checks run before any frame work. A create mints the new
     component's token, plus the new composition's token for `composition_id="new"`, and the
@@ -150,7 +150,7 @@ def write_component(
 
     `create_write_token` is a `cmw_` token the client minted for this create. It becomes the
     new component's token and keys the create. A create whose token a stored component already
-    holds, sent with the same intent and `composition_id`, returns that component's create
+    has, sent with the same intent and `composition_id`, returns that component's create
     reply rebuilt from its revision 1, without resolving a frame. The same token
     with a different request, or on a component created without a request hash, raises
     `CreateRequestInvalid`. So does a malformed token, a token on a revise, or one sent with
@@ -586,7 +586,7 @@ def _require_write_token(
 ) -> None:
     """Raise `WriteRefused` unless `presented` matches the subject's stored digest.
 
-    Digests are written once at creation and never change, so this check holds for the
+    Digests are written once at creation and never change, so this check remains true for the
     write transaction that follows. An unknown id raises `DraftNotFound`."""
     stored_digest = revision_store.write_token_digest(
         subject_kind=subject_kind, subject_id=subject_id

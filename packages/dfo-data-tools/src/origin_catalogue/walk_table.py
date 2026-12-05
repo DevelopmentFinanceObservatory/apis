@@ -166,8 +166,8 @@ def read_walk_table(
     """`tables` with the `walk` table, and the pages it serves, read as this module's
     docstring describes. `selection` is the published build's selection to include, `None` to
     sweep every family of `tables.base`. `carried_rows` and `carried_labels` are the
-    published build's `walk` rows and the labels of the nodes they alone name, taken in place
-    of a read for every node they hold. `deadline` is an absolute `time.monotonic()`
+    published build's `walk` rows and the labels of the nodes they alone name. Reuse them
+    for nodes present in `carried_rows`. `deadline` is an absolute `time.monotonic()`
     value bounding every read. Raises `ArcTablesError` for tables breaking `ArcTables`'
     invariants. A failed read leaves its family out."""
     started = time.monotonic()
@@ -215,7 +215,7 @@ def read_walk_table(
 
 
 def _unlisted(tables: ArcTables, page: SubjectPage) -> list[str]:
-    """The subjects of `page` that `dfo`, `base` and `schema` do not hold, UN dcids aside."""
+    """The subjects of `page` absent from `dfo`, `base` and `schema`, except UN dcids."""
     return [
         subject
         for subject in page.dcids
@@ -264,8 +264,8 @@ def _read_pages(
 
 
 class _WalkReads:
-    """The `walk` table as families are added to it (`hold`): the rows of every node held
-    so far and the labels of the nodes only they name. The builder has the `walk` table
+    """The `walk` table as families are added: rows already collected and labels of the
+    nodes those rows alone name. The builder has the `walk` table
     alone, so `build` shares `tables`' other tables and rows."""
 
     def __init__(
@@ -370,7 +370,7 @@ class _WalkReads:
             counts.labels_read += 1
 
     def build(self) -> ArcTables:
-        """`tables` with the `walk` table held so far, sharing `tables`' `dfo`, `base` and
+        """`tables` with the `walk` rows collected so far, sharing `tables`' `dfo`, `base` and
         `schema` mappings. Raises `ArcTablesError` for tables breaking `ArcTables`'
         invariants."""
         walk = self._builder.table("walk")
@@ -386,7 +386,7 @@ class _WalkReads:
 
 @dataclass(slots=True)
 class _Counts:
-    """One family's reads, added to `_WalkReads`' counts once the family is held."""
+    """One family's reads, added to `_WalkReads`' counts once included."""
 
     rows_read: int = 0
     rows_carried: int = 0

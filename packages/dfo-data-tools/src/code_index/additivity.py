@@ -46,7 +46,7 @@ def stat_var_five_tuples(
     stated: Mapping[str, FiveTuple],
 ) -> tuple[FiveTuple | None, ...]:
     """The five-tuple of each `StatVar` of `stat_var_refs` (`dcid:` refs): its index row's,
-    else the one `stated` holds for its ref (the arcs its trace entry states), else the
+    else the one `stated` gives for its ref (the arcs its trace entry states), else the
     five-tuple of `identity` when it is a described identity, whose members all include it, else
     `None`, unknown."""
     shape = identity.get("shape") if isinstance(identity, Mapping) else None
@@ -89,11 +89,11 @@ def additive_across_entities(
     False when any `StatVar` has another `statType` (`meanValue`, `medianValue`) or any
     denominator, resolved or not, or when any unit is a per cent, a rate over a stated count
     or a quotient of two measures. A denominator alone decides False, so the `per_head` and
-    `ratio_denominator` classes of `classify_unit` do not need any unit. None when no False holds
+    `ratio_denominator` classes of `classify_unit` do not need any unit. Returns None when no false condition applies
     and a fact is unknown: a `StatVar` of unknown arcs (`None`) or with no `statType`, a unit
     no class above takes (a currency only the graph's `currency_units()` names among them),
     or no `StatVar` or unit at all. A known non-additive `StatVar` outranks an unknown one, since
-    a sum holding it is no total either way.
+    a sum containing it is no total either way.
 
     The rule reads the unit and the two arcs alone, so a dollar price or an index with no
     denominator reads as additive.

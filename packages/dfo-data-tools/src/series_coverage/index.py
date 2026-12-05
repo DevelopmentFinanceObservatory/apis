@@ -114,7 +114,7 @@ def elected_year(series_by_year: Mapping[int, int]) -> int | None:
 @cache
 def _warn_unjudged(facet_id: str) -> None:
     """Logs, once per process, that the coverage index serves `facet_id`'s years whole: it
-    has no metadata for the facet, so no held-back cut can judge it."""
+    lacks the facet metadata that would let it exclude years."""
     _log.warning(
         "held-back cut: coverage holds no metadata for facet %s; its years are served whole",
         facet_id,
@@ -1970,8 +1970,8 @@ class CoverageIndex:
 
         `served` filters to preview rows by `(variable, facet_id, recipient, donor)`,
         where None on a role matches any dcid. Pair previews select facets per pair.
-        Bulk previews select one facet everywhere. Facets the preview skips add no
-        years. `served=None` keeps all rows. `excluded` then drops each matching
+        Bulk previews select one facet everywhere. Count years only from selected facets.
+        `served=None` keeps all rows. `excluded` then drops each matching
         `(variable, role, dcid)` regardless of facet.
 
         An observation group has key `(variable, recipient, donor)`. Each group
@@ -2292,7 +2292,12 @@ class CoverageIndex:
         bound: BoundRoles = _NO_BINDING,
         include: frozenset[str] = frozenset(),
     ) -> frozenset[int]:
-        """The years with observations for `variables` under `bound`, as `series_by_year` counts each observation group over the full horizon. This read has no `served` or `excluded` filter; it applies the source-scope admission used by every read (`_admit_scoped_rows`) and excludes years removed by `include` (`_held_cut`). Without a binding, it reads per-pair masks built once (`_pair_year_masks`), so cost follows facets rather than rows. With a binding, it reads the years `series_years` serves."""
+        """Return years with observations for `variables` under `bound` across the full horizon.
+
+        Use the common source scope (`_admit_scoped_rows`) and apply the opt-ins in
+        `include` (`_held_cut`). `served` and `excluded` filters do not apply. Without role
+        bindings, use cached masks (`_pair_year_masks`) so cost follows facets rather than
+        rows. Otherwise return the years `series_years` serves."""
         if bound:
             found = self.series_years(variables=list(variables), bound=bound, include=include)
             if found is None:

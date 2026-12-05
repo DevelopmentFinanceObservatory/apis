@@ -4,8 +4,8 @@ A base provenance the registry excludes as `superseded_by_un_system` keeps
 its variables in the withheld set, and the registry entry says how one of
 their ids reads as an indicator code and a set of constraint pairs
 (`registry.UnSupersededProvenance.constraint_key`). `derive_successors`
-reads the withheld variables with an entry's `variable_prefix` that DFO
-does not hold, the superseded variables, and gives each a row naming its
+reads withheld variables with an entry's `variable_prefix`, excluding variables
+DFO publishes, and gives each a row naming its
 successor: the successor agency's variable of the same code whose
 constraint pairs equal the superseded variable's, order ignored, when the
 UN tables admit it.
@@ -16,7 +16,8 @@ such variable, whether the UN names a dimension or spells a value otherwise
 or has the breakdown not at all. Two agency variables with one code and
 one set of pairs make the declared rule pick none, even when one of them
 has the superseded variable's id: the row names no successor and the
-variable is listed in `Successors.ambiguous`, which the job refuses. A variable DFO holds has no row, since DFO's data stands.
+variable is listed in `Successors.ambiguous`, which the job refuses. A variable DFO
+publishes has no row, since DFO's data stands.
 Every superseded variable stays withheld.
 
 Every successor is a key of `UnMirror.variables`, so no row identifies an
@@ -67,7 +68,7 @@ def derive_successors(
     mirror: UnMirror,
 ) -> Successors:
     """A row for every withheld variable a registry supersession's
-    `variable_prefix` starts and DFO does not hold, naming its successor
+    `variable_prefix` starts, excluding variables DFO publishes, naming its successor
     from `mirror`. Rows are in variable order."""
     supersessions = registry.un_supersessions()
     if not supersessions:

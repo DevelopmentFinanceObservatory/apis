@@ -398,8 +398,8 @@ def _profile(
 class ProfileKey(NamedTuple):
     """A cached profile's key. The cache adds the graph generation. `coverage_key` is the
     coverage snapshot's cache key (`CoverageSnapshot.cache_key`), the release's content key.
-    `unit_hold` is the key of the catalogue's unit hold (`Catalogue.unit_hold`, `UnitHold.key`),
-    `None` for none."""
+    `unit_hold` is the key of the catalogue's unit filter (`Catalogue.unit_hold`,
+    `UnitHold.key`), if one is active."""
 
     stat_var: str
     catalogue_build: str
@@ -476,8 +476,7 @@ class FacetProfileCache:
         coverage: CoverageSnapshot,
         deadline: float | None,
     ) -> dict[str, ProfileOutcome]:
-        """`profiles` awaited on the event loop: it shares the same flights, and its wait holds
-        no thread."""
+        """Await `profiles` on the event loop. Share in-flight reads without blocking a thread."""
         keys, fetch = self._flight(stat_vars, catalogue=catalogue, coverage=coverage)
         found = await self._cache.aget_or_fetch_many(
             keys,

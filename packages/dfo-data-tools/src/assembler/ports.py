@@ -131,7 +131,7 @@ class Continuation:
 class ResolvedFrame:
     """`manifest` is the stored Datasets version document the frame was minted under
     (`datasets_api.manifest.version_document`). `retrieved_on` is the UTC date the platform first
-    stored this frame's canonical frame, which is when the values it holds were read from their
+    stored this frame's canonical frame, which is when its values were read from their
     sources. A minted component's `provenance.sources[]` states it as `retrieved`. `anchor` is the
     rolling anchor a derived frame's recipe records, and `None` for a dataset frame or a recipe
     without one. An intent's relative periods count from `anchor.period` when it is set, and from
@@ -150,7 +150,7 @@ class ResolvedFrame:
     release. A source the read did not document has no entry. `input_records` has the
     records of the versions a computed version was computed from, in the order its record lists
     them, read with `description_record`; an input without an id or a record has none, and the
-    tuple is empty for a dataset version or where the read failed. `labels` then holds, by bare
+    tuple is empty for a dataset version or where the read failed. `labels` then maps each bare
     dcid, the labels of the refs each input's title names, so a card identifies each input by its
     title (`description.compose.version_title`). `continuation` is the continuation
     `assembler.frame_view.frame_continuation` reads from `manifest`, the
@@ -163,11 +163,10 @@ class ResolvedFrame:
     records say at this load. It has a dataset frame's groupby and party-totals cut, and is
     `None` for a derived frame, whose recipe row has its identity, and when the records do
     not say.
-    `codes_by_label` holds, for each decoded `stat_var_<code_system>` column of the frame, each
-    code dcid the column has by its code index label, for the labels no other code of that
-    code system includes. A stored revision's `select` value naming such a label binds that
+    `codes_by_label` maps each decoded `stat_var_<code_system>` column name to a map of
+    unique labels to code dcids. A stored revision's `select` value naming such a label binds that
     dcid on a render (`assembler.rolling.StoredSelect`), for a revision written on a frame
-    whose column held labels. It is empty for a store that reads no code index.
+    whose column contained labels. It is empty for a store that reads no code index.
     `overlapping_reporters` has the reporting organisations a card counts in the
     `reporting_organisation` cells it draws (`assembler.mint.selection`): the member provenances
     of the datasets the code index declares `members_report_overlapping_accounts` for
@@ -436,8 +435,8 @@ class RevisionStore(Protocol):
     # on the new composition, and `create_request_sha256` on the new component. A revise
     # ignores all three. An omitted write-token digest stores NULL, which leaves the draft
     # read-only. A component write-token digest is unique: a create whose digest another
-    # component already stores raises `WriteTokenInUse`, and one whose digest an uncommitted
-    # create holds waits for that create to finish first.
+    # component already stores raises `WriteTokenInUse`. If a pending create reserved the
+    # digest, wait for that create to finish first.
     # Locks acquire composition before component.
 
 

@@ -474,7 +474,7 @@ CODE_SYSTEMS: tuple[CodeSystemConfig, ...] = (
 # climate finance tables declare `climatePolicyObjective`, so they form separate families
 # and their ranks order them against each other alone. ONE Data Climate Finance answers a
 # climate question that names no table. The OECD's CRDF numbers are a second facet of ONE
-# Data's commitment indicator, and the UNFCCC reports give each party's totals by its own
+# Data's commitment indicator, and the UNFCCC reports give each party's totals by its
 # method, so each answers only a question that names it. ONE Data Climate Finance and the CRDF
 # count every official provider's climate finance, other official flows as well as ODA, so
 # "aid", "ODA" and "official development assistance" name their rows loosely. A part
@@ -839,8 +839,8 @@ class KindOverride:
 # An override applies in the datasets it names, and a party keeps its types' kind in the others.
 # The IMF reports alone in 1977 to 1981 (Kenya 1977: 6.0m. Bangladesh 1977: 15.6m in DAC2A gross
 # ODA), so it is no sum of its trust funds and has no row. Each IMF trust fund equals the IMF in
-# every year and indicator it reports in DAC2A and DAC2B, so there it is a `total` that the IMF's own
-# row already counts. The CRS publishes both trust funds and never the IMF, so there each stays a
+# every year and indicator it reports in DAC2A and DAC2B, so each is a `total` the IMF's
+# row already includes. The CRS publishes both trust funds and never the IMF, so there each stays a
 # `party` and a sum of CRS providers keeps the IMF's numbers. DAC2A publishes the Concessional Trust
 # Funds and not the Resilience and Sustainability Trust, and DAC2B the reverse, so each override
 # names the one dataset that publishes it beside the IMF.
@@ -1343,7 +1343,7 @@ MEASURE_VALUE_TEXT: Mapping[str, MeasureValueText] = {
 }
 
 # Values exported whether or not a CRS `StatVar` row includes them. The price bases below are
-# carried by World Bank, IMF and DC-native indicators outside the index, and a query names them.
+# used by World Bank, IMF and DC-native indicators outside the index; a query names them.
 DECLARED_MEASURE_VALUES: Mapping[str, tuple[str, ...]] = {
     "measurementQualifier": ("InflationAdjusted", "PurchasingPowerParity", "RealValue"),
 }
@@ -1353,7 +1353,7 @@ DECLARED_MEASURE_VALUES: Mapping[str, tuple[str, ...]] = {
 # Qualifier matching uses text alone, so `aid` would bind ODA for any phrase containing it.
 # `when_named=("aid",)` handles `aid` as the extracted variable when the flow slot is open and
 # qualifier matching leaves the slot unmatched or ambiguous.
-# "Imputed" names DAC2a's imputed multilateral line when the query has no longer label of it
+# "Imputed" names DAC2a's imputed multilateral line when the query has no more specific label for it
 # ("imputed aid from Norway"), so DAC1's provider totals, which read nothing, do not cover it.
 CODE_SYNONYMS: Mapping[str, tuple[str, ...]] = {
     # DFO convention: "reproductive health" means the whole sector 130 (population policies and
@@ -2067,7 +2067,7 @@ MEASURE_NOUNS: tuple[MeasurePartitionLabel, ...] = (
         "FinancialFlow",
         "financialFlowType",
         "ServicingPayment",
-        # DT.TDS.DLXF.CD: "the sum of principal repayments and interest payments actually made"
+        # DT.TDS.DLXF.CD: `"the sum of principal repayments and interest payments actually made"`
         definition=(
             "Principal and interest actually paid by borrowers, in currency, goods or services, "
             "on external debt."
@@ -2386,9 +2386,9 @@ BROAD_READINGS: tuple[BroadReading, ...] = (
     ),
 )
 
-# The noun naming each constraint property of the index's statistical variables that no code system declares,
-# singular, as a question names its slot ("across all types of finance", "held in different
-# currencies"). A code system's noun is its `CodeSystemConfig.plain_name`. A graph label
+# The singular noun a question uses for a constraint property the code systems do not
+# declare ("across all types of finance", `"held in different currencies"`). A code
+# system's noun is its `CodeSystemConfig.plain_name`. A graph label
 # includes its publisher's prefix ("DAC type of finance", "IDS creditor type"), and a single word
 # of it names no slot, so a slot without a noun here is named by its whole label.
 SLOT_PLAIN_NAMES: Mapping[str, str] = {

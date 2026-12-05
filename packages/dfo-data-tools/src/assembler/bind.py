@@ -113,7 +113,7 @@ def bind_series(
 
 # The input roles a step reading several inputs takes its output's rows from: a share or
 # quotient writes one row per numerator key, over the periods its denominator shares, and an
-# inner join one row per key both sides hold. A sum or comparison writes observation group of its own,
+# inner join one row per key present on both sides. A sum or comparison writes an output key,
 # so it has none. A share or quotient whose `denominator_by` pairs each numerator key with a
 # denominator group also keeps a key only in its group's periods (`_keyed_denominator`).
 _ROW_SOURCE_ROLES: Final[Mapping[str, tuple[str, ...]]] = {
@@ -126,8 +126,8 @@ _KEYED_DENOMINATOR_OPS: Final = frozenset({"share", "quotient"})
 
 def selects_per_period(*, resolved_frame: ResolvedFrame) -> bool:
     """Whether the frame keeps a selection of entities in each period: walking back from its
-    record's last step through the inputs its rows come from, a `rank` over each period on its
-    own (`per_period`) with a `limit` is reached, which keeps each period's top or bottom
+    record's last step through the inputs its rows come from, until it reaches a `rank` with
+    `per_period` and a `limit`, which keeps each period's top or bottom
     entities. A step's one `input` supplies its rows, and of several `inputs` the roles
     `_ROW_SOURCE_ROLES` names, with a keyed denominator (`_keyed_denominator`). A `rank`
     without a `limit` keeps every entity, and one over the whole window writes a single
