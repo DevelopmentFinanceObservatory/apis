@@ -5,7 +5,7 @@ description = "Materialisation pipeline, Data Commons SDMX client, and shared pl
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
-    "pydantic>=2.13",
+    "pydantic>=2.14.4",
     "pydantic-settings>=2.10",
     "dfo-spec-kit-frame-grammar[arrow]",
     "dfo-spec-kit-components",

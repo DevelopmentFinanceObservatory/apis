@@ -6,7 +6,7 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "pyarrow>=24",
-    "pydantic>=2.13",
+    "pydantic>=2.14.4",
     # rolling.py and recipe.py hash their preimages as RFC 8785 canonical JSON.
     "rfc8785>=0.1.4",
     # The verbs read and build `dfo_frame_grammar.Frame`, which holds its rows as an
