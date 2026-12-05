@@ -217,7 +217,7 @@ _FAMILY_CACHE_ROWS = 1 << 20
 
 @dataclass(slots=True)
 class _FamilyMemo:
-    """One index's resolved families, in insertion order, and the rows they hold."""
+    """One index's resolved families, in insertion order, with their member rows."""
 
     families: dict[bytes, DatasetFamily | None] = field(default_factory=dict)
     rows: int = 0
@@ -260,7 +260,7 @@ def _resolved_family(index: CodeIndex, query: FamilyQuery) -> DatasetFamily | No
 
 def clear_family_memo() -> None:
     """Forget every family `_resolved_family` keeps, with each family's served rows and the
-    held codes of every member set."""
+    codes inferred from each member set's constraints."""
     global _held_codes_memo
     _index_family_cache.clear()
     _served_cache.clear()
@@ -310,7 +310,7 @@ def label_for_partition(
     )
 
 
-# Each index's held codes of the member sets labels read (`_members_held_codes`), the most
+# Each index's cached code sets for member groups (`_members_held_codes`), the most
 # recently read `_HELD_CODES_SIZE` of them. A partition's members repeat across requests, and
 # a family's run to thousands of statistical variables, about 30 KiB of references a key.
 _HELD_CODES_SIZE = 64
@@ -328,8 +328,9 @@ _held_codes_memo = _new_held_codes_memo()
 
 
 def _members_held_codes(index: CodeIndex, members: tuple[str, ...]) -> frozenset[tuple[str, str]]:
-    """The codes `members` hold (`code_index.labels.rows_held_codes`) where `index` includes
-    every one of them, else none, read once per member set and index."""
+    """The codes inferred from constraints shared across `members`
+    (`code_index.labels.rows_held_codes`) when `index` includes every member; otherwise
+    none. Read once per member set and index."""
     memo = _held_codes_memo(index)
     if (found := memo.get(members)) is not None:
         return found
@@ -654,8 +655,8 @@ def _collapse_default_readings(
     Shapes sharing `_reading_group_key` differ only in their qualifier. For each pair with
     ranks strictly ordered, a member `b` of the lower-ranked shape leaves when the
     higher-ranked shape has a member `a` with the same constraint map that covers it
-    (`reading_coverage.covers`): at every probed place `b` has data, `a` is shown to hold
-    every requested year `b` may hold there. A shape left with no member leaves the menu,
+    (`reading_coverage.covers`): at every probed place where `b` has data, `a` has observations for each year requested
+    of `b`. A shape left with no member leaves the menu,
     and the shape that covered it takes the higher of the two scores and the earlier
     position. A shape left with some members keeps them and its score. Unranked
     qualifiers, including none, do not take any part.
@@ -682,8 +683,8 @@ def _collapse_default_readings(
                     removed[b_i] |= covered
                     covered_by.setdefault(b_i, a_i)
 
-    # An emptied shape merges into the shape that answered it, or into that shape's own
-    # survivor when it was emptied too.
+    # Follow each covering shape through `covered_by` until reaching a survivor, then
+    # merge the emptied shape there.
     emptied = {
         i for i, members in removed.items() if members >= (shapes[i].sv_arc_facts or {}).keys()
     }
@@ -795,7 +796,7 @@ def collapse_measure_families(
         # underlying concept, so the group's highest representative_score is
         # the family's true retrieval strength, and that member's list
         # position is where the survivor belongs -- ties keep the earliest
-        # index, `shapes`' own tie-break (breadth, then shape_id) already
+        # index, `shapes` tie-break (breadth, then shape_id) already
         # having settled which one that is. A member without a separate score
         # is never the best evidence. When no member of the family includes a
         # score, the survivor keeps its None and there is nothing to
@@ -874,7 +875,7 @@ def _measure_family_rows(
     sibling five-tuple the named dataset does not publish does not add any partition.
     Ignore bound values on declared measure axes so named values cannot hide siblings.
 
-    A row declares only keys the identity of its five-tuple can hold, so every partition is
+    A row declares only keys permitted by its five-tuple identity, so every partition is
     the family an identity minted from it resolves. A row of `query`'s five-tuple
     declares only keys in `query.slots`, the row filter `index_family` applies. A row of a
     sibling five-tuple may also declare the measure axes in `axes`, since
@@ -1249,7 +1250,7 @@ def open_constraint_axes(
 
     `members` maps each served member's dcid to its facts. Include unresolved
     properties. A member with no resolved value contributes `None`. Each fact includes
-    the labels `value_labels` holds for its values: the shape's value labels
+    the labels `value_labels` provides for its values: the shape's value labels
     (`ShapeDraft.value_labels`), which one batched label read gave every constraint value
     of the shape's members and family. Return `()` when no open axis exists.
     """
@@ -1363,8 +1364,7 @@ def elect_measure_family(
 class SiblingIdentity:
     """One sibling measure partition's minted identity: its `spec_id`,
     the `BaseIdentity` document that hashes to it, and the authored label
-    match for the partition it was minted from (`label_for_partition`'s own
-    result). `label` is `None` when no authored label covers the partition --
+    match for the partition it was minted from (`label_for_partition`). `label` is `None` when no authored label covers the partition --
     an unlabelled sibling is never published, and `None` is how a caller
     knows to drop it rather than compose a substitute.
     """
@@ -1388,7 +1388,7 @@ def family_asserted_measure_axes(
     whether some OTHER partition in the same measure family includes a value
     for it: a `financialObligationType` value some `FinancialObligation`
     sibling asserts says nothing about whether a `FinancialFlow` partition's
-    own members can ever assert it too, and they cannot -- the two
+    members of that partition can assert it too, and they cannot -- the two
     populations are mutually exclusive on that axis by the graph's data
     model, so a slot naming it on the `FinancialFlow` partition would
     describe a spec no `StatVar` in that partition's five-tuple family
@@ -1436,7 +1436,7 @@ def mint_sibling_identity(
     `partition`'s five-tuple family includes a value for it, so a slot
     naming it would only be consistent with `partition` by construction,
     without support from anything the sibling's members actually
-    assert. This holds whether `partition` merely leaves the axis open or
+    assert. This is true whether `partition` leaves the axis open or
     the axis belongs to a different `populationType` entirely, since
     neither reading is available from `partition`'s values alone, and
     both read the same way here.
@@ -1449,7 +1449,7 @@ def mint_sibling_identity(
     key set itself is part of `spec_id`.
 
     Including `elected`'s non-measure slots over byte-identical only covers
-    an axis `elected` itself already named a slot for. `partition`'s own
+    an axis `elected` itself already named a slot for. `partition`'s
     real members can declare a non-measure "how" axis `elected`'s members
     never did at all. That axis is never padded onto the minted sibling
     here. A resubmit's declared slot set is the posted identity's
@@ -1476,7 +1476,7 @@ def mint_sibling_identity(
     names (`shape_named_source`), as `named_source.with_named_source` writes it for an
     elected shape, and the identity takes its canonical form (`canonicalise_identity`), so
     a named dataset's invariants bind. Without `shape` the sibling keeps `elected`'s
-    non-measure slots and facets, which holds for a sibling of `elected`'s dataset.
+    non-measure slots and facets, as applies to a sibling of `elected`'s dataset.
 
     Raises `ValueError` when `elected.shape` is not the described arm
     (`kind="statvar_schema"`): a pinned shape (`kind="stat_var"`, a single
@@ -1604,7 +1604,7 @@ def _collapse_bindings(bindings: Sequence[SlotBindingDraft]) -> dict[str, list[s
     before the code index's descendant walk widens any of it. Two bindings
     naming the same property_dcid collide on the dict key; the later one in
     `bindings` order wins, silently. Shared by bound_values_from_bindings and
-    slot_expansions so the two can never disagree about the query's own
+    slot_expansions so the two can never disagree about the query
     baseline.
     """
     return {
@@ -1622,7 +1622,7 @@ def _expand_values(index: CodeIndex, values: list[str]) -> list[str]:
 
     A genuine no-op -- returns `values` unchanged, same order -- for a value
     naming a flat code system (e.g. crsTypeOfFlow, per A4c) or one this index
-    has no code row for at all (see ``descendants``' own docstring). The
+    has no code row for at all (see the ``descendants`` docstring). The
     latter covers every non-CRS property, since this deployment's index
     includes CRS code systems alone.
     """
@@ -1726,8 +1726,7 @@ class OptionServedFact:
 
 
 def applies_value(requested: str, held: str | None) -> bool:
-    """Whether a member or binding holding `held` applies the value `requested` the
-    request names: `held` is `requested` or, in a system whose parent-coded records are
+    """Whether `requested` applies when the member or binding has that value in `held`: `held` is `requested` or, in a system whose parent-coded records are
     apart from its children's, one of its descendants, as a binding of `requested` reads
     (`CodeIndex.expansion`). The one rule for every value the request names, a code term
     (`requirements.judge` on a `CodeRule`), a value named by its graph label or drafted on a
@@ -1737,8 +1736,7 @@ def applies_value(requested: str, held: str | None) -> bool:
 
 
 def applies_one_of(requested: Iterable[str], held: str | None) -> bool:
-    """Whether a member or binding holding `held` applies a set of values the request names
-    together, as a set bound on a slot reads: by membership, `held` applying one of them
+    """Whether `held` applies any value in a set that the request names together, as a set bound on a slot reads: by membership, `held` applying one of them
     (`applies_value`). The one rule for a value or set the bind drafted on a slot the
     elected reading lacks, in the alternate guard (`AlternateJudge._stray_refusal`) and in
     the ledger (`phase_rank_bind.judge_value_requirements`)."""
@@ -1802,8 +1800,7 @@ def without_values(
 
 def slot_expansions(bindings: Sequence[SlotBindingDraft]) -> dict[str, Expansion]:
     """Per-property ``Expansion`` for a caller building the wire
-    ``Slot.expansion`` field: what ``bound_values_from_bindings``' own
-    descendant walk added beyond what `bindings` itself asked for, keyed by
+    ``Slot.expansion`` field: what the descendant walk in ``bound_values_from_bindings`` added beyond what `bindings` itself asked for, keyed by
     property_dcid.
 
     Reads the same process-wide code index ``bound_values_from_bindings``
@@ -1891,18 +1888,17 @@ def part_source(
 
     A shape the index does not include (`shape_datasets`) keeps the name it has, and so does
     a part whose membership the index does not decide: the mint walks the graph there and
-    elects no table. A part that excludes no source and has at most one table of its own,
+    elects no table. A part that excludes no source and has at most one eligible table,
     and whose slot keys select no other table can be served from no other table, so
-    its shape keeps the name it has whatever rows that table holds, and no row is read:
+    its shape keeps the name it has regardless of the rows in that table, and no row is read:
     it names none, or the one opt-in table that alone publishes the shape
     (`shape_for_part`). `role_keys` is
     called once, and only when the shape names no table and its tables or those its slot
     keys select are several, since the role keys decide nothing among fewer.
 
     Raises `PartNotServed` when another table could serve the part and no table of the
-    part's has a row matching the bindings together, whatever a table outside its
-    scope or a table of another family holds. The part then has no identity that resolves its own
-    rows at every door, and the caller refuses it."""
+    part's has a row matching the bindings together, even if a table outside its
+    scope or a table of another family has a matching row. The part then has no identity that resolves rows for the part at every door, and the caller refuses it."""
     index = get_index()
     if not shape_datasets(shape, index):
         return shape.named_dataset
@@ -2061,7 +2057,7 @@ def entity_role_keys(
 def index_decides_membership(identity: BaseIdentity) -> bool:
     """Whether the release's code index decides which statistical variables `identity` denotes.
 
-    The test is the Datasets mint's: a described identity whose deciding slot keys hold
+    The test is the Datasets mint's: a described identity whose deciding slot keys cover
     every constraint property of at least one index row of its five-tuple
     (`code_index.members.index_decides`). A pinned identity names its one `StatVar` and
     reads no index row.
@@ -2097,7 +2093,7 @@ def _index_served_rows(family: DatasetFamily) -> tuple[StatVarRow, ...] | None:
 # Each family's served rows and whether one of them is an `observationAbout` member
 # (`_family_served`), by the family object's id, dropped with the family. `_resolved_family`
 # keeps one object per family it remembers, and the antichain reduction reads every row of
-# the family. An entry holds references to rows the index owns, 8 bytes a row, so the memo
+# the family. An entry contains references to rows owned by the index, 8 bytes a row, so the memo
 # stays within the family memo's size. A set of their dcids would cost about 60 bytes a
 # row more, so `served_members` builds it per read.
 _served_cache: dict[int, tuple[tuple[StatVarRow, ...] | None, bool]] = {}
@@ -2224,15 +2220,15 @@ def shape_family(shape: ShapeDraft, index: CodeIndex | None = None) -> IndexFami
     A shape with recalled members reads the one family they belong to (`member_family`):
     the family the index records for a member that is an index row of the shape's
     five-tuple (`CodeIndex.family_by_dcid`), whatever the member's or the shape's keys
-    select, and the family a member the index does not hold selects by its constraint
-    properties. A shape built from one dataset's rows so reads that dataset's family when
-    another's holds fewer properties, or holds properties that overlap its own. A CRS shape
+    select, and the family selected by the constraint
+    properties of a member not present in the index. A shape built from one dataset's rows so reads that dataset's family when
+    another's has fewer properties or overlapping properties. A CRS shape
     and a DAC1 shape of one five-tuple each read their family. Members the index
     decides nothing for are passed over. A shape whose members belong to two families
     reads none: `derive_shapes` builds one shape per family, and the rows of neither family
     stand in for the members of the other.
 
-    A shape with no recalled member reads the family its slot properties select
+    A shape with no recalled member reads the family selected by its slot properties
     (`CodeIndex.family_of`)."""
     index = index or get_index()
     member_five_tuple = _member_five_tuple(shape_five_tuple(shape))
@@ -2252,7 +2248,7 @@ def shape_family(shape: ShapeDraft, index: CodeIndex | None = None) -> IndexFami
 
 def other_families_properties(shape: ShapeDraft, index: CodeIndex | None = None) -> frozenset[str]:
     """The constraint properties only the other families of `shape`'s five-tuple include:
-    those of every family but the shape's own (`shape_family`) that the shape declares no
+    those of every family but the shape's family (`shape_family`) that the shape declares no
     slot for. On a CRS shape, `dac1AidType`; none on a five-tuple with one family."""
     index = index or get_index()
     own = shape_family(shape, index)
@@ -2277,8 +2273,8 @@ def pair_datasets(
     """The datasets within which a comparison of `first` and `second` reads both shapes'
     codes (`bind.covered_leaves`). They are those publishing either shape's family
     (`shape_datasets`), in first-seen order, or none (every row) when either shape has
-    none, so a shape the index does not include never scopes the other to the other's own
-    datasets."""
+    none, so a shape the index does not include never assigns the other shape to a different dataset's
+    familys."""
     index = index or get_index()
     ours, theirs = shape_datasets(first, index), shape_datasets(second, index)
     if not ours or not theirs:
@@ -2306,8 +2302,8 @@ def vocabulary_datasets(
     row) when one of its shapes has none.
 
     A reading is keyed by its vocabulary alone, so the shapes sharing one read a text alike,
-    and a code binds in it when one of them can bind it. Each shape then judges its own
-    codes on its datasets' rows (`bind.covered_leaves`, the unbindable qualifiers and
+    and a code binds in it when one of them can bind it. Each shape then judges its
+    codes against its datasets' rows (`bind.covered_leaves`, the unbindable qualifiers and
     the exclusion judgement)."""
     index = index or get_index()
     scopes: dict[frozenset[str], tuple[str, ...]] = {}
@@ -2453,8 +2449,8 @@ type WalkKey = tuple[
 
 def walk_key(query: FamilyQuery) -> WalkKey:
     """What a member walk reads of `query`: its five-tuple, slots, and bound and open role
-    keys. A walk admits a member stating any ref of a ``set`` binding, so the key holds
-    each set as the identity states it, sorted and deduplicated (`IdentityBindingSet`),
+    keys. A walk admits a member stating any ref of a ``set`` binding, so the key records
+    each set exactly as the identity states it, sorted and deduplicated (`IdentityBindingSet`),
     and a query built from the binder's order keys the walk of the identity minted from
     it."""
     return (
@@ -2574,9 +2570,9 @@ def declaration_version(bindings: Sequence[SlotBindingDraft], identity: BaseIden
     `identity`'s membership (``index_decides_membership``), which the dataset
     declarations govern even for an identity that binds no code-system
     property, and when a bound property in `bindings` names a code system
-    this index declares. None otherwise, mirroring that field's own "None
+    this index declares. None otherwise, matching that field's "None
     when nothing of this kind happened" contract. Non-None does not imply
-    expansion added anything (see ``slot_expansions``): a flat system's own
+    expansion added anything (see ``slot_expansions``): a flat system's
     declaration still governed the (no-op) expansion decision, and is still
     the fact this version identifies.
     """
@@ -2637,8 +2633,8 @@ def apply_slot_summability(
     the Datasets collapse of the same frame can judge (``datasets_api.groupby.ReporterCheck``).
     Such a dataset reads not summable with no `years`, `coverage` or `stat_vars`, and where
     the collapse refuses whatever the years: an observation group a facet naming no provenance files,
-    and a `StatVar` the coverage holds with no role names. A plan with no admitted filer
-    reads not summable too, since the sum needs at least one filer and each filer must hold
+    and a `StatVar` with coverage but no role names. A plan with no admitted filer
+    reads not summable too, since the sum needs at least one filer and each filer must report
     every year.
     False for every other slot: one with no property, one on a code system not declared
     summable, and every slot of a family with no elected dataset or with a dataset that
@@ -2874,7 +2870,7 @@ def shape_member_facts(
     query's role keys elect (`_recall_role_class`), with `index_sourced=False`. This
     covers a five-tuple the index does not include and an unresolved denominator, which no
     exported row has. The population is the members the shape stands for
-    (`shape_population_arcs`): for a shape stamped with a held family, the recalled members
+    (`shape_population_arcs`): for a shape assigned a catalogue family, the recalled members
     and then every other member of that family, so its members are the population its slot
     taxonomy describes, exact when the tables have the family whole (`held_family_exact`)
     and a floor otherwise. Any other is the recall sample.
@@ -2917,10 +2913,10 @@ type _HeldKey = tuple[str, str, FamilyKey]
 """A held family's key: the catalogue build, the content key of the release whose DFO members
 the catalogue joins (`served_content_key`), and the family."""
 
-# One request's held-family members (`_held_members`), keyed by `_HeldKey`, bound by
+# One request's catalogue-family members (`_held_members`), keyed by `_HeldKey`, bounded by
 # `held_family_memo` for the request's life. A plain answer reads its population three times,
-# and option coverage and repair read each held shape of the menu again. On the recorded dev
-# build the largest held families are three BLS families of 8,248 members, whose arcs take 196
+# and option coverage and repair read each family-assigned shape of the menu again. On the recorded dev
+# build the largest catalogue families are three BLS families of 8,248 members, whose arcs take 196
 # to 236 ms and 45 to 46 MB to read (5.5 KB a member), and the UNHCR family of 8,182. A process
 # memo with four such families would pin about 185 MB in a container whose loaded build
 # leaves about 1.7 GiB for everything else, and a smaller one evicts a family a menu reads
@@ -2943,7 +2939,7 @@ _held_flights: dict[_HeldKey, Future[_HeldMembers]] = {}
 
 @contextmanager
 def held_family_memo() -> Iterator[None]:
-    """Bind a fresh held-family member memo (`_held_members`) for one request, or keep the
+    """Bind a fresh catalogue-family member memo (`_held_members`) for one request, or keep the
     one bound: `core.resolve_events` binds one for the request and `resolve_variable` for a
     part, which shares the request's."""
     if _held_family_memo.get() is not None:
@@ -2958,7 +2954,7 @@ def held_family_memo() -> Iterator[None]:
 
 def shape_population_arcs(shape: ShapeDraft) -> dict[str, dict]:
     """The arcs of the members `shape` stands for: its members (`sv_arc_facts`), then,
-    for a shape stamped with a family the catalogue holds (`ShapeDraft.held_family`), every
+    for a shape assigned a family by the catalogue (`ShapeDraft.held_family`), every
     other member of that family, then those of each family of a ratio twin it spans
     (`ShapeDraft.twin_families`), each of the role set the role-class election narrowed it
     to when one did (`ShapeDraft.held_roles`). Every reader of a shape's members reads them
@@ -2975,7 +2971,7 @@ def shape_population_arcs(shape: ShapeDraft) -> dict[str, dict]:
 
 
 def _held_keys(shape: ShapeDraft) -> tuple[FamilyKey, ...]:
-    """The catalogue families `shape` stands for the members of: its held family, then its
+    """The catalogue families whose members `shape` represents: its assigned family, then its
     ratio twins' (`ShapeDraft.twin_families`)."""
     held = () if shape.held_family is None else (shape.held_family,)
     return (*held, *shape.twin_families)
@@ -2997,9 +2993,9 @@ def held_family_arcs(shape: ShapeDraft) -> dict[str, dict]:
 def narrowed_to(shape: ShapeDraft, members: dict[str, dict]) -> ShapeDraft:
     """`shape` standing for `members` alone, some of the members it stands for
     (`shape_population_arcs`). It has no catalogue family (`ShapeDraft.held_family`).
-    A shape narrowed from a held family's members is seeded, when walked, with the members
-    among them it held before (`ShapeDraft.walk_seeds`), so the family widens what it
-    stands for and never what a walk reads. A shape that held no family stood for its own
+    A shape narrowed from a catalogue family's members is seeded, when walked, with the members
+    among them it included before (`ShapeDraft.walk_seeds`), so the family widens what it
+    stands for and never what a walk reads. A shape without an assigned family stood for its recalled
     members alone, and keeps its seeds.
 
     `shape` spans no ratio family's classes (`spans_ratio_twins`): such a shape keeps its
@@ -3022,10 +3018,12 @@ def narrowed_to(shape: ShapeDraft, members: dict[str, dict]) -> ShapeDraft:
 
 
 def shape_constraint_values(shape: ShapeDraft) -> list[tuple[str, str]]:
-    """Each (property, value) pair some member `shape` stands for asserts
-    (`shape_population_arcs`), its members' first in member order, then, for a held
-    shape, its family's (`FamilySummary.values`), which the catalogue job read with the same
-    reader. Reads no member's arcs beyond the shape's own."""
+    """Return each (property, value) pair asserted by a member of `shape` (a `StatVar`):
+    first from
+    `shape.sv_arc_facts` in member order (the recalled-member portion of
+    `shape_population_arcs`), then, when a family is assigned, from its
+    catalogue summary (`FamilySummary.values`). The catalogue job read those values with
+    the same reader. Pair order follows `shape`'s member order; read no other member arcs."""
     pairs = dict.fromkeys(
         (prop, value)
         for arcs in (shape.sv_arc_facts or {}).values()
@@ -3046,13 +3044,13 @@ def held_family_exact(shape: ShapeDraft) -> bool:
     """Whether the family the catalogue contains for `shape` (`ShapeDraft.held_family`) is every
     member a walk of it can elect, so its population is exact rather than a floor.
 
-    True for a family of UN variables alone (`FamilySummary.un_only`): the UN tables hold
-    every admitted variable of each series, and the origin graph client reads a variable of an
+    True for a family of UN variables alone (`FamilySummary.un_only`): the UN tables include
+    every admitted variable in each series, and the origin graph client reads a variable of an
     excluded series as absent, so a walk confirms none outside them. False for a family with
     a DFO or base member. The arc tables have every DFO variable but only the base variables
     a resolver index or a topic names, and the mint's walk enumerates the five-tuple over the
     whole graph, where base Data Commons can list further members: on the recorded dev
-    build 5 of the 31 families holding DFO members alone share a population type with a base
+    build 5 of the 31 families that include only DFO members share a population type with a base
     family, and one family has both. Such a family is a floor a walk may extend."""
     if shape.held_family is None:
         return False
@@ -3062,8 +3060,7 @@ def held_family_exact(shape: ShapeDraft) -> bool:
 
 def holds_family_members(shape: ShapeDraft) -> bool:
     """Whether the bound catalogue's tables have at least one member of the family `shape`
-    is stamped with (`ShapeDraft.held_family`, `_held_members`). False for a shape holding
-    no family, or one whose family the catalogue does not list. Reads no graph."""
+    is stamped with (`ShapeDraft.held_family`, `_held_members`). False for a shape assigned no family, or one whose family the catalogue does not list. Reads no graph."""
     return shape.held_family is not None and bool(_held_members(shape.held_family).arcs)
 
 
@@ -3093,8 +3090,8 @@ async def read_held_families(shapes: Iterable[ShapeDraft]) -> None:
 
 
 def _held_members(key: FamilyKey) -> _HeldMembers:
-    """Every member of family `key` the bound catalogue's tables hold, in table order, with
-    the arcs the tables hold for it (`origin_catalogue.graph.mirrored_arcs`), read once a
+    """Every member of family `key` included in the bound catalogue's tables, in table order, with
+    the arcs the tables provide for it (`origin_catalogue.graph.mirrored_arcs`), read once a
     request (`held_family_memo`) and shared by every request that references it (`_held_decodes`),
     with one decode at a time per family. Reads no graph. Empty when the tables have no
     member."""
@@ -3110,7 +3107,7 @@ def _held_members(key: FamilyKey) -> _HeldMembers:
 
 
 def _shared_held_members(memo_key: _HeldKey, catalogue: Catalogue) -> _HeldMembers:
-    """The decode of `memo_key`'s family some request holds, else one decode: the first
+    """The decode for the family in `memo_key`, else one decode: the first
     reader decodes and every reader arriving meanwhile waits for it."""
     with _held_lock:
         if (held := _held_decodes.get(memo_key)) is not None:
@@ -3194,8 +3191,8 @@ def query_members(shape: ShapeDraft, query: FamilyQuery) -> tuple[dict[str, Memb
     The index's family when it decides `query` (an exact member set is read past, as a
     resubmit of `query` reads the index's family). Otherwise the members of the population
     `shape_member_facts` reads that the mint's graph walk confirms for `query`'s slots
-    (`_matches_query_slots`): the family a walk settled for the answer, the catalogue's
-    held family beside the shape's recall when no walk settled one, or its recall alone.
+    (`_matches_query_slots`): the family a walk settled for the answer, the catalogue-assigned
+    family beside the shape's recall when no walk settled one, or its recall alone.
     """
     members, index_sourced = shape_member_facts(replace(shape, sv_arc_facts_complete=False), query)
     if index_sourced:
@@ -3205,7 +3202,7 @@ def query_members(shape: ShapeDraft, query: FamilyQuery) -> tuple[dict[str, Memb
 
 def _matches_query_slots(member: MemberFacts, slots: Mapping[str, SlotBinding]) -> bool:
     """Whether `member` is one the graph walk confirms for `slots`: every constraint it
-    asserts is a slot key holding an allowed value, and it asserts every bound slot
+    asserts has a slot key specifying an allowed value, and it asserts every bound slot
     (`statvar_members.enumerate._confirm_member`)."""
     asserted = asserted_constraint_properties(member)
     if asserted is None or not asserted <= slots.keys():
@@ -3308,7 +3305,7 @@ def _recall_role_class(
     }
 
 
-# The longest a member walk may run before Search answers from the members it holds.
+# The longest a member walk may run before Search answers from the members it serves.
 _ROLE_CLASS_WALK_BUDGET_S = 8.0
 
 
@@ -3391,7 +3388,7 @@ class RoleClassWalks:
     Search runs the walk the mint runs, through the enumerator the Datasets doors share
     (`statvar_members.shared_enumerator` unless `enumerator` is given), to learn the
     members an identity the code index does not decide resolves to, which recalled
-    members cannot settle. A family holding a row the index lists outside its code systems
+    members cannot settle. A family including a row the index lists outside its code systems
     (`code_index.members.listed_group`) is elected from the index, as the mint elects it,
     and reads no graph. A request asks the same query for its elected shape, on each
     pass, and for alternates, so each distinct query walks once.
@@ -3437,7 +3434,7 @@ class RoleClassWalks:
         nothing, a `FAILED` resolution with no group, when it runs past that bound, when a
         graph read fails, when it truncates without proof or leaves a candidate unread, and
         when it does not find any member. The first two also note a degraded read
-        (`degraded_reads.note_lost_read`), and the last, a family read whole that holds
+        (`degraded_reads.note_lost_read`), and the last, a complete family that includes
         no member under the query, says so (`MembershipResolution.no_member`). A reverse read
         with zero candidates is such a read whatever the seeds left unsettled, since the
         mint reads no seed.
@@ -3639,10 +3636,10 @@ class _HeldRefusal(NamedTuple):
 
 
 def _held_family_group(key: FamilyKey, query: FamilyQuery) -> MemberGroup | _HeldRefusal:
-    """The group the mint's walk resolves for `query` over family `key`, whose five-tuple
-    the catalogue's tables hold whole (`_tables_hold_five_tuple`), elected from the tables'
-    arcs with no graph read (`_elect_held_family`). Elected once per held family (`_HeldKey`)
-    and walk key, and shared with every request holding the family's decode
+    """The group the mint's walk resolves for `query` over family `key`. The catalogue tables
+    publish the complete five-tuple (`_tables_hold_five_tuple`), elected from the tables'
+    arcs with no graph read (`_elect_held_family`). Elected once per catalogue-assigned family (`_HeldKey`)
+    and walk key, and shared across requests using that family decode
     (`_HeldMembers.groups`): the first reader elects and every reader arriving meanwhile
     waits for it. On the recorded eval build the largest family, UNHCR's 8,182 members,
     elects in about 0.23 s, so the phases call it off the event loop.
@@ -3722,7 +3719,7 @@ def elected_role_class_shape(
     arcs_graph: EngineGraphClient | None = None,
     deadline: float | None = None,
 ) -> MembershipResolution[ShapeDraft]:
-    """Return `shape` holding the family the mint resolves for `query`, and how its members
+    """Return the family the mint resolves for `shape` for `query`, and how its members
     were decided.
 
     The role-class election first runs among the shape's recalled members
@@ -3741,7 +3738,7 @@ def elected_role_class_shape(
     bound, and a settled shape is named by `_walked_label`. A member the walk does not
     confirm is dropped, so no later reader of the shape's members answers it, and a settled
     shape has no catalogue family (`ShapeDraft.held_family`). An exact shape
-    (`ShapeDraft.sv_arc_facts_complete`) stays exact, holding the family in place of its
+    (`ShapeDraft.sv_arc_facts_complete`) stays exact, representing the family in place of its
     members. A failed read of the members' arcs notes a degraded read
     (`degraded_reads.note_lost_read`).
 
@@ -3861,9 +3858,9 @@ def walked_family_label(
     name spells out its constraint values, which an unbound slot spans, so a family reads
     as its total's name (`FamilySummary.total_name`), the member asserting no constraint, and
     a multi-member UN family with no total as its population type and the values every member
-    shares (`shape.family_label`), given `population_type_label`. Without a held family,
+    shares (`shape.family_label`), given `population_type_label`. Without an assigned catalogue family,
     several UN members read that way over their values. Otherwise the shape reads as the
-    first of `members` with a name, so a held family with no total and no UN membership takes
+    first of `members` with a name, so a catalogue family with no total and no UN membership takes
     a label that follows the caller's order, and one shape id can include the name of any of
     its members. None when no member has a name."""
     if held is not None and held.total_name is not None:
@@ -3945,14 +3942,13 @@ def _index_lists(query: FamilyQuery) -> bool:
 
 def _recalled_role_class_shape(shape: ShapeDraft, query: FamilyQuery) -> ShapeDraft:
     """Return `shape` narrowed to the role class `query` elects among the members it stands
-    for (`shape_population_arcs`): its recalled members, beside the family the catalogue
-    holds for it when it has one.
+    for (`shape_population_arcs`): its recalled members, plus the catalogue family assigned to it, if any.
 
-    A role-bearing shape can hold members of several role sets and declares their union
+    A role-bearing shape can represent members of several role sets and declares their union
     (`retrieval.facts.group_roles`). Once the bound roles are known, the members that answer are
     one role set (`shape_member_facts`). The narrowed shape has its members of that set,
     declares their roles, and takes the name of the least-constrained one, the member the
-    mint serves, so every later reader sees one role signature. A shape standing for a held
+    mint serves, so every later reader sees one role signature. A shape standing for a catalogue
     family keeps the family's label (`walked_family_label`) and its stamp, and records the
     elected role set (`ShapeDraft.held_roles`), so its population is the family's members of
     that set. When none of its members is of that set it
@@ -4170,8 +4166,8 @@ def canonicalise_identity(identity: BaseIdentity) -> BaseIdentity:
 def _unexported_shared_values(
     shape: ShapeDraft, bindings: Sequence[SlotBindingDraft]
 ) -> dict[str, str]:
-    """Each open slot the exported family shares, mapped to the one value every member of
-    `shape`'s unexported family holds on it (`bind_shared_values`)."""
+    """Map each eligible open slot to the value every member's constraints assert on that
+    property (`sole_shared_value`), for `bind_shared_values`."""
     members = shape.sv_arc_facts
     index = get_index()
     five_tuple = shape_five_tuple(shape)
@@ -4212,14 +4208,14 @@ def sole_shared_value(constraints: Sequence[Mapping[str, str]], prop: str) -> st
 def bind_shared_values(
     shape: ShapeDraft, bindings: Sequence[SlotBindingDraft]
 ) -> tuple[list[SlotBindingDraft], list[SlotBindingDraft]]:
-    """Bind each open slot the exported family shares to the one value every member of an
-    unexported family holds on it.
+    """Bind each eligible open slot to the value every member's constraints assert on that
+    property (`sole_shared_value`).
 
     The rule applies to a shape whose five-tuple the index includes and which the index does
     not (`index_carries_shape`): debt service beside CRS flows. The mint walks the graph for
     its identity, and with every slot open the walk reads the exported family's rows too and
     runs past its candidate window. Only a property the index's rows of the five-tuple also
-    include (`financialFlowType`) is bound: on it the two families hold different values, so
+    include (`financialFlowType`) is bound: on it the two families include different values, so
     the shared value tells this family apart and filters the walk. A property of this
     family alone (a guarantee status) stays open, since the recalled members can share a
     value there absent from the family's total. A slot the query asked to see in full
@@ -4273,7 +4269,7 @@ def member_constraint_values(members: Collection[str]) -> list[Mapping[str, str]
 
 
 def shared_member_values(members: Collection[str]) -> dict[str, str] | None:
-    """The constraint values every `StatVar` of `members` holds, by property, or None when
+    """The constraint values shared by `members`, by property, or None when
     `members` is empty or the index has no row for one of them
     (`member_constraint_values`). `bind_member_values` binds a code's shape to them."""
     rows = member_constraint_values(members)
@@ -4337,7 +4333,7 @@ def member_family(
 
     An index row of `five_tuple` belongs to the family its provenances assign it
     (`CodeIndex.family_by_dcid`), so a dataset's rows stay together when another dataset's
-    family holds fewer properties, or holds properties that overlap its so that the
+    family declares fewer properties or properties that overlap it, so that the
     row's keys select neither. Another `StatVar` belongs to the family its
     `constraint_properties` select (`CodeIndex.family_of`) when they have every constraint
     property of one of its rows (`IndexFamily.covers`). That is the condition under which
@@ -4524,16 +4520,16 @@ def elect_five_tuple_family(
        (`query_phrases_read`). "Imputed multilateral ODA to basic
        education" reads the sector only on the sectors table, so DAC2a's imputed multilateral
        total leaves, and
-       "net disbursements" reads a netting basis only the CRS rows hold, so the debt
+       "net disbursements" reads a netting basis found only in CRS rows, so the debt
        series leaves. The rule applies for every pair, indexed or not. `stated_words` gives
        the query words a family's datasets state of every row it would read. The family
-       reads such a word as a phrase beside a rival the index includes whose phrases hold
+       reads such a word as a phrase beside a rival the index includes whose phrases match
        the word nowhere. "Bilateral ODA from Germany by recipient" reads "ODA" on DAC2a
        and on the CRS, and the CRS, whose every row is bilateral, reads "bilateral" too,
-       so DAC2a, which holds core contributions to multilateral organisations, leaves. A
+       so DAC2a, which includes core contributions to multilateral organisations, leaves. A
        stated word adds nothing beside a rival that codes it, as DAC1 reads "bilateral
        ODA" as one aid type, and nothing beside a rival the index does not include, whose
-       series name what they hold in words no phrase records: a debt series by bilateral
+       series can name in words what no phrase explicitly records: a debt series by bilateral
        creditors compares with the CRS as it does without the word. `noted_words` gives
        the query words a family's datasets note (`phase_rank_bind.dataset_noted_words`).
        The family reads them beside a rival only where it reads a phrase of its codes
@@ -4542,7 +4538,7 @@ def elect_five_tuple_family(
        too and the CRS, reading "ODA" alone, leaves. "Aid attributed to donors" reads only
        the measure on the climate table and DAC2a's imputed line alike, so the noted "aid"
        reads nothing and both stay.
-    2. Between families reading the same phrases, as rule 1 reads them, one holding no
+    2. Between families reading the same phrases, as rule 1 reads them, one without
        series at the places the
        part names leaves when another has one. `series_at_places` says whether a family
        has a series there on the roles the places bind, or `None` when it cannot tell:
@@ -4554,7 +4550,7 @@ def elect_five_tuple_family(
        leaves when another's does not. `ties` says whether it does
        (`role_classes_tie`): no family of those members answers, and the walk refuses.
        "Disbursements to Kenya" reads alike on World Bank IDS and DAC2a, and IDS, whose
-       series by creditor and recipient and whose recipient totals hold different
+       series by creditor and recipient and whose recipient totals differ
        constraint keys, leaves for DAC2a. Without `ties` no family leaves on it.
     3. Between a family the index includes and one it does not, neither reading fewer, the
        family with the stronger recall score stays. An unscored family loses to a scored
@@ -4580,7 +4576,7 @@ def elect_five_tuple_family(
         return -1.0 if shape.representative_score is None else shape.representative_score
 
     def noted(shape: ShapeDraft, rival: ShapeDraft) -> AbstractSet[str]:
-        """The phrases `shape`'s codes read, and its noted words where those phrases hold
+        """The phrases `shape`'s codes read, and its noted words where those phrases match
         one `rival`'s codes do not read."""
         phrases = phrases_read(shape)
         if noted_words is None or phrases_within(phrases, phrases_read(rival)):

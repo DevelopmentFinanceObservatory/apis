@@ -1,5 +1,4 @@
-"""Observation preview caps, the preview-mode rule, and the assembly from series in hand to
-`SpecObservations`, shared by both observation surfaces.
+"""Observation preview caps, mode selection, and assembly into `SpecObservations`.
 
 The live preview (`search.engine`) and the frozen observations door (`datasets_api`) build the
 same `SpecObservations` shape. This module is the base-package home for what they share. It
@@ -9,7 +8,7 @@ imports nothing from `search.engine`, so a process without the engine extra load
 Consumers call `observation_settings()` at the point of use, so a test fixture can replace the
 object and every reader sees the replacement.
 
-A caller decides the preview's shape with `preview_mode`, then builds it from its series reads
+A caller selects a mode with `preview_mode`, then builds the preview from its reads
 (`SeriesRead`, keyed by `SeriesKey`) with the matching assembly: `assemble_per_series`,
 `assemble_role_bulk` or `assemble_scope_bulk`, or `observations_too_large` for an omitted
 preview. Every assembly reads its labels in one `LabelSource.node_labels_batch` call and lets
@@ -78,13 +77,13 @@ class ObservationSettings(BaseSettings):
     # Partial subsets would misstate which members have data.
     obs_preview_max_pairs: int = 120
 
-    # Latest points kept per series above obs_inline_max. Older points are dropped.
+    # Latest points kept per observation group once `obs_inline_max` is exceeded.
     obs_preview_points: int = 20
 
-    # Total points allowed in full before every series is truncated to obs_preview_points.
+    # Maximum points shown in full before each group is cut to `obs_preview_points`.
     obs_inline_max: int = 2000
 
-    # Display cap on role-bearing (`StatVar`, role tuple) series. SDMX row and byte caps
+    # Display cap on role-bearing groups (`StatVar`, role tuple). SDMX row and byte caps
     # separately bound the fetch.
     role_bulk_series_max: int = 20
 
@@ -190,7 +189,7 @@ def provenance_refs(dcids: Sequence[str], labels: Mapping[str, str]) -> list[Pro
 
 
 def provenance_facet_ref(dcid: str, labels: Mapping[str, str]) -> SeriesFacetRef:
-    """A series' provenance-axis facet ref for `dcid`, with the catalogue row's members and the
+    """The provenance-axis facet ref for `dcid`, with the catalogue row's members and the
     route of its document. A declared dataset with member provenances takes the name, source
     and Data Commons `_dataset_citation` gives it, as its `provenance_ref` does. A provenance absent from the catalogue takes its name from `labels`, if any. A declared composite
     (`code_index.composites`), which neither the graph nor the catalogue contains, takes its
@@ -219,7 +218,7 @@ def provenance_facet_ref(dcid: str, labels: Mapping[str, str]) -> SeriesFacetRef
 
 def composite_facet_ref(composite: CompositeDeclaration, *, index: CodeIndex) -> SeriesFacetRef:
     """The provenance-axis facet ref of a declared composite, which neither the graph nor the
-    catalogue holds: its bundle name in `index` (`composite_bundle_label`), which reads apart
+    catalogue lists: its bundle name in `index` (`composite_bundle_label`), which reads apart
     from a component table of the same label, and the source and Data Commons its component tables'
     catalogue rows give when every row identifies the same one. A component table the catalogue
     does not list, or rows that name different sources or Data Commons, leave that field out.
@@ -245,11 +244,11 @@ type SeriesRank = tuple[bool, int, bool, float, SeriesKey]
 
 
 def series_rank(key: SeriesKey, latest: tuple[str, float | None] | None) -> SeriesRank:
-    """The one order every preview shows series in, from a series' identity `key` and its
-    latest `(date, value)` point.
+    """The preview sort key for an observation group, based on `key` and its latest
+    `(date, value)` point.
 
     The newest latest year comes first, then the largest latest value, then `key`. A latest
-    point with no value follows the valued ones of its year, and a series with no point
+    point without a value follows points with values from its year. A group without points
     comes last.
     """
     if latest is None:
@@ -275,8 +274,8 @@ def member_year_order(years: Mapping[str, int | None]) -> list[str]:
 def fixed_selection[T](columns: Sequence[Sequence[T]], limit: int) -> list[T]:
     """The first `limit` items of `columns` taken round-robin (the first item of each
     column in column order, then the second of each, and so on). Columns are statistical variables in
-    `member_year_order`, each holding its series in identity order, so one `StatVar` cannot
-    fill the preview while others have series."""
+    `member_year_order`, with each column sorted by observation identity. This lets several
+    statistical variables appear before any one fills the preview."""
     picked: list[T] = []
     depth = 0
     while len(picked) < limit and any(depth < len(column) for column in columns):
@@ -330,7 +329,7 @@ def _is_iso_currency(currency: str) -> bool:
 
 def currency_unit_ref(currency: str | None) -> str | None:
     """The `CurrencyUnit` dcid a unit request for `currency` converts to, or None for a role
-    currency, which resolves a different currency per series."""
+    currency, which can differ between observation groups."""
     if currency is None or not _is_iso_currency(currency):
         return None
     return f"{CURRENCY_DCID_PREFIX}{currency}"
@@ -371,14 +370,14 @@ def preview_mode(
             answer.
         bound_pairs: the answer's statistical variables times every combination of the entities it binds
             on its roles. Read only for a role-bearing answer.
-        series_count: the series the answer holds in the years it reads. Called at most once,
+        series_count: the number of observation groups in the years the answer reads. Called at most once,
             and only when the flags and `bound_pairs` leave the mode open, so a costly count is
             skipped when they decide.
 
     Returns:
         `SCOPE_BULK` for a standard answer over defaulted places, whatever its size.
-        `ROLE_BULK` for a role-bearing answer whose bound pairs or series exceed the cap.
-        `TOO_LARGE` for any other answer whose series exceed the cap. `PER_SERIES` otherwise.
+        `ROLE_BULK` for a role-bearing answer whose bound-pair or observation-group count exceeds the cap.
+        `TOO_LARGE` for any other answer whose observation-group count exceeds the cap. `PER_SERIES` otherwise.
     """
     if not role_bearing and places_defaulted:
         return PreviewMode.SCOPE_BULK
@@ -422,8 +421,8 @@ _TOO_LARGE_MESSAGE = (
 
 
 def observations_too_large(count: int) -> SpecObservations:
-    """The omitted preview of an answer holding `count` series, above `obs_preview_max_pairs`:
-    no series, reason `observations_preview_too_large`, with `count` and the cap."""
+    """The omitted preview for `count` observation groups above `obs_preview_max_pairs`.
+    The reason is `observations_preview_too_large` and includes `count` and the cap."""
     return omitted_observations(
         OBSERVATIONS_PREVIEW_TOO_LARGE,
         _TOO_LARGE_MESSAGE,
@@ -485,17 +484,15 @@ class LabelSource(ProvenanceNameReader, Protocol):
 
 @dataclass(frozen=True)
 class SeriesRead:
-    """One series in hand, keyed elsewhere by its `SeriesKey`.
+    """One read keyed elsewhere by its `SeriesKey`.
 
-    `points` are `(date, value)` pairs in date order. `total_rows` counts the series' rows
-    before any row limit, so a series holding fewer points than that is cut. `facets` maps
-    each facet axis the series' facet declares (`provenance`, `measurementMethod`, `unit`) to
-    its ref. `conversion` describes a converted series, whose facet `unit` is the native unit
-    the rows converted from. `holds_estimates` is whether a point's method is classed
-    estimated (`materialise.member_folds.status_of`), as a continuation's points are, while
-    `facets` states the facet the series was elected by. `reporting_organisation` is the
-    member provenance that reported every point of a declared dataset's series
-    (`shared_reporter`), `None` for a plain table's.
+    `points` are `(date, value)` pairs in date order. `total_rows` counts rows before any
+    limit. Fewer points means the read was cut. `facets` maps each declared axis of the
+    elected facet (`provenance`, `measurementMethod`, `unit`) to its ref. After `conversion`,
+    that facet still records the native `unit`. `holds_estimates` is true if any point uses an
+    estimated method (`materialise.member_folds.status_of`), including continuation points.
+    `reporting_organisation` is the member provenance that reported every point in a
+    declared dataset (`shared_reporter`). It is `None` for a plain table.
     """
 
     points: Sequence[tuple[str, float | None]]
@@ -507,9 +504,9 @@ class SeriesRead:
 
 
 def shared_reporter(cells: Iterable[object]) -> str | None:
-    """The member provenance a series' rows name in their `reporting_organisation` cells
-    (`materialise.columnar.dataset_cells`) when every row identifies the same one, else `None`:
-    for a plain table's rows, which name none, and for a series several members report."""
+    """The member provenance when every row has the same `reporting_organisation`
+    (`materialise.columnar.dataset_cells`). A plain table or a group reported by
+    several members returns `None`."""
     reporters = set(cells)
     if len(reporters) != 1:
         return None
@@ -527,7 +524,7 @@ def facet_value_label(axis: str, label: str) -> str:
 def series_facet_map(
     facets: Mapping[str, str], labels: Mapping[str, str]
 ) -> dict[str, SeriesFacetRef]:
-    """A series' wire facet map from its axis refs. The provenance axis takes its label, source
+    """The wire facet map from its axis refs. The provenance axis takes its label, source
     and Data Commons from the origin catalogue, else its label from `labels`; other axes take
     `labels` (`facet_value_label`). An unlabelled ref keeps `label=None`."""
     return {
@@ -626,13 +623,13 @@ def _series(
     member_constraints: Mapping[str, Mapping[str, str]],
     target_currency_ref: str | None = None,
 ) -> ObservationSeries:
-    """One wire series for `read`, showing `points`. Each entity on a flow role includes the
-    party kind `index` lists for it in the series' provenance, or in every dataset for a
-    series whose facet names none (`materialise.enrichment.read_party_kinds`).
+    """One `ObservationSeries` for `read`, showing `points`. Each flow entity includes its
+    party kind from `index` for the facet provenance, or from all datasets when no facet
+    provenance is given (`materialise.enrichment.read_party_kinds`).
     Its axes are its `StatVar`'s `member_constraints`, each value labelled from `labels`, else by
-    its humanised dcid (`_humanize_ref`), as the `StatVar`'s row label names it. A converted
-    series reports the target currency as its unit when there is one, and no unit otherwise.
-    It holds estimates when `read` does (`ObservationSeries.holds_estimates`), and its
+    its humanised dcid (`_humanize_ref`), as the `StatVar`'s row label names it. For a converted
+    read, replace the `unit` facet with `target_currency_ref` if supplied, or remove it otherwise.
+    `ObservationSeries.holds_estimates` follows `read`, and its
     provenance facet identifies the member that reported it when `read` does
     (`SeriesFacetRef.reporting_organisation`)."""
     sv, role_tuple = key
@@ -692,8 +689,8 @@ def wire_series_key(series: ObservationSeries) -> SeriesKey:
 
 def ranked_series(series: Sequence[ObservationSeries]) -> list[ObservationSeries]:
     """`series` in `series_rank` order over each one's identity (`wire_series_key`) and
-    latest point, grouped by unit: series in one unit stay together, and each unit's group
-    stands where its first series ranks, so values are compared only within a unit."""
+    latest point, grouped by unit. Each unit's group appears at the rank of its first
+    item, so values are compared only within a unit."""
 
     def rank(row: ObservationSeries) -> SeriesRank:
         latest = (row.points[-1].date, row.points[-1].value) if row.points else None
@@ -715,18 +712,18 @@ def assemble_per_series(
     member_constraints: Mapping[str, Mapping[str, str]],
     target_currency_ref: str | None,
 ) -> SpecObservations:
-    """The per-series preview (`PreviewMode.PER_SERIES`) of `reads`.
+    """The `PreviewMode.PER_SERIES` preview of `reads`.
 
-    Each read becomes one series, labelled from one `label_source` batch: its `StatVar` by
+    Each read becomes one `ObservationSeries`, labelled from one `label_source` batch: its `StatVar` by
     `member_row_label` over `member_constraints[stat_var]`, its role entities, and its facet
     and source refs. Each origin and destination entity includes the party kind `index` lists
     for it (`_series`). A converted read shows `target_currency_ref` (the `CurrencyUnit` a
     currency request converts to, `currency_unit_ref`) as its unit, or no unit for a role
-    currency. Series sort by `series_rank` within groups of one unit (`ranked_series`).
+    currency. Sort by `series_rank` within each unit group (`ranked_series`).
 
-    `total_obs` sums every read's `total_rows`. Above `obs_inline_max` every series keeps
-    its last `obs_preview_points` points. `truncated` is set then, or when any read holds
-    fewer points than its `total_rows`.
+    `total_obs` sums every read's `total_rows`. Above `obs_inline_max`, keep the last
+    `obs_preview_points` points from each read. Set `truncated` if that cap applies or any
+    read has fewer points than its `total_rows`.
 
     Raises whatever `label_source.node_labels_batch` raises.
     """
@@ -763,7 +760,7 @@ def assemble_per_series(
 def role_bulk_selection(
     latest: Mapping[SeriesKey, tuple[str, float | None] | None], *, order: PreviewOrder
 ) -> list[SeriesKey]:
-    """The keys of `latest`, each mapped to its series' latest `(date, value)` point, that a
+    """The keys of `latest`, each mapped to its latest `(date, value)` point, that a
     role-bearing bulk preview shows under `order`: at most `role_bulk_series_max`, in
     `series_rank` order.
 
@@ -797,8 +794,8 @@ def role_bulk_shown(
     reads: Mapping[SeriesKey, SeriesRead], *, order: PreviewOrder
 ) -> list[SeriesKey]:
     """The keys `assemble_role_bulk` shows, which are `role_bulk_selection` over each read's
-    latest point. A live fixed read has only the series it selected, so this keeps them all. The
-    Datasets observations door has every series and selects the same way.
+    latest point. A live fixed read already contains only the selected groups. The
+    Datasets observations door selects from the full set.
     """
     return role_bulk_selection(
         {key: _latest_point(read.points) for key, read in reads.items()}, order=order
@@ -819,17 +816,15 @@ def assemble_role_bulk(
 ) -> SpecObservations:
     """The role-bearing bulk preview (`PreviewMode.ROLE_BULK`) of `reads`.
 
-    Shows the series `role_bulk_shown` picks under `order`, in `series_rank` order,
-    labelled as `assemble_per_series` labels them from one `label_source` batch over the
-    shown series. A converted read shows
-    `target_currency_ref` as its unit, or no unit for a role currency, as
-    `assemble_per_series` shows it. The result states `order` when it shows fewer series
-    than `total_series`, the series the answer holds (every read when None).
+    Show the groups `role_bulk_shown` picks under `order`, in `series_rank` order.
+    One `label_source` batch labels the selected groups. Apply the same unit rules as
+    `assemble_per_series`: a converted read shows `target_currency_ref`, or no unit
+    for a role currency. Include `order` only when the preview shows fewer groups than
+    `total_series`. When `total_series` is None, compare with the number of reads.
 
     `total_obs` sums every read's `total_rows`, shown or not, plus `unread_obs`, the
-    observations of series the caller counted without reading. Above `obs_inline_max` shown
-    points, every shown series keeps its last `obs_preview_points` points and `truncated` is
-    set.
+    observations the caller counted without reading. If the displayed point count exceeds
+    `obs_inline_max`, keep the last `obs_preview_points` points per group and set `truncated`.
 
     Raises whatever `label_source.node_labels_batch` raises.
     """
@@ -874,12 +869,11 @@ def assemble_scope_bulk(
     """The defaulted-scope bulk preview (`PreviewMode.SCOPE_BULK`) of `reads`, each keyed at
     one `observationAbout` place.
 
-    Each series shows its latest point alone, labelled as `assemble_per_series` labels them
-    from one `label_source` batch, and sorted by `series_rank` within groups of one unit
-    (`ranked_series`). A converted read shows `target_currency_ref` as its unit, or no unit
-    for a role currency, as `assemble_per_series` shows it. `total_obs` sums every read's
-    `total_rows`, and the preview is `truncated` when `total_obs` exceeds the series shown,
-    each holding one point.
+    Show the latest point in each group. Label the points from one `label_source` batch
+    and order them by `series_rank` within each unit (`ranked_series`). Use the same
+    conversion unit rules as `assemble_per_series`: `target_currency_ref` or no unit
+    for a role currency. `total_obs` sums all `total_rows`. Set `truncated` when that
+    count exceeds the number of groups shown.
 
     Raises whatever `label_source.node_labels_batch` raises.
     """

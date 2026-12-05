@@ -204,7 +204,7 @@ class Heading:
     ``lead`` is the possessive actor ("Germany's"). ``modifiers`` are how values before
     the noun, ``how`` those after the roles, silent ones included. ``extras`` qualify a
     graph name (stat type, measurement qualifier). ``unit`` is the unit phrase that
-    changes the magnitude ("per capita", "in percent"), and ``unit_states`` the refs its
+    changes the magnitude ("per capita", `"in percent"`), and ``unit_states`` the refs its
     token states: `UNIT_REF` when the phrase names the unit (`UnitPhrase.names_unit`).
     ``roles`` follow the noun, destination first.
     ``subject`` is the where slot's phrase when no destination names the place.
@@ -745,7 +745,7 @@ def _how_phrases(
     return modifiers, how
 
 
-# More entities than this in one role read as a count ("27 donors").
+# More entities than this in one role read as a count (`"27 donors"`).
 _MAX_NAMED_ENTITIES = 3
 
 # Flow roles in heading order after the noun: "to Kenya from Germany".
@@ -1040,7 +1040,7 @@ def _byline_unit(
     "constant 2024 euros", "current Guatemalan quetzales" (`price_basis_phrase`). The unit
     facet's ISO code (`ResolvedFacet.currency`) says which currency it is. A unit request
     for a role's currency names no single unit facet, so it reads as that role's currency
-    ("constant 2024 donor currency", `_role_currency_noun`), as does a unit bound to each
+    (`"constant 2024 donor currency"`, `_role_currency_noun`), as does a unit bound to each
     entity's currency (``national_currency``) whose served facets name no one currency
     ("current national currency"). Other units are stated by
     the heading when they change the magnitude (`_unit_heading_phrase`) or needed by no
@@ -1098,7 +1098,7 @@ def _byline_unit(
 
 
 def _role_currency_noun(currency: IdentityCurrencyRole, wording: RoleWording) -> str:
-    """The noun of a role's currency: "donor currency", "recipient currency", or
+    """The noun of a role's currency: `"donor currency"`, "recipient currency", or
     "national currency" for the subject."""
     if currency.role == "observationAbout":
         return "national currency"

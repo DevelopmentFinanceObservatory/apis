@@ -200,7 +200,7 @@ def unclaimed_stretches(
     """The stretches of `query` that have a content word no `claimed` text holds, in query
     order, each from its first such word to its last. A content word a `claimed` text holds
     and a connective at `read_connectives` end a stretch; a function word does not, so
-    "attributed to donors" stays one stretch. With "climate finance commitments",
+    `"attributed to donors"` stays one stretch. With "climate finance commitments",
     "Germany" and "2022" claimed, "Germany attributed climate finance commitments 2022"
     leaves the stretch "attributed"."""
     held = {token.text.casefold() for text in claimed for token in word_tokens(text)}

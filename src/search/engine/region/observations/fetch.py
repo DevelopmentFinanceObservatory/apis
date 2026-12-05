@@ -8,7 +8,7 @@ are split into the plan's series by that role's dcid. Under `latest` each read u
 `LATEST`, reads the year the plan elected when an observation group ends after it, as a mint does
 (`materialise.prepare_materialise_preview`), and prepares retained rows without arithmetic.
 Once every read has returned, the read's one period is selected across them, the newest in
-the elected year when a read has a row there and else the newest any read holds, then
+the elected year when a read has a row there and else the newest period in any read, then
 each prepared read finalises that period and converts it. A read that elected no year
 serves a period newer than the coverage index states, as a mint's `LATEST` read serves it. A read whose dispatched facets fall outside its planned
 group is a plan mismatch: it is logged and its series count as failed. A unit request
@@ -318,7 +318,7 @@ def _every_failing_read_message(
 
 def _preview_too_large(count: int) -> tuple[SpecObservations, Warning]:
     """The too-large omission (`search.observations.observations_too_large`) of a preview
-    holding `count` series or pairs, and its warning."""
+    including `count` series or pairs, and its warning."""
     observations = observations_too_large(count)
     message = _omission_message(observations, OBSERVATIONS_PREVIEW_TOO_LARGE)
     return observations, Warning(
@@ -329,7 +329,7 @@ def _preview_too_large(count: int) -> tuple[SpecObservations, Warning]:
 def _series_too_large(
     count: int, sv_dcids: list[str], obs_entities: Mapping[str, Sequence[str]]
 ) -> tuple[SpecObservations, Warning]:
-    """`_preview_too_large` for a per-series read holding `count` series, logged."""
+    """`_preview_too_large` for a per-series read with `count` series, logged."""
     logger.warning(
         "observations preview skipped for sv_dcids=%r entities=%r: %d "
         "(stat_var, entity) pairs with data exceeds the %d-pair ceiling",
@@ -693,7 +693,7 @@ def _span_read(dispatch: _Dispatch, *, served: TimeWindow, selected: frozenset[s
 
 
 def _annual(facet: Facet) -> bool:
-    """Whether `facet` is annual on evidence with none against it. It is when both hold:
+    """Whether `facet` is annual on evidence with none against it. It is annual when both conditions are true:
 
     - every date it lists and each bound it knows is a bare year, so a month in an
       incomplete date list inside bare-year bounds counts against it.
@@ -721,11 +721,11 @@ def _window_ranks(
     selected facet its rows, a facet continuing the selection those after the selected
     facets' last year (`materialise.columnar.continuation_mask`). The bulk ranking omits facet `series` groups with no rows at a tuple. It also omits coverage
     facets with no row for that tuple (`bulk_role_series._series_keep_mask`). A coverage facet dates one row a year, as
-    bulk counts coverage (`bulk_role_series._series_ranks`). None when a facet holding
+    bulk counts coverage (`bulk_role_series._series_ranks`). None when a facet with
     observations has no complete date list.
 
     The ranks read the graph's dates, and a collapse of the rows reads SDMX's. Where the two
-    disagree, as when a snapshot lags SDMX or lists dates SDMX does not hold, these ranks
+    disagree, as when a snapshot lags SDMX or lists dates absent from SDMX, these ranks
     can elect another facet than the whole window's rows would. The span read accepts that
     for the rows it leaves unread, as bulk does when it ranks from coverage."""
     window = years if isinstance(years, TimeWindow) else None
@@ -759,9 +759,9 @@ def _window_ranks(
 
 @dataclass(frozen=True)
 class _SeriesRead:
-    """One planned series' share of a read: its points in date order, the rows it holds
+    """One planned series' share of a read: its points in date order, the rows it contains
     before the read's row limit or any display truncation, the read's selections and its
-    own conversion record, the dates of its rows that include an estimated method
+    series-specific conversion record, the dates of its rows that include an estimated method
     (`_estimated_dates`), and each date's reporting organisation cell (`_reporters`)."""
 
     points: list[tuple[str, float | None]]
@@ -861,7 +861,7 @@ def _at_latest_periods(
     Spec keeps every member's rows at that period alone
     (`materialise.generation._GroupRowStreamer`). The reads arrive finalised at one period
     (`_collect_pair_results`), the one in the elected year when a read contains it. Each read
-    keeps its point at that period; a read holding none, because its series has no row
+    keeps its point at that period; a read with none, because its series has no row
     there, is dropped. Returns the kept reads and the dropped keys."""
     latest = latest_period(date for read in reads.values() for date, _v in read.points)
     kept: dict[_SeriesKey, _SeriesRead] = {}
@@ -880,7 +880,7 @@ def _in_years(
 ) -> dict[_SeriesKey, _SeriesRead]:
     """`reads` with each read's points in `years`, its `total_rows` less the points it lost,
     and a read left with no point dropped. A read over the span of a composite's served years
-    (`read_plan.read_in_years`) holds points of the years inside that span the composite does
+    (`read_plan.read_in_years`) includes points from years inside that span the composite does
     not serve, and these leave them out before any limit cuts. A point with no leading year
     is kept, as `search.models.in_window` keeps it."""
     kept: dict[_SeriesKey, _SeriesRead] = {}
@@ -929,7 +929,7 @@ def _no_points_in_years(years: frozenset[int]) -> tuple[SpecObservations, None]:
 
 
 def _every_row_omitted(read: _SeriesRead) -> bool:
-    """Whether a conversion left out every row `read` held, because no single currency names
+    """Whether a conversion left out every row returned by `read`, because no single currency names
     its entity (`ConversionRecord.omitted_entities`) or the deflator table lacks its values
     (`ConversionRecord.deflator_omitted`)."""
     record = read.conversion_record
@@ -1029,7 +1029,7 @@ def _shared_spans(
     for every period makes the group's reads ask for every period and rank by their rows, as
     a read of the whole window does. Wider years keep a read's decisions: a read of one
     facet keeps its span, and a read of several ranks by its window ranks
-    (`SpanRead.ranks`). A UN member's read, which no bulk group batches, keeps its own
+    (`SpanRead.ranks`). An individual UN member read, which no bulk group batches, keeps its
     span."""
     shared: dict[tuple[frozenset[str], frozenset[str]], RequestedWindow | None] = {}
     for dispatch in dispatches:
@@ -1087,7 +1087,7 @@ def _log_spans(*, bounded: int, whole_window: int, widened: int = 0) -> None:
 
 
 def _union(a: RequestedWindow | None, b: RequestedWindow | None) -> RequestedWindow | None:
-    """The closed range holding `a` and `b`, or None, every period, when either is."""
+    """The closed range covering `a` and `b`, or None, every period, when either is."""
     if a is None or b is None:
         return None
     assert None not in (a.start_year, a.end_year, b.start_year, b.end_year)  # `SpanRead.check`
@@ -1134,7 +1134,7 @@ def _preview_one(
     Materialise reads the plan's candidates for the read's series instead of probing,
     merged by facet id and narrowed to the member's planned group, so it elects nothing the
     plan did not. The request binds the read's bound roles and leaves any other role open,
-    naming it in `series_roles` so that materialise keeps each observation group's own conversion record.
+    naming it in `series_roles` so that materialise keeps each observation group's separate conversion record.
     It reads the dispatch's `years`; under `latest` it prepares SDMX `LATEST` rows, and the
     rows in the dispatch's `elected_year` when an observation group ends after it, which the caller
     finalises at the read's one period before converting. Each observation group the read
@@ -1268,7 +1268,7 @@ def _collect_pair_results(
     one period, as a mint of the answer's Spec serves it
     (`materialise.generation._GroupRowStreamer`): the newest in the year the plan elected
     when any read has a row there (`PreparedPreview.elected_period`), else the newest any
-    read holds (`PreparedPreview.latest_period`), which a read that elected no year serves.
+    read contains (`PreparedPreview.latest_period`), which a read that elected no year includes.
     The second case, for a read that elected, means coverage states a year SDMX has no
     row in, and is logged.
     """
@@ -1482,13 +1482,13 @@ def _run_pair_fetch_pool(
     member_facts: Mapping[str, MemberFacts] | None,
     facet_filter: Mapping[str, FacetAxisFilter] | None,
 ) -> _PairFetchOutcome | tuple[SpecObservations, Warning]:
-    """Dispatch the planned series' reads and own their worker-pool lifecycle.
+    """Dispatch the planned series' reads and manage their worker-pool lifecycle.
 
-    The pool has at most `obs_preview_concurrency` workers. Check the series count against
-    `obs_preview_max_pairs` before grouping them into reads (`_dispatches`). A role-bearing
-    plan counted its series from coverage at planning, and a `latest` read dispatches every
-    held series, which can be more. Overflow returns `OBSERVATIONS_PREVIEW_TOO_LARGE`
-    without partial results. A role-bearing preview with more reads than
+    The pool has at most `obs_preview_concurrency` workers. Check the after-plan series
+    count against `obs_preview_max_pairs` before grouping them into reads (`_dispatches`).
+    This is the actual planned read count, including groups retained in `plan.held` for a
+    `latest` read. Overflow omits the whole preview and returns
+    `OBSERVATIONS_PREVIEW_TOO_LARGE` without partial results. A role-bearing preview with more reads than
     `obs_preview_concurrency` reads their SDMX rows through `_bulk_pair_sdmx`. Shutdown
     cancels queued work and waits for active reads, whose permit wait is bounded by
     `graph_timeout_s`, so no fetch outlives this call.
@@ -1743,10 +1743,11 @@ def _assemble_pair_series(
 
 
 def _dispatched_series(plan: PairPlan, sv_dcids: Sequence[str]) -> list[PlanSeries]:
-    """The series of `sv_dcids` a per-series read of `plan` dispatches. Every served one
-    counts, and under `latest` every held one, since the year or the winner the coverage
-    index predicts can be stale and preparation finds the period SDMX holds before
-    conversion."""
+    """Return the requested series for `sv_dcids` from `plan`'s dispatch set:
+    `plan.held` for `latest`,
+    otherwise `plan.served`. The latest plan keeps groups for dispatch because the coverage
+    index's predicted year or winner can be stale; preparation finds the period SDMX reports
+    before conversion."""
     members = set(sv_dcids)
     return [
         s for s in (plan.held if plan.years == "latest" else plan.served) if s.stat_var in members
@@ -1771,7 +1772,7 @@ def _preview_mode(
     """The mode `_build_observations` previews `plan` in (`search.observations.preview_mode`).
 
     A role-bearing plan includes its mode. `read_plan.plan_role_read` decided it through
-    `preview_mode` over the coverage index's series count, which this read does not hold, and
+    `preview_mode` over the coverage index's series count, which this read does not include, and
     recorded `ROLE_BULK` as a `BulkPlan` and `PER_SERIES` as a `PairPlan`. Any other answer
     decides here. Its places are defaulted when its plan reads a plural default scope
     (`PairPlan.scope`) and the answer has a bulk scope read (`bulk_scope_for`), and its
@@ -1818,7 +1819,7 @@ def _fetch_pair_observations(
     (`_Dispatch.span`), so the row limit and `total_rows` read that span. `_in_years`
     then leaves out the points of a year inside the span the plan does not serve. An observation group
     left with no point in the served years counts as fetched and empty, as one whose read
-    held no row does.
+    has no row.
 
     Each `materialise_preview` call reads its series' planned candidates and elects among
     the member's group alone, over `obs_preview_max_rows` rows per series, separate from the
@@ -1878,7 +1879,7 @@ def _fetch_pair_observations(
     expected = {(s.stat_var, s.role_tuple) for s in plan.served if s.stat_var in members}
     if plan.years == "latest":
         pair_results, short_of_latest = _at_latest_periods(pair_results)
-        # Held series that coverage already knew were older are intentionally
+        # Series that coverage already knew were older are intentionally
         # fetched to find the actual winner, but are not partial failures.
         short_of_latest = tuple(key for key in short_of_latest if key in expected)
         if short_of_latest:

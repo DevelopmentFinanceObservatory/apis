@@ -376,9 +376,9 @@ def _whole_total_years(fact: DepartureFact, *, shows_data: bool) -> str:
     "The source's total for every official provider ends in 2024, so this covers each provider
     with data." The total has its span's first and last years and none of the years
     asked, so those fall after its span, before it, or inside it where the total skips
-    years: "... holds no figure for that year, so ...". Where the members' data misses
+    years: `"... holds no figure for that year, so ..."`. Where the members' data misses
     some of the years asked too (`departures.merged_year_facts`), it adds the years the
-    answer shows: "..., so this covers each donor with data and shows 2025"."""
+    answer shows: `"..., so this covers each donor with data and shows 2025"`."""
     if fact.over is None or fact.data_years is None or fact.requested_years is None:
         raise ValueError("year_unavailable on a side's total needs the side and both spans")
     first, last = fact.data_years
@@ -571,7 +571,7 @@ def private_outside(
 
 def whole_population_text(axis: RoleAxis, whole_of: Collection[PartyClass]) -> str:
     """The members a whole population covering the `whole_of` classes on `axis` holds:
-    "every official donor" for a provider side covering no private provider, else "every donor"
+    `"every official donor"` for a provider side covering no private provider, else `"every donor"`
     or "every recipient"."""
     noun = WHOLE_MEMBER_NOUNS.get(axis, "member")
     official = axis == "origin" and "private" not in whole_of

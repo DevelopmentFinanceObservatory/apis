@@ -27,7 +27,7 @@ natively, such as current US dollars on a dollar series, leaves the rows in thei
 currency, and a later conversion still divides by its rates. Its deflator entities are the
 entities its plans serve on the recipe's deflator role (`read_plan.served_role_entities`),
 read from the plan and the coverage index in memory. That holds for an open role too, such
-as the providers of "humanitarian aid from donors to Kenya". A provider whose deflator starts
+as the providers of `"humanitarian aid from donors to Kenya"`. A provider whose deflator starts
 late loses its earlier rows and shortens no other provider's run. The answer names it
 (`convertibility.deflator_omissions`).
 

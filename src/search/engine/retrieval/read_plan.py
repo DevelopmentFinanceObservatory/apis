@@ -799,7 +799,7 @@ class ServedYears:
 
 def _election_years(plan: ReadPlan) -> PlanYears:
     """The years every election of `plan` reads: those it elected under before
-    `read_in_years` narrowed it (`ServedYears.elected_under`), else its own."""
+    `read_in_years` narrowed it (`ServedYears.elected_under`), else the plan's window."""
     return plan.years if plan.served_years is None else plan.served_years.elected_under
 
 
@@ -812,7 +812,7 @@ class PairPlan:
     the preview dispatches. That is every one, except that under `latest` the read serves
     one period, from the series containing it: the year it elected (`elected_years`), or
     without one the newest period its series reach. `elect` is the election a
-    role-bearing plan was built with, which every plan derived from it runs over its own
+    role-bearing plan was built with, which every plan derived from it uses for its
     rows. A scope-defaulted read (`scope`) serves `scope_facet_id` at every place.
     `selections` has each member's facet ids a mint of the answer's Spec serves before any
     continuation: those matching the one group's selections at its cadence, absent for a
@@ -835,7 +835,7 @@ class PairPlan:
     request's facet filter or conversion period narrowed (`facets.filter_answer`,
     `convertibility.over_conversion_period`), whose election read inputs its identity does
     not state. Every plan derived from it keeps the mark. A trailing answer's window is its
-    identity's own, so `windowed` alone leaves it unmarked. `held_runs` has the runs of
+    identity, so `windowed` alone leaves it unmarked. `held_runs` has the runs of
     excluded years represented by the plan's sources, read once by the answer that states the plan
     (`facets.plan_answer`); a plan whose dispatch changes (`narrowed`, `windowed`,
     `omitting`, `read_in_years`) has none until it is stated again.
@@ -1059,7 +1059,7 @@ class BulkPlan:
     and `omitted_served` the members one of whose omitted rows falls in their years
     (`member_years`). Under `latest` every member serves the read's one year
     (`member_year`), as a mint of the answer's Spec reduces every member to one period. `elect` is the
-    election the plan was built with, which every plan derived from it runs over its own
+    election the plan was built with, which every plan derived from it uses for its
     rows (`elected_years`). `index_sourced` marks an index-resolved family, whose members
     agree on provenance and unit alone (`in_elected_datasets`), and `declared` the defaults
     each member declares in the graph, under which the election runs, as
@@ -1214,7 +1214,7 @@ class BulkPlan:
         """The years an election among `sv`'s facets reads, for the collapse's ranks and the
         continuation's cut. They are the years the read serves it in (`member_years`) or, for
         a plan `read_in_years` narrowed, the bounds of the window it elected under
-        (`election_years`), as a mint of a composite's component ranks over its own
+        (`election_years`), as a mint of a composite's component ranks over the component
         window."""
         years = self.election_years
         if self.served_years is None or years == "latest":

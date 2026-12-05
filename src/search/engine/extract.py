@@ -150,7 +150,7 @@ class ExtractedEntity(BaseModel):
     # fields stay comments. Gemini generates fields in declaration order, so a place's
     # measures are fixed before its role and its cue is written before the role. `extract`
     # drops a role with no cue (`_ground_roles`), which is the guard against a role supplied
-    # from world knowledge, and reads a role whose cue the query does not hold
+    # from world knowledge, and reads a role whose cue is absent from the query
     # (`cue_grounded`) off the measure. `variables` are positions in
     # `Extraction.variables`, which Gemini generates before `entities`. An empty list scopes
     # every measure (`scoped_measures`), as it does for a one-measure query and for a reading
@@ -278,16 +278,15 @@ class Extraction(BaseModel):
 
 @dataclass(frozen=True)
 class TrailingSpan:
-    """A span counted back from now ("the last five years"): it asks for the `years` newest
-    years the answer's data holds, whose newest year may lie up to `stale_years` before the
-    calendar years its words cover."""
+    """A span of `years` counted back from now ("the last five years"). It ends at the newest
+    year with data, up to `stale_years` before the named calendar span."""
 
     years: int
     stale_years: int
 
     def settled(self, newest: int, *, floor: int | None = None) -> TimeWindow:
         """The range the span settles on once its data's newest year is `newest`: the
-        `years` years ending there, starting no earlier than `floor`, so it can hold fewer.
+        `years` years ending there, starting no earlier than `floor`, so it can span fewer years.
         Every settlement of a trailing span reads this rule (`region.trailing.settle_trailing`,
         `retrieval.whole_reading.whole_reading`)."""
         start = newest - self.years + 1
@@ -300,19 +299,17 @@ class TrailingSpan:
 class DateRequest:
     """A date window or a request for the latest year present in facets.
 
-    `window` has the years the request asks for. A span counted back from now ("the last
-    five years") asks for the newest years the answer's data holds, which only its admitted
-    series settle, so it also includes its `trailing` span and its `window` is the calendar
-    years its words cover. Its newest year may lie up to `TrailingSpan.stale_years` before
-    `window`, so every judgement of whether a series or shape contains data in the years asked
-    reads `judged`, and a series that ended before `window` answers as it would to the asked
-    span. The reads that confirm members, decide units and admit facets read every span the
-    answer can settle on (`read_window`), so the span it settles on was confirmed in full.
-    The answer then reads the newest years its series hold and states them as a plain range
-    (`region.trailing.settle_trailing`).
+    `window` contains the requested years. A trailing request ("the last
+    five years") also includes `trailing`. Its `window` covers the named calendar years,
+    but the newest year with data in the admitted observation groups can be up to
+    `TrailingSpan.stale_years` earlier. Use `judged` to check availability for a group or
+    shape, so a group that ended before `window` is judged against the requested span.
+    Member confirmation, unit selection and facet admission check every possible span
+    (`read_window`). The answer reads and states the range ending with the newest year
+    with data (`region.trailing.settle_trailing`).
 
     `reads_held` has the kinds of excluded year the request may serve, which its read
-    serves (`read`) until the answer settles which of them its window holds
+    serves (`read`) until the answer settles which of them its window includes
     (`region.facets.settled_opt_in`): every kind for a window the request's words close,
     a point or a range with an end year, and the posted `include` for a resubmitted
     identity. It survives narrowing (`region.convertibility.narrowed_request`), so a
@@ -320,7 +317,7 @@ class DateRequest:
     request's identity includes, and is not copied from one request to another.
 
     `posted_opt_in` marks a resubmitted range whose posted `include` stands as it was
-    posted, whatever runs its window holds, so Search answers under the posted spec_id
+    posted, regardless of the runs in its window, so Search answers under the posted spec_id
     and a stored identity keeps resolving once its partial year completes. A window
     narrowed from it (`region.convertibility.narrowed_request`) settles again.
     """
@@ -350,7 +347,7 @@ class DateRequest:
 
     @property
     def read(self) -> TimeWindow | None:
-        """The window a read of this request reads: `window`, opting in to the held-back
+        """The window a read of this request reads: `window`, opting in to the excluded
         years `reads_held` names."""
         if not self.reads_held or self.window is None:
             return self.window
@@ -358,7 +355,7 @@ class DateRequest:
 
     @property
     def judged(self) -> DateRequest:
-        """The request whose years a judgement of where data is held reads: for a trailing
+        """The years used to check data availability: for a trailing
         span, `window` widened back by its `stale_years`, the years its newest year may lie
         in. Otherwise the request itself."""
         if self.trailing is None:
@@ -613,7 +610,7 @@ def _extract_version(system: str, schema: type[BaseModel]) -> str:
 
 
 # Enters every extraction-store key, so an edit to the prompt or the schema reads afresh.
-# It hashes the template, so it holds across years; the store key adds the year.
+# The template hash is stable across years. The store key adds the year.
 EXTRACT_VERSION = _extract_version(_EXTRACTION_SYSTEM_PROMPT, Extraction)
 
 
@@ -692,7 +689,7 @@ def _grounding_form(text: str) -> str:
 
 def cue_grounded(entity: ExtractedEntity, query: str) -> bool:
     """Whether `query` has `entity`'s cue as whole words (`_end_of_whole_occurrence`), or
-    at an occurrence of the place's span that it either holds or touches, before or after it
+    at an occurrence of the place's span that it contains or touches on either side
     with no space between, all in one folded form (`_grounding_form`).
 
     A case ending or particle joined to the place grounds there, written alone ("sta"
@@ -763,10 +760,10 @@ def _ground_roles(
     """`entities` with each lender's role supplied (`_lends_the_measure`) and each role
     with a null or blank cue dropped.
 
-    An organisation whose own words stand straight before a measure word, as "IMF" in "IMF
+    An organisation named immediately before a measure word, as "IMF" in "IMF
     credit outstanding Argentina", is the source with its words as cue, whatever role
     the model gave it. A role the model cites no words for reads as world knowledge, so
-    the place does not keep any role. A role whose cue the query does not hold (`cue_grounded`)
+    the place does not keep any role. A role whose cue is absent from the query (`cue_grounded`)
     stays, read off the measure: the model misquotes the cue of a role the query states
     ("to" for China in "how much does Kenya owe China"). The warning log includes the trace
     id alone. Query-derived text appears only in the matching debug log. Each entity also
@@ -967,7 +964,7 @@ def _bound_entities(extraction: Extraction) -> Extraction:
 
 
 def _widen_to_stored_names(query: str, extraction: Extraction) -> Extraction:
-    """`extraction` with each entity whose own occurrence in `query` runs on into a longer
+    """`extraction` with each entity whose occurrence in `query` runs on into a longer
     name the entity pack stores (`entity_resolution.pack.is_stored_name`) read as that name,
     the longest one winning, and with each dropped qualifier that is exactly the words the
     longer name took removed. "aid to developing countries unspecified" read as "developing
@@ -1190,7 +1187,7 @@ def _enforce_kind(extraction: Extraction) -> Extraction:
     """Turn a `requires_analysis`, `catalogue` or `out_of_scope` extraction that names a
     measure into a resolution, and a resolution that names no measure and no operation
     into a catalogue. The catalogue reads its places for `scope.place`, so "Show me what's
-    in the database for Nigeria" lists what the database holds for Nigeria."""
+    in the database for Nigeria" lists the data available for Nigeria."""
     names_measure = any(v.strip() for v in extraction.variables)
     if extraction.kind in _KINDS_THAT_YIELD_TO_A_MEASURE and names_measure:
         return extraction.model_copy(update={"kind": "resolution"})
@@ -1213,10 +1210,10 @@ def _disclose_lost_words(
     education" read as `["aid", "aid"]` loses "health and education". A run is a maximal
     stretch of query words that no variable, place, role cue, operation phrase, dropped
     qualifier, date bound, applied relative-date wording (`date_wording`, from
-    `_resolve_relative_dates`) or unit text peeled from a variable (`unit_texts`) holds. A
+    `_resolve_relative_dates`) or unit text peeled from a variable (`unit_texts`) claims. A
     measure's qualifier attaches to it, so a run qualifies one from its first preposition on
     ("get for health and education"), or whole when it follows a variable's word ("aid
-    disbursements to Kenya"); the request's own words ("Show me", "How much") attach to
+    disbursements to Kenya"); request openers ("Show me", "How much") attach to
     nothing and stay out. That part, with function
     words trimmed from its ends, is added when it keeps a word other than a function word
     or a number. A qualifier before the measure is lost to this rule. The prompt folds it
@@ -1347,7 +1344,7 @@ def _restore_query_word_order(query: str, extraction: Extraction) -> Extraction:
 # basis ("real GDP") from the variable and the query.
 _UNIT_PHRASE_OPENERS = frozenset({"in", "at"})
 
-# Words that say what an amount is denominated, issued, held or borrowed in: the currency
+# Words identifying the currency of denomination, issue, ownership or borrowing: the currency
 # after them picks the amount ("debt denominated in euros", "bonds issued in euros"), and
 # converting the total would answer a different measure.
 _DENOMINATION_WORDS = frozenset(
@@ -1368,7 +1365,7 @@ _YEAR_EDGE_PUNCTUATION = ",;:()"
 
 
 def _peeled_variable(variable: str) -> tuple[str, list[str]]:
-    """`variable` without the unit phrases it holds, and those phrases in order.
+    """`variable` without its unit phrases, and those phrases in order.
 
     A unit phrase is the longest run of words from an opener (`_UNIT_PHRASE_OPENERS`) to the
     variable's end, the next opener or a function word that the unit binder reads as one
@@ -1459,7 +1456,7 @@ def _peeled_variable(variable: str) -> tuple[str, list[str]]:
 
 
 def _peel_unit_phrases(extraction: Extraction) -> tuple[Extraction, dict[str, str]]:
-    """Move the unit phrases each variable holds (`_peeled_variable`) out of it, and return
+    """Remove each variable's unit phrases (`_peeled_variable`) and return
     each peeled variable's unit text, its phrases joined, keyed on its stripped text. The
     raw-text door binds that text as the variable's part's unit request.
 
@@ -1519,10 +1516,10 @@ _PIECE_RE = re.compile(r"\w+(?:(?<=\d)[.,](?=\d)\w+)*")
 def _phrase_pieces(phrase: str) -> list[str]:
     """The folded pieces (`_folded`) `_occurs_in` looks for, in order.
 
-    A space-separated piece holding a letter or digit of an unspaced script is one
+    A space-separated piece with a letter or digit of an unspaced script is one
     piece, punctuation included; any other piece gives its words, and none when it
     has only punctuation. A number is one word with its group and decimal separators
-    (`_PIECE_RE`): "top 10,000 donors" gives "top", "10,000" and "donors". The text
+    (`_PIECE_RE`): `"top 10,000 donors"` gives "top", "10,000" and `"donors"`. The text
     does not tell a list from a number, so "2020,2021" is one piece too, and
     "2020, 2021" is two.
     """
@@ -1577,9 +1574,9 @@ def _occurs_in(phrase: str, query: str) -> bool:
     (`_NON_DELIMITED_SCRIPTS`): "5" is absent from "top 50", "art" from "start", and
     "TOP5" occurs in "教育援助額TOP5". A digit also needs the number to end with it, so
     "top 10" is absent from "top 10,000", and "top 10,000" occurs there and is absent
-    from "top 10,000,000". A piece in an unspaced script has no word
-    edges of its own and matches as a substring: "上位5ドナー" occurs in
-    "教育援助の上位5ドナー". A piece that mixes the two keeps the word edge at each
+    from "top 10,000,000". A piece in an unspaced script matches as a substring without
+    word boundaries. "上位5ドナー" occurs in "教育援助の上位5ドナー". A piece that mixes
+    the two keeps the word edge at each
     Latin or digit end, so "上位5" is absent from "上位50ドナー".
     """
     text = _folded(query)
@@ -1595,9 +1592,9 @@ def _occurs_in(phrase: str, query: str) -> bool:
 def _wire_operation(operation: ExtractedOperation) -> Operation | None:
     """The caller-visible form of `operation`, or `None` when the wire model refuses it.
 
-    A phrase past the wire length is refused whole. A cut phrase would end mid-word, or
-    at a word boundary short of what the query asked for, and still read as the query's
-    own words. No phrase that long names one operation.
+    Refuse a phrase past the wire length. Shortening it could end mid-word or drop words
+    the user supplied while appearing to quote the query. No phrase that long names one
+    operation.
     """
     try:
         return Operation(verb=operation.verb, phrase=operation.phrase.strip(), over=operation.over)
@@ -1672,16 +1669,16 @@ def _applied_phrases(
     extraction: Extraction, *, query: str, date_wording: Sequence[str]
 ) -> frozenset[tuple[str, ...]]:
     """The word sequences the answer applies whenever it resolves: each entity's text
-    and span, the cue `query` holds (`cue_grounded`) of each entity that has a role,
+    and span, each role-bearing entity's cue found in `query` (`cue_grounded`),
     written with its place (`_cue_runs`), and the wording of each relative date `_resolve_relative_dates` applied
     (`date_wording`), which the resolved date's bounds do not include.
 
     The span is the query's wording of a place the model names in English ("Kenia",
     "Kenyan", "DR Congo"), and a cue the wording of its role ("funded by", "received",
-    "au"). A cue the query does not hold credits nothing, as "to" for Togo in "Togo
+    "au"). A cue absent from the query credits nothing, as "to" for Togo in "Togo
     aid". A cue states the role of the
     place it is written with, so words the model mislabels as a cue away from its place
-    ("fragile states" for Kenya in "top 5 donors to Kenya in fragile states") are
+    ("fragile states" for Kenya in `"top 5 donors to Kenya in fragile states"`) are
     credited to nothing. Nothing offline tells a span from other query text, so a span the
     model mislabels with words that name no place is credited.
     """
@@ -1703,8 +1700,8 @@ def _cue_runs(
 ) -> set[tuple[str, ...]]:
     """The word runs that write `entity`'s cue with its place, each split into `words`:
     the cue straight before the place's span or name, or before "the" and it, or straight
-    after it ("funded by Norway", "funded by the US", "Kenya received"). A cue that holds
-    the place's words ("Kenya's", "Kenyan") is a run of its own."""
+    after it ("funded by Norway", "funded by the US", "Kenya received"). A cue containing
+    the place's words ("Kenya's", "Kenyan") forms a separate run."""
     cue = tuple(words(entity.cue or ""))
     runs: set[tuple[str, ...]] = set()
     if not cue:
@@ -1757,7 +1754,7 @@ def veto_words(entities: Sequence[ExtractedEntity], *, query: str) -> list[tuple
     An entity with no role has no veto and does not get any words.
 
     A role is tied to the occurrences its cue is written with (`_cue_runs`), so in "aid to
-    Kenya and Kenya's exports" the exports role, cue "Kenya's", reads only its own
+    Kenya and Kenya's exports" the exports role, cue "Kenya's", reads only its assigned
     occurrence and the aid clause's "to" does not veto it. A role whose cue is written with
     no occurrence (detached or misquoted) reads every occurrence that no other role of
     `entities` is tied to, and every occurrence when other roles claim them all. An
@@ -1789,7 +1786,7 @@ def _date_words(extraction: Extraction) -> frozenset[str]:
 
 def _positions_inside(phrases: Iterable[tuple[str, ...]], words: Sequence[str]) -> set[int]:
     """The positions of `words` that lie in a run of consecutive words equal to one of
-    `phrases`. With the entity "United States", "top 5 donors in fragile states" holds
+    `phrases`. With the entity "United States", `"top 5 donors in fragile states"` contains
     no such run."""
     inside: set[int] = set()
     for phrase in phrases:
@@ -1826,7 +1823,7 @@ def _words_an_operation_accounts_for(
 
 def _names_a_role_axis(word: str, axes: frozenset[str]) -> bool:
     """Whether `word` is the role noun, or its plural, of origin or destination among
-    `axes` ("donors")."""
+    `axes` (`"donors"`)."""
     return any(role_axis_for_text(form) in axes for form in (word, word.removesuffix("s")))
 
 
@@ -1836,8 +1833,8 @@ def _trim_qualifiers_to_what_operations_leave(
     """Cut from each dropped qualifier the words an admitted operation accounts for.
 
     An operation accounts for a qualifier's words when one phrase has the other's
-    words in order ("Top 5" in "Top 5 donors for education aid", "ten largest" in
-    "ten largest donors"). It then accounts for its phrase's words
+    words in order ("Top 5" in `"Top 5 donors for education aid"`, "ten largest" in
+    `"ten largest donors"`). It then accounts for its phrase's words
     (`_words_an_operation_accounts_for`) and, over origin or destination, the role noun
     anywhere in the qualifier (`_names_a_role_axis`). Such a qualifier loses, from both
     ends, those words, function words, date words, and every run of words that is an
@@ -1846,9 +1843,8 @@ def _trim_qualifiers_to_what_operations_leave(
     stays in `dropped_qualifiers` for
     the region, which reports it unless the answer applied it: "top 5 providers of standard
     grants" leaves "standard grants", unapplied when bind asks instead of electing. The
-    qualifier leaves when nothing is left, or when what is left is a variable's own
-    words: the part names that variable, and its status reports whether the answer gave
-    it ("Top 5 donors for education aid" beside the variable "education aid"). A slot
+    qualifier leaves when nothing is left, or when only a variable's words remain: the part names that variable, and its status reports whether the answer gave
+    it (`"Top 5 donors for education aid"` beside the variable "education aid"). A slot
     noun among those words ("top 5 aid flows" beside "aid flows") leaves with them, and
     the region warns `slot_defaulted` if a declared default then fixes that slot. Other
     variable words stay, since variable text is no evidence the answer applied them.
@@ -1913,7 +1909,7 @@ def slot_default_answers(qualifier: str, *, plain_name: str, variable: str) -> b
 
     It does when the qualifier names the slot, singular or plural (`names_plain_name`),
     and each other word is an article, "of", or a word of `variable`: "flows", "the
-    flows", or "flows of aid" beside the variable "aid". A qualifier holding any other
+    flows", or "flows of aid" beside the variable "aid". A qualifier containing any other
     word asked for more than the default gives: a breakdown ("by flow", "across flows")
     or a narrower question ("flows got the most aid").
     """
@@ -1930,7 +1926,7 @@ _YEAR_RE = re.compile(r"(?<!\d)\d{4}(?!\d)")
 
 def _target_years(text: str, *, today_year: int) -> list[int]:
     """The years `text` names that a forecast can project to: later than `today_year`
-    and no later than `MAX_FORECAST_TARGET_YEAR`, the bound the wire `Operation` holds
+    and no later than `MAX_FORECAST_TARGET_YEAR`, the bound set by the wire `Operation`
     a target year to."""
     years = (int(match.group()) for match in _YEAR_RE.finditer(text))
     return [year for year in years if today_year < year <= MAX_FORECAST_TARGET_YEAR]
@@ -1942,7 +1938,7 @@ def _dated_forecast_years(phrase: str, *, today_year: int) -> list[int]:
 
     A forecast whose phrase names years and no target year is a date the model misread,
     a past year ("in 1999") or the current one ("in 2026" in 2026): it can never project,
-    and its years are what the query asks for. A phrase naming a target year ("from 2020
+    and the window follows the years in the query. A phrase naming a target year ("from 2020
     to 2030") or no year at all ("forecast") gives none, and so does a count below
     `MIN_YEAR` ("forecast top 1000").
     """
@@ -1978,8 +1974,7 @@ def _target_forecasts(
     (`_date_target_year`), read before
     `_drop_forecast_years` takes those years out of the data window. A number past the
     bound is no year, so "forecast top 5000" beside the date 2030 targets 2030. The
-    target rides on the operation, apart from the window, so a part posted back on its
-    own keeps it: "forecast aid to Ethiopia to 2050" with the phrase "forecast" targets
+    target rides on the operation, apart from the window, so reposting a single part preserves its target. "forecast aid to Ethiopia to 2050" with the phrase "forecast" targets
     2050 while its part resolves over the years with data. A forecast naming no
     target year has none. `operations` is `_admit_operations`' sidecar.
     """
@@ -2106,7 +2101,7 @@ class ExtractionResult:
     `extraction.dates`, keyed the same way: a forecasting variable in a query whose
     other variables keep a future year. `unit_texts` has the unit phrases
     `_peel_unit_phrases` moved out of a variable, joined, keyed the same way; a missing key
-    means the variable held none. `extraction.kind` is the enforced kind.
+    means the variable had no unit text. `extraction.kind` is the enforced kind.
 
     `raw_variable_count` counts distinct stripped measures before the cap, for the
     clamp warning. `raw_dropped_qualifier_count` records the model's phrase count
@@ -2141,7 +2136,7 @@ async def _model_extraction(
     """The reading of `query` in `year`, post-processed (`_read_extraction`), with its token
     usage and the agreement of two samples of the model on it (`ExtractionResult.agreed`).
 
-    An `LLM` including an extraction store answers a query it holds for `year` with no call
+    An `LLM` including an extraction store answers a cached query for `year` without a call
     and zero usage, and the stored reading is agreed: the store has only agreed readings.
     Otherwise two samples run concurrently, the second under another seed (`two_samples`),
     and the first is served. Two equal raw `Extraction`s agree with no second post-processing,
@@ -2250,7 +2245,7 @@ async def extract(
 
     `result.extraction` has its relative dates resolved against the current year
     (`_resolve_relative_dates`), its kind enforced, the query's word order restored in
-    reordered variables, the unit phrases its variables hold moved out of them to
+    reordered variables, the unit phrases removed from its variables and moved to
     `result.unit_texts` (`_peel_unit_phrases`), its entities bounded, its operations admitted (a
     forecast over a past year returns the year to `dates`), each admitted forecast's target
     year set on it (`_target_forecasts`) and then removed from its variable's dates

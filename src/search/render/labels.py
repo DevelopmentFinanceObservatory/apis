@@ -293,7 +293,7 @@ def group_text(count: int, group: EntityGroup) -> str:
     all read this.
 
     A side read as its whole population (`EntityGroup.whole_of`) names it by its label
-    alone: "all donors including private" has two published totals, not two members.
+    alone: `"all donors including private"` has two published totals, not two members.
     """
     if group.whole_of:
         return group.label

@@ -51,7 +51,7 @@ FUNCTION_WORDS = (
 )  # fmt: skip
 
 # Nouns that name the quantity a measure counts and nothing about which flows it counts:
-# "health spending", "aid spend", "imputed multilateral flows", "CRS figures". A word that
+# "health spending", "aid spend", "imputed multilateral flows", `"CRS figures"`. A word that
 # restricts the flows ("private", "grant", "domestic") stays out.
 AMOUNT_WORDS = frozenset(
     {
@@ -61,7 +61,7 @@ AMOUNT_WORDS = frozenset(
 )  # fmt: skip
 
 # Nouns that name data itself and nothing about what it measures: "health data",
-# "education statistics", "aid figures by indicator". A subject question names its subject
+# "education statistics", `"aid figures by indicator"`. A subject question names its subject
 # beside them.
 DATA_WORDS = frozenset({"data", "statistics", "numbers", "information", "indicators", "series"})
 

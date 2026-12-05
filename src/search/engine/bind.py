@@ -1362,7 +1362,7 @@ def _names_slot(phrase: str, slot_key_draft: SlotKeyDraft) -> bool:
     (`_slot_name`), singular or plural (`names_plain_name`).
 
     "Across all flows" names the flow slot and "across all types of finance" the DAC type
-    of finance, while "total", "total aid" and "all DAC donors" name no slot, so a declared
+    of finance, while "total", "total aid" and `"all DAC donors"` name no slot, so a declared
     default still binds and the phrase stays disclosed.
     """
     return names_plain_name(phrase, _slot_name(slot_key_draft))

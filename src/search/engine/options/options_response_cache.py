@@ -136,7 +136,7 @@ def _directional_key_component(
     _directional_bound` computes it for `_directional_options_set`'s
     own `series_coverage.CoverageIndex.open_axis` lookup -- reused rather
     than re-derived so this can never drift from what the surface half
-    filters by. Keyed by coverage's own "donor"/"recipient" label
+    filters by. Keyed by coverage's own `"donor"`/"recipient" label
     rather than the axis's declared role property name: an internal cache
     key, not a wire value, so either shape works as long as it stays
     deterministic and collision-free, and reusing coverage's label

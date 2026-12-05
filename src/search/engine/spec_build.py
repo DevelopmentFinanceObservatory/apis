@@ -448,7 +448,7 @@ def with_side_classes(
 ) -> dict[str, EntityGroup]:
     """`groups` with each group read as a whole population (`EntityGroup.whole_of`) stating
     the classes of party, totals aside, `dataset` publishes on its role's side
-    (`CodeIndex.side_classes`): "Official Donors, Total" read from DAC2a states
+    (`CodeIndex.side_classes`): `"Official Donors, Total"` read from DAC2a states
     `official`, `private` and `residual`, and from DAC2b `official` and `residual`. A group
     with no whole reading, and every group where no dataset is elected, is unchanged."""
     by_side = get_index().side_classes
@@ -1334,7 +1334,7 @@ def _restate_whole_groups(
     the label depends only on the identity and its roles, as a resubmit's does. A request
     whose years settle only once its series are read ("the last five years") so states the
     whole populations of the range it settled on. No other role gains a reading, so
-    "official donors" beside "private donors" stays two named parties."""
+    `"official donors"` beside `"private donors"` stays two named parties."""
     wholes = tuple(group for group in named_groups if group.whole_of)
     if not wholes:
         return named_groups

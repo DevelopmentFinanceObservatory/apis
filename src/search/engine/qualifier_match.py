@@ -671,7 +671,7 @@ def slot_noun_named(phrase: str, plain_names: Iterable[str]) -> str | None:
 
 
 # The connectives that ask for a slot's values side by side ("by wealth quintile", "across
-# sectors", "for each donor"), casefolded, each a word sequence. "per" stays out: "per
+# sectors", `"for each donor"`), casefolded, each a word sequence. "per" stays out: "per
 # capita" and "per 1,000 live births" divide by a base.
 BREAKDOWN_CONNECTIVES = (("for", "each"), ("by",), ("across",))
 

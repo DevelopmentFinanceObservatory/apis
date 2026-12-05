@@ -455,7 +455,7 @@ def _unit_heading_phrase(
     of a rate ("per 1,000 people", `unit_class.rate_phrase`), "per capita" for a per-head
     denominator (`UnitClass.per_head`: `PerCapita` or `Count_Person` under any unit but a
     rate or a per cent), "as a share of exports of goods, services and primary income", "in
-    PPP international dollars", or "in percent". A currency, whatever its code, is the
+    PPP international dollars", or `"in percent"`. A currency, whatever its code, is the
     byline's (`heading._byline_unit`), so a per-capita amount in euros reads "per capita"
     here and "current euros" there. Units outside these classes return empty.
     ``graph_heading_text`` is the heading so far when a graph name states the measure,
@@ -473,7 +473,7 @@ def _unit_heading_phrase(
     that party in ``wording``'s noun: DAC2a's "as a share of the recipient's GNI", DAC1's
     "as a share of the provider's GNI".
 
-    The phrase names the unit (`UnitPhrase.names_unit`) when it states a per cent ("in percent", "as a share of ..."), a rate's base, or a purchasing-power unit. "per capita"
+    The phrase names the unit (`UnitPhrase.names_unit`) when it states a per cent (`"in percent"`, "as a share of ..."), a rate's base, or a purchasing-power unit. "per capita"
     and "relative to ..." name only the denominator.
     """
     if facets is None:

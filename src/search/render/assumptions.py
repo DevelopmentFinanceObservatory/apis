@@ -16,8 +16,8 @@ corrected, with no graph or model call:
   ("every provider", "every creditor"): one the engine's role scope default filled
   (`resolved.scope` on that axis), whatever its member count, or one the heading states
   with no entity of its own. An axis the identity binds in `entities` or lists in
-  `open_roles`, that an operation runs over ("top 5 donors"), or that the request's words
-  asked every member of ("all donors"), is asked;
+  `open_roles`, that an operation runs over (`"top 5 donors"`), or that the request's words
+  asked every member of (`"all donors"`), is asked;
 - the place scope of a request that named no place (`resolved.scope` on
   `observationAbout`), named by its members' types ("the world as a whole", "every
   country", "every place").

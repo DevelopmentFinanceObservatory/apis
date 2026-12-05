@@ -71,7 +71,7 @@ _DEBT_PARTIES: frozenset[Party] = frozenset({"creditor", "debtor"})
 
 def party_for_text(role_text: str | None) -> Party | None:
     """The party a role text names, or None. A party word ("creditor", "lender") names one.
-    Other synonyms such as "donor" and prepositions such as "to" name none."""
+    Other synonyms such as `"donor"` and prepositions such as "to" name none."""
     if role_text is None:
         return None
     return _PARTY_WORDS.get(role_text.casefold())
@@ -199,7 +199,7 @@ def parsed_directions_contradicted(part: ParsedPart) -> bool:
     return False
 
 
-# Words that ask for every member of what follows them: "all donors", "every provider".
+# Words that ask for every member of what follows them: `"all donors"`, "every provider".
 _EVERY_WORDS: frozenset[str] = frozenset({"all", "every", "each"})
 # The every-member words that ask for one value per member, a breakdown along the axis:
 # "each recipient". "all recipients" is also met by the total over them.
@@ -214,7 +214,7 @@ _ROLE_PREP_AXES: dict[str, RoleAxis] = {
 
 
 def _noun_axis(token: str) -> RoleAxis | None:
-    """The axis a role noun names, singular or plural ("donor", "beneficiaries"). A
+    """The axis a role noun names, singular or plural (`"donor"`, "beneficiaries"). A
     preposition names none here, since it governs the phrase and is no noun of it."""
     if token in _ROLE_PREP_AXES:
         return None
@@ -222,7 +222,7 @@ def _noun_axis(token: str) -> RoleAxis | None:
 
 
 def _singular(token: str) -> str:
-    """The singular of a plural noun ("beneficiaries", "donors"); other tokens lose only a
+    """The singular of a plural noun ("beneficiaries", `"donors"`); other tokens lose only a
     final "s"."""
     return token[:-3] + "y" if token.endswith("ies") else token.removesuffix("s")
 
@@ -294,13 +294,13 @@ def _nouns_axes(tokens: list[str]) -> set[RoleAxis] | None:
 
 def names_flow_parties(words: Iterable[str]) -> bool:
     """Whether `words`, a breakdown phrase's content words, are all role nouns or place
-    nouns (`_nouns_axes`): "donor", "donors", "recipient countries", "countries". A
+    nouns (`_nouns_axes`): `"donor"`, `"donors"`, "recipient countries", "countries". A
     breakdown over them asks one value per party on a side of the flow."""
     return _nouns_axes(sorted(words)) is not None
 
 
-# Connectives that ask for one value per member of the role nouns after them: "by donor",
-# "across recipients". "for" asks it only before "each" or "every" ("for each donor").
+# Connectives that ask for one value per member of the role nouns after them: `"by donor"`,
+# "across recipients". "for" asks it only before "each" or "every" (`"for each donor"`).
 _BREAKDOWN_CONNECTIVES: frozenset[str] = frozenset({"by", "across"})
 
 

@@ -745,7 +745,7 @@ def _admit(
     organisation items the dictionary resolves (`_excluded_sources`), inside the phrase or
     written as a source name anywhere in the query, which the source scope reads at the
     phrase's blank and the door's warnings read: "excluding data" read as leaving out "CRS"
-    in "ODA excluding data from the CRS for Kenya" blanks "ODA ; from the CRS for Kenya" and
+    in "ODA excluding data from the CRS for Kenya" blanks `"ODA ; from the CRS for Kenya"` and
     leaves the CRS out. An item the read calls other that the query writes only outside the
     phrase cannot be left out, since extraction reads its words, so it is a stretch of its
     own words, unblanked and disclosed. `QueryReading.outside` counts the items written only

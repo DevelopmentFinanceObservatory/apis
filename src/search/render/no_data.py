@@ -198,7 +198,7 @@ def _no_observations_concept(
 
 @dataclass(frozen=True)
 class UnlistedPopulation:
-    """A whole population a request asked member by member ("official donors" with
+    """A whole population a request asked member by member (`"official donors"` with
     `members: true`) on a side no source of the data lists exactly beside the others the
     request asks so. An open side lists every party its source holds, so such a population
     refuses `entity_role_not_admitted`.
@@ -569,7 +569,7 @@ def _source_code_phrase(reason: NoDataReason, refusal: SourceCodeRefusal | None)
 
 def _code_unit_words(refusal: SourceCodeRefusal) -> str:
     """The words naming the unit a series code pins (`SourceCodeRefusal.unit`): "in US
-    dollars" for a currency, "in each place's own currency" for the national currency."""
+    dollars" for a currency, `"in each place's own currency"` for the national currency."""
     unit = refusal.unit
     if unit is None:
         return "in one unit"

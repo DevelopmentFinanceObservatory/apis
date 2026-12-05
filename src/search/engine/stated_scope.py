@@ -25,10 +25,10 @@ Two axes are read:
   states none. A word that heads another measure ("net worth", "gross national income", "ODA net
   of debt relief") states none.
 
-A negated or excluded occurrence ("not just gross disbursements", "non-bilateral") states
+A negated or excluded occurrence (`"not just gross disbursements"`, "non-bilateral") states
 nothing. An axis whose words state two options ("both gross and net ODA", "commitments and
 gross disbursements") is left unstated, since the text asks for both and neither is the
-scope. "total" ("total health aid", "totalled across donors") states the total intent the
+scope. "total" ("total health aid", `"totalled across donors"`) states the total intent the
 provider default reads. It is a fact about the request and sits outside the entries.
 
 A phrase that states the provider scope and names nothing else a table holds ("including
@@ -143,7 +143,7 @@ _TOTAL = re.compile(r"\btotal(?:s|led|ed|ling|ing)?\b", re.IGNORECASE)
 _CUE_REACH_WORDS = 3
 # Words that ask about the future or about projections, read with accents folded: English,
 # French and Spanish. "due" counts as a payment falling due, and "due to" (a cause) is excluded. French
-# "perspectives" is also English ("the perspectives of donors"), so it counts only beside a
+# "perspectives" is also English (`"the perspectives of donors"`), so it counts only beside a
 # French word: a determiner before it or a preposition or adjective after it.
 _PROJECTION = re.compile(
     r"\b(?:projected|projections?|expected|forecasts?|forecasted|outlook"
