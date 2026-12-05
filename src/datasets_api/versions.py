@@ -121,7 +121,7 @@ rule's key (`recipe_replay.StoredRootSource`)."""
 
 
 def sums(rendering: Mapping[str, object]) -> bool:
-    """Whether a file of `rendering` holds sums: its options state a `groupby`."""
+    """Whether a file of `rendering` has sums: its options state a `groupby`."""
     return rendering.get("groupby") is not None
 
 
@@ -163,9 +163,8 @@ def rendering_stamp(code_index_hash: str) -> str:
 def enrichment_stamp(
     rendering: Mapping[str, object], *, role_columns: Iterable[str], enrichment_digest: str | None
 ) -> str | None:
-    """The code index `enrichment_digest` whose party kinds a file of `rendering`, rendered from
-    a frame whose role columns are `role_columns`, holds: the digest when the rendering
-    `carries_party_kind` and a role column is a party role (`is_party_role`), else `None`."""
+    """Return the code index `enrichment_digest` if `rendering` requests party kinds
+    and a column in `role_columns` is a party role. Return `None` otherwise."""
     if enrichment_digest is None or not carries_party_kind(rendering):
         return None
     return enrichment_digest if holds_party_role(role_columns) else None
@@ -173,7 +172,7 @@ def enrichment_stamp(
 
 def holds_party_role(role_columns: Iterable[str]) -> bool:
     """Whether a frame whose role columns are `role_columns` has a party role
-    (`is_party_role`), so a file of it that `carries_party_kind` holds party-kind cells."""
+    (`is_party_role`), so a file of it that `carries_party_kind` contains party-kind cells."""
     return any(is_party_role(role) for role in role_columns)
 
 
@@ -219,7 +218,7 @@ class RenderingName:
     dfo-ai's frame store (`frame_name.frame_version_for`), and `content_version` the dataset
     version the file is linked under. `rendering` has the members of the artefact's rendering the name
     is computed from: `columns`, `groupby` and a true `without_party_totals`, each left out when
-    unset. `artifact_digest` and `enrichment_stamp` are the ones the name holds. Both are `None`
+    unset. The name records `artifact_digest` and `enrichment_stamp`. Both are `None`
     for a rendering named by the version's pair, and a stamp is set only for columns that ask
     for party kinds. `created_at` is when the row was first written, `None` before it is."""
 
@@ -247,8 +246,8 @@ class VersionRecord:
     # The frame grammar version that minted `content_version`. `None` for a derived frame,
     # whose token another service minted.
     frame_grammar_version: str | None = None
-    # The hash of the version's frame (`dfo_frame_grammar.frame_sha256`), which every writer
-    # holds when it records the version.
+    # The hash of the version's frame (`dfo_frame_grammar.frame_sha256`), available to every
+    # writer when it records the version.
     frame_sha256: str | None = None
     # Whether a derived version's frame has its summed rows (`render.DerivedVersion.summed`):
     # set exactly when `base_content_version` is.
@@ -347,7 +346,7 @@ class VersionWrite:
     depend on no option and have no fact a render reads) are linked whoever inserted it. Their
     inventory rows are written before it (`VersionRecordWriter.write_inventory`).
 
-    `judged_built_at` is the `built_at` of the catalogue build that judged this call's own
+    `judged_built_at` is the `built_at` of the catalogue build that judged this call's
     record (`manifest.JudgedIncompleteAfter.built_at`), `None` when this call judged none. It is
     kept apart from `record`'s `incomplete_after_built_at`, which a version on record keeps from
     its stored judgement when this call judged none. On a version already on record whose
@@ -555,7 +554,7 @@ class ListedVersion:
     from them (`datasets_api.recorded_rendering`).
 
     `holds_party_role` says whether the version's frame has a party role (`holds_party_role`),
-    so whether a file of it that `carries_party_kind` holds party-kind cells. It is read from
+    so whether a file of it that `carries_party_kind` contains party-kind cells. It is read from
     the role columns of the output profile the version stored when it was written. A version
     stored without one has `False` when a file of it that `carries_party_kind` is linked
     under the `NO_PARTY_ROLE` salt, which only a frame with no party role is linked under, and

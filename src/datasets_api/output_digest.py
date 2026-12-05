@@ -11,12 +11,12 @@ stays. The digest is `out_` and the first 32 hex digits of the SHA-256 of the do
 
 The facet columns (`measurementMethod`, `provenance`) and `status` stay out, so a source
 imported again or a conversion recipe revised moves no digest while no number moves. `stat_var`
-stays in, so two frames with the same values under different variables hold different
-outputs.
+stays in, so two frames with the same values under different variables produce different
+digests.
 
 A role cell is hashed as the frame has it. A decoded `stat_var_<code_system>` cell has the
 code's dcid (`datasets_api.decode`), so a relabelled code moves no digest, and a frame whose
-cells have labels hashes to another digest than the same frame holding dcids.
+cells have labels hashes to another digest than the same frame containing dcids.
 
 `compare`, `sum_of`, `share_of` and `quotient_of` write their rows under a variable of their
 own, spelt `dcid:` and the step's `ops_` id, which hashes the versions the step read and the
@@ -27,7 +27,7 @@ variables its input includes. A root includes its frame's `stat_var` values, `fi
 `aggregate`, `rank` and `growth` include their input's, `join` the union of its inputs', and a
 minting step its name. So equal computations over equal variables share a digest across
 recipes, engine releases and upstream rebuilds that move no number, and a step with its sides
-swapped holds another. A name is 35 characters at any depth, since a nested step's document
+swapped produces another digest. A name is 35 characters at any depth, since a nested step's document
 has its inputs' names and not their documents.
 """
 
@@ -162,9 +162,8 @@ def _cell_texts(column: pa.ChunkedArray, spell: Callable[[Any], bytes] = rfc8785
 
 
 def output_digest(frame: Frame, names: Mapping[str, str]) -> str:
-    """`out_` and 32 hex digits naming the output of `frame`, each `stat_var` cell spelt
-    `dcid:` and an `ops_` id that `names` holds read as its name there. See the module
-    docstring."""
+    """Return `out_` and 32 hex digits for the output of `frame`. If `names` maps an
+    `ops_` id in a `dcid:`-prefixed `stat_var` cell, hash the mapped name there."""
     role_columns = frame.columns[1 : frame.columns.index(TIME_PERIOD_COLUMN)]
     table = frame.table
     # A row's JCS form is `[`, its cells' JCS forms joined by `,`, and `]`. Each distinct cell

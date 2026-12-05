@@ -640,12 +640,12 @@ class RootPlan:
     `pin_refused`, the refusal (`_pin_verdict`). `pin_linked` is set only for a root that
     reads the pinned file. A sum the planner implies, a cut read from its base and a root that
     reads a stored frame include the pin with neither: the pin vouches for the version at
-    resolution, and the read is performed as the unpinned root's is. A plan holding
+    resolution, and the read is performed as the unpinned root's is. A plan with
     `pin_refused` reads nothing more and waits on no fact, and `LiveRootSource._final` raises
-    it. Over a party-totals cut it is held until the plan is known to read the cut's rows
-    unsummed, and dropped when it sums them from the base. A pin-refused root does not make any read,
+    it. For a party-totals cut, defer the refusal until the plan reads the cut's rows unsummed,
+    and drop it if the plan sums them from the base. A pin-refused root does not make any read,
     mark or renewal, and may still have written the facts an earlier plan of it learned,
-    which hold whatever the request's fate: a head settled (`settle_head`) and a sum the fold
+    which remain valid whatever the request's fate: a head settled (`settle_head`) and a sum the fold
     refused (`record_sum_refused`).
 
     The writes the plan's reads make (`_Effect`) are applied as its planning ends, a refusal or
@@ -1421,11 +1421,12 @@ class LiveRootSource:
         unpinned root's is: one that reads a stored frame, a stated sum or cut naming no
         columns or the bare frame (`_pinned_link`), and a sum, stated or implied, with columns
         or without, over a party-totals cut, read from the cut's base. A cut version's verdict
-        is decided first like any other and held on the plan: it stands once the plan reads
+        is decided first like any other and recorded on the plan: it stands once the plan reads
         the cut's rows unsummed, at the cut version or at its base, where no sum is implied or
         a recorded refusal leaves the sum unsummed, and it is dropped when the plan sums from
-        the base. Where only the stored frame names the statistical variables that decide this, a refusal
-        held stands before that frame is read. The writes its reads make join `effects`.
+        the base. If the statistical variables needed to decide this are available only in the
+        stored frame, enforce the refusal before reading that frame. Record writes made during
+        the reads in `effects`.
 
         Raises:
             RollupNotSummableError: As `_refuse_summed_version`.
@@ -2247,7 +2248,7 @@ class LiveRootSource:
         `content_version`, whose manifest is `stored` (`current.plan_unstored`), read from
         records with nothing, with the refusals they decide made: the render plan's, the
         decode bound, a charge past the caller's class cap and an expired stored frame. The
-        plan has the stored frame the rendering reads and the ledger bytes it holds. The
+        plan includes the stored frame to read and the bytes to reserve in the ledger. The
         root-row bound is the caller's (`analysis._bounded`).
 
         Raises:
@@ -2361,7 +2362,7 @@ class LiveRootSource:
         catalogue, whose build id its row records."""
         deps = self._deps
         code_index = deps.code_index
-        # The pool runs `queue` in an empty context, so the stamp is the request's own.
+        # The pool runs `queue` in an empty context, so the stamp belongs to the request.
         stamp = deps.facts_stamp
         try:
             catalogue: Catalogue | None = current_catalogue()

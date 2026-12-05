@@ -8,7 +8,7 @@ its citation sources and its warnings name one build.
 The graph withholds a facet whose provenance the catalogue does not admit. Finding what it
 withheld costs a facet read with no domain filter, so a mint re-reads only when its answer left
 an entity without rows, and under the request's deadline and `WITHHELD_READ_MAX_BYTES`. A
-re-read names an entity only where the catalogue admits none of the series' facets there
+re-read names an entity only where the catalogue admits none of the statistical variable's facets there
 (`WithheldReader.withheld_at`).
 
 - When no member's facet probe returns a candidate, materialisation returns the empty result
@@ -23,7 +23,7 @@ re-read names an entity only where the catalogue admits none of the series' face
 - When some subject entities came back with no rows, `withheld_finding` re-reads the first such
   request's variable at those entities and warns `withheld_by_registry`.
 
-Both warnings count in their message and name no ref: the places, the series and the withheld
+Both warnings count in their message and name no ref: the places, the members and the withheld
 provenances ride `unserved_entities`, `withheld_members` and `withheld_provenances` as
 `dcid:` refs, the first `MAX_COUNTED_REFS` of each, for a reader to label.
 
@@ -33,7 +33,7 @@ itself was read in full.
 A subject-only request that binds no entity covers its default place scope, every place where it
 has data or its countries with data (`materialise.place_scope`). The warning takes those places
 from the materialisation's result, which includes the ones its facet probe read. The refusal reads
-the scope again (`_refusal_scopes`), to cover every place a countries fallback could hold.
+the scope again (`_refusal_scopes`) to cover every place a country-only fallback could serve.
 
 A mint materialises inside `origin_catalogue.recording_un_blocked_places`, whose record has
 what UN observation reads could not serve. These are places the UN front door refuses, and UN
@@ -90,7 +90,7 @@ the entities of one request."""
 class OriginGap:
     """The places an answer has no data at for a reason the origin reads found, as the
     manifest's trace records them (`ManifestTrace.origin_gaps`): for `withheld_by_registry`,
-    the variable, the places and the withheld provenances holding data there; for
+    the variable, the places and the withheld provenances with data there; for
     `un_system_unavailable`, the places the UN could not serve."""
 
     code: Literal["withheld_by_registry", "un_system_unavailable"]
@@ -197,7 +197,7 @@ def refuse_unserved_selection(
     caller's `default_facet_undefined` refusal standing.
 
     A failed scope read raises the read's error. A failed re-read is logged and refuses
-    nothing, since the caller's refusal holds for the candidates either way."""
+    nothing, since the caller's refusal applies to the candidates either way."""
     if unavailable := _un_unavailable(blocked, request):
         raise unavailable
     scopes = _refusal_scopes([request], graph, availability=availability, deadline=deadline)
@@ -283,7 +283,7 @@ def withheld_finding(
 ) -> tuple[int, WarningModel, OriginGap] | None:
     """`withheld_by_registry` for the first request in `served` that left a subject entity
     without rows, with that request's index and the places it names, when that entity has no
-    admitted data and the catalogue withholds a provenance holding data there. At most one
+    admitted data and the catalogue withholds a provenance that has data there. At most one
     facet read runs.
 
     `served` pairs each request with the coverage of the result that served it. A request that
@@ -402,8 +402,8 @@ def _refusal_scopes(
 ) -> dict[tuple[str, ...], list[str]]:
     """The entities each subject-only request among `requests` covers, as each distinct list
     of entities with the bare variables that cover it, in first-seen order. A request covers
-    its plain bound list, or when it binds none the places its default place scope could
-    hold. A role-bearing request and a `ContainedIn` scope are left out.
+    its plain bound list, or the places in its default place scope if it binds none.
+    Omit role-bearing requests and `ContainedIn` scopes.
 
     The requests that bind none have their scopes read again, in one batch. Every place with
     data counts every provenance, so it has the withheld data's places. The countries
