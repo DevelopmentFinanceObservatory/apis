@@ -130,6 +130,17 @@ class RollingRef(BaseModel):
     rule: Literal["half1"]
 
 
+class ParameterInvalid(ValueError):
+    """A request or stored op-spec parameter at `at`, such as `window_start` or
+    `predicates.0.value`, that one of this module's models or rules refuses with
+    `error`."""
+
+    def __init__(self, at: str, error: Exception) -> None:
+        self.at = at
+        self.error = error
+        super().__init__(f"{at}: {error}")
+
+
 class RelativeYear(BaseModel):
     """A year given as its distance from the latest year of the data: 0 for
     the latest year itself, -9 for nine years before it, in the frame
@@ -355,14 +366,25 @@ def _check_window_rolling(
             continue
         if literal is None:
             raise ValueError(f"rolling.{name} is set, but {name} is not")
-        if isinstance(literal, RelativeYear):
-            raise ValueError(f"rolling.{name} is set, but {name} is already relative")
-        anchors.add(_implied_anchor(literal, ref))
+        check_relative_bound(name, literal, ref)
+        if isinstance(literal, str):
+            anchors.add(_implied_anchor(literal, ref))
     if len(anchors) > 1:
         raise ValueError(
             "window_start and window_end disagree with their rolling offsets: "
             f"they imply the latest periods {sorted(anchors)}"
         )
+
+
+def check_relative_bound(name: str, literal: object, ref: RollingRef | None) -> None:
+    """Refuse a window bound `name` that is a `RelativeYear` and is also governed by
+    the rolling overlay's `ref`: a relative bound follows the latest year on its own.
+
+    Raises:
+        ValueError: `literal` is relative and `ref` is set.
+    """
+    if ref is not None and isinstance(literal, RelativeYear):
+        raise ValueError(f"rolling.{name} is set, but {name} is already relative")
 
 
 def _window_order(start: str | RelativeYear | None, end: str | RelativeYear | None) -> int | None:
@@ -423,12 +445,11 @@ class OrderedThresholdPredicate(BaseModel):
         """A numeric operand must be finite. A string operand against
         `time_period` must be a well-formed period string. A string operand
         against any other column passes through unchecked here. A relative
-        year is a `time_period` threshold's value, with no `rolling`."""
+        year is a `time_period` threshold's value; `_rolling_governs_a_period`
+        refuses one beside `rolling`."""
         if isinstance(self.value, RelativeYear):
-            if self.column != TIME_PERIOD_COLUMN or self.rolling is not None:
-                raise ValueError(
-                    f"a relative year is a {TIME_PERIOD_COLUMN} threshold's value, with no rolling"
-                )
+            if self.column != TIME_PERIOD_COLUMN:
+                raise ValueError(f"a relative year is a {TIME_PERIOD_COLUMN} threshold's value")
         elif isinstance(self.value, str):
             if self.column == TIME_PERIOD_COLUMN:
                 validate_time_period(self.value)

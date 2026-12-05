@@ -15,6 +15,7 @@ from dfo_analysis_engine.calls import build_op_spec
 from dfo_analysis_engine.frame_ref import FrameRef
 from dfo_analysis_engine.identity import build_op_spec_preimage, op_spec_hash_for
 from dfo_analysis_engine.op_spec import (
+    _RELATIVE_YEAR_SCHEMA,
     MIN_ROLLING_OFFSET,
     AggregateOpSpec,
     CategoryMatchPredicate,
@@ -836,10 +837,6 @@ def _growth_of(start: object, end: object, **fields: object) -> GrowthOpSpec:
         pytest.param(
             lambda: _filter(_threshold(column="value", value=RELATIVE)), id="threshold-off-time"
         ),
-        pytest.param(
-            lambda: _filter(_threshold(value=RELATIVE, rolling=LATEST), rolling=_rolling()),
-            id="threshold-relative-and-rolling",
-        ),
     ],
 )
 def test_a_relative_year_out_of_place_or_order_is_refused(build: Callable[[], object]) -> None:
@@ -851,3 +848,19 @@ def test_a_relative_year_lifts_into_the_rolling_reference_of_the_frame_grammars_
     assert RelativeYear(anchor="latest", offset=-4).as_rolling_ref() == RollingRef(
         anchor="latest", offset=-4, rule=ANCHOR_RULE
     )
+
+
+def test_a_listed_relative_year_is_the_models_schema_without_its_lower_bound() -> None:
+    """A tool lists `RelativeYear` with no titles, no description, no `type` beside the
+    anchor's `const` and no `offset` minimum, which no caller needs; every other part is
+    the model's own."""
+    schema = RelativeYear.model_json_schema()
+    schema.pop("title")
+    schema.pop("description")
+    for name, field in schema["properties"].items():
+        field.pop("title")
+        if name == "anchor":
+            field.pop("type")
+    assert schema["properties"]["offset"].pop("minimum") == MIN_ROLLING_OFFSET
+
+    assert schema == _RELATIVE_YEAR_SCHEMA
