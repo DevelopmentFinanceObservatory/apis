@@ -7,7 +7,7 @@ binding, the same `{role_column: value}` narrowing shape
 `compare`: an `entity` binding that leaves more than one row per period on a
 side is not ambiguous here, it is summed -- `sums.summed_total` totals any
 summed side -- because a share's denominator is often a
-deliberate total (the named example `"USA's ODA as a share of all DAC donors' ODA"` binds
+deliberate total (the named example `"USA's ODA as a share of *all* DAC donors' ODA"` binds
 nothing on the denominator side, summing every provider's row per period).
 
 Each side resolves its unit independently, and the two sides' units

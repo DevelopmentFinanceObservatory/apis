@@ -37,8 +37,7 @@ def _price_basis(unit: UnitRequest) -> str:
 def converted_unit_label(unit: UnitRequest) -> str:
     """`unit` in the price-basis words `get_data`'s digest uses, such as
     "converted to constant 2020 prices, euros" or, for a cell that names whose
-    prices deflated it, "converted to constant 2024 prices, NGN, provider
-    prices"."""
+    prices deflated it, `"converted to constant 2024 prices, NGN, donor prices"`."""
     return f"converted to {_price_basis(unit)}"
 
 
