@@ -1,7 +1,7 @@
 """`run_join` matches keys on Arrow tables: matched keys come out in the
 code-point order of their string parts, each matched key emits one output
 row per side with its value copied verbatim, and a converted unit is
-carried onto its side's rows.
+copied onto its side's rows.
 """
 
 from __future__ import annotations
@@ -118,7 +118,7 @@ def _role_frame(stat_var: str, roles: tuple[str, ...], cells: list[tuple[str, fl
     )
 
 
-# The column names the join and the frame grammar's Arrow helpers give their
+# The column identifies the join and the frame grammar's Arrow helpers give their
 # own working tables, and double-underscore row-position names.
 @pytest.mark.parametrize(
     "roles",

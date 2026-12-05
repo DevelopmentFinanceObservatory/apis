@@ -1,10 +1,10 @@
 """The execution identity: the engine-side third of a toolkit result's identity.
 
 `op_spec_hash` and a result's `content_version` name *what* was asked and
-*what came back*; `ExecutionIdentity` names *which engine computed it* --
-the toolkit's own build, the frame grammar it validated against, and the
+*what came back*. `ExecutionIdentity` names *which engine computed it* --
+the toolkit's build, the frame grammar it validated against, and the
 reduction policy its arithmetic followed. Any change that could move a
-computed number moves one of these three fields; a test that perturbs the
+computed number moves one of these three fields. A test that perturbs the
 engine and watches `content_version` move confirms the binding holds.
 
 `frame_grammar_version` is read from `dfo_frame_grammar.FRAME_GRAMMAR_VERSION`
@@ -18,13 +18,13 @@ from dfo_frame_grammar import FRAME_GRAMMAR_VERSION
 from pydantic import ConfigDict
 from pydantic.dataclasses import dataclass
 
-# The engine's own version, hand-set as a literal.
+# The engine's version, hand-set as a literal.
 ENGINE_VERSION = "0.9.2"
 
 # The reduction policy's version -- separate from `ENGINE_VERSION` because a
 # reduction policy (e.g. "skip nulls, use fsum") can change independently of
-# the engine's own build. At 0.2.0: a row leaving `unit` unbound is excluded
-# from every verb's own computation once it resolves to a real unit. The
+# the engine's build. At 0.2.0: a row leaving `unit` unbound is excluded
+# from every verb's computation once it resolves to a real unit. The
 # exclusion runs on `aggregate`'s unpinned path (matching what its pinned path
 # already did), then extends to `rank`, `share_of`, `growth`, `join`, and
 # `compare`. At 0.3.0: a running sum that overflows gives the exact total

@@ -1,8 +1,8 @@
 """Pins the frames a card revision draws, when a share first includes the card.
 
-A card is created and revised in the working tier, so its frame is held 30 days from when DFO
+A card is created and revised in the working tier, so its frame is stored 30 days from when DFO
 stored it. A share keeps what it shows, so the share's create calls `pin_card_frames` for each
-card revision it includes. The pin goes through `FrameStore.pin` under the component's own
+card revision it includes. The pin goes through `FrameStore.pin` under the component's
 reference (`presentation:<component_id>`), so the reconciliation of orphaned presentation
 references covers it, and a derived frame pins with its roots (`LiveFrameStore.pin`).
 """
@@ -36,7 +36,7 @@ def pin_card_frames(
         when the store cannot say. `False` for a note.
 
     Raises:
-        DraftNotFound: The store holds no such component.
+        DraftNotFound: The store has no such component.
         RevisionNotFound: The component has a head and no revision with that number.
         EditConflict: The component has no head.
         FrameUnavailable: The frame, or a root of it, cannot be pinned.

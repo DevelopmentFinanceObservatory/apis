@@ -7,19 +7,19 @@ last check is due (`presentation_api.share_slots`):
 - a dataset frame (`spec_`) is answered as the frame refresh answers it
   (`datasets_api.doors.refresh.answer_frame_refresh`): the current frame of the same rendering,
   rebuilding the dataset when its data moved or its head is too old. The rendering is the one
-  the card revision recorded (`RevisionRecord.frame_rendering`) when it holds one, so a file of
+  the card revision recorded (`RevisionRecord.frame_rendering`) when it has one, so a file of
   another rendering linked later under the stored version changes nothing, as on the render
   routes; a revision that recorded none is refreshed under the stored frame's records, and one
   whose record names no rendering this build reads refuses `rendering_not_recorded`, as the
-  render routes accept no other frame for it;
+  render routes accept no other frame for it.
 - a derived frame (`ops_`) is answered as `POST /api/datasets/analysis` answers a bare derived
   root with `latest=true`: the run is keyed (`datasets_api.analysis.prepare_analysis`), a key
-  holding a stored answer whose frame file is still served answers that frame
+  with a stored answer whose frame file is still served answers that frame
   (`datasets_api.analysis.stored_answer`), and only a new key computes its stored recipe again
   on its datasets' newest versions (`datasets_api.analysis.answer_prepared`). So an unchanged
   recipe on unchanged roots computes nothing, and a key that another check or a
   `POST /api/datasets/analysis` in this process is computing answers `NewestPending` after the
-  analysis door's join wait (both hold one `RunningAnalyses`).
+  analysis door's join wait (both have one `RunningAnalyses`).
 
 Either answers `NewestPending` while a rebuild runs over its inline budget, with the seconds
 the refresh or the runner asks the caller to wait. A derived frame whose stored recipe the run
@@ -38,8 +38,7 @@ and `NewestPending` into `NewestNotReady`.
 
 `DatasetsNewestFrames` reads the Datasets surface's `DepsCell`, so it answers only in an app
 that mounts that surface (`dfo_apis.app` passes the cell and the `RunningAnalyses` to both).
-The work runs on the share door's executor thread under the Presentation request's bound catalogue and release, holding
-the ledger reservations Datasets' own reads hold.
+The work runs on the share door's executor thread under the Presentation request's bound catalogue and release, with the same ledger reservations as Datasets reads.
 """
 
 from __future__ import annotations

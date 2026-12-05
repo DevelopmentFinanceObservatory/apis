@@ -133,7 +133,7 @@ def build_presentation_surface(
     with its render routes admitting the Datasets live-refresh principal and its share import
     route the share import principal, both from the environment.
     `datasets` is the mounted Datasets surface's link, which live share slots check for newer
-    data through; without one they serve their cards' own frames as stale.
+    data through. Without one they serve their cards' own frames as stale.
     Presentation reads no rate tables, so `rate_cache` is taken only to fit the gated-surface
     factory signature."""
     from datasets_api.config import DatasetsBuildSettings

@@ -1,13 +1,13 @@
 """The retention a Presentation reply states for the frame it draws.
 
-A card draws its version's own stored frame, so the retention stated is that frame's, read as
+A card draws its version's stored frame, so the retention stated is that frame's, read as
 `presentation_store.LiveFrameStore.load` reads it: one `read_servable_version` transaction,
 which refuses a revoked version or a revoked base version, then the version's servable stored
 frame (`datasets_api.render.servable_frame_location`). A pinned frame states `pinned`. A
 working frame states `held_until`, `WORKING_TIER_RETENTION` after DFO stored it. A frame that
 aged out of the working tier states the `held_until` that has passed, so the reply says when it
-stopped loading. A collapse or cut version states its own frame's retention and never its base
-version's, since a card loads only its own frame.
+stopped loading. A collapse or cut version states its frame's retention and never its base
+version's, since a card loads only its frame.
 
 Retention is advisory on a read, a create, a render and a share history: a reply states `None`
 when the version has no record, is revoked, links no stored frame, or the Datasets store cannot

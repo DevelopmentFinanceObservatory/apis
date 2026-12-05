@@ -18,7 +18,7 @@ GRAPH_CODE_CATALOGUE: dict[str, tuple[str, str]] = {
 # resolve and schema doors answer `timeout` for a graph read or a schema build
 # past its deadline. The schema door answers `internal_error` for a truncated
 # term listing or a node view past its byte cap, and `not_found` for an origin
-# it does not serve or a node no deployment holds.
+# it does not serve or a node absent from every deployment.
 SHARED_PLATFORM_CODES: frozenset[str] = frozenset(
     {
         "request_invalid",

@@ -121,9 +121,9 @@ def test_delta_is_right_minus_left() -> None:
 def test_delta_normalises_negative_zero() -> None:
     """`right_value - left_value` genuinely lands on IEEE-754 negative zero
     when `right_value=-0.0` and `left_value=0.0` (`-0.0 - 0.0 == -0.0`) --
-    `run_compare`'s own `delta += 0.0` normalises that at the engine
-    boundary, not left to the digest's own render-time `_format_number`, so
-    `delta` is what the output frame itself stores, not just what the
+    `run_compare`'s `delta += 0.0` normalises that at the engine
+    boundary, not left to the digest's render-time `_format_number`, so
+    `delta` is what the output frame itself stores, not only what the
     digest renders."""
     left = _frame([_row(year="2020", value=0.0)])
     right = _frame([_row(year="2020", value=-0.0)])
@@ -143,7 +143,7 @@ def test_entity_binding_key_order_perturbation_produces_an_identical_result() ->
 
     Two role columns make key order variation meaningful. The expected
     `delta` is pinned by hand (`60.0 - 100.0`) to verify the formula
-    itself, not just compared against `original`, which could hide a
+    itself, not only compared against `original`, which could hide a
     uniformly wrong formula applied to both sides."""
     frame = _frame(
         [
@@ -217,7 +217,7 @@ def test_the_same_stat_var_count_counts_the_periods_both_sides_measure_alike(
     right: tuple[str, ...],
     same: int,
 ) -> None:
-    """Crossed StatVars hold equal sets on both sides and pair no period with itself."""
+    """Crossed statistical variables hold equal sets on both sides and pair no period with itself."""
     years = [str(2020 + at) for at in range(len(left))]
     result = run(
         _frame([_row(year=year, stat_var=sv) for year, sv in zip(years, left, strict=True)]),
@@ -236,7 +236,7 @@ def test_the_same_stat_var_count_counts_the_periods_both_sides_measure_alike(
 
 
 def test_each_side_holds_the_entity_columns_its_slice_holds_one_value_in() -> None:
-    """Two retrievals compared unbound: each side holds the entity columns
+    """Two retrievals compared unbound: each side has the entity columns
     with one value across its rows, and leaves out a column with several."""
 
     def retrieved(reporter: str, recipients: tuple[str, str]) -> Frame:
@@ -296,7 +296,7 @@ def test_a_reporter_narrowed_out_of_a_heterogeneous_frame_succeeds() -> None:
     """The declared narrow-before-resolve policy: a frame heterogeneous at
     large (USA in USD, GBR in Percent) must not refuse `UnitHeterogeneousError`
     when both sides are narrowed to the one reporter (USA) that is, on its
-    own, unit-homogeneous -- compare's own primary documented use case."""
+    own, unit-homogeneous -- compare's primary documented use case."""
     frame = unit_disjoint_by_reporter_frame()
     result = run_compare(
         frame,
@@ -314,8 +314,8 @@ def test_a_reporter_narrowed_out_of_a_heterogeneous_frame_succeeds() -> None:
 
 
 def _sourced_frame(reporter: str, provenance: str, stat_vars: Sequence[str]) -> Frame:
-    """One reporter in USD under `provenance`, one row per StatVar, the
-    StatVars on consecutive years from 2020."""
+    """One reporter in USD under `provenance`, one row per `StatVar`, the
+    statistical variables on consecutive years from 2020."""
     return _frame(
         [
             _row(
@@ -377,11 +377,11 @@ def test_cross_side_facet_mismatch_refuses_even_though_each_side_resolves_cleanl
     stat_var_count: int,
 ) -> None:
     """Each side (USA in `provenance=dcid:P1`, GBR in `dcid:P2`) resolves
-    cleanly on its own -- nothing about resolving either side alone ever
-    sees the other's own facet. Where a period holds one StatVar on both
+    cleanly independently -- nothing about resolving either side alone ever
+    sees the other's facet. Where a period has one `StatVar` on both
     sides the pairing itself must still refuse, naming the first `NAMED_CAP`
-    StatVars of those periods in sorted order and counting them all, so the
-    refusal stays small at hundreds of StatVars."""
+    statistical variables of those periods in sorted order and counting them all, so the
+    refusal stays small at hundreds of statistical variables."""
     left, right = frames()
     with pytest.raises(CompareFacetMismatchError) as exc_info:
         run_compare(
@@ -413,8 +413,8 @@ def test_cross_side_facet_mismatch_refuses_even_though_each_side_resolves_cleanl
 def test_cross_side_facet_difference_with_no_period_alike_warns_and_compares(
     right_stat_vars: tuple[str, str],
 ) -> None:
-    """Two slices with no period holding one StatVar on both sides each keep
-    their own provenance, even when, crossed, they hold the same StatVars;
+    """Two slices with no period with one `StatVar` on both sides each keep
+    their provenance, even when, crossed, they have the same statistical variables;
     the comparison runs, the result leaves provenance unbound, and the
     warning names both selections."""
     left = _sourced_frame("dcid:USA", "dcid:P1", ["dcid:A", "dcid:B"])
@@ -436,17 +436,17 @@ def test_cross_side_facet_difference_with_no_period_alike_warns_and_compares(
 
 
 def test_facet_left_wholly_unbound_on_one_side_succeeds_rather_than_refusing() -> None:
-    """The softer facet policy (`engine.common`'s own module docstring): an
+    """The softer facet policy (`engine.common`'s module docstring): an
     axis one side never declared is not a disagreement between two declared
     values, so it resolves via auto-selection on the side that has it
     rather than refusing the pairing -- but it must still warn, naming the
-    axis, which side left it unbound, and whether the result carries a
+    axis, which side left it unbound, and whether the result includes a
     value for it, regardless of which side is passed as `left`.
     """
     frame = _frame([_row(reporter="dcid:USA", provenance="dcid:P1"), _row(reporter="dcid:GBR")])
 
-    # USA (declares P1) as left: the result carries P1 -- compare's output
-    # always carries the left side's own facet selections.
+    # USA (declares P1) as left: the result includes P1 -- compare's output
+    # always includes the left side's facet selections.
     usa_left = run_compare(
         frame,
         frame,
@@ -461,7 +461,7 @@ def test_facet_left_wholly_unbound_on_one_side_succeeds_rather_than_refusing() -
     assert "right" in usa_left.warnings[0]
     assert "dcid:P1" in usa_left.warnings[0]
 
-    # GBR (declares nothing) as left: the result carries *no* value for
+    # GBR (declares nothing) as left: the result includes *no* value for
     # this axis at all, even though the right side (USA) does declare one
     # -- an order-dependent output label, surfaced by a warning instead of
     # passing silently.
@@ -487,7 +487,7 @@ def test_entity_matching_no_rows_with_a_real_pinned_unit_refuses_periods_disjoin
     `pinned_unit` at all -- `plain_single_unit_frame` genuinely declares
     `dcid:USDollar`, just not for a reporter that doesn't exist in it. The
     real problem is the empty right side, which `ComparisonPeriodsDisjointError`
-    names; `UnitNotPresentError` would misreport it as declaring nothing."""
+    names. `UnitNotPresentError` would misreport it as declaring nothing."""
     frame = plain_single_unit_frame()
     with pytest.raises(ComparisonPeriodsDisjointError) as exc_info:
         run_compare(
@@ -504,7 +504,7 @@ def test_entity_matching_no_rows_with_a_real_pinned_unit_refuses_periods_disjoin
 def test_unit_unbound_side_refuses_distinctly_from_a_genuine_unit_mismatch() -> None:
     """`unit_partially_declared_frame` declares nothing but dollars --
     comparing the USD-declaring USA against the FRA row that leaves `unit`
-    unbound entirely must say that plainly, not report it as two resolved
+    unbound fully must say that plainly, not report it as two resolved
     units disagreeing (`CompareUnitMismatchError`)."""
     frame = unit_partially_declared_frame()
     with pytest.raises(CompareUnitUnboundError) as exc_info:
@@ -521,9 +521,9 @@ def test_unit_unbound_side_refuses_distinctly_from_a_genuine_unit_mismatch() -> 
 
 
 def test_unit_unbound_exclusion_is_tagged_by_which_side_dropped_it() -> None:
-    """Only the left side's own row leaves `unit` unbound here -- the
-    dropped row's own exclusion must say `left`, not `right`, so a reader
-    can tell which side of the delta actually lost data."""
+    """Only the left side's row leaves `unit` unbound here -- the
+    dropped row's exclusion must say `left`, not `right`, so a reader
+    can tell which side of the delta lost data."""
     left = _frame(
         [
             _row(reporter="dcid:USA", year="2020", value=50.0, unit="dcid:USDollar"),
@@ -543,7 +543,7 @@ def test_unit_unbound_exclusion_is_tagged_by_which_side_dropped_it() -> None:
 
 
 def test_unintersected_periods_are_recorded_as_exclusions_per_side() -> None:
-    """Each side's own periods outside the intersection are a real,
+    """Each side's periods outside the intersection are a real,
     permanent loss -- `left_coverage_fraction`/`right_coverage_fraction`
     state the ratio, but only an exclusion names which periods (and how
     many rows) that ratio cost."""
@@ -573,7 +573,7 @@ def test_full_period_overlap_records_no_period_unmatched_exclusion() -> None:
 
 def test_entity_narrowed_compare_records_the_dropped_entities_per_side() -> None:
     """`left_entity`/`right_entity` each narrow `frame` down to one
-    reporter -- every other reporter's own rows must be attributed to the
+    reporter -- every other reporter's rows must be attributed to the
     side that dropped them."""
     frame = _frame(
         [
@@ -605,7 +605,7 @@ def test_default_entity_binding_over_an_already_empty_frame_with_a_pin_refuses_p
 ):
     """`entity={}` (the default -- "frame already names exactly one
     entity") over an already-empty frame must not be checked against
-    `pinned_unit` either: `entity`'s own truthiness has nothing to do with
+    `pinned_unit` either: `entity`'s truthiness has nothing to do with
     whether there are rows to check a pin against, and the real problem
     here is that the right side has no rows at all."""
     left = plain_single_unit_frame()

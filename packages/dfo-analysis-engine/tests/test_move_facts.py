@@ -324,7 +324,7 @@ def test_complete_through_needs_the_partial_periods_stated(
 
 
 def _series(values: dict[str, dict[str, float]]) -> Frame:
-    """One StatVar over places, each place's value in each year it names."""
+    """One `StatVar` over places, each place's value in each year it names."""
     return Frame.build(
         role_keys=[_PLACE],
         rows=[
@@ -349,7 +349,7 @@ def _growth(facts: MoveFacts) -> StatedCall:
 @pytest.mark.parametrize(
     ("values", "dimensionless", "change", "value"),
     [
-        # A series from 0 has no base for a relative change, so the stated growth is the
+        # An observation group from 0 has no base for a relative change, so the stated growth is the
         # absolute one, which computes 8.
         pytest.param({"dcid:KEN": {"2023": 0.0, "2024": 8.0}}, False, "absolute", 8.0, id="zero"),
         pytest.param(
@@ -380,7 +380,7 @@ def test_the_stated_growth_is_one_the_verb_computes(
 
 
 def test_a_growth_no_change_computes_states_the_first_tried_with_its_code() -> None:
-    """Kenya holds no 2024 row, so no entity holds both ends of 2023 to 2024."""
+    """Kenya has no 2024 row, so no entity has both ends of 2023 to 2024."""
     frame = _series({"dcid:KEN": {"2023": 1.0}, "dcid:ETH": {"2024": 1.0}})
     facts = move_facts(frame, partial_periods=(), dimensionless=False)
 
@@ -623,7 +623,7 @@ def test_a_result_past_its_cell_cap_or_budget_states_its_unchecked_move_facts(
 
 def _sparse_sectors(value: float) -> Frame:
     """Kenya's two sectors in 2021 and 2022, each `value`, and Ethiopia's one in 2021, so a
-    grid of place and year holds three of four cells."""
+    grid of place and year has three of four cells."""
     return Frame.build(
         role_keys=[_PLACE, "sector"],
         rows=[
@@ -712,7 +712,7 @@ def test_an_absolute_growth_keeps_additivity_and_a_relative_one_drops_it(
     change: str, additive: bool
 ) -> None:
     """An absolute growth is a difference of two values of the measure, so its sum over
-    places is the difference of their totals; a relative one is a ratio."""
+    places is the difference of their totals. A relative one is a ratio."""
     call = _called(
         {
             "verb": "growth",

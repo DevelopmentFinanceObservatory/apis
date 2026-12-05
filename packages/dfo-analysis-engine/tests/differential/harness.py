@@ -11,7 +11,7 @@ An outcome is one of:
 
 - `{"result": ...}`: every field of the engine's result dataclass but those
   marked `engine.common.NOT_A_FACT` (an exclusion record's `series`) and those
-  marked `FACT_WHEN_SET` that hold their empty default, the output
+  marked `FACT_WHEN_SET` that have their empty default, the output
   frame as its `frame_sha256`, columns and canonical rows, a `UnitRequest`
   as `{"unit_request": {...}}`, join's `MatchedKeys` as the list of its
   `MatchedKey` rows, and rank's `Ranking` as the list of its `EntityRank`s.
@@ -21,7 +21,7 @@ An outcome is one of:
   before the `FrameError` check, so an exception the verb refuses is a
   refusal whatever its type.
 - `{"frame_error": category}`: a `FrameError` from building the output frame.
-  A service turns it into `internal_error`; only its category is compared.
+  A service turns it into `internal_error`. Only its category is compared.
 - `{"crash": {"stage", "type"}}`: any other exception, from the engine
   (`"engine"`) or from mapping the engine exception to a refusal and
   rendering it (`"refusal"`, such as a `TypeError` from a `fix` that holds

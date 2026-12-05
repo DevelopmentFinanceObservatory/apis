@@ -2,12 +2,12 @@
 (`dfo_client_contract` rule `analysis-summary`), by vector name, and `expand`, which
 builds the `$expand` objects a vector's full summary holds in place of long values.
 
-The recorded cases (`bounded_summary_cases`) are named with dashes for underscores; the
+The recorded cases (`bounded_summary_cases`) are named with dashes for underscores. The
 rest hold ties at the cut, period axes past `PERIOD_CAP`, the reviewer's 20 keys by
 10,957 days, a rank leaving out 1,000 party totals, keys long enough to pass
-`SUMMARY_MAX_BYTES`, two-sided calls whose cells pair one StatVar with itself in
+`SUMMARY_MAX_BYTES`, two-sided calls whose cells pair one `StatVar` with itself in
 every cell, in none, or in some (`same_stat_var_cell_count`), a join whose matched keys
-tie at the cut, and a rank of donors whose sums pool three recipients (`pooled_parties`).
+tie at the cut, and a rank of providers whose sums pool three recipients (`pooled_parties`).
 """
 
 from __future__ import annotations
@@ -179,7 +179,7 @@ def _share_of_keyed_review() -> tuple[dict[str, Frame], dict[str, Any]]:
 
 
 def _provider_totals(totals: int, name: Callable[[int], str]) -> Case:
-    """A rank of three providers over rows that also hold `totals` party totals."""
+    """A rank of three providers over rows that also have `totals` party totals."""
 
     def case() -> tuple[dict[str, Frame], dict[str, Any]]:
         rows = [
@@ -215,8 +215,8 @@ def _aggregate_over_budget() -> tuple[dict[str, Frame], dict[str, Any]]:
 
 
 def _donor_frame(cells: Mapping[tuple[str, str], str], years: Sequence[str]) -> Frame:
-    """A frame by donor and recipient: each (donor, recipient) of `cells` reports its
-    StatVar in each of `years`."""
+    """A frame by provider and recipient: each (provider, recipient) of `cells` reports its
+    `StatVar` in each of `years`."""
     rows = [
         {
             "stat_var": stat_var,
@@ -235,7 +235,7 @@ def _donor_frame(cells: Mapping[tuple[str, str], str], years: Sequence[str]) -> 
 def _donor_pair(
     left: Mapping[str, str], right: Mapping[str, str], years: Sequence[str]
 ) -> tuple[dict[str, Frame], dict[str, Any]]:
-    """GBR's StatVar by recipient (`left`) against FRA's (`right`), both sides read from
+    """GBR's `StatVar` by recipient (`left`) against FRA's (`right`), both sides read from
     one frame and paired by recipient."""
     cells = {
         **{("GBR", recipient): stat_var for recipient, stat_var in left.items()},
@@ -250,13 +250,13 @@ def _donor_pair(
 
 
 def _paired_compare_same_stat_vars() -> tuple[dict[str, Frame], dict[str, Any]]:
-    """25 recipients, each with its own StatVar on both sides, over three years."""
+    """25 recipients, each with its `StatVar` on both sides, over three years."""
     stat_vars = {f"C{i:02d}": f"dcid:Sv{i:02d}" for i in range(25)}
     return _donor_pair(stat_vars, stat_vars, ("2020", "2021", "2022"))
 
 
 def _paired_compare_crossed_stat_vars() -> tuple[dict[str, Frame], dict[str, Any]]:
-    """Both sides hold StatVars A and B, KEN's and TZA's crossed."""
+    """Both sides hold statistical variables A and B, KEN's and TZA's crossed."""
     return _donor_pair(
         {"KEN": "dcid:SvA", "TZA": "dcid:SvB"},
         {"KEN": "dcid:SvB", "TZA": "dcid:SvA"},
@@ -265,7 +265,7 @@ def _paired_compare_crossed_stat_vars() -> tuple[dict[str, Frame], dict[str, Any
 
 
 def _paired_sum_of_some_stat_vars() -> tuple[dict[str, Frame], dict[str, Any]]:
-    """Three recipients over two years, UGA's StatVar differing between the sides."""
+    """Three recipients over two years, UGA's `StatVar` differing between the sides."""
     return _donor_pair(
         {"KEN": "dcid:SvA", "TZA": "dcid:SvA", "UGA": "dcid:SvA"},
         {"KEN": "dcid:SvA", "TZA": "dcid:SvA", "UGA": "dcid:SvB"},
@@ -274,7 +274,7 @@ def _paired_sum_of_some_stat_vars() -> tuple[dict[str, Frame], dict[str, Any]]:
 
 
 def _compare_stat_var_changes() -> tuple[dict[str, Frame], dict[str, Any]]:
-    """Ten years, the right side's StatVar changing from `ODA` to `GNI` after five."""
+    """Ten years, the right side's `StatVar` changing from `ODA` to `GNI` after five."""
     axis = [str(2000 + at) for at in range(10)]
     left = _frame([_row(_reporter(0), year, 100.0 + at) for at, year in enumerate(axis)])
     right = _frame(
@@ -323,7 +323,7 @@ def _join_ties() -> tuple[dict[str, Frame], dict[str, Any]]:
 
 
 def _rank_pooled_recipients() -> tuple[dict[str, Frame], dict[str, Any]]:
-    """A rank of three donors by their sum over a frame of three recipients, so each donor's
+    """A rank of three providers by their sum over a frame of three recipients, so each provider's
     value pools its rows to Afghanistan, Somalia and Haiti."""
     recipients = ("country/AFG", "country/SOM", "country/HTI")
     rows = [

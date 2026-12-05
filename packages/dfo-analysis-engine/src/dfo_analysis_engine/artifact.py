@@ -1,4 +1,4 @@
-"""The artifact facts a trace carries beyond identity: which rows a verb's
+"""The artefact facts a trace includes beyond identity: which rows a verb's
 narrowing dropped and why (`Exclusion`), and whether the output's
 `time_period` names a genuine single observation or stands for a collapsed
 span of more than one real period (`Observation`/`Interval`).
@@ -17,13 +17,13 @@ matched cells whose denominator sums to zero (`zero_denominator`), and the
 flow parties a sum or a rank leaves out because they total other parties
 (`party_total`) or, on a ranked role, because they are unallocated residuals
 (`party_residual`). A heterogeneous facet always refuses
-(`dfo_analysis_engine.engine.common.FacetHeterogeneousError`); this set carries no
+(`dfo_analysis_engine.engine.common.FacetHeterogeneousError`). This set includes no
 facet reason.
 
 `entity_not_selected` and `period_unmatched` are recorded here and in
-`structuredContent` but never rendered in the digest's own exclusions block
-(dfo-ai's verb digests): a caller's own `entity` binding asked for those rows
-to go, and an unmatched period already has its own single digest
+`structuredContent` but never rendered in the digest's exclusions block
+(dfo-ai's verb digests): a caller's `entity` binding asked for those rows
+to go, and an unmatched period already has its single digest
 representation (`compare`'s coverage line).
 """
 

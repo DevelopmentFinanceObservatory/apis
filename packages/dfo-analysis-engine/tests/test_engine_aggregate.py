@@ -114,21 +114,21 @@ def test_replay_from_raw_parameters_alone_is_bit_identical() -> None:
 def _row_mapping_with_reversed_key_order(
     frame: Frame, row: tuple[object, ...]
 ) -> dict[str, object]:
-    """`row`'s own cells, keyed by `frame.columns` but inserted in the
+    """`row`'s cells, keyed by `frame.columns` but inserted in the
     opposite order (`status` dropped -- reserved, never caller-supplied).
     `Frame.build` sorts the *list* of rows it's given, which absorbs any
-    perturbation to row order; it says nothing about a perturbation to one
-    row *mapping's* own key insertion order, which this builds instead."""
+    perturbation to row order. It says nothing about a perturbation to one
+    row *mapping's* key insertion order, which this builds instead."""
     pairs = [(key, value) for key, value in zip(frame.columns, row, strict=True) if key != "status"]
     return dict(reversed(pairs))
 
 
 def _summary_key(summary: GroupSummary) -> tuple[object, ...]:
     """`GroupSummary` equality with `group_key` order-insensitive --
-    `group_key`'s own tuple order mirrors whatever order `group_by` was
+    `group_key`'s tuple order mirrors whatever order `group_by` was
     called with (see `run_aggregate`'s `group_key_map = dict(zip(group_by,
     key, ...))`), so two calls differing only in `group_by`'s column order
-    produce genuinely different `group_key` tuples despite describing the
+    produce different `group_key` tuples despite describing the
     identical group."""
     return (
         frozenset(summary.group_key),
@@ -140,27 +140,27 @@ def _summary_key(summary: GroupSummary) -> tuple[object, ...]:
 
 
 def test_row_key_order_and_group_by_order_perturbation_produce_an_equivalent_result() -> None:
-    """The two perturbations that actually reach this engine (row order
-    itself is absorbed by `Frame.build`'s own sort, so shuffling it proves
-    nothing): each row mapping's own key insertion order, and `group_by`'s
+    """The two perturbations that reach this engine (row order
+    itself is absorbed by `Frame.build`'s sort, so shuffling it proves
+    nothing): each row mapping's key insertion order, and `group_by`'s
     own column order. `group_by=("reporter", "recipient")` -- two
     same-typed role columns, not a role column and `time_period` -- makes
     the second dimension non-trivial without also making a mis-association
     unobservable: `time_period` is regex-bound
     (`^[0-9]{4}(-[0-9]{2}(-[0-9]{2})?)?$`) while a role value like
     `dcid:USA` never matches it, so pairing `group_by` with the wrong
-    `key` value (`run_aggregate`'s own `group_key_map = dict(zip(group_by,
+    `key` value (`run_aggregate`'s `group_key_map = dict(zip(group_by,
     key, strict=True))`) would crash inside this function's own
     `Frame.build(role_keys=role_in_group_by, rows=output_rows)` call before
-    either of this test's own assertions ever runs -- proving the crash
-    happened, not that the mis-association was ever actually caught by the
+    either of this test's assertions ever runs -- proving the crash
+    happened, not that the mis-association was ever caught by the
     invariance check below. Two role columns are both plain `dcid:`
     strings, so the identical mis-association instead produces a
     well-formed (but wrong) frame, which is what makes this test's own
-    assertions the thing that actually catches it. `run_aggregate` never
+    assertions the thing that catches it. `run_aggregate` never
     canonicalises `group_by` itself (see `calls.canonical_columns`, which `calls.call_verb` calls before this
-    function ever runs), so `group_key`'s own tuple order does move with the
-    perturbation; `_summary_key` is what makes the comparison honest about
+    function ever runs), so `group_key`'s tuple order does move with the
+    perturbation. `_summary_key` is what makes the comparison honest about
     that instead of hiding it."""
     frame = _frame(
         [
@@ -273,7 +273,7 @@ _USA_2018_TO_2022_GBR_TO_2020 = [
 def test_sum_and_mean_stamp_every_row_with_the_call_wide_span(
     rows: list[dict], label: str, aggregation: str
 ) -> None:
-    """Every output row carries the one label covering every period the
+    """Every output row includes the one label covering every period the
     call reduced, including a group whose own rows stop earlier."""
     result = run_aggregate(_frame(rows), group_by=("reporter",), aggregation=aggregation)
     time_idx = result.frame.columns.index("time_period")
@@ -306,8 +306,8 @@ def test_single_row_group_under_max_carries_that_rows_own_period() -> None:
 
 def test_output_row_time_period_carries_the_winning_period_under_max() -> None:
     """With `time_period` outside `group_by`, the output row's own
-    `time_period` cell names the period that actually supplied the max
-    value, not just the span's own latest year."""
+    `time_period` cell names the period that supplied the max
+    value, not only the span's latest year."""
     frame = _frame(
         [
             _row(year="2020", value=10.0),
@@ -384,7 +384,7 @@ def test_pinned_unit_disambiguates_and_filters_the_computed_rows() -> None:
         frame, group_by=("reporter",), aggregation="sum", pinned_unit="dcid:USDollar"
     )
     assert result.resolved_unit == "dcid:USDollar"
-    # Only the USD-denominated rows (2 years x 3 donors) contribute.
+    # Only the USD-denominated rows (2 years x 3 providers) contribute.
     assert {
         key: value for summary in result.group_summaries for key, value in summary.group_key
     } != {}
@@ -412,9 +412,9 @@ def test_unpinned_path_excludes_unitless_rows_like_the_pinned_path_does() -> Non
 
 
 def test_unpinned_path_reports_the_excluded_unitless_row_as_an_exclusion() -> None:
-    """The warning above names the excluded count in prose; the structured
-    fact a consumer can act on lives in `result.exclusions`: one
-    `unit_unbound` record naming ETH's own row and its `recipient`."""
+    """The warning above names the excluded count in prose. The structured
+    fact a consumer can act on is in `result.exclusions`: one
+    `unit_unbound` record naming ETH's row and its `recipient`."""
     frame = unit_and_unitless_row_frame()
     result = run_aggregate(frame, group_by=(), aggregation="sum")
     assert len(result.exclusions.records) == 1
@@ -426,9 +426,9 @@ def test_unpinned_path_reports_the_excluded_unitless_row_as_an_exclusion() -> No
 
 
 def test_excluded_unitless_row_still_counts_as_a_skipped_cell_in_a_grouped_aggregate() -> None:
-    """An excluded row must not silently delete its own whole group from
+    """An excluded row must not silently delete its whole group from
     the grid: `expected_cell_count` is derived from the rows before
-    `exclude_unitless` drops any, so ETH's own group counts as an expected-
+    `exclude_unitless` drops any, so ETH's group counts as an expected-
     but-missing cell -- coverage accounting is this module's honesty
     mechanism, and a 100%-coverage report here would be false."""
     frame = unit_and_unitless_row_frame()
@@ -441,11 +441,11 @@ def test_excluded_unitless_row_still_counts_as_a_skipped_cell_in_a_grouped_aggre
 
 
 def test_pinned_path_reports_the_same_coverage_as_the_unpinned_path() -> None:
-    """Pinning `pinned_unit` already excludes ETH's own unitless row for
+    """Pinning `pinned_unit` already excludes ETH's unitless row for
     free (`None` never matches a real pin) -- that must not make the
-    pinned path's own `expected_cell_count` blind to the same excluded
+    pinned path's `expected_cell_count` blind to the same excluded
     group the unpinned path already counts as skipped. Both paths warn
-    on the identical unitless row; only one of them should not get to
+    on the identical unitless row. Only one of them should not get to
     call it 100% coverage."""
     frame = unit_and_unitless_row_frame()
     unpinned = run_aggregate(frame, group_by=("recipient",), aggregation="sum")
@@ -561,12 +561,12 @@ def test_non_finite_result_refuses() -> None:
     with pytest.raises(NonFiniteAggregateResultError) as exc_info:
         run_aggregate(frame, group_by=(), aggregation="sum")
     assert exc_info.value.aggregation == "sum"
-    assert not math.isfinite(near_max + near_max)  # sanity: this really does overflow
+    assert not math.isfinite(near_max + near_max)  # sanity: this does overflow
 
 
 def _stored_frame(rows: list[dict[str, object]], *, value: float, at: int) -> Frame:
-    """`rows` as a stored frame (`Frame.from_table`) whose row `at` holds `value`, which no
-    built frame may hold. `Frame.build` sorts rows by reporter and then period, and `at`
+    """`rows` as a stored frame (`Frame.from_table`) whose row `at` has `value`, which no
+    built frame may have. `Frame.build` sorts rows by reporter and then period, and `at`
     indexes that sorted order."""
     built = _frame(rows)
     position = built.table.schema.get_field_index("value")
@@ -583,9 +583,9 @@ def _stored_frame(rows: list[dict[str, object]], *, value: float, at: int) -> Fr
 def test_a_group_holding_a_value_that_is_not_finite_refuses(
     value: float, at: int, aggregation: str, group_by: list[str]
 ) -> None:
-    """The bad value sits in a dcid:USA row, the first (2020) or the last (2021), after a
+    """The bad value is in a dcid:USA row, the first (2020) or the last (2021), after a
     finite 2020 value. A one-member group (by reporter and period) and a two-member group
-    (by reporter) holding `inf` or NaN refuse, whatever the member's position under `max`
+    (by reporter) with `inf` or NaN refuse, whatever the member's position under `max`
     and `min`."""
     if aggregation == "min" and value == math.inf:
         value = -math.inf  # `min` over a finite member and `inf` is that finite member
@@ -658,8 +658,8 @@ def test_a_sum_over_a_frame_mixing_a_composed_and_a_plain_unit_refuses_as_hetero
 
 @pytest.mark.parametrize("aggregation", ["sum", "max"])
 def test_a_null_role_cell_in_group_by_refuses_at_the_output_frame(aggregation: str) -> None:
-    """A stored frame (`Frame.from_table`) can hold a null role cell, which no output frame
-    may hold, so grouping by that role refuses with the frame grammar's own error."""
+    """A stored frame (`Frame.from_table`) can have a null role cell, which no output frame
+    may hold, so grouping by that role refuses with the frame grammar's error."""
     built = _frame([_row(reporter="dcid:USA", year="2020"), _row(reporter="dcid:USA", year="2021")])
     position = built.table.schema.get_field_index("reporter")
     table = built.table.set_column(position, "reporter", pa.array([None, None], pa.string()))

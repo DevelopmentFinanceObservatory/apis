@@ -37,7 +37,7 @@ class Groups:
     """A table's rows partitioned by the values of some key columns.
 
     Attributes:
-        keys: one row per group, holding the key columns' values, in order
+        keys: one row per group, with the key columns' values, in order
             of each group's first row in the input table. With no key
             columns it has no columns, and Arrow reports it as zero rows;
             `count` still counts the one group.
@@ -58,9 +58,8 @@ class Groups:
 
 @dataclass(frozen=True, slots=True)
 class GroupCodes:
-    """A table's rows partitioned by the values of some key columns, held as
-    Arrow arrays: what `Groups` holds, with each row's group and each
-    group's end left as arrays, so a partition into a million groups holds
+    """A table's rows partitioned by the values of some key columns, stored as Arrow arrays. `Groups` also stores each row's group
+    and each group's end as arrays, so a partition into a million groups uses
     no Python object per group.
 
     Attributes:
@@ -84,12 +83,12 @@ class GroupCodes:
         return len(self.ends)
 
     def sizes(self) -> pa.Array:
-        """`int64`, how many rows each group holds."""
+        """`int64`, how many rows each group has."""
         return _run_lengths(self.ends)
 
 
 def group_codes(table: pa.Table, keys: Sequence[str]) -> GroupCodes:
-    """`table`'s rows grouped by equal values across `keys`, a null its own
+    """`table`'s rows grouped by equal values across `keys`, a null its
     value, as `group_rows` groups them. No keys puts every row in one group,
     and an empty table has no groups."""
     codes, indices, ends = _grouped(table, keys)
@@ -137,8 +136,8 @@ def _run_lengths(ends: pa.Array) -> pa.Array:
 
 
 def code_counts(codes: pa.Array) -> pa.Array:
-    """`int64`, how many times `codes` holds each code from 0 to its
-    largest, for `codes` holding every code in that range at least once."""
+    """`int64`, the count of each code from 0 to the largest. `codes` must contain every
+    code in that range at least once."""
     ordered = array_kernel("take", codes, array_kernel("sort_indices", codes))
     run_ends = array_kernel("run_end_encode", ordered)
     assert isinstance(run_ends, pa.RunEndEncodedArray)
@@ -169,7 +168,7 @@ def code_sums(codes: pa.Array, values: pa.Array) -> tuple[list[int], list[int]]:
 
 
 def group_rows(table: pa.Table, keys: Sequence[str]) -> Groups:
-    """`table`'s rows grouped by equal values across `keys`, a null its own
+    """`table`'s rows grouped by equal values across `keys`, a null its
     value. No keys puts every row in one group, and an empty table has no
     groups."""
     codes, indices, ends = _grouped(table, keys)
@@ -207,7 +206,7 @@ class GroupMembers:
 def entity_counts(
     table: pa.Table, *, keys: Sequence[str], entity_columns: Iterable[str]
 ) -> dict[tuple[str, ...], int]:
-    """How many entities each group of `table` under `keys` holds: the
+    """The entity count for each group of `table` under `keys`: the
     distinct value combinations across `entity_columns` among its rows, one
     when `entity_columns` names no column outside `keys`. A group with no row
     is absent. Groups appear in order of their first row in `table`."""
@@ -218,7 +217,7 @@ def entity_counts(
         return {(): combined.count}
     # `combined.keys` lists the combinations in first-row order, so grouping
     # it again by `keys` orders each group by its first row in `table` and
-    # holds one row per entity of the group.
+    # has one row per entity of the group.
     groups = group_rows(combined.keys, keys)
     counts = [end - start for start, end in pairwise(groups.offsets)]
     names = zip(
@@ -255,20 +254,20 @@ def distinct(table: pa.Table, column: str) -> list[str]:
 
 
 def count_distinct(table: pa.Table, column: str) -> int:
-    """How many distinct values `column` holds in `table`."""
+    """How many distinct values `column` has in `table`."""
     return cast("int", scalar_kernel("count_distinct", table.column(column)).as_py())
 
 
 def equal_rows(left: pa.Table, right: pa.Table, column: str) -> int:
     """How many rows of `left` and `right`, two tables of one length aligned row by row,
-    hold the same value in `column`, a non-null column."""
+    have the same value in `column`, a non-null column."""
     equal = call_kernel("equal", left.column(column), right.column(column))
     return cast("int", scalar_kernel("sum", equal, min_count=0).as_py())
 
 
 def equal_row_values(left: pa.Table, right: pa.Table, column: str) -> list[str]:
     """The distinct values, sorted, of `column` in the rows `equal_rows` counts: the
-    rows of `left` and `right`, aligned row by row, that hold the same value in it."""
+    rows of `left` and `right`, aligned row by row, that have the same value in it."""
     equal = call_kernel("equal", left.column(column), right.column(column))
     held = left.column(column).filter(cast("pa.ChunkedArray", equal))
     return sorted(cast("list[str]", array_kernel("unique", held).to_pylist()))
@@ -297,16 +296,16 @@ def repeated(value: str | None, count: int) -> pa.Array:
 
 
 def constant(value: str, count: int) -> pa.Array:
-    """`value` on `count` rows of an output frame's text column, held as one
+    """`value` on `count` rows of an output frame's text column, stored as one
     dictionary entry and an index per row. `frame_from_columns` decodes it,
-    so the frame holds the same strings `repeated` gives, and the input it
-    reads holds one copy of `value`."""
+    so the frame has the same strings `repeated` gives, and the input it
+    reads has one copy of `value`."""
     return coded([value], pa.repeat(pa.scalar(0, type=pa.int32()), count))
 
 
 def coded(values: Sequence[str], codes: pa.Array) -> pa.Array:
     """Each of `codes`, positions in `values`, as an output frame's text
-    column, held as `values` and the codes: `frame_from_columns` decodes it
+    column, stored as `values` and the codes: `frame_from_columns` decodes it
     to the strings themselves."""
     return pa.DictionaryArray.from_arrays(
         array_kernel("cast", codes, pa.int32()), pa.array(values, type=pa.string())
@@ -327,13 +326,13 @@ RELEASE_MIN_ROWS = 100_000
 
 
 def release_freed_memory(*, rows: int) -> None:
-    """Return the pages Arrow's memory pool holds free to the system, for an
+    """Return free pages from Arrow's memory pool to the system, for an
     output frame of `rows` rows at least `RELEASE_MIN_ROWS`.
 
     A verb that builds Python objects per output row after its output frame
     calls this first: the frame's build sorts every column and frees its
     scratch, and a pool that keeps those pages resident leaves the objects
-    to take new ones, so the process holds both at once. The release purges
+    to take new ones, so the process has both at once. The release purges
     the free pages every thread's allocations left, which those threads then
     fault back in, so a smaller frame, whose scratch moves no peak, keeps
     them."""
@@ -343,17 +342,17 @@ def release_freed_memory(*, rows: int) -> None:
 
 def unit_column(table: pa.Table, *, count: int) -> pa.ChunkedArray:
     """`count` copies of the unit of `table`, a narrowed table whose rows all
-    carry its resolved unit, as `table` holds it: a ref, a converted unit, or
+    include its resolved unit, as `table` has it: a ref, a converted unit, or
     null."""
     return table.column(UNIT_COLUMN).take(pa.array([0] * count, type=pa.int64()))
 
 
-# Within the engine a `reporting_organisation` cell carries three things about its value: the
+# Within the engine a `reporting_organisation` cell includes three things about its value: the
 # member it shows, the one reporter every row it reads shares (null where they differ, a null
 # counting as one); when a run names overlapping reporters, the overlapping reporters whose
-# figures it adds: those every row of a sum, mean, maximum or minimum read, and those the
+# numbers it adds: those every row of a sum, mean, maximum or minimum read, and those the
 # numerator of a ratio, the left side of a difference or the current period of a growth rate
-# read; and the other overlapping reporters whose figures it is read beside, those the
+# read; and the other overlapping reporters whose numbers it is read beside, those the
 # denominator, the right side or the prior period read, which it adds none of but sets side by
 # side with its own. A cell whose read reporters are at most the one it shows is that reporter
 # alone, as a root's cell is. Any other cell is the shown member (empty for null), then
@@ -407,13 +406,13 @@ def group_cells(
 ) -> GroupCells | None:
     """Each group's reporter cell, read off its rows' cells, and, when `adds`, how many members
     of `overlapping` a group of two or more rows adds together: every one its rows read. None
-    when `table` carries no `reporting_organisation` column."""
+    when `table` has no `reporting_organisation` column."""
     if REPORTING_ORGANISATION_COLUMN not in table.column_names:
         return None
     cells = table.column(REPORTING_ORGANISATION_COLUMN).combine_chunks().take(groups.indices)
     offsets = pa.array(groups.offsets, type=pa.int64())
     starts, ends = offsets.slice(0, groups.count), offsets.slice(1)
-    # Every group holds a row, so its offsets rise strictly and number each sorted row's group.
+    # Every group has a row, so its offsets rise strictly and number each sorted row's group.
     owners = (
         array_kernel(
             "run_end_decode", pa.RunEndEncodedArray.from_arrays(ends, _arange(groups.count))
@@ -439,9 +438,9 @@ def row_members(
     """Per output row of a verb combining `sides` row by row, each one reporter cell per row
     (`row_cells`), its reporter cell and, when `adds`, how many members of `overlapping` it
     adds together, every one its sides read. The cell shows the member every side shows, and
-    carries the overlapping reporters the sides at the positions `carried` read, every side's
-    when `carried` is None: those whose figures the value adds. A side that is None, one whose
-    rows carry no `reporting_organisation` column, shows null on every row and reads none.
+    includes the overlapping reporters the sides at the positions `carried` read, every side's
+    when `carried` is None: those whose numbers the value adds. A side that is None, one whose
+    rows have no `reporting_organisation` column, shows null on every row and reads none.
     None when every side is None."""
     present = [side for side in sides if side is not None]
     if not present:
@@ -471,7 +470,7 @@ def agreed_cells(
     *sides: pa.Array | None, overlapping: frozenset[str], carried: Sequence[int] | None = None
 ) -> pa.Array | None:
     """Per output row of a verb combining `sides` row by row without adding them, its reporter
-    cell (`row_members`), carrying the read reporters of the sides at `carried`. None when
+    cell (`row_members`), with the read reporters of the sides at `carried`. None when
     every side is None."""
     return cells_of(row_members(*sides, overlapping=overlapping, carried=carried))
 
@@ -536,7 +535,7 @@ def _section(cells: pa.Array, separator: str) -> pa.Array:
 class _DistinctCells:
     """Reporter cells read once per distinct value: `values`, each distinct cell, and
     `indices`, per cell the position of its value in `values`, null for a null cell. A frame of
-    millions of rows holds a few thousand distinct cells, so each cell's text is parsed on
+    millions of rows has a few thousand distinct cells, so each cell's text is parsed on
     `values` and taken back to the cells (`per_cell`). `reads` says whether some cell names
     reporters beside the member it shows (`_carries_reads`)."""
 
@@ -572,7 +571,7 @@ def _owned_names(owners: pa.Array, names: pa.Array) -> tuple[pa.Array, pa.Array]
 
 def _joined_per_owner(owners: pa.Array, names: pa.Array, count: int) -> tuple[pa.Array, pa.Array]:
     """The distinct `names` of each of `count` owners, sorted and joined by
-    `REPORTER_SEPARATOR`, and how many each holds."""
+    `REPORTER_SEPARATOR`, and the count for each."""
     pairs = (
         pa.table({"owner": owners, "name": names})
         .group_by(["owner", "name"], use_threads=False)
@@ -583,7 +582,7 @@ def _joined_per_owner(owners: pa.Array, names: pa.Array, count: int) -> tuple[pa
 
 def _joined_pairs(pairs: pa.Table, count: int) -> tuple[pa.Array, pa.Array]:
     """The names of each of `count` owners in `pairs`, distinct `owner` and `name` rows,
-    sorted and joined by `REPORTER_SEPARATOR`, and how many each holds."""
+    sorted and joined by `REPORTER_SEPARATOR`, and the count for each."""
     pairs = pairs.sort_by([("owner", "ascending"), ("name", "ascending")])
     per_owner = pairs.group_by("owner", use_threads=False).aggregate([("name", "count")])  # ty: ignore[invalid-argument-type]  # pyarrow-stubs
     counts = array_kernel(
@@ -619,7 +618,7 @@ def _combined(
 ) -> GroupCells:
     """The reporter cell of each value whose cells `cells` are, `owners` giving each cell's
     value and `first` each value's first cell, and how many overlapping reporters each value
-    `adding` marks adds together. A value carries the read reporters of the cells `reading`
+    `adding` marks adds together. A value includes the read reporters of the cells `reading`
     marks, of every cell when it is None. Every value owns at least one cell."""
     count = len(first)
     zeros = pa.repeat(pa.scalar(0, pa.int64()), count)
@@ -693,7 +692,7 @@ def _combined(
         out_shown,
     )
     if not reads and reading is None:
-        # Every member a plain cell names is the one it shows, which `known` holds when every
+        # Every member a plain cell names is the one it shows, which is present in `known` when every
         # cell is read, so no value is read beside another reporter.
         return GroupCells(
             cells=added,
@@ -786,7 +785,7 @@ def _framed(
 def reporters_summed(counts: pa.Array | None) -> int:
     """The most reporters `counts`, a per-value count of the overlapping reporters a value adds
     together (`GroupCells.reporters`), names on one value when it is two or more, else 0, since
-    a value one reporter supplies adds no accounts together."""
+    a value one reporter supplies does not add any accounts together."""
     if counts is None or not len(counts):
         return 0
     most = cast("int | None", scalar_kernel("max", counts).as_py()) or 0
@@ -799,14 +798,14 @@ def named_reporters(
     """The members of `overlapping` that `cells`, `reporting_organisation` cells, name: each
     cell's member, the reporters it adds and those it is read beside (`READ_SEPARATOR`,
     `FRAMED_SEPARATOR`, `REPORTER_SEPARATOR`). Rows
-    whose cells name two or more set the figures of that many reporting organisations side by
+    whose cells name two or more set the numbers of that many reporting organisations side by
     side, the count the `reporters_combined` warning states. Empty when `cells` is None."""
     if cells is None or not overlapping or not len(cells):
         return frozenset()
     column = pa.concat_arrays(cells.chunks) if isinstance(cells, pa.ChunkedArray) else cells
     if pa.types.is_dictionary(column.type):
         column = array_kernel("cast", column, pa.string())
-    # Distinct cells first: a frame of millions of rows names a few thousand reporters.
+    # Distinct cells first: a frame of millions of rows identifies a few thousand reporters.
     parts = array_kernel(
         "split_pattern_regex",
         array_kernel("unique", column),
@@ -818,7 +817,7 @@ def named_reporters(
 
 
 def cells_of(found: GroupCells | None) -> pa.Array | None:
-    """`found`'s cells, or None when its table carries no `reporting_organisation` column."""
+    """`found`'s cells, or None when its table has no `reporting_organisation` column."""
     return None if found is None else found.cells
 
 
@@ -866,7 +865,7 @@ def _in_set(cells: pa.Array, members: frozenset[str]) -> pa.Array:
 
 def row_cells(table: pa.Table, rows: pa.Array | None = None) -> pa.Array | None:
     """The `reporting_organisation` cell of each of `rows`, positions in `table`, or of every
-    row of `table` when `rows` is None. None when `table` carries no such column."""
+    row of `table` when `rows` is None. None when `table` has no such column."""
     if REPORTING_ORGANISATION_COLUMN not in table.column_names:
         return None
     cells = table.column(REPORTING_ORGANISATION_COLUMN)
@@ -882,7 +881,7 @@ def attribute_column(cells: pa.Array | None) -> dict[str, pa.Array]:
 def reported(frame: Frame) -> tuple[Frame, pa.Array | None]:
     """A verb's output `frame`, built with reporter cells, as the frame it shows, each cell
     the member it shows (`READ_SEPARATOR`), with the reporter cells in its row order. No cells
-    when `frame` carries no `reporting_organisation` column or no cell names read reporters,
+    when `frame` has no `reporting_organisation` column or no cell names read reporters,
     since its column then is what it shows."""
     if REPORTING_ORGANISATION_COLUMN not in frame.columns:
         return frame, None

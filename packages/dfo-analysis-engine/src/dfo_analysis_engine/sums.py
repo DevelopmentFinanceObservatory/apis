@@ -1,7 +1,7 @@
 """The one sum rule: how every fold of cells, in the verbs and in `materialise`, totals them.
 
 `materialise.reshape` imports `summed_total` from here, so a groupby collapse and a verb's sum
-give the same double for the same addends. `ExactTotal` holds a total whose addends arrive in
+give the same double for the same addends. `ExactTotal` has a total whose addends arrive in
 parts, as a mint's reported share folds them (`materialise.reported_share`), and rounds it to
 the double `summed_total` gives for the same addends.
 """
@@ -26,7 +26,7 @@ def summed_total(values: Sequence[float]) -> float:
     `sum` from `0` for one or two, which is their correctly rounded sum already. `fsum` refuses
     a partial sum past the float range, which depends on the addends' order, so there the
     total is their exact sum, rounded once. A total past the float range is `inf` or `-inf`
-    by its sign, one holding `inf` or `-inf` is that value, and one holding NaN or `inf`
+    by its sign, one with `inf` or `-inf` is that value, and one holding NaN or `inf`
     beside `-inf` is NaN, so a caller refuses each by `math.isfinite`."""
     if len(values) < 3:
         return sum(values)

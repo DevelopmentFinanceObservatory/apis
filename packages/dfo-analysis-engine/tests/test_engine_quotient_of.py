@@ -103,7 +103,7 @@ def _rows(result: QuotientOfResult) -> list[dict[str, object]]:
 
 
 def _cells(frame: Frame, column: str) -> set[tuple[object, object]]:
-    """The (key, period) cells `frame` holds under `column`."""
+    """The (key, period) cells `frame` has under `column`."""
     key, period = frame.columns.index(column), frame.columns.index("time_period")
     return {(row[key], row[period]) for row in frame.rows}
 
@@ -544,7 +544,7 @@ def test_a_keyed_numerator_with_no_denominator_by_divides_every_key_by_the_one_t
         ("dcid:B", "2020", 1.0),
     ]
     assert {entry.denominator_value for entry in result.period_quotients} == {50.0, 60.0}
-    # The pooled 2021 total serves donor A, so donor B lacking 2021 leaves
+    # The pooled 2021 total serves provider A, so provider B lacking 2021 leaves
     # nothing unmatched on the denominator's side.
     assert _records(result, "period_unmatched") == {}
 
@@ -694,7 +694,7 @@ def test_keyed_coverage_is_the_share_of_cells_each_side_matched(
 def test_periods_one_side_alone_holds_are_named_under_each_key_that_has_rows() -> None:
     """El Salvador's GDP starts two years after its population and Honduras
     has a GDP year its population lacks. Guatemala matches throughout, and
-    Chad, which shares no period, is a dropped key and is named as one."""
+    Chad, which does not share any period, is a dropped key and is named as one."""
     gdp = _keyed(
         GDP,
         "recipient",
