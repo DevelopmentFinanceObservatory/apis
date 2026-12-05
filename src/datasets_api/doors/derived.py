@@ -603,7 +603,7 @@ class _DerivedRoutes:
         self, id: DerivedIdPath, content_version: DerivedContentVersionPath
     ) -> JSONResponse:
         """A derived frame's retention, recipe, roots, citation, resolved periods and the
-        observation groups its steps left out for missing data."""
+        series its steps left out for missing data."""
         current = self._cell.get()
         with door_call("derived", logger=logger, delivers=True) as call:
             body = await current.read_executor.run(
@@ -629,7 +629,7 @@ class _DerivedRoutes:
         digest: DerivedDigestPath,
     ) -> RedirectResponse:
         """Redirect to the derived member's file its ref names by digest, cacheable for as
-        long as the signed URL and the frame's retention deadline allow."""
+        long as the signed URL and the frame's hold allow."""
         current = self._cell.get()
         with door_call("derived_files", logger=logger, delivers=True) as call:
             resolved = await current.read_executor.run(

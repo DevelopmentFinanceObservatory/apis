@@ -1619,7 +1619,7 @@ class _AnalysisRoutes:
         body: Annotated[AnchorRequest, Body(openapi_examples=ANCHOR_BODY)],
         request: Request,
     ) -> JSONResponse:
-        """The latest period of the roots over the populations, and the observation groups it leaves
+        """The latest period of the roots over the populations, and the series it leaves
         out. Stores nothing."""
         return await self._run(self._anchored(body), name="analysis_anchor", request=request)
 

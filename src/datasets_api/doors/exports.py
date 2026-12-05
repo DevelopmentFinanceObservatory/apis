@@ -211,7 +211,7 @@ def build_exports_door(
         and its link's path. A frame of a dataset id alone exports that dataset's newest
         version, which the answer's `frame` names. A repeat request answers the same facts and
         spends nothing. A new pinned copy spends one unit of the caller's daily pin
-        limit."""
+        allowance."""
         current = deps.get()
         granted: Principal = request.state.principal
         retrieval = request_definition_deps(current)
