@@ -287,6 +287,18 @@ Reads the live dev deployment (`--base` overrides the URL); no credentials neede
 
 Run by `just sentence-panel`. Runnable by hand.
 
+## `smoke_package_install.sh`
+
+Installs the `dfo-data-tools` workspace member alone, as a git dependency pinned to the commit at HEAD with a subdirectory, the way external consumers install it. A bare install into a fresh environment must carry none of the surface, formats, sdmx, generation or storage dependencies, must import `assembler`, `dfo_platform` and `dfo_spec_kit.registry`, and must fail to import `dfo_platform.app`, `materialise`, `dc_sdmx` and `materialise.formats`. A second environment with the `sdmx` extra must import `materialise`, `dc_sdmx` and `dc_graph`.
+
+```bash
+scripts/smoke_package_install.sh
+```
+
+Needs uv and network access to the package index. It installs the commit at HEAD and warns when the tree has uncommitted changes, which the check leaves out. The environments live in a temporary directory that the script removes on exit.
+
+Run by `.github/workflows/ci.yml`'s `package-install` job and `just smoke`, which `just check` runs.
+
 ## `stage_eval_data.py`
 
 Stages the deployed graph release and origin catalogue for the eval apps, and rebuilds the release's DFO layer in each tree. For the head and base trees it asks `graph_release.format.FORMAT` for the release format and copies the release that format's deployed pointer names, with its manifest and parts, so a base and a head on different formats each find their pointer. It also asks `origin_catalogue.schema.FORMAT_ROOT` for the format root, reads each distinct root's current pointer from the deployed bucket and downloads that one version into a local root. Each tree then runs head's `graph_release/rebuild.py`, copied outside both checkouts and run as a script in that tree's own environment. It writes a release beside the staged one with the deployed platform parts hard-linked and the declarations, code index and base parties that tree's DFO code builds, so a base that predates the rebuild module still rebuilds. Each tree reads its base parties from the graph at `DATASETS_GRAPH_BASE_URL`, with `DATASETS_GRAPH_TOKEN` if set, as the release builder does, so a tree that reads other arcs for its base parties builds its code index from its own read. It prints `GRAPH_RELEASE_URI` (head's rebuilt release), `BASE_GRAPH_RELEASE_URI` (base's) and `ORIGIN_CATALOGUE_URI` as `file://` URIs.

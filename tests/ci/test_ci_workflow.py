@@ -1,0 +1,96 @@
+"""Check the `ci` fan-in and the shard count in ci.yml without running a workflow.
+
+`ci` is the check the branch rulesets require, so it must need every job a run can fail
+in, and its rule runs here under bash with jq. The `test` job's durations merge counts
+one file per shard as a literal, which must equal the test-shard matrix length.
+"""
+
+import json
+import os
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+import yaml
+
+_WORKFLOW_PATH = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "ci.yml"
+_JOBS = yaml.safe_load(_WORKFLOW_PATH.read_text())["jobs"]
+_CI = "ci"
+_LOOKUP = "passed-tree"
+_RECORD = "record-passed-tree"
+
+
+def test_ci_needs_every_job_but_the_record():
+    """A job left out of `ci.needs` can fail without failing the required check."""
+    assert sorted(_JOBS[_CI]["needs"]) == sorted(set(_JOBS) - {_CI, _RECORD})
+
+
+def test_ci_runs_whatever_the_jobs_it_needs_reported():
+    """Without `always()` a failed job leaves `ci` skipped, which GitHub counts as passed."""
+    assert _JOBS[_CI]["if"].split("&&")[0].strip() == "always()"
+    assert _JOBS[_CI]["if"] == _JOBS["test"]["if"]
+
+
+def test_the_durations_merge_expects_one_file_per_shard():
+    merge = next(
+        step for step in _JOBS["test"]["steps"] if step["name"] == "Merge the shards' durations"
+    )
+    expected = re.search(r"if len\(files\) != (\d+):", merge["run"])
+
+    assert expected, "the merge step no longer counts the durations files"
+    assert int(expected.group(1)) == len(_JOBS["test-shard"]["strategy"]["matrix"]["group"])
+
+
+def _needs(passed: str, **results: str) -> dict:
+    """A `toJSON(needs)` payload: every job but the lookup succeeded unless overridden."""
+    needs = {
+        name: {"result": results.get(name, "success"), "outputs": {}}
+        for name in _JOBS[_CI]["needs"]
+    }
+    # The lookup's result is whatever `continue-on-error` left; the rule must ignore it.
+    needs[_LOOKUP] = {"result": "failure", "outputs": {"passed": passed}}
+    return needs
+
+
+_ON_RECORD = dict.fromkeys(set(_JOBS[_CI]["needs"]) - {_LOOKUP, "test"}, "skipped")
+
+
+@pytest.mark.skipif(shutil.which("jq") is None, reason="the rule runs under jq, as on the runner")
+@pytest.mark.parametrize(
+    ("needs", "code"),
+    [
+        (_needs("false"), 0),
+        (_needs(""), 0),
+        (_needs("true", **_ON_RECORD), 0),
+        (_needs("false", docker="failure"), 1),
+        (_needs("false", **{"workflow-lint": "cancelled"}), 1),
+        (_needs("false", lint="skipped"), 1),
+        (_needs("", **_ON_RECORD), 1),
+        (_needs("true", **{**_ON_RECORD, "test": "failure"}), 1),
+    ],
+    ids=[
+        "all-passed",
+        "lookup-failed-all-passed",
+        "record",
+        "failure",
+        "cancelled",
+        "skipped-without-record",
+        "skipped-after-failed-lookup",
+        "record-but-test-failed",
+    ],
+)
+def test_ci_passes_when_every_job_passed_or_skipped_on_a_record(needs: dict, code: int):
+    step = _JOBS[_CI]["steps"][0]
+    assert step["env"] == {"NEEDS": "${{ toJSON(needs) }}"}
+
+    done = subprocess.run(
+        ["bash", "-c", step["run"]],
+        env={**os.environ, "NEEDS": json.dumps(needs)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert done.returncode == code, done.stdout + done.stderr

@@ -42,19 +42,23 @@ A surface's own `capability_version` is stamped only on its own responses, inclu
 ## Local checks
 
 ```bash
-just lint        # ruff check and format check
-just format      # apply lint fixes and format
-just typecheck   # ty
-just test        # tests affected by your changes, offline against recorded fixtures
-just test-all    # the whole suite, offline
-just check       # lint, type check, and the full suite, as CI runs them
+just lint           # ruff check and format check
+just format         # apply lint fixes and format
+just typecheck      # ty
+just test           # tests affected by your changes, offline against recorded fixtures
+just test-all       # the whole suite, offline
+just smoke          # install dfo-data-tools alone from HEAD and check its imports
+just workflow-lint  # actionlint and zizmor over .github, at ci.yml's versions
+just check          # lint, type check, workflow lint, the full suite, and the smoke check
 ```
+
+`just smoke` runs `scripts/smoke_package_install.sh`, the script `ci.yml`'s `package-install` job runs. It installs the commit at HEAD, so it warns when the tree has uncommitted changes. `just workflow-lint` needs Docker for the pinned actionlint image and uv for `uvx zizmor`.
 
 `just test` uses [pytest-testmon](https://testmon.org) to run only the tests that execute changed Python code. It runs the whole suite when a non-Python file in the repo or the `dfo-spec-kit` checkout has changed since the last run, since testmon does not see those. The first run takes about 50% longer than `just test-all` while it records coverage, and a run with nothing changed takes a few seconds.
 
 ### Identity vectors
 
-`just check` and CI run the normative identity vector tests (`tests/engine/test_identity_vectors.py`) from the `spec-kit` repository. `just check` and `just test` find a clone at `../dfo-spec-kit`, or at the path in `DFO_SPEC_KIT_DIR`. A git worktree needs `DFO_SPEC_KIT_DIR` set explicitly, because the sibling fallback resolves relative to the worktree's own directory, not the main checkout's. `just check` fails when no clone resolves.
+`just check` and CI run the normative identity vector tests (`tests/engine/test_identity_vectors.py`) from the `spec-kit` repository. `just check` and `just test` find a clone at `../dfo-spec-kit`, or at the path in `DFO_SPEC_KIT_DIR`. A git worktree needs `DFO_SPEC_KIT_DIR` set explicitly, because the sibling fallback resolves relative to the worktree's own directory, not the main checkout's. `just check` fails when no clone resolves, and when the clone is a git checkout at a commit other than the `dfo-spec-kit` rev in `pyproject.toml`, the commit CI checks out. `just count-vectors` makes the same check. Set `DFO_SPEC_KIT_ALLOW_UNPINNED=1` to run either against another spec-kit commit on purpose. `just test` and `just test-all` skip the check.
 
 ### Invariant grids
 
@@ -160,7 +164,7 @@ The bucket holds the raw nightly records. If the upload exhausts its retries, di
 
 GitHub Actions validate pull requests and pushes to `dev`. A draft pull request runs nothing until it is marked ready for review. A push to `main` runs no CI, since `main` only moves to a commit `dev` has already tested. The jobs that need repository secrets skip on pull requests from forks.
 
-- `.github/workflows/ci.yml` runs `ruff check`, `ruff format --check`, `ty check`, `pytest` with identity vectors, and verifies container builds.
+- `.github/workflows/ci.yml` runs `lint` (`ruff check`, `ruff format --check`, `ty check`), `pytest` with identity vectors in eight `test-shard` jobs with `test` as their fan-in, the install checks, `docker` (builds the image and starts it read-only), and `workflow-lint` (actionlint and zizmor, offline, at the versions pinned in `ci.yml`, over `.github`). Its `ci` job passes only when every other job passed, or skipped on a record that the tree already passed, and it is the check the branch rulesets require.
 - `.github/workflows/full-grids.yml` runs the invariant grids over every cell each night and opens an issue when they fail. See [Invariant grids](#invariant-grids).
 - `.github/workflows/eval-gate.yml` scores the eval cases on the head and base builds of a pull request, split by case id across parallel shard jobs, and blocks on a regression, a failing new case, or a structural failure in any shard.
 - `.github/workflows/sdmx-live.yml` validates `dc_sdmx` client operations against active Data Commons Cloud Run endpoints.

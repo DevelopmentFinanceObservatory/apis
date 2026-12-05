@@ -29,8 +29,9 @@ _WORKFLOW = yaml.safe_load((_ROOT / ".github" / "workflows" / "ci.yml").read_tex
 _JOBS = _WORKFLOW["jobs"]
 _LOOKUP = "passed-tree"
 _RECORD = "record-passed-tree"
-# The jobs a record vouches for: every job but the lookup and the record itself.
-_SUITE = sorted(set(_JOBS) - {_LOOKUP, _RECORD})
+# The jobs a record vouches for: every job but the lookup, the record itself, and the
+# `ci` fan-in, which only reads the others' results (tests/ci/test_ci_workflow.py).
+_SUITE = sorted(set(_JOBS) - {_LOOKUP, _RECORD, "ci"})
 _REPO = "DevelopmentFinanceObservatory/apis"
 _REPO_ID = "1401633649"
 _BRANCH = "dev"
