@@ -259,7 +259,7 @@ def fixed_values(
 def named_by_measure(named: MeasureWords | None) -> frozenset[str]:
     """The properties whose fixed values the measure `named` names, which are those its label
     or noun states (`MeasureWords.stated`). A partition label states every measure axis the
-    constraints hold ("gross disbursements" states `financialFlowType` and `nettingBasis`).
+    constraints include ("gross disbursements" states `financialFlowType` and `nettingBasis`).
     A noun states the constraints its key covers ("gross capital formation" states
     `finalExpenditureType`), so a measure axis it leaves uncovered keeps its fixed value
     ("external debt service" leaves `nettingBasis`). With no measure named, the result is
@@ -352,8 +352,9 @@ def span(window: Span | None, grain: str | None) -> Wire | None:
 
 
 def series_unit(series: SeriesFacts, words: Words, path: str = "about.unit") -> Wire | None:
-    """The unit every indicator holds. Unknown when the indicator per unit are, or when the indicator
-    have several units. `None` without a gap when they declare none."""
+    """The unit shared by every observation group. Mark a gap when counts by unit
+    are unavailable or the groups use different units. Return `None` without
+    a gap when no unit is declared."""
     if series.by_source_unit is None:
         words.gap(path)
         return None
@@ -376,7 +377,7 @@ def _one_unit(units: Sequence[Unit], words: Words, path: str) -> Wire | None:
 
 def drawn(record: DescriptionRecord, selection: SelectionFacts, words: Words) -> Wire:
     """What a card draws against what its version has: per open dimension, how many of the
-    version's values the drawn observation groups hold, and the card's window.
+    version's values in the drawn observation groups, and the card's window.
 
     A drawn observation group names a code through a coordinate on the dimension's column, or
     through a variable the code index lists with that code. A dimension whose values are
@@ -386,7 +387,7 @@ def drawn(record: DescriptionRecord, selection: SelectionFacts, words: Words) ->
     with a drawn code that neither the vocabulary nor the evidence labels serves no `values`,
     with one gap naming the list, so a served list labels every code. A value the drawn
     variables declare on their index rows includes the publisher codes of the observation group
-    holding it (`source_codes`). The lists are limited to `DRAWN_VALUES_BUDGET_BYTES`
+    with data for it (`source_codes`). The lists are limited to `DRAWN_VALUES_BUDGET_BYTES`
     (`_within_budget`)."""
     held = {
         dimension.property: {value.value for value in dimension.values}
@@ -508,7 +509,7 @@ def _series_codes(series: DrawnSeries, vocabulary: Vocabulary) -> Iterator[tuple
 
 
 def drawn_unit(selection: SelectionFacts, words: Words) -> Wire | None:
-    """The unit every drawn observation group holds. Unknown when they have several."""
+    """The unit shared by the drawn observation groups. Unknown when the units differ."""
     return _one_unit([series.unit for series in selection.series], words, "about.unit")
 
 
@@ -522,7 +523,7 @@ from."""
 def source_codes(
     record: DescriptionRecord, series: Sequence[DrawnSeries], vocabulary: Vocabulary
 ) -> list[Wire] | None:
-    """The publisher codes of the variables `series` hold (`served_codes`). an observation group of a
+    """The publisher codes of the variables in `series` (`served_codes`). A group of a
     computed version whose variable the code index does not give any code takes the codes of the
     variables it was composed from (`_variable_codes`)."""
     composed = {
@@ -571,7 +572,7 @@ def served_codes(
     another code of its provenance stands alone in any unit. A code that pins one stands
     alone only in it: WEO's `NGDPD` stands alone only in US dollars.
     A code pinned to each place's national currency is not exact here, since a record
-    does not say which currency is each place's own. A computed version's observation groups were made
+    does not say which currency is native to each place. A computed version's observation groups were made
     from the variables the codes name, so none of their codes is exact."""
     pairs = sorted({pair for codes, _ in held for pair in codes})
     if not pairs or len(pairs) > SOURCE_CODES_MAX:
@@ -682,7 +683,7 @@ def drawn_sources(
 ) -> ServedSources:
     """The sources of the observation group a card draws, each with how many it draws.
 
-    A drawn observation group of a computed version that names no source of its own was computed from
+    A drawn observation group of a computed version that names no direct source was computed from
     the inputs its variable depends on (`drawn_credits`). The sources those inputs' records
     (`inputs`) credit follow the named sources, then those inputs (`computed_sources`). A
     computed version's card cites the sources it serves; any other card cites none here, and
@@ -716,7 +717,7 @@ def drawn_credits(
 
     Each such observation group reads the inputs its variable depends on (`_read_inputs`), and draws on
     every source the records of those inputs (`inputs`) credit. A credit counts the observation group
-    drawing on it, and the drawn observation group naming it. An input whose record is not held credits
+    drawing on it, and the drawn observation group naming it. An input with no available record credits
     nothing."""
     computed = record.computed
     assert computed is not None, "a computed version's record holds what it was computed from"
@@ -759,7 +760,7 @@ def drawn_inputs(record: DescriptionRecord, selection: SelectionFacts) -> list[I
 
 
 def _drawn_variable(series: DrawnSeries) -> str | None:
-    """The bare dcid of the variable a drawn observation group holds, `None` where it names none."""
+    """A drawn observation group's bare variable dcid, `None` where it names none."""
     return next((one.value for one in series.coordinates if one.column == STAT_VAR_COLUMN), None)
 
 
@@ -830,7 +831,7 @@ def version_credits(record: DescriptionRecord, inputs: Sequence[DescriptionRecor
     the inputs. The version's counts by source have no variable to trace an observation group to the inputs
     it read, so an observation group naming no source counts towards every credit. With its counts by
     source unknown, each count is unknown. The credit reaches one level, since an input that
-    is itself a computed version credits no source of its own and adds none."""
+    is itself a computed version credits no direct source and adds none."""
     counts = source_counts(record.series)
     return [
         Credit(
@@ -1031,7 +1032,7 @@ def partial_periods(
     marked: Sequence[Mapping[str, object]] | None, record: DescriptionRecord, words: Words
 ) -> Wire:
     """The `partial_periods` member of `freshness`: each source the version's record marks
-    partial (`datasets_api.manifest_models.IncompleteAfter`), with the period its import held
+    partial (`datasets_api.manifest_models.IncompleteAfter`), with the period its import recorded
     only in part, once per source and period, in source order. `[]` when the record marks none,
     `null` when the version stores no record (`marked` `None`), and no member at all while the
     pinned schema lacks it (`STATES_PARTIAL_PERIODS`)."""

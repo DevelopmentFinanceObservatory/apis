@@ -1,4 +1,4 @@
-"""Publishes a release, holds or releases the pointer, and prunes old
+"""Publishes a release, freezes or unfreezes the pointer, and prunes old
 releases. This is the only code that writes under `GRAPH_RELEASE_URI`.
 
 A publish uploads the parts the bucket lacks, writes the manifest, then moves
@@ -87,8 +87,8 @@ def publish_release(
 
     `expected_pointer_generation` is the pointer's token from the caller's
     read (`None` when it read no pointer). The pointer is checked before
-    anything is uploaded, so a held or moved pointer costs one read.
-    `staged` must hold exactly the parts the manifest names. Raises
+    anything is uploaded, so a frozen or moved pointer costs one read.
+    `staged` must include exactly the parts the manifest names. Raises
     `ValueError` when it does not, `ReleaseFormatError` when the pointer or
     an existing manifest under this release id does not parse, and
     `PartWriteError` when a part the listing lacked does not land, before
@@ -141,7 +141,7 @@ def publish_release(
 
 
 class HoldError(Exception):
-    """A hold or clear that cannot land: an unknown release, no pointer, a
+    """A failed pointer freeze or clear: an unknown release, no pointer, a
     pointer that moved between the read and the write, or a write deadline
     that passed before the write."""
 
@@ -153,11 +153,10 @@ def hold_release(
     write_by: float | None = None,
     clock: Callable[[], float] = time.monotonic,
 ) -> Pointer:
-    """Points at `release_id` and has it there. Returns the pointer written.
+    """Freeze the pointer at `release_id`. Returns the pointer written.
 
     `write_by` is the latest `clock()` reading at which the pointer write may
-    start. `None` does not set any deadline. Raises `HoldError` when no manifest names
-    the release, the pointer moved during the call, or `write_by` has passed
+    start. `None` does not set any deadline. Raises `HoldError` when the release has no manifest, the pointer moved during the call, or `write_by` has passed
     (nothing is written), and `ReleaseFormatError` when the manifest does not
     parse."""
     try:
@@ -182,7 +181,7 @@ def clear_hold(
     write_by: float | None = None,
     clock: Callable[[], float] = time.monotonic,
 ) -> Pointer:
-    """Clears `hold`, leaving the held release serving until the builder
+    """Clears `hold`, leaving the same release serving until the builder
     publishes the next one. Returns the pointer as it now stands. `write_by`
     is as for `hold_release`. Raises `HoldError` when no pointer exists, it
     moved during the call, or `write_by` has passed before a needed write."""
@@ -220,8 +219,8 @@ def prune_releases(root_uri: str, *, now: float) -> tuple[str, ...]:
     Each format up to `FORMAT` prunes independently, since the revisions of each
     image read their format's pointer. Kept, per format: the
     `KEEP_RELEASES` most recently written manifests of that format and the
-    release its pointer (`pointer_path`) names, which is the had one when the
-    pointer is held. Every manifest younger than `KEEP_SECONDS` stays, and so
+    release its pointer (`pointer_path`) names, which is the selected release when the
+    pointer has an operator override. Every manifest younger than `KEEP_SECONDS` stays, and so
     does every manifest of an older format that has no pointer and every
     manifest of a format newer than `FORMAT`, which a newer image prunes.
     Each delete is conditional on the token listed, so an object rewritten
@@ -230,7 +229,7 @@ def prune_releases(root_uri: str, *, now: float) -> tuple[str, ...]:
     parse, or a manifest of another format whose part names do not read,
     deletes nothing.
 
-    Run it while holding the build lease. A publish running beside it could
+    Run it with the build lease acquired. A publish running beside it could
     reuse an old part this deletes before its manifest names it.
     """
     try:

@@ -1,12 +1,11 @@
 """Compose a description from a record's facts and evidence and a vocabulary's words.
 
-`describe_version` describes a dataset version or a computed version, as the record's id
-says. `describe_card` describes a card revision drawn from the record's version, from the
+`describe_version` describes a dataset version or a computed version, according to the record's id. `describe_card` describes a card revision drawn from the record's version, from the
 selection facts of what the card draws. `describe_source_card` describes a source card
 revision from the documents of the sources it lists. All are pure and return JSON-ready wire data in the
 kit's `description.schema.json` shape: five blocks (`about`, `sources`, `freshness`, `steps`,
 `cite`), then `caveats`, `gaps` and `built_from`. A card's description also includes `lead`, the
-sentence stating its latest reported figure. A description holding more gaps than the kit's
+sentence stating its latest reported figure. A description with more gaps than the kit's
 cap (`MAX_GAPS`) is returned whole and logged as a warning, once per version per process for
 `describe_version`; the mint refuses it.
 """
@@ -114,7 +113,7 @@ def describe_version(
         record: the version's facts and evidence.
         vocabulary: today's words.
         inputs: for a computed version, the records of the versions it was computed from
-            that are held. Ignored for a dataset version.
+            that are available. Ignored for a dataset version.
         marked: the version's stored `incomplete_after`, `None` when it stores none, which
             `freshness.partial_periods` states (`blocks.partial_periods`).
 
@@ -178,7 +177,7 @@ def describe_card(
     Its `lead` states the latest reported figure of the observation group it draws on the frame it is
     composed for (`description.lead_text.lead_sentence`). It is `null` when the card has none
     or no measure a label names, and `null` with a gap at `lead` when the rules cannot word
-    the figure it holds.
+    the value it reports.
 
     A card drawn from a computed version credits the sources of the inputs the observation group it
     draws were computed from (`blocks.drawn_credits`), each traced from its variable back
@@ -198,7 +197,7 @@ def describe_card(
         caveats: facts about the card's selection, such as the observation group a rolling card leaves
             out, worded as the version's caveats are and served ahead of them.
         inputs: for a computed version, the records of the versions it was computed from
-            that are held. Ignored for a dataset version.
+            that are available. Ignored for a dataset version.
         marked: the version's `incomplete_after` entries a row the card draws reaches
             (`assembler.mint.provenance.drawn_partial_entries`), `None` when the version
             stores no record, which `freshness.partial_periods` states
@@ -450,7 +449,7 @@ def _computed_name(record: DescriptionRecord, vocabulary: Vocabulary) -> str | N
 
 
 def _computed_unit(record: DescriptionRecord, words: Words) -> Wire | None:
-    """The unit every observation group holds, read from the version's frame. The last step produces
+    """The unit shared by every observation group, read from the version's frame. The last step produces
     the frame, so a unit it states must be that unit: one that differs leaves the unit a gap.
     An earlier step's unit is its output's, and says nothing of the frame's."""
     steps = record.steps or []
@@ -637,14 +636,14 @@ def _served_steps(
     record: DescriptionRecord, words: Words, numbered: _Numbered
 ) -> list[dict[str, Any]] | None:
     """Each step as served, with its sentence: the source pipelines' steps, then the
-    version's own, then a card's, under the ids `_numbered` gives them. `None` when none are
-    held, which `describe_steps` names as a gap.
+    version's, then the card's, under the ids `_numbered` gives them. `None` when none are
+    available, which `describe_steps` names as a gap.
 
     A source whose pipeline steps the mint did not read leaves `steps.source_pipeline` as a
     gap. So do pipeline steps that would leave a card drawn from the version, with its
     `MAX_CARD_STEPS`, more than the kit's `MAX_SERVED_STEPS`: then no pipeline step is
     served, in the version's description or any card's, and the version's and card's steps
-    are served whole. A version whose own steps are unknown, beside steps that are served,
+    are served whole. A version whose steps are unknown, beside steps that are served,
     leaves `steps.version` as a gap."""
     pipeline = _source_steps(record)
     if len(pipeline) + len(numbered.version) + MAX_CARD_STEPS > MAX_SERVED_STEPS:
@@ -785,7 +784,7 @@ def _drawn_caveat(
 
 
 def _drawn_combined(count: int, *, reporters: int | None) -> int | None:
-    """A version's `reporters_combined` `count` as it holds for a card whose drawn rows name
+    """A version's `reporters_combined` `count` for a card whose drawn rows name
     `reporters` (`SelectionFacts.reporting_organisations`): that many, `None` under two, and the
     version's count when `reporters` is `None`, rows that cannot say."""
     if reporters is None:

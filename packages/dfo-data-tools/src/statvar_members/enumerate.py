@@ -728,7 +728,7 @@ class _Confirmer:
         """Settle each conflict of `dcids` from a trusted read, and return how many needed a
         read alone, those past `budget` included.
 
-        A conflict the reader holds complete is settled from that read. One read alone
+        A conflict with a complete read is settled from that read. One read alone
         earlier in the walk is settled from that read, and up to `budget` others are read
         alone now, 8 at a time (`_read_alone`). The read confirms the candidate again with
         its `typeOf` trusted, as `_read_root_twins` does: one whose read shows a `typeOf`
@@ -1152,13 +1152,13 @@ def _read_whole_set(
     the arcs of subjects past the page. A page settles only under a confirmed root, a
     member whose constraint keys are exactly the `value`-bound slot keys. A read can only
     drop an arc, so a candidate whose read names a constraint outside those
-    keys is no root, and a page holding only such candidates goes straight to the full
+    keys is no root, and a page with only such candidates goes straight to the full
     read, as does a binding no root can prove complete (`root_can_prove_complete`). The
     full read runs under `full_read_deadline`."""
     properties = _candidate_properties(slots)
     page_arcs = graph.node_arcs_many(page, properties=properties)
     if extra_candidates or _page_may_hold_root(page_arcs, slots=slots, readings=readings):
-        # A root past the page can dominate the members the page holds, so a cap or role
+        # A root past the page can dominate the members listed on the page, so a cap or role
         # refusal of the page alone defers to the full read.
         with suppress(MemberEnumerationTooLarge, MemberRoleDisagreement):
             group = _confirm_group(
@@ -1484,7 +1484,7 @@ def _confirm_group(
     """Confirm walked and caller-supplied candidates, reduce survivors, and enforce
     `member_cap` on the antichain result. The reverse-query page is capped at
     `candidate_cap`. Supplied candidates use a separate probe budget. A walked
-    candidate in `prior_arcs` takes that batch read in place of its own.
+    candidate in `prior_arcs` uses that batch read.
     `truncated` and `candidate_cap` pass through unchanged. Completeness is computed
     from the final antichain. Drop candidates with a present, non-`StatVar` `typeOf`.
     Missing `typeOf` is inconclusive, so winners receive a trusted re-read.
@@ -1797,7 +1797,7 @@ def _possible_root_twins(
     A read can drop an arc but never add one, so a constraint name any read showed
     outside the `value`-bound slot keys makes the candidate a non-member or a member the
     root dominates. Any other candidate may be a same-keyset twin of the root: a survivor
-    whose roles no trusted read has checked. Call only when `root_can_prove_complete` holds,
+    whose roles no trusted read has checked. Call only when `root_can_prove_complete` is true,
     as it does under `_antichain_proven_complete`, so every unbound property reads
     `aggregate` and no slot is `set`-bound."""
     bound_keys = frozenset(name for name, binding in slots.items() if binding[0] == "value")
@@ -1824,7 +1824,7 @@ def _read_root_twins(
     those that have none, 8 at a time (`_read_alone`).
 
     A read is trusted when it is a single-dcid read (`_SingleReads.arcs`), a read with no
-    probe budget that did not find any node (`_SingleReads.absent`), or a read `arcs_complete` holds
+    probe budget that did not find any node (`_SingleReads.absent`), or a read that `arcs_complete` records
     whole. A twin whose trusted read includes none of `_FIVE_TUPLE_PROPERTIES`, or does not find a
     node, is settled as a stub (`MemberGroup.stub_candidates`), unless some read showed it a
     definition arc (`_SingleReads.defined`), when it stays unsettled. A twin with no trusted
@@ -2164,7 +2164,7 @@ class _SingleReads:
     """Read arcs through `graph`, keeping what its reads of `properties` settle: each dcid's
     latest single-dcid read (`arcs`), the dcids a read with no probe budget did not find any node for
     (`absent`), and the dcids any read showed a definition arc (`defined`). `budget_left`
-    holds the dcids a pass needed to read alone again and left past its budget
+    contains the dcids a pass needed to read alone again and left past its budget
     (`_reverify_antichain`), which `_rereadable` reads.
 
     A batch read can drop an arc and a single-dcid read does not, so a kept read settles a
@@ -2271,7 +2271,7 @@ def _settle_role_absence(
     suspect has no read, the walk reads it alone together with the suspects after it that
     have none, 8 at a time (`_read_alone`), so a later election that still suspects one
     settles it from that read. `_ROLE_PROBE_BUDGET` is charged for each read a suspect then
-    uses, and holds room for the reads still among the suspects. A read a re-election clears
+    uses, and reserves room for reads that are still suspects. A read a re-election clears
     before any suspect uses it is not charged, and the pass sends at most 8 such reads past
     the budget. One that reads no node, like a winner `_reverify_antichain` sees vanish, is
     unsettled, and so is every suspect with no read once the budget is spent, which rests on
@@ -2693,11 +2693,11 @@ def elect_role_class(
     of each id left that declares another: an id declaring a role the keys do not ask for
     leaves when ids with fewer roles and its constraint keys can answer. A
     by-creditor indicator with no total at its constraint values leaves for the totals
-    that hold other values of the same keys, and answers once the creditor is bound. The
+    with other values of the same keys, and answers once the creditor is bound. The
     family is every covering id of the elected role set and the members are the antichain
     of the family alone, since an id of a role set the election does not read dominates
     nothing. Role sets none of which sits inside all the others all survive, as do nested
-    role sets whose ids hold other constraint keys: an indicator with fewer roles is the
+    role sets whose ids use other constraint keys: an indicator with fewer roles is the
     total of none that breaks down by another property. `tied` reports both. Nested role
     sets on other keys elect the smallest when twins prove it the totals
     (`_twin_proven_totals`): each id left that declares it displaced its twin, and no

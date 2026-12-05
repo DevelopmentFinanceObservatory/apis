@@ -97,7 +97,7 @@ _ROWS_SLICE = 8192
 
 @dataclass(frozen=True)
 class ArrowRows:
-    """A table held as Arrow whose rows are those `canonical_frame_rows` gives of `table`: the
+    """An Arrow table whose rows are those `canonical_frame_rows` gives of `table`: the
     columns of a canonical frame, whole or projected, with any further string columns after
     them. `columns` names `table`'s columns in order, each once. `rows` is built on first read.
     The tabular writers read it column by column, as they read a `Frame`."""
@@ -106,7 +106,7 @@ class ArrowRows:
     table: pa.Table
 
     def __post_init__(self) -> None:
-        """Refuses a column other than `value` and `unit` that does not hold text, since the
+        """Refuses a column other than `value` and `unit` that does not contain text, since the
         writers type it `string` from its Arrow type alone (`_frame_field_type`)."""
         schema = self.table.schema
         if untyped := [
@@ -748,7 +748,7 @@ def _rows_to_arrow_table(
 
 
 def _is_text_column(data_type: pa.DataType) -> bool:
-    """Whether a frame column of `data_type` holds text or only nulls, so `_column_cells`
+    """Whether a frame column of `data_type` contains text or only nulls, so `_column_cells`
     reads it as `str` and `None` cells."""
     if pa.types.is_dictionary(data_type):
         data_type = cast(pa.DictionaryType, data_type).value_type
@@ -766,7 +766,7 @@ def _frame_arrow_column(
     building a cell per row. A text column typed `string` or `any` and a double column typed
     `number` cast in Arrow, since `_coerce_cell` passes their cells through. A `unit` column
     coerces each distinct cell once and takes the results back to the rows. Any other column
-    coerces every cell, as the rows would. A double column comes back as the frame's own
+    coerces every cell, as the rows would. A double column comes back as the frame's
     buffers. `_row_groups` copies each group once."""
     column = table.column(name)
     if field.type == pa.string() and kind in ("string", "any") and _is_text_column(column.type):
@@ -1006,7 +1006,7 @@ def _arrow_cells(column: str, cells: Sequence[object], data_type: pa.DataType) -
 
     Raises:
         FrameError: `lone_surrogate` for a string with one, and `schema_violation` for a cell
-            `data_type` cannot hold.
+            `data_type` cannot represent.
     """
     try:
         return pa.array(cells, type=data_type)
@@ -1075,7 +1075,7 @@ def _frame1_units(cells: Sequence[object]) -> pa.Array:
 
 def read_frame1_document(data: bytes) -> dict[str, object]:
     """The frame1 document `data` has: a JSON object with `frame_version` at `FRAME_VERSION`,
-    `columns` a list of distinct column names holding every column `derive_columns` gives for
+    `columns` a list of distinct column names that include every column `derive_columns` gives for
     its role columns but those older documents lack (`_FRAME1_OPTIONAL_COLUMNS`), and `rows`
     lists of one cell per column. The one rule both Datasets and Presentation read a stored
     frame1 document by. Cells are not read.
@@ -1165,13 +1165,13 @@ def write_canonical_frame(chunks: Iterable[Frame], *, sink: Sink) -> WrittenArti
     """Streams the canonical frame of the rows of `chunks`, in order, into `sink` and returns
     `CANONICAL_FRAME_MEDIA_TYPE` metadata. Requires grammar `Frame` chunks sharing one column
     tuple, in canonical row order, which `Frame.from_table` trusts on read, each in the frame's
-    own `unit` layout: the recipe layout when a cell anywhere in the frame includes a recipe, as
+    `unit` layout: the recipe layout when a cell anywhere in the frame includes a recipe, as
     `frame_build.ParquetFrameChunks` yields a frame's chunks. The file takes the first chunk's
     layout. The bytes, digest and size equal those of one frame with every row, for one
     PyArrow version. At most one row group of rows is buffered.
 
     Raises:
-        MaterialisationUsageError: A chunk includes a recipe where the first chunk's layout holds
+        MaterialisationUsageError: A chunk includes a recipe where the first chunk's layout contains
             none.
     """
     first, stream = _prepare_stream(chunks)
@@ -1245,7 +1245,7 @@ def _checked_canonical_table(
 
     Raises:
         FrameError: `schema_violation` for a schema or a null cell outside the frame grammar.
-        pa.ArrowException, OSError: `data` is no Parquet file, or has an array its own
+        pa.ArrowException, OSError: `data` is no Parquet file, or has an array its
             buffers contradict. Arrow's `ArrowInvalid` is also a `ValueError`.
     """
     file = pq.ParquetFile(pa.BufferReader(data))

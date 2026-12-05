@@ -229,7 +229,7 @@ class PivotNotUniqueError(MaterialisationError):
     than one input row (pivoting would otherwise silently pick one value
     and drop the rest), or distinct `columns` values that stringify to the
     same output column name (pivoting would otherwise silently produce a
-    `Table` with duplicate column names holding different values).
+    `Table` with duplicate column names and different values).
     `duplicate_keys` names the offending group per collision -- a
     two-tuple `(index_value, columns_value)` for the first failure, or the
     tuple of colliding raw `columns` values (prefixed with `index` itself
@@ -313,7 +313,7 @@ class PivotNotHomogeneousError(MaterialisationError):
     row without deciding which value to keep. A dropped column outside
     `classification.non_droppable_columns` never trips this check:
     it is expected to vary with the pivot key by construction, and is
-    dropped like any other unselected column (see `pivot`'s own
+    dropped like any other unselected column (see `pivot`'s
     docstring). `offenders` names each failing `(column, index_value,
     sorted_distinct_values)` tuple, capped at `_MAX_NAMED_DUPLICATE_KEYS`;
     `truncated` is `True` when more existed than the cap could name --
@@ -599,7 +599,7 @@ def groupby_sum(
     homogeneous within each output group, except that a group mixing one estimated
     `measurementMethod` with other methods sums to a total with the estimated one
     (`_estimated_total`). An attribute column (`ColumnClassification.attribute_columns`) is
-    no group key: a total keeps its cell when every row it sums shares it, and holds null
+    no group key: a total keeps the common cell when every summed row agrees, and uses null
     otherwise.
     Parent-child overlap in `hierarchy` refuses a group that would double-count
     an ancestor.
@@ -817,7 +817,7 @@ def _plan_groupby_sum_fold(
     in `summable_axes`; a missing `value_column`), and derives the column
     positions a fold stage reads.
 
-    `expected_population`, when given, must name `axis` among its own
+    `expected_population`, when given, must include `axis` among its
     columns and no column outside this call's grouping columns (raises
     `ValueError` otherwise). `population_index` is then
     `expected_population.members` keyed by each member's non-axis column
@@ -936,9 +936,9 @@ def _fill_lookup_columns(
     With `parties` (the code index's rows), a party field's cell (`PARTY_FIELDS`) is `party_cell` of
     the row's party on its entity column's axis (`row_party_cell`) for the row's `provenance` and
     the year of its `time_period`, so `party_whole` reads `true` only in the dataset and years a
-    whole total's marker holds (`PartyRow.whole`). With `per_row` false every row of a party
+    whole total's marker applies (`PartyRow.whole`). With `per_row` false every row of a party
     takes one cell, as a pivot reads it (`pivot_party_cell`): its kind and class over the
-    `provenance` cells of the table's rows holding it, and `party_whole` for no dataset and
+    `provenance` cells of the table's rows with that party, and `party_whole` for no dataset and
     year. Where a table has no `provenance` or `time_period`
     column, or a row no readable value in one, the `party_whole` cell of a party with whole markers
     is empty (`materialise.enrichment.whole_cell`). Without `parties` the cell comes from `lookup`
@@ -1029,7 +1029,7 @@ def _party_datasets(
     requests: Sequence[tuple[str, str]],
     entity_positions: Mapping[str, int],
 ) -> dict[tuple[str, object], set[str]]:
-    """The `provenance` cells of the rows of `table` holding each ref, by (entity column,
+    """The `provenance` cells of the rows of `table` containing each ref, by (entity column,
     ref), for the entity columns `requests` asks a party field of. Empty for a table without
     a `provenance` column."""
     if PROVENANCE_COLUMN not in table.columns:
@@ -1911,7 +1911,7 @@ class ReshapePlan:
     always runs the steps present here in this module's ONE fixed order --
     decode, then groupby, then column selection, then enrichment, then
     pivot -- whatever order these fields are written in below. A step left
-    `None` is skipped entirely.
+    Skip `None`.
     """
 
     decode: DecodePlan | None = None

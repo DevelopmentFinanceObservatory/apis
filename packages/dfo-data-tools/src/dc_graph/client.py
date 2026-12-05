@@ -241,10 +241,12 @@ class Facet:
     `None` on a facet no merge built, and on a merge of coverage facets alone
     (`materialise.facets.merge_facets`).
 
-    `first_series_end` is the latest date of the indicator that ends first among those the facet
-    holds: a merge across places or statistical variables (`materialise.facets.merge_facets`) keeps the
-    earliest of theirs, and a coverage facet its earliest row's. `None` when every indicator
-    the facet holds ends at `latest_date` (`earliest_series_end`), as on a facet of one.
+    `first_series_end` is the earliest of the observation groups' end dates.
+    A merge across places or statistical variables retains the earliest of
+    the input facets' group ends (`materialise.facets.merge_facets`). A coverage
+    facet uses the earliest group end in its rows. The field is `None` when
+    every group ends at `latest_date`, including a facet for a single group
+    (`earliest_series_end`).
 
     `dataset_id` is the id of the declared dataset the facet's provenance is a member of
     (`code_index.query.CodeIndex.dataset_of`), set where a mint reads the facet
@@ -265,7 +267,7 @@ class Facet:
     dates: tuple[str, ...] = ()
     values: tuple[float | None, ...] = ()
     dates_complete: bool = True
-    # True when the dates are coverage's years rather than the graph's own: they are bare
+    # True when the dates are coverage's years rather than the graph's dates: they are bare
     # years whatever the facet's cadence (`materialise.facets._facet_from_coverage_candidate`,
     # `search.engine.retrieval.role_scope.facet_from_coverage`).
     dates_coarsened: bool = False
@@ -357,7 +359,7 @@ class ProvenanceRefresh:
 
     `declared_dataset` marks a declared dataset's id with member provenances, whose
     `members_revision` is a digest of its sorted member provenances, each with its date,
-    so a member's move or a change of membership changes it where the newest date can hold.
+    so a member's move or a change of membership changes it even if the newest date stays the same.
     The revision is `None` when a member's date is unknown, as a refresh date is, and for a
     plain table, whose date is its revision. `member_set` is a digest of the member
     provenances alone, known whatever their dates, and `None` for a plain table."""
@@ -1479,7 +1481,7 @@ class GraphClient:
         individual_probe_budget: int | None = None,
         deadline: float | None = None,
     ) -> dict[str, dict[str, tuple[str, ...]] | None]:
-        """Return every requested dcid. Missing graph nodes map to `None`. Held nodes map each
+        """Return every requested dcid. Missing graph nodes map to `None`. Present nodes map each
         property to distinct values in first-occurrence order, using `()` for an absent arc.
 
         The mixer caps rows globally and paginates with top-level `nextToken`. Pages merge by dcid
@@ -1497,7 +1499,7 @@ class GraphClient:
         with a `node_arc_many_total_concurrency` slot. Missing retry or probe entries raise the read
         error, and a failed probe raises after cancelling the probes not yet sent. Unprobed
         entries map to `None` and are counted in one log message and, with a budget of 0's
-        unconfirmed `None` entries, held as unread on the bound read tally (`note_unread`). A
+        unconfirmed `None` entries, recorded as unread on the bound read tally (`note_unread`). A
         single-dcid empty result is trusted.
 
         One absolute `deadline` bounds every request. An entry without `dcid` or `value` contributes
@@ -1523,14 +1525,14 @@ class GraphClient:
         deadline: float | None = None,
     ) -> dict[str, dict[str, tuple[ArcTarget, ...]] | None]:
         """Each distinct dcid's `properties` with their targets (`parse_arc_targets`), so a
-        target's name and types do not need any read of their own, or `None` for a node the graph
+        target's name and types need no separate read, or `None` for a node the graph
         answers with none of them. The dcids are read as `node_arcs_many` reads them, in its
         chunks and pages bounded by `deadline`, and `individual_probe_budget` has its meaning
         there. The default 0 returns the first read's answer, an empty one included. `None`
         reads each empty answer again alone, so `None` for a dcid is the graph's answer for that
         dcid read alone.
 
-        With `cached`, the cache (sized `label_cache_size`) answers the dcids it holds under the
+        With `cached`, the cache (sized `label_cache_size`) answers the cached dcids under the
         generation stamp, and a node answered with arcs joins it. An empty answer does not,
         since a batch can empty an entry depending on which other dcids share it. A caller
         whose reads no other caller repeats passes `cached=False`, which leaves the cache
@@ -1687,11 +1689,11 @@ class GraphClient:
         empty is probed up to the budget. A group of one is that read alone. Probes run on the
         process-wide probe pool. Only an empty answer for a dcid read alone is
         kept as `None`, beside the unprobed ones, which one log message counts and the bound
-        read tally holds as unread (`note_unread`). A dcid a retry
+        read tally records as unread (`note_unread`). A dcid a retry
         or probe omits raises the read error, and a failed probe raises its error after
         cancelling the probes not yet sent. A budget of 0 does not send any retry or probe and returns
         the first read's answers, `None` for a dcid it omits, each `None` but a single dcid's
-        empty answer held as unread. Each read includes the caller's
+        empty answer recorded as unread. Each read includes the caller's
         deadline, and the wait for the probes ends at it (`_probe_alone`), so a read past it
         raises and stops the probes."""
         data = read_all(dcids)
@@ -3458,7 +3460,7 @@ def display_name(names: Iterable[str], dcid: str) -> str | None:
 
 
 def label_or_self_name(names: Collection[str], dcid: str) -> str | None:
-    """The `display_name` of node `dcid`, or the dcid itself for a node named only by its own
+    """The `display_name` of node `dcid`, or the dcid itself for a node named only by its
     dcid. `node_label` answers this, and `exists_batch` reads the self-name as evidence the
     node exists."""
     return display_name(names, dcid) or (dcid if dcid in names else None)

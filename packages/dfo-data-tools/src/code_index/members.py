@@ -63,7 +63,7 @@ _SUBJECT_ROLES = ("observationAbout",)
 # whatever the query binds. The pins memo has at most `_MEMO_SIZE` entries. The
 # slot-options memo has at most `_SLOT_OPTIONS_REFS` references in all, counted as they
 # are added: each entry's rows and bucket positions, and the rows of each family it elects.
-# On the dev release's code index one menu of `crsPurpose` over the largest five-tuple holds about
+# On the dev release's code index one menu of `crsPurpose` over the largest five-tuple has about
 # 50,000, so the bound keeps about 20 such menus, near 16 MiB, where the entry bound alone
 # kept 4,096 of them, about 0.8 MiB each.
 _elected_pins_cache: dict[int, _LruMemo[Mapping[str, str]]] = {}
@@ -227,7 +227,7 @@ def pinned_datasets(index: CodeIndex, facets: Mapping[str, Mapping[str, object]]
 
 def _held_datasets(index: CodeIndex) -> frozenset[str]:
     """Returns the provenances `index`'s rows (`CodeIndex.statvars`) record: the datasets
-    whose families it holds, declared (`CodeIndex.datasets`) or not."""
+    whose families it lists, declared (`CodeIndex.datasets`) or not."""
     return _five_tuple_rows(index).datasets
 
 
@@ -445,7 +445,7 @@ def dataset_declares_roles(
 
     The rows read with no key bound are those the shared election elects among the
     dataset's rows (`statvar_members.admitting_roles`), under the index's absent readings.
-    A role only rows outside that reading hold marks those indicators, not the dataset: DAC1's
+    A role found only in rows outside that reading marks those indicators, not the dataset: DAC1's
     provider totals stand beside two flows to the West Bank and Gaza Strip at other
     constraint values, so DAC1 declares no recipient there, and "aid to Kenya" is not one
     of those flows. A total published beside its by-creditor twin is one indicator read two
@@ -546,11 +546,11 @@ def elect_dataset(
     them. A candidate whose election ties serves only when every candidate's does, so an
     unnamed question refuses only where no publisher answers it. The family is read under
     the largest set of keys the remaining candidates ran under (`_serving_role_keys`), by
-    those whose own election ran under it: a table of provider totals does not serve "aid
+    candidates elected under those keys: a table of provider totals does not serve "aid
     from France to every recipient" beside one that has each recipient.
 
     The open keys that joined are the only ones the election may depend on, so while they
-    differ from the open keys asked, every candidate is elected again with them alone. A
+    differ from the requested open keys, every candidate is elected again with them alone. A
     question and the same question asked with only the open keys of
     `DatasetFamily.role_keys` therefore elect the same dataset, rows, keys and tie.
 
@@ -870,7 +870,7 @@ def eligible_among(
     order given.
 
     With no scope: those that are not `opt_in`, or the `opt_in` ones when `datasets` has
-    no other. Under a scope, the pool is `datasets` in `scope.allowed`, which holds dataset
+    no other. Under a scope, the pool is `datasets` in `scope.allowed`, which contains dataset
     ids (`CodeIndex.dataset_of`): its datasets that are not `opt_in`, else the whole pool
     when the scope names a source or when `datasets` has no dataset that is not `opt_in`,
     else none. So excluding a table never opens an
@@ -925,7 +925,7 @@ def _elect(
     role_keys: frozenset[str],
     open_role_keys: frozenset[str] = frozenset(),
 ) -> RoleClassElection:
-    """Runs `elect_role_class` over `rows`, whose facts `facts` holds, under the index's
+    """Runs `elect_role_class` over `rows`, using the corresponding `facts`, under the index's
     declared absent readings."""
     return elect_role_class_of(
         facts,
@@ -1018,9 +1018,9 @@ def family_among(
 
     `datasets` publish one family of the query's five-tuple and come in rank order. The
     rows are the ones a query naming one of them reads (`query_family`): that family's,
-    whichever family the slot keys alone select. So the dataset elected is one whose own
+    whichever family the slot keys alone select. So the elected dataset's
     rows match the query, and none is elected when no dataset of `datasets` has a
-    matching row, whatever another dataset of the five-tuple holds. Search elects a part's
+    matching row, regardless of what another dataset of the five-tuple contains. Search elects a part's
     dataset here among the tables the part may answer from."""
     if not datasets or not index_decides(index, query):
         return None
@@ -1032,7 +1032,7 @@ def index_family(index: CodeIndex, query: FamilyQuery) -> DatasetFamily | None:
     """Returns the family the index resolves for `query`, or `None` when the index does
     not decide its membership.
 
-    The index decides membership when `index_decides` holds. The family is then
+    The index decides membership when `index_decides` is true. The family is then
     `family_for_five_tuple`'s. The Datasets mint and Search both resolve a family through
     this function.
 
@@ -1069,7 +1069,7 @@ def elected_pins(index: CodeIndex, query: FamilyQuery) -> dict[str, str]:
     dataset that does not publish the five-tuple pins nothing. Electing its family refuses.
 
     A pin is implied by the election: every row of the elected dataset has it, so no
-    sentence or family label states it. A pin observed today may stop holding in a later
+    sentence or family label states it. An observed pin may cease to apply in a later
     export, so what decides whether a slot enters the identity reads the declared invariants
     instead (`elected_invariants`). The result is memoised per index and query, since every
     door and several steps of one answer read it."""
@@ -1206,8 +1206,8 @@ def _per_index[M](cache: dict[int, M], index: CodeIndex, new: Callable[[], M]) -
 def family_query_digest(query: FamilyQuery) -> bytes:
     """Returns the memo key of `query`: the sha256 digest of its canonical JSON.
 
-    A binding set can hold thousands of refs, so the query itself as a key would cost
-    memory a memo's budget does not count. The digest is 32 bytes whatever the query holds.
+    A binding set can contain thousands of refs, so the query itself as a key would cost
+    memory a memo's budget does not count. The digest is 32 bytes regardless of query size.
     The JSON spells every field with its name and sorts the slots and role keys, so two
     queries share a key only when they are equal. Two different queries sharing a digest
     would need a sha256 collision, which is out of scope: finding one takes about 2**128
@@ -1328,7 +1328,7 @@ def absence_reads_zero_over(
 ) -> bool:
     """Returns whether every observation `dataset` has no row for adds zero to a sum over
     the years `years`, whichever of `members` files the indicator: the reading a sum applies year
-    by year (`absent_reads_zero_in`), held over the whole window.
+    by year (`absent_reads_zero_in`), evaluated over the whole window.
 
     A dataset declaring `members_report_overlapping_accounts` reads zero over the window only
     when each of `members` has an observation in every one of `years` (`held_years`, the

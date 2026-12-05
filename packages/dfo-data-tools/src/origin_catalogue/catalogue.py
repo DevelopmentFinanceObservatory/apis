@@ -41,9 +41,8 @@ topic names, passes, since every facet read still admits facet by facet, and
 `CatalogueSnapshot` reads its DFO half from the request's graph release
 (`graph_release.context.served_origin`): a DFO variable's arcs come from the release's origin
 view, and so do the DFO members of each family, joined to the build's base summaries
-(`families.ReleaseFamilies`), which leave out a base variable the release holds. The build's
-base and schema arcs, and the nodes it holds empty, still answer, and a DFO variable the
-release does not hold is read from the graph.
+(`families.ReleaseFamilies`), which leave out a base variable already in the release. The build's
+base and schema arcs, and its empty node entries, still answer, and a DFO variable absent from the release is read from the graph.
 
 The build's walk table (`arc_tables.WalkPages` and the `walk` arc table) answers only while
 the bound release comes from the ingestion the build read (`release_walk_current`): a stored
@@ -241,7 +240,7 @@ class SeriesAdmission:
 @dataclass(frozen=True, slots=True)
 class TopicLeaves:
     """How a topic's leaves stand: `base` as admitted base variables,
-    `dfo_only` as variables DFO alone holds, and `superseded` as superseded
+    `dfo_only` as variables found only in DFO, and `superseded` as superseded
     variables, `with_successor` of them with a UN variable standing for
     them. A superseded leaf was a base leaf before its provenance was
     superseded, so `admitted_before_supersession` reads the topic as the
@@ -315,13 +314,13 @@ class CatalogueTables:
 
     Construction refuses a base variable naming a provenance that is not a
     base row, a bitset reaching past `scan_places`, a base variable with a
-    place none of its provenances' places holds, a provenance place no base
-    variable naming it holds, a variable both in
+    place absent from all of its provenances' places, a provenance place absent
+    from every base variable that names it, a variable both in
     `base_variables` and `withheld_variables`, a UN row with no segment
     or a non-UN row with one, a UN topic or a topic with no leaves,
     `dataset_facts` or `source_documentation` keys other than the rows'
     entry refs, and
-    a superseded variable that is not withheld or that DFO holds, and a
+    a superseded variable that is not withheld or that DFO contains, and a
     successor that is not a UN id.
     """
 
@@ -594,19 +593,19 @@ class Catalogue(Protocol):
         ...
 
     def unscoped(self) -> Catalogue:
-        """This catalogue with no scope (`scope` None) and no unit hold (`unit_hold` None).
+        """This catalogue with no scope (`scope` None) and no unit filter (`unit_hold` None).
         Every other answer is unchanged."""
         ...
 
     @property
     def unit_hold(self) -> UnitHold | None:
-        """The unit pin facet admission holds each pair's facets to
+        """The unit pin restricts each pair's admitted facets to
         (`origin_catalogue.graph.admit_facets`), or `None` for none. `scoped` keeps it and
         `unscoped` clears it. Every other answer of the catalogue ignores it."""
         ...
 
     def holding_unit(self, hold: UnitHold | None) -> Catalogue:
-        """This catalogue with its unit hold replaced by `hold`. Every other answer is
+        """This catalogue with `hold` as its unit filter. Every other answer is
         unchanged."""
         ...
 
@@ -615,14 +614,14 @@ class Catalogue(Protocol):
     def admits_in_scope(self, provenance_id: str) -> bool:
         """Whether `admit_series` admits `provenance_id`: it lies in `scope` and is admitted
         (`is_admitted`). The answer is the provenance's alone, whatever other provenances a
-        indicator holds."""
+        indicator includes."""
         ...
 
     def admit_series(self, provenance_ids: Iterable[str]) -> SeriesAdmission:
         """Admission for the facets of one variable at one place: every admitted provenance
         (`is_admitted`) in `scope`, whichever origin it comes from. The facet election chooses
         between DFO and base (`materialise.facets.dfo_precedence`). A provenance outside
-        `scope` is left out of both `admitted` and `withheld`. `admitted` holds exactly the
+        `scope` is left out of both `admitted` and `withheld`. `admitted` contains exactly the
         provenances `admits_in_scope` admits, each judged alone."""
         ...
 
@@ -669,7 +668,7 @@ class Catalogue(Protocol):
     def un_topic_leaves(self, topic: str) -> tuple[str, ...] | None:
         """The admitted variables the topic walk reaches from a UN topic, in
         walk order and uncapped, or `None` for a dcid the UN topic table does
-        not hold and with the UN origin off."""
+        not contain and with the UN origin off."""
         ...
 
     def un_node(self, dcid: str) -> UnArc | None:
@@ -680,9 +679,9 @@ class Catalogue(Protocol):
         ...
 
     def held_arcs(self, dcid: str) -> tuple[UnArc, ...] | None:
-        """The `->*` arcs of a DFO variable the bound graph release holds, or of a base
+        """The `->*` arcs of a DFO variable in the bound graph release, or of a base
         variable or schema node the arc tables have (`release_held_arcs`): empty for a node
-        held and empty, which the graph does not have, and `None` for a dcid neither holds,
+        stored as empty for a node absent from the graph, and `None` for a dcid absent from both,
         which is read from the graph."""
         ...
 
@@ -717,7 +716,7 @@ class Catalogue(Protocol):
         ...
 
     def held_family(self, key: FamilyKey) -> FamilySummary | None:
-        """The summary of every variable of family `key` the bound graph release holds, then
+        """The summary of every variable of family `key` in the bound graph release, then
         the base arc table's and, with the UN origin on, the UN tables'
         (`release_held_family`). `None` when they have none."""
         ...
@@ -783,7 +782,7 @@ class CatalogueSnapshot:
     `un_system_enabled` gates UN admission; with it off, no UN provenance or
     candidate is admitted and the UN tables answer nothing.
     `scope` narrows `admit_series` to a request's allowed provenances (`scoped`), and
-    `unit_hold` holds facet admission to an indicator code's unit pin (`holding_unit`).
+    `unit_hold` restricts admitted facets to an indicator code's unit pin (`holding_unit`).
     `arc_answers` keeps the `->*` answer its tables give each dcid read (`arc_answer`)."""
 
     manifest: CatalogueManifest
@@ -1024,7 +1023,7 @@ class CatalogueSnapshot:
 
 def release_held_arcs(arcs: ArcTables, dcid: str) -> tuple[UnArc, ...] | None:
     """`dcid`'s arcs from the bound graph release's origin view, else from a build's `arcs`,
-    whose own DFO rows give way to the release's: a DFO variable the release does not hold is
+    whose DFO rows give way to the release's. A DFO variable absent from the release is
     read from the graph. Raises `graph_release.context.ReleaseNotBound` with no release
     bound."""
     released = served_origin().arcs.get(dcid)
@@ -1037,7 +1036,7 @@ def release_held_arcs(arcs: ArcTables, dcid: str) -> tuple[UnArc, ...] | None:
 def release_walk_current(pages: WalkPages, *, build_id: str) -> bool:
     """Whether the bound graph release's import is the ingestion `pages` were read for, so the
     build `build_id`'s walk table answers. A stored page lists the DFO variables of its
-    build's ingestion, so a release of another one may hold a DFO member the page lacks, so until
+    build's ingestion, so a release from another ingestion may contain a DFO member the page lacks, so until
     the catalogue rebuilds, the walk reads the graph. A build that records no ingestion never
     answers. Either case logs one WARNING line, `origin_catalogue_walk_stale` followed by a
     JSON object. A mismatch logs once per catalogue build and release. A build with no
@@ -1106,7 +1105,7 @@ def release_held_family(
     un_system_enabled: bool,
 ) -> FamilySummary | None:
     """Family `key`'s summary: the bound graph release's DFO members joined to a build's base
-    ones, `base_families` over its `arcs.base`, less any the release holds, then its UN ones
+    ones, `base_families` over its `arcs.base`, excluding members in the release, then its UN ones
     from `families` with the UN origin on. Raises `graph_release.context.ReleaseNotBound` with
     no release bound."""
     origin = served_origin()
