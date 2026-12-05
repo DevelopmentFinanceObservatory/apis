@@ -435,8 +435,8 @@ class DerivedVersion:
 
 
 class FrameMode(StrEnum):
-    """What a stored frame holds of the version it serves, which says how a render of that
-    version reads it (`recorded_rendering.serving_frames`).
+    """Which minting operations a stored frame already includes, so the renderer can
+    skip them (`recorded_rendering.serving_frames`).
 
     `RAW`: the version's rows before any minting option, the frame of a raw version or the base
     frame of a derived one. The render cuts party totals, applies the groupby and decodes as the
@@ -444,7 +444,7 @@ class FrameMode(StrEnum):
     (`DerivedVersion.summed`). The render skips the cut and the groupby, and the frame is
     decoded. `CUT`: a derived version's party-totals cut frame. The render skips the cut and
     applies the version's groupby and decode, which sum the rows when the collapse is not a
-    grammar frame of its own (`_reshape_groupby_collapse`)."""
+    dedicated grammar frame (`_reshape_groupby_collapse`)."""
 
     RAW = "raw"
     SUMMED = "summed"

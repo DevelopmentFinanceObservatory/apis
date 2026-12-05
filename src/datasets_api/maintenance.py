@@ -1748,8 +1748,8 @@ def _emit_frame1_plan(
 
 
 class Unreadable(StrEnum):
-    """Why a run cannot hash a version recording no frame hash (`_unhashable`) or record the
-    StatVars of a version recording none (`_stat_vars_unreadable`)."""
+    """Why a backfill cannot compute a missing frame hash (`_unhashable`) or record
+    missing statistical variables (`_stat_vars_unreadable`)."""
 
     object_missing = "object_missing"
     """No stored copy a read could serve has its object in its bucket."""
@@ -3158,8 +3158,8 @@ def _remint_card_descriptions(apply: bool, every: bool) -> int:
 
 
 class FrameSummedOutcome(StrEnum):
-    """What `run_backfill_frame_summed` found for one derived version holding no
-    `frame_summed`. `SUMMED` and `CUT` are set on the row; every other outcome leaves it NULL."""
+    """Outcome for a derived version missing `frame_summed`. The backfill writes to the
+    row only for `SUMMED` or `CUT`."""
 
     SUMMED = "summed"
     """The version's frame is its recorded groupby's collapse of the cut (`_is_own_frame`)."""
@@ -3438,8 +3438,7 @@ def _backfill_frame_summed() -> int:
 
 
 class PartyKindOutcome(StrEnum):
-    """What `run_backfill_party_kind_coverage` found for one version row holding an output
-    profile."""
+    """Outcome of backfilling party-kind coverage for a version with an output profile."""
 
     REFRESHED = "refreshed"
     """The profile's `party_kind` coverage differed from the per-row count and was rewritten,
