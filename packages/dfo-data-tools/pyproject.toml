@@ -18,7 +18,7 @@ dependencies = [
     # graph_generation's TLRU caches key their lifetime on the
     # captured GenerationStamp; cachetools.TLRUCache is the shared
     # implementation every generation-keyed cache in this repo builds on.
-    "cachetools>=7.2",
+    "cachetools>=8.0.3",
     # assembler.catalogue validates every payload/intent against the baked
     # bundle's JSON Schema files at runtime (draft 2020-12), not at test time
     # only -- a base dependency, not an extra. assembler is the one module
