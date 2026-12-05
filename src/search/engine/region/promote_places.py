@@ -25,8 +25,8 @@ from search.role_kinds import graph_types
 def _posted_entities(state: _PromoteState) -> dict[str, list[str]] | None:
     """Map the posted entities to the shape's role names, or `None` when one has no role.
 
-    A directional shape reads the destination and origin refs; an observationAbout ref on it
-    raises `role_incompatible` (422). A subject shape reads the observationAbout refs; a
+    A directional shape reads the destination and origin refs. An observationAbout ref on it
+    raises `role_incompatible` (422). A subject shape reads the observationAbout refs. A
     destination or origin ref on it raises `role_incompatible` (422). An entity on an axis the
     shape declares no role on returns `None`."""
     if is_role_bearing(state.shape_draft):
@@ -77,9 +77,9 @@ def _posted_place_roles(
 ) -> PlaceRoles:
     """The posted identity's binding of its places to the shape.
 
-    A directional shape binds its destinations as the where places and keeps its origins; a
+    A directional shape binds its destinations as the where places and keeps its origins. A
     subject shape binds every posted place as its subject, the anchor first. An identity
-    carries no direction, so no direction is dropped. A directional shape leaves open the
+    has no direction, so no direction is dropped. A directional shape leaves open the
     axes the identity's `open_roles` name."""
     where_dcids = state.standard_where_dcids
     if is_role_bearing(state.shape_draft):
@@ -122,12 +122,12 @@ def _phase_where_places(state: _PromoteState) -> RegionResult | None:
     """Bind the posted places to the shape and derive its place context (`place_context`).
 
     Every read the context drives names the posted dcids themselves. A posted continent or
-    subregion is read at its own node, as the Datasets mint reads it. Confirm every entity
+    subregion is read at its node, as the Datasets mint reads it. Confirm every entity
     ref. A subject shape with no posted place reads the default-scope presence of its
-    StatVars. Missing refs raise `invalid_role_ref` (422), as does a role-bearing shape's ref
+    statistical variables. Missing refs raise `invalid_role_ref` (422), as does a role-bearing shape's ref
     whose kind its role does not take (`refuse_wrong_kind`), and a ref on a role the shape
     cannot take raises `role_incompatible` (422). An entity on an axis the shape declares no
-    role on returns `no_data` with `role_incompatible`, carrying the place warnings."""
+    role on returns `no_data` with `role_incompatible`, including the place warnings."""
     t0 = now_ms()
     try:
         # entity_dcid and the complete role member list were read directly from
@@ -136,7 +136,7 @@ def _phase_where_places(state: _PromoteState) -> RegionResult | None:
         standard_where_dcids = state.standard_where_dcids
 
         # Confirm every posted entity role ref, including the full where set. Missing refs
-        # raise `invalid_role_ref` (422); constraint values come from confirmed SV arcs.
+        # raise `invalid_role_ref` (422). Constraint values come from confirmed SV arcs.
         role_dcids = {
             role: dcids
             for role, dcids in state.identity_entities.items()
@@ -155,8 +155,8 @@ def _phase_where_places(state: _PromoteState) -> RegionResult | None:
                 pointer_prefix="/input/identity",
             )
 
-        # A subject shape with no posted place probes the countries where its StatVars,
-        # the resubmit's membership, have data. The shape holds its family exactly, so the
+        # A subject shape with no posted place probes the countries where its statistical variables,
+        # the resubmit's membership, have data. The shape has its family exactly, so the
         # read covers every member, whatever bindings unbinding leaves. It consults the
         # members the identity serves, whose scopes the place context takes.
         takes_presence = not standard_where_dcids and not is_role_bearing(state.shape_draft)
@@ -178,7 +178,7 @@ def _phase_where_places(state: _PromoteState) -> RegionResult | None:
         )
 
         # An unplaced entity refuses once the place warnings are on the state, so its no-data
-        # answer carries them.
+        # answer includes them.
         resolved_entities = _posted_entities(state)
         place = place_context(
             state.shape_draft,

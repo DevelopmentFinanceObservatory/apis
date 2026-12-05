@@ -1,11 +1,11 @@
-"""Rebuild a dataset_resubmit placeholder entry that carries its part's form
+"""Rebuild a dataset_resubmit placeholder entry that includes its part's form
 (`ResubmitPlaceholderEntry.form`) with no model call.
 
 A refusal the reads decided, which the pass returned before any binder call
 (`RegionResult.binder_awaited` false), is resolved again from its form through the parsed
 fan-out (`dataset_entries.resolve_parsed_entries`) under a model that refuses every call
 (`_WithheldModel`), so the code that refused the part refuses it again with its reason,
-options, terms and refs. Each form replays in its own fan-out, concurrently under the
+options, terms and refs. Each form replays in its fan-out, concurrently under the
 request semaphore, to the request deadline. A part whose replay reaches the model, refuses
 for another reason, stands on a degraded read, fails or runs out of time comes back as the
 bare stub of its posted reason, logged; the other replays keep their rebuilt parts, and the
@@ -65,7 +65,7 @@ def replays_form(entry: ResubmitPlaceholderEntry) -> bool:
 def within_budget(
     entries: list[tuple[int, ResubmitPlaceholderEntry]],
 ) -> list[tuple[int, ResubmitPlaceholderEntry]]:
-    """The first of `entries` whose forms the replay budget holds, in entry order: at most
+    """The first of `entries` whose forms fit the replay budget, in entry order: at most
     `SEARCH_MAX_PARTS` forms (`caps.max_parts`) naming at most `max_entities` distinct
     entities together (`caps.max_entities`, counted as `entity_checks.entity_count` counts
     them). A form past the budget is restated as its stub, so a click never refuses for it."""
@@ -154,8 +154,8 @@ async def replayed_regions(
     deadline: float,
     coverage: CoverageSnapshot,
 ) -> Replayed:
-    """The regions `entries`' forms resolve to again, by posted index, each carrying its
-    entry's own facts (`_restated`). Each form replays in its own fan-out under its own
+    """The regions `entries`' forms resolve to again, by posted index, each including its
+    entry's facts (`_restated`). Each form replays in its fan-out under a separate
     `_WithheldModel`, concurrently, its legs under the request semaphore and `deadline`.
     An entry missing from the result is restated as its stub: its replay reached a model
     call, refused for a reason other than its entry's, stood on a degraded read, failed or
@@ -223,9 +223,9 @@ async def replayed_regions(
 
 
 def _restated(region: RegionResult, entry: ResubmitPlaceholderEntry) -> RegionResult:
-    """`region`, a replayed form's refusal, carrying what its entry posts: its variable
+    """`region`, a replayed form's refusal, including what its entry posts: its variable
     text, separation, origin, excluded sources and restatement, and the warnings it
-    carries, the part's own. A warning the form raises on the parsed door alone, such as
+    includes, the part's warnings. A warning the form raises on the parsed door alone, such as
     `time_window_defaulted` on a raw-text part, stays off."""
     return dataclasses.replace(
         region,
@@ -247,9 +247,9 @@ def choice_region(entry: ResubmitPlaceholderEntry, index: int) -> RegionResult |
     A unit refusal reads its currencies again from the form's unit text under the posted
     bound roles (`unit.bind.bind_unit_text`). A role refusal states the posted readings and
     untold places, its untold names in the form's order. Two untold places written alike
-    are told apart by no label here, which only the graph holds
-    (`RegionResult.untold_labels`). None, logged, where the facts no longer bear the
-    refusal out: a form the parsed door refuses (`parsed.interpret_parts`), a unit text that
+    are told apart by no label here, which only the graph contains
+    (`RegionResult.untold_labels`). None, logged, where current facts do not support the
+    refusal: a form the parsed door refuses (`parsed.interpret_parts`), a unit text that
     does not refuse, or a reading that does not direct exactly the untold places; the part
     is then restated as its stub. It reads nothing, so the door's first validation loop
     calls it."""

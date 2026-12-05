@@ -40,5 +40,5 @@ def _labels_share_rate_head(head: str, label: str) -> bool:
 
 
 def _rate_head_compatible(shape: ShapeDraft, head: str) -> bool:
-    """Return whether a normalized candidate measures the raw-count anchor."""
+    """Return whether a normalised candidate measures the raw-count anchor."""
     return _labels_share_rate_head(head, shape.label)

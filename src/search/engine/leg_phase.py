@@ -1,7 +1,7 @@
 """The pipeline phase a fan-out leg is running, for the soft-deadline log.
 
 `_run_variables_streaming` gives each leg a `LegPhase` and the leg binds it
-with `track_leg_phase` inside its own task. The pipeline names each step with
+with `track_leg_phase` inside its task. The pipeline identifies each step with
 `enter_phase`, and when the soft deadline fires the fan-out logs the name for
 every leg that has not finished. Inside a tracked leg, `enter_phase` also names
 the phase the leg's graph reads count under (`dc_graph.read_tally`), keeping

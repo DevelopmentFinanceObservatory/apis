@@ -1,6 +1,6 @@
 """The bind menu as the Jev binder reads it: what each shape offers, indexed for questions.
 
-`jev_menu` reads a `BindRequest` the way the bind prompt lists it: each shape's own fixed
+`jev_menu` reads a `BindRequest` the way the bind prompt lists it: each shape's fixed
 values, tie groups and candidate menus (`bind._qualifier_menu`), its listed constraint
 slots (`bind._listed_slots`) and the values it offers on each, and the union of offered
 values per slot across the menu. The request builder and the assembler both index slot
@@ -38,7 +38,7 @@ from search.models import Axis
 type Prop = tuple[Axis, str]
 """A constraint slot: its axis and property dcid."""
 
-# Slot values asked about per property, from the start of the union.
+# Slot values requested per property, from the start of the union.
 VALUE_CAP = 60
 
 # The ShapeDraft field each shape-kind measure axis reads.
@@ -53,10 +53,10 @@ AXIS_FIELDS: dict[str, str] = {
 class JevMenu:
     """What the bind menu offers, per shape and per slot.
 
-    `menus` holds each shape's fixed values, tie groups and candidate menus, `listed` its
+    `menus` has each shape's fixed values, tie groups and candidate menus, `listed` its
     listed slots in order, and `offered` the values it offers on each. `properties` maps
     every slot any shape lists to its label and the union of offered values, shape by
-    shape in menu order. `labels` maps a value dcid to its label, and `refused` holds the
+    shape in menu order. `labels` maps a value dcid to its label, and `refused` has the
     indices into `BindRequest.refused` of the readings a pinned part refused.
     """
 
@@ -70,11 +70,10 @@ class JevMenu:
 
 
 def jev_menu(request: BindRequest) -> JevMenu:
-    """The menu `request` holds, as the bind prompt lists it.
+    """The bind menu for `request`.
 
     A shape offers on each listed slot its displayed taxonomy values (at most
-    `bind._MAX_TAXONOMY_VALUES_SHOWN`), then the codes its candidate menus hold on that
-    slot.
+    `bind._MAX_TAXONOMY_VALUES_SHOWN`), then the candidate menu's codes for that slot.
     """
     shapes = request.shapes
     menus = tuple(
@@ -154,8 +153,7 @@ def describe(
     set's values joined by "or". With
     `definition`, it also quotes the values the measure's definition fixes on properties
     `bindings` leave unrestricted (`stated_words_read.implied_values`), as the stated-word
-    questions and Gemini's stated-words prompt do. It also quotes the `served` series when
-    they differ from the label (`stated_words_read.serves_beyond_label`,
+    questions and Gemini's stated-words prompt do. It also quotes the `served` readings when their names differ from the label (`stated_words_read.serves_beyond_label`,
     `stated_words_read.served_series`)."""
     reading = stated_reading(shape)
     parts = [f"{reading.measured_property} of {reading.population_type}"]
@@ -184,7 +182,7 @@ def describe(
 
 
 def measure_values(shapes: Sequence[ShapeDraft]) -> list[MeasureValueRow]:
-    """The measure-axis values the shapes' five-tuples hold on a shape axis, each as its
+    """Measure values on the shapes' five-tuple axes, each as its
     canonical reading (`MeasureIndex.canonical_reading`), less each axis's default (the
     first of its ``prefer``), in the measure index's order."""
     index = get_measure_index()

@@ -5,9 +5,9 @@ each round whether more samples could change a verdict, so the task scores every
 itself. It returns the case's modal sample as a ``ScoredAnswer``: every check's result,
 the derived ``answer`` included, from ``checks.score_with_answer``. ``SearchChecks``
 returns those results as labels named after their checks, each with its verdict and
-detail, so the report holds the scores the run judged by and no sample is scored twice.
+detail, so the report has the scores the run judged by and no sample is scored twice.
 
-The evaluator's own name is ``answer``, so a run that let an evaluator error stand would
+The evaluator's name is ``answer``, so a run that let an evaluator error stand would
 have ``dfo-evals`` record a grader fault against the headline check. Single mode and the
 nightly instead treat any evaluator error as a crash (``evaluate.evaluate_or_raise``).
 """
@@ -34,7 +34,7 @@ class ScoredAnswer:
         results: Every check's result on the sample, ``answer`` included.
         infra: The sample measures the environment rather than Search
             (``answer_is_infra``).
-        trace_id: The trace id the sample's response carries, or None.
+        trace_id: The trace id the sample's response includes, or None.
     """
 
     results: Mapping[str, Result]
@@ -46,7 +46,7 @@ def answer_is_infra(results: Mapping[str, Result], *, run_failed: bool) -> bool:
     """Whether a scored sample measures the environment rather than Search.
 
     It does when its run failed on infrastructure, or when ``answer`` is not a definite
-    failure and a read it counts failed (``answer``'s own ``infra`` flag, which leaves the
+    failure and a read it counts failed (``answer``'s ``infra`` flag, which leaves the
     case's known failures out). A definite ``answer`` failure is a finding, whatever else
     could not be read, as the gate's exit code treats it.
     """

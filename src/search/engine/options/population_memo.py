@@ -1,10 +1,10 @@
 """Memoise `options_population` by identity shape, slots, role keys, and named dataset
 across one surface.
 
-The key holds the role keys the identity binds entities under, which elect the role
-class, and excludes the entities, because anchors do not change a StatVar population.
-Each entry carries the graph-generation stamp and expires at its `max_age_s`;
-a generation change clears the memo. The key also holds the read identity of the
+The key has the role keys the identity binds entities under, which elect the role
+class, and excludes the entities, because anchors do not change a `StatVar` population.
+Each entry includes the graph-generation stamp and expires at its `max_age_s`.
+a generation change clears the memo. The key also has the read identity of the
 caller's reader (`origin_catalogue.read_identity.ReadIdentity`): its backends, its
 generation stamp key, the bound catalogue build, and whether that build's walk table
 answers for the bound release, which a release serving the same views from another
@@ -13,9 +13,9 @@ enumeration, which takes 2.6 to 5.3 seconds and about 110 round trips for some
 populations.
 
 Single-flight derivation is per key. A miss derives on `_POPULATION_FLIGHTS`
-under its own deadline, `request_timeout_s` from when it starts, so the request
-that starts it bounds only its own wait.
-Callers share the result or exception; failures are never stored. Every caller
+under its deadline, `request_timeout_s` from when it starts, so the request
+that starts it bounds only its wait.
+Callers share the result or exception. Failures are never stored. Every caller
 runs in `asyncio.to_thread`, so a waiting caller occupies a worker thread unless
 `deadline` bounds its wait or `join_inflight=False` raises `PopulationInFlight`.
 The derivation always completes and publishes, even after every caller times out.
@@ -63,10 +63,10 @@ derivation never holds the thread that derivation needs."""
 
 def _population_key(identity: BaseIdentity) -> str:
     """sha256 of the RFC 8785 (JCS) canonical JSON of `identity`'s shape, slots, and the
-    digest of its `identity_query` (`family_query_digest`), which carries the role keys,
+    digest of its `identity_query` (`family_query_digest`), which includes the role keys,
     the dataset and the source scope the query elects under. These are the fields
     `options_population` reads. It deliberately excludes the entities bound under each role
-    key (see the module docstring). It holds the bound release's content key
+    key (see the module docstring). It has the bound release's content key
     (`served_content_key`), whose DFO variables a member walk reads."""
     document: dict[str, object] = {
         "shape": identity.shape.model_dump(mode="json", exclude_none=True),
@@ -81,7 +81,7 @@ def _population_key(identity: BaseIdentity) -> str:
 class PopulationInFlight(Exception):
     """Raised by `get_or_derive(join_inflight=False)` when the key is
     already claimed by another caller's derivation -- no wait, no slot
-    touched. See `get_or_derive`'s own docstring for who raises this and
+    touched. See `get_or_derive`'s docstring for who raises this and
     why."""
 
 
@@ -91,7 +91,7 @@ class OptionsPopulationMemo:
     Defaults come from `SEARCH_OPTIONS_POPULATION_CACHE_*` and
     `time.monotonic`. `max_entries` must be at least 1. Disabled mode derives
     directly without lookup or storage. Each call captures one generation
-    stamp; its key partitions in-flight work and its `max_age_s` sets entry
+    stamp. Its key partitions in-flight work and its `max_age_s` sets entry
     lifetime. `stats()` and `clear()` support generation-provider hooks.
     """
 
@@ -137,8 +137,8 @@ class OptionsPopulationMemo:
 
         Derivation refusals and infrastructure errors propagate and are never
         stored. `deadline` bounds this caller's wait, whether it started the
-        derivation or joined it; its expiry raises `TimeoutError` while the
-        derivation completes under its own deadline. Disabled, `deadline` bounds
+        derivation or joined it. Its expiry raises `TimeoutError` while the
+        derivation completes under its deadline. Disabled, `deadline` bounds
         the graph walk, whose expiry raises `MemberReadDeadline`. With
         `join_inflight=False`, a cache hit returns normally, a free key can be
         claimed, and an occupied key raises `PopulationInFlight` without
@@ -166,8 +166,7 @@ class OptionsPopulationMemo:
         return self._cache.stats()
 
     def clear(self) -> None:
-        """Drops every stored entry and every in-flight slot's own
-        bookkeeping (never the owner's derivation itself, which always runs
+        """Drops every stored entry and the bookkeeping for every in-flight slot (never the owner's derivation itself, which always runs
         to completion). Called by the `graph_generation` provider on a token
         change once this memo is registered (elsewhere)."""
         self._cache.clear()

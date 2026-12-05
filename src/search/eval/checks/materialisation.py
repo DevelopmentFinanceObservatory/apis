@@ -1,51 +1,50 @@
-"""``materialisation``: each definite part's stated coverage holds in the graph.
+"""``materialisation``: check each definite part's stated coverage against the data.
 
 Reads, on each definite part's spec (``parts[].spec``):
 
 - ``resolved.coverage.{kind, has_data, dimensions[].{label, count}, observation_count,
-  window.{start_year, end_year}}`` and ``resolved.coverage_stamp``;
+  window.{start_year, end_year}}`` and ``resolved.coverage_stamp``.
 - ``resolved.facets.<axis>.{ref, request_basis}`` for the provenance, measurementMethod and
-  unit axes;
+  unit axes.
 - ``resolved.entities[].{ref, role}``, ``resolved.observations.series[].entities[].ref``
-  and ``resolved.scope.{axis, members[].ref}``;
-- ``definition`` and ``definition.identity.requested_window.{kind, include}``;
+  and ``resolved.scope.{axis, members[].ref}``.
+- ``definition`` and ``definition.identity.requested_window.{kind, include}``.
 - ``spec_id`` with ``diagnostics.warnings[].{code, spec_id}`` and
   ``parts[].warnings[].{code, spec_id}``.
 
 A bare answer passes on ``has_data`` and a breadth answer on every dimension counting
-something. An exact count is checked, within 5 percent, against the oracle's own count of
+something. An exact count is checked, within 5 per cent, against the oracle's count of
 the facets the answer states it serves, inside the coverage window under the requested
 window's opt-in (``definition.identity.requested_window.include``), and under a ``latest``
 request at the read's one period. A facet's provenance is read as the dataset it is a
 member of in the bound release's code index (``CodeIndex.dataset_of``), the ref an answer
-states. A role-bearing answer serves the one year the coverage index elects over the pooled
-series of every StatVar under those facets and the bound roles
-(``CoverageIndex.elected_family_year``), from the series holding that year. A place-keyed
-answer, and a role-bearing one the index elects no year for, serves the newest period any
-of its series reaches, from the series reaching it. A series whose
+states. Under `latest` for an answer with roles, the coverage index elects one year across all
+`StatVar` groups matching those facets and role bindings
+(`CoverageIndex.elected_family_year`). The answer serves groups with data in that
+year. Under `latest`, a place-keyed answer or an answer without an elected year uses the newest
+period any group reaches and serves the groups that reach it. An observation group whose
 stated facets end before the coverage window does also counts the points after its last
 one from the same source's estimates continuing it (``materialise.facets.continuation``),
-which the answer serves without stating their method. The StatVars are those
-the responding app states for the spec (``base.served_stat_vars``). StatVars and places
-listed twice count once. A non-role answer is counted from ``ctx.graph`` at each StatVar and
+which the answer serves without stating their method. The statistical variables are those
+the responding app states for the spec (``base.served_stat_vars``). statistical variables and places
+listed twice count once. A non-role answer is counted from ``ctx.graph`` at each `StatVar` and
 served place (``_served_places``). A role-bearing answer is counted from
-``ctx.coverage.snapshot()``, one series per StatVar and bound role tuple, as Search reads it.
-An answer served by a declared composite provenance, which no series carries, is the sum of
-its components' counts, each derived from the definition by the bound release's code index
-(``code_index.composites.component_identities``) and counted under its own table's provenance
-inside its own years, with an open role read within the population the component binds it
+``ctx.coverage.snapshot()``, one observation group per `StatVar` and bound role tuple, as Search reads it.
+For a declared composite provenance, sum
+its components' counts. The bound release's code index derives each component from the definition
+(``code_index.composites.component_identities``). Count each under its table's provenance
+inside its years, with an open role read within the population the component binds it
 to (``_counted_reads``).
 
-A role-bearing answer confirmed against another coverage stamp than the one the check reads
-(``coverage_stamp_mismatch``) holds or fails in a coverage build the check cannot read: on
-the base side it is unverifiable, so the gate never reads the base as a pass, and on the
-head side it is n/a, so a head minted on another build never reads as a regression. A part
+If the coverage stamp differs (`coverage_stamp_mismatch`), this check cannot verify
+the answer. A base mismatch cannot count as a baseline pass. A head mismatch is n/a
+and cannot count as a regression. A part
 the check cannot count is n/a, with the reason in the detail: a role-bearing answer mixing
 ``observationAbout`` with a flow role; a converted answer whose conversion left rows out of
-its count; a non-role answer with a partial preview whose planned places are not on the
-wire; a non-role answer naming no place at all; a non-role answer at whose places the
-graph holds no records, as at a region node; a requested window whose ``include`` holds a
-kind no read holds back (``unknown_window_include``); and a composite answer whose
+its count. A non-role answer with a partial preview whose planned places are not on the
+wire. A non-role answer naming no place at all. A non-role answer at whose places the
+graph has no records, as at a region node; a requested window whose ``include`` has a
+kind the read does not recognise as opt-in (``unknown_window_include``), and a composite answer whose
 components the code index cannot derive. A failed graph, coverage or members read
 (``base.READ_ERRORS``), a missing client, or no bound release to read a facet's dataset
 from, is an infrastructure result. Any other error propagates.
@@ -137,9 +136,9 @@ engine states over every planned series."""
 
 
 def _axis_admits(stated: _Stated | None, value: str | None) -> bool:
-    """Whether a facet carrying `value` on an axis is one the answer states it serves there.
+    """Whether a facet including `value` on an axis is one the answer states it serves there.
 
-    An axis stating a `ref` admits the facets carrying it, and an axis the answer omits
+    An axis stating a `ref` admits the facets including it, and an axis the answer omits
     admits the facets declaring no value on it. An axis stating `per_series` names no
     value, and a unit bound through the request form states the currency it converts to,
     so both admit every value.
@@ -165,10 +164,10 @@ def _axis_values(facet: object, dataset_of: _DatasetOf) -> tuple[str | None, ...
 def _stated_groups(
     facets: Sequence[Facet], stated: Mapping[str, _Stated], dataset_of: _DatasetOf
 ) -> dict[_FacetGroup, list[Facet]]:
-    """The facets of one series that `stated` admits on every axis (`_axis_admits`), by
+    """The facets of one observation group that `stated` admits on every axis (`_axis_admits`), by
     group. A group is one cadence of one provenance, measurement method and unit, since a
-    dispatch serves its series at one observation period (`materialise.group_facets.group_served`).
-    A series whose admitted facets form several groups is one the answer does not pin to a
+    dispatch serves one observation period per group (`materialise.group_facets.group_served`).
+    An observation group whose admitted facets form several groups is one the answer does not pin to a
     single group."""
     (cadence_of,) = cadences_by_member([facets])
     groups: dict[_FacetGroup, list[Facet]] = {}
@@ -184,9 +183,9 @@ def _stated_groups(
 
 
 def _group_points(group: Sequence[Facet], *, window: TimeWindow | None) -> int:
-    """The points one series serves from `group` inside `window`, one per distinct date
-    across the group's facets. Without a window, a group holding a facet whose dates are
-    incomplete counts each facet's observations."""
+    """The points one observation group serves from `group` inside `window`, one per distinct date
+    across the group's facets. Without a window, if a facet has observations and incomplete dates, sum the
+    observation counts of all facets in the group."""
     if window is None and any(
         f.obs_count > 0 and not (f.dates and f.dates_complete) for f in group
     ):
@@ -197,8 +196,8 @@ def _group_points(group: Sequence[Facet], *, window: TimeWindow | None) -> int:
 def _series_points(
     group: Sequence[Facet], facets: Sequence[Facet], *, window: TimeWindow | None
 ) -> int:
-    """The points one series serves from `group` (`_group_points`) and from the facets of
-    the series' `facets` continuing it past its last period inside `window`, chosen as the
+    """The points one observation group serves from `group` (`_group_points`) and from the facets of
+    the observation group's `facets` continuing it past its last period inside `window`, chosen as the
     engine and a mint choose them (`materialise.facets.continuation`, at the cadence of the
     group's lead facet). A continuing facet serves only its dates after the group's last
     period (`materialise.columnar.continuation_mask`). Both are read as their datasets'
@@ -232,8 +231,8 @@ def _series_points(
 
 
 def _group_latest(group: Sequence[Facet]) -> str | None:
-    """The newest period `group`'s facets state (`materialise.window.latest_period`), the
-    one a read of its series alone serves under `latest`."""
+    """The newest period `group`'s facets state (`materialise.window.latest_period`), which a read of that group alone serves
+    under `latest`."""
     return latest_period(f.latest_date or max(f.dates, default=None) for f in group)
 
 
@@ -248,14 +247,14 @@ def _add_totals(totals: int, other: int) -> int:
 
 
 def _latest_totals(series_latest: Sequence[Sequence[str | None]], window: TimeWindow | None) -> int:
-    """The totals a read's series give under `latest`, as a bitset, from each series'
-    stated groups' latest periods (`_group_latest`).
+    """Bitset of totals under `latest`, using the newest periods available to each
+    observation group under its facet selections (`_group_latest`).
 
-    The read serves one period, the newest its series' groups reach, and one point from
-    each series whose group reaches it (`materialise.window.latest_period`, the rule
-    `search.engine.retrieval.read_plan.PairPlan.served` applies). A series whose group ends
+    The read serves the newest period any group's facets reach, and one point from
+    each observation group whose selected facets reach it (`materialise.window.latest_period`, the rule
+    `search.engine.retrieval.read_plan.PairPlan.served` applies). An observation group whose selected facets end
     earlier serves nothing, and a period outside `window` gives nothing. Each period `p` a
-    group reaches is a branch: every series takes a group ending no later than `p`, and at
+    group reaches is a branch: every observation group takes a group ending no later than `p`, and at
     least one takes a group ending at it.
     """
     totals = 0
@@ -278,11 +277,11 @@ def _latest_totals(series_latest: Sequence[Sequence[str | None]], window: TimeWi
 def _elected_totals(
     series_groups: Sequence[Sequence[Sequence[Facet]]], year: int, window: TimeWindow | None
 ) -> int:
-    """The totals a read's series give under `latest` when the read serves the elected
-    `year`, as a bitset, from each series' stated groups.
+    """Bitset of totals under `latest` at the elected `year`, using each read group's
+    possible facet selections.
 
-    A series serves one point when its group holds a point in `year` and nothing
-    otherwise (`search.engine.retrieval.read_plan.PairPlan.served`), so a series left with
+    An observation group serves one point when its selected facets include a point in `year` and nothing
+    otherwise (`search.engine.retrieval.read_plan.PairPlan.served`), so an observation group left with
     several groups branches on each. A year outside `window` gives nothing.
     """
     if not in_window(str(year), window):
@@ -306,18 +305,17 @@ def _reachable_totals(
     elected: int | None,
     dataset_of: _DatasetOf,
 ) -> int | None:
-    """The totals the stated facets can give across `facets_by_series`, each series keyed by
-    its StatVar, as a bitset whose bit `t` is set when one stated group per series sums to
-    `t` observations, or None when the graph holds no facet for any series.
+    """Bitset of possible totals across `facets_by_series`. Bit `t` is set if one facet
+    selection per observation group sums to `t` points. Each group is keyed by its
+    `StatVar`. Return None when the graph supplies zero facets.
 
-    Each series serves the points of one stated group and of the estimates continuing it
-    (`_stated_groups`, `_series_points`), and nothing when no facet matches. A series
-    pinned to one group adds its points to every total, and a series left with several
+    Each observation group serves the points of one stated group and of the estimates continuing it
+    (`_stated_groups`, `_series_points`), and nothing when no facet matches. An observation group
+    pinned to one group adds its points to every total, and an observation group left with several
     groups branches into one total per group.
-    Under `latest` the read serves one period across every StatVar's series: the year
-    `elected` names (`_elected_totals`), or with none the newest period any series' groups
-    reach (`_latest_totals`). The set holds at most one bit per observation the largest
-    groups hold together.
+    Under `latest` the read serves one period across all groups: the year `elected`
+    names (`_elected_totals`), or the newest period any group reaches (`_latest_totals`). The set has at most one bit per observation the largest
+    groups contain in total.
     """
     if not any(facets for _sv, facets in facets_by_series):
         return None
@@ -353,7 +351,7 @@ def _nearest_total(totals: int, count: int) -> int:
 
 def _count_result(totals: int, expected_count: int) -> Result:
     """Score `expected_count` against the reachable total in `totals` nearest to it, within
-    5 percent."""
+    5 per cent."""
     observed = _nearest_total(totals, expected_count)
     reachable = totals.bit_count()
     nearest = f", nearest of {reachable} reachable totals" if reachable > 1 else ""
@@ -376,10 +374,9 @@ def _unchecked(reason: str, detail: str) -> Result:
 def _role_series_facets(
     stat_vars: Sequence[str], bound: BoundRoles, coverage: CoverageSnapshot
 ) -> list[tuple[str, list[Facet]]]:
-    """Each served role series' StatVar and facets from the coverage index, the series being
-    one StatVar at one recipient and one donor surviving `bound`, as the answer's read plan
-    serves them (`role_scope.pair_series`). A StatVar declaring no donor gives one series per
-    recipient."""
+    """Variable and coverage facets for each group served by the read plan
+    (`role_scope.pair_series`). Each group is one `StatVar` at a recipient and provider
+    that match `bound`. Without a provider role there is one group per recipient."""
     index = coverage.index
     per_pair = index.pair_facet_candidates(
         variables=stat_vars, bound=bound, pair_roles=("recipient", "donor")
@@ -396,7 +393,7 @@ def _stated_admits(
 ) -> Callable[[str, str], bool]:
     """Whether a coverage row's facet is one the answer states it serves on every axis
     (`_axis_admits`), given the row's variable and facet id, as `_stated_groups` admits
-    the facets of a series."""
+    the facets of an observation group."""
     metadata = coverage.index.facet_metadata
 
     def admits(_variable: str, facet_id: str) -> bool:
@@ -411,9 +408,9 @@ def _stated_admits(
 
 def _spec_warning_codes(response: Mapping[str, Any], spec_id: str, ctx: ScoreContext) -> set[str]:
     """The warning codes concerning the spec `spec_id`: those naming it in the envelope or
-    any part, and those naming no spec on a definite part carrying it. A part folded into an
+    any part, and those naming no spec on a definite part including it. A part folded into an
     earlier part's spec shares that part's warnings, and the other parts of a conjunction
-    keep their own."""
+    keep separate warnings."""
     at = "diagnostics.warnings[]"
     codes = {
         read_path(w, "code", ctx, at=at)
@@ -453,12 +450,11 @@ def _refs(items: list[Mapping[str, Any]] | None, path: str, at: str, ctx: ScoreC
 def _served_places(
     spec: SpecView, ctx: ScoreContext, *, preview_complete: bool
 ) -> list[str] | None:
-    """The places a non-role answer serves: those its observation series name when its
-    preview is complete, or else its resolved entities and the members of a place scope it
-    defaulted. A region answer names its member places only in its series, and an answer
-    naming no place only in its scope. A partial preview's series leave out places the
-    stated count includes, so when they name a place outside the entities and scope, as a
-    region answer's do, the planned places are not on the wire and this returns None."""
+    """Places a non-role answer serves. Use places listed in a complete preview when present.
+    Otherwise use resolved entities and any `observationAbout` scope members. A region
+    answer lists member places only in its observations, and an answer with no named
+    place lists them only in its scope. If a partial preview names a place outside
+    the entities and scope, the wire omits the full list and this returns None."""
     resolved = f"{spec.at}.resolved"
     series_at = f"{resolved}.observations.series[]"
     series_refs = [
@@ -480,14 +476,14 @@ def _served_places(
 
 
 class _UnknownInclude(ValueError):
-    """A requested window's `include` holding a value other than a list of held-back kinds."""
+    """A requested window's `include` has an invalid list of opt-in observation kinds."""
 
 
 _HELD_KINDS: frozenset[str] = frozenset(get_args(HeldKind.__value__))
 
 
 def _held_kinds(include: object) -> list[HeldKind] | None:
-    """A requested window document's `include` as held-back kinds; anything else raises
+    """A requested window document's `include` as a list of opt-in observation kinds. Anything else raises
     `_UnknownInclude` naming the value."""
     if include is None:
         return None
@@ -499,7 +495,7 @@ def _held_kinds(include: object) -> list[HeldKind] | None:
 def _coverage_window(spec: SpecView, ctx: ScoreContext) -> TimeWindow | None:
     """The coverage window's years with the opt-in of the requested window, which coverage
     states on the identity alone (`search.engine.retrieval.coverage.stated_window`), so a
-    range that opts in to projected years counts the projections continuing its series."""
+    range that opts in to projected years counts the projections continuing its observations."""
     start = spec.read("resolved.coverage.window.start_year", ctx)
     end = spec.read("resolved.coverage.window.end_year", ctx)
     if start is None and end is None:
@@ -510,7 +506,7 @@ def _coverage_window(spec: SpecView, ctx: ScoreContext) -> TimeWindow | None:
 
 @dataclass(frozen=True)
 class _CountedRead:
-    """One read an exact count sums: the served StatVars it counts, the facets it admits on
+    """One read an exact count sums: the served statistical variables it counts, the facets it admits on
     each axis, the window it counts inside, and the parties each coverage role it leaves open
     is read within: a composite component's population
     (`code_index.composites.ComponentIdentity.populations`), as Search reads it."""
@@ -529,11 +525,11 @@ def _counted_reads(
     ctx: ScoreContext,
 ) -> list[_CountedRead] | Result:
     """The reads an exact count sums: one read of `stat_vars` under `stated` inside `window`,
-    or, for an answer whose provenance facet names a declared composite, one read per
+    or, for an answer whose provenance facet identifies a declared composite, one read per
     component the bound release's code index derives from the definition
     (`code_index.composites.component_identities`, as Search and the Datasets mint derive
-    them). No graph series carries a composite's provenance, so each component reads the
-    served StatVars of its own family under its own table's provenance, inside the answer's
+    them). Graph observations use component provenances, so each component reads the
+    served statistical variables of its family under its table's provenance, inside the answer's
     window clipped to the component's, and within the population each open role binds. A
     composite whose components the index cannot derive, or a component whose family it does
     not decide, is n/a with the reason; an unbound release is an infrastructure result."""
@@ -665,7 +661,7 @@ def _exact(spec: SpecView, response: Mapping[str, Any], ctx: ScoreContext) -> Re
                 if latest
                 else None
             )
-            # Coverage holding no row of the bound tuples reaches a total of 0 alone.
+            # Without rows for the bound tuples, the only reachable total is zero.
             served_totals = _reachable_totals(
                 facets_by_series,
                 read.stated,
@@ -738,7 +734,7 @@ def _part(
 
 @register("materialisation", modal_only=True)
 def materialisation(case: Case, response: Mapping[str, Any], ctx: ScoreContext) -> Result:
-    """Every definite part's coverage holds in the graph or the coverage index. A pass or
+    """Check each definite part's coverage in the graph or coverage index. A pass or
     n/a keeps each part's count or reason in its detail. A ``definite`` or ``mixed`` block
     asserts the check (``cases.assertion_checks``), so a part pairing with no block reads
     unreached."""

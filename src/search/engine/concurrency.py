@@ -34,10 +34,10 @@ class RequestScope:
     awaits every unclaimed task. ``claim_withheld_read`` grants the request's one
     ``withheld_by_registry`` re-read. ``thread_permits`` bounds, at the same limit, the
     reads the request's worker threads run at once where they cannot take a permit of the
-    semaphore, since the part leg that starts them holds one. ``continuation_permits``
+    semaphore, since the part leg that starts them has one. ``continuation_permits``
     bounds, at the same limit, the resolves that settle a composite's continuation from its
     components' plans (`composite_answer.with_composite_plans`) inside a part leg
-    that holds a permit of the semaphore. Those resolves wait on no other permit, so a leg
+    that has a permit of the semaphore. Those resolves wait on no other permit, so a leg
     waiting on one cannot wait on itself.
     """
 
@@ -110,7 +110,7 @@ def bounded_semaphore() -> asyncio.Semaphore:
 def continuation_semaphore() -> asyncio.Semaphore:
     """Return the current request's limit on the composite continuation resolves its part
     legs run at once (`RequestScope.continuation_permits`). A part resolved outside any
-    request scope, as a direct pipeline call is, gets a bound of its own at the same limit,
+    request scope, as a direct pipeline call is, gets a separate semaphore with the same limit,
     so its resolves stay bounded and the call never raises."""
     scope = _scope.get()
     if scope is None:

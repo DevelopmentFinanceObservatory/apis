@@ -1,10 +1,10 @@
 """Read the quantity a variable phrase asks for in one small LLM call per part, before bind.
 
 The call sees the variable phrase, less the words that name the part's places, and the
-numbered StatVar denominators the shapes admitted on their measure and roles divide by. It says which form
+numbered `StatVar` denominators the shapes admitted on their measure and roles divide by. It says which form
 the phrase names and which denominator it divides by, quoting the words that name the base
 (`QuantityOutput`). It elects nothing. It runs before the admissibility form rule, which
-refuses on the form it states, and bind's own prompt and schema never carry the reading.
+refuses on the form it states, and bind's prompt and schema never include the reading.
 A call that fails or returns output that fails validation reads as a phrase that names
 neither, and marks the answer degraded (`read_stated_quantity`).
 """
@@ -115,7 +115,7 @@ async def read_stated_quantity(
     under bind's model settings. A call that fails or whose output fails validation
     (``LLMInfraError``) returns an output that names neither, with no usage, and notes the
     read as lost (`note_degraded_read`), so the response cache stores no answer read
-    without it. The prompt holds only the variable phrase and graph-sourced labels.
+    without it. The prompt has only the variable phrase and graph-sourced labels.
     """
     try:
         sampled = await generate_structured_async(

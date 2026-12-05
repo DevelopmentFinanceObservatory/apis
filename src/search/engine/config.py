@@ -3,7 +3,7 @@
 One ``SearchSettings`` object is built at import, so invalid values fail at
 startup. Consumers read fields through ``settings()`` at use time, allowing
 fixtures to replace the object and every caller to see the same settings.
-This module makes no LLM or graph calls.
+This module does not make any LLM or graph calls.
 """
 
 import functools
@@ -70,16 +70,16 @@ USER_AGENT: str = "dfo-apis (+https://github.com/DevelopmentFinanceObservatory/a
 # Parsed inputs raise ``request_invalid``. ``max_variables`` clamps with a warning.
 # Keeping these values out of the environment keeps model and capability caps aligned.
 SEARCH_MAX_PARTS: int = 6
-# Parts a parsed request may hold when every part names a `source_code`. Recall reads the
-# StatVars a code names in place of matching variable_text, so a code part is cheap: six took
+# Parsed-request part cap when every part names a `source_code`. Recall reads the
+# statistical variables a code names in place of matching variable_text, so a code part is cheap: six took
 # 1.0 s of server time on dfo-dev. Legs past `max_variable_concurrency` queue for a permit.
 # A request with any part lacking a code keeps SEARCH_MAX_PARTS.
 SEARCH_MAX_CODE_PARTS: int = 32
 SEARCH_MAX_PART_ENTITIES: int = 16
 SEARCH_MAX_VARIABLE_TEXT_CHARS: int = 200
 SEARCH_MAX_ENTITY_TEXT_CHARS: int = 128
-# Texts one stated-scope request may hold, duplicated as the Field literal in
-# search.models.stated_scope_door. Each text may hold up to `max_query_chars` characters.
+# Text cap per stated-scope request, duplicated as the Field literal in
+# search.models.stated_scope_door. Each text may have up to `max_query_chars` characters.
 SEARCH_MAX_STATED_SCOPE_TEXTS: int = 64
 SEARCH_MAX_ROLE_TEXT_CHARS: int = 64
 SEARCH_MAX_TIME_TEXT_CHARS: int = 100
@@ -110,7 +110,7 @@ SEARCH_MAX_UNIT_ALTERNATIVES: int = 10
 # Distinguishes an unset derived default from an explicit value.
 _UNSET_DERIVED_DEFAULT = -1
 
-# Connections the Jev client's one pool holds (`binders.jev_client._LIMITS`). Every Jev lane
+# Connection limit for the Jev client's pool (`binders.jev_client._LIMITS`). Every Jev lane
 # shares it, so the lanes' slots together stay below it (`_validate_bounds`).
 JEV_POOL_CONNECTIONS = 100
 
@@ -137,12 +137,12 @@ class SearchSettings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="SEARCH_", extra="forbid")
 
     # -- LLM ------------------------------------------------------------
-    # Concrete default ties local evaluation baselines to one model. CI pins its own value.
+    # Concrete default ties local evaluation baselines to one model. CI pins its value.
     engine_model: str = "gemini-3.5-flash-lite"
 
     # The binder that reads each part's stated quantity and elects its shape
     # (`search.engine.binders.configured_binder`): "gemini"; "jev", Jev with Gemini as its
-    # fallback on the `jev_traffic_pct` share of queries and Gemini on the rest; or
+    # fallback on the `jev_traffic_pct` share of queries and Gemini on the rest, or
     # "shadow", Gemini answering with Jev run beside it on `jev_shadow_sample` of calls. The
     # response cache keys each answer on the binder its request was routed to and its model.
     binder: Literal["gemini", "jev", "shadow"] = "gemini"
@@ -177,7 +177,7 @@ class SearchSettings(BaseSettings):
     # on this version.
     jev_model: str = "jev-1.13.0"
 
-    # TypeSafe API key. Reads unprefixed TYPESAFE_API_KEY, the SDK's own variable.
+    # TypeSafe API key. Reads unprefixed TYPESAFE_API_KEY, the SDK's variable.
     jev_api_key: SecretStr = Field(default=SecretStr(""), validation_alias="TYPESAFE_API_KEY")
 
     # Keys the `query_hmac` of the `resolve` log line. Empty leaves that field null.
@@ -197,7 +197,7 @@ class SearchSettings(BaseSettings):
     jev_max_concurrency: int = 64
 
     # Percent of queries, 0 to 100, `binder="jev"` routes to Jev, picked by a hash of the
-    # normalised query so a repeated query keeps its binder; the rest go to Gemini. Read only
+    # normalised query so a repeated query keeps its binder. The rest go to Gemini. Read only
     # under `binder="jev"`, where every query goes to Jev unless a partial rollout sets it
     # below 100.
     jev_traffic_pct: int = 100
@@ -212,14 +212,14 @@ class SearchSettings(BaseSettings):
 
     # Shadow calls, Jev and control alike, in flight per event loop; a sampled call made
     # while this many run goes unshadowed. Control calls take a Gemini pool of this many
-    # connections per event loop of their own (`clients.llm.detached`), so a control never
+    # connections per event loop, separate from the served pool (`clients.llm.detached`), so a control never
     # waits for a connection and never takes one from a served call.
     jev_shadow_max_inflight: int = 4
 
     # -- Studio router -----------------------------------------------------
     # Whether a raw_text request that sets `studio_routing` is routed to Studio
     # (`search.engine.studio_router`): "on" asks Jev beside the first parse and routes on
-    # its answer; "off" answers such a request as one without the field and asks Jev
+    # its answer. "off" answers such a request as one without the field and asks Jev
     # nothing, which turns routing off without a client deploy.
     studio_router: Literal["off", "on"] = "on"
 
@@ -229,7 +229,7 @@ class SearchSettings(BaseSettings):
     studio_router_auto: float = 0.6
     studio_router_offer: float = 0.3
 
-    # Router Jev requests in flight per event loop, on the router's own lane
+    # Router Jev requests in flight per event loop, on the router's lane
     # (`studio_router`). With `jev_max_concurrency` it stays below the Jev client's shared
     # pool (`JEV_POOL_CONNECTIONS`), so neither lane's calls wait in the pool, where a cut
     # call fails as `timeout` and counts against its breaker.
@@ -245,7 +245,7 @@ class SearchSettings(BaseSettings):
     # A matching token exempts trusted clients. Empty values omit the header.
     graph_token: str = ""
 
-    # The UN System Data Commons API root, which serves `undata/` dcids. It takes no token.
+    # The UN System Data Commons API root, which serves `undata/` dcids. It does not take any token.
     # Reads unprefixed UN_GRAPH_BASE_URL, like every other surface and the catalogue job.
     un_graph_base_url: str = Field(default=UN_BASE_URL, validation_alias=UN_BASE_URL_ENV)
 
@@ -283,14 +283,15 @@ class SearchSettings(BaseSettings):
     materialise_sdmx_cache_max_bytes: int = 64 * 1024 * 1024
     materialise_sdmx_cache_max_entry_bytes: int = 8 * 1024 * 1024
 
-    # Row cap per series of a materialise_preview read, separate from the broad-read and
-    # inline-display caps. A read of several series shares the cap times its series equally.
+    # A preview keeps up to this many rows per returned observation group. The raw
+    # fetch cap is this limit times the number of planned groups. Broad reads and
+    # inline display use separate caps.
     obs_preview_max_rows: int = 20_000
 
     # Open-axis discovery filters the release's coverage view without a member-count cap.
     # Its year floor and window-length cap are `search.scope_window.ScopeWindowSettings`.
     # region_max_members bounds alt-shape observation-facet prewarming.
-    # The options candidate probe passes its StatVar set to the facet read.
+    # The options candidate probe passes its `StatVar` set to the facet read.
     region_max_members: int = 700
 
     # -- Timeouts ------------------------------------------------------------
@@ -318,7 +319,7 @@ class SearchSettings(BaseSettings):
     # dfo-dev took 0.6 s at the median and 4.2 s at the 95th percentile. This budget would
     # have cut 5 of 47, slow walks over gendered or age-banded population shapes, which then
     # answer with no suggestion. A read cut by this budget notes no lost read, so those
-    # answers carry no warning, and no cache stores them.
+    # answers have no warning, and no cache stores them.
     nearest_real_budget_s: float = 3.0
 
     # Gemini HTTP timeout in seconds. genai expects milliseconds. This bounds each call so
@@ -356,7 +357,7 @@ class SearchSettings(BaseSettings):
     # Deadline from request start for a resubmit whose member walk reads the whole filtered
     # set (`resubmit_subject_ceiling`). The full read of a deep-root family such as
     # Person/count with gender=Female takes about 30 s on top of the capped walk, so 45 s
-    # leaves no room for grounding and observations. Every other resubmit keeps
+    # does not leave any room for grounding and observations. Every other resubmit keeps
     # request_timeout_s.
     resubmit_full_read_timeout_s: float = 90
 
@@ -376,7 +377,7 @@ class SearchSettings(BaseSettings):
     # the record it would add, with the binder's ratings, and answers as if it were absent.
     qualifier_coverage: Literal["log", "refuse"] = "refuse"
     # The probability below which a word the coverage readers leave unread beside no code
-    # is unread: the binder rates how likely the elected shape's series states what the
+    # is unread: the binder rates how likely the selected reading states what the
     # word names (`Binder.rate_words_stated`), and a word rated below it is a record. A
     # word rated at or above it, or not rated, reads as stated.
     stated_word_bar: float = Field(default=0.3, ge=0, le=1)
@@ -394,33 +395,33 @@ class SearchSettings(BaseSettings):
     resolve_target: str = "base_and_custom"
 
     # Timeout in seconds for the UN System Data Commons resolve, which starts beside ours in
-    # recall. It is the HTTP call's hard deadline; how long a part waits for it is
+    # recall. It is the HTTP call's hard deadline. How long a part waits for it is
     # un_first_pass_wait_s. The UN resolve measured p50 0.73 s and p95 0.98 s.
     # SEARCH_REQUEST_TIMEOUT_S still bounds the whole request.
     un_resolve_timeout_s: float = 3.0
 
     # How long a part waits for the UN leg, its resolve and the derivation of its shapes,
     # from the start of derivation, in seconds. The UN derivation runs beside ours, and only
-    # a part whose own pass ends no_data or answers on a pick its binder doubted waits for
+    # a part whose DFO pass returns `no_data` or answers on a pick its binder doubted waits for
     # it, or with un_on_first_menu one whose best shape is weak. Past it that part keeps our
-    # answer and carries un_system_unavailable. Run beside ours against the live UN
+    # answer and includes un_system_unavailable. Run beside ours against the live UN
     # deployment, ten queries' UN legs finished 0.89 to 1.57 s after derivation began; a
     # 1.0 s wait missed one of the ten. The `un_derive` log line gives each derivation's
     # time. Must be in (0, un_resolve_timeout_s].
     un_first_pass_wait_s: float = 1.5
 
-    # Whether our pass's menu also holds the UN leg's shapes, each meeting the same admission
-    # and its own pool's floor (`phase_intake._merge_un_pool`). Only a part whose best shape
+    # Whether our pass's menu also has the UN leg's shapes, each meeting the same admission
+    # and its pool's floor (`phase_intake._merge_un_pool`). Only a part whose best shape
     # scores below `phase_intake.UN_MERGE_WEAK_SCORE` takes them, waiting for the UN leg up
     # to un_first_pass_wait_s. The UN shapes take the seats ours leave (`seating.seat_menu`).
     # A part whose merged pass ends no_data still runs the UN pass, and one whose binder
-    # doubted its answer runs it over the UN shapes that took no seat on the menu.
+    # doubted its answer runs it over the UN shapes the menu did not select.
     un_on_first_menu: bool = False
 
     # Timeout in seconds for a definite answer's related-measures reads (`related`), which
     # start beside the answer's other post-election reads. Past it the answer states
     # related_measures as null. Three graph reads, two of them side by side, measured
-    # 0.5-0.8 s on dfo-dev. A cold read beside a heavy answer's own took up to 2 s, and this
+    # 0.5-0.8 s on dfo-dev. A cold read beside a heavy answer's took up to 2 s, and this
     # bound keeps that time from the answer.
     related_measures_timeout_s: float = 1.0
 
@@ -435,8 +436,8 @@ class SearchSettings(BaseSettings):
     # Scores below 0.65 are dropped. A query with no eligible shape returns variable_not_resolved.
     unknown_score_threshold: float = 0.65
 
-    # The same floor for shapes the UN System Data Commons resolver recalls, on its own
-    # scale. Its twins of our series score 0.69 to 0.91 against the same texts, and an
+    # The same floor for shapes the UN System Data Commons resolver recalls, independently
+    # scale. Its matches for the same variables score 0.69 to 0.91 against the same texts, and an
     # unrelated control tops at 0.53.
     un_unknown_score_threshold: float = 0.65
 
@@ -446,7 +447,7 @@ class SearchSettings(BaseSettings):
     relevance_threshold: float = 0.65
 
     # Scores between relevance_threshold and this value trigger RETRIEVAL_SCORE_WEAK, a
-    # warning that lowers confidence and sets no status.
+    # warning that lowers confidence and does not set any status.
     weak_score_threshold: float = 0.75
 
     # Maximum number of candidate specs returned in a CandidatesPart: the elected reading
@@ -500,7 +501,7 @@ class SearchSettings(BaseSettings):
     topic_expand_max_roots: int = 3
 
     # Each BFS level costs one batched node_arcs call, independent of frontier width.
-    # Four levels cover the deepest observed SDG chain: indicator Topic, series Topic,
+    # Four levels cover the deepest observed SDG chain: indicator Topic, associated variable Topic,
     # StatVarPeerGroup, then leaf StatisticalVariable (3 container hops).
     topic_expand_max_depth: int = TOPIC_EXPAND_MAX_DEPTH
 
@@ -514,7 +515,7 @@ class SearchSettings(BaseSettings):
     # with `entity_set_too_large`, and a resubmit over it is refused `request_invalid`.
     max_child_places: int = 256
 
-    # Sample size per shape family across unasserted axes. One asserting StatVar confirms an axis.
+    # Sample size per shape family across unasserted axes. One asserting `StatVar` confirms an axis.
     # Truncated pages may omit unconfirmed axes from slot_options. Posted keys remain valid.
     resubmit_axis_sample: int = 50
 
@@ -545,25 +546,25 @@ class SearchSettings(BaseSettings):
     arcs_cache_size: int = ARCS_CACHE_SIZE
 
     # LRU entries for node_observation_properties_batch, separate from the full-arc cache.
-    # It holds only live reads: the catalogue's arc tables answer the variables they hold.
+    # Only live reads use this cache. Mirrored variables use the catalogue's arc tables.
     obs_properties_cache_size: int = OBS_PROPERTIES_CACHE_SIZE
 
     # -- Response cache (process-wide, shared across requests) ------------------
     # Enable raw-text response caching. The deployed model/seed pin preserves behaviour.
     response_cache_enabled: bool = True
 
-    # Exact serialized response bytes retained before LRU eviction. The cache stores encoded bytes.
+    # Exact serialised response bytes retained before LRU eviction. The cache stores encoded bytes.
     response_cache_max_bytes: int = 64 * 1024 * 1024
 
     # Oversized responses are served without storage, protecting other entries from eviction.
     response_cache_max_entry_bytes: int = 2 * 1024 * 1024
 
-    # Bytes of resubmitted identity regions the part memo holds, in total and per region, each
-    # region weighed by the heap it holds (`response_cache_memo.region_bytes`). 0 disables
+    # Bytes used by the part memo for resubmitted identity regions, in total and per region.
+    # Measure each region by its heap usage (`response_cache_memo.region_bytes`). 0 disables
     # the memo, which also follows response_cache_enabled. A region over the per-region cap
     # is served and not kept, so one large part cannot evict the rest. On the dev graph a
     # subject-only part weighs 0.07 to 4.4 MB, most of it its family's arcs, so the total
-    # holds about 15 to 900 parts. A role-bearing CRS part of 3,687 served members weighs
+    # budget fits about 15 to 900 parts. A role-bearing CRS part of 3,687 served members weighs
     # about 75 MB, most of it its members' arcs, specs, read plans and option facts, so
     # such a part is served and not kept.
     response_cache_memo_max_bytes: int = Field(default=64 * 1024 * 1024, ge=0)
@@ -573,7 +574,7 @@ class SearchSettings(BaseSettings):
     # Defaults on, like response_cache_enabled.
     options_population_cache_enabled: bool = True
 
-    # Maximum distinct (identity.shape, identity.slots) populations held before LRU eviction.
+    # Maximum distinct (identity.shape, identity.slots) populations cached before LRU eviction.
     options_population_cache_max_entries: int = Field(default=256, ge=1)
 
     # Dedicated workers and non-blocking gate keep place prefetch off asyncio's shared executor.
@@ -585,10 +586,10 @@ class SearchSettings(BaseSettings):
     # A hit skips response building.
     options_response_cache_enabled: bool = True
 
-    # Maximum distinct options-response keys held before LRU eviction.
+    # Maximum distinct options-response keys cached before LRU eviction.
     options_response_cache_max_entries: int = Field(default=512, ge=1)
 
-    # LLM memo lifetime. Cached answers carry no graph-generation stamp.
+    # LLM memo lifetime. Cached answers have no graph-generation stamp.
     llm_memo_ttl_s: float = 3600
 
     # Exact retained JSON-byte cap before LRU eviction. 0 disables memoisation.
@@ -598,7 +599,7 @@ class SearchSettings(BaseSettings):
     llm_memo_max_entry_bytes: int = 256 * 1024
 
     # Where extract() keeps the model's reading of each query: `off`, `memory` (an in-process
-    # LRU with no TTL) or `file:<path>` (JSON lines a later run replays). Keys hold the extract
+    # LRU with no TTL) or `file:<path>` (JSON lines a later run replays). Keys have the extract
     # prompt and schema, so an edit to either reads afresh.
     extract_store: str = "memory"
 
@@ -615,14 +616,14 @@ class SearchSettings(BaseSettings):
     node_arc_call_concurrency: int = 16
 
     # Process-wide cap on node-arc batch POSTs, including halving retries.
-    # Node label/type reads are outside this bound. Each batch POST holds one permit.
+    # Node label/type reads are outside this bound. Each batch POST has one permit.
     # Must be at least node_arc_call_concurrency.
     node_arc_total_concurrency: int = 32
 
     # Process-wide cap for materialise facet-probe POSTs. Also limits each call's worker pool.
     facet_probe_total_concurrency: int = 8
 
-    # -- Recall quality, acronym canonicalization, and relevance floor --------
+    # -- Recall quality, acronym canonicalisation, and relevance floor --------
     # Expand the code index's variable aliases before bare-variable detection. Other fields
     # keep their input.
     acronym_canonicalize: bool = True
@@ -748,7 +749,7 @@ class SearchSettings(BaseSettings):
         `GET /api/search/json-schema` serves (`search.engine.schema.schema_payload`,
         without annotations), so a wire change or a config
         change mints a new token while repeated boots of the identical config
-        agree on the same one. The running image's own commit sha is excluded
+        agree on the same one. The running image's commit sha is excluded
         from this hash, so a rebuild with no behaviour change mints no new
         token.
         """
@@ -813,7 +814,7 @@ class SearchSettings(BaseSettings):
             )
 
     def _validate_score_and_candidate_bounds(self) -> None:
-        """Score thresholds and the resolved-StatVar/candidate/variable/entity ceilings."""
+        """Score thresholds and the resolved-`StatVar`/candidate/variable/entity ceilings."""
         if not (0 < self.relevance_threshold <= 1):
             raise ValueError(
                 f"SEARCH_RELEVANCE_THRESHOLD must be in (0, 1]; got {self.relevance_threshold!r}"
@@ -1118,7 +1119,7 @@ _SETTINGS: SearchSettings = SearchSettings()
 def settings() -> SearchSettings:
     """Return the process-wide SearchSettings object.
 
-    Constructed once at import (`_SETTINGS` above); a test fixture installs a
+    Constructed once at import (`_SETTINGS` above). A test fixture installs a
     different constructed instance for its duration via
     `monkeypatch.setattr(search.engine.config, "_SETTINGS", SearchSettings(...))`.
     """

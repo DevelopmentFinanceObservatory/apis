@@ -138,7 +138,7 @@ logger = logging.getLogger(__name__)
 _ROLE_SCOPE_MAX_NAMED_LABELS = 3
 
 # A request runs at most `SEARCH_MAX_VARIABLE_CONCURRENCY` (8) parts at once, and each part
-# holds one worker for its label read, so 16 workers serve two requests at full fan-out.
+# has one worker for its label read, so 16 workers serve two requests at full fan-out.
 _LABEL_WORKERS: Final[int] = 16
 _LABEL_POOL: Final = ThreadPoolExecutor(
     max_workers=_LABEL_WORKERS, thread_name_prefix="grounding-labels"
@@ -225,7 +225,7 @@ def _grade_confidence(
     rival: bool = False,
     sole_reading: bool = False,
 ) -> Confidence:
-    """Grade a reading's confidence. Scores set no status (`status_rule`); they reach
+    """Grade a reading's confidence. Scores do not set any status (`status_rule`). They reach
     confidence only here.
 
     Unavailable data is low. A reading with data that is the only admissible reading with
@@ -282,7 +282,7 @@ def _place_confidence(
 def _shape_with_taxonomy(shape: ShapeDraft) -> ShapeDraft:
     """Fill missing slot taxonomy from pre-bind member facts.
 
-    Exact posted sets use their own arcs. `index_carries_shape` controls whether slot options
+    Exact posted sets use their arcs. `index_carries_shape` controls whether slot options
     use level-scoped index menus. `five_tuple_member_facts` reports no index source for an
     exact posted set, so reusing it would flatten a resubmit's "how" menus. The taxonomy
     values come from every index row of the five-tuple, across datasets.
@@ -312,17 +312,17 @@ NO_ROLE_NAMES: AxisRoleNames = MappingProxyType({})
 
 
 def _role_noun(axis: EntityRoleKey, role_names: AxisRoleNames) -> str:
-    """The noun of the role `role_names` holds on `axis`, the one its frame column is named
+    """The noun of the role `role_names` uses on `axis`, the one its frame column is named
     by (`dfo_platform.columns.role_noun`), such as "agency" for `financingExtender`, or the
-    axis's generic noun where `role_names` holds no role on it."""
+    axis's generic noun where `role_names` has no role on it."""
     role = role_names.get(axis)
     return axis_noun(axis) if role is None else role_noun(role)
 
 
 def axis_role_names(mat: Materialised) -> AxisRoleNames:
-    """The role `mat`'s StatVars declare on each flow axis, read from the first of them with
+    """The role `mat`'s statistical variables declare on each flow axis, read from the first of them with
     member facts (elected members share one role signature), with the discovered scope's
-    role on its axis. Empty where `mat` carries neither."""
+    role on its axis. Empty where `mat` includes neither."""
     names: dict[str, str] = {}
     facts = mat.member_facts or {}
     member = next((facts[sv] for sv in mat.sv_dcids if sv in facts), None)
@@ -378,7 +378,7 @@ def role_scope_defaulted_message(
     role_names: AxisRoleNames = NO_ROLE_NAMES,
 ) -> str:
     """Build the defaulted-scope warning on open `axis` with member count and any bound
-    opposite-role entities, naming each axis by the noun of the role `role_names` holds on
+    opposite-role entities, naming each axis by the noun of the role `role_names` uses on
     it (`axis_role_names`), the noun its frame column is named by.
 
     `member_count` is how many members of the open axis the materialised read plan serves
@@ -387,7 +387,7 @@ def role_scope_defaulted_message(
     apart from the parties. `member_count` is None for a
     response whose answers serve different members, which the warning then counts as every
     member with data. Use `from` when
-    destination is discovered, otherwise `to`. Spell out up to three labels; for four or
+    destination is discovered, otherwise `to`. Spell out up to three labels. For four or
     more, report the count and opposite-axis noun without label lookup. `label_of` returns
     labels in the input order.
     """
@@ -413,7 +413,7 @@ def role_scope_defaulted_message(
 
 
 def role_scope_defaulted_warning(axis: EntityRoleKey, message: str) -> Warning:
-    """The `role_scope_defaulted` warning on open `axis` stating `message`, carrying its axis
+    """The `role_scope_defaulted` warning on open `axis` stating `message`, including its axis
     in `params`, by which a composite counts the warning it states in place of the table's
     (`scope.composite.CompositeMint.role_scope_warnings`)."""
     return Warning(
@@ -425,7 +425,7 @@ def role_scope_defaulted_message_for_axis(
     axis: EntityRoleKey, role_names: AxisRoleNames = NO_ROLE_NAMES
 ) -> str:
     """Build the unqualified warning for an open axis, named by the noun of the role
-    `role_names` holds on it.
+    `role_names` uses on it.
 
     This path has no discovered scope or member count.
     """
@@ -436,7 +436,7 @@ def memoised_labels(
     label_of: Callable[[Sequence[str]], Sequence[str]],
 ) -> Callable[[Sequence[str]], Sequence[str]]:
     """`label_of` reading each list of dcids once, so a warning restated after the facet
-    filter (`restate_role_scope_warnings`) makes no second label request."""
+    filter (`restate_role_scope_warnings`) does not make any second label request."""
     cache: dict[tuple[str, ...], Sequence[str]] = {}
 
     def lookup(dcids: Sequence[str]) -> Sequence[str]:
@@ -500,7 +500,7 @@ def role_scope_defaulted_warnings(
                 )
             )
         if mat.also_defaulted_axis is not None and mat.also_defaulted_axis not in unnamed_wholes:
-            # Both flow axes were unbound. The axis above is the one actually
+            # Both flow axes were unbound. The axis above is the one
             # discovered, and this companion axis defaulted right alongside it.
             warnings.append(
                 role_scope_defaulted_warning(
@@ -523,7 +523,7 @@ def _scope_party_split(
 ) -> PartySplit:
     """`members`, the members of the open `role`, as the warning counts them: split into
     parties and residual members by `enrichment.party_split` on the role's axis
-    (`role_key_axis`), read in the datasets that publish `mat`'s StatVars, totals left
+    (`role_key_axis`), read in the datasets that publish `mat`'s statistical variables, totals left
     out."""
     index = get_index()
     axis = role_key_axis(role)
@@ -554,9 +554,9 @@ def restate_role_scope_warnings(
     response restates it once its candidates are grounded and again once they are
     filtered. One keyed to a flagged match or a suggestion beside the answer speaks for that
     reading and stands. The restated warning keeps its position, and `label_of`, the
-    memoised lookup that built it (`memoised_labels`), makes no new request.
+    memoised lookup that built it (`memoised_labels`), does not make any new request.
 
-    An empty `members` is an answer that lists no member on the axis: it covers none, so
+    An empty `members` is an answer that does not list any member on the axis: it covers none, so
     the warning is removed. An axis in `unnamed_wholes` built no warning
     (`role_scope_defaulted_warnings`), so there is none to restate."""
     if (
@@ -598,10 +598,10 @@ def carrier_flag_warnings(
     role_names: AxisRoleNames = NO_ROLE_NAMES,
 ) -> list[Warning]:
     """Build one warning per true carrier flag, the open origin's named by the noun of the
-    role `role_names` holds on it.
+    role `role_names` uses on it.
 
     Candidate callers fold flags across alternatives before calling. A warning describes
-    the answer even when several candidates carry the same condition.
+    the answer even when several candidates include the same condition.
     """
     warnings: list[Warning] = []
     if role_declaration_unverified:
@@ -614,7 +614,7 @@ def carrier_flag_warnings(
         )
     if open_origin_defaulted:
         # role_scope_defaulted_warnings' bound-destination arm, the same text
-        # a definite answer carries for this state. That builder reads the
+        # a definite answer includes for this state. That builder reads the
         # whole Materialised and would re-run its discovered-scope arm's label
         # read for every alternate. This arm needs neither.
         warnings.append(
@@ -703,7 +703,7 @@ def _ground_answer_lookup(
 ) -> _GroundingLookup:
     """Batch every graph-label lookup needed by grounding.
 
-    Collect distinct ids across shapes, slots, StatVars, roles, and options for one
+    Collect distinct ids across shapes, slots, statistical variables, roles, and options for one
     `node_labels_batch` call. Missing graph labels fall back to code-index labels.
     Sources join no batch: each is named by `refs.provenance_labels`.
     Index-sourced taxonomies offer a bound code's children and its parent, or, for a bound
@@ -711,8 +711,8 @@ def _ground_answer_lookup(
     slots and bound sets offer each root and its children. Deeper levels are excluded from
     the lookup.
     A slot gets an index-sourced menu only when a dataset that can serve the family
-    `bindings`, the roles' keys and `open_axes` state publishes a row carrying its property
-    (`code_index.members.offers_slot`), so a table without the slot's code system offers no
+    `bindings`, the roles' keys and `open_axes` state publishes a row including its property
+    (`code_index.members.offers_slot`), so a table without the slot's code system does not offer any
     menu when it is the one that serves.
     Sources are the citable provenance ids of the facets `plan` serves (`cited_facets`), and
     the methods and units `facets.answer_facets` reports join the batch
@@ -954,11 +954,11 @@ def _ground_entities_and_sources(
     graph: EngineGraphClient,
     query_entity_text_by_dcid: Mapping[str, str],
 ) -> tuple[list[GraphRef], list, list[ProvenanceRef], list[Warning]]:
-    """Build StatVar, entity, and source refs from batched labels. The entities' types are
+    """Build `StatVar`, entity, and source refs from batched labels. The entities' types are
     read in one batch beside the label lookup (`_ground_answer_lookup`), and the labels of
     the distinct types in one more.
 
-    Every StatVar in `sv_dcids` is a member the answer serves, so one with no graph label
+    Every `StatVar` in `sv_dcids` is a member the answer serves, so one with no graph label
     keeps a dcid-echo ref, as a no-data answer's elected members do
     (`state._elected_stat_vars`). Dropping it would leave the answer reading a member it
     does not list, and a definite answer whose only member has no label listing none. A
@@ -985,7 +985,7 @@ def _ground_entities_and_sources(
         if query_text := query_entity_text_by_dcid.get(dcid):
             entity_ref = GraphRef(ref=dcid, label=query_text)
 
-        # A type the graph gives no label keeps a dcid-echo ref.
+        # A type the graph does not give any label keeps a dcid-echo ref.
         node_type = node_types.get(dcid)
         entity_type_ref = (
             GraphRef(ref=node_type, label=type_labels.get(node_type) or node_type)
@@ -1083,7 +1083,7 @@ def _build_entity(
     """Build a grounded Entity from a role key.
 
     "observationAbout" builds a plain EntityRoleSubject. "origin" and
-    "destination" carry the role-bearing shape's own axis. Declared role
+    "destination" include the role-bearing shape's axis. Declared role
     labels remain presentation data, while identity reads Entity.role.axis.
     """
     if role == "observationAbout":
@@ -1114,9 +1114,9 @@ def build_identity_entities(
 
 @dataclasses.dataclass(slots=True, frozen=True, kw_only=True)
 class _RelaxationProbeContext:
-    """Request-scoped inputs _suggest_nearest_real's own per-binding relaxation
+    """Request-scoped inputs _suggest_nearest_real's per-binding relaxation
     probe (_relaxed_binding_suggestion) reads on every loop iteration. It is
-    immutable after construction and carries every _suggest_nearest_real parameter its probe
+    immutable after construction and includes every _suggest_nearest_real parameter its probe
     needs except the per-iteration `relaxed` bindings and `relaxation` record,
     which the loop passes alongside this context.
     """
@@ -1127,7 +1127,7 @@ class _RelaxationProbeContext:
     # The original answer's place context and the request's presence read.
     place: PlaceContext
     # The original answer's places before its place sets settled. A relaxation settles
-    # them on its own read. `None` when the answer's context is all there is to read in.
+    # them on its read. `None` when the answer's context is all there is to read in.
     unsettled: UnsettledPlace | None
     presence: ConsultedPresence | None
     date_request: DateRequest | None
@@ -1160,7 +1160,7 @@ class _RelaxationProbeContext:
 
 @dataclasses.dataclass(slots=True, frozen=True)
 class SuggestionRead:
-    """What a nearest-real suggestion is read over: its read plan, its own place context,
+    """What a nearest-real suggestion is read over: its read plan, its place context,
     the original answer's context settled on the suggestion's result
     (`PlaceContext.settled`), as a resubmit of the suggestion settles it, and its members'
     facts (`Materialised.member_facts`), which label its preview rows."""
@@ -1169,9 +1169,9 @@ class SuggestionRead:
     place: PlaceContext
     member_facts: Mapping[str, MemberFacts] | None
     # Whether the suggestion is minted as a composite (`reading.decide_read_scope`), whose
-    # rows are its components', not the table this read holds.
+    # rows are its components', not the table this read contains.
     composite: bool = False
-    # The suggestion's own warnings, keyed to its spec_id (`reading.ReadScope.warnings`).
+    # The suggestion's warnings, keyed to its spec_id (`reading.ReadScope.warnings`).
     warnings: tuple[Warning, ...] = ()
 
 
@@ -1180,7 +1180,7 @@ def _relaxation_place(
 ) -> PlaceContext | UnsettledPlace:
     """The places a relaxed query answered through `shape` is read in. These are the original
     answer's places before its sets settled, set to `shape`, so the relaxation settles them
-    on its own read. Where a walk turns the shape from role-bearing to subject-only, or the
+    on its read. Where a walk turns the shape from role-bearing to subject-only, or the
     reverse, the assignment describes another kind of shape, and the places are the original
     answer's context."""
     unsettled = ctx.unsettled
@@ -1200,7 +1200,7 @@ def _relaxation_places(place: PlaceContext) -> list[str]:
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class _WalkedRelaxation:
-    """The shape a relaxed query answers with, and whether its own member walk ran and
+    """The shape a relaxed query answers with, and whether its member walk ran and
     settled nothing."""
 
     shape: ShapeDraft
@@ -1213,8 +1213,8 @@ def _walked_relaxations(
 ) -> list[_WalkedRelaxation | None]:
     """The shape each relaxed query answers with, in order: `ctx.shape_draft` narrowed to the
     family the mint's walk settles for that query (`elected_role_class_shape`), as the
-    relaxed query's first answer narrows its own. The answer's shape holds the family its
-    own bindings walked, which a relaxed binding widens. Every relaxation is walked, side by
+    relaxed query's first answer narrows the query. The answer's shape has the family its
+    bindings traversed, which a relaxed binding widens. Every relaxation is walked, side by
     side, so the no-data path waits for one walk however many relaxations there are, and
     the caller then probes them in order. A walk that settles
     nothing leaves the shape's members to answer and marks the relaxation `unverified`, as
@@ -1223,7 +1223,7 @@ def _walked_relaxations(
     suggestion. Without `ctx.role_class_walks` every relaxation answers with
     `ctx.shape_draft` and is not marked: the code index decides the relaxed query's members
     exactly when it decides the answer's, since relaxing a binding keeps its slot, so the
-    answer's own reading of its members, and its warning, stand for the relaxation's."""
+    answer's reading of its members, and its warning, stand for the relaxation's."""
     walks = ctx.role_class_walks
     if walks is None or not relaxations:
         return [_WalkedRelaxation(ctx.shape_draft, unverified=False)] * len(relaxations)
@@ -1266,9 +1266,9 @@ def _relaxations_presence(
 ) -> ConsultedPresence | None:
     """The presence the relaxations of a default-scoped answer are probed over: `ctx.presence`
     topped up, in one presence read (`place.read_default_presence`), with what each relaxation's
-    resolve, its shape under its relaxed bindings, reads at its own scope and `ctx.presence` lacks
+    resolve, its shape under its relaxed bindings, reads at its scope and `ctx.presence` lacks
     (`TakerStatVars.covered`). A walk can widen a relaxation's family past the members the request's
-    read covered, and a relaxed binding can widen a held family's served members. The read consults
+    read covered, and a relaxed binding can widen a family's served members. The read consults
     the members each relaxation's resolve serves (`TakerStatVars.served`), whose scopes its
     suggestion's reading takes, and probes the rest. Off a default scope, or with every member
     covered and none it consults unsettled (`ConsultedPresence.lacks`), `ctx.presence` itself. A
@@ -1323,15 +1323,15 @@ def _relaxed_binding_suggestion(
     relaxation: Relaxation,
     walked: WalkedMembers | None = None,
 ) -> tuple[NearestRealSpec | None, SuggestionRead | None, list[Warning] | None, Warning | None]:
-    """Try one relaxed binding over `shape`, the shape its own query answers with
+    """Try one relaxed binding over `shape`, the shape its query answers with
     (`_walked_relaxations`), and return `(suggestion, what it is read over,
     ground_warnings, probe_warning)`. `walked` is what the mint states of the members that
     query's walk settled.
 
-    No data, no StatVars, places over the bound on the places a Spec binds
-    (`PlaceSetTooLargeError`), or any exception returns no suggestion. Ground warnings are None
+    No data, no statistical variables, places over the bound on the places a Spec binds
+    (`PlaceSetTooLargeError`), or any exception does not return any suggestion. Ground warnings are None
     until grounding runs. Probe warnings report option-coverage failures, from a probe over
-    the suggestion's own places. This optional no-data probe fails open and leaves the
+    the suggestion's places. This optional no-data probe fails open and leaves the
     resolved response intact.
     """
     from search.engine.region.place_context import settle_sets, settled_shape, with_where
@@ -1350,7 +1350,7 @@ def _relaxed_binding_suggestion(
     def read(
         read_at: PlaceContext, facet_batch: FacetBatch | None, read_binding: ReadBinding
     ) -> object:
-        """The relaxed query's own resolve at `read_at`, the context the provider reading the
+        """The relaxed query's resolve at `read_at`, the context the provider reading the
         relaxed bindings elect reads in (`reading.ElectedReads`), as the answer's read does:
         a composite reads within its population, binding its totals on the axes the part
         leaves out (`reading.ReadBinding`), where a standard shape resolves as the standard route
@@ -1446,7 +1446,7 @@ def _relaxed_binding_suggestion(
                 member_facts=mat.member_facts or {},
             )
 
-            # Count the admitted population, not only the elected StatVars. `build_spec`
+            # Count the admitted population, not only the elected statistical variables. `build_spec`
             # restates it as the family's where it states the mint's family digest.
             shape_model = build_shape_model(
                 shape,
@@ -1598,7 +1598,7 @@ def _relaxed_binding_suggestion(
                 entities=entities_list,
                 coverage=mat.coverage,
                 plan=mat.read_plan,
-                # The relaxed query's own answer states this headline and these axes.
+                # The relaxed query's answer states this headline and these axes.
                 headline=mat.headline,
                 open_axis_facts=open_axis_facts,
                 coverage_index=ctx.coverage.index,
@@ -1627,7 +1627,7 @@ def _relaxed_binding_suggestion(
                 walked=walked,
             )
             spec = apply_declaration_version(spec, relaxed)
-            # A suggestion minted as a composite counts its own read's defaulted scope over
+            # A suggestion minted as a composite counts its read's defaulted scope over
             # the composite's parties (`ReadScope.warnings`), and no other suggestion does.
             labels = {entity.ref: entity.label or entity.ref for entity in spec.resolved.entities}
             defaulted = (
@@ -1702,21 +1702,21 @@ def _suggest_nearest_real(
     through that `ConsultedPresence`, so a countries fallback this request alone took that
     shapes a suggestion keeps the answer out of the response cache.
 
-    Runs synchronously on the no-observations path. Every relaxation first walks its own
+    Runs synchronously on the no-observations path. Every relaxation first walks its
     members with `role_class_walks`, all in one round, as the relaxed query's first answer
     does (`_walked_relaxations`), and is then probed in query order, in `place`, the
     original answer's place context, until `n_max` suggestions are found. With `unsettled`,
     the original answer's places before its place sets settled, each relaxation settles
-    them on its own read (`_relaxation_place`), so it binds a set's node where its own
-    StatVars hold data there. A role-bearing shape confirms it against coverage at the
+    them from its read (`_relaxation_place`). It binds a set's node when the relaxed
+    shape has data at that node. A role-bearing shape confirms it against coverage at the
     context's probe places (else its observation destination) and origins; a standard shape resolves it through
     `standard.standard_resolve` over the context's entities and probe places, or `presence`
     on a default scope. The request's presence read covers every recalled member, so the
-    relaxed queries read no scope beside the walks; one read after them adds the members
+    relaxed queries read no scope beside the walks. One read after them adds the members
     the walks add (`_relaxations_presence`). A suggestion is what the standard route
     answers: a placeless shape's relaxation is probed over the default scope of the members
-    it admits and settled on the StatVars it serves, as a resubmit of the suggestion is.
-    Each suggestion is read over its own settled context (`SuggestionRead.place`). A
+    it admits and settled on the statistical variables it serves, as a resubmit of the suggestion is.
+    Each suggestion is read over its settled context (`SuggestionRead.place`). A
     suggestion whose walk settled nothing adds `membership_unverified`, as that first answer
     warns it. Each probe uses `deadline`. The walks, the presence read and the suggestions
     run under the nearest-real budget (`nearest_real_budget_s`,
@@ -1742,7 +1742,7 @@ def _suggest_nearest_real(
     population the reading binds, as the part's answer does. A suggestion whose scope
     compiles to a composite is minted as it, under `request_catalogue`
     (`reading.decide_read_scope`, `spec_build.build_spec`), with no table preview
-    (`SuggestionRead.composite`). Each suggestion carries its own reading's warnings keyed
+    (`SuggestionRead.composite`). Each suggestion includes its reading's warnings keyed
     to its spec_id (`SuggestionRead.warnings`). These are a composite's
     `role_scope_defaulted` count over its parties and the `bilateral_reading_unavailable` of
     a reading the bilateral default could not reach.
@@ -1785,7 +1785,7 @@ def _suggest_nearest_real(
     # The shared role map produces the same label warning on every iteration. Include it once.
     _entity_warnings: list[Warning] | None = None
 
-    # Relax StatVar constraints only. The suggestion keeps its requested entity.
+    # Relax `StatVar` constraints only. The suggestion keeps its requested entity.
     relaxations: list[tuple[list[SlotBindingDraft], Relaxation]] = (
         [] if level is None else [(list(bindings), level[1])]
     )

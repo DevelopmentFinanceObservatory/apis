@@ -21,14 +21,11 @@ from .base import StrictModel
 from .grammar import HeldKind
 from .vocab import _FACET_AXIS_SCHEMA_VERSION, SCHEMA_VERSION, RoleAxis
 
-# ---------------------------------------------------------------------------
-# BaseIdentity mirrors the identity core's wire schema. It is the document
-# ``build_spec_identity`` hashes and returns verbatim, separate from the richer
-# engine response models.
-# ---------------------------------------------------------------------------
+# `BaseIdentity` follows the identity core wire schema. `build_spec_identity`
+# hashes it and returns it verbatim, alongside the richer engine response models.
 
 # Mirror the identity core's role and facet-axis sets so unsupported names
-# fail Pydantic validation. Keep every known axis here; BaseIdentity's
+# fail Pydantic validation. Keep every known axis here. BaseIdentity's
 # validator distinguishes published axes from those requiring a newer schema version.
 _IDENTITY_FACET_AXES = frozenset(_FACET_AXIS_SCHEMA_VERSION)
 _IDENTITY_ENTITY_ROLE_KEYS = frozenset({"observationAbout", "origin", "destination"})
@@ -229,7 +226,7 @@ class IdentityFacetValueAbsent(StrictModel):
     def __get_pydantic_json_schema__(
         cls, core_schema: CoreSchema, handler: GetJsonSchemaHandler
     ) -> JsonSchemaValue:
-        # The serializer only restores the `ref` that `exclude_none` strips, so the
+        # The serialiser only restores the `ref` that `exclude_none` strips, so the
         # validation schema describes the output too, and BaseIdentity keeps one
         # OpenAPI component rather than an -Input/-Output pair.
         if handler.mode == "serialization":
@@ -493,7 +490,7 @@ def _validate_facet_axis_names(data: Any) -> Any:
     """Validate facet axes before binding and after-model validation in both identity doors.
 
     A known axis requiring a newer schema raises ``facet_axis_higher_schema_version``
-    (HTTP 422); an unknown axis raises ``ValueError`` (HTTP 400). This ordering prevents a
+    (HTTP 422). An unknown axis raises ``ValueError`` (HTTP 400). This ordering prevents a
     malformed binding from hiding a higher-version axis error.
     """
     if not isinstance(data, dict):

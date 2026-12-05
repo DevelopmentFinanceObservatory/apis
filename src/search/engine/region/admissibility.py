@@ -7,46 +7,46 @@ at the first that refuses it, so a shape refused on a pinned part passed every o
 
 1. measure class: a shape whose population type names another measure class than the
    question (prevalence, incidence, mortality) measures something else
-   (``variable_not_resolved``);
-2. roles: a subject-only shape cannot hold both flow ends a question names, a
+   (``variable_not_resolved``).
+2. roles: a subject-only shape cannot have both flow ends a question names, a
    role-bearing shape that declares no role on an axis the question needs cannot place it,
-   a one-way series whose declared side is not an axis the question needs reads the other
+   a one-way indicator whose declared side is not an axis the question needs reads the other
    end of the flow, and a ratio whose declared base axis is not an axis the question needs
    divides by the other party's total, as DAC2a's ODA per capita of the recipient for
-   "ODA per capita from Norway" (``role_incompatible``; `place_roles.lacks_query_axis`);
+   "ODA per capita from Norway" (``role_incompatible``. `place_roles.lacks_query_axis`).
 3. form: every normalisation form the question names must be honoured, a form a wording
    pattern names or, where none does, the one the quantity read's model states
    (`phase_rank_bind._read_stated_quantity`; `quantity.serves_every_form`;
    ``denominator_not_available``, pinned part `form`);
-4. named measure: a name of measure nouns the question holds, by a label, an
+4. named measure: a name of measure nouns in the question, by a label, an
    `also_called` name or a declared acronym of one (`CodeIndex.variable_aliases`, so "GNI
    per capita" names gross national income) (`phase_rank_bind._named_measure_nouns`),
    refuses a shape whose verdict on it is ``contradicts`` (`rule_four_verdicts`) with
    ``variable_not_resolved``: a noun of the shape's population type
-   keys on a constraint property every member carries another value on, one neither an
+   keys on a constraint property every member includes another value on, one neither an
    ancestor nor a descendant of the noun's in the code index, and every other noun that
    shares the name and the population type is contradicted too. "health expenditure"
    refuses the share of GDP spent on education and on the military. A shape the name
-   holds, or whose denominator holds it as the base, is not contradicted, and "GDP", the
-   name of three nouns, refuses no WEO series at market exchange rates though one of them
+   denotes, or whose denominator contains it as the base, is not contradicted, and "GDP", the
+   name of three nouns, refuses no WEO indicator at market exchange rates though one of them
    keys on purchasing power parity. `also_called` names a measure for judgement, here and
    in the closest-match test, and never binds;
-5. pinned codes: a code the question names on a property the shape's slots hold must be
-   one the shape's family holds (``qualifier_not_bound``, pinned part `pinned_code`). A
+5. pinned codes: a code the question names on a property in the shape's slots must be
+   one included in the shape's family (``qualifier_not_bound``, pinned part `pinned_code`). A
    part naming a source binds first, and its code check runs once the bindings are final
    (`phase_rank_bind._unavailable_qualifiers`), so the refusal flags the elected identity.
 
-The steps around the rules run in a fixed order too: measure and roles; the quantity read;
-the form rule; named measures; pinned codes; the refusals written to the part's interpretations;
+The steps around the rules run in a fixed order too: measure and roles. The quantity read.
+the form rule. Named measures. Pinned codes. The refusals written to the part's interpretations.
 open-axis preference, family election and collapse; seating; the availability read; bind.
-The form rule runs before seating, so a shape it refuses holds no seat, and a menu it
+The form rule runs before seating, so a shape it refuses has no seat, and a menu it
 empties ends in a refusal because the refusals are already recorded.
 
 Dataset candidacy under the part's source scope runs before these, and the score floor
 bounds the menu before them; five-tuple family election, the axes rules and the
 measure-family collapse narrow the admissible shapes afterwards
 (`phase_rank_bind._phase_prune_and_rank`). The denominator the question names is read by the
-quantity read with the form, and the elected shape is held to it at materialise
+quantity read with the form, and materialise checks the elected shape against it
 (`quantity.check_denominator`).
 """
 
@@ -99,8 +99,8 @@ def judge_pinned_parts(
     verdicts: Mapping[str, Sequence[Verdict]] | None = None,
 ) -> list[Interpretation]:
     """`interpretations` with each admissible one judged on the form the question names, on
-    the names of measure nouns it holds, `spans`, and on the codes it names (rules 3 to 5).
-    `matches` holds the question's codes read in each shape's vocabulary, and `verdicts`
+    `spans`, the measure nouns named, and the codes it names (rules 3 to 5).
+    `matches` has the question's codes read in each shape's vocabulary, and `verdicts`
     rule 4's verdicts on each shape by shape id where the phase already read them
     (`rule_four_verdicts`, computed here for a shape it lacks). A part naming a source is
     judged on the form and the nouns alone."""
@@ -143,7 +143,7 @@ def own_member_verdicts(
     denominators: Mapping[str, DenominatorRead],
 ) -> dict[str, list[Verdict]]:
     """Rule 4's verdicts on each name in `spans` for each of `shapes`, by shape id, judged
-    on its own members (`ShapeDraft.sv_arc_facts`). The phase reads the family of each held
+    on its members (`ShapeDraft.sv_arc_facts`). The phase reads the family of each
     shape they contradict (`bound_values.read_held_families`) before `rule_four_verdicts`
     judges it again on every member."""
     if not spans:
@@ -163,8 +163,8 @@ def rule_four_verdicts(
     own: Sequence[Verdict] | None = None,
 ) -> list[Verdict]:
     """The verdict rule 4 reads on each name in `spans` for `shape`: `own`, its verdicts on
-    its own members (`own_member_verdicts`, computed here when `None`), or, when they
-    contradict a name and the shape stands for a held family, its verdicts on every member
+    its members (`own_member_verdicts`, computed here when `None`), or, when they
+    contradict a name and the shape stands for an elected family, its verdicts on every member
     of that family (`shape_population_arcs`)."""
     if not spans:
         return []
@@ -181,13 +181,13 @@ def draft_evidence(
     shape: ShapeDraft, arcs: Mapping[str, dict], denominators: Mapping[str, DenominatorRead]
 ) -> ReadingEvidence:
     """What `shape` states of its measure before bind (`measure_verdict.reading_evidence`):
-    its five-tuple; on each constraint property the values the members whose arcs `arcs`
-    holds declare and whether every one of them declares one, beside the values its own
-    members and its held family's summary hold (`shape_constraint_values`) as summary values,
-    which can reach ``some`` and never decide ``holds`` (`measure_verdict.property_evidence`);
-    its label as its noun; and the pairs and name the graph gives the StatVar it divides by,
+    its five-tuple. On each constraint property the values the members whose arcs `arcs`
+    declare and whether every one of them declares a value, beside the values its
+    members and the family's summary contain (`shape_constraint_values`) as summary values,
+    which can reach ``some`` and never decide ``holds`` (`measure_verdict.property_evidence`).
+    its label as its noun; and the pairs and name the graph gives the `StatVar` it divides by,
     as `denominators` read them, its pairs `None` where the graph gives none, the evidence
-    a Spec holds of its denominator (`closest_match.reading_inputs`)."""
+    a Spec records about its denominator (`closest_match.reading_inputs`)."""
     read = denominators.get(shape.meas_denom_dcid) if shape.meas_denom_dcid else None
     return reading_evidence(
         population_type=shape.pop_type_dcid,
@@ -211,12 +211,12 @@ def _unheld_pinned_codes(
     holds: Callable[[QualifierMatch], bool],
     measure_axes: frozenset[str],
 ) -> tuple[QualifierMatch, ...]:
-    """The codes `matches` name on a property `shape`'s slots hold that its family holds
-    neither itself nor through a descendant (`holds`, `bound_values.held_codes`): a code the
-    question names is required of every shape whose slots hold its property, as a
+    """The codes `matches` name on a property in `shape`'s slots are absent from its family,
+    both directly and through a descendant (`holds`, `bound_values.held_codes`): a code the
+    question names is required of every shape whose slots have its property, as a
     `CodeRule` requirement judges an answer after the fact (`region.requirements.judge`).
 
-    A shape the index carries holds the codes of the rows its part may answer from, and any
+    A shape the index includes has the codes of the rows its part may answer from, and any
     other shape the codes of its recalled members, the members bind and materialise read.
     A measure axis's value is the measure election's (`bound_values.elect_measure_family`)
     and no pinned code."""

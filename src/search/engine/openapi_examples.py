@@ -1,8 +1,8 @@
 """The request examples the Search routes publish in the OpenAPI document.
 
-They ask for net bilateral ODA disbursements from DAC donors to Kenya (OECD DAC2a), which
+They ask for net bilateral ODA disbursements from DAC providers to Kenya (OECD DAC2a), which
 `POST /api/search/resolve` resolves to `KENYA_ODA_SPEC_ID` with the definition in `dfo_platform.sample_data`, which the Datasets and
-Presentation routes share for their own examples.
+Presentation routes share for their examples.
 """
 
 from __future__ import annotations

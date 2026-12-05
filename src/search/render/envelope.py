@@ -4,25 +4,25 @@ Definite parts join their headings into one sentence (`render.join.join_headings
 Headings that cannot join, among them two that would join one noun to itself, stay one
 sentence each. The byline follows once when every part's byline reads the same, and each
 part's departures close the sentence in part order. Otherwise the envelope writes one
-sentence per part, each followed by its own departures. A sentence two parts state alike
+sentence per part, each followed by its departures. A sentence two parts state alike
 (a heading, a byline) is stated once, with no part index, and so is a departure two parts
 state after the same sentence.
 
-The parts' assumptions close the sentence as one clause ("Assumed: official development
-assistance; every provider."). A joined sentence has one clause naming every part's items
+The parts' assumptions close the sentence as one clause (`"Assumed: official development
+assistance; every provider."`). A joined sentence has one clause naming every part's items
 in part order, each item under its part and an item two parts share under none. A sentence
-written part by part closes each part's sentence with its own clause after its departures.
+written part by part closes each part's sentence with its clause after its departures.
 A mixed answer with a definite part opens "Answered N of M parts." as `coverage` tokens
 with no part index.
 
 A part folded into an earlier part's Spec (`binding_folded`) states that part's heading and
-byline, so their tokens carry no part index. Its assumptions, built from its own request,
+byline, so their tokens have no part index. Its assumptions, built from its request,
 can differ from that part's, so the clause names the items of both: an item every one of
-them carries is unowned, and an item one alone carries is that part's.
+them includes is unowned, and an item one alone includes is that part's.
 
 A definite part's heading and byline come from its Spec (`heading_for`), with the
-declared how-axis names its own sentence plan was rendered with (`declared_axis_names`).
-Tokens carry their owning part while the sentence is built and receive their part index
+declared how-axis names its sentence plan was rendered with (`declared_axis_names`).
+Tokens include their owning part while the sentence is built and receive their part index
 once, at the end. The module has no I/O and adds only fixed connective text.
 """
 
@@ -93,7 +93,7 @@ def compose_envelope_sentence(parts: Sequence[Part]) -> tuple[str, list[Sentence
 def _opener(parts: Sequence[Part]) -> list[Owned]:
     """ "Answered N of M parts." and a space, unowned `coverage` tokens, when the parts'
     statuses differ and N, the definite parts with folded ones, is at least one. M is every
-    part. Otherwise none, since each part's sentence states its own outcome."""
+    part. Otherwise none, since each part's sentence states its outcome."""
     answered = sum(isinstance(part, DefinitePart) for part in parts)
     if len({part.status for part in parts}) < 2 or not answered:
         return []
@@ -126,9 +126,9 @@ def _fold_groups(
     parts: Sequence[Part], contributing: list[tuple[int, Part]]
 ) -> dict[int, list[tuple[int, Part]]]:
     """Each contributing part by index, with itself first and then, for a definite part,
-    every later part folded into it, in part order. A folded part carries the Spec of the
+    every later part folded into it, in part order. A folded part includes the Spec of the
     part it folded into, the first part of its fold group, which is never separate. A
-    separate part can carry the same spec_id and takes no folds."""
+    separate part can include the same spec_id and does not take any folds."""
     groups = {index: [(index, part)] for index, part in contributing}
     folded_into: dict[str, int] = {}
     for index, part in contributing:
@@ -146,9 +146,9 @@ def _fold_groups(
 
 
 def _assumption_items(parts: Sequence[tuple[int, Part]]) -> list[tuple[int | None, str]]:
-    """Each assumption text `parts` carry, in part order, under the one part that carries
+    """Each assumption text `parts` include, in part order, under the one part that includes
     it, or under none when several do. A part and the parts folded into it state one
-    sentence, so an item every one of them carries is stated once for all."""
+    sentence, so an item every one of them includes is stated once for all."""
     holders: dict[str, set[int]] = {}
     for index, part in parts:
         for item in part.assumptions:
@@ -175,7 +175,7 @@ def _compose_general(
 ) -> list[Owned]:
     """One joined sentence when every part is definite and it can be written, else one
     sentence per part. A lone definite part takes this path so shared-token provenance
-    stays clear. ``groups`` holds each contributing part with the parts folded into it
+    stays clear. ``groups`` has each contributing part with the parts folded into it
     (`_fold_groups`), whose assumptions its sentence states."""
     if len(plans) == len(contributing):
         joined = _compose_joined(contributing, plans, groups)
@@ -198,11 +198,11 @@ def _compose_joined(
     the one byline stated for every part states refs that are right for each.
 
     The headings join into one (`join_headings`) or, when they cannot, follow one another
-    as sentences of their own, a heading two parts state alike stated once. Then comes the
+    as separate sentences when two parts state a heading alike. Then comes the
     byline once, unowned. An empty source placeholder every part shares is written once,
-    unowned, and otherwise each stays with its own part. Each part's departures follow
-    under its own part, a text two parts carry stated once, unowned. An assumption two
-    parts carry alike, a folded part among them, is named once, unowned.
+    unowned, and otherwise each stays with its part. Each part's departures follow
+    under its part, a text two parts include stated once, unowned. An assumption two
+    parts include alike, a folded part among them, is named once, unowned.
     """
     headings = {index: heading_tokens(plans[index].heading) for index, _part in contributing}
     after_heading = {
@@ -263,7 +263,7 @@ def _compose_per_part(
     reason name their variables in one sentence (`_shared_refusals`), written where the
     first of them stands. A sentence two parts state alike with the same clause is stated
     once, unowned, followed by each part's departures. A part whose sentence repeats
-    another's beside a different clause keeps its own sentence (`_statements_stated_once`).
+    another's beside a different clause keeps its sentence (`_statements_stated_once`).
     """
     refusals = _shared_refusals(contributing)
     chunks: list[list[Owned]] = []
@@ -293,8 +293,8 @@ def _compose_per_part(
 def _statements_stated_once(chunks: list[list[Owned]]) -> list[list[Owned]]:
     """`chunks` in order as statements, each a sentence followed by its departures, then
     its clauses. A sentence equal to an earlier statement's, with the same clauses, is
-    dropped, and the earlier statement loses its owners and takes the dropped one's
-    departures after its own. A sentence whose clauses differ keeps its own statement, so each clause
+    dropped, and the earlier statement loses its owners and takes the dropped statement's
+    departures afterwards. A sentence whose clauses differ keeps its statement, so each clause
     follows the sentence of its part. A departure or clause equal to one already in its
     statement is dropped and that one loses its owner. A departure stated after another
     part's sentence is kept, so the reader sees which part each limit belongs to."""
@@ -358,11 +358,11 @@ class _Statement:
 
 
 def _shared_refusals(contributing: list[tuple[int, Part]]) -> dict[int, list[Owned]]:
-    """The sentence of each no-data part whose refusal names its variable in a frame
+    """The sentence of each no-data part whose refusal identifies its variable in a frame
     (`composed_variable_outcome`) shared with another part, keyed by part index. The
     first such part's sentence names every variable ("No data for debt share and debt as
     a flow ..."), each slot owned by its part and the frame unowned. The others have
-    none. A part whose plan continues past its refusal keeps its own sentence."""
+    none. A part whose plan continues past its refusal keeps its sentence."""
     framed: dict[tuple[str, str], list[tuple[int, NoDataPart]]] = {}
     for index, part in contributing:
         if not isinstance(part, NoDataPart) or not part.variable_text:
@@ -387,7 +387,7 @@ def _shared_refusals(contributing: list[tuple[int, Part]]) -> dict[int, list[Own
 def _unresolved_sentence(part: Part) -> list[SentenceToken]:
     """The sentence a part that is not definite contributes beside other parts.
 
-    A candidates part names its variable as a ``what`` slot before its own sentence
+    A candidates part names its variable as a ``what`` slot before its sentence
     ("GDP has 3 readings. ..."). A no-data part whose reason quotes the variable frames
     the variable as that slot (`composed_variable_outcome`). Any other no-data plan
     names what was checked itself and is mirrored. An unsupported part follows the
@@ -428,7 +428,7 @@ def _variable_slot(part: Part) -> SentenceToken:
 
 
 def _own_plan(part: Part) -> list[SentenceToken]:
-    """A part's own sentence plan, its tokens not yet owned by any part."""
+    """A part's sentence plan, its tokens not yet owned by any part."""
     return [token.model_copy(update={"part_index": None}) for token in part.sentence_plan or []]
 
 
@@ -452,7 +452,7 @@ def _clause(items: list[tuple[int | None, str]]) -> list[Owned]:
 
 
 def _own_clause(tokens: list[SentenceToken]) -> list[SentenceToken]:
-    """The assumptions clause that closes a part's own plan, without the space before
+    """The assumptions clause that closes a part's plan, without the space before
     it."""
     clause = [token for token in tokens if token.segment == "assumption"]
     return clause[1:] if clause and clause[0].text == " " else clause
@@ -499,7 +499,7 @@ def _is_trailing(chunk: list[Owned]) -> bool:
 
 
 def _same_text(a: list[Owned], b: list[Owned]) -> bool:
-    """Whether two chunks hold the same tokens, whichever parts own them."""
+    """Whether two chunks have the same tokens, whichever parts contain them."""
     return _tokens(a) == _tokens(b)
 
 

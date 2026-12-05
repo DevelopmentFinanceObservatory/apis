@@ -15,7 +15,7 @@ def _phase_detect_edits(state: _PromoteState) -> None:
 
     Each bound property's requested values are kept. A property whose elected members
     assert a value outside the requested values and their descendants is an edit, and the
-    survivor phase narrows the members to those carrying a requested value. Rollup values
+    survivor phase narrows the members to those including a requested value. Rollup values
     appear as leaves in member arcs, so coverage reads the descendant walk. A property
     posted unbound widens the axis, unless the family election forced it."""
     t0 = now_ms()

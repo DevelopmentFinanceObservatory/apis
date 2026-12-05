@@ -164,7 +164,7 @@ def classify_refusal(exc: BaseException) -> ProblemSpec | None:
 
 
 def served_problem(exc: BaseException) -> ProblemSpec:
-    """The refusal the route serves for `exc`, Search's own else the platform's."""
+    """The refusal the route serves for `exc`, Search's else the platform's."""
     return classify_refusal(exc) or refusal.default_problem(exc)
 
 
@@ -176,7 +176,7 @@ class LLMOutputRefused(LLMInfraError):
     """The model answered with JSON its response schema refuses on purpose, such as a
     binding that names no value (`clients.llm.SCHEMA_REFUSAL`). Gemini leaves the parsed
     response empty for it. A caller whose schema refuses an answer on purpose can answer
-    for it; every other caller sees an `LLMInfraError`. `usage` is the refused call's token
+    for it. Every other caller sees an `LLMInfraError`. `usage` is the refused call's token
     usage, `None` when the model reported none."""
 
     def __init__(self, message: str, *, usage: dict | None = None) -> None:
@@ -235,7 +235,7 @@ class RoleSignatureError(Exception):
 
 class FamilyNotResolvableError(Exception):
     """The mint's member walk refuses a family for a fault in one of its members: a
-    constraint with two values, a degenerate role arc, a member that is no StatVar. A
+    constraint with two values, a degenerate role arc, a member that is no `StatVar`. A
     resubmit's walk also raises it for a family it cannot settle: a query with no measured
     property, or a candidate its reads leave undismissed.
 
@@ -258,11 +258,10 @@ class DefaultScopeIndexSourcedError(Exception):
     place scope.
 
     The default-scope presence read covers a shape's `sv_arc_facts`, and an index-sourced
-    shape is probed over its index population, which can hold members the read never
-    covered. Raised where the read's StatVars are chosen
+    shape is probed over its index population, which can include members outside that read. Raised where the read's statistical variables are chosen
     (`region.place_context.default_scope_stat_vars`) for the shape being answered, the
     elected shape or the shape a resubmit posts, which refuses the request as the unhandled
-    default (500 `internal_error`) before any member meets an unread StatVar, unless the
+    default (500 `internal_error`) before any member meets an unread `StatVar`, unless the
     elected answer leaves terms unmet and the part refuses `qualifier_not_bound` instead
     (`region.pipeline._run_phases`). An alternate
     in that position is dropped from the offer, and the answer proceeds without it
@@ -291,7 +290,7 @@ class GraphCapExceededError(dc_graph.GraphCapExceededError):
 class GroundingMiss(Exception):
     """Graph returned 200 but the proposed dcid has no node.
 
-    Grounding callers drop the dcid or return no-data. This is a semantic outcome.
+    Grounding callers drop the dcid or return a no-data result.
     """
 
     def __init__(self, dcid: str, message: str = ""):

@@ -1,10 +1,10 @@
-"""The place set: the one value Search holds for each place a request names.
+"""The place set: the one value Search stores for each place a request names.
 
-A request names a place by a text: a country, a continent or UN subregion, or a group the
+A request identifies a place by a text: a country, a continent or UN subregion, or a group the
 resolver knows ("G7"). Each is one `PlaceSet`. A continent, subregion or group is a set with
-members, and may also be a graph node of its own that holds observations, or a group a flow
+members, and may also be a graph node that contains observations, or a group a flow
 dataset publishes a total party for. A country is a set
-of one: a node with no members. `ResolveState.place_sets` holds the sets from place
+of one: a node with no members. `ResolveState.place_sets` has the sets from place
 resolution onward, keyed by the request's text.
 """
 
@@ -22,14 +22,14 @@ if TYPE_CHECKING:
 # What the request's text named: one place, a continent or UN subregion, or a resolver group.
 PlaceSetKind = Literal["place", "region", "group"]
 
-# Which of a set's two readings is asked for. `"members"` is every member as its own place,
+# Which of a set's two readings is asked for. `"members"` is every member as its place,
 # and `"default"` is the set's node where it has one.
 PlaceReading = Literal["default", "members"]
 
 
 @dataclass(frozen=True, slots=True)
 class PlaceNode:
-    """A place set's own graph node."""
+    """A place set's graph node."""
 
     dcid: str
     # The node's graph types in the graph's order (`Entity.graph_types`). Role admission
@@ -56,8 +56,8 @@ class PlaceNode:
 class PlaceSet:
     """One place a request names: its graph node, its members, and the reading asked of it.
 
-    A set holds a node, members, or both. A place and a region always hold a node. A group
-    holds members, and a node only when the resolver confirmed one for it.
+    A set has a node, members, or both. A place and a region always have a node. A group
+    contains members, and a node only when the resolver confirmed one for it.
     """
 
     # The request's text for the set, and its key in `ResolveState.place_sets`.
@@ -69,7 +69,7 @@ class PlaceSet:
     label: str | None = None
     # The set's member dcids, in the order their source gave them: the membership policy's
     # for a region, the resolver's for a group. `None` when the set does not expand (a place,
-    # or a region the membership policy does not hold).
+    # or a region the membership policy does not apply).
     members: tuple[str, ...] | None = None
     # The graph type the members share. `None` when the set does not expand.
     member_type: str | None = None
@@ -77,8 +77,8 @@ class PlaceSet:
     member_names: Mapping[str, str] = field(default_factory=dict)
     reading: PlaceReading = "default"
     # The party a flow dataset publishes as the set's total ("Africa (DAC)" for Africa), as
-    # the code index declares it (`CodeIndex.totals_by_group`). `None` for a set no total
-    # holds. A flow role can bind it in place of the members (`place_roles.set_choices`).
+    # the code index declares it (`CodeIndex.totals_by_group`). `None` when the set has
+    # no published total. A flow role can bind it in place of the members (`place_roles.set_choices`).
     total: str | None = None
     # A group's id in the membership registry (`entity_resolution.Group.dcid`), such as
     # `groups/OECD.DAC.Region.Asia`. `None` for a place and a region.
@@ -94,8 +94,8 @@ class PlaceSet:
     # (`place_roles.request_named_groups`).
     oecd_read: bool = False
     # The one flow end the set is read on, where a part names its place as its members on
-    # one end and whole on the other (`place_roles.assign_named_places`), so each end holds
-    # its own reading. `None` for a set read alike wherever it is placed.
+    # one end and whole on the other (`place_roles.assign_named_places`), so each end contains
+    # its reading. `None` for a set read alike wherever it is placed.
     end: RoleAxis | None = None
     # Whether the set is a party read with its `parentEntity` descendants on the origin axis
     # (`code_index.query.CodeIndex.party_closure`): `members` are the parties the shape's
@@ -109,7 +109,7 @@ class PlaceSet:
         return self.members is not None
 
     def dcids(self, reading: PlaceReading | None = None) -> tuple[str, ...]:
-        """The set's places under `reading`, or under its own reading when none is given.
+        """The set's places under `reading`, or under its reading when none is given.
 
         `"members"` is the members, and the node alone for a set that does not expand.
         `"default"` is the node, and the members for a set that has no node.

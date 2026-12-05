@@ -14,7 +14,7 @@ from .vocab import MeasureAskedKind, RoleAxis, UndirectedRule, WindowAskedKind
 # The datasets the code index declares, the most a request excludes. A test pins the
 # relation.
 MAX_EXCLUDED_DATASETS = 32
-# The measure axes the code index declares, the most measure values an answer holds. A test
+# The measure axes the code index declares, the most measure values an answer includes. A test
 # pins the relation.
 MAX_MEASURE_AXES = 6
 # The exclusions a part's question asks, each organisation one names and each one's
@@ -38,7 +38,7 @@ MAX_NOTED_WORD_CHARS = 100
 # Spec and one per set it names, and the longest label or words it records. An entry over a bound is left out.
 MAX_ASKED_NAMES = 8
 MAX_ASKED_NAME_CHARS = 200
-# The totals a side read whole binds, a union of totals at most ("all donors" binds two).
+# The totals a side read whole binds, a union of totals at most (`"all donors"` binds two).
 MAX_SIDE_ENTITIES = 8
 # The whole populations a part's texts name, and the parties each names.
 MAX_ASKED_POPULATIONS = 8
@@ -48,13 +48,13 @@ MAX_POPULATION_PARTIES = 32
 MAX_UNDIRECTED_PLACES = 64
 MAX_DECLARING_DATASETS = 32
 # The sets a part's question named whose members a role binds beside other places, and the
-# members each holds, as many as a role binds.
+# maximum members in each set, as many as a role binds.
 MAX_ASKED_SETS = 8
 MAX_SET_MEMBERS = 1024
 
 # The warning codes about how the question was read that no identity re-read raises, which
-# a part's `asked` carries so a rebuilt part states them again (`PartAsked.warnings`): the
-# part's own, and the response's query_qualifier_dropped for a phrase the question asked
+# a part's `asked` includes so a rebuilt part states them again (`PartAsked.warnings`): the
+# warnings attached to that part, and the response's query_qualifier_dropped for a phrase the question asked
 # that no part applied.
 type ReadingWarningCode = Literal[
     "retrieval_score_weak", "slot_defaulted", "query_qualifier_dropped"

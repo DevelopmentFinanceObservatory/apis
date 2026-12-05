@@ -2,9 +2,9 @@
 
 Each run submits the template filled with a place's name, with the
 observations preview on, and passes when the answer is a resolution of one
-definite part whose resolved StatVars include the example's StatVar, whose
+definite part whose resolved statistical variables include the example's `StatVar`, whose
 resolved entities in the place's role are that place alone, and whose
-preview has points, every series with points observing that place in that
+preview has points, every observation group with points reporting on that place in that
 role, and whose answer departs from the sentence in no way that changes what
 it shows. The pin catches a wrong variable with real data. The scope checks
 catch data for another place or the reverse direction. The points check
@@ -140,7 +140,7 @@ an empty preview as a failed read fails the job loudly until someone looks."""
 
 @dataclass(frozen=True, slots=True)
 class FailedRun:
-    """One run that failed: where, the text sent, why, and the StatVars the
+    """One run that failed: where, the text sent, why, and the statistical variables the
     answer's definite parts resolved, for the alert."""
 
     place: str
@@ -151,7 +151,7 @@ class FailedRun:
 
 
 def check_places(example: Example, places_with_data: frozenset[str]) -> tuple[str, ...]:
-    """The default place, then each test place where the StatVar has data."""
+    """The default place, then each test place where the `StatVar` has data."""
     tests = (place for place in TEST_PLACES if place in places_with_data)
     return tuple(dict.fromkeys((example.place, *tests)))
 
@@ -216,13 +216,12 @@ def judge(
     response: ResolveResponse, *, stat_var: str, place: str, role: EntityRoleKey
 ) -> tuple[RunFailure | None, tuple[str, ...], str | None]:
     """Why `response` fails the check for `stat_var` at `place` in `role`,
-    or `None` when it passes, with the StatVars its definite parts resolved
+    or `None` when it passes, with the statistical variables its definite parts resolved
     and a detail naming the departure codes of a `departed` failure.
     An example's sentence asks for one variable at one place, so an answer
     split into several parts fails, as does one resolving another place in
     `role` (`scope_mismatch`), one departing from the sentence in any way in
-    `REFUSING_DEPARTURES` (`departed`), or one previewing a series that does
-    not observe `place` in `role` (`preview_scope_mismatch`)."""
+    `REFUSING_DEPARTURES` (`departed`), or a preview group with points outside `place` in `role` (`preview_scope_mismatch`)."""
     if not isinstance(response, Resolution):
         return "not_a_resolution", (), None
     definite = [part for part in response.parts if isinstance(part, DefinitePart)]

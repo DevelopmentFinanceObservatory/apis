@@ -1,13 +1,13 @@
 """Bounded in-process memo of resubmitted identities' regions, the response cache's part memo.
 
 A `dataset_resubmit` request re-resolves every part of an answer, so on a website edit each
-untouched identity part repeats the resolution it ran on the request before. The memo holds
+untouched identity part repeats the resolution it ran on the request before. The memo stores
 each identity entry's region under `response_cache_keys.part_memo_key`, and a hit costs a
-lookup. Stored regions hold no task and no relaunch closure
+lookup. Stored regions have no task and no relaunch closure
 (`promote_relaunch.without_relaunches`). A hit binds the closures over the request it serves.
 The memo keeps the in-memory objects, so private attributes on a Spec survive a hit.
 
-Each entry is weighed once, when it is stored, by the heap its region holds (`region_bytes`),
+Each entry is weighed once, when it is stored, by the heap occupied by its region (`region_bytes`),
 and entries expire with the generation stamp they were resolved under. Requests call `get` and
 `put` on the event loop, and the generation provider calls `stats` on its refresh thread.
 `TLRUCache.__len__` and `currsize` expire entries, so reading the size mutates the store; one
@@ -32,9 +32,9 @@ from search.engine.heap_weight import heap_bytes
 from search.engine.region.result import RegionResult
 from series_coverage.index import CoverageIndex
 
-# Objects a region refers to that the process holds apart from it: classes, modules and
+# Objects a region refers to that the process references independently of it: classes, modules and
 # functions, and the process-wide code, measure and coverage indexes. A region reaches the
-# coverage index through `RegionResult.served_filter`. The memo key carries the coverage
+# coverage index through `RegionResult.served_filter`. The memo key includes the coverage
 # stamp, so a hit reads the same index.
 _SHARED = (
     type,
@@ -49,13 +49,13 @@ _SHARED = (
 
 
 def region_bytes(region: RegionResult, *, limit: int | None = None) -> int:
-    """The heap `region` holds, taken as `sys.getsizeof` summed over every object reachable from
-    it once, through `gc.get_referents`, apart from the objects the process holds without it
+    """The memory reachable from `region`, measured as `sys.getsizeof` summed over every object reachable from
+    it once, through `gc.get_referents`, apart from the objects shared with the process independently of it
     (`_SHARED`). It counts the Specs and everything kept beside them for a hit and a
     same-shape fold, such as the served members, read plans, member population and
-    `promote_relaunch`. Any other object the region shares, such as a string an index also
-    holds, counts in full, so the weight errs high. The walk stops once the total passes
-    `limit`, returning a total over it, so weighing a region the memo refuses costs no more
+    `promote_relaunch`. Any other object the region shares, such as a string also
+    referenced by an index, counts in full, so the weight errs high. The walk stops once the total passes
+    `limit`, returning a total over it, so weighing a region the memo refuses does not cost any more
     than weighing one it keeps."""
     return heap_bytes(region, shared=_SHARED, limit=limit)
 
@@ -73,7 +73,7 @@ def _entry_bytes(entry: _Entry) -> int:
 class PartMemo:
     """Least-recently-used memo of stored regions, bounded by their weight in bytes.
 
-    `max_bytes` bounds the bytes held in total and defaults to
+    `max_bytes` bounds the total stored bytes and defaults to
     `SEARCH_RESPONSE_CACHE_MEMO_MAX_BYTES`. `0` turns the memo off. A region over
     `max_entry_bytes` (`SEARCH_RESPONSE_CACHE_MEMO_MAX_ENTRY_BYTES`) is served and not kept, so
     one large part cannot evict the rest. Keys are `(stamp key, memo key)`, so each entry
@@ -127,7 +127,7 @@ class PartMemo:
             self._store[(stamp_key, key)] = _Entry(region=region, size=size)
 
     def stats(self) -> Mapping[str, int]:
-        """Hit, miss and oversized counts, the entry count and the bytes held."""
+        """Hit, miss and oversized counts, the entry count and the bytes stored."""
         with self._lock:
             return {
                 "hits": self._hits,

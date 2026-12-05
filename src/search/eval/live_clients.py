@@ -30,7 +30,7 @@ def bind_run_catalogue() -> None:
     For scripts that call the engine without `live_engine_clients`. Raises
     `CatalogueUriMissingError` when `ORIGIN_CATALOGUE_URI` is unset and
     `ReleaseUriMissingError` when `GRAPH_RELEASE_URI` is unset. Asyncio tasks started
-    afterwards inherit the bindings. Worker threads and child processes bind their own.
+    afterwards inherit the bindings. Worker threads and child processes bind separate contexts.
     """
     bind_catalogue(get_catalogue_service().snapshot())
     bind_release(get_release_service().snapshot())

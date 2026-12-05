@@ -1,24 +1,24 @@
-"""SDMX reads for a role-bearing per-series preview's many reads, batched into exact requests.
+"""Batch a role-bearing preview's per-pair reads into exact SDMX requests.
 
-A per-series preview runs one `materialise_preview` per member and bound role tuple
-(`fetch._Dispatch`), and each streams its rows from SDMX in a request of its own. Above
+The per-pair preview runs one `materialise_preview` per member and bound role tuple
+(`fetch._Dispatch`), and each streams rows from SDMX in a separate request. Above
 `obs_preview_concurrency` reads those requests run in more than one wave of the preview's
 pool. `BulkPairSdmx` stands in for the materialise SDMX client those reads share: the first
 read of a request fetches, in one `stream_data_batches` call, the rows of every planned read
-the request covers, and each read is then served the rows its own request selects from them.
+the request covers, and each read is then served the rows its request selects from them.
 Materialise runs on each read over those rows, so election, collapse, conversion and the
-preview's assembly see the rows a request of the read's own would have returned.
+preview assembly see the rows a separate request would have returned.
 
 A read's rows are the bulk rows whose variable is the read's, whose dcid on each role the read
 filters is one it names, and whose facet id is one it dispatches. SDMX filters variables,
-entities and facets as a product, and `LATEST` keeps the newest row of each series (a variable,
+entities and facets as a product, and `LATEST` keeps the newest row of each observation group (a variable,
 its role values and its facet), so the rows of a narrower request are the rows of a wider one
 that match its filters. Reads are grouped by the roles their variables declare and the roles
 they filter, so one bulk request never mixes variables whose responses would name different
 role columns.
 
-A bulk request names the union of its reads' dcids on each role, so it asks for exactly the
-reads' series only when its reads differ on one role at most. A time period's reads of a
+A bulk request identifies the union of its reads' dcids on each role, so it requests exactly the required
+variable and role combinations only when the reads differ on at most one role. A time period's reads of a
 group are therefore split into requests whose reads share every role's dcids but one, and
 share the dcids of that one role per variable. The varying role is the one that gives the
 fewest requests. The client splits a request further when it exceeds the URL budget.
@@ -26,8 +26,8 @@ fewest requests. The client splits a request further when it exceeds the URL bud
 Every case the selection cannot reproduce goes to the wrapped client, request by request: a
 request no planned read matches, a bulk read that fails, crosses its row or byte cap or the
 deadline, a response whose role columns differ from the group's declared roles, and a response
-holding a row with no facet id. A bulk read that cannot serve costs each read of its request
-one request of its own, with the failures and partial delivery of a per-series read.
+including a row with no facet id. A bulk read that cannot serve costs each read a request,
+with the failures and partial delivery of a variable read.
 """
 
 from __future__ import annotations
@@ -66,7 +66,7 @@ type _Group = tuple[frozenset[str], frozenset[str]]
 
 @dataclass(frozen=True)
 class PlannedRead:
-    """One per-series read the preview will make: its bare `variable`, the dcids it filters
+    """One variable read the preview will make: its bare `variable`, the dcids it filters
     each bound role on (`bound`, in the read's role order), the facet ids it may dispatch
     (its planned group), the roles its variable declares, under a `latest` window the year
     its member elected (`elected_year`), and outside one the periods it asks for
@@ -137,8 +137,8 @@ def _bound_key(entities: Mapping[str, EntityFilter]) -> _Bound | None:
 
 
 def _plan_requests(reads: Sequence[PlannedRead]) -> dict[tuple[str, _Bound], _Request]:
-    """`reads`, which share a group, split into requests whose product of filters is the set of
-    series their reads need. The reads of a request share every role's dcids but those of one
+    """`reads`, which share a group, split into requests whose filters select exactly the required
+    variable and role combinations. The reads of a request share every role's dcids but those of one
     role `varying`, and share the union of that role's dcids per variable. The role chosen is
     the one giving the fewest requests, the first of the group's filtered roles on a tie."""
     roles = [role for role, _dcids in reads[0].bound]
@@ -198,7 +198,7 @@ class BulkPairSdmx:
     ) -> Iterator[tuple[tuple[str, ...], Iterator[pa.RecordBatch]]]:
         """`SdmxClient.stream_data_batches`, served from the bulk rows when one planned read
         makes this request, else by the wrapped client. A served read past `max_rows` raises
-        `SdmxCapExceededError`, as its own request would."""
+        `SdmxCapExceededError`, as its request would."""
         period = _period_key(time_period)
         bound = _bound_key(entities)
         read = (

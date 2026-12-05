@@ -1,9 +1,9 @@
 """The identity edit each scope option makes.
 
-`AXIS_BINDING` names the binding kind an axis's options carry, and `EDITS` the edit of each
+`AXIS_BINDING` names the binding kind an axis's options include, and `EDITS` the edit of each
 binding kind: which identity members it touches and how. An edit takes the identity, the
 option's binding and every binding of the option's axis, so an option replaces whatever a
-sibling option put there and the edit needs no record of the option it replaces. An edit
+sibling option put there and the edit does not need any record of the option it replaces. An edit
 returns the identity uncanonicalised; `compile` mints the result, which sorts, de-duplicates
 and collapses singleton sets.
 """
@@ -100,7 +100,7 @@ def _edit_entities(
     identity: BaseIdentity, binding: OptionBinding, siblings: Sequence[OptionBinding]
 ) -> BaseIdentity:
     """Remove from the option's role every entity a sibling option adds, then add the
-    option's own. Raises `ScopeTableError` when the role would hold none."""
+    option's entities. Raises `ScopeTableError` when the role would contain none."""
     assert isinstance(binding, EntitiesBinding)
     sibling_adds = {
         dcid
@@ -119,7 +119,7 @@ def _edit_shape(
     identity: BaseIdentity, binding: OptionBinding, siblings: Sequence[OptionBinding]
 ) -> BaseIdentity:
     """Set the measured property, and bind the netting basis, or drop it for a measure
-    that carries none (`code_index.measure_basis.edit_basis`). Bind the option's composite
+    that includes none (`code_index.measure_basis.edit_basis`). Bind the option's composite
     provenance as the identity's source (`ShapeBinding.provenance`, the OECD headline), or
     remove a spliced composite another basis option bound. Raises `ScopeTableError` for a
     pinned shape."""
@@ -145,9 +145,9 @@ def _edit_provider(
     a destination total of both sides as the total of the bilateral side
     (`rebound_destinations`). An option naming no composite removes a stacked composite,
     leaving the window as it is: the bilateral scope on a part the CRS serves, and the
-    contributions and multilateral scopes, held by the published donor totals that count
+    contributions and multilateral scopes, represented by the published provider totals that count
     them. Removing a composite that reads the bilateral destinations from an identity that
-    names and lists no destination names the total of both sides (`spanning_destinations`), the total
+    names and does not list any destination names the total of both sides (`spanning_destinations`), the total
     ODA to all recipients, which a read over the open side would count beside its regional
     totals. Binding and removing are inverses on an identity that binds no other provenance
     and names a destination other than the total of both sides. Raises `ScopeTableError` for an inclusive
@@ -186,7 +186,7 @@ def rebound_destinations(identity: BaseIdentity, provenance: str) -> BaseIdentit
     bilateral side in place of the total of both sides (`BilateralSource.rebound` for
     `BilateralSource.spanning`) where a component of `provenance` reads the bilateral
     destinations of the dataset the row declares (`ComponentRecipe.destinations`), whose
-    population holds no row of the total of both sides. `identity` itself otherwise."""
+    population has no row of the total of both sides. `identity` itself otherwise."""
     composite = DECLARED_COMPOSITES.get(provenance)
     if composite is None:
         return identity
@@ -252,8 +252,8 @@ def counted_bilateral_source(
 
 
 def _with_window(identity: BaseIdentity, window: YearSpan | None) -> BaseIdentity:
-    """`identity` asking for the years `window` spans, with the opt-in its own window
-    carries, or as it is when `window` is None."""
+    """`identity` asking for the years `window` spans, with the opt-in its window
+    includes, or as it is when `window` is None."""
     if window is None:
         return identity
     first, last = window
@@ -285,7 +285,7 @@ def _with_source(
     """`identity` binding `provenance` as its source, or, when it is None, without a source
     that binds a declared composite of `kind`. A source binding the one table every component
     of `provenance` reads, or the table a stacked composite's bilateral component reads, gives
-    way to it, as DAC1 gives way to the OECD headline that splices DAC1's series
+    way to it, as DAC1 gives way to the OECD headline that splices DAC1's indicators
     (`provenance_datasets`) and the CRS to the inclusive composite stacked on it. Raises
     `ScopeTableError` where the identity's source binds anything else, which no option
     replaces."""

@@ -1,31 +1,31 @@
-"""Start a definite answer's related-measures reads (`related.read_related`) beside its own
+"""Start a definite answer's related-measures reads (`related.read_related`) beside its
 reads, and state their result on its Spec.
 
 A read starts once materialisation names the elected shape's members. On the single-shape
 path it starts as grounding does (`phase_answer._ground_elected_answer`), on the candidates
 path before candidates are grounded (`candidate_collapse.assemble_candidates`), and on the
 resubmit door as grounding starts (`promote_ground._phase_ground_build`). On the first two
-it runs in a task, which the definite answer takes when it reads the same StatVar, starting
-its own otherwise (`related_read_for`). The resubmit door runs synchronously, so its read
-runs on a thread of its own and the answer joins it as it finalises (`submit_related_read`).
+it runs in a task, which the definite answer takes when it reads the same `StatVar`, starting
+its otherwise (`related_read_for`). The resubmit door runs synchronously, so its read
+runs on a separate thread and the answer joins it as it finalises (`submit_related_read`).
 `read_runner` starts both kinds off the calling thread.
 
 The pass that starts a read owns it: however the pass ends, it waits for every read it
 started before it returns (`settle_related_reads` in `pipeline._run_phases`,
 `settle_pending_related` in `resubmit_promote._resolve_standard_promote`), so no read outlives
-the answer. A cancelled pass cancels its tasks instead, since waiting would hold the
+the answer. A cancelled pass cancels its tasks instead, since waiting would have the
 cancellation.
 
 The read runs concurrently with the answer's remaining reads, so it can delay the answer by
 at most its deadline.
 
-A read qualifies when the answer serves exactly one StatVar, has no measure family and names
+A read qualifies when the answer serves exactly one `StatVar`, has no measure family and names
 places with no roles. It ends at `SEARCH_RELATED_MEASURES_TIMEOUT_S` or the request
 deadline, whichever comes first. Past it, or on a failed read, the Spec states none, the
 reason is logged (`_log_unavailable`), and the answer that joins the read notes it lost
 (`degraded_reads.note_lost_read`), so no cache stores the answer. A read that ran past
 `SEARCH_RELATED_MEASURES_TIMEOUT_S` while the request had time left is noted as cut. It was
-healthy but slow, so the answer carries no warning, and no cache stores it.
+healthy but slow, so the answer has no warning, and no cache stores it.
 """
 
 from __future__ import annotations
@@ -73,7 +73,7 @@ class ReadRunner:
         return asyncio.to_thread(read)
 
     def submit[R](self, read: Callable[[], R]) -> Future[R]:
-        """Start `read` on a one-worker pool of its own, under a copy of the caller's context.
+        """Start `read` on a one-worker dedicated one-worker pool, under a copy of the caller's context.
         The thread ends with the read, which its deadline bounds, and the pass that started
         it waits for the future (`settle_pending_related`), so nothing waits for the pool."""
         pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix=RELATED_THREAD_PREFIX)
@@ -89,7 +89,7 @@ read_runner = ReadRunner()
 
 @dataclass(frozen=True, slots=True)
 class LostRelated:
-    """The exception that ended a related read, and whether the read's own budget cut it,
+    """The exception that ended a related read, and whether the read's budget cut it,
     decided as the read ended (`ReadBudget.ran_out`), since the answer may join the read
     after the budget's deadline has passed."""
 
@@ -121,9 +121,9 @@ def start_answer_related_read(state: ResolveState, mat_result: Materialised) -> 
     """The elected answer's related-measures read over the request's years
     (`state.date_request`) into `state.related_read`, with the measure family its served
     members exhibit into `state.measure_family`. A read the pass already started for the
-    answer's one StatVar, outside a measure family, over those years stands
+    answer's one `StatVar`, outside a measure family, over those years stands
     (`candidate_collapse`, or before the unit decision in `_ground_elected_answer`); any
-    other read it holds is cancelled and one for the answer starts (`related_read_for`)."""
+    other read it contains is cancelled and one for the answer starts (`related_read_for`)."""
     family = _elected_measure_family(state, mat_result)
     state.measure_family = family
     related_read_for(
@@ -154,7 +154,7 @@ def _elected_measure_family(state: ResolveState, mat_result: Materialised) -> Me
             role_keys.bound,
             open_role_keys=role_keys.open,
         ),
-        # Every real resolve supplies member facts for each StatVar. A missing entry
+        # Every real resolve supplies member facts for each `StatVar`. A missing entry
         # violates the contract and raises.
         [served_member_facts[dcid] for dcid in mat_result.sv_dcids],
     )
@@ -174,11 +174,11 @@ def start_related_read(
 
     Args:
         state: The pass, whose graph and deadline the reads use.
-        stat_vars: The StatVars the answer serves.
+        stat_vars: The statistical variables the answer serves.
         measure_partition: The measure partition they exhibit, None outside a family.
         places: The answer's places with their roles.
-        arcs: Full arcs by StatVar, as recall read them (`ShapeDraft.sv_arc_facts`).
-        date_request: The answer's own date request, a trailing one once settled.
+        arcs: Full arcs by `StatVar`, as recall read them (`ShapeDraft.sv_arc_facts`).
+        date_request: The answer's date request, a trailing one once settled.
     """
     if not _qualifies(stat_vars, measure_partition, places):
         return None
@@ -207,7 +207,7 @@ def start_related_read(
 
 async def settle_related_reads(reads: Sequence[RelatedRead]) -> None:
     """Wait for every read in `reads` to settle, each by its deadline. A read cancelled
-    on its own, with the pass still running, counts as settled, so its cancellation does
+    independently, with the pass still running, counts as settled, so its cancellation does
     not replace the pass's result."""
     await asyncio.gather(*(read.task for read in reads), return_exceptions=True)
 
@@ -227,7 +227,7 @@ def related_read_for(
     arcs: Mapping[str, Mapping] | None,
     date_request: DateRequest | None,
 ) -> RelatedRead | None:
-    """The pass's read when it reads the answer's one StatVar, outside a measure family,
+    """The pass's read when it reads the answer's one `StatVar`, outside a measure family,
     over the answer's years (`date_request`), else a read started for the answer
     (`start_related_read`), replacing the pass's, which is cancelled."""
     held = state.related_read
@@ -253,7 +253,7 @@ def related_read_for(
 
 async def with_related(spec: Spec, read: RelatedRead | None) -> Spec:
     """`spec` stating `read`'s group and measures, unchanged when there is no read or it
-    failed. A failed read is noted as a lost read, or as cut when its own budget cut it
+    failed. A failed read is noted as a lost read, or as cut when its budget cut it
     (`note_lost_read`, `LostRelated.cut`)."""
     if read is None:
         return spec
@@ -274,8 +274,8 @@ def submit_related_read(
     graph: EngineGraphClient,
     request_deadline: float | None,
 ) -> PendingRelated | None:
-    """Start the reads on a thread of their own for an answer that qualifies, None for any
-    other answer, which reads nothing. The arguments are `start_related_read`'s, with the
+    """For an answer that qualifies, start the reads in a background thread. Return None for
+    any other answer, which reads nothing. The arguments are `start_related_read`'s, with the
     answer's requested `window` and the request's deadline given apart."""
     if not _qualifies(stat_vars, measure_partition, places):
         return None
@@ -299,7 +299,7 @@ def joined_related(pending: PendingRelated | None) -> Related | None:
     """`pending`'s result once it ends, or None when there is none, a read failed or its
     deadline passed first. The thread logs a failed read (`_logged_read`), and a deadline
     that passes first is logged here. Either is noted here as a lost read, or as cut when
-    the read's own budget cut it (`note_lost_read`, `LostRelated.cut`), in the caller's
+    the read's budget cut it (`note_lost_read`, `LostRelated.cut`), in the caller's
     record."""
     if pending is None:
         return None

@@ -1,4 +1,4 @@
-"""Book a pass's phase time that its own steps left unbooked, so a part's `by_step`
+"""Book a pass's phase time that its steps left unbooked, so a part's `by_step`
 accounts for the wall time its resolve took."""
 
 from __future__ import annotations
@@ -31,7 +31,7 @@ def book_unbooked_time(
     elapsed: int,
     booked: int,
 ) -> None:
-    """Book under `step` the part of a phase's `elapsed` ms that its own steps (`booked`)
+    """Book under `step` the part of a phase's `elapsed` ms that its steps (`booked`)
     left out, so no millisecond is counted twice. A step that books from before its phase
     began (`shape` starts in `_phase_derive_shapes` and ends in `_phase_prune_and_rank`)
     books more than the phase ran, and the excess comes off the latest earlier phases

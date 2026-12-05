@@ -2,9 +2,9 @@
 
 Every input region yields a Part in query order. Definite regions share a spec
 only after a successful same-shape collapse. Folded parts receive
-``BINDING_FOLDED``. Non-definite and refused regions keep their own payloads.
+``BINDING_FOLDED``. Non-definite and refused regions keep their payloads.
 ``combine_regions`` returns the post-collapse regions for task reconciliation.
-This module makes no graph or LLM calls.
+This module does not make any graph or LLM calls.
 """
 
 from __future__ import annotations
@@ -79,11 +79,11 @@ if TYPE_CHECKING:
 BINDING_FOLDED = "binding_folded"
 VARIABLES_CLAMPED = "variables_clamped"
 
-# The steps every leg's own timing_by_step seeds from the shared, once-per-request stages
+# The steps every leg's timing_by_step seeds from the shared, once-per-request stages
 # ahead of the fan-out. A raw_text request runs extraction and the exclusion read. A parsed
 # one runs pin confirmation, part interpretation and, with several parts, the batched entity
 # resolve (`entry.parsed.ConfirmedParts`, fanout.py's base_timing). Each
-# is reported once, on the envelope's own timing_ms.by_step.
+# is reported once, on the envelope's timing_ms.by_step.
 _SHARED_TIMING_STEPS = frozenset(
     {"extract", "exclusion_read", "confirm_pins", "interpret_parts", "resolve_entities"}
 )
@@ -144,7 +144,7 @@ def _group_definite_regions(
     """Map each definite part to its representative and mark folded indices.
 
     Group by ``fold_key``, as ``collapse_same_shape`` does, so a region compared with the
-    others (``RegionResult.separate``) is its own group and carries no fold. A residual
+    others (``RegionResult.separate``) is its group and has no fold. A residual
     group keeps each original result, warning, and task. Merged members use the earliest
     region's representative, and later members are marked folded.
     """
@@ -170,9 +170,9 @@ def _group_definite_regions(
 
 
 def _shared_timing_by_step(regions: list[RegionResult]) -> dict[str, int]:
-    """Read the shared pre-fanout timing from the first region that carries it.
+    """Read the shared pre-fanout timing from the first region that includes it.
 
-    Deadline placeholders may carry no timing. Return an empty mapping when
+    Deadline placeholders may have no timing. Return an empty mapping when
     no region records a shared step.
     """
     for region in regions:
@@ -245,16 +245,15 @@ def asked_form(region: RegionResult) -> ParsedPart | None:
 def _no_data_entity_terms(
     region: RegionResult, asked: Mapping[str, str]
 ) -> tuple[list[str] | None, list[str] | None]:
-    """Return entity terms and candidates for no-data reasons that carry them.
+    """Return entity terms and candidates for no-data reasons that include them.
 
     Ambiguous entities supply terms and ordered candidate names. Role-not-admitted
-    entities supply terms only, in the request's own words (``RegionResult.entity_words``).
-    Unresolved entities use ``unresolved_entity_names`` in the request's own words: an
+    entities supply terms only, in the request's words (``RegionResult.entity_words``).
+    Unresolved entities use ``unresolved_entity_names`` in the request's words: an
     ambiguous one in the words its resolution read (`asked`, the region's `_asked_words`),
     any other through ``RegionResult.words_of``. So do the names whose direction a
     ``role_not_resolved`` refusal could not tell and the whole populations a
-    ``role_incompatible`` refusal found directed to the other side, each in the request's
-    own words for it (``RegionResult.entity_words``). Other reasons or empty values return
+    ``role_incompatible`` refusal found directed to the other side, each in the words the request used for it (``RegionResult.entity_words``). Other reasons or empty values return
     ``None``.
     """
     if region.no_data_reason == "entity_ambiguous":
@@ -291,7 +290,7 @@ def _untold_terms(region: RegionResult) -> list[str]:
     """Every request text a ``role_not_resolved`` or ``role_incompatible`` refusal names
     (``RegionResult.unresolved_entity_names``): each place set whose direction the request
     does not tell, or each whole population directed to the other side of the flow. In query
-    order and in the request's own words (``RegionResult.entity_words``), each once per
+    order and in the request's words (``RegionResult.entity_words``), each once per
     place (``RegionResult.untold_groups``), so two places written alike keep a term each:
     the refusal's entity terms and every role option's mentions."""
     place_of = {name: i for i, group in enumerate(region.untold_groups) for name in group}
@@ -313,7 +312,7 @@ def _untold_place_terms(region: RegionResult) -> list[list[str]] | None:
 
 def _untold_place_words(region: RegionResult) -> dict[tuple[str, ...], list[str]]:
     """The words naming each untold place (``RegionResult.untold_groups``), by its group of
-    request texts: those texts in the request's own words as `_untold_terms` gives them,
+    request texts: those texts in the request's words as `_untold_terms` gives them,
     each once. A place whose words name another untold place too ends with its graph label
     (``RegionResult.untold_labels``), so "Congo" and "Congo" read as two places."""
     named = [
@@ -336,7 +335,7 @@ def _ambiguous_entity_groups(
     (`phase_intake._phase_check_entities`), and the wire field is empty for it.
 
     Engine candidates use ``name``. Wire candidates use ``label``. Each wording reads in the
-    request's own words (`asked`, the region's `_asked_words`).
+    request's words (`asked`, the region's `_asked_words`).
     """
     if region.no_data_reason != "entity_ambiguous":
         return []
@@ -353,8 +352,7 @@ def _ambiguous_entity_groups(
 
 
 def _ambiguous_source_groups(region: RegionResult) -> list[AmbiguousSourceGroup]:
-    """Each ambiguous source wording of a `source_ambiguous` region, or the series code of a
-    `source_code_ambiguous` one, with its candidates, in the wire shape."""
+    """Each ambiguous source wording of a `source_ambiguous` region, or the publisher code of a `source_code_ambiguous` region, with its candidates, in the wire shape."""
     return [
         AmbiguousSourceGroup(
             text=group.text,
@@ -404,7 +402,7 @@ def _option(
 ) -> NoDataOption | None:
     """One option posting `part`, settling the ambiguous entity group at `entity_choice`
     when it settles one, or `None` when the parsed door would refuse it: `part`
-    breaks the `ParsedPart` bounds, states a direction its own wording contradicts, posts
+    breaks the `ParsedPart` bounds, states a direction its wording contradicts, posts
     entities the door's checks refuse (`entity_checks.part_entities`), or names sources that leave
     it none (`source_scope.compile_part_sources`, which reads the bound catalogue's cached
     dictionary)."""
@@ -433,13 +431,13 @@ def _entity_options(
 ) -> list[NoDataOption | None]:
     """One option per ambiguous group and candidate: the part with every entity that
     resolved to one node pinned, and every row of the group's wording on the group's flow
-    end pinned to the candidate. A pinned row posts its words and the dcid, which is its identity, with no name. A row
-    asked for its members takes a group's own node by the group's registered name, with no
-    dcid, since a pin cannot ask for a group's members; a group node with no registered
-    name that resolves to it alone has no option. Every other ambiguous row posts as the
+    end pinned to the candidate. For a pin, keep the query words and use the dcid
+    as the identity. For a member-by-member request, use a registered name that
+    resolves to the group alone, without a dcid. Skip the option if no such name
+    exists. Every other ambiguous row posts as the
     parsed door reads it back to the same outcome (`_asked_row`, from `asked`, the region's
     `_asked_words`), so it asks its choice again and "aid from Congo to Congo" settles one
-    end per option, whether its ends carry one name or two. The option's mentions quote the asked words. Each option names its
+    end per option, whether its ends include one name or two. The option's mentions quote the asked words. Each option names its
     group's index in `region.ambiguous_entities` (`NoDataOption.entity_choice`), since two
     groups can share one wording."""
 
@@ -484,7 +482,7 @@ def _entity_options(
 
 def _source_options(region: RegionResult, part: ParsedPart) -> list[NoDataOption | None]:
     """One option per ambiguous source wording and candidate, setting the candidate's ref on
-    every ref-less mention with that wording; a wording mentioned twice gives its options
+    every ref-less mention with that wording. A wording mentioned twice gives its options
     once, from its first group. A label names an excluded source as excluded."""
     groups: dict[str, AmbiguousSource] = {}
     for group in region.ambiguous_sources:
@@ -504,9 +502,9 @@ def _source_options(region: RegionResult, part: ParsedPart) -> list[NoDataOption
 
 
 def _source_code_options(region: RegionResult, part: ParsedPart) -> list[NoDataOption | None]:
-    """One option per provenance holding the part's code, naming it as the part's only
-    included source: included scopes union, so a source added beside the others would leave
-    both holders allowed. Exclusions stay."""
+    """One option for each provenance that publishes the part's code, naming it as the part's only
+    included source. Adding it to the other included sources would keep them in scope.
+    Exclusions stay."""
     excluded = [mention for mention in part.sources if mention.polarity == "exclude"]
     return [
         _option(
@@ -522,9 +520,8 @@ def _source_code_options(region: RegionResult, part: ParsedPart) -> list[NoDataO
 def _role_options(region: RegionResult, part: ParsedPart) -> list[NoDataOption | None]:
     """One option per reading of the directions the question left untold
     (`RegionResult.role_assignments`): every row of a mapped text states its axis, and a row
-    the reading repeats is dropped. Its mentions are the refusal's own entity terms
-    (`_untold_terms`), the same for every reading. The label reads the option's own
-    directions (`_direction_label`)."""
+    the reading repeats is dropped. Its mentions are the refusal's entity terms
+    (`_untold_terms`), the same for every reading. The label uses the directions in that option (`_direction_label`)."""
     mentions = _untold_terms(region)
     options: list[NoDataOption | None] = []
     for reading in region.role_assignments:
@@ -568,7 +565,7 @@ def _direction_label(entities: Sequence[ParsedEntity], region: RegionResult) -> 
 
 
 def _axis_label(places: Sequence[Sequence[str]]) -> str:
-    """The places `places` holds, each by its words."""
+    """The places in `places`, each by its words."""
     names = (untold_place_name(texts, quote_first=False) for texts in places)
     return join_labels([name for name in names if name])
 
@@ -607,7 +604,7 @@ _OPTION_BUILDERS: dict[
 
 def _options(region: RegionResult, *, asked: Mapping[str, str]) -> list[NoDataOption]:
     """The ready requests of a refusal that asks for a choice, each a one-part parsed input
-    built from the region's parsed form; an entity choice reads the region's `_asked_words`
+    built from the region's parsed form. An entity choice reads the region's `_asked_words`
     as `asked`. Empty for every other reason, when the region has no parsed form (its
     inputs exceed the `ParsedPart` bounds), and for an option the parsed door would refuse
     (`_option`)."""
@@ -634,10 +631,10 @@ def _build_part(
     skills_index: SkillsIndex | None,
     envelope_warnings: list[Warning],
 ) -> Part:
-    """The part `_status_part` builds, carrying the origin its dataset_resubmit identity
+    """The part `_status_part` builds, including the origin its dataset_resubmit identity
     entry posted (`RegionResult.origin`) whatever its status, so a switch that answers no
     data still leads back to the first answer, and the entry that reproduces it, built
-    from `region`, its own region before any same-shape merge (`sources.wire.with_entry`)."""
+    from `region`, its region before any same-shape merge (`sources.wire.with_entry`)."""
     part = _status_part(
         region,
         representative=representative,
@@ -672,11 +669,11 @@ def _status_part(
     Variable text, restatement, operations, and the declared defaults a definite part
     assumes belong to the original region, even when a merged representative supplies its
     spec. Shared timing appears on the envelope, so part timing excludes it. Folded parts
-    carry only ``binding_folded``. The representative's warnings appear on its first part.
+    include only ``binding_folded``. The representative's warnings appear on its first part.
 
     A raised departure fact reaches the part only while the part's or the envelope's warnings,
-    or the request-wide qualifier warnings its own region leaves unapplied
-    (`RegionResult.unapplied_qualifier_warnings`), hold the warning it was raised beside. On
+    or the request-wide qualifier warnings its region leaves unapplied
+    (`RegionResult.unapplied_qualifier_warnings`), have the warning it was raised beside. On
     a candidates part only warnings stamped with no reading's `spec_id` count, since the
     part's departures speak for every reading it shows.
     """
@@ -754,7 +751,7 @@ def _status_part(
             ],
         )
     if region.status == "candidates":
-        # Each reading states its own conversion offer, so a null one during a catalogue
+        # Each reading states its conversion offer, so a null one during a catalogue
         # outage warns once for the part, as a definite answer's does.
         unavailable = next(
             (w for spec in region.specs if (w := conversion_unavailable_warning(spec))), None
@@ -775,8 +772,8 @@ def _status_part(
             operations=region.operations,
             include_skills=include_skills,
             skills_index=skills_index,
-            # A fact holds for every reading only beside a warning no reading is stamped
-            # on; one raised for some readings stays on their stamped warnings.
+            # Part-wide facts come from warnings without a spec id. Facts for particular
+            # readings stay on the warnings tagged with their spec ids.
             departure_facts=surviving_facts(
                 raised,
                 [
@@ -969,7 +966,7 @@ def combine_regions(
 
     Same-shape definite regions merge only when collapse succeeds. Merged
     non-first parts share the representative spec and get ``binding_folded``.
-    Refused groups and other regions keep their own payloads.
+    Refused groups and other regions keep their payloads.
 
     Returns the response and post-collapse regions. Untouched entries retain
     object identity. Merged entries are new with ``slot_options_task`` and
@@ -978,8 +975,7 @@ def combine_regions(
     ``preview_reads``. A same-shape merge calls the first two, and ``scope_for`` builds a
     merged region's scope, which every part it folds states. A merge of composite answers
     answers the composite over its merged identity, and composite answers stay apart without
-    ``preview_reads``. A merged region whose members embed their previews reads its own
-    through ``preview_reads``, the request's clients, in the calling thread
+    ``preview_reads``. When members embed previews, fetch a preview for the merged region through ``preview_reads``, the request's clients, in the calling thread
     (`same_shape._read_merged_previews`), so the caller runs this function off the event
     loop. It performs no task operations.
 

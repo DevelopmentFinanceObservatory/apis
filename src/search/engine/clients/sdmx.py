@@ -3,7 +3,7 @@
 ``LiveSdmxClient`` wraps ``dc_sdmx.SdmxClient`` on the graph deployment's
 SDMX endpoint. ``role_series`` returns real Facets filtered by non-empty
 facet-id sets. Oversized OR-lists are split to fit the client's URL budget.
-``RoleFacetCandidate`` comes from the release's coverage view and carries no
+``RoleFacetCandidate`` comes from the release's coverage view and includes no
 observation count or dates. All methods return the ``Facet`` shape from
 ``clients.graph``.
 
@@ -59,7 +59,7 @@ from search.engine.clients.graph import Facet
 from search.engine.errors import GraphInfraError, RoleNotDeclaredError, RoleSignatureError
 
 # A role_tuple is the sorted tuple of (role, dcid) pairs a row's role_values
-# carried. It is the same shape role_series keys its return dict by, and
+# included. It is the same shape role_series keys its return dict by, and
 # RolePairs.head yields.
 RoleTuple = tuple[tuple[str, str], ...]
 
@@ -92,8 +92,8 @@ class RolePairs(Protocol):
         ...
 
     def n_with_data(self, *, first_year: int | None, last_year: int | None) -> int:
-        """How many full role tuples have an observation inside the window: the series a
-        read returns, one per tuple, including a role the pairs leave open."""
+        """How many full role tuples have an observation inside the window, one per tuple,
+        including a role the pairs leave open."""
         ...
 
     def max_n_obs(self, *, first_year: int | None, last_year: int | None) -> int:
@@ -107,8 +107,8 @@ class RolePairs(Protocol):
     def year_counts(
         self, *, first_year: int | None, last_year: int | None
     ) -> list[tuple[RoleTuple, tuple[tuple[int, int], ...]]]:
-        """Each tuple with an observation inside the window, with each year it has one in
-        and the observations it holds there, as a one-year window of `head` counts them,
+        """Each tuple with an observation inside the window, with each year and its
+        observation count, as a one-year window of `head` counts them,
         ascending, in no set tuple order."""
         ...
 
@@ -212,10 +212,10 @@ def _validate_role_series_params(
     """Shared ``role_series`` validation for live, test, and cached clients.
 
     Facet ids and variables are non-empty, and variables are unique. Entities name at
-    least one role and every named role holds at least one dcid, because the mixer
+    least one role and every named role has at least one dcid, because the mixer
     rejects a data request without an entity filter.
     A bare ``str`` or ``bytes`` time period other than ``"LATEST"`` raises ``ValueError``.
-    ``None`` selects full history, ``"LATEST"`` each series' latest point, and a sequence
+        ``None`` selects full history, ``"LATEST"`` each observation group's latest point, and a sequence
     exact periods. Invalid inputs raise ``ValueError`` before reads or cache keys.
     """
     if not facet_ids:
@@ -237,13 +237,13 @@ def _validate_role_series_params(
 
 class UpstreamVariableRoutedToSdmx(RuntimeError):
     """An SDMX read named a variable our mixer's SDMX service does not serve. That covers a UN
-    System Data Commons variable on any read, and on a role-series read a variable the origin
+    System Data Commons variable on any read, and on a role observation-group read a variable the origin
     catalogue places on Data Commons by Google alone. The mixer answers such a variable with
     an empty result that reads as no data, so every search SDMX entry point refuses it."""
 
 
 def assert_no_un_variables(*, method: str, variables: Sequence[str]) -> None:
-    """Raise `UpstreamVariableRoutedToSdmx` when `variables` holds a UN System Data Commons
+    """Raise `UpstreamVariableRoutedToSdmx` when `variables` has a UN System Data Commons
     variable, whose rows only the origin graph client reads."""
     un = [variable for variable in variables if variable.startswith(UN_ID_PREFIX)]
     if un:
@@ -255,8 +255,7 @@ def assert_no_un_variables(*, method: str, variables: Sequence[str]) -> None:
 
 def assert_dfo_role_variables(variables: Sequence[str]) -> None:
     """Raise `UpstreamVariableRoutedToSdmx` when the bound catalogue places any of
-    `variables` upstream, meaning a UN variable or a base-table variable the DFO set does not
-    hold."""
+    `variables` upstream, meaning a UN variable or a base-table variable absent from the DFO set."""
     catalogue = current_catalogue()
     upstream = [
         variable
@@ -299,14 +298,14 @@ class EngineSdmxClient(Protocol):
         sequence raises ``ValueError``. ``None`` raises ``TypeError``. ``facet_ids`` must be
         a non-empty set. The wire accepts a comma OR-list, split into requests when it
         exceeds the URL budget.
-        Rows retain their own ``facet_id`` for attribution. Explicit
+        Rows retain their ``facet_id`` for attribution. Explicit
         ``time_period`` values select exact periods. ``None`` selects full
-        history. ``"LATEST"`` selects each series' latest point, computed by the mixer per
+        history. ``"LATEST"`` selects each observation group's latest point, computed by the mixer per
         role tuple and facet. Row and byte caps apply per request.
 
         Invalid parameters raise ``ValueError`` before HTTP or cache access.
         A returned facet outside the request raises ``GraphInfraError``.
-        Other typed errors follow the module contract; ``SdmxCapExceededError`` propagates
+        Other typed errors follow the module contract. ``SdmxCapExceededError`` propagates
         uncaught, so a caller wanting partial results catches it.
         """
         ...
@@ -413,7 +412,7 @@ def _facets_from_sdmx_rows(rows: Sequence[SdmxObservation]) -> list[Facet]:
 
     Dates and values follow sorted ``time_period``. Rows without a period are
     skipped, while ``obs_count`` includes every row. Metadata comes from the
-    shared row fields, and ``facet_id`` is kept for role-series attribution.
+    shared row fields. Keep `facet_id` for attribution to a role-specific group.
     """
     by_facet: dict[str | None, list[SdmxObservation]] = {}
     for row in rows:
@@ -516,15 +515,15 @@ def _split_facet_ids_for_request(
 def total_slots(total: int, chunk: int) -> ClaimedSlots:
     """GET slots for a cap of `total` GETs in flight, `chunk` the width of one chunked call.
     The reserve is `min(AWAITED_RESERVE, total - chunk, (total - 1) // 2)`: `AWAITED_RESERVE`,
-    or the slots beyond `chunk` when that is fewer, or the most that leaves a GET no caller
-    waits on a slot when that is fewer. Config validation requires `total` above `chunk` and at
+    or the slots beyond `chunk` when that is fewer, or the most that lets a caller use a GET slot
+    without waiting when that is fewer. Config validation requires `total` above `chunk` and at
     least 3, so the reserve is at least 1. With `value = total - reserve`, `ClaimedSlots`
-    admits an ordinary GET while fewer than `value` are held, so the ordinary slots never fall
-    below `chunk`. It admits a claimed GET no caller waits on while fewer than `value` are held
-    and fewer than `total - 2 * reserve` (at least 1) are held by such claims. It admits a
+    admits an ordinary GET while fewer than `value` are in use, so the ordinary slots never fall
+    below `chunk`. It admits a claimed GET whose caller does not wait while fewer than `value` are in use
+    and fewer than `total - 2 * reserve` (at least 1) are in use for such claims. It admits a
     claimed GET a caller waits on beyond `value` only while fewer than the slots those claims
-    hold plus `reserve` are held, and never beyond `total`. So `total` is reached only when
-    claims no caller waits on hold slots, and 16 ordinary GETs at the defaults block a waited
+    use plus `reserve` are in use, and never beyond `total`. So `total` is reached only when
+    claims whose callers do not wait occupy slots, and 16 ordinary GETs at the defaults block a waited
     GET until one finishes."""
     reserve = min(AWAITED_RESERVE, total - chunk, (total - 1) // 2)
     return ClaimedSlots(total - reserve, reserve=reserve)
@@ -677,7 +676,7 @@ class LiveSdmxClient:
         """Return distinct component values. Payload size follows component cardinality.
 
         ``max_values`` and ``max_bytes`` narrow the bound, and ``read_seconds`` bounds the read
-        from when it holds its GET slot (``dc_sdmx.SdmxClient.availability``). A UN System Data
+        from when it has its GET slot (``dc_sdmx.SdmxClient.availability``). A UN System Data
         Commons variable raises ``UpstreamVariableRoutedToSdmx``.
         """
         assert_no_un_variables(method="availability_values", variables=variables)
@@ -749,7 +748,7 @@ class LiveSdmxClient:
         for row in rows:
             entity = row.role_values.get("observationAbout")
             if entity is None:
-                # A subject row names its place, so a row without one is malformed.
+                # A subject row identifies its place, so a row without one is malformed.
                 raise GraphInfraError(
                     f"an SDMX subject row for {row.variable!r} carries no observationAbout"
                 )
