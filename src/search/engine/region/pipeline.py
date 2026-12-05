@@ -171,6 +171,7 @@ from search.engine.source_scope import (
 from search.engine.spec_build import measure_label_for_partition
 from search.heading.departure_fact import DepartureFact, StatedDirection
 from search.models import (
+    AskedReading,
     Entry,
     EntryPath,
     Operation,
@@ -1736,6 +1737,7 @@ async def _run_phases(state: ResolveState) -> RegionResult:
                         else {}
                     )
                     admitted = _admitted_phrases(state, result, every_member)
+                    group_words, group_readings = _group_labels(state)
                     # Every requirement departs here, once, as the judgement of the part's
                     # final answer leaves it (`with_requirement_departures`).
                     log_would_refuse(state, result)
@@ -1755,7 +1757,8 @@ async def _run_phases(state: ResolveState) -> RegionResult:
                                 state.measure_query_matches, state.scope_selection
                             ),
                             timing_by_step={**result.timing_by_step, **unbooked},
-                            entity_words=group_request_names(state),
+                            entity_words=group_words,
+                            entity_readings=group_readings,
                             entity_refs=bound_entity_refs(state),
                             listed_axes=frozenset(state.whole_listed.values()),
                             binder_awaited=phase not in _BINDER_FREE_PHASES,
@@ -1947,3 +1950,15 @@ _PHASES: tuple[Callable[[ResolveState], Awaitable[RegionResult | None]], ...] = 
 _BINDER_FREE_PHASES = frozenset(
     {_phase_resolve_places, _phase_check_entities, _phase_derive_shapes}
 )
+
+
+def _group_labels(
+    state: ResolveState,
+) -> tuple[dict[str, str], dict[str, AskedReading]]:
+    """The request's words for each group label of the part and the reading each label
+    names (`RegionResult.entity_words`, `entity_readings`), split from one map
+    (`place_roles.group_request_names`)."""
+    names = group_request_names(state)
+    words = {label: words for label, (words, _reading) in names.items()}
+    readings = {label: reading for label, (_words, reading) in names.items() if reading is not None}
+    return words, readings

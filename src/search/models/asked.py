@@ -363,10 +363,10 @@ class AskedQuestion(StrictModel):
         max_length=MAX_ASKED_NAMES,
         description=(
             "the reading each entity_words label names of the set the question named, keyed by "
-            "that label ('DAC countries' names the total DACCountriesTotal of the DAC). A "
-            "rebuilt part states back the readings its posted record holds; no fresh answer "
-            "states any. Its keys are entity_words keys; a label naming a whole population, "
-            "whose parties whole_named lists, has none. None where the record holds none"
+            "that label ('DAC countries' names the total DACCountriesTotal of the DAC). Its keys "
+            "are entity_words keys; a label naming a whole population, whose parties "
+            "whole_named lists, has none. What the answer binds is in Part.entity_refs. None where "
+            "no label names a reading"
         ),
     )
     stated_scope: Annotated[list[StatedEntry], AfterValidator(_one_per_axis)] | None = Field(
