@@ -41,6 +41,7 @@ from search.engine.spec_build import RoleAxisFactInput
 from search.heading.departure_fact import DepartureFact, StatedDirection
 from search.models import (
     AskedExclusion,
+    AskedReading,
     Assumption,
     EntityRoleKey,
     GraphRef,
@@ -564,6 +565,10 @@ class RegionResult:
     # `None` on a door that has no words for any entity (a resubmit), whose departures
     # then quote none.
     entity_words: Mapping[str, str] | None = field(default_factory=dict)
+    # The reading of a set the question named that each group label of `entity_words` names
+    # (`place_roles.group_request_names`), keyed by that label. A label naming a whole
+    # population has none. The question record carries it (`AskedQuestion.entity_readings`).
+    entity_readings: Mapping[str, AskedReading] = field(default_factory=dict)
     # The words resolution read beside each entity name, where they differ from it
     # (`surface_resolution.resolve_names`): the query's words where they occur in it on the
     # raw-text door, a posted row's text beside its name on the parsed door. A choice posts
@@ -642,6 +647,7 @@ def unserved_scope_refusal(region: RegionResult) -> RegionResult | None:
         separate=region.separate,
         operations=region.operations,
         entity_words=region.entity_words,
+        entity_readings=region.entity_readings,
         entity_refs=region.entity_refs,
         admitted_qualifier_phrases=region.admitted_qualifier_phrases,
         unapplied_qualifier_warnings=region.unapplied_qualifier_warnings,

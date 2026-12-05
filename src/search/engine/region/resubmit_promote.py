@@ -166,13 +166,15 @@ def _resolve_standard_promote(
                 # Include timings from phases that returned early, the departures of the
                 # posted values the answer leaves unapplied (`with_requirement_departures`),
                 # and the departures raised beside the warnings the result keeps. A resubmit posts no words for any
-                # entity, so its departures quote none (`RegionResult.entity_words`).
+                # entity, so its departures quote none (`RegionResult.entity_words`) and it
+                # states no reading of them (`RegionResult.entity_readings`).
                 return with_departure_facts(
                     with_requirement_departures(
                         dataclasses.replace(
                             result,
                             timing_by_step=dict(state.timing),
                             entity_words=None,
+                            entity_readings={},
                             reads_deadline=state.deadline,
                         ),
                         state.requirements,
