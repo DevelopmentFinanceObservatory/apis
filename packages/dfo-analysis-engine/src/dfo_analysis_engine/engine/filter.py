@@ -445,7 +445,7 @@ def _level_mask(column: pa.Array, level: str | None) -> pa.Array:
     whether a cell has no known level."""
     encoded = array_kernel("dictionary_encode", column)
     assert isinstance(encoded, pa.DictionaryArray)
-    cells = cast("list[str]", encoded.dictionary.to_pylist())  # ty: ignore[invalid-argument-type]  # pyarrow-stubs
+    cells = cast("list[str]", encoded.dictionary.to_pylist())
     matches = pa.array(
         [not levels_of(cell) if level is None else level in levels_of(cell) for cell in cells],
         type=pa.bool_(),
@@ -488,9 +488,9 @@ def _key_pairs(table: pa.Table, column: str) -> list[tuple[str, str]]:
     shared by every row that has it. The column has no null."""
     encoded = array_kernel("dictionary_encode", table.column(column).combine_chunks())
     assert isinstance(encoded, pa.DictionaryArray)
-    cells = cast("list[str]", encoded.dictionary.to_pylist())  # ty: ignore[invalid-argument-type]  # pyarrow-stubs
+    cells = cast("list[str]", encoded.dictionary.to_pylist())
     pairs = [(column, cell) for cell in cells]
-    codes = cast("list[int]", encoded.indices.to_pylist())  # ty: ignore[invalid-argument-type]  # pyarrow-stubs
+    codes = cast("list[int]", encoded.indices.to_pylist())
     return [pairs[index] for index in codes]
 
 

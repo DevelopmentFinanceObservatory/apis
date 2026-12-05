@@ -61,7 +61,7 @@ import resource
 import sys
 import tempfile
 import time
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import AbstractContextManager, closing, contextmanager
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
@@ -349,7 +349,7 @@ class _Unavailable(Exception):
 
 
 @contextmanager
-def _needs(dependency: Dependency, *errors: type[BaseException]) -> Iterator[None]:
+def _needs(dependency: Dependency, *errors: type[BaseException]) -> Generator[None]:
     """Turns `errors` raised inside the block into `_Unavailable` naming `dependency`."""
     try:
         yield
@@ -365,7 +365,7 @@ class _Phases:
         self.recorded: dict[str, dict[str, float]] = {}
 
     @contextmanager
-    def __call__(self, name: str) -> Iterator[None]:
+    def __call__(self, name: str) -> Generator[None]:
         started = time.monotonic()
         try:
             yield

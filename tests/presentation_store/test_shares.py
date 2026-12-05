@@ -43,7 +43,7 @@ def _create(
     store: LiveShareStore,
     *cards: ShareCard,
     mode="live",
-    digest: bytes | None | Literal["fresh"] = "fresh",
+    digest: bytes | Literal["fresh"] | None = "fresh",
 ):
     """Create a card share, under a fresh token digest unless `digest` names one."""
     return store.create_share(

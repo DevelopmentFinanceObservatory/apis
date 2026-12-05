@@ -53,7 +53,7 @@ from dfo_frame_grammar import (
     collation_sort_keys,
     frame_sha256,
 )
-from pydantic.experimental.missing_sentinel import MISSING
+from pydantic import MISSING
 
 from code_index.flow_family import flow_family
 from code_index.query import CodeIndex

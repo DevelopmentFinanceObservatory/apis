@@ -348,7 +348,7 @@ def _distinct_codes(values: pa.Array) -> tuple[pa.Array, list[object]]:
     distinct values in order of first appearance."""
     encoded = array_kernel("dictionary_encode", values, null_encoding="encode")
     assert isinstance(encoded, pa.DictionaryArray)
-    return encoded.indices.cast(pa.int64()), encoded.dictionary.to_pylist()  # ty: ignore[invalid-argument-type]  # pyarrow-stubs
+    return encoded.indices.cast(pa.int64()), encoded.dictionary.to_pylist()
 
 
 def _rows_where(mask: pa.Array) -> list[int]:

@@ -20,7 +20,7 @@ from typing import Any, cast
 
 from dfo_descriptions import description_schema
 from dfo_frame_grammar import FACET_IDENTITY_COLUMNS, REPORTING_ORGANISATION_COLUMN, STAT_VAR_COLUMN
-from pydantic.experimental.missing_sentinel import MISSING
+from pydantic import MISSING
 
 from code_index.labels import (
     HOW_CONNECTIVES,

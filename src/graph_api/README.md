@@ -442,13 +442,32 @@ Reads retrieve a fixed property allowlist to avoid oversized properties such as 
 
 ```python
 (
-    "typeOf", "name", "description", "definition", "populationType",
-    "measuredProperty", "observationProperties", "constraintProperties",
-    "sourceIndicatorCode", "license", "licenseType", "source",
-    "sourceReleaseFrequency", "automaticRefreshType", "url", "sourceDataUrl",
-    "descriptionUrl", "dataTransformationLogic", "lastDataRefreshDate",
-    "nextDataRefreshDate", "earliestObservationDate", "latestObservationDate",
-    "isPartOf", "provenanceCategory", "containedInPlace", "iso4217AlphaCode"
+    "typeOf",
+    "name",
+    "description",
+    "definition",
+    "populationType",
+    "measuredProperty",
+    "observationProperties",
+    "constraintProperties",
+    "sourceIndicatorCode",
+    "license",
+    "licenseType",
+    "source",
+    "sourceReleaseFrequency",
+    "automaticRefreshType",
+    "url",
+    "sourceDataUrl",
+    "descriptionUrl",
+    "dataTransformationLogic",
+    "lastDataRefreshDate",
+    "nextDataRefreshDate",
+    "earliestObservationDate",
+    "latestObservationDate",
+    "isPartOf",
+    "provenanceCategory",
+    "containedInPlace",
+    "iso4217AlphaCode",
 )
 ```
 

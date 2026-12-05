@@ -6,6 +6,7 @@ The published mint schema and runtime validation use these same model definition
 from __future__ import annotations
 
 import difflib
+from collections import Counter
 from collections.abc import Mapping
 from typing import Annotated, Any, Literal
 
@@ -119,15 +120,14 @@ class UnitCurrencyRole(BaseModel):
 
 
 class UnitRequestBindingBase(BaseModel):
-    """The `currency`/`prices` members every unit-request form shares: an
-    upper-case ISO 4217 code or a role shape (`UnitCurrencyRole`), resolved
-    per row to that entity's current currency, and the price basis each
-    concrete form below narrows to its own `Literal`.
+    """The `currency` member every unit-request form shares: an upper-case ISO
+    4217 code or a role shape (`UnitCurrencyRole`), resolved per row to that
+    entity's current currency. Each concrete form below declares `prices`, the
+    price basis, as a `Literal`.
     """
 
     model_config = ConfigDict(extra="forbid")
     currency: Annotated[str, Field(pattern=r"^[A-Z]{3}$")] | UnitCurrencyRole
-    prices: Literal["current", "constant"]
 
 
 class UnitCurrentPricesRequestBinding(UnitRequestBindingBase):
@@ -382,8 +382,7 @@ class GroupbyOptions(BaseModel):
     @field_validator("by")
     @classmethod
     def _by_is_unique(cls, value: list[str]) -> list[str]:
-        seen: set[str] = set()
-        duplicates = {name for name in value if name in seen or seen.add(name)}
+        duplicates = {name for name, count in Counter(value).items() if count > 1}
         if duplicates:
             raise ValueError(f"duplicate groupby axis name(s): {named_capped(sorted(duplicates))}")
         return value
@@ -598,8 +597,7 @@ class MintOptions(BaseModel):
     @classmethod
     def _columns_are_unique(cls, value: list[str] | None) -> list[str] | None:
         if value is not None:
-            seen: set[str] = set()
-            duplicates = {name for name in value if name in seen or seen.add(name)}
+            duplicates = {name for name, count in Counter(value).items() if count > 1}
             if duplicates:
                 raise ValueError(f"duplicate column name(s): {named_capped(sorted(duplicates))}")
         return value

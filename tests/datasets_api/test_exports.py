@@ -1520,7 +1520,7 @@ def test_a_derived_file_holds_its_reservation_until_the_file_is_sent(
     assert at_send[:-1] == [kept] * (len(at_send) - 1)
     assert at_send[-1] in {kept, 0}
     assert response.content == file
-    assert response.headers["vary"] == "Accept-Encoding"
+    assert response.headers["vary"] == "Accept-Encoding, Origin"
     if encoding == "gzip":
         assert response.headers["content-encoding"] == "gzip"
         assert "content-length" not in response.headers

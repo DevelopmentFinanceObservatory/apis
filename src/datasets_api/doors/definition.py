@@ -261,14 +261,11 @@ class DefinitionMemberNotResolvable(Refusal):
 
     code = "member_not_resolvable"
 
-    @property
-    def issues(self) -> tuple[ProblemIssue, ...]:
-        return tuple(ProblemIssue(member=member) for member in self.members)
-
     def __init__(
         self, *, members: tuple[str, ...], truncated: bool = False, retryable: bool = False
     ) -> None:
         self.members = members
+        self.issues = tuple(ProblemIssue(member=member) for member in members)
         self.truncated = truncated
         self.retryable = retryable
         detail = f"member(s) did not resolve to exactly one registered shape: {members!r}"

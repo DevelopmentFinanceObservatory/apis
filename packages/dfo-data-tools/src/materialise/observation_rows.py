@@ -22,7 +22,7 @@ UN variables out of chunks with the others.
 from __future__ import annotations
 
 import time
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Generator, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from typing import Final, Literal
 
@@ -78,7 +78,7 @@ def stream_observation_batches(
     roles: Sequence[str] | None = None,
     max_rows: int | None = None,
     deadline: float | None = None,
-) -> Iterator[tuple[tuple[str, ...], Iterator[pa.RecordBatch]]]:
+) -> Generator[tuple[tuple[str, ...], Iterator[pa.RecordBatch]]]:
     """Yields `(roles, batches)` for `variables`, as `SdmxClient.stream_data_batches` does,
     each row's `provenance` cell with its dataset's id (`columnar.dataset_cells`).
 
@@ -143,7 +143,7 @@ def _stream_place_slices(
     roles: Sequence[str] | None,
     max_rows: int | None,
     deadline: float | None,
-) -> Iterator[tuple[tuple[str, ...], Iterator[pa.RecordBatch]]]:
+) -> Generator[tuple[tuple[str, ...], Iterator[pa.RecordBatch]]]:
     """`sdmx.stream_data_batches`, reading a plain subject place list in URL-budget slices.
 
     The first slice's stream supplies the roles. Each later slice opens once the one before it

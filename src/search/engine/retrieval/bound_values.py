@@ -30,9 +30,9 @@ from collections import Counter, defaultdict
 from collections.abc import (
     Callable,
     Collection,
+    Generator,
     Hashable,
     Iterable,
-    Iterator,
     Mapping,
     MutableMapping,
     Sequence,
@@ -2930,7 +2930,7 @@ _held_flights: dict[_HeldKey, Future[_HeldMembers]] = {}
 
 
 @contextmanager
-def held_family_memo() -> Iterator[None]:
+def held_family_memo() -> Generator[None]:
     """Bind a fresh catalogue-family member memo (`_held_members`) for one request, or keep the
     one bound: `core.resolve_events` binds one for the request and `resolve_variable` for a
     part, which shares the request's."""

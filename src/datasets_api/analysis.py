@@ -4202,7 +4202,7 @@ def request_key(
         preimage["pins"] = [
             None if root.pinned is None else root.pinned.artifact_digest for root in resolved
         ]
-    return hashlib.sha256(rfc8785.dumps(preimage)).hexdigest()
+    return hashlib.sha256(rfc8785.dumps(preimage)).hexdigest()  # ty: ignore[invalid-argument-type]  # rfc8785 checks values
 
 
 @dataclass(frozen=True, kw_only=True)

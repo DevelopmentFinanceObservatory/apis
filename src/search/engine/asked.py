@@ -21,7 +21,7 @@ from __future__ import annotations
 import dataclasses
 import logging
 import threading
-from collections.abc import Collection, Iterator, Mapping, Sequence
+from collections.abc import Collection, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -617,7 +617,7 @@ _left_out_lock = threading.Lock()
 
 
 @contextmanager
-def noting_left_out_once() -> Iterator[None]:
+def noting_left_out_once() -> Generator[None]:
     """Bind a record of the fields that have left an entry out over a bound (`note_left_out`),
     or keep the one bound, so each such field is logged at WARNING once per request however
     many parts and source rows build a record. Search binds one for each request

@@ -28,7 +28,7 @@ import hashlib
 import logging
 import threading
 import time
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -343,7 +343,7 @@ def _recipe_tables(
 _UNBOUND = object()
 """The scope of code no request scope wraps, as in tests that bind no catalogue."""
 
-_BOUND: ContextVar[ConversionCatalogue | None | object] = ContextVar(
+_BOUND: ContextVar[ConversionCatalogue | object | None] = ContextVar(
     "conversion_catalogue", default=_UNBOUND
 )
 
@@ -351,7 +351,7 @@ _BOUND: ContextVar[ConversionCatalogue | None | object] = ContextVar(
 @contextmanager
 def bound_conversion_catalogue(
     catalogue: ConversionCatalogue | None,
-) -> Iterator[ConversionCatalogue | None]:
+) -> Generator[ConversionCatalogue | None]:
     """Binds `catalogue` for the body of the `with` block. None binds a scope whose service
     has loaded no catalogue."""
     token = _BOUND.set(catalogue)

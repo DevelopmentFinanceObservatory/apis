@@ -327,7 +327,7 @@ def partitions_holding_several(
             {"partition": codes, **{f"c{at}": table.column(c) for at, c in enumerate(present)}}
         )
         .group_by("partition", use_threads=False)
-        .aggregate([(f"c{at}", "count_distinct") for at in range(len(present))])  # ty: ignore[invalid-argument-type]  # pyarrow-stubs
+        .aggregate([(f"c{at}", "count_distinct") for at in range(len(present))])
         .combine_chunks()
     )
     several = pa.array([False] * counted.num_rows)
@@ -630,7 +630,7 @@ def _party_classes(table: pa.Table, role: str) -> dict[str, str | None]:
         return {}
     parties = table.column(role).unique()
     cells = _agreed_cells(table, role=role, column=classes, places=parties)  # ty: ignore[invalid-argument-type]  # pyarrow-stubs
-    return {  # ty: ignore[invalid-return-type]  # pyarrow-stubs
+    return {  # ty: ignore[invalid-explicit-return]  # pyarrow-stubs
         party: cell if cell in _PARTY_CLASSES else None
         for party, cell in zip(parties.to_pylist(), cells.to_pylist(), strict=True)
     }
@@ -802,7 +802,7 @@ def frame_keeping_role_types(
     described: dict[str, pa.Array] = {}
     for role in role_keys:
         cells = columns[role]
-        places = cells.combine_chunks() if isinstance(cells, pa.ChunkedArray) else cells  # ty: ignore[invalid-argument-type]  # pyarrow-stubs
+        places = cells.combine_chunks() if isinstance(cells, pa.ChunkedArray) else cells
         for enrichment in enrichment_columns(role):
             if enrichment in role_keys or enrichment not in source.columns:
                 continue
@@ -825,8 +825,8 @@ def _agreed_cells(
     pairs = group_rows(table, (role, column)).keys
     names = pairs.column(role).combine_chunks()
     counts = array_kernel("value_counts", names)
-    disputed = counts.field("values").filter(  # ty: ignore[unresolved-attribute]  # pyarrow-stubs
-        array_kernel("greater", counts.field("counts"), pa.scalar(1, pa.int64()))  # ty: ignore[unresolved-attribute]  # pyarrow-stubs
+    disputed = counts.field("values").filter(  # ty: ignore[missing-attribute]  # pyarrow-stubs
+        array_kernel("greater", counts.field("counts"), pa.scalar(1, pa.int64()))  # ty: ignore[missing-attribute]  # pyarrow-stubs
     )
     agreed = (
         pairs.column(column)

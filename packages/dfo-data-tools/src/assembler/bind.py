@@ -28,7 +28,7 @@ from dfo_frame_grammar import (
     period_sequence,
 )
 from dfo_frame_grammar.grammar import STAT_VAR_REF_PREFIX
-from pydantic.experimental.missing_sentinel import MISSING
+from pydantic import MISSING
 
 from assembler.limits import LABEL_MAX, joined_label
 from assembler.ports import ResolvedFrame

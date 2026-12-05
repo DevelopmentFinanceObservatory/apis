@@ -8,7 +8,7 @@ raises the client's read error, so a failed read reaches the caller as a failure
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
 
@@ -16,7 +16,7 @@ _PRESENCE_CHECKED: ContextVar[bool] = ContextVar("dc_graph_presence_checked", de
 
 
 @contextmanager
-def presence_checked() -> Iterator[None]:
+def presence_checked() -> Generator[None]:
     """Make a label or type read in this context raise the client's read error for a dcid the
     graph leaves out of the read and of its retry."""
     token = _PRESENCE_CHECKED.set(True)

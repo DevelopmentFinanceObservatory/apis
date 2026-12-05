@@ -1402,7 +1402,9 @@ def assign_named_places(
         )
 
     subject = tuple(named.values())
-    sets = {"observationAbout": subject} if subject else {}
+    sets: dict[EntityRoleKey, tuple[PlaceSet, ...]] = (
+        {"observationAbout": subject} if subject else {}
+    )
     discarded: list[tuple[str, RoleAxis, str]] = []
     inferred: set[str] = set()
     for name in dict.fromkeys(state.entities):

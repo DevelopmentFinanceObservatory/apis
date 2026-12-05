@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
 
@@ -50,7 +50,7 @@ _claim: ContextVar[GetClaim | None] = ContextVar("sdmx_get_claim", default=None)
 
 
 @contextmanager
-def claiming(claim: GetClaim | None) -> Iterator[None]:
+def claiming(claim: GetClaim | None) -> Generator[None]:
     """Run the GETs of the block under `claim`."""
     token = _claim.set(claim)
     try:

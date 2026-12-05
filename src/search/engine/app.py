@@ -30,7 +30,7 @@ import logging
 import sys
 import threading
 import time
-from collections.abc import AsyncGenerator, AsyncIterator, Callable, Iterator, Mapping
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Generator, Mapping
 from concurrent.futures import Future
 from contextlib import (
     AbstractAsyncContextManager,
@@ -1235,7 +1235,7 @@ def _request_scope(
     release: ReleaseService,
     conversion_catalogue: ConversionCatalogueService | None,
     variable_breadth: VariableBreadthReader | None,
-) -> Iterator[None]:
+) -> Generator[None]:
     """Bind the origin catalogue's and the conversion catalogue's loaded snapshots, the
     served graph release, and the process's whole-variable breadth reader, for one request."""
     conversion = conversion_catalogue.snapshot() if conversion_catalogue is not None else None
@@ -1386,7 +1386,7 @@ def search_surface(
     variable_breadth: VariableBreadthReader | None = None
 
     @asynccontextmanager
-    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         nonlocal variable_breadth
         # `registrations` exits before `owned`, on startup failure and on
         # shutdown alike.

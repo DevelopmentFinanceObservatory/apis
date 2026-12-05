@@ -148,7 +148,7 @@ def _resolve_standard_promote(
             finally:
                 # Every `_PROMOTE_PHASES` entry is a plain function, but `Callable` hides
                 # its `__name__`.
-                name = phase.__name__.removeprefix("_phase_")  # ty: ignore[unresolved-attribute]
+                name = phase.__name__.removeprefix("_phase_")  # ty: ignore[missing-attribute]
                 book_unbooked_time(
                     state,
                     unbooked,

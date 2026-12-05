@@ -10,7 +10,7 @@ copied context. Jobs pass a catalogue explicitly and bind nothing.
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Generator, Iterable
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from contextvars import ContextVar, Token
 from dataclasses import dataclass
@@ -37,7 +37,7 @@ def unbind_catalogue(token: Token[Catalogue | None]) -> None:
 
 
 @contextmanager
-def bound_catalogue(catalogue: Catalogue) -> Iterator[Catalogue]:
+def bound_catalogue(catalogue: Catalogue) -> Generator[Catalogue]:
     """Binds `catalogue` for the body of the `with` block."""
     token = _BOUND.set(catalogue)
     try:
@@ -69,7 +69,7 @@ def pinned_reads(allowed: frozenset[str] | None) -> AbstractContextManager[objec
 
 
 @contextmanager
-def unit_held_reads(hold: UnitHold | None) -> Iterator[UnitEmptied | None]:
+def unit_held_reads(hold: UnitHold | None) -> Generator[UnitEmptied | None]:
     """Bind a catalogue whose facet admission uses `hold`
     (`Catalogue.holding_unit`) for the body of the `with` block, and records there each
     (`StatVar`, entity) pair the unit filter empties (`UnitEmptied`, `note_unit_emptied`), yielding
@@ -253,7 +253,7 @@ _UN_BLOCKED: ContextVar[UnBlockedPlaces | None] = ContextVar(
 
 
 @contextmanager
-def recording_un_blocked_places() -> Iterator[UnBlockedPlaces]:
+def recording_un_blocked_places() -> Generator[UnBlockedPlaces]:
     """Collects, for the body of the `with` block, the refused places UN reads name."""
     record = UnBlockedPlaces()
     token = _UN_BLOCKED.set(record)

@@ -30,7 +30,7 @@ import itertools
 import logging
 import threading
 import time
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Generator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
@@ -229,7 +229,7 @@ Tests that need a different bound patch this attribute directly, since
 
 
 @contextmanager
-def _preview_permit(deadline: float | None) -> Iterator[None]:
+def _preview_permit(deadline: float | None) -> Generator[None]:
     """Have one `_OBS_PREVIEW_TOTAL_SEMAPHORE` permit for the block. The wait ends after
     `graph_timeout_s`, which raises `UpstreamResponseError`, or at `deadline` narrowed by the
     bound request deadline (`bounded_deadline`) when that comes first, which raises

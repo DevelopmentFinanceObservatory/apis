@@ -3,7 +3,7 @@ accounts for the wall time its resolve took."""
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from typing import Protocol
 
@@ -48,7 +48,7 @@ def book_unbooked_time(
 
 
 @contextmanager
-def timed_step(state: Timed, step: str) -> Iterator[None]:
+def timed_step(state: Timed, step: str) -> Generator[None]:
     """Book the block's wall time under `step` in `state.timing`, however it exits."""
     t0 = now_ms()
     try:

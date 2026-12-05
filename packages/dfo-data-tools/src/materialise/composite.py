@@ -668,12 +668,12 @@ def _runs(values: pa.Array) -> list[tuple[str, int, int]]:
     """Each run of equal consecutive `values`: its value, first row and row count."""
     encoded = array_kernel("run_end_encode", values)
     assert isinstance(encoded, pa.RunEndEncodedArray)
-    ends = cast("list[int]", encoded.run_ends.to_pylist())  # ty: ignore[invalid-argument-type]  # pyarrow-stubs
+    ends = cast("list[int]", encoded.run_ends.to_pylist())
     starts = [0, *ends[:-1]] if ends else []
     return [
         (value, start, end - start)
         for value, start, end in zip(
-            cast("list[str]", encoded.values.to_pylist()),  # ty: ignore[invalid-argument-type]  # pyarrow-stubs
+            cast("list[str]", encoded.values.to_pylist()),
             starts,
             ends,
             strict=True,
@@ -738,7 +738,7 @@ def _plan(components: Sequence[ComponentResult], *, composite: CompositeDeclarat
     # One row per cell, its cell code its position, then those of the kept years.
     first_rows = (
         rows.group_by(_CELL, use_threads=False)
-        .aggregate([(_ROW, "min")])  # ty: ignore[invalid-argument-type]  # pyarrow-stubs narrow the aggregation name to literals
+        .aggregate([(_ROW, "min")])
         .sort_by(_CELL)[f"{_ROW}_min"]
     )
     by_cell = rows.select([_CELL, *cell_columns, _YEAR]).take(first_rows)
@@ -864,7 +864,7 @@ def _zero_cells(
         counted = (
             pa.table({_CELL: pa.concat_arrays(held)})
             .group_by(_CELL, use_threads=False)
-            .aggregate([(_CELL, "count")])  # ty: ignore[invalid-argument-type]  # pyarrow-stubs narrow the aggregation name to literals
+            .aggregate([(_CELL, "count")])
         )
         holders = _at(counted, f"{_CELL}_count", covered_cells, missing=0)
     return covered.filter(array_kernel("less", holders, pa.scalar(len(members), pa.int64())))
@@ -901,7 +901,7 @@ def _zero_units(
 
     def stated(units: pa.Table) -> pa.Table:
         return units.group_by(_CELL, use_threads=False).aggregate(
-            [(_UNIT_CODE, "count_distinct"), (_UNIT_CODE, "min")]  # ty: ignore[invalid-argument-type]  # pyarrow-stubs narrow the aggregation name to literals
+            [(_UNIT_CODE, "count_distinct"), (_UNIT_CODE, "min")]
         )
 
     own = stated(
@@ -965,11 +965,11 @@ def _note_templates(
             }
         )
         .group_by("method", use_threads=False)
-        .aggregate([(_ROW, "min")])  # ty: ignore[invalid-argument-type]  # pyarrow-stubs narrow the aggregation name to literals
+        .aggregate([(_ROW, "min")])
         .sort_by("method")[f"{_ROW}_min"]
         .to_pylist()
     )
-    distinct = cast("list[str | None]", methods.dictionary.to_pylist())  # ty: ignore[invalid-argument-type]  # pyarrow-stubs
+    distinct = cast("list[str | None]", methods.dictionary.to_pylist())
     for method, row in zip(distinct, cast("list[int]", first_rows), strict=True):
         if method not in by_method:
             by_method[method] = table.take([row])
@@ -1174,7 +1174,7 @@ def _fold(
     fold.rows += table.num_rows
     encoded = array_kernel("dictionary_encode", _flat(table[STAT_VAR_COLUMN]))
     assert isinstance(encoded, pa.DictionaryArray)
-    members = cast("list[str]", encoded.dictionary.to_pylist())  # ty: ignore[invalid-argument-type]  # pyarrow-stubs
+    members = cast("list[str]", encoded.dictionary.to_pylist())
     roles = [owner[member] for member in members]
     codes = encoded.indices.cast(pa.int64())
     counted = pc.value_counts(table[STAT_VAR_COLUMN])

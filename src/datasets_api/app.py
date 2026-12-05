@@ -39,7 +39,7 @@ its `Content-Length` ceiling at admission, before reading the body.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import asynccontextmanager, contextmanager
 
 from fastapi import FastAPI
@@ -305,7 +305,7 @@ def datasets_surface(
     router.routes.extend(build_id_grammar_refusal_router().routes)
 
     @contextmanager
-    def request_scope() -> Iterator[None]:
+    def request_scope() -> Generator[None]:
         with bound_catalogue(_catalogue.snapshot()), bound_served_release(_release):
             yield
 

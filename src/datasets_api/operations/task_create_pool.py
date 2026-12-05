@@ -36,7 +36,7 @@ import contextvars
 import logging
 import threading
 import time
-from collections.abc import AsyncIterator, Callable, Iterator
+from collections.abc import AsyncGenerator, Callable, Generator
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import asynccontextmanager, contextmanager
 from typing import Any, Protocol
@@ -130,7 +130,7 @@ def offered_creates() -> OfferedCreates | None:
 
 
 @contextmanager
-def offering_creates() -> Iterator[OfferedCreates]:
+def offering_creates() -> Generator[OfferedCreates]:
     """Record the creates offered inside the block, and in the executor jobs it submits, which
     run under a copy of its context."""
     offered = OfferedCreates()
@@ -142,7 +142,7 @@ def offering_creates() -> Iterator[OfferedCreates]:
 
 
 @asynccontextmanager
-async def joining_creates(timings: PhaseTimings) -> AsyncIterator[None]:
+async def joining_creates(timings: PhaseTimings) -> AsyncGenerator[None]:
     """Record the creates offered inside the block (`offering_creates`) and join them when it
     ends (`OfferedCreates.join`), so a door's response leaves after them."""
     with offering_creates() as offered:

@@ -8,7 +8,7 @@ from __future__ import annotations
 import dataclasses
 import secrets
 import threading
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Generator, Mapping
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -207,7 +207,7 @@ class FakeRevisionStore:
         write_token_sha256: bytes | None,
         composition_write_token_sha256: bytes | None,
         create_request_sha256: bytes | None,
-    ) -> Iterator[_WriteContextImpl]:
+    ) -> Generator[_WriteContextImpl]:
         # Lock order is composition then component.
         if (
             composition_id is not None

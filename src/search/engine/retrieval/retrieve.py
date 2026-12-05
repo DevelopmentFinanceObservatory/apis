@@ -248,7 +248,7 @@ class BoundValuesUnrealisable(NoDataDraft):
     refusal it is.
     """
 
-    reason: str = "binding_mismatch"
+    reason: NoDataReason = "binding_mismatch"
     conflicts: tuple[MemberConflict, ...] = ()
 
     def relaxation(

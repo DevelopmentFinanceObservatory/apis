@@ -719,7 +719,7 @@ def _variable_facets(
     unit_of = dict(
         zip(
             cast("list[str]", _strings(facets["facet_id"]).to_pylist()),
-            cast("list[str | None]", facets["unit"].to_pylist()),
+            facets["unit"].to_pylist(),
             strict=True,
         )
     )

@@ -162,7 +162,7 @@ def _columnar_keep_mask(
         )
         .group_by("group", use_threads=False)
         .aggregate(
-            [  # ty: ignore[invalid-argument-type]  # pyarrow-stubs narrow the aggregation name to literals
+            [
                 ("facet", "min"),
                 ("group", "count"),
                 ("has_period", "any"),
@@ -223,7 +223,7 @@ def _columnar_keep_mask(
     best_position = _flat(
         pa.table({"grain": grain.codes, "position": row_position})
         .group_by("grain", use_threads=False)
-        .aggregate([("position", "min")])  # ty: ignore[invalid-argument-type]  # pyarrow-stubs narrow the aggregation name to literals
+        .aggregate([("position", "min")])
         .sort_by("grain")["position_min"]
     )
     return array_kernel("equal", row_position, array_kernel("take", best_position, grain.codes))

@@ -13,7 +13,7 @@ import hmac
 import json
 import logging
 import time
-from collections.abc import AsyncGenerator, AsyncIterator, Callable, Iterable
+from collections.abc import AsyncGenerator, Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import aclosing, asynccontextmanager
 from dataclasses import dataclass
@@ -170,7 +170,7 @@ async def resolve_line(
     caller: str | None,
     transport: str,
     served_code: Callable[[Exception], str],
-) -> AsyncIterator[None]:
+) -> AsyncGenerator[None]:
     """Write `request`'s `resolve` log line when the block ends.
 
     A route has the block outside the hard cap. A failure reaching it reads the code

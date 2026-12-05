@@ -25,7 +25,7 @@ The surface maps refusals to RFC 9457 problem details through the platform `Enve
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import AsyncExitStack, asynccontextmanager, contextmanager
 
 from fastapi import FastAPI
@@ -182,7 +182,7 @@ def presentation_surface(
             yield
 
     @contextmanager
-    def request_scope() -> Iterator[None]:
+    def request_scope() -> Generator[None]:
         with bound_catalogue(catalogue.snapshot()), bound_served_release(release_service):
             yield
 

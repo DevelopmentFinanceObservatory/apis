@@ -9,7 +9,13 @@ updates:
     cooldown:
       default-days: 7
     groups:
-      github-actions:
+      github-actions-minor-and-patch:
+        applies-to: version-updates
+        update-types: [minor, patch]
+        patterns: ["*"]
+      github-actions-major:
+        applies-to: version-updates
+        update-types: [major]
         patterns: ["*"]
 
   # pyproject.toml's `exclude-newer = "7 days"` gate also applies to
@@ -23,8 +29,17 @@ updates:
     cooldown:
       default-days: 7
     groups:
-      minor-and-patch:
+      uv-minor-and-patch:
+        applies-to: version-updates
         update-types: [minor, patch]
+        patterns: ["*"]
+      uv-major:
+        applies-to: version-updates
+        update-types: [major]
+        patterns: ["*"]
+      uv-security:
+        applies-to: security-updates
+        patterns: ["*"]
 
   # The Dockerfile's base images, pinned by tag and multi-arch index digest.
   # A bump of the uv image fails tests/ci/test_uv_version.py until every
@@ -35,3 +50,12 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+    groups:
+      docker-minor-and-patch:
+        applies-to: version-updates
+        update-types: [minor, patch]
+        patterns: ["*"]
+      docker-major:
+        applies-to: version-updates
+        update-types: [major]
+        patterns: ["*"]

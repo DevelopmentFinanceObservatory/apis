@@ -669,15 +669,15 @@ def _coverage_below_scope_warning(
         warning["requested_years"], warning["served_years"] = years
     if unserved:
         warning["unserved_entities"] = _counted_entities(unserved)
-    warning.update(
-        member_fields(
+    return {
+        **warning,
+        **member_fields(
             off_cadence=off_cadence,
             out_of_window=out_of_window,
             unserved_members=unserved_members,
             member_count=member_count,
-        )
-    )
-    return warning
+        ),
+    }
 
 
 def member_sentences(

@@ -376,7 +376,7 @@ def _declared_datasets(raw: RawInputs) -> list[str]:
         dcid
         for dcid, types in zip(
             cast("list[str]", declared["subject_id"].to_pylist()),
-            cast("list[list[str] | None]", declared["types"].to_pylist()),
+            declared["types"].to_pylist(),
             strict=True,
         )
         if _DATASET_TYPE in (types or ())
@@ -405,7 +405,7 @@ def _groups(table: pa.Table, indices: pa.Array, labels: pa.Array) -> list[tuple[
     names = sorted(set(cast("list[str]", labels.to_pylist())))
     label_rank = pc.index_in(labels, value_set=pa.array(names, pa.string())).to_numpy()
     row_rank = label_rank[indices.to_numpy(zero_copy_only=False)]
-    ordered = table.take(pa.array(np.argsort(row_rank, kind="stable")))
+    ordered = table.take(np.argsort(row_rank, kind="stable"))
     counts = np.bincount(row_rank, minlength=len(names))
     starts = np.cumsum(counts) - counts
     return [

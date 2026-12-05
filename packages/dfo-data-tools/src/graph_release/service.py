@@ -83,7 +83,7 @@ import threading
 import time
 import weakref
 from collections import Counter
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager, ExitStack, contextmanager
 from dataclasses import dataclass, field
 from functools import cached_property
@@ -175,7 +175,7 @@ _build_ms: contextvars.ContextVar[dict[str, float] | None] = contextvars.Context
 
 
 @contextmanager
-def _timed(name: str, into: dict[str, float] | None = None) -> Iterator[None]:
+def _timed(name: str, into: dict[str, float] | None = None) -> Generator[None]:
     """Adds the milliseconds the block takes to `into`, or to the dict `_release` collects
     into, under `name`."""
     target = into if into is not None else _build_ms.get()
@@ -201,7 +201,7 @@ def _callback_names(callbacks: Sequence[Callable[[Release], None]]) -> list[str]
 
 
 @contextmanager
-def _warn_while_draining(*, served: str, pointer: str) -> Iterator[None]:
+def _warn_while_draining(*, served: str, pointer: str) -> Generator[None]:
     """Logs `graph_release_drain_slow` each `_DRAIN_WARNING_SECONDS` the block runs."""
     interval = _DRAIN_WARNING_SECONDS
     started = time.monotonic()
@@ -436,7 +436,7 @@ class _LocalFiles:
                     self._unlink(name)
 
     @contextmanager
-    def loading(self) -> Iterator[None]:
+    def loading(self) -> Generator[None]:
         """Defers unlinks for the body of the `with` block, then unlinks the
         deferred files no release has taken up since."""
         with self._lock:

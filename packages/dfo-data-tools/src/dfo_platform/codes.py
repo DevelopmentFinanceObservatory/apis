@@ -7,7 +7,7 @@ surfaces. The response combines catalogue titles and details with optional metad
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from functools import cache
@@ -245,7 +245,7 @@ _registry_endpoint: ContextVar[str | None] = ContextVar("registry_endpoint", def
 
 
 @contextmanager
-def bound_registry_endpoint(endpoint: str | None) -> Iterator[None]:
+def bound_registry_endpoint(endpoint: str | None) -> Generator[None]:
     """Bind the code registry endpoint, such as `datasets.mint`, whose statuses
     `registered_status` reads while the block runs. `None` binds no endpoint."""
     token = _registry_endpoint.set(endpoint)

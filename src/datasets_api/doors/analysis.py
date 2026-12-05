@@ -180,7 +180,7 @@ import functools
 import logging
 import threading
 import time
-from collections.abc import Awaitable, Callable, Iterator, Mapping
+from collections.abc import Awaitable, Callable, Generator, Mapping
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
@@ -697,7 +697,7 @@ class RunningAnalyses:
         self._keys: set[str] = set()
 
     @contextmanager
-    def claim(self, key: str) -> Iterator[None]:
+    def claim(self, key: str) -> Generator[None]:
         """Have `key` while the block runs, and release it however the block ends.
 
         Raises:
@@ -1150,7 +1150,7 @@ class _CallerShares:
         self._held: dict[str, int] = {}
 
     @contextmanager
-    def hold(self, caller: str, *, share: int, timings: PhaseTimings) -> Iterator[None]:
+    def hold(self, caller: str, *, share: int, timings: PhaseTimings) -> Generator[None]:
         """Count one request of `caller` while the block runs, and release it however the
         block ends.
 

@@ -316,7 +316,7 @@ class _HeldRows:
 
 def _table_entry(
     catalogue: Catalogue, dcid: str
-) -> _HeldRows | Callable[[], dict] | None | _Unmirrored:
+) -> _HeldRows | Callable[[], dict] | _Unmirrored | None:
     """What the catalogue's tables have for a dcid's `->*` arcs, read without building its
     answer: the rows that answer it, a topic's answer to build, `None` for a dcid the tables
     record as absent, or `_LIVE` for a node without an entry (`_table_arcs`)."""
@@ -346,7 +346,7 @@ def _table_entry(
     return _LIVE
 
 
-def _table_arcs(catalogue: Catalogue, dcid: str) -> dict | None | _Unmirrored:
+def _table_arcs(catalogue: Catalogue, dcid: str) -> dict | _Unmirrored | None:
     """A dcid's `->*` arcs from the catalogue's tables, as `GraphClient.node_arcs_batch`
     returns them, read-only.
 
@@ -396,7 +396,7 @@ def _table_exists(catalogue: Catalogue, dcid: str) -> bool | _Unmirrored:
 
 def _table_arc_values(
     catalogue: Catalogue, dcid: str, properties: Sequence[str]
-) -> dict[str, tuple[str, ...]] | None | _Unmirrored:
+) -> dict[str, tuple[str, ...]] | _Unmirrored | None:
     """The named arcs of a dcid, as `GraphClient.node_arcs_many` returns them."""
     arcs = _table_arcs(catalogue, dcid)
     if arcs is None or isinstance(arcs, _Unmirrored):

@@ -62,7 +62,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from collections.abc import Callable, Collection, Hashable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Generator, Hashable, Mapping, Sequence
 from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -152,7 +152,7 @@ class SlotWhileKeying(Exception):
 
 
 @contextmanager
-def keying_holds_no_bytes() -> Iterator[None]:
+def keying_holds_no_bytes() -> Generator[None]:
     """Make every `bounded_materialise_slot` entered in the block raise `SlotWhileKeying` at
     once, for keying on the analysis key executor (`doors.analysis._key_job`), whose few
     threads also answer stored answers, so a full ledger never has one."""
@@ -164,7 +164,7 @@ def keying_holds_no_bytes() -> Iterator[None]:
 
 
 @contextmanager
-def refusing_materialise_waits() -> Iterator[None]:
+def refusing_materialise_waits() -> Generator[None]:
     """Make every `bounded_materialise_slot` entered in the block reserve with no wait, so a
     job that must never queue for ledger bytes refuses at once whichever slot it reaches."""
     token = _no_wait.set(True)
@@ -181,7 +181,7 @@ def bounded_materialise_slot(
     charge: Price,
     wait_seconds: float,
     deadline: float | None = None,
-) -> Iterator[Reservation | None]:
+) -> Generator[Reservation | None]:
     """Reserve `charge`, a holder's price (`pricing`), on `ledger` for the request's caller
     class (`ledger.caller_class`), waiting up to the smaller of `wait_seconds` and the
     remaining deadline, and yield the reservation, so a holder that frees bytes before its work
@@ -325,7 +325,7 @@ class _Flight:
         return self._studio_waiters > 0
 
     @contextmanager
-    def studio_waiting(self) -> Iterator[None]:
+    def studio_waiting(self) -> Generator[None]:
         """Count a Studio caller waiting on the rebuild for the block. The last one to leave
         lapses the lift of a reservation the leader was granted as Studio (`leading`)."""
         with self._lock:
@@ -339,7 +339,7 @@ class _Flight:
                     self._lapse()
 
     @contextmanager
-    def leading(self, reservation: Reservation) -> Iterator[None]:
+    def leading(self, reservation: Reservation) -> Generator[None]:
         """Bind `reservation`, the leader's grant as Studio for its lifted ask, for the block,
         so the lift lapses when the last Studio caller leaves, or at once when none waits now
         (`_lapse`)."""
@@ -415,7 +415,7 @@ class RebuildFlights:
         *,
         deadline: float | None,
         wait_seconds: float,
-    ) -> Iterator[bool]:
+    ) -> Generator[bool]:
         """Enter once no rebuild or render of `key` the caller could share is running,
         yielding whether the caller waited for one. The text below says rebuild, and applies to
         a render alike.

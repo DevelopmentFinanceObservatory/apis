@@ -35,7 +35,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Generator, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Literal
@@ -195,7 +195,7 @@ class BulkPairSdmx:
         max_rows: int | None = None,
         max_bytes: int | None = None,
         deadline: float | None = None,
-    ) -> Iterator[tuple[tuple[str, ...], Iterator[pa.RecordBatch]]]:
+    ) -> Generator[tuple[tuple[str, ...], Iterator[pa.RecordBatch]]]:
         """`SdmxClient.stream_data_batches`, served from the bulk rows when one planned read
         makes this request, else by the wrapped client. A served read past `max_rows` raises
         `SdmxCapExceededError`, as its request would."""

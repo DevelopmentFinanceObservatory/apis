@@ -23,7 +23,7 @@ from __future__ import annotations
 import dataclasses
 import logging
 import threading
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import TYPE_CHECKING
@@ -111,7 +111,7 @@ _refusals_lock = threading.Lock()
 
 
 @contextmanager
-def noting_refusals_once() -> Iterator[None]:
+def noting_refusals_once() -> Generator[None]:
     """Bind a fresh record of refused composites for one region's resolution
     (`pipeline.resolve_variable`), so each composite whose table read refuses is logged at
     ERROR and noted as a degraded read once there however many of its reads elect it: the

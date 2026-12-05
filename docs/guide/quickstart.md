@@ -210,7 +210,9 @@ with httpx.Client(base_url=DFO_API, timeout=120) as client:
 
 archive = zipfile.ZipFile(io.BytesIO(response.content))
 package = json.loads(archive.read("datapackage.json"))
-data_path = next(resource["path"] for resource in package["resources"] if resource["format"] == "parquet")
+data_path = next(
+    resource["path"] for resource in package["resources"] if resource["format"] == "parquet"
+)
 data = pd.read_parquet(io.BytesIO(archive.read(data_path)))
 print(spec["resolved"]["rendered_sentence"])
 print(data.head())

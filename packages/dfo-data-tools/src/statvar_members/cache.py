@@ -79,7 +79,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from functools import partial
@@ -737,7 +737,7 @@ class MemberEnumerator:
         five_tuple: FiveTuple,
         window: int,
         deadline: float | None,
-    ) -> Iterator[_Flight]:
+    ) -> Generator[_Flight]:
         """Have `key`'s walk lock, waiting at most until `deadline`, narrowed by the bound
         request deadline (`bounded_deadline`), for another call's walk, and yield its flight.
         The narrowed deadline limits a caller to a nearer bound, such as a fail-open budget, whatever

@@ -38,7 +38,7 @@ from __future__ import annotations
 
 import functools
 import logging
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -85,7 +85,7 @@ _current: ContextVar[Delivery | None] = ContextVar("datasets_delivery", default=
 
 
 @contextmanager
-def delivering() -> Iterator[Delivery]:
+def delivering() -> Generator[Delivery]:
     """Bind a fresh `Delivery` for the block, which the `record_*` functions fill."""
     delivery = Delivery()
     token = _current.set(delivery)

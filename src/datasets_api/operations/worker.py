@@ -57,7 +57,7 @@ from __future__ import annotations
 import dataclasses
 import logging
 import threading
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 from typing import NoReturn
@@ -181,7 +181,7 @@ class _FencedProgress(RowProgress):
         self._changed.set()
 
     @contextmanager
-    def writing(self) -> Iterator[None]:
+    def writing(self) -> Generator[None]:
         """Run the writer thread for the block, and write the final total as it ends."""
         writer = threading.Thread(
             target=self._write_changes, name=f"progress-{self._operation.id}", daemon=True

@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import contextvars
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from threading import Lock
@@ -84,7 +84,7 @@ class PhaseTimings:
 
 
 @contextmanager
-def phase(name: str) -> Iterator[None]:
+def phase(name: str) -> Generator[None]:
     """Accumulate this block's duration under `name` on the current call's
     collector. If none is bound, yield without recording.
     """
@@ -142,7 +142,7 @@ def carrying_timings[**P, R](fn: Callable[P, R]) -> Callable[P, R]:
 
 
 @contextmanager
-def collecting(timings: PhaseTimings) -> Iterator[None]:
+def collecting(timings: PhaseTimings) -> Generator[None]:
     """Bind `timings` inside the executor worker. Reset it on exit before the pooled
     thread takes another task.
     """

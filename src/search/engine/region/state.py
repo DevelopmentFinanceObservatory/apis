@@ -967,7 +967,11 @@ def _forked(value: object, memo: dict[int, object], where: str) -> object:
         items = [_forked(item, memo, where) for item in value]
         if all(a is b for a, b in zip(items, value, strict=True)):
             return value
-        forked: object = type(value)(*items) if hasattr(value, "_fields") else tuple(items)
+        forked: object = (
+            type(value)(*items)  # ty: ignore[invalid-argument-type]  # a named tuple's fields
+            if hasattr(value, "_fields")
+            else tuple(items)
+        )
     elif isinstance(value, list):
         forked = [_forked(item, memo, f"{where}[]") for item in value]
     elif isinstance(value, dict):
@@ -987,7 +991,7 @@ def _forked(value: object, memo: dict[int, object], where: str) -> object:
             }
         )
     elif is_dataclass(value):
-        if type(value).__dataclass_params__.frozen:  # ty: ignore[unresolved-attribute]
+        if type(value).__dataclass_params__.frozen:  # ty: ignore[missing-attribute]
             return value
         forked = copy.copy(value)
         for item in fields(value):
@@ -1872,7 +1876,7 @@ class ResolveState:
         memo: dict[int, object] = {}
         for item in fields(self):
             if item.name in _EMPTIED_ON_FORK:
-                setattr(clone, item.name, item.default_factory())  # ty: ignore[call-non-callable]
+                setattr(clone, item.name, item.default_factory())  # ty: ignore[not-callable]
             elif item.name not in _SHARED_ON_FORK:
                 setattr(clone, item.name, _forked(getattr(self, item.name), memo, item.name))
         return clone
@@ -1911,7 +1915,7 @@ class ResolveState:
             read.cancel()
         for item in fields(self):
             if item.name in _EMPTIED_ON_FORK:
-                setattr(self, item.name, item.default_factory())  # ty: ignore[call-non-callable]
+                setattr(self, item.name, item.default_factory())  # ty: ignore[not-callable]
             elif item.name in _TAKEN_ON_ADOPT or (
                 item.name not in _SHARED_ON_FORK and item.name not in _KEPT_ON_ADOPT
             ):

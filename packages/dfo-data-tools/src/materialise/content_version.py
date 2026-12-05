@@ -150,7 +150,10 @@ def _cell_bytes(values: pa.ChunkedArray, *, unit: bool) -> pa.Array:
     if unit:
         codes = unit_codes(values)
         distinct = [unit_cell_to_json(cell) for cell in unit_cells(values, codes)]
-        return pa.array([rfc8785.dumps(cell) for cell in distinct], pa.binary()).take(codes.codes)
+        return pa.array(
+            [rfc8785.dumps(cell) for cell in distinct],  # ty: ignore[invalid-argument-type]  # rfc8785 checks values
+            pa.binary(),
+        ).take(codes.codes)
     column = values.combine_chunks()
     if pa.types.is_float64(column.type):
         return _float64_cells(column)

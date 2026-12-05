@@ -17,7 +17,7 @@ from urllib.parse import quote
 
 from dfo_descriptions import description_schema
 from dfo_frame_grammar import STAT_VAR_COLUMN
-from pydantic.experimental.missing_sentinel import MISSING
+from pydantic import MISSING
 
 from code_index.query import CodeIndex
 from description.caveats_text import caveat_text

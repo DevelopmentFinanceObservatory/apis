@@ -202,7 +202,7 @@ from fastapi.datastructures import DefaultPlaceholder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
-from pydantic.experimental.missing_sentinel import MISSING
+from pydantic import MISSING
 from starlette.requests import ClientDisconnect
 
 from artifact_store import (

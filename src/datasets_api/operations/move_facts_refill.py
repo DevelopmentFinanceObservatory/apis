@@ -72,7 +72,7 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Collection, Iterable, Iterator, Mapping
+from collections.abc import Collection, Generator, Iterable, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import StrEnum
@@ -347,7 +347,7 @@ def _queues(deps: RefillQueueDeps) -> bool:
 
 
 @contextmanager
-def _logged_failure(subject_id: str) -> Iterator[None]:
+def _logged_failure(subject_id: str) -> Generator[None]:
     try:
         yield
     except OperationBacklogFull as exc:
