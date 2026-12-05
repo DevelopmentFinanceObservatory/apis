@@ -110,22 +110,23 @@ def test_an_inner_tally_counts_a_lone_group_retry_as_a_probe_and_adds_to_the_out
     ("dcids", "budget", "unread"),
     [
         # The batch's empty and omitted dcids are left unconfirmed.
-        (["sv/1", "sv/2", "sv/gone"], 0, 2),
+        (["sv/1", "sv/2", "sv/gone"], 0, {"sv/2", "sv/gone"}),
         # A single dcid's empty answer is confirmed; an omitted one is not.
-        (["sv/2"], 0, 0),
-        (["sv/gone"], 0, 1),
-        # The group retry leaves three dcids empty, one is probed and two are left unprobed.
-        (["sv/1", "sv/2", "sv/7", "sv/12"], 1, 2),
-        (["sv/1", "sv/2", "sv/7", "sv/12"], 3, 0),
-        (["sv/1", "sv/2", "sv/7", "sv/12"], None, 0),
+        (["sv/2"], 0, set()),
+        (["sv/gone"], 0, {"sv/gone"}),
+        # The group retry leaves three dcids empty, the first is probed and the others are left
+        # unprobed.
+        (["sv/1", "sv/2", "sv/7", "sv/12"], 1, {"sv/7", "sv/12"}),
+        (["sv/1", "sv/2", "sv/7", "sv/12"], 3, set()),
+        (["sv/1", "sv/2", "sv/7", "sv/12"], None, set()),
     ],
 )
-def test_a_read_counts_the_dcids_it_answers_none_unconfirmed_as_unread(
-    dcids: list[str], budget: int | None, unread: int
+def test_a_read_holds_the_dcids_it_answers_none_unconfirmed_as_unread(
+    dcids: list[str], budget: int | None, unread: set[str]
 ) -> None:
-    """A read counts on the bound tally each dcid it maps to `None` without reading it alone:
+    """A read holds on the bound tally each dcid it maps to `None` without reading it alone:
     with a budget of 0 every empty or omitted dcid of a batch, and past a positive budget each
-    dcid left unprobed. A dcid read alone, whose empty answer stands, is not counted."""
+    dcid left unprobed. A dcid read alone, whose empty answer stands, is not held."""
     empty = {"sv/2", "sv/7", "sv/12"}
 
     def answer(request: httpx.Request) -> httpx.Response:
@@ -141,7 +142,7 @@ def test_a_read_counts_the_dcids_it_answers_none_unconfirmed_as_unread(
         base_url="http://graph.test", transport=httpx.MockTransport(answer), max_attempts=1
     )
 
-    def read() -> int:
+    def read() -> frozenset[str]:
         with tallying_reads() as tally:
             graph.node_arcs_many(dcids, properties=["p"], individual_probe_budget=budget)
         return tally.unread

@@ -317,9 +317,10 @@ class _FakeGraphReader:
     """Record batched node reads and optionally fail the whole batch: one holding a dcid in
     `raise_for`, or one asking for exactly `raise_for_properties`. A dcid in `arcs` answers
     with those arcs, any other with its `labels` entry as its `name`. A dcid in `unread`
-    answers `None` and counts as unread on the bound read tally, as the graph client leaves a
-    dcid it answers empty past its probe budget. Its generation stamp is `generation`'s,
-    unknown by default."""
+    answers `None` and is held as unread on the bound read tally, as the graph client leaves a
+    dcid it answers empty past its probe budget. With `probes_within_budget`, a batch read
+    given a probe budget holds as unread each dcid it answers empty past that budget. Its
+    generation stamp is `generation`'s, unknown by default."""
 
     def __init__(
         self,
@@ -336,6 +337,7 @@ class _FakeGraphReader:
         self.raise_for = raise_for
         self.raise_for_properties = raise_for_properties
         self.unread: frozenset[str] = frozenset()
+        self.probes_within_budget = False
         self.calls = 0
         self.node_arcs_many_calls: list[tuple[str, ...]] = []
         self.probe_budgets: list[int | None] = []
@@ -381,8 +383,14 @@ class _FakeGraphReader:
         self.node_arcs_many_calls.append(dcids)
         self.node_arcs_many_requests.append((dcids, tuple(properties), deadline))
         unread = [dcid for dcid in dcids if dcid in self.unread]
-        note_unread(len(unread))
-        return {**self._read(dcids, properties), **dict.fromkeys(unread)}
+        note_unread(unread)
+        answered = {**self._read(dcids, properties), **dict.fromkeys(unread)}
+        if self.probes_within_budget and individual_probe_budget is not None and len(dcids) > 1:
+            # The empty answers past the budget are left unprobed, as the graph client leaves
+            # them; those within it are confirmed.
+            empty = [dcid for dcid in dcids if answered[dcid] is None and dcid not in unread]
+            note_unread(empty[individual_probe_budget:])
+        return answered
 
     def node_arc_targets_many(self, dcids, *, properties, deadline: float | None = None):
         """The arcs `node_arcs_many` answers, each target carrying the name and type this
@@ -3292,24 +3300,26 @@ def test_load_reads_the_variables_steps_summed_in_step_order_up_to_their_cap():
     assert "dc/summed/a00" not in resolved.labels
 
 
-@pytest.mark.parametrize("failure", ["raised", "left-unread"])
+@pytest.mark.parametrize("failure", ["raised", "left-unread", "left-unread-beside-a-nameless-ref"])
 def test_a_failed_description_label_read_keeps_the_row_labels_and_reads_them_again(failure: str):
     """A graph failure in the read of the refs a card's description labels, or an answer that
     leaves some of them unread past its probe budget, costs only the refs it left unread: the
     frame's row refs keep the labels their own read gave, and the frame is cached, so a load
     within `_RECHECK` reads the graph no more. A load once `_RECHECK` has passed reads those
-    refs again in one read, and nothing else, and labels them."""
+    refs again in one read, and nothing else, and labels them. A ref the read confirmed has no
+    name is not read again."""
     summed = (*_SUMMED_AID, *_SUMMED_GRANTS)
     unread = summed if failure == "raised" else (_SUMMED_AID[5], _SUMMED_GRANTS[7])
+    nameless = (_SUMMED_AID[9],) if failure == "left-unread-beside-a-nameless-ref" else ()
     clock = _Clock()
     store, frame_ref, graph, _ = _computed_frame_store(
         rows=_summed_rows(["country/ETH"]),
         steps=_joined_sums_steps(),
         raise_for=frozenset({_SUMMED_AID[0]}) if failure == "raised" else frozenset(),
-        graph_labels={ref: f"Member {ref}" for ref in summed},
+        graph_labels={ref: f"Member {ref}" for ref in summed if ref not in nameless},
         clock=clock,
     )
-    graph.unread = frozenset(unread) if failure == "left-unread" else frozenset()
+    graph.unread = frozenset(unread) if failure != "raised" else frozenset()
 
     first = store.load(frame_ref=frame_ref)
     reads_after_first_load = graph.calls
@@ -3327,8 +3337,45 @@ def test_a_failed_description_label_read_keeps_the_row_labels_and_reads_them_aga
     assert graph.calls - reads_after_first_load == 1
     assert graph.node_arcs_many_calls[retry_calls:] == [unread]
     assert {ref: third.labels.get(ref) for ref in summed} == {
-        ref: f"Member {ref}" for ref in summed
+        ref: None if ref in nameless else f"Member {ref}" for ref in summed
     }
+
+
+def test_a_retry_of_more_nameless_refs_than_its_probe_budget_ends(monkeypatch):
+    """Ten refs the graph names nothing for, beside named ones, outnumber a description read's
+    probe budget of four: each read confirms four of them and leaves the rest unread, so each
+    retry reads only those still unread, and once every one is confirmed the frame is cached
+    with no retry due, so a load once `_RECHECK` has passed reads the graph no more."""
+    monkeypatch.setattr(
+        frame_store,
+        "_DESCRIPTION_PROBES",
+        frame_store._ProbeSlots(frame_store._DESCRIPTION_PROBE_SLOTS),
+    )
+    summed = (*_SUMMED_AID, *_SUMMED_GRANTS)
+    nameless = _SUMMED_AID[:10]
+    clock = _Clock()
+    store, frame_ref, graph, _ = _computed_frame_store(
+        rows=_summed_rows(["country/ETH"]),
+        steps=_joined_sums_steps(),
+        graph_labels={ref: f"Member {ref}" for ref in summed if ref not in nameless},
+        clock=clock,
+    )
+    graph.probes_within_budget = True
+
+    store.load(frame_ref=frame_ref)
+    described_reads = [call for call in graph.node_arcs_many_calls if nameless[-1] in call]
+    for _ in range(4):
+        clock.pass_recheck()
+        last = store.load(frame_ref=frame_ref)
+    retries = [call for call in graph.node_arcs_many_calls if nameless[-1] in call]
+
+    assert described_reads == [summed]
+    assert retries[1:] == [nameless[4:], nameless[8:]]
+    assert {ref: last.labels.get(ref) for ref in summed} == {
+        ref: None if ref in nameless else f"Member {ref}" for ref in summed
+    }
+    cached = store._cache_get((frame_ref.spec_id, frame_ref.content_version))
+    assert cached is not None and cached.described_retry_at is None
 
 
 def test_a_refresh_whose_description_label_read_fails_keeps_the_cached_labels():
@@ -3372,6 +3419,138 @@ def test_a_refresh_whose_description_label_read_fails_keeps_the_cached_labels():
     assert {ref: reread.labels.get(ref) for ref in summed} == {
         ref: f"Renamed {ref}" for ref in summed
     }
+
+
+def _summed_store_on_generations(
+    *, clock: _Clock
+) -> tuple[LiveFrameStore, FrameRef, _FakeGraphReader, FakeGeneration]:
+    """A store over a join of two sums whose members the graph names, on graph generation
+    `gen-1`, and on `clock`."""
+    generation = FakeGeneration(token="gen-1")
+    store, frame_ref, graph, _ = _computed_frame_store(
+        rows=_summed_rows(["country/ETH"]),
+        steps=_joined_sums_steps(),
+        graph_labels={ref: f"Member {ref}" for ref in (*_SUMMED_AID, *_SUMMED_GRANTS)},
+        generation=generation,
+        clock=clock,
+    )
+    return store, frame_ref, graph, generation
+
+
+def test_a_retry_that_finds_a_ref_has_no_name_drops_the_label_a_refresh_kept():
+    """A refresh on a new graph generation that leaves a ref unread keeps the label the cached
+    frame held for it; the retry that then finds the graph names nothing for the ref drops
+    that label."""
+    clock = _Clock()
+    store, frame_ref, graph, generation = _summed_store_on_generations(clock=clock)
+    ref = _SUMMED_AID[3]
+    first = store.load(frame_ref=frame_ref)
+    generation.advance("gen-2")
+    graph.unread = frozenset({ref})
+    refreshed = store.load(frame_ref=frame_ref)
+    graph.unread = frozenset()
+    del graph._labels[ref]
+    clock.pass_recheck()
+    retried = store.load(frame_ref=frame_ref)
+
+    assert first.labels.get(ref) == f"Member {ref}"
+    assert refreshed.labels.get(ref) == f"Member {ref}"
+    assert ref not in retried.labels
+    assert retried.graph_generation == "gen-2"
+
+
+def test_a_retry_after_a_failed_refresh_waits_for_the_refresh_retry():
+    """A refresh on a new graph generation that fails puts off a retry of unread description
+    refs already due with its own, so no load reads those refs under the new generation into a
+    frame stamped with the old one."""
+    clock = _Clock()
+    store, frame_ref, graph, generation = _summed_store_on_generations(clock=clock)
+    graph.unread = frozenset({_SUMMED_AID[3]})
+    store.load(frame_ref=frame_ref)
+    graph.unread = frozenset()
+    generation.advance("gen-2")
+    graph.raise_for = frozenset({"country/ETH"})
+    clock.pass_recheck()
+    failed = store.load(frame_ref=frame_ref)
+    reads_after_failed_refresh = graph.calls
+    after = store.load(frame_ref=frame_ref)
+
+    assert failed.graph_generation == "gen-1"
+    assert graph.calls == reads_after_failed_refresh
+    assert after.graph_generation == "gen-1"
+    assert _SUMMED_AID[3] not in after.labels
+
+
+def test_a_retry_due_once_the_generation_moved_refreshes_every_word():
+    """A retry of unread description refs comes due on a frame whose graph generation has
+    moved while a failed refresh's wait still runs: the load reads every word under the new
+    generation, so the frame never holds labels of two generations."""
+    clock = _Clock()
+    store, frame_ref, graph, generation = _summed_store_on_generations(clock=clock)
+    graph.unread = frozenset({_SUMMED_AID[3]})
+    store.load(frame_ref=frame_ref)
+    graph.unread = frozenset()
+    cache_key = (frame_ref.spec_id, frame_ref.content_version)
+    cached = store._cache_get(cache_key)
+    assert cached is not None and cached.described_retry_at is not None
+    store._cache_put(
+        cache_key,
+        replace(cached, words_retry_at=clock.now + 10 * frame_store._RECHECK),
+        expected=cached,
+    )
+    generation.advance("gen-2")
+    graph._labels.update({ref: f"Renamed {ref}" for ref in _SUMMED_AID})
+    clock.pass_recheck()
+
+    loaded = store.load(frame_ref=frame_ref)
+
+    assert loaded.graph_generation == "gen-2"
+    assert {loaded.labels.get(ref) for ref in _SUMMED_AID} == {
+        f"Renamed {ref}" for ref in _SUMMED_AID
+    }
+
+
+def test_a_retry_names_the_computed_variables_from_the_refs_it_read():
+    """A computed variable named from an input version that a caveat's family series labels
+    is named from the version's stored label while the family definition read fails, and
+    from the family's label once a retry reads it."""
+    steps: list[dict[str, object]] = [
+        {
+            "id": "s1",
+            "op": "retrieve",
+            "input": {
+                "id": _FAMILY_ON_A_SIDE,
+                "content_version": "cv_" + "1" * 32,
+                "label": "Gross ODA disbursements",
+            },
+        },
+        _RETRIEVE_INCOME,
+        {
+            "id": "s3",
+            "op": "quotient",
+            "inputs": {"numerator": "s1", "denominator": "s2"},
+            "stat_var": "ops_quotient",
+        },
+    ]
+    clock = _Clock()
+    store, frame_ref, _, reader = _computed_frame_store(
+        rows=[["dcid:ops_quotient", "country/ETH", "2015", 1.0, None, "src_oecd_dac"]],
+        steps=steps,
+        clock=clock,
+    )
+    assert reader.record is not None
+    reader.record = reader.record.model_copy(
+        update={"caveats": [CaveatFact(kind="coverage_gap", series=[_FAMILY_ON_A_SIDE])]}
+    )
+    spec_reader = cast("_FakeSpecReader", store._spec_reader)
+    spec_reader.unavailable = True
+    first = store.load(frame_ref=frame_ref)
+    spec_reader.unavailable = False
+    clock.pass_recheck()
+    retried = store.load(frame_ref=frame_ref)
+
+    assert first.labels["dcid:ops_quotient"] == "Gross ODA disbursements per gross national income"
+    assert retried.labels["dcid:ops_quotient"] == "Education per gross national income"
 
 
 class _HeldDescriptionGraph(_FakeGraphReader):

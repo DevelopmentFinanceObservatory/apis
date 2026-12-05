@@ -1497,7 +1497,7 @@ class GraphClient:
         holding a `node_arc_many_total_concurrency` slot. Missing retry or probe entries raise the read
         error, and a failed probe raises after cancelling the probes not yet sent. Unprobed
         entries map to `None` and are counted in one log message and, with a budget of 0's
-        unconfirmed `None` entries, as unread on the bound read tally (`note_unread`). A
+        unconfirmed `None` entries, held as unread on the bound read tally (`note_unread`). A
         single-dcid empty result is trusted.
 
         One absolute `deadline` bounds every request. An entry without `dcid` or `value` contributes
@@ -1687,11 +1687,11 @@ class GraphClient:
         empty is probed up to the budget; a group of one is that read alone. Probes run on the
         process-wide probe pool. Only an empty answer for a dcid read alone is
         kept as `None`, beside the unprobed ones, which one log message counts and the bound
-        read tally counts as unread (`note_unread`). A dcid a retry
+        read tally holds as unread (`note_unread`). A dcid a retry
         or probe omits raises the read error, and a failed probe raises its error after
         cancelling the probes not yet sent. A budget of 0 sends no retry or probe and returns
         the first read's answers, `None` for a dcid it omits, each `None` but a single dcid's
-        empty answer counted as unread. Each read carries the caller's
+        empty answer held as unread. Each read carries the caller's
         deadline, and the wait for the probes ends at it (`_probe_alone`), so a read past it
         raises and stops the probes."""
         data = read_all(dcids)
@@ -1699,11 +1699,9 @@ class GraphClient:
             answered = {dcid: (data.get(dcid) or {}).get("arcs") or None for dcid in dcids}
             # Only a single dcid's empty answer is confirmed; an omitted dcid never is.
             note_unread(
-                sum(
-                    1
-                    for dcid, arcs in answered.items()
-                    if arcs is None and not (len(dcids) == 1 and dcid in data)
-                )
+                dcid
+                for dcid, arcs in answered.items()
+                if arcs is None and not (len(dcids) == 1 and dcid in data)
             )
             return answered
         result: dict[str, dict | None] = {}
@@ -1755,7 +1753,7 @@ class GraphClient:
         self._probe_alone(to_probe, read_again=read_again, result=result, deadline=deadline)
         for dcid in unprobed:
             result[dcid] = None
-        note_unread(len(unprobed))
+        note_unread(unprobed)
         if unprobed:
             logger.info(
                 "node_arcs_many: %d dcid(s) left unprobed beyond individual_probe_budget=%d",

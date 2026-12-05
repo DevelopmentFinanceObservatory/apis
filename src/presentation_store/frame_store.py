@@ -70,8 +70,10 @@ their own cap (`_DESCRIPTION_LABEL_CAP`), and stop at a share of the load's time
 theirs. A failure or deadline in that read, or an answer that leaves refs unread past its probe
 budget, costs only the refs it left unread: the frame keeps its own labels and is cached, a load
 once `_RECHECK` has passed reads only those refs again and names the computed variables afresh
-from them, and a refresh keeps the labels the cached frame held for those refs alone. A card
-words a ref no read labelled with the label its record kept at mint.
+from them, and a refresh keeps the labels the cached frame held for those refs alone. A ref the
+read confirms the graph names nothing for is final: it is not read again, and loses any label a
+refresh kept for it. A card words a ref no read labelled with the label its record kept at
+mint.
 
 A version's warnings carry by ref the entities, group members, series and provenances they
 count: the bound entities and members that served nothing, the entities a conversion left out,
@@ -1083,8 +1085,10 @@ class _CachedFrame:
     failed, `None` when none has. `unread_described` holds the refs a card's description labels
     that the last description label read left unread (`LiveFrameStore._read_described`), and
     `ref_labels` the frame's labels before its computed variables were named from them, held
-    while any is unread; a load from `described_retry_at` on reads only those refs again and
-    names the computed variables afresh."""
+    while any is unread; a load from `described_retry_at` on reads only those refs again,
+    under the frame's stamps, and names the computed variables afresh. A retry due once the
+    graph generation or catalogue build moved past those stamps refreshes every word instead,
+    and a failed refresh puts the retry off with the words'."""
 
     size_bytes: int
     resolved: ResolvedFrame
@@ -1474,7 +1478,15 @@ class LiveFrameStore:
                     ),
                     continuation=continuation,
                 )
-            refreshing = not record_changed and self._words_stale(cached, now=now)
+            # A retry of unread description refs reads under the frame's stamps, so one due
+            # once the graph generation or catalogue build moved past them refreshes every word.
+            refreshing = not record_changed and (
+                self._words_stale(cached, now=now)
+                or (
+                    cached.described_due(now)
+                    and (frame.graph_generation, frame.catalogue_build) != self._read_under()
+                )
+            )
             if record_changed or refreshing:
                 # Re-read every word of the cached frame under one stamp: its labels, its
                 # anchor's left-out labels, and its citation and source documents, which a
@@ -1523,9 +1535,16 @@ class LiveFrameStore:
                 )
             elif cached.described_due(now) and ref_labels is not None:
                 # Only the refs the last description label read left unread are read again,
-                # under the cached words' stamps, and the computed variables named afresh.
-                read, unread = self._read_described(unread, deadline=deadline)
-                ref_labels = {**ref_labels, **read}
+                # under the cached words' stamps, and the computed variables named afresh. A ref
+                # the read confirms has no name drops the label a refresh kept for it.
+                retried = unread
+                read, unread = self._read_described(retried, deadline=deadline)
+                nameless = set(retried).difference(read, unread)
+                ref_labels = {
+                    ref: label
+                    for ref, label in {**ref_labels, **read}.items()
+                    if ref not in nameless
+                }
                 composed = _composed(record, stored=stored)
                 frame = replace(
                     frame,
@@ -1565,7 +1584,15 @@ class LiveFrameStore:
             # `_RECHECK` has passed.
             self._cache_put(
                 cache_key,
-                replace(cached, description_recheck_at=recheck_at, words_retry_at=now + _RECHECK),
+                replace(
+                    cached,
+                    description_recheck_at=recheck_at,
+                    words_retry_at=now + _RECHECK,
+                    # The refresh that retries the words retries the unread refs with them.
+                    described_retry_at=(
+                        now + _RECHECK if cached.described_retry_at is not None else None
+                    ),
+                ),
                 expected=cached,
             )
             return cached.resolved
@@ -2513,9 +2540,10 @@ class LiveFrameStore:
         definition read (`_resolve_family_labels`) and its other refs by their bare dcids
         (`_described_labels`), a read that stops at `_description_deadline` of the load's
         `deadline`, taken when this read starts. Returns the labels and, in `described`'s
-        order, the refs a failed read left unread: every family ref when the definition read
-        failed, and each graph ref the graph read left unlabelled when it failed or left a
-        ref unread."""
+        order, the refs left unread: every family ref when the definition read failed, every
+        graph ref when the graph read failed, and else each graph ref the graph read answered
+        empty without confirming it. A ref whose empty answer the read confirmed has no name
+        and is not unread."""
         if not described:
             return {}, ()
         family = {ref: ref for ref in described if ref.startswith(_FAMILY_REF_PREFIX)}
@@ -2528,12 +2556,11 @@ class LiveFrameStore:
             if not family_ok:
                 unread.update(family)
         if self._graph is not None and graph_refs:
-            graph_labels, graph_ok = self._described_labels(
+            graph_labels, graph_unread = self._described_labels(
                 self._graph, graph_refs, _description_deadline(deadline)
             )
             labels.update(graph_labels)
-            if not graph_ok:
-                unread.update(ref for ref in graph_refs if ref not in graph_labels)
+            unread.update(graph_unread)
         return labels, tuple(ref for ref in described if ref in unread)
 
     @staticmethod
@@ -2555,19 +2582,20 @@ class LiveFrameStore:
     @staticmethod
     def _described_labels(
         graph: GraphReader, dcids: Sequence[str], deadline: float
-    ) -> tuple[dict[str, str], bool]:
+    ) -> tuple[dict[str, str], frozenset[str]]:
         """Each of `dcids`, refs a card's description labels, labelled by its bare dcid from
-        one `node_arcs_many` of `name` that stops at `deadline`, and whether the read
-        succeeded. The read probes as many refs alone as the probe slots free when it starts
-        allow (`_DESCRIPTION_PROBES`). A failed read, the deadline included, labels none. A
-        read that answers some dcids without confirming their empty answers, past its probe
-        budget (`dc_graph.read_tally.note_unread`), keeps the labels it read and does not
-        succeed, since a cold graph can answer a named dcid empty. The read's wall time, its
-        dcid count, its requests, its probes and its unread dcids are logged at INFO, whether
-        it succeeded or not, each also a field of the record (`label_read_ok`, `label_refs`,
-        `label_requests`, `label_probes`, `label_unread`)."""
+        one `node_arcs_many` of `name` that stops at `deadline`, and the dcids the read left
+        unread. The read probes as many refs alone as the probe slots free when it starts
+        allow (`_DESCRIPTION_PROBES`). A failed read, the deadline included, labels none and
+        leaves every dcid unread. A read that answers some dcids without confirming their
+        empty answers, past its probe budget, leaves those unread
+        (`dc_graph.read_tally.note_unread`), since a cold graph can answer a named dcid empty;
+        a dcid whose empty answer it confirmed has no name and is read. The read's wall time,
+        its dcid count, its requests, its probes and its unread dcids are logged at INFO,
+        whether it succeeded or not, each also a field of the record (`label_read_ok`,
+        `label_refs`, `label_requests`, `label_probes`, `label_unread`)."""
         if not dcids:
-            return {}, True
+            return {}, frozenset()
         started = time.monotonic()
         read_ok = False
         with tallying_reads() as tally, _DESCRIPTION_PROBES.budget() as budget:
@@ -2580,10 +2608,11 @@ class LiveFrameStore:
                 )
                 read_ok = True
             except GraphReadError:
-                return {}, False
+                return {}, frozenset(dcids)
             finally:
                 requests = sum(reads.requests for reads in tally.by_phase().values())
-                read_ok = read_ok and tally.unread == 0
+                unread = tally.unread.intersection(dcids)
+                read_ok = read_ok and not unread
                 logger.info(
                     "Description label read of %d refs %s in %.0f ms with %d requests, "
                     "%d probes and %d unread",
@@ -2592,16 +2621,16 @@ class LiveFrameStore:
                     (time.monotonic() - started) * 1000,
                     requests,
                     tally.probes,
-                    tally.unread,
+                    len(unread),
                     extra={
                         "label_read_ok": read_ok,
                         "label_refs": len(dcids),
                         "label_requests": requests,
                         "label_probes": tally.probes,
-                        "label_unread": tally.unread,
+                        "label_unread": len(unread),
                     },
                 )
-        return _named_by_arcs(arcs_by_bare, {dcid: [dcid] for dcid in dcids}), read_ok
+        return _named_by_arcs(arcs_by_bare, {dcid: [dcid] for dcid in dcids}), unread
 
     def _resolve_family_labels(self, family_refs: Mapping[str, str]) -> tuple[dict[str, str], bool]:
         """Label family refs with one batched definition read and `family_label`, and say
