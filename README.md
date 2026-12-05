@@ -30,11 +30,11 @@ The code lives in `src/`, one package per surface plus the storage and compositi
 
 ## Getting started
 
-The test suite runs offline against recorded fixtures and needs no cloud access. You need Python 3.12 through [uv](https://docs.astral.sh/uv/), the [just](https://just.systems) command runner, and a clone of [spec-kit](https://github.com/DevelopmentFinanceObservatory/spec-kit) beside this checkout (`../dfo-spec-kit`).
+The test suite runs offline against recorded fixtures and needs no cloud access. You need Python 3.12 through [uv](https://docs.astral.sh/uv/), the [just](https://just.systems) command runner, Docker, and a clone of [spec-kit](https://github.com/DevelopmentFinanceObservatory/spec-kit) beside this checkout (`../dfo-spec-kit`) at the commit `pyproject.toml` pins.
 
 ```bash
 just setup    # env file, dependencies, pre-commit hooks
-just check    # lint, type check, and the full test suite
+just check    # lint, type check, workflow lint, the full test suite, and the package smoke check
 ```
 
 Running the server needs more. The Search API calls Gemini and reads a Data Commons graph and two published artifacts (the coverage index and the origin catalogue) that live in ONE's Google Cloud project (`dev-fin-observatory`), so `just dev` works only with access to them. Without access, read the code, run the tests, and use the public API above.

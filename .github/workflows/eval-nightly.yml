@@ -64,13 +64,14 @@ jobs:
       id-token: write
       issues: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v9.0.0
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
+          version: "0.13.13"
           enable-cache: true
           cache-dependency-glob: uv.lock
 
@@ -86,7 +87,7 @@ jobs:
       # roles/iam.serviceAccountOpenIdTokenCreator on itself, and refreshes it
       # before it expires.
       - name: Authenticate to Google Cloud as the eval reader
-        uses: google-github-actions/auth@v3
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
         with:
           workload_identity_provider: ${{ secrets.EVAL_WIF_PROVIDER }}
           service_account: ${{ secrets.EVAL_WIF_SA }}
@@ -148,7 +149,7 @@ jobs:
 
       - name: Authenticate to Google Cloud as the eval runs writer
         if: ${{ !cancelled() && github.ref == 'refs/heads/dev' }}
-        uses: google-github-actions/auth@v3
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
         with:
           workload_identity_provider: ${{ secrets.EVAL_WIF_PROVIDER }}
           service_account: ${{ secrets.EVAL_RUNS_WRITER_SA }}

@@ -6,11 +6,11 @@ Please follow the [Code of Conduct](https://github.com/DevelopmentFinanceObserva
 
 ## Set up
 
-You need Python 3.12 through [uv](https://docs.astral.sh/uv/) and the [just](https://just.systems) command runner. The tests run offline against recorded fixtures, so no cloud access is needed.
+You need Python 3.12 through [uv](https://docs.astral.sh/uv/), the [just](https://just.systems) command runner, and Docker, which `just check` uses to run actionlint over the workflows. The tests run offline against recorded fixtures, so no cloud access is needed. `just check` needs a network connection to pull the actionlint image, fetch zizmor, and install the package for the smoke check.
 
 ```bash
 just setup    # env file, dependencies, pre-commit hooks
-just check    # lint, type check, and the full test suite, as CI runs them
+just check    # lint, type check, workflow lint, the full test suite, and the package install smoke check
 ```
 
 `just` on its own lists every recipe. `just setup` asks for a Gemini key and looks for one in ONE's Secret Manager. Press enter to skip it, since the tests do not use it.
@@ -19,16 +19,17 @@ just check    # lint, type check, and the full test suite, as CI runs them
 
 ```bash
 git clone https://github.com/DevelopmentFinanceObservatory/spec-kit.git ../dfo-spec-kit
+git -C ../dfo-spec-kit checkout <rev>   # the dfo-spec-kit rev in pyproject.toml
 ```
 
-`just check` and `just test` find it at that path. Set `DFO_SPEC_KIT_DIR` to use a checkout elsewhere. A git worktree needs `DFO_SPEC_KIT_DIR` set, because the sibling path resolves relative to the worktree.
+`just check` and `just test` find it at that path. `just check` fails when the clone is at a commit other than the `dfo-spec-kit` rev in `pyproject.toml`, the commit CI tests against, and its message gives the checkout command. Set `DFO_SPEC_KIT_DIR` to use a checkout elsewhere. A git worktree needs `DFO_SPEC_KIT_DIR` set, because the sibling path resolves relative to the worktree.
 
 Running the server (`just dev`) needs Gemini and ONE's Data Commons graph, so it is not part of the contributor workflow.
 
 ## Before you open a pull request
 
 1. Branch off `dev`, the default branch. Name the branch `api/<feature>` for work on an API surface and `feat/<feature>` otherwise.
-1. Run `just check`. It runs the same lint, type check, and tests CI does, so a green run locally predicts a green run in CI.
+1. Run `just check`. It runs the same lint, type check, workflow lint, tests, and package install check CI does, so a green run locally predicts a green run in CI.
 1. Run `just format` to apply lint fixes and formatting. The pre-commit hooks installed by `just setup` also check Markdown, spelling, YAML, and workflow files.
 1. Open the pull request into `dev`.
 
