@@ -27,7 +27,10 @@ fi
 
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
-source_url="git+file://$root@$commit#subdirectory=packages/dfo-data-tools"
+# A file URI percent-encodes the checkout path, so a `#`, `@` or space in it cannot end
+# the path early or be read as the URL's fragment or revision.
+root_uri="$(python3 -c 'import pathlib, sys; print(pathlib.Path(sys.argv[1]).as_uri())' "$root")"
+source_url="git+$root_uri@$commit#subdirectory=packages/dfo-data-tools"
 
 bare="$scratch/bare"
 uv venv --quiet "$bare"
