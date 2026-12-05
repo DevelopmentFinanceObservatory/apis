@@ -8,8 +8,8 @@ reads recall arcs only for a population the index does not decide.
 `five_tuple_member_facts` reads the index rows of a shape's five-tuple that the datasets
 its part may answer from publish (`shape_for_part`), for slot keys and taxonomy values.
 `bound_values_from_bindings` expands hierarchical values for both resolvers
-and bind repair. The standard resolver refuses bound values no member holds
-together, which the region unbinds, while bind repair's filter fails open. The
+and bind repair. The standard resolver refuses a combination of values absent from every member.
+The region unbinds those values, and bind repair's filter fails open. The
 role-bearing resolver uses a distinct filter. Measure helpers elect and observe partitions, while
 slot helpers stamp expansions, summability, and declaration versions onto
 specs. Summability and the declaration version read the dataset

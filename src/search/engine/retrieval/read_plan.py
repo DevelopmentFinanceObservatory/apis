@@ -1,41 +1,38 @@
-"""Decide once, at resolve time, what an answer's observation preview reads.
+"""Choose what the observation preview reads when resolving the answer.
 
-Every resolver builds one `ReadPlan` per answer and records it on `Materialised.read_plan`,
-and every consumer reads the plan instead of deriving a separate one:
+Every consumer uses the `ReadPlan` on `Materialised.read_plan`.
 
-- A `PairPlan` reads each observation group independently: every candidate series `(stat_var, role
-  tuple)` with its candidate facets and the group the preview dispatches for it. The
-  members share one group across every place and role tuple the answer names, elected
-  over every member's probe as a mint of the answer's Spec elects it (`PairPlan.probes`,
-  `materialise.group_facets.elect_probes`): the group serving the most members. A plan of
-  one member elects it alone, its method included, as a mint of one `StatVar` does
-  (`materialise.generation._select_member_facets`), index-resolved or not. Each series
-  names its group's ranked lead (`series_facets`). A series the group does not cover serves
-  nothing, so a member the group leaves out serves nothing and its series are
-  `PairPlan.uncovered`. A scope-defaulted read serves the one facet
-  elected across every place (`facet_election.rank_scope_candidates`).
-- A `BulkPlan` reads a role-bearing population whose bound pairs or series pass
-  `obs_preview_max_pairs` (`search.observations.preview_mode`) in one read of one facet,
-  elected over the merged role index as a group of its members
-  (`facet_election.select_role_candidate`). One member elects its method too, as its mint
-  does (`role_election`). Its pairs can run to 1.6M and are not listed.
+- A `PairPlan` lists candidates keyed by `(stat_var, role tuple)` with their
+  facets and the facet group selected for each. All members and places share
+  the group serving the most members. The election uses `PairPlan.probes` and
+  `materialise.group_facets.elect_probes`, as a mint of the Spec does. With one
+  member, elect its method as well (`materialise.generation._select_member_facets`),
+  whether or not the index resolved it. `series_facets` records the lead facet
+  of each candidate's group. `PairPlan.uncovered` lists eligible groups with
+  data in the requested years only outside the selected facet group. They serve
+  no observations. A scope-defaulted read elects one facet across all places
+  (`facet_election.rank_scope_candidates`).
+- A `BulkPlan` reads one facet for a role-bearing population when its bound-pair
+  count or observation-group count exceeds `obs_preview_max_pairs`
+  (`search.observations.preview_mode`). The merged role
+  index supplies the election over all members (`facet_election.select_role_candidate`).
+  A single member also elects its method (`role_election`). A bulk plan can
+  cover 1.6 million pairs without listing them.
 
-Both include the antichain-minimal members the preview reads and the years it reads
-(`plan_years`). The years apply before anything is counted, ranked or built: a per-pair
-plan builds only series containing points in those years, and under `latest` serves one period
-for the whole read from the series containing it (`PairPlan.served`), as a mint of the
-answer's Spec does. A role-bearing plan elects that year once, over the pooled rows every
-member has before any reduction (`elected_years`), and each of its `latest` reductions,
-the headline and the download read the year there. Every facet election ranks
-a facet by how many observation groups contain points in those years, then by the years those observation groups
-cover, then by the facet count (`materialise.facets.rank_candidates`, the election a mint of
-the answer's Spec runs under
-the same window). A request's facet filter narrows a plan once (`narrowed`), and
-every consumer reads the narrowed plan. A unit request is decided over the same probes
-(`region.convertibility.decide_spec_unit`), its elected units narrow the plan, and its
-conversion preview dispatches the narrowed plan's groups. A conversion into each entity's
-native currency then leaves out the rows of entities no currency names (`omitting`), so every
-count, date, member and source an answer states is one of the rows it serves.
+Both plans use the antichain-minimal members and apply the `plan_years` window
+before counting, ranking or dispatching. A pair plan builds only groups with data
+in that window. Under `latest`, select one period for the entire read and serve
+only groups with data at that period (`PairPlan.served`). Role-bearing `latest`
+plans calculate `elected_years` once across the pooled rows before reduction. The
+preview, headline and download use that election. A facet ranks by the number
+of groups with data in the window, the years they cover, then facet count
+(`materialise.facets.rank_candidates`), as in a mint of the same Spec.
+
+Apply the request's facet filter once (`narrowed`). Decide requested units over
+the same probes (`region.convertibility.decide_spec_unit`) and narrow the plan
+to the elected units before dispatch. For native-currency conversion, remove
+rows for entities without a unique currency (`omitting`). Counts, dates, members
+and sources then reflect the rows served.
 """
 
 from __future__ import annotations
