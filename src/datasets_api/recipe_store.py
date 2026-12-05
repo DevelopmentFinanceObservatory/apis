@@ -29,9 +29,9 @@ display text the hashes leave out. So a version 1 row stored before writes were 
 canonical form, or one the sweep leaves, takes a repeat of its body. A write whose
 hashes a self-consistent stored body gives in canonical form, or the other way round
 (`canonical_recipe`, `names_same_recipe`), succeeds the same way, so a canonical write meets
-a version 1 row before the sweep rewrites it. Both sides are compared with the roots that
-hold one record merged first (`merged_recipe`), as the runner merges them, so a version 2 row
-stored listing one record twice meets the runner's write of its tree, which lists it once.
+a version 1 row before the sweep rewrites it. Both sides are compared with the roots
+that are one root merged first (`merged_recipe`), as the runner merges them, so a version 2 row
+stored listing one root twice meets the runner's write of its tree, which lists it once.
 Any other different `normal_form_hash` or
 `replay_key` raises `RecipeDiverges`. A pair with no version row raises
 `RecipeFrameNotStored`, so a recipe and a replay key only ever name a frame this store has.
@@ -69,6 +69,13 @@ file is not served. `read_answer` with `summary` false reads the body without it
 either way, since a hit checks the frame's move facts record against it.
 
 Store errors become `DatasetsStoreUnavailable` after the transaction exits.
+
+The store keeps `tree` as sent, whatever its shape. The derived manifest checks a recipe
+whose rolling anchor it walks with `check_stored_recipe`, which parses every entry
+(`dfo_analysis_engine.recipe.check_rolling_entries`) and raises `StoredRecipeInvalid`
+naming the first that does not parse. The analysis runner expands a derived root's recipe
+only once its verdict lets it (`replay_verdict`), and the verdict refuses a body whose
+rolling entries do not parse, so the runner needs no check of its own.
 """
 
 from __future__ import annotations
@@ -76,7 +83,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
@@ -108,8 +115,10 @@ from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import Clock, utc_now
 from datasets_api.warnings import REPORTER_CODES
 from dfo_analysis_engine.engine.columnar import REPORTER_SEPARATOR
+from dfo_analysis_engine.op_spec import ParameterInvalid
 from dfo_analysis_engine.recipe import (
     RECIPE_SCHEMA_VERSION,
+    check_rolling_entries,
     derived_nodes,
     normal_form,
     normal_form_hash,
@@ -437,6 +446,24 @@ class RecipeFormRefused(RecipeRefusal):
         super().__init__(message)
 
 
+class StoredRecipeInvalid(Refusal):
+    """A stored recipe holds a node, predicate or rolling entry that does not parse
+    (`check_rolling_entries`). A recipe is stored from an op-spec the engine validated, so
+    this is a corrupt store. Maps to non-retryable `internal_error` (500). Its message names
+    the frame and the entry's location, so the door's one problem line logs both."""
+
+    code = "internal_error"
+
+    def __init__(self, *, spec_id: str, content_version: str, at: str) -> None:
+        self.spec_id = spec_id
+        self.content_version = content_version
+        self.at = at
+        super().__init__(
+            f"spec_id {spec_id!r} content_version {content_version!r} stores a recipe whose "
+            f"{at} does not parse"
+        )
+
+
 @dataclass(frozen=True, slots=True)
 class NormalisedRecipe:
     """A record as the store writes it. `skipped` has the `maintenance.RecipeSkip` or
@@ -540,6 +567,21 @@ class RecipeStore(RecipeReader, Protocol):
         ...
 
 
+def check_stored_recipe(body: Mapping[str, object], *, spec_id: str, content_version: str) -> None:
+    """Parse every rolling entry of the tree of `body`, the recipe stored for the pair.
+
+    Raises:
+        StoredRecipeInvalid: A node, predicate or entry of the tree does not parse
+            (`check_rolling_entries`).
+    """
+    try:
+        check_rolling_entries(body.get("tree"))
+    except ParameterInvalid as exc:
+        raise StoredRecipeInvalid(
+            spec_id=spec_id, content_version=content_version, at=exc.at
+        ) from exc
+
+
 _ANCHOR_ROOTS = "anchor_roots"
 _PRIMARY_SLOT = "frame_ref"
 _ROLLING = "rolling"
@@ -639,17 +681,111 @@ def _numbered(node: Mapping[str, Any], order: list[int]) -> dict[str, Any]:
     return numbered
 
 
+ROOT_RECORD_MEMBERS = (
+    "schema_version",
+    "frame",
+    "dataset",
+    "options",
+    "scope",
+    "enrichment_stamp",
+)
+"""The members of the record the analysis runner writes for a root (`analysis_roots._root`).
+A stored root may carry others: `read_options` (`root_options.READ_OPTIONS`) and a copied
+`PINNED_FILE`, which locate the file it read (`root_merge_key`), and `stat_var_count` or
+`rendering_shared`, which name how it was judged and locate nothing."""
+
+PINNED_FILE = "artifact_digest"
+"""The root record member naming the file a root read or pins, which a data-mcp mint record
+copies and the analysis runner keeps apart from the record (`analysis.ResolvedRoot.pinned`).
+A row the runner stores therefore records no pin on its roots. Archived replay locates a
+stored root carrying it by that digest (`recipe_replay._recorded_file`)."""
+
+
+def root_merge_key(record: Mapping[str, Any], *, pin: str | None = None) -> bytes:
+    """The identity by which two roots of a recipe are one root: every fact a read of the
+    root `record` locates its frame or file by. Those are the members the runner records
+    (`ROOT_RECORD_MEMBERS`), the options its frame was read with
+    (`root_options.read_options`), which archived replay reads in place of `options`, and the
+    file it pins: `pin`, which the analysis route holds apart from the record, else the
+    record's own `PINNED_FILE`, by which archived replay locates a copied root
+    (`recipe_replay._recorded_file`). Roots alike in all of these locate one frame in one
+    file, and roots that differ in any stay two, so no merge drops a file a read of either
+    locates.
+
+    The analysis route merges its resolved roots by it (`analysis.merged_roots`) and bounds
+    their rows by it, taking the pin from the request, so a pinned and an unpinned root of one
+    record stay two there, and the pin decides the refusal and the answer's key of the pinned
+    one. A stored recipe's roots are merged by it (`merged_recipe`), so a pinned and an
+    unpinned copy of one record, two copies naming different files, and two roots the sweep
+    rewrote to one request from different read options stay two there too."""
+    held = {name: record[name] for name in ROOT_RECORD_MEMBERS if name in record}
+    held[READ_OPTIONS] = read_options(record)
+    file = pin if pin is not None else record.get(PINNED_FILE)
+    if file is not None:
+        held[PINNED_FILE] = file
+    return rfc8785.dumps(held)
+
+
+def anchors_by_record(
+    tree: Mapping[str, Any],
+    records: Sequence[Mapping[str, Any]],
+    *,
+    pins: Sequence[str | None] | None = None,
+) -> Mapping[str, Any]:
+    """The recipe tree `tree` with the anchor roots of its top node that name a root its inputs
+    do not reach ordered by the identity of the root each names (`root_merge_key` of its record in `records` and
+    its pin in `pins`), each in a place such a root held, `tree` itself when
+    there are none or an anchor names no root. Anchor roots name the set of roots a period is
+    taken over, and the walk that numbers roots (`canonical_recipe`) numbers a root only an
+    anchor reaches where its anchor stands, so two requests listing one set of such roots in
+    two orders number them alike only once they are in this order. The route orders a
+    request's anchor roots so before it numbers them, and `names_same_recipe` orders both
+    bodies so before it compares them. Anchors naming a root the inputs reach keep their
+    places, so the route and the merge `maintenance normalise-recipes` runs list them alike."""
+    anchors = tree.get(_ANCHOR_ROOTS)
+    if not anchors or not all(isinstance(node, Mapping) and "root" in node for node in anchors):
+        return tree
+    reached = set(_input_roots(tree))
+    places = [at for at, node in enumerate(anchors) if node["root"] not in reached]
+
+    def identity(node: Mapping[str, Any]) -> bytes:
+        at = node["root"]
+        return root_merge_key(records[at], pin=None if pins is None else pins[at])
+
+    ordered = list(anchors)
+    for place, node in zip(
+        places, sorted((anchors[at] for at in places), key=identity), strict=True
+    ):
+        ordered[place] = node
+    return tree if ordered == list(anchors) else {**tree, _ANCHOR_ROOTS: ordered}
+
+
+def _input_roots(node: Mapping[str, Any]) -> Iterator[int]:
+    """The root indices the derived or root node `node` reaches through its inputs."""
+    if "root" in node:
+        yield node["root"]
+        return
+    for child in node["inputs"].values():
+        yield from _input_roots(child)
+
+
 def merged_recipe(body: Mapping[str, Any]) -> Mapping[str, Any]:
-    """The recipe `body` with the roots holding one record made one root, numbered by the
-    first root holding each record, as the analysis route makes them one before it numbers
-    and hashes a tree (`analysis.merged_roots`), `body` itself when no two roots hold one
-    record. The normal form states each root's options where the tree reads it, so the merge
-    moves the replay key alone. A body with two such roots still passes `form_faults`: the
-    merge names one recipe in two root lists, which `names_same_recipe` reads as one."""
+    """The recipe `body` with the roots that are one root (`root_merge_key`) made one, each
+    numbered by the first such root and keeping that root's other members, as the analysis
+    route makes them one before it numbers and hashes a tree (`analysis.merged_roots`),
+    `body` itself when no two roots are one. A merged root drops the second root's other
+    members, such as `stat_var_count`, none of which a read locates by, so every file a read
+    of either root locates is still located. It is marked `rendering_shared`
+    when any root it merges is, so a judged copy keeps the row frozen (`replay_verdict`). The
+    replay key lists the roots, so the merge moves it. The normal form states each root's
+    options where the tree reads it, so renumbering leaves it as it is, but an anchor root
+    list that named two merged roots names one, which moves the normal form too. A body with
+    two such roots passes `form_faults`. The merge names one recipe in two root lists, which
+    `names_same_recipe` reads as one."""
     roots = cast("Sequence[Mapping[str, Any]]", body["roots"])
     first: dict[bytes, int] = {}
     index = {
-        at: first.setdefault(rfc8785.dumps(dict(root)), len(first)) for at, root in enumerate(roots)
+        at: first.setdefault(root_merge_key(root), len(first)) for at, root in enumerate(roots)
     }
     if len(first) == len(roots):
         return body
@@ -657,31 +793,49 @@ def merged_recipe(body: Mapping[str, Any]) -> Mapping[str, Any]:
     for at, root in enumerate(roots):
         if index[at] == len(kept):
             kept.append(root)
+        elif root.get(RENDERING_SHARED) is True:
+            kept[index[at]] = {**kept[index[at]], RENDERING_SHARED: True}
     return {
         **body,
-        "tree": _with_root_index(cast("Mapping[str, Any]", body["tree"]), index),
+        "tree": with_root_index(body["tree"], index),
         "roots": kept,
     }
 
 
-def _with_root_index(node: Mapping[str, Any], index: Mapping[int, int]) -> dict[str, Any]:
+def with_root_index(node: Any, index: Mapping[int, int]) -> Any:
     """The recipe tree node `node` with each root renumbered by `index`, and its anchor roots
-    naming each renumbered root once, in the order first named, since an anchor root that
-    names a root again adds no root to those its period is taken over."""
+    naming each renumbered root once, since an anchor root that names a root again adds no
+    root to those its period is taken over, in the order first named. The analysis route
+    renumbers its working tree by it when it merges roots (`analysis.merged_roots`), before it
+    derives any anchor roots the request did not state, and a stored recipe's roots are
+    renumbered by it (`merged_recipe`), so a run and a stored row of one tree with stated
+    anchor roots list them in one order. A node that is no object, or an anchor that names no
+    root, is kept as it is."""
+    if not isinstance(node, Mapping):
+        return node
     if "root" in node:
         return {**node, "root": index[node["root"]]}
-    inputs = cast("Mapping[str, Mapping[str, Any]]", node["inputs"])
     renumbered = {
         **node,
-        "inputs": {slot: _with_root_index(child, index) for slot, child in inputs.items()},
+        "inputs": {slot: with_root_index(child, index) for slot, child in node["inputs"].items()},
     }
     if _ANCHOR_ROOTS in node:
-        anchors: dict[int, dict[str, Any]] = {}
-        for child in node[_ANCHOR_ROOTS]:
-            anchor = _with_root_index(child, index)
-            anchors.setdefault(anchor["root"], anchor)
-        renumbered[_ANCHOR_ROOTS] = list(anchors.values())
+        renumbered[_ANCHOR_ROOTS] = _anchors_with_root_index(node[_ANCHOR_ROOTS], index)
     return renumbered
+
+
+def _anchors_with_root_index(anchors: Sequence[Any], index: Mapping[int, int]) -> list[Any]:
+    """The anchor roots `anchors` renumbered by `index` (`with_root_index`)."""
+    kept: list[Any] = []
+    named: set[int] = set()
+    for child in anchors:
+        anchor = with_root_index(child, index)
+        if isinstance(anchor, Mapping) and "root" in anchor:
+            if anchor["root"] in named:
+                continue
+            named.add(anchor["root"])
+        kept.append(anchor)
+    return kept
 
 
 def recipe_hashes(body: Mapping[str, Any]) -> tuple[str, str]:
@@ -707,7 +861,7 @@ def names_same_recipe(
 ) -> bool:
     """Whether the stored recipe body `stored`, whose row holds `stored_hashes`, and `record`
     name one recipe: each body reproduces its own hashes, and the two hash alike in the
-    form the runner stores, its roots of one record merged and then canonical
+    form the runner stores, its roots that are one root merged and then canonical
     (`_runner_form`, `recipe_hashes`). That is the
     equivalence a repeat write already rests on, so display members, `left_out` and root
     record members the hashes leave out do not count, and a body whose hashes it does not
@@ -755,9 +909,28 @@ def _pins_agree(stored: Mapping[str, Any], incoming: Mapping[str, Any]) -> bool:
 
 
 def _runner_form(body: Mapping[str, Any]) -> Mapping[str, Any]:
-    """The recipe `body` as the analysis runner stores it: its roots holding one record made
-    one (`merged_recipe`), then in canonical form (`canonical_recipe`)."""
-    return canonical_recipe(merged_recipe(body))
+    """The recipe `body` as the analysis runner stores it: its roots that are one root made
+    one (`merged_recipe`), then in canonical form (`canonical_recipe`), its top node's anchor
+    roots in walk order. Anchor roots name the set of roots a period is taken over, and a
+    merge can leave them in another order than the runner, which merges before it places
+    them, lists them in, so both sides are compared with them sorted, each root named once.
+    A row whose anchor roots name one root twice, which a merge of its roots leaves as it is,
+    then meets a run's write, which names it once (`with_root_index`). The anchor roots are
+    put in record order (`anchors_by_record`) before the roots are numbered, so a row whose
+    roots only an anchor reaches were numbered in its request's order meets a write listing
+    them in another."""
+    merged = merged_recipe(body)
+    roots = cast("Sequence[Mapping[str, Any]]", merged["roots"])
+    tree = canonical_tree(cast("Mapping[str, Any]", merged["tree"]))
+    canonical = canonical_recipe({**merged, "tree": anchors_by_record(tree, roots)})
+    tree = cast("Mapping[str, Any]", canonical["tree"])
+    if _ANCHOR_ROOTS not in tree:
+        return canonical
+    named: dict[int, Any] = {}
+    for anchor in tree[_ANCHOR_ROOTS]:
+        named.setdefault(anchor["root"], anchor)
+    anchors = sorted(named.values(), key=lambda anchor: anchor["root"])
+    return {**canonical, "tree": {**tree, _ANCHOR_ROOTS: anchors}}
 
 
 RECIPE_FORM = RECIPE_SCHEMA_VERSION

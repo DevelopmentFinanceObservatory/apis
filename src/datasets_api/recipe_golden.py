@@ -111,7 +111,7 @@ def record_case(
     if recipe is None or location is None:
         return CaseOutcome.NOT_HELD
     request = AnalysisRequest(tree=DerivedRoot(spec_id=spec_id, content_version=content_version))
-    _, roots = plan_roots(request, source=source, bounds=_BOUNDS)
+    _, roots = plan_roots(request, source=source, bounds=_BOUNDS, pinned_records=True)
     resolved = resolve_roots(roots, source=source, latest=False, trace_id=None)
     located = locate_roots(resolved, source=source, cap=_BOUNDS.max_root_rows)
     with permit():
@@ -212,7 +212,7 @@ class FixtureRootSource:
         if (spec_id, content_version) != (body["spec_id"], body["content_version"]):
             return None
         recipe = body["recipe"]
-        roots = recorded_roots(recipe)
+        roots = recorded_roots(recipe, pinned=True)
         if isinstance(roots, tuple):
             for root, record in zip(roots, recipe["roots"], strict=True):
                 held = next(held for held in body["roots"] if held["frame"] == record["frame"])

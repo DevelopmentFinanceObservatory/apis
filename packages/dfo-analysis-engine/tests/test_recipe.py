@@ -6,13 +6,16 @@ function.
 
 from __future__ import annotations
 
+import copy
 import hashlib
 from typing import Any
 
 import pytest
 
+from dfo_analysis_engine.op_spec import ParameterInvalid
 from dfo_analysis_engine.recipe import (
     RollingRefInvalid,
+    check_rolling_entries,
     normal_form,
     normal_form_hash,
     replay_key,
@@ -216,12 +219,151 @@ def test_the_two_hashes_are_sha256_of_their_documented_preimages() -> None:
 def test_a_stored_rolling_entry_that_is_no_rolling_ref_raises(
     node: dict[str, Any], at: str
 ) -> None:
-    """A stored recipe whose rolling entry does not parse as `RollingRef` is corrupt: both
-    readers of a stored overlay raise, naming the entry."""
+    """A stored recipe whose rolling entry does not parse as `RollingRef` is corrupt. The
+    walk of its rolling places raises, naming the entry."""
     parameters = node["op_spec"]["parameters"]
 
     with pytest.raises(RollingRefInvalid) as raised:
         list(rolling_places(parameters))
     assert raised.value.at == at
-    with pytest.raises(RollingRefInvalid):
-        normal_form(node, _ROOTS)
+
+
+@pytest.mark.parametrize(
+    "rolling",
+    [
+        pytest.param(_LATEST, id="a-rolling-reference"),
+        pytest.param({"anchor": "latest", "offset": 1, "rule": "half1"}, id="unparsed-object"),
+        pytest.param("latest", id="not-an-object"),
+    ],
+)
+def test_the_normal_form_drops_the_value_of_a_predicate_whose_rolling_is_set(
+    rolling: object,
+) -> None:
+    (predicate,) = normal_form(_threshold("2023", rolling), _ROOTS)["parameters"]["predicates"]
+
+    assert "value" not in predicate
+
+
+def test_rolling_places_read_any_sequence_of_predicates_and_refuse_a_string() -> None:
+    predicate = {"kind": "ordered_threshold", "column": "time_period", "op": "gte"}
+    rolling = {**predicate, "value": "2023", "rolling": _LATEST}
+
+    assert [key for _, key, _ in rolling_places({"predicates": (predicate, rolling)})] == ["value"]
+    assert list(rolling_places({"predicates": None})) == []
+    with pytest.raises(ParameterInvalid) as raised:
+        list(rolling_places({"predicates": "gte"}))
+    assert raised.value.at == "predicates"
+
+
+def _without(node: dict[str, Any], *path: str | int) -> dict[str, Any]:
+    """`node` with the member at `path` removed."""
+    copied = copy.deepcopy(node)
+    holder = copied
+    for key in path[:-1]:
+        holder = holder[key]
+    del holder[path[-1]]
+    return copied
+
+
+_GROWTH = _growth("2014", "2024", {"window_start": _TEN_BACK, "window_end": _LATEST})
+
+
+@pytest.mark.parametrize(
+    ("tree", "at"),
+    [
+        pytest.param(["a list"], "tree", id="tree-not-an-object"),
+        pytest.param(None, "tree", id="no-tree"),
+        pytest.param(_without(_GROWTH, "op_spec"), "tree.op_spec", id="no-op-spec"),
+        pytest.param(
+            _without(_GROWTH, "op_spec", "parameters"),
+            "tree.op_spec.parameters",
+            id="no-parameters",
+        ),
+        pytest.param({**_GROWTH, "inputs": [_ROOT_NODE]}, "tree.inputs", id="inputs-a-list"),
+        pytest.param(
+            {**_GROWTH, "inputs": {"frame_ref": "spec_a"}},
+            "tree.inputs.frame_ref",
+            id="input-not-an-object",
+        ),
+        pytest.param(
+            _node("filter", {"predicates": ["gte"]}),
+            "tree.op_spec.parameters.predicates.0",
+            id="predicate-not-an-object",
+        ),
+        pytest.param(
+            _threshold("2023", "latest"),
+            "tree.op_spec.parameters.predicates.0.rolling",
+            id="predicate-rolling-not-an-object",
+        ),
+        pytest.param(
+            _without(_threshold("2023", _LATEST), "op_spec", "parameters", "predicates", 0, "op"),
+            "tree.op_spec.parameters.predicates.0",
+            id="rolling-threshold-without-op",
+        ),
+        pytest.param(
+            _growth("2014", "2024", {"window_start": _TEN_BACK, "window_middle": _LATEST}),
+            "tree.op_spec.parameters.rolling.window_middle",
+            id="overlay-naming-an-unstated-parameter",
+        ),
+        pytest.param(
+            {
+                **_GROWTH,
+                "inputs": {
+                    "frame_ref": _without(
+                        _GROWTH, "op_spec", "parameters", "rolling", "window_start", "rule"
+                    )
+                },
+            },
+            "tree.inputs.frame_ref.op_spec.parameters.rolling.window_start",
+            id="nested-entry-without-rule",
+        ),
+        pytest.param(
+            _growth("2014", "2024", {"rolling": _LATEST}),
+            "tree.op_spec.parameters.rolling.rolling",
+            id="overlay-naming-the-overlay",
+        ),
+        pytest.param(
+            _node("growth", {"entity_by": ["r"], "unit": "2024", "rolling": {"unit": _LATEST}}),
+            "tree.op_spec.parameters.rolling.unit",
+            id="overlay-naming-a-parameter-that-holds-no-period",
+        ),
+        pytest.param(
+            {**_GROWTH, "inputs": {"frame_ref": _without(_GROWTH, "op_spec")}},
+            "tree.inputs.frame_ref.op_spec",
+            id="nested-node-without-op-spec",
+        ),
+    ],
+)
+def test_a_stored_tree_without_the_objects_the_walk_reads_raises_naming_the_node(
+    tree: object, at: str
+) -> None:
+    with pytest.raises(ParameterInvalid) as raised:
+        check_rolling_entries(tree)
+
+    assert raised.value.at == at
+
+
+def _rank_left_out() -> dict[str, Any]:
+    """A stored anchored rank whose window bounds are left for `latest` to fill."""
+    return _node(
+        "rank",
+        {"rank_by": ["r"], "rolling": {"window_start": _LATEST, "window_end": _LATEST}},
+    )
+
+
+@pytest.mark.parametrize(
+    "tree",
+    [
+        pytest.param(_rank_left_out(), id="window-bounds"),
+        pytest.param(
+            _without(
+                _threshold("2023", _LATEST), "op_spec", "parameters", "predicates", 0, "value"
+            ),
+            id="threshold-value",
+        ),
+    ],
+)
+def test_a_stored_tree_leaving_out_a_literal_latest_fills_passes(tree: dict[str, Any]) -> None:
+    """The literals `latest` fills (`op_spec.latest_fills`) are the ones a stored tree may
+    leave out, as `evaluate` reads it."""
+    check_rolling_entries(tree)

@@ -93,7 +93,12 @@ from datasets_api.manifest_models import (
 from datasets_api.mint_models import MintOptions
 from datasets_api.party_totals import TRACE_KEY
 from datasets_api.publish_models import Recipe
-from datasets_api.recipe_store import RecipeReader, RecipeRecord, RunWarnings
+from datasets_api.recipe_store import (
+    RecipeReader,
+    RecipeRecord,
+    RunWarnings,
+    check_stored_recipe,
+)
 from datasets_api.render import (
     frame_file_location,
     refuse_frame1_past_decode_bound,
@@ -413,6 +418,7 @@ def read_derived_manifest(
     Raises:
         SnapshotNotFound, SnapshotRevoked: The version has no record, or is taken down.
         ArtifactExpired: No servable stored frame is left.
+        StoredRecipeInvalid: An anchored recipe holds a rolling entry that does not parse.
     """
     now = reads.now()
     stored = read_servable_version(
@@ -428,6 +434,10 @@ def read_derived_manifest(
     )
     record, rows = (None, []) if stored_recipe is None else stored_recipe
     recipe = None if record is None else Recipe.model_validate(record.body)
+    if record is not None and recipe is not None and recipe.anchor is not None:
+        # Only a recipe with a rolling anchor has its tree walked here, for the periods it
+        # states (`resolved_periods`), so only its entries need to parse.
+        check_stored_recipe(record.body, spec_id=spec_id, content_version=content_version)
     roots, citation = root_reads(
         reads.snapshot_reader,
         [] if recipe is None else recipe_roots(recipe.model_dump(mode="json")["roots"]),
@@ -525,7 +535,11 @@ def manifest_body(facts: DerivedManifestFacts) -> dict[str, Any]:
             **({} if recipe.frozen is None else {"frozen": recipe.frozen}),
         },
         "resolved_periods": list(
-            resolved_periods(recipe.tree, rule=None if anchor is None else anchor.rule)
+            resolved_periods(
+                recipe.tree,
+                period=None if anchor is None else anchor.period,
+                rule=None if anchor is None else anchor.rule,
+            )
         ),
         "anchor": None if anchor is None else anchor.model_dump(mode="json"),
         "left_out": None

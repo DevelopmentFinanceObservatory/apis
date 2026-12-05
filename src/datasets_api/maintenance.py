@@ -455,11 +455,13 @@ axis. Each root's options are then written as the analysis route writes a reques
 empty, and `groupby.by` sorted, every other member of options the route's request cannot say
 kept as stored.
 
-Roots that then hold one record are made one root, numbered by the first root holding each
-record (`recipe_store.merged_recipe`), as the analysis route merges them before it numbers a
-tree (`analysis.merged_roots`); the merge moves the replay key alone. A row at schema version 2
-that lists one record twice, as the route stored a tree reading one frame through two request
-roots before it merged them, is left as it is: a run of its tree writes the merged recipe, which
+Roots that are then one root, alike in the members the route records, the options their frames
+were read with and the file a copied root names (`recipe_store.root_merge_key`), so that every
+file a read of either locates is still located, are made one, numbered by the first of them
+(`recipe_store.merged_recipe`), as the analysis route merges them before it numbers a tree
+(`analysis.merged_roots`). The merge moves the replay key, and the normal form too where an
+anchor root list named two merged roots. A row at schema version 2 that lists one root twice is
+left as it is. A run of its tree writes the merged recipe, which
 `recipe_store.names_same_recipe` reads as the same recipe, so the run answers the stored row.
 
 Every tree is rewritten to the canonical form the analysis route stores
@@ -538,7 +540,9 @@ covers live rows alone. Each row is written under a savepoint: a live row the ro
 the holder check, taking the same key, trips that index, and the run rolls back that row's write
 alone and lists it as `replay_key_held` naming the row that took the key. A row is left at
 version 1 for each reason that applies (`RecipeSkip`), counted under the first in this order:
-`unreproducible`, its stored hashes not reproduced by its recipe; `count_unrecorded`, a row
+`rolling_entry_invalid`, a stored tree whose rolling entries do not parse
+(`dfo_analysis_engine.recipe.check_rolling_entries`), the one reason such a row takes, naming
+where in `at`; `unreproducible`, its stored hashes not reproduced by its recipe; `count_unrecorded`, a row
 recorded before `INSTANT` whose roots have no `stat_var_count`, a data-mcp row from before the
 count whose copies cannot be judged; `root_unresolved`, a root whose rewrite needs its version's
 roles that it cannot rewrite (`RootCause`: `roles_unread` or `rendering_unparsed`);
@@ -556,7 +560,7 @@ leaves it (`replay_verdict`: `settleable`, or `frozen` with the reason in `froze
 owner's mark in `accepted`, whichever rule its verdict follows, and the detail: `holder`, `unresolved_roots`, `unverified_scopes`,
 `anchor_cause`, `pins`, each undetermined pin with its `pin` name, the `roots` feeding it, the
 `unread_roots` whose version cannot tell, its `cause` and the `candidate_bases` a `--basis` may
-give it, `faults` and `error`, with `replay_key` where the rewrite computes one. A row a reason
+give it, `faults`, `error` and `at`, with `replay_key` where the rewrite computes one. A row a reason
 leaves does not take any `rendering_shared` mark either, so it is judged in the run that writes it.
 
 It writes one `datasets_recipes_normalised` line: `recipes`, the rows read at version 1, and
@@ -914,6 +918,7 @@ from datasets_api.replay_verdict import (
     Replayable,
     Settleable,
     replay_verdict,
+    walks_tree,
 )
 from datasets_api.reporter_counts import overlap_policy_key, overlapping_reporters
 from datasets_api.retention_admission import sweep_copy_claims
@@ -957,8 +962,9 @@ from description.stored import (
     same_version_family,
 )
 from dfo_analysis_engine.engine.columnar import named_reporters
+from dfo_analysis_engine.op_spec import ParameterInvalid
 from dfo_analysis_engine.place_type import type_column
-from dfo_analysis_engine.recipe import derived_nodes
+from dfo_analysis_engine.recipe import check_rolling_entries, derived_nodes
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.rolling import rolling_roots
 from dfo_platform.caller import CALLER_KEY_DIGEST_LENGTH, CALLER_KEY_PREFIXES
@@ -4271,6 +4277,9 @@ class RecipeSkip(StrEnum):
     """Why `normalise-recipes` leaves a row at schema version 1, in the order a row with several
     takes its outcome."""
 
+    # A corrupt recipe (`dfo_analysis_engine.recipe.check_rolling_entries`): a rolling entry
+    # or predicate list that does not parse, or a tree node without the object the walk reads.
+    ROLLING_ENTRY_INVALID = "rolling_entry_invalid"
     # The stored hashes differ from those the analysis route computes from the stored recipe,
     # as for a tree whose frames different engine builds computed.
     UNREPRODUCIBLE = "unreproducible"
@@ -4327,6 +4336,7 @@ _SETTLES: Mapping[RecipeSkip, str] = {
     RecipeSkip.FORM_UNREACHED: "bring the recipe to the canonical form by hand",
     RecipeSkip.OVER_SIZE: "shorten the recipe by hand to fit MAX_RECIPE_BYTES once rewritten",
     RecipeSkip.REPLAY_KEY_HELD: "release the key from this row or the holder, then run again",
+    RecipeSkip.ROLLING_ENTRY_INVALID: "correct the tree's rolling entries by hand",
 }
 
 
@@ -4952,7 +4962,8 @@ def run_normalise_recipes(
         given.setdefault(pair, {})[pin] = basis
     marks = dict(shared)
     plans = [
-        _planned(
+        _rolling_entry_invalid(row)
+        or _planned(
             row,
             runner_since=runner_since,
             root_bases=root_bases,
@@ -5226,8 +5237,9 @@ class _Plan:
     reads, and `error`, the class of what reading it raised; `reasons`, the applicable skip
     reasons except `replay_key_held`; `faults`, how a rewrite that reached no other reason falls
     short of the canonical form; `upgraded`, the body the run writes, at `RECIPE_FORM` with its
-    new hashes, `None` when a reason leaves the row as it is; and `shared_used`, whether a
-    `--shared` settled its `count_unrecorded`."""
+    new hashes, `None` when a reason leaves the row as it is; `shared_used`, whether a
+    `--shared` settled its `count_unrecorded`; and `at`, where a `rolling_entry_invalid` row's
+    tree does not parse."""
 
     spec_id: str
     content_version: str
@@ -5238,6 +5250,7 @@ class _Plan:
     upgraded: dict[str, Any] | None
     error: str | None = None
     shared_used: bool = False
+    at: str | None = None
 
     @property
     def pair(self) -> str:
@@ -5248,6 +5261,30 @@ class _Plan:
         """Whether the rewrite's anchor hoist changes the roots its latest period is taken
         over."""
         return self.found is not None and self.found.anchoring.periods_moved
+
+
+def _rolling_entry_invalid(row: Mapping[str, Any]) -> _Plan | None:
+    """The plan of a stored row whose tree's rolling entries do not parse
+    (`check_rolling_entries`): `rolling_entry_invalid` alone, naming where, and no rewrite.
+    `None` for any other row, which `_planned` plans. A row whose recipe is no tree the runner
+    walks (`replay_verdict.walks_tree`) is among them and stays `form_unreached`."""
+    stored = row["recipe"]
+    if not walks_tree(stored):
+        return None
+    try:
+        check_rolling_entries(stored.get("tree"))
+    except ParameterInvalid as exc:
+        return _Plan(
+            spec_id=str(row["subject_id"]),
+            content_version=str(row["content_version"]),
+            stored=stored,
+            found=None,
+            reasons=(RecipeSkip.ROLLING_ENTRY_INVALID,),
+            faults=(),
+            upgraded=None,
+            at=exc.at,
+        )
+    return None
 
 
 def _planned(
@@ -5368,7 +5405,7 @@ def normalised_record(
         "recipe": body,
         "recorded_at": _WRITTEN_NOW,
     }
-    plan = _planned(
+    plan = _rolling_entry_invalid(row) or _planned(
         row,
         runner_since=_WRITTEN_NOW,
         root_bases=cache(partial(_root_bases, snapshots)),
@@ -5965,6 +6002,8 @@ def _emit_skip(skip: _Skip, *, draws: Mapping[str, _Draws] | None) -> None:
         detail["holder"] = skip.holder
     if plan.error is not None:
         detail["error"] = plan.error
+    if plan.at is not None:
+        detail["at"] = plan.at
     if found is not None and found.unresolved:
         detail["unresolved_roots"] = [
             {"root": root, "cause": cause.value} for root, cause in found.unresolved
@@ -6387,7 +6426,7 @@ def _normalised_recipe(
     """`recipe` with each mint-record copy judged (`_with_rendering_marks`), read from its
     options as stored, then each root's request rewritten as the analysis route writes it
     (`_with_canonical_roots`), each scope that is a fixed point of its root's spec cleared
-    (`_with_cleared_scopes`), the roots that then hold one record made one root
+    (`_with_cleared_scopes`), the roots that are then one root made one
     (`recipe_store.merged_recipe`), its tree given the canonical form (`_with_anchor_roots`), and
     each pin of a constant-price unit without its basis given its roots' basis, or the basis
     `bases` names for it where they cannot (`_basis_pinned`). The pair-wide basis in `bases`

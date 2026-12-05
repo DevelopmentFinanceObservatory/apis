@@ -13,7 +13,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from functools import partial
-from typing import Any
+from typing import Any, cast
 
 import httpx
 import pytest
@@ -41,9 +41,12 @@ from datasets_api.analysis import (
     AnalysisBounds,
     AnalysisRequest,
     DatasetRoot,
+    LocatedRoot,
     PlannedRoot,
     ResolvedRoot,
+    RootPin,
     SpecRoot,
+    StoredHead,
     merged_roots,
     plan_roots,
 )
@@ -627,6 +630,91 @@ def test_a_merged_root_keeps_the_by_its_refused_sum_is_logged_with() -> None:
         refused.sum_refused,
         refused.sum_refused_by,
     )
+
+
+def _one_record_twice() -> tuple[ResolvedRoot, dict[str, Any]]:
+    root = DatasetRoot(spec_id=f"spec_{'a' * 32}", content_version=f"cv_{'b' * 32}")
+    pair = EngineFrameRef(spec_id=root.spec_id, content_version=root.content_version)
+    record = {"schema_version": 1, "frame": pair.model_dump(), "dataset": pair.model_dump()}
+    working = {"verb": "share_of", "inputs": {"data": {"root": 0}, "other": {"root": 1}}}
+    return ResolvedRoot(frame=pair, dataset=pair, record=record, rendering={}), working
+
+
+@pytest.mark.parametrize("pinned_first", [True, False], ids=["pinned-first", "unpinned-first"])
+def test_a_pinned_and_an_unpinned_root_of_one_record_stay_two(pinned_first: bool) -> None:
+    """The pin refuses a replaced file and keys the answer (`request_key`), so a root pinning a
+    file is never folded into one of the same record that pins none, whichever comes first."""
+    unpinned, working = _one_record_twice()
+    pin = RootPin(
+        spec_id=unpinned.dataset.spec_id,
+        content_version=unpinned.dataset.content_version,
+        artifact_digest="sha256:" + "c" * 64,
+    )
+    pinned = replace(unpinned, pinned=pin)
+    roots = [pinned, unpinned] if pinned_first else [unpinned, pinned]
+
+    _, merged = merged_roots(working, roots)
+
+    assert [root.pinned for root in merged] == [root.pinned for root in roots]
+    alike = replace(unpinned, pinned=pin, record={**unpinned.record, "read_options": {}})
+    assert len(merged_roots(working, [pinned, alike])[1]) == 1
+
+
+def test_a_merged_root_keeps_the_stored_head_either_resolved_to() -> None:
+    """A Spec root under `latest: "stored"` beside the version it resolved to is one root that
+    still names the head (`ResolvedRoot.head`)."""
+    named, working = _one_record_twice()
+    head = StoredHead(
+        spec_id=named.dataset.spec_id,
+        content_version=named.dataset.content_version,
+        freshness="current",
+    )
+
+    _, (merged,) = merged_roots(working, [named, replace(named, head=head)])
+
+    assert merged.head == head
+
+
+def test_two_request_roots_needing_one_rendering_are_bounded_and_made_once() -> None:
+    """Two spellings of one root whose rendering a verification makes in memory read one
+    frame once merged, so the row bound counts it once and the rendering is made once."""
+    spec_id, content_version = f"spec_{'a' * 32}", f"cv_{'b' * 32}"
+    pair = EngineFrameRef(spec_id=spec_id, content_version=content_version)
+    made = ResolvedRoot(
+        frame=pair, dataset=pair, record={"dataset": pair.model_dump()}, rendering={}
+    )
+    reads: list[int] = []
+
+    def read() -> ResolvedRoot:
+        reads.append(1)
+        return made
+
+    def needed() -> analysis.RenderNeeded:
+        return analysis.RenderNeeded(
+            spec_id=spec_id,
+            content_version=content_version,
+            rows=60,
+            options={"groupby": {"by": ["time_period"], "op": "sum"}},
+            read=read,
+        )
+
+    staged = [
+        (PlannedRoot(root=DatasetRoot(spec_id=spec_id, content_version=content_version)), needed()),
+        (PlannedRoot(root=SpecRoot(spec_id=spec_id)), needed()),
+    ]
+
+    analysis._bounded(staged, cap=100)
+
+    class Locating:
+        def locate(self, root: ResolvedRoot) -> LocatedRoot:
+            return LocatedRoot.of(root)
+
+    located = analysis._made_in_memory(
+        staged,
+        source=cast("analysis.RootSource", Locating()),
+        unavailable=analysis._Unavailable(),
+    )
+    assert (len(located), len(reads)) == (2, 1)
 
 
 def test_a_spec_root_under_two_word_sets_reads_one_version(

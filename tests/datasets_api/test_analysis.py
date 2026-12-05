@@ -4,6 +4,7 @@ the bounds."""
 
 from __future__ import annotations
 
+import copy
 import dataclasses
 import json
 import logging
@@ -34,7 +35,9 @@ from datasets_api.analysis import (
     AnalysisTooLarge,
     AnchorRequest,
     DatasetRoot,
+    RecipeFrozen,
     RootRecipeMissing,
+    RootSource,
     SeveralMembers,
     column_for,
     prepare_analysis,
@@ -43,7 +46,8 @@ from datasets_api.analysis import (
     run_prepared,
     stored_answer,
 )
-from datasets_api.config import DatasetsBuildSettings
+from datasets_api.analysis_roots import LiveRootSource
+from datasets_api.config import DEFAULT_FRAME1_DECODE_MAX_BYTES, DatasetsBuildSettings
 from datasets_api.deps import build_ledger
 from datasets_api.doors.analysis import AnalysisReady, classify_analysis_exception
 from datasets_api.doors.publish import PUBLISH_MAX_ROWS
@@ -51,11 +55,13 @@ from datasets_api.ledger import ByteLedger, CallerClass, CapacityOverCeiling
 from datasets_api.manifest_models import ArtifactEntryModel, MoveFactsModel
 from datasets_api.output_digest import output_digest
 from datasets_api.pricing import Price, PriceKind
+from datasets_api.recipe_replay import StoredRootSource
 from datasets_api.recipe_store import RecipeFormRefused, ReplayedFrame
 from datasets_api.render import (
     CANONICAL_FRAME_RENDERING,
     Frame1PastDecodeBound,
 )
+from datasets_api.replay_verdict import Frozen, FrozenReason, replay_verdict
 from dfo_analysis_engine import execution_identity
 from dfo_analysis_engine.calls import CarriedFacts, derive_frame_content_version
 from dfo_analysis_engine.evaluate import RootFrame, evaluate
@@ -80,7 +86,9 @@ from ._analysis_doubles import (
     ref_of,
     source,
     step,
+    strip_rolling_rule,
 )
+from ._deps_doubles import Unwired
 from ._description_doubles import read_record, store_as_frame1_era
 from ._frame_doubles import (
     FRAME1_PAST_DECODE_CAP,
@@ -1670,8 +1678,11 @@ def _growth_from(start: dict) -> dict:
     return _growth_with(window_start=start, window_end=_LATEST)
 
 
+_THRESHOLD = {"kind": "ordered_threshold", "column": "time_period", "op": "gte"}
+
+
 def _filter_with(**threshold: object) -> dict:
-    predicate = {"kind": "ordered_threshold", "column": "time_period", "op": "gte", **threshold}
+    predicate = {**_THRESHOLD, **threshold}
     return step("filter", dataset(AID, AID_V1), predicates=[predicate])
 
 
@@ -1716,6 +1727,13 @@ def _filter_with(**threshold: object) -> dict:
             id="relative-bound-the-overlay-names",
         ),
         pytest.param(
+            _growth_with(
+                window_start=_A_YEAR_BACK, window_end=_LATEST, rolling={"window_end": "latest"}
+            ),
+            "rolling.window_end",
+            id="relative-bound-beside-a-non-object-overlay-entry",
+        ),
+        pytest.param(
             _filter_with(value=_A_YEAR_BACK, rolling=_ROLLING_LATEST),
             "predicates.0",
             id="relative-threshold-beside-rolling",
@@ -1740,6 +1758,192 @@ def test_a_rolling_argument_the_engines_models_refuse_names_where(tree: dict, at
     assert raised.value.code is RefusalCode.OP_SPEC_INVALID
     assert isinstance(raised.value.__cause__, ParameterInvalid)
     assert raised.value.__cause__.at == at
+
+
+@pytest.mark.parametrize(
+    ("verb", "arguments", "at"),
+    [
+        pytest.param(
+            "aggregate",
+            {"aggregation": "sum", "group_by": ["destination"], "window_start": _A_YEAR_BACK},
+            "window_start",
+            id="window-bound",
+        ),
+        pytest.param(
+            "aggregate",
+            {"aggregation": "sum", "predicates": [{**_THRESHOLD, "value": _A_YEAR_BACK}]},
+            "predicates.0.value",
+            id="threshold",
+        ),
+    ],
+)
+def test_a_relative_year_where_the_verb_declares_no_period_refuses_before_any_read(
+    verb: str, arguments: dict, at: str
+) -> None:
+    """A relative year lifts into the overlay only where the verb's op-spec declares the
+    period it stands in for."""
+    stores = Stores()
+    roots = source(stores)
+
+    with pytest.raises(AnalysisRefused) as raised:
+        _run(stores, step(verb, dataset(AID, AID_V1), **arguments), root_source=roots)
+
+    assert raised.value.code is RefusalCode.OP_SPEC_INVALID
+    assert isinstance(raised.value.__cause__, ParameterInvalid)
+    assert raised.value.__cause__.at == at
+    assert roots.reads == 0
+
+
+@pytest.mark.parametrize(
+    ("entry", "error"),
+    [
+        pytest.param("latest", TypeError, id="non-object"),
+        pytest.param(_ROLLING_LATEST, ValueError, id="a-rolling-reference"),
+    ],
+)
+def test_an_overlay_entry_beside_a_relative_bound_is_refused_at_the_entry(
+    entry: object, error: type[Exception]
+) -> None:
+    tree = _growth_with(
+        window_start=_A_YEAR_BACK, window_end=_LATEST, rolling={"window_end": entry}
+    )
+
+    with pytest.raises(AnalysisRefused) as raised:
+        _run(Stores(), tree)
+
+    assert raised.value.code is RefusalCode.OP_SPEC_INVALID
+    invalid = raised.value.__cause__
+    assert isinstance(invalid, ParameterInvalid) and invalid.at == "rolling.window_end"
+    assert type(invalid.error) is error
+
+
+def test_an_overlay_entry_stating_the_frame_grammars_rule_runs() -> None:
+    """A rolling overlay entry is a `RollingRef`, which states `rule: "half1"` as every
+    entry dfo-ai's compiler writes does. The rule is in the `ops_` hash, so the entry runs,
+    where a rule in a relative year written in place of a period is refused."""
+    tree = _growth_with(
+        window_start="2021", window_end="2022", rolling={"window_end": _ROLLING_LATEST}
+    )
+
+    evaluation = _run(Stores(), tree).evaluation
+
+    assert evaluation.ref.spec_id.startswith("ops_")
+
+
+@pytest.mark.parametrize("accepted", [False, True], ids=["unmarked", "owner-accepted"])
+def test_a_stored_recipe_whose_rolling_entry_does_not_parse_is_refused_recipe_frozen(
+    accepted: bool,
+) -> None:
+    """The verdict is read before the tree is checked, so a body whose rolling entry does not
+    parse is no recipe the runner walks (`body_unreadable`), and a run refuses it
+    `recipe_frozen`, which no retry clears, marked by its owner or not."""
+    stores = Stores()
+    ref = _run(stores, _growth_with(window_start=_A_YEAR_BACK, window_end=_LATEST)).evaluation.ref
+    strip_rolling_rule(stores, spec_id=ref.spec_id, content_version=ref.content_version)
+    if accepted:
+        record = stores.recipe_store.read_recipe(
+            spec_id=ref.spec_id, content_version=ref.content_version
+        )
+        assert record is not None
+        with stores.store.transaction() as tx:
+            tx.execute(
+                "UPDATE datasets.frame_recipe SET recipe = %s WHERE subject_id = %s",
+                ({**record.body, "frozen": "unreproducible"}, ref.spec_id),
+            )
+
+    with pytest.raises(RecipeFrozen) as raised:
+        _run(stores, ref.model_dump())
+
+    assert (raised.value.code, raised.value.spec_id) == ("recipe_frozen", ref.spec_id)
+
+
+def _relative_bound_stored(parameters: dict) -> None:
+    """Put a relative year back in `window_start`, where the door lifted it from, and drop
+    its overlay entry."""
+    parameters["window_start"] = _A_YEAR_BACK
+    del parameters["rolling"]["window_start"]
+
+
+def _relative_threshold_stored(parameters: dict) -> None:
+    """Put a relative year back in the threshold's `value` and drop the predicate's
+    `rolling`."""
+    (predicate,) = parameters["predicates"]
+    predicate["value"] = _A_YEAR_BACK
+    del predicate["rolling"]
+
+
+@pytest.mark.parametrize(
+    ("tree", "stored_relative"),
+    [
+        pytest.param(
+            _growth_with(window_start=_A_YEAR_BACK, window_end=_LATEST),
+            _relative_bound_stored,
+            id="window-bound",
+        ),
+        pytest.param(_filter_with(value=_A_YEAR_BACK), _relative_threshold_stored, id="threshold"),
+    ],
+)
+def test_a_stored_recipe_holding_a_relative_year_is_refused_recipe_frozen(
+    tree: dict, stored_relative: Callable[[dict], None]
+) -> None:
+    """Only a request states a relative year, so a stored op-spec holding one as a window
+    bound or threshold is no recipe the runner walks (`body_unreadable`), and a run refuses
+    it `recipe_frozen`."""
+    stores = Stores()
+    ref = _run(stores, tree).evaluation.ref
+    record = stores.recipe_store.read_recipe(
+        spec_id=ref.spec_id, content_version=ref.content_version
+    )
+    assert record is not None
+    body = copy.deepcopy(dict(record.body))
+    stored_relative(body["tree"]["op_spec"]["parameters"])
+    with stores.store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.frame_recipe SET recipe = %s WHERE subject_id = %s",
+            (body, ref.spec_id),
+        )
+
+    assert replay_verdict(body) == Frozen(FrozenReason.BODY_UNREADABLE)
+    with pytest.raises(RecipeFrozen) as raised:
+        _run(stores, ref.model_dump())
+
+    assert (raised.value.code, raised.value.spec_id) == ("recipe_frozen", ref.spec_id)
+
+
+@pytest.mark.parametrize(
+    "root_source",
+    [
+        pytest.param(
+            lambda stores: LiveRootSource(deps=Unwired("deps"), recipes=stores.recipe_store),
+            id="analysis-door",
+        ),
+        pytest.param(
+            lambda stores: StoredRootSource(
+                snapshot_reader=stores.snapshot_reader,
+                artifact_store=stores.artifact_store,
+                recipes=stores.recipe_store,
+                now=lambda: stores.now,
+                frame1_max_bytes=DEFAULT_FRAME1_DECODE_MAX_BYTES,
+            ),
+            id="recipe-replay",
+        ),
+    ],
+)
+def test_a_root_source_reads_a_stored_recipe_whose_rolling_entry_does_not_parse_as_stored(
+    root_source: Callable[[Stores], RootSource],
+) -> None:
+    """A source leaves the body to the verdict, which the run reads first."""
+    stores = Stores()
+    ref = _run(stores, _growth_with(window_start=_A_YEAR_BACK, window_end=_LATEST)).evaluation.ref
+    strip_rolling_rule(stores, spec_id=ref.spec_id, content_version=ref.content_version)
+    record = stores.recipe_store.read_recipe(
+        spec_id=ref.spec_id, content_version=ref.content_version
+    )
+    assert record is not None
+
+    read = root_source(stores).recipe(spec_id=ref.spec_id, content_version=ref.content_version)
+
+    assert read == record.body
 
 
 def test_null_predicates_beside_a_rolling_window_refuse_op_spec_invalid() -> None:

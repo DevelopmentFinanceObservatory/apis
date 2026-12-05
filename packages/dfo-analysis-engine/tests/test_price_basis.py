@@ -22,7 +22,7 @@ from dfo_analysis_engine.units import unit_name
         ("NGN", "constant", 2024, "donor", "constant 2024 prices, NGN, donor prices"),
         ("NGN", "constant", 2024, "recipient", "constant 2024 prices, NGN, recipient prices"),
         ("EUR", "constant", 2020, "national", "constant 2020 prices, euros, national prices"),
-        ("EUR", "constant", 2020, "market", "constant 2020 prices, euros"),
+        ("EUR", "constant", 2020, "market", "constant 2020 prices, euros, market prices"),
     ],
 )
 def test_price_basis_reading(

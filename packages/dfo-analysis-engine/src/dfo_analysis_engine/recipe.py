@@ -75,17 +75,19 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Iterable, Iterator, Mapping, Sequence
-from typing import Any
+from typing import Any, cast
 
 import rfc8785
 from pydantic import ValidationError
 
 from dfo_analysis_engine.frame_ref import FrameRef
-from dfo_analysis_engine.op_spec import ParameterInvalid, RollingRef
+from dfo_analysis_engine.op_spec import WINDOW_BOUNDS, ParameterInvalid, RollingRef, latest_fills
 
 __all__ = [
     "RECIPE_SCHEMA_VERSION",
     "RollingRefInvalid",
+    "check_rolling_entries",
+    "check_rolling_place",
     "derived_nodes",
     "input_slots",
     "normal_form",
@@ -159,8 +161,8 @@ def parse_rolling_ref(value: object, *, at: str) -> RollingRef | None:
 
 
 def _overlay_refs(parameters: Mapping[str, Any]) -> Iterator[tuple[str, RollingRef]]:
-    """Each member of `parameters`' rolling overlay that is a rolling reference, by name.
-    `population` is a list, so it is never one."""
+    """Each rolling reference in `parameters`' rolling overlay, by name. Every object in the
+    overlay is one. `population` is a list and yields nothing."""
     overlay = parameters.get(_ROLLING)
     if not isinstance(overlay, Mapping):
         return
@@ -170,20 +172,17 @@ def _overlay_refs(parameters: Mapping[str, Any]) -> Iterator[tuple[str, RollingR
 
 
 def _normal_predicates(predicates: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
-    """`predicates` without the `value` of each one a rolling reference governs, in
-    the order of their RFC 8785 bytes, which is the order an op-spec keeps its
-    predicates in before any literal is dropped."""
+    """`predicates` without the `value` of each one whose `rolling` is set, in the
+    order of their RFC 8785 bytes, which is the order an op-spec keeps its
+    predicates in before any literal is dropped. A `rolling` that does not parse
+    is `check_rolling_entries`'s to refuse."""
     normal = [
         {
             key: value
             for key, value in predicate.items()
-            if not (
-                key == "value"
-                and parse_rolling_ref(predicate.get(_ROLLING), at=f"predicates.{index}.{_ROLLING}")
-                is not None
-            )
+            if not (key == "value" and predicate.get(_ROLLING) is not None)
         }
-        for index, predicate in enumerate(predicates)
+        for predicate in predicates
     ]
     return sorted(normal, key=rfc8785.dumps)
 
@@ -278,6 +277,7 @@ def rolling_places[P: Mapping[str, Any]](
     Raises:
         RollingRefInvalid: an object in the overlay or a predicate's `rolling` that
             does not parse as `RollingRef`.
+        ParameterInvalid: `predicates` is a string or no sequence.
     """
     for name, ref in _overlay_refs(parameters):
         yield parameters, name, ref
@@ -288,20 +288,130 @@ def rolling_places[P: Mapping[str, Any]](
 
 
 def _predicates(parameters: Mapping[str, Any]) -> Iterator[tuple[int, Any]]:
-    """Each of `parameters`' predicates that is an object, with its index; none for an
-    unset or null list. A malformed list is the op-spec model's to refuse."""
+    """Each of `parameters`' predicates that is an object, with its index. Unset or
+    null `predicates` hold none. An entry that is no object is the op-spec model's to
+    refuse.
+
+    Raises:
+        ParameterInvalid: `predicates` is a string or no sequence.
+    """
     predicates = parameters.get("predicates")
-    if isinstance(predicates, list):
-        for index, predicate in enumerate(predicates):
-            if isinstance(predicate, Mapping):
-                yield index, predicate
+    if predicates is None:
+        return
+    if isinstance(predicates, str | bytes) or not isinstance(predicates, Sequence):
+        raise ParameterInvalid("predicates", TypeError("must be a list of objects"))
+    for index, predicate in enumerate(predicates):
+        if isinstance(predicate, Mapping):
+            yield index, predicate
 
 
-def rolling_literals(parameters: Mapping[str, Any]) -> Iterator[tuple[str, RollingRef]]:
+def check_rolling_entries(tree: object) -> None:
+    """Parse every rolling entry of a stored recipe's `tree` (`rolling_places`), so a
+    corrupt one is found once, when the recipe is read, before anything walks it.
+    The walk reads each node's `op_spec.parameters`, its predicates and its
+    `inputs`, so a fault is refused at its path under the node's: `tree` for the top
+    node, `tree.inputs.frame_ref` for the node in its `frame_ref` slot, and
+    `tree.op_spec.parameters.rolling.window_start` for an entry of the top node. A
+    node may leave out each literal a `latest` run fills (`check_rolling_place`), which
+    a run without `latest` refuses.
+
+    Raises:
+        ParameterInvalid: a node that is not an object or lacks an object at
+            `op_spec`, `op_spec.parameters` or `inputs`, a predicate list or
+            predicate that is not an object, a predicate `rolling` that is
+            neither null nor an object, or an entry that does not parse;
+            `RollingRefInvalid` for a rolling entry.
+    """
+    _check_node(tree, at="tree")
+
+
+def _check_node(node: object, *, at: str) -> None:
+    """`check_rolling_entries` for the node at `at` and the nodes below it."""
+    node = _object_at(node, at=at)
+    if "root" in node:
+        return
+    op_spec = _object_at(node.get("op_spec"), at=f"{at}.op_spec")
+    within = f"{at}.op_spec.parameters"
+    parameters = _object_at(op_spec.get("parameters"), at=within)
+    try:
+        predicates = parameters.get("predicates")
+        if isinstance(predicates, Sequence) and not isinstance(predicates, str | bytes):
+            for index, predicate in enumerate(predicates):
+                rolling = _object_at(predicate, at=f"predicates.{index}").get(_ROLLING)
+                if rolling is not None and not isinstance(rolling, Mapping):
+                    raise ParameterInvalid(
+                        f"predicates.{index}.{_ROLLING}",
+                        TypeError("must be a rolling reference object"),
+                    )
+        for holder, key, _ in rolling_places(parameters):
+            check_rolling_place(parameters, holder, key, verb=op_spec.get("verb"), fill=True)
+    except ParameterInvalid as exc:
+        raise type(exc)(f"{within}.{exc.at}", exc.error) from exc
+    inputs = _object_at(node.get("inputs"), at=f"{at}.inputs")
+    for slot, child in inputs.items():
+        _check_node(child, at=f"{at}.inputs.{slot}")
+
+
+def check_rolling_place(
+    parameters: Mapping[str, Any],
+    holder: Mapping[str, Any],
+    key: str,
+    *,
+    verb: object,
+    fill: bool,
+) -> None:
+    """Refuse a place `rolling_places` yields that a walk cannot read. An overlay entry
+    must name a window bound `verb`'s op-spec declares, and a rolling threshold must
+    state its `op` and `column`; a threshold must sit on an op-spec that declares
+    `predicates`. With `fill`, the literals a `latest` run writes (`op_spec.latest_fills`)
+    may be left out; without it, `parameters` must hold the bound and the threshold its
+    `value`.
+
+    Raises:
+        ParameterInvalid: at `rolling.<key>` or `predicates.<n>`.
+    """
+    fills = latest_fills(verb)
+    if holder is parameters:
+        if key not in fills.intersection(WINDOW_BOUNDS):
+            raise ParameterInvalid(
+                f"{_ROLLING}.{key}", ValueError("must name a window bound the op-spec declares")
+            )
+        if key not in holder and not fill:
+            raise ParameterInvalid(
+                f"{_ROLLING}.{key}", ValueError("must name a parameter the op-spec states")
+            )
+        return
+    index = next(at for at, predicate in enumerate(parameters["predicates"]) if predicate is holder)
+    if key not in fills:
+        raise ParameterInvalid(
+            f"predicates.{index}", ValueError("must sit on an op-spec that declares predicates")
+        )
+    wanted = ("op", "column") if fill else ("op", "column", key)
+    missing = [name for name in wanted if name not in holder]
+    if missing:
+        raise ParameterInvalid(
+            f"predicates.{index}",
+            ValueError(f"a rolling threshold must state {', '.join(missing)}"),
+        )
+
+
+def _object_at(value: object, *, at: str) -> Mapping[str, Any]:
+    """`value`, which a recipe holds at `at` as an object.
+
+    Raises:
+        ParameterInvalid: `value` is not an object.
+    """
+    if not isinstance(value, Mapping):
+        raise ParameterInvalid(at, TypeError("must be an object"))
+    return cast(Mapping[str, Any], value)
+
+
+def rolling_literals(parameters: Mapping[str, Any]) -> Iterator[tuple[str | None, RollingRef]]:
     """Each literal period of `parameters` a rolling reference governs, with the
-    reference (`rolling_places`)."""
+    reference (`rolling_places`): `None` for a literal left out for `latest` to fill
+    (`check_rolling_place`)."""
     for holder, key, ref in rolling_places(parameters):
-        yield holder[key], ref
+        yield holder.get(key), ref
 
 
 def derived_nodes(tree: Mapping[str, Any]) -> Iterator[Mapping[str, Any]]:

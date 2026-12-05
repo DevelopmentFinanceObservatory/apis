@@ -65,8 +65,14 @@ from dfo_analysis_engine.engine.columnar import no_sets
 from dfo_analysis_engine.execution_identity import ExecutionIdentity
 from dfo_analysis_engine.frame_ref import FrameRef
 from dfo_analysis_engine.identity import OpSpecVariant
-from dfo_analysis_engine.op_spec import Populations, RollingRef
-from dfo_analysis_engine.recipe import RollingRefInvalid, derived_nodes, pair, rolling_places
+from dfo_analysis_engine.op_spec import (
+    OrderedThresholdPredicate,
+    ParameterInvalid,
+    Populations,
+    RelativeYear,
+    RollingRef,
+)
+from dfo_analysis_engine.recipe import check_rolling_place, derived_nodes, pair, rolling_places
 from dfo_analysis_engine.refusal import AnalysisRefused, CompositeComponent, Refusal
 from dfo_analysis_engine.result import VerbResult
 from dfo_analysis_engine.rolling import anchor_roots_of, canonical_populations
@@ -305,26 +311,44 @@ def _latest_period(tree: Mapping[str, Any], roots: Mapping[int, _Root]) -> Resol
     return latest_period(populations, list(reached.values()))
 
 
-def _anchored(parameters: Mapping[str, Any], *, period: str, latest: bool) -> dict[str, Any]:
+def _anchored(
+    parameters: Mapping[str, Any], *, verb: object, period: str, latest: bool
+) -> dict[str, Any]:
     """`parameters` of a rolling op-spec on the latest `period`: each literal a
     rolling reference governs (`recipe.rolling_places`) rewritten to `period` at
-    its offset under `latest`, else checked to be it.
+    its offset under `latest`, else checked to be it. Each place must be one
+    `verb`'s op-spec declares (`op_spec.latest_fills`), and under `latest` a literal
+    the op-spec leaves out there is filled (`recipe.check_rolling_place`). A `verb` no
+    op-spec names declares nothing.
 
     Raises:
         AnalysisRefused: `rolling_anchor_unresolved`, with detail `literal_differs`
             for a literal that is not the period at its offset, or
             `literal_unshiftable` for an offset that moves the period off the calendar;
-            `op_spec_invalid` for an overlay entry that is no rolling reference.
+            `op_spec_invalid` for a rolling entry or predicate list that does not parse,
+            a place `verb`'s op-spec does not declare, a rolling threshold without its
+            `op` or `column`, or, without `latest`, a literal the op-spec leaves out.
     """
     anchored = copy.deepcopy(dict(parameters))
     try:
-        places = list(rolling_places(anchored))
-    except RollingRefInvalid as exc:
+        places = []
+        for holder, key, reference in rolling_places(anchored):
+            check_rolling_place(anchored, holder, key, verb=verb, fill=latest)
+            places.append((holder, key, reference, _place(anchored, holder, key)))
+    except ParameterInvalid as exc:
         raise refused_parameter(exc) from exc
-    for holder, key, reference in places:
-        place = key if holder is anchored else f"the {holder['op']} threshold on {holder['column']}"
+    for holder, key, reference, place in places:
         _anchor(holder, key, reference, place=place, period=period, latest=latest)
     return anchored
+
+
+def _place(parameters: Mapping[str, Any], holder: Mapping[str, Any], key: str) -> str:
+    """How a refusal names the literal at `holder[key]`, a place
+    `recipe.check_rolling_place` passed: the parameter's name, or the threshold
+    holding it."""
+    if holder is parameters:
+        return key
+    return f"the {holder['op']} threshold on {holder['column']}"
 
 
 def _anchor(
@@ -342,12 +366,13 @@ def _anchor(
         expected: str | None = shift_period(period, offset)
     except (RollingError, FrameError):
         expected = None
-    literal = holder[key]
-    if latest and expected is not None:
-        holder[key] = expected
-        return
-    if literal == expected:
-        return
+    literal = holder.get(key)
+    if expected is not None:
+        if latest:
+            holder[key] = expected
+            return
+        if literal == expected:
+            return
     raise AnalysisRefused(
         Refusal.rolling_anchor_unresolved(
             detail="literal_unshiftable" if expected is None else "literal_differs",
@@ -369,7 +394,7 @@ def node_op_spec(
     Raises:
         AnalysisRefused: `op_spec_invalid`.
     """
-    return build_op_spec({**op_spec["parameters"], **pairs, "verb": op_spec["verb"]})
+    return build_op_spec({**op_spec["parameters"], **pairs, "verb": op_spec.get("verb")})
 
 
 # A well-formed pair `op_specs_parse` fills each input slot with. A run names each slot by the
@@ -379,18 +404,64 @@ _SLOT_PAIR = {"spec_id": "ops_" + "0" * 32, "content_version": "ocv_" + "0" * 32
 
 def op_specs_parse(tree: Mapping[str, Any]) -> bool:
     """Whether every derived node of the recipe `tree` states an op-spec the engine parses
-    (`node_op_spec`), each of its input slots naming a well-formed pair as a run names it. A
-    tree that parses can still be refused by a run for the frames it reads. One that does not
-    is refused `op_spec_invalid` by every run.
+    (`node_op_spec`), each of its input slots naming a well-formed pair as a run names it, and
+    holding no `RelativeYear` as a window bound or threshold value. A tree that parses can
+    still be refused by a run for the frames it reads. One that does not is refused
+    `op_spec_invalid` by every run. Only a request states a relative year, which the analysis
+    door lifts into the rolling overlay before the tree is stored, so a stored op-spec still
+    holding one is refused by every run; the overlay's own entries are rolling references.
+
+    An op-spec that leaves out a literal a rolling reference governs, one a `latest` run
+    fills (`op_spec.latest_fills`), is parsed as a `latest` run places it (`_as_filled`), since
+    only such a run reads it.
 
     The tree is taken as one whose derived nodes each have an `op_spec` naming a `verb` and
     `parameters` mapping, and an `inputs` mapping."""
     try:
         for node in derived_nodes(tree):
-            node_op_spec(node["op_spec"], dict.fromkeys(node["inputs"], _SLOT_PAIR))
+            op_spec = node["op_spec"]
+            filled = {**op_spec, "parameters": _as_filled(op_spec)}
+            built = node_op_spec(filled, dict.fromkeys(node["inputs"], _SLOT_PAIR))
+            if _holds_relative_year(built):
+                return False
     except AnalysisRefused:
         return False
     return True
+
+
+# The latest period `_as_filled` places an op-spec's rolling references on. A `latest` run
+# writes every literal they govern from the period its roots hold, so the period's value
+# determines no parse.
+_FILL_PERIOD = "2000"
+
+
+def _as_filled(op_spec: Mapping[str, Any]) -> Mapping[str, Any]:
+    """The parameters of the stored `op_spec`, or, where it leaves out a literal a rolling
+    reference governs, those parameters as a `latest` run places them on one latest period
+    (`_anchored`), which writes every literal the references govern.
+
+    Raises:
+        AnalysisRefused: `op_spec_invalid`, as `_anchored` refuses.
+    """
+    parameters = op_spec["parameters"]
+    try:
+        left_out = any(key not in holder for holder, key, _ in rolling_places(parameters))
+    except ParameterInvalid as exc:
+        raise refused_parameter(exc) from exc
+    if not left_out:
+        return parameters
+    return _anchored(parameters, verb=op_spec.get("verb"), period=_FILL_PERIOD, latest=True)
+
+
+def _holds_relative_year(op_spec: OpSpecVariant) -> bool:
+    """Whether `op_spec` holds a `RelativeYear` as a window bound or a threshold's value."""
+    bounds = [getattr(op_spec, bound, None) for bound in ("window_start", "window_end")]
+    values = [
+        predicate.value
+        for predicate in getattr(op_spec, "predicates", None) or ()
+        if isinstance(predicate, OrderedThresholdPredicate)
+    ]
+    return any(isinstance(value, RelativeYear) for value in (*bounds, *values))
 
 
 @dataclass(kw_only=True)
@@ -426,7 +497,10 @@ class _Walk:
         parameters: Mapping[str, Any] = op_spec["parameters"]
         if self.periods is not None and isinstance(parameters.get(_ROLLING), Mapping):
             parameters = _anchored(
-                parameters, period=self.periods.period, latest=self.policy.latest
+                parameters,
+                verb=op_spec.get("verb"),
+                period=self.periods.period,
+                latest=self.policy.latest,
             )
         try:
             built = node_op_spec({**op_spec, "parameters": parameters}, pairs)

@@ -9,10 +9,9 @@ refusal (`refusal.Refusal.as_json`) never goes through `VerbResult`.
 `role_keys` and `stat_var_count` are read off the result frame via
 `observed_shape` below. `dropped_key_count` and `right_dropped_key_count` are
 the shape facts a frame cannot state, the keys a verb left out of it.
-`stat_vars_summed` is a fact of the roots the call read, which the verb never
-sees: the analysis answer states it beside the summary
-(`datasets_api.doors.analysis.AnalysisReady.stat_vars_summed`), so the
-summary leaves it out and a client of that answer fills it in.
+`StatVarsSummed` is a fact of the roots a call read, which the verb never
+sees, so `VerbResult` holds none: the analysis answer states it beside the
+summary (`datasets_api.doors.analysis.AnalysisReady.stat_vars_summed`).
 
 Every verb declares version "1" until the toolkit's first release.
 """
@@ -38,7 +37,7 @@ class StatVarsSummed(BaseModel):
     it summed into and how many StatVars with data the sum added (its `sum_variables`
     step's `summed.count`). A sum covers at least two StatVars."""
 
-    model_config = ConfigDict(extra="ignore", frozen=True)
+    model_config = ConfigDict(extra="forbid", frozen=True)
 
     spec_id: str
     content_version: str
@@ -80,9 +79,6 @@ class VerbResult(BaseModel):
       caller offers on it (`engine.move_facts.MoveFacts`, the field set of the
       mint manifest's `move_facts`), keeping their nulls. Absent when they
       cannot be read.
-    - `stat_vars_summed`: each dataset version the call read summed over
-      more than one StatVar, with how many it summed. Empty when the call
-      summed none.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -99,7 +95,6 @@ class VerbResult(BaseModel):
     exclusions: tuple[Exclusion, ...] = ()
     time: Time = Field(default_factory=Observation)
     move_facts: MoveFacts | None = Field(default=None, exclude_if=lambda facts: facts is None)
-    stat_vars_summed: tuple[StatVarsSummed, ...] = ()
 
 
 VERB_OUTPUT_SCHEMA: dict[str, Any] = VerbResult.model_json_schema(mode="serialization")

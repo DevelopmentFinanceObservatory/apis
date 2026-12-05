@@ -32,6 +32,12 @@ overlay is hashed with the literals, so a rolling call and a fixed call over
 the same periods compute the same rows under different `ops_` ids. Nothing in
 this module reads a frame. Whoever builds the call resolves the latest period
 and writes the literals.
+
+An offset, in `RollingRef` and in `RelativeYear`, counts periods at the frame's
+grain: one year on an annual frame, one quarter on a quarterly one.
+`RelativeYear` is named for the annual frames most data holds. A `growth` or
+`rank` window takes annual bounds only (`Year`), so a relative bound there
+filled from a month or a quarter, such as `2024-06`, is refused.
 """
 
 from __future__ import annotations
@@ -40,7 +46,8 @@ import math
 import unicodedata
 from collections.abc import Mapping
 from enum import StrEnum
-from typing import Annotated, Literal, NotRequired, Self, TypedDict
+from types import MappingProxyType
+from typing import Annotated, Literal, NotRequired, Self, TypedDict, get_args
 
 from dfo_frame_grammar import ANCHOR_RULE, shift_period
 from dfo_frame_grammar.grammar import (
@@ -141,11 +148,19 @@ class ParameterInvalid(ValueError):
         super().__init__(f"{at}: {error}")
 
 
+# The offset of a `RelativeYear`, as the model and a tool's listing describe it.
+_RELATIVE_OFFSET_DESCRIPTION = (
+    "Periods back from the latest period of the data, at the frame's grain: one year on an "
+    "annual frame, one quarter on a quarterly one. 0 is the latest period itself."
+)
+
+
 class RelativeYear(BaseModel):
-    """A year given as its distance from the latest year of the data: 0 for
-    the latest year itself, -9 for nine years before it, in the frame
-    grammar's relative-period form `{anchor: "latest", offset: n}`, which
-    states no rule.
+    """A period given as its distance from the latest period of the data, in
+    periods at the frame's grain: on an annual frame 0 is the latest year and
+    -9 the year nine years before it, and on a quarterly frame -1 is the
+    quarter before the latest. It is the frame grammar's relative-period form
+    `{anchor: "latest", offset: n}`, which states no rule.
 
     A request states one in place of a window bound or a `time_period`
     threshold. The analysis door lifts it into the op-spec's `rolling`
@@ -157,27 +172,50 @@ class RelativeYear(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     anchor: Literal["latest"]
-    offset: int = Field(strict=True, ge=MIN_ROLLING_OFFSET, le=0)
+    offset: int = Field(
+        strict=True, ge=MIN_ROLLING_OFFSET, le=0, description=_RELATIVE_OFFSET_DESCRIPTION
+    )
 
     def as_rolling_ref(self) -> RollingRef:
         """The overlay entry that follows this year: its offset under `ANCHOR_RULE`."""
         return RollingRef(anchor="latest", offset=self.offset, rule=ANCHOR_RULE)
 
 
-# A `RelativeYear` as a tool lists it.
+# A `RelativeYear` as a tool lists it: the model's schema without its titles, and a
+# description saying where it is taken, since a verb called on its own (`calls.call_verb`)
+# refuses it.
 _RELATIVE_YEAR_SCHEMA = {
     "type": "object",
+    "description": (
+        "A period relative to the latest period of the data. Only an analysis request "
+        "takes it, filling it from the latest period of the tree's data; a verb called "
+        "on its own refuses it, so state a calendar year there."
+    ),
     "properties": {
-        "anchor": {"const": "latest"},
-        "offset": {"type": "integer", "maximum": 0},
+        "anchor": {"const": "latest", "type": "string"},
+        "offset": {
+            "type": "integer",
+            "minimum": MIN_ROLLING_OFFSET,
+            "maximum": 0,
+            "description": _RELATIVE_OFFSET_DESCRIPTION,
+        },
     },
     "required": ["anchor", "offset"],
     "additionalProperties": False,
 }
 ListedRelativeYear = Annotated[RelativeYear, WithJsonSchema(_RELATIVE_YEAR_SCHEMA)]
+# A `RelativeYear` as a `growth` or `rank` window bound, which takes a year alone.
+_RELATIVE_WINDOW_YEAR_SCHEMA = {
+    **_RELATIVE_YEAR_SCHEMA,
+    "description": (
+        f"{_RELATIVE_YEAR_SCHEMA['description']} A growth or rank window takes annual bounds "
+        "only: over data whose latest period is a month or a quarter, such as 2024-06, the "
+        "filled bound is no calendar year and the step is refused."
+    ),
+}
 Year = Annotated[str, Field(pattern=r"^[0-9]{4}$")]
-# A window bound: a calendar year, or one relative to the latest.
-WindowYear = Year | ListedRelativeYear
+# A window bound: a calendar year, or one relative to the latest year.
+WindowYear = Year | Annotated[RelativeYear, WithJsonSchema(_RELATIVE_WINDOW_YEAR_SCHEMA)]
 
 
 class RootPopulation(BaseModel):
@@ -381,15 +419,20 @@ def check_relative_bound(name: str, literal: object, ref: RollingRef | None) -> 
     the rolling overlay's `ref`: a relative bound follows the latest year on its own.
 
     Raises:
-        ValueError: `literal` is relative and `ref` is set.
+        ParameterInvalid: at `rolling.<name>`, when `literal` is relative and `ref`
+            is set.
     """
     if ref is not None and isinstance(literal, RelativeYear):
-        raise ValueError(f"rolling.{name} is set, but {name} is already relative")
+        raise ParameterInvalid(
+            f"rolling.{name}", ValueError(f"must be unset, since {name} is relative")
+        )
 
 
 def _window_order(start: str | RelativeYear | None, end: str | RelativeYear | None) -> int | None:
-    """How many years `end` lies after `start`, `None` when that is unknown here:
-    a bound is unset, or one is a year and the other relative."""
+    """How many periods `end` lies after `start`: years between two calendar
+    years, and periods at the frame's grain between two relative bounds. `None`
+    when that is unknown here: a bound is unset, or one is a year and the other
+    relative."""
     if isinstance(start, RelativeYear) and isinstance(end, RelativeYear):
         return end.offset - start.offset
     if isinstance(start, str) and isinstance(end, str):
@@ -445,11 +488,13 @@ class OrderedThresholdPredicate(BaseModel):
         """A numeric operand must be finite. A string operand against
         `time_period` must be a well-formed period string. A string operand
         against any other column passes through unchecked here. A relative
-        year is a `time_period` threshold's value; `_rolling_governs_a_period`
-        refuses one beside `rolling`."""
+        year is a `time_period` threshold's value, which follows the latest
+        period with no `rolling` beside it."""
         if isinstance(self.value, RelativeYear):
             if self.column != TIME_PERIOD_COLUMN:
                 raise ValueError(f"a relative year is a {TIME_PERIOD_COLUMN} threshold's value")
+            if self.rolling is not None:
+                raise ValueError("a relative year already follows the latest period")
         elif isinstance(self.value, str):
             if self.column == TIME_PERIOD_COLUMN:
                 validate_time_period(self.value)
@@ -760,7 +805,10 @@ class GrowthOpSpec(_OpSpecBase):
     `rolling` says which of the two years follow the latest period
     (`WindowRolling`). The years stay literal and keep the ordering rule.
     A bound may instead be a `RelativeYear`, which the analysis door fills;
-    two relative bounds keep the ordering rule by their offsets.
+    two relative bounds keep the ordering rule by their offsets. The window
+    takes annual bounds only: a relative bound filled from data whose latest
+    period is a month or a quarter, such as `2024-06`, is no `YYYY` year and
+    is refused.
     """
 
     verb: Literal[Verb.GROWTH] = Verb.GROWTH
@@ -818,7 +866,8 @@ class RankOpSpec(_OpSpecBase):
 
     `rolling` says which of the window's years follow the latest period
     (`WindowRolling`), and names only a bound that is set. A bound may
-    instead be a `RelativeYear`, as on `GrowthOpSpec`.
+    instead be a `RelativeYear`, as on `GrowthOpSpec`, and the window takes
+    annual bounds only, as there.
 
     `partition_by`, left empty, ranks every entity in one ranking. Set, it
     names the role columns of each partition. The entities sharing a
@@ -1052,8 +1101,10 @@ class FilterOpSpec(_OpSpecBase):
 
     A rolling threshold carries its own `RollingRef`. `rolling` holds the
     populations the latest period is taken over (`FilterRolling`), and is set
-    exactly when a threshold is rolling. Every rolling threshold of one filter
-    stands for the same latest period.
+    exactly when a threshold is rolling. A `RelativeYear` threshold follows the
+    latest period too, so `rolling` may stand beside one. `calls.call_verb`
+    refuses a relative year the analysis door did not fill. Every rolling
+    threshold of one filter stands for the same latest period.
     """
 
     verb: Literal[Verb.FILTER] = Verb.FILTER
@@ -1068,7 +1119,12 @@ class FilterOpSpec(_OpSpecBase):
             if isinstance(predicate, OrderedThresholdPredicate)
             and (anchor := predicate.implied_anchor()) is not None
         }
-        if self.rolling is not None and not anchors:
+        relative = any(
+            isinstance(predicate, OrderedThresholdPredicate)
+            and isinstance(predicate.value, RelativeYear)
+            for predicate in self.predicates
+        )
+        if self.rolling is not None and not anchors and not relative:
             raise ValueError("rolling is set, but no predicate is rolling")
         if self.rolling is None and anchors:
             raise ValueError("a predicate is rolling, but rolling states no population")
@@ -1129,3 +1185,24 @@ OpSpec = Annotated[
 # unrecognised `verb` (outside the closed `Literal` set on every branch) the
 # same way it refuses any other schema violation.
 OpSpecAdapter: TypeAdapter[OpSpec] = TypeAdapter(OpSpec)
+
+# The parameters each verb's op-spec declares, by verb.
+DECLARED_PARAMETERS: Mapping[str, frozenset[str]] = MappingProxyType(
+    {
+        str(model.model_fields["verb"].default): frozenset(model.model_fields)
+        for model in get_args(get_args(OpSpec)[0])
+    }
+)
+# The parameters that hold a window bound, a period a rolling overlay can govern.
+WINDOW_BOUNDS = ("window_start", "window_end")
+
+
+def latest_fills(verb: object) -> frozenset[str]:
+    """The literals a rolling reference may govern on `verb`'s op-spec, each of which a
+    `latest` run writes and a stored recipe may therefore leave out: each window bound
+    (`WINDOW_BOUNDS`) the op-spec declares, held in its parameters, and `value`, held in
+    an ordered threshold, when it declares `predicates`. A `verb` no op-spec names
+    declares none."""
+    declared = DECLARED_PARAMETERS.get(str(verb), frozenset())
+    bounds = declared.intersection(WINDOW_BOUNDS)
+    return (bounds | {"value"}) if "predicates" in declared else bounds

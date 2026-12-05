@@ -32,7 +32,6 @@ def test_the_output_schema_declares_every_verb_result_field() -> None:
         "exclusions",
         "time",
         "move_facts",
-        "stat_vars_summed",
     }
     assert set(VERB_OUTPUT_SCHEMA["required"]) >= {
         "spec_id",
