@@ -496,21 +496,19 @@ wheels = [
 
 [[package]]
 name = "cloud-sql-python-connector"
-version = "1.21.0"
+version = "1.24.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aiohttp" },
     { name = "cryptography" },
     { name = "dnspython" },
     { name = "google-auth" },
-    { name = "googleapis-common-protos" },
-    { name = "grpcio" },
-    { name = "protobuf" },
+    { name = "google-cloud-sql" },
     { name = "requests" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/ea/a0/e1554a92336ac1df06c51553ba6cf4ec868788a81723130318713441a245/cloud_sql_python_connector-1.21.0.tar.gz", hash = "sha256:a5295627caa588c5c4b7b718d1954b8cf43de1dba9749b60b756984a1ea9cb21", size = 45183, upload-time = "2026-07-24T01:51:15.378Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/c3/e9/351cc4aba0393fd8838ad96ea3c074670734c744294f60233e3a0f45f3c3/cloud_sql_python_connector-1.24.1.tar.gz", hash = "sha256:d9119c3388d6ee0bc10a358f634748809be4133dc42784ff1d61e205fbfa37f8", size = 72263, upload-time = "2026-11-23T22:36:22.379Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/62/25/99042398d3bf14a03bb59f08f872a49d3cc7b9e34c35b05a3acf0ef350ae/cloud_sql_python_connector-1.21.0-py3-none-any.whl", hash = "sha256:104e47d1a06448ec1231cf76454cb474f8c1954f970c7c2931b1aa2088805d8d", size = 51190, upload-time = "2026-07-24T01:51:13.976Z" },
+    { url = "https://files.pythonhosted.org/packages/86/e5/4472bd4744cfc46ef991112cb24415d4d54a670e88fe4b0a85636c6996ad/cloud_sql_python_connector-1.24.1-py3-none-any.whl", hash = "sha256:372607465f6e3120d3f5a72c8fcc6104c528ad67c94b8ef68b41b7c22979a1a8", size = 70639, upload-time = "2026-11-23T22:36:21.157Z" },
 ]
 
 [package.optional-dependencies]
@@ -1210,6 +1208,22 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/93/ed/b02289c6b4035a1dd04c6377883b5e5310e79e3eb4ce9a687aaea78da23d/google_cloud_spanner-3.71.0.tar.gz", hash = "sha256:976280a8338cd10dcbe5673788eb4b54a55c4f271b31d251c18ab4d9e1c001d3", size = 921825, upload-time = "2026-09-03T22:31:16.358Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/cb/9a/f15b3a0fa188a550b0a7c2dde7c7ce88d792ef813c74042eec55dea036b1/google_cloud_spanner-3.71.0-py3-none-any.whl", hash = "sha256:658443c774c3967a3a5773f40f42aebf7b93cf1b63d5a8cb556926ff9fc53f9d", size = 626703, upload-time = "2026-09-03T22:30:37.359Z" },
+]
+
+[[package]]
+name = "google-cloud-sql"
+version = "0.1.5"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "google-api-core", extra = ["grpc"] },
+    { name = "google-auth" },
+    { name = "grpcio" },
+    { name = "proto-plus" },
+    { name = "protobuf" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/a7/44/f890dca89823586434c62a47100979004b90117d7296ebdd52473e0290f6/google_cloud_sql-0.1.5.tar.gz", hash = "sha256:9566832fc3f15fdcc86dd0e2575174f80b4d9c14e0744922cf5d048178995e95", size = 1296432, upload-time = "2026-11-12T14:23:24.283Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/be/35/019ff0cd50a360ad00b9f91598c06ee9cd0d896df0654269c0d9650b2b58/google_cloud_sql-0.1.5-py3-none-any.whl", hash = "sha256:ee2f80d8017c1a025cb9ba0d27b35e514a34f2d1a05bb54913cd30a996dc553b", size = 1286641, upload-time = "2026-11-12T14:22:37.034Z" },
 ]
 
 [[package]]
@@ -3261,7 +3275,7 @@ typecheck = [
 [package.metadata]
 requires-dist = [
     { name = "cachetools", specifier = ">=7.2" },
-    { name = "cloud-sql-python-connector", extras = ["pg8000"], marker = "extra == 'datasets'", specifier = ">=1.15" },
+    { name = "cloud-sql-python-connector", extras = ["pg8000"], marker = "extra == 'datasets'", specifier = ">=1.24.1" },
     { name = "dfo-analysis-engine", marker = "extra == 'datasets'", editable = "packages/dfo-analysis-engine" },
     { name = "dfo-data-tools", editable = "packages/dfo-data-tools" },
     { name = "dfo-data-tools", extras = ["coverage"], marker = "extra == 'coverage'", editable = "packages/dfo-data-tools" },
