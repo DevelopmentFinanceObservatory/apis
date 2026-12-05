@@ -50,5 +50,5 @@ class StateSlot(Generic[T]):  # noqa: UP046 (see the T TypeVar comment above)
             if self.unset_exception is not None:
                 raise self.unset_exception()
             raise StateNotSet(self.name)
-        # `set` is the only writer for this key and stores `T`; the cast narrows `getattr`'s result.
+        # `set` is the only writer for this key and stores `T`. The cast narrows `getattr`'s result.
         return cast(T, value)

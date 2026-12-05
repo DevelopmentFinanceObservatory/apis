@@ -1,6 +1,6 @@
 """Builds `WriteReply` and its token-capped fact summary.
 
-The summary covers changed fields, capped series, window and unit where
+The summary covers changed fields, capped observation group, window and unit where
 applicable, observed values, change, source refs, and the defaults the
 component applied where the intent left a choice open. Values use the formatter
 profile of the release that minted the revision. This module defines the summary
@@ -48,8 +48,8 @@ TABLE_ROW_SERIES_ID_INCONSISTENT_MARKER = "table_row_series_id_inconsistent"
 
 # Log this marker when stored coordinates contain a malformed or duplicate id.
 # Building an id map would silently keep the last duplicate and assign its
-# coordinates to every rebuilt series carrying that id. A stored revision is
-# immutable, so coordinates are withheld for every series.
+# coordinates to every rebuilt observation group including that id. A stored revision is
+# immutable, so coordinates are withheld for every observation group.
 # Alert policies depend on this stable string.
 SERIES_COORDINATES_INCONSISTENT_MARKER = "series_coordinates_inconsistent"
 
@@ -80,7 +80,7 @@ class WriteReply:
     # `assembler.rolling.period_fields` of the stored intent and the minted component, the
     # members a component read of this revision states.
     period: PeriodFields
-    # Set only on the create that minted them; revises and no-ops carry `None`.
+    # Set only on the create that minted them. Revises and no-ops include `None`.
     write_token: str | None = None
     composition_write_token: str | None = None
     # The stored intent's `frame_ref`, the pair the revision draws, `None` for a card that
@@ -164,7 +164,7 @@ def series_entry(
 ) -> dict[str, object]:
     """One `fact_summary.series[]` entry: `id`/`label`/`coordinates` as
     given, plus `point_count` and the formatted first/last observed values
-    derived from `points`. Called once per series by `build_fact_summary`."""
+    derived from `points`. Called once per observation group by `build_fact_summary`."""
     observed = [point for point in points if "value" in point]
     return {
         "id": id,
@@ -257,9 +257,9 @@ def build_fact_summary(
     changed: tuple[ChangedField, ...],
     catalog_version: str,
 ) -> dict[str, object]:
-    """Builds summaries from the resolved payload and its series coordinates.
+    """Builds summaries from the resolved payload and its observation group coordinates.
 
-    Older revisions without coordinates read back `{}` per series."""
+    Older revisions without coordinates read back `{}` per observation group."""
     source_refs: object | None = None
     if member in ("line_chart", "bar_chart"):
         series_list = cast("Sequence[Mapping[str, object]]", component.get("series") or ())
@@ -276,13 +276,13 @@ def build_fact_summary(
                 ),
             )
         axis = cast("Mapping[str, object]", component[axis_key])
-        # Period mode carries a window. Entity mode reports one shared period.
+        # Period mode includes a window. Entity mode reports one shared period.
         window: Mapping[str, object] | None = cast(
             "Mapping[str, object] | None", axis.get("window")
         )
         unit: object | None = series_list[0].get("unit") if series_list else None
     elif member == "stat_card":
-        # The summary uses the sole `series_coordinates` entry for the series id.
+        # The summary uses the sole `series_coordinates` entry for the observation group id.
         # The component stores only its headline point and label.
         raw_stat_card_id = series_coordinates[0].get("id") if series_coordinates else None
         stat_card_id = (
@@ -306,8 +306,8 @@ def build_fact_summary(
         window = None
         unit = None
     elif member == "source_card":
-        # Binds no series. Its `source_refs[]` names every distinct raw
-        # provenance ref the resolved frame's own rows carry.
+        # Binds no observation group. Its `source_refs[]` names every distinct raw
+        # provenance ref the resolved frame's rows include.
         series_list = ()
         window = None
         unit = None
@@ -365,10 +365,10 @@ def applied_defaults(
     """The choices the component made where its intent left one open, each as the intent
     pointer it fills and a sentence saying how to narrow it.
 
-    An entity-mode bar chart whose select lists no values compared every value of its
+    An entity-mode bar chart whose select does not list any values compared every value of its
     category dimension, largest first unless the intent has an `order`, which
     `fact_summary.order` reports (`assembler.order`). The stored intent and payload both
-    carry what this reads, so a write and a later read agree, and `assembler.pipeline.write`
+    include what this reads, so a write and a later read agree, and `assembler.pipeline.write`
     mints a new revision when a revise changes them."""
     if member != "bar_chart":
         return []
@@ -398,15 +398,15 @@ def _order_entry(
     series_list: Sequence[Mapping[str, object]],
     mixed_units: bool,
 ) -> dict[str, object] | None:
-    """The order the series were drawn in, `{direction, period, detail}`, or `None` when the
-    intent has no `order` or fewer than two series were drawn, since one series ranks nothing.
+    """The order the observation groups were drawn in, `{direction, period, detail}`, or `None` when the
+    intent has no `order` or fewer than two observation groups were drawn, since one observation group ranks nothing.
 
     `period` is the period the draw ranked at, `assembler.order.order_period` over the
     payload's points, and `detail` is null when the draw ranked as the intent asked. Otherwise
-    `detail` says what the draw did instead: a render whose stated period no drawn series
-    holds ranks at the fallback period; a table whose series are in more than one unit
-    (`mixed_units`, `assembler.order.units_differ`) or whose series hold no value is drawn
-    unranked, with `period` null. The payload holds exactly the drawn series, so a write and
+    `detail` says what the draw did instead: a render whose stated period no drawn observation group
+    holds ranks at the fallback period. A table whose observation group are in more than one unit
+    (`mixed_units`, `assembler.order.units_differ`) or whose observation groups have no value is drawn
+    unranked, with `period` null. The payload has exactly the drawn observation group, so a write and
     a readback agree."""
     order = cast("Mapping[str, object] | None", stored_intent.get("order"))
     if order is None or len(series_list) < 2:
@@ -445,7 +445,7 @@ def _table_unit_entries(
     coordinates: Sequence[Mapping[str, object]],
 ) -> tuple[list[tuple[object, object]], dict[str, object]]:
     """A table's `(series_id, unit)` pair per row and the frame `unit` coordinate of each
-    series stored with coordinates, the inputs `unit_identity` compares rows by."""
+    observation group stored with coordinates, the inputs `unit_identity` compares rows by."""
     rows = cast("Sequence[Mapping[str, object]]", component.get("rows") or ())
     frame_unit_keys = {
         cast("str", one["id"]): held.get(UNIT_COLUMN)
@@ -460,8 +460,8 @@ def _table_unit(
 ) -> object | None:
     """Returns a table-level unit when every row agrees. Mixed or empty tables return
     `None`, leaving each row's unit as the reference. Rows compare by `unit_identity`: by
-    their series' frame `unit` coordinate, so two units whose labels read alike differ, and
-    by the canonical JSON of the row's unit for a series stored without coordinates, which
+    their observation group's frame `unit` coordinate, so two units whose labels read alike differ, and
+    by the canonical JSON of the row's unit for an observation group stored without coordinates, which
     makes structured-unit equality independent of key order."""
     distinct_units = units_by_identity(entries=entries, frame_unit_keys=frame_unit_keys)
     return next(iter(distinct_units.values())) if len(distinct_units) == 1 else None
@@ -473,7 +473,7 @@ def _table_series_from_rows(
     component_id: str,
     revision: int,
 ) -> tuple[Mapping[str, object], ...]:
-    """Rebuilds table series for write and readback summaries.
+    """Rebuilds table observation group for write and readback summaries.
 
     Rows group by valid, consistent `series_id`. Others group by
     `dimensions` and have no id. Labels join entity-role dimensions in sorted
@@ -519,8 +519,8 @@ def _table_row_chunks_by_series_id(
 ) -> list[tuple[str, Sequence[Mapping[str, object]]]] | None:
     """Groups rows by `series_id` in first-seen order when every id is a non-empty string and
     each id's rows agree on `series_keys`, every dimension but the facets. Rows of one
-    series may differ on a facet: a series continued by its source's estimates labels each
-    row by its own `measurementMethod` (`assembler.mint.builders`). No ids returns `None`.
+    observation group may differ on a facet: an observation group continued by its source's estimates labels each
+    row by its `measurementMethod` (`assembler.mint.builders`). No ids returns `None`.
     Mixed or malformed ids and other dimensions that differ within an id log a warning before
     returning `None`."""
     raw_ids = [row.get("series_id") for row in rows]
@@ -588,10 +588,10 @@ def _table_series_entry(
 def _table_row_label(*, dimensions: Mapping[str, object], role_keys: Sequence[str]) -> str:
     """`bind._label`'s rule, replayed over a stored table row's own
     `dimensions` map: the label-mapped value of every entity-role
-    dimension the row carries (`role_keys`, already excluding `stat_var`
+    dimension the row includes (`role_keys`, already excluding `stat_var`
     and the facet-identity columns and already sorted into the same order
     `bind._label` joins in), joined with `" / "`. Falls back to the row's
-    own `stat_var` value when it carries no entity-role dimension.
+    own `stat_var` value when it has no entity-role dimension.
     `assembler.mint.builders`'s table `dimensions` values are already
     label-mapped, so no further lookup against `ResolvedFrame.labels` is
     needed here."""
@@ -607,8 +607,8 @@ def _approx_tokens(summary: Mapping[str, object]) -> int:
 
 
 def _cap_tokens(*, summary: dict[str, object], token_cap: int) -> dict[str, object]:
-    """Drops tail series until the summary fits the budget, recording each drop in
-    `series_cut` and preserving every field on listed series."""
+    """Drops tail observation group until the summary fits the budget, recording each drop in
+    `series_cut` and preserving every field on listed observation group."""
     series = cast("list[object]", summary["series"])
     while _approx_tokens(summary) > token_cap and series:
         series.pop()

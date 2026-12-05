@@ -1,7 +1,7 @@
-"""The runs of held-back years a read's sources hold, read from facet metadata alone, so a
+"""The runs of excluded years a read's sources hold, read from facet metadata alone, so a
 read states them whatever its window and Search and the mint state the same runs.
 
-A read holds back two kinds of years unless its window's `include` names them
+A read excludes two kinds of years unless its window's `include` names them
 (`materialise.held_back`):
 
 - `partial`: a source's partly reported period (`origin_catalogue.partial_period_of`). The
@@ -9,23 +9,23 @@ A read holds back two kinds of years unless its window's `include` names them
   source holds (`Facet.latest_date`). A source whose served facets end before the period holds
   no partial run.
 - `projected`: the years a projection facet (`member_folds.is_projection`) continues a
-  served series past its actual years, by the rule the mint continues a series by
+  served observation group past its actual years, by the rule the mint continues an observation group by
   (`facets.continuation`, `facets.continues_series`). The run starts at the earliest year a
-  continuing projection facet holds after the earliest year a continued series ends, and ends
+  continuing projection facet holds after the earliest year a continued observation group ends, and ends
   at the newest year a continuing projection facet holds. A read serving only projection
   facets, as one binding the projection method, is projected over their years.
 
 A run's source is the dataset a facet's provenance is a member of
 (`code_index.shared.dataset_of`), the provenance itself for a plain table, as a row's
-`provenance` cell holds it, and a declared dataset's partial period is the earliest its members
+`provenance` cell has it, and a declared dataset's partial period is the earliest its members
 mark (`member_folds.partial_mark`).
 
 A served facet is one the read dispatches. The read dispatches no projection facet it holds
-back, so the projected runs read every candidate of the series.
+back, so the projected runs read every candidate of the observation group.
 
 A read's runs are `read_runs` over each member's candidates and the facet ids it
 dispatches, merged across places as a mint probes them. The mint states them on its result
-(`generation`), Search on a per-series answer (`search.engine.retrieval.held_back`) and on a
+(`generation`), Search on a per-observation group answer (`search.engine.retrieval.held_back`) and on a
 composite answer from the component plans it settles
 (`search.engine.region.composite_answer.read_composite_plans`), each from the coverage probe
 a mint reads.
@@ -59,7 +59,7 @@ __all__ = [
 
 @dataclass(frozen=True, slots=True)
 class HeldRun:
-    """One run of held-back years of `kind` from `source`: `start_year` to `end_year`."""
+    """One run of excluded years of `kind` from `source`: `start_year` to `end_year`."""
 
     kind: HeldKind
     source: str
@@ -88,7 +88,7 @@ def _year_of(date: str | None) -> int | None:
 
 
 def _source(facet: DatedFacet) -> str | None:
-    """The source a run of `facet` is held under: its provenance's dataset (`dataset_of`)."""
+    """The source a run of `facet` is stored under: its provenance's dataset (`dataset_of`)."""
     return facet.provenance_id if facet.provenance_id is None else dataset_of(facet.provenance_id)
 
 
@@ -126,13 +126,13 @@ def partial_runs(served: Iterable[DatedFacet], *, catalogue: Catalogue) -> Itera
 
 
 def projected_runs(series: Iterable[tuple[Sequence[Facet], Sequence[Facet]]]) -> Iterator[HeldRun]:
-    """A projected run per source whose projection facets continue a series of `series`, each
+    """A projected run per source whose projection facets continue an observation group of `series`, each
     given as its served facets and its candidates, past the year its actual facets end.
 
-    A series' actual served facets are continued as the mint continues them
+    an observation group's actual served facets are continued as the mint continues them
     (`facets.continuation`): by a projection candidate under the provenance of the first of
     them, in a unit any of them states, at its cadence, reaching past the earliest year any
-    series they hold ends (`Facet.earliest_series_end`). A series whose served facets are all
+    observation group they hold ends (`Facet.earliest_series_end`). an observation group whose served facets are all
     projection facets, as under a request binding the projection method, is projected over
     their years. A source's run starts at the earliest year a continuing facet holds past
     such an end, the year after it at the soonest, and ends at the newest year a continuing

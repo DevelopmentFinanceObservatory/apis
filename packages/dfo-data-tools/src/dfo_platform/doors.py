@@ -20,7 +20,7 @@ type RouteKey = tuple[str, str]
 class DoorContribution:
     """One route family's contribution to a composed surface.
 
-    Routers carry full paths. Classifiers return `None` for unrecognised exceptions. Lifespans enter
+    Routers include full paths. Classifiers return `None` for unrecognised exceptions. Lifespans enter
     together. Middleware checks run synchronously before FastAPI parses the request body. Each
     check decides for itself, for example by path, whether a request concerns it.
     `endpoint_exemplars` holds, for a door that declares them, an exemplar of every refusal the
@@ -44,7 +44,7 @@ class DoorContribution:
 def combine_classifiers(
     *classifiers: Callable[[BaseException], ProblemSpec | None],
 ) -> Callable[[BaseException], ProblemSpec | None]:
-    """Try classifiers in order; return the first match or `None` for the platform default."""
+    """Try classifiers in order. Return the first match or `None` for the platform default."""
 
     def classify(exc: BaseException) -> ProblemSpec | None:
         for classifier in classifiers:
@@ -138,7 +138,7 @@ def check_endpoint_exemplars(
     classify: Callable[[BaseException], ProblemSpec | None],
 ) -> None:
     """Refuse a surface whose doors do not prove their statuses: each door declares exemplars for
-    exactly the endpoints it binds, covers every exception type it declares, and keeps no
+    exactly the endpoints it binds, covers every exception type it declares, and does not keep any
     `exception_exemplars` beside them, and `classify` gives every exemplar a status with its
     endpoint bound, as a request is. Classifiers are pure, so this logs nothing.
 

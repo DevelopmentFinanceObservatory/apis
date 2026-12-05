@@ -1,13 +1,13 @@
 """The facts and evidence a description is composed from, as stored once per version.
 
-A `DescriptionRecord` holds a Datasets version's facts and evidence, fixed when the version is
+A `DescriptionRecord` has a Datasets version's facts and evidence, fixed when the version is
 made. Words are joined when a description is served, so facts name things by dcid and the
-evidence keeps the labels read at mint. A card's `SelectionFacts` hold what the card draws,
+evidence keeps the labels read at mint. A card's `SelectionFacts` have what the card draws,
 computed per card and never stored in the record.
 
 A fact nothing recorded is `None`, never 0: status counts the table does not record,
-`with_data` on a body stored without observation counts, a span the series statistics no
-longer hold, the values of a role a backfill found no statistics for. Each such field is required, so a writer states an unknown rather than
+`with_data` on a body stored without observation counts, a span the observation group statistics no
+longer hold, the values of a role a backfill did not find any statistics for. Each such field is required, so a writer states an unknown rather than
 defaulting into one. A dimension whose values a variable with data took with it when it
 left the code index is marked `partial`.
 """
@@ -170,7 +170,7 @@ def lowest_schema_version(
     steps: Sequence[Step],
     caveats: Sequence[CaveatFact] | None,
 ) -> SchemaVersion:
-    """The lowest schema version that describes a record holding `variables`, `series`,
+    """The lowest schema version that describes a record with `variables`, `series`,
     `steps` and `caveats`: 6 when a caveat says a stat card left its change out
     (`change_left_out`, with its `reason`), 5 when a caveat or step counts the reporting organisations a frame
     sets side by side (`reporters_combined`), 4 when a step sums the rows of several reporting
@@ -245,7 +245,7 @@ class ComputedFacts(Stored):
     composed: list[ComposedVariable] | None
 
 
-# Series facts
+# Observation group facts
 
 
 class StatusCounts(Stored):

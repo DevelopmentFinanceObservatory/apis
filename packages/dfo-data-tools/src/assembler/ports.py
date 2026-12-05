@@ -61,7 +61,7 @@ class FrameRef:
 @dataclass(frozen=True)
 class DimensionView:
     """A frame dimension's capped values, full count, and plural status. `total_count` counts
-    non-null values; `holds_null` says whether any row holds a null in the column."""
+    non-null values. `holds_null` says whether any row has a null in the column."""
 
     name: str
     values: tuple[str, ...]
@@ -84,11 +84,11 @@ class StructuralView:
 
 @dataclass(frozen=True)
 class LeftOutSeries:
-    """A series with no row at a rolling anchor's period.
+    """an observation group with no row at a rolling anchor's period.
 
-    `root` is the index of the population the series belongs to, in the order of the
+    `root` is the index of the population the observation group belongs to, in the order of the
     recipe's populations: one per root dataset. `coordinates` maps that dataset's columns
-    to the series' values, and `label` is its display name."""
+    to the observation group's values, and `label` is its display name."""
 
     root: int
     coordinates: Mapping[str, str]
@@ -97,7 +97,7 @@ class LeftOutSeries:
 
 @dataclass(frozen=True)
 class NamedSeries:
-    """A series a card names without drawing it: its display `label`, and the `coordinates`
+    """an observation group a card names without drawing it: its display `label`, and the `coordinates`
     that identify it, each dimension it is known by mapped to its value."""
 
     label: str
@@ -109,7 +109,7 @@ class RollingAnchor:
     """The period "latest" names on a derived frame, as its recipe records it.
 
     `rule` names the anchor rule that chose `period`, `dfo_frame_grammar.rolling.ANCHOR_RULE`
-    when the recipe was written. `left_out` lists the series that rule left without a row at
+    when the recipe was written. `left_out` lists the observation group that rule left without a row at
     `period`, in the recipe's order."""
 
     period: str
@@ -119,10 +119,10 @@ class RollingAnchor:
 
 @dataclass(frozen=True)
 class Continuation:
-    """How a frame's series continue past their last period with the same source's
-    estimates: each entry names the continuing method and the method and source of the series
+    """How a frame's observation group continue past their last period with the same source's
+    estimates: each entry names the continuing method and the method and source of the observation group
     it continues (`materialise.continued_series.ContinuedSeries`). A row an entry admits
-    extends the series that holds the same cells under the method it continues."""
+    extends the observation group that has the same cells under the method it continues."""
 
     series: tuple[ContinuedSeries, ...]
 
@@ -132,43 +132,43 @@ class ResolvedFrame:
     """`manifest` is the stored Datasets version document the frame was minted under
     (`datasets_api.manifest.version_document`). `retrieved_on` is the UTC date the platform first
     stored this frame's canonical frame, which is when the values it holds were read from their
-    sources; a minted component's `provenance.sources[]` states it as `retrieved`. `anchor` is the
+    sources. A minted component's `provenance.sources[]` states it as `retrieved`. `anchor` is the
     rolling anchor a derived frame's recipe records, and `None` for a dataset frame or a recipe
     without one. An intent's relative periods count from `anchor.period` when it is set, and from
-    the newest period half of the component's own series hold otherwise (`assembler.rolling`).
+    the newest period half of the component's observation groups have otherwise (`assembler.rolling`).
     `description_record` is the version's description record, and `None` for a version that
-    holds none yet or whose record could not be read. `replay_key` is the key a derived frame's
+    has none yet or whose record could not be read. `replay_key` is the key a derived frame's
     recipe replays it under, and `None` for a dataset frame or a frame with no recipe yet.
     `graph_generation` is the graph generation token the store's label read started under, and
     `catalogue_build` the build id of the origin catalogue that load was bound to, with the
-    bound release (`origin_catalogue.context.current_words_build`);
+    bound release (`origin_catalogue.context.current_words_build`).
     both are `None` for a store that reads no graph, and `graph_generation` is `None` when the
     generation was unknown. A card's vocabulary revision hashes both
     (`assembler.mint.card_description`).
-    `source_documents` holds what each cited source's document says today, by provenance dcid,
+    `source_documents` has what each cited source's document says today, by provenance dcid,
     as the store's citation read found it: the publisher, the last download and the next
-    release. A source the read did not document has no entry. `input_records` holds the
+    release. A source the read did not document has no entry. `input_records` has the
     records of the versions a computed version was computed from, in the order its record lists
     them, read with `description_record`; an input without an id or a record has none, and the
     tuple is empty for a dataset version or where the read failed. `labels` then holds, by bare
-    dcid, the labels of the refs each input's title names, so a card names each input by its
+    dcid, the labels of the refs each input's title names, so a card identifies each input by its
     title (`description.compose.version_title`). `continuation` is the continuation
     `assembler.frame_view.frame_continuation` reads from `manifest`, the
-    one `structural_view` counts series under and selectors resolve under, and `None` when
-    nothing continues the frame's series. `descriptions` holds the graph `description` of the
+    one `structural_view` counts observation group under and selectors resolve under, and `None` when
+    nothing continues the frame's observation group. `descriptions` has the graph `description` of the
     one variable the version's definition resolved to, by bare dcid, when that variable is a
     World Development Indicators variable, and defines the version's measure
-    (`description.world_bank`); it is empty otherwise. `rendering` is the JSON object a card
+    (`description.world_bank`). It is empty otherwise. `rendering` is the JSON object a card
     revision stores with the frame (`RevisionRecord.frame_rendering`), as the frame's stored
-    records say at this load. It holds a dataset frame's groupby and party-totals cut, and is
-    `None` for a derived frame, whose recipe row holds its identity, and when the records do
+    records say at this load. It has a dataset frame's groupby and party-totals cut, and is
+    `None` for a derived frame, whose recipe row has its identity, and when the records do
     not say.
     `codes_by_label` holds, for each decoded `stat_var_<code_system>` column of the frame, each
-    code dcid the column holds by its code index label, for the labels no other code of that
-    code system carries. A stored revision's `select` value naming such a label binds that
+    code dcid the column has by its code index label, for the labels no other code of that
+    code system includes. A stored revision's `select` value naming such a label binds that
     dcid on a render (`assembler.rolling.StoredSelect`), for a revision written on a frame
     whose column held labels. It is empty for a store that reads no code index.
-    `overlapping_reporters` holds the reporting organisations a card counts in the
+    `overlapping_reporters` has the reporting organisations a card counts in the
     `reporting_organisation` cells it draws (`assembler.mint.selection`): the member provenances
     of the datasets the code index declares `members_report_overlapping_accounts` for
     (`datasets_api.reporter_counts.overlapping_reporters`), the policy of a dataset frame and a
@@ -285,7 +285,7 @@ class FrameStore(Protocol):
     def load(self, *, frame_ref: FrameRef) -> ResolvedFrame: ...
     # `True` means created or reactivated. `False` means already active.
     # `None` leaves the change status unknown. A new pinned copy spends the pin budgets, and an
-    # open `caller`'s `pin` allowance too (`datasets_api.retention_admission`).
+    # open `caller`'s `pin` limit too (`datasets_api.retention_admission`).
     def pin(
         self, *, frame_ref: FrameRef, component_id: str, caller: Caller | None = None
     ) -> bool | None: ...
@@ -301,8 +301,8 @@ class RevisionRecord:
     schema_version: int
     # The minting release's formatter profile. Reads format the fact summary from it.
     formatter_profile: Mapping[str, object]
-    # One id/coordinates entry per resolved series, stored outside the validated envelope.
-    # `None` on older revisions reads back as empty coordinates for each series.
+    # One id/coordinates entry per resolved observation group, stored outside the validated envelope.
+    # `None` on older revisions reads back as empty coordinates for each observation group.
     series_coordinates: Sequence[Mapping[str, object]] | None = None
     # The instant the store recorded the revision, which never changes. `None` only on a record
     # the write path builds before the store stamps it. Every read returns it set.
@@ -312,8 +312,8 @@ class RevisionRecord:
     # frame, so a draw on a later frame matches the rendering the card was made from. Recorded
     # at create; `None` for a note, a derived frame, a frame whose records did not say, and a
     # revision stored before migration 0011. A revision written on a derived frame while its
-    # recipe hash was recorded here holds `{"normal_form_hash": ...}`, which no reader reads,
-    # since the recipe rows hold a derived frame's identity.
+    # recipe hash was recorded here has `{"normal_form_hash": ...}`, which no reader reads,
+    # since the recipe rows have a derived frame's identity.
     frame_rendering: Mapping[str, object] | None = None
 
 
@@ -344,7 +344,7 @@ class WriteTokenInUse(Exception):
 
     Raised by `begin_write` on a create whose digest another create stored first, including one
     that committed while this create waited on it. The write rolls back. `prior_create` then
-    names the component that holds the digest."""
+    names the component that has the digest."""
 
     def __init__(self) -> None:
         super().__init__("a component already stores this write-token digest")
@@ -366,7 +366,7 @@ class WriteContext(Protocol):
     # Entry locks the stored-intent row (SELECT ... FOR UPDATE).
     # `append` returns the new composition revision, or `None` if untouched.
     @property
-    def component_id(self) -> str: ...  # echoes begin_write's own component_id, create or revise
+    def component_id(self) -> str: ...  # echoes begin_write's component_id, create or revise
 
     @property
     def composition_id(
@@ -384,7 +384,7 @@ class WriteContext(Protocol):
 
 
 class RevisionStore(Protocol):
-    """Holding a `cmp_` or `cps_` id grants read. The store keeps each draft's write-token
+    """With a `cmp_` or `cps_` id grants read. The store keeps each draft's write-token
     digest and hands it back, and the pipeline compares it, so the store checks no caller."""
 
     def read_current(self, *, component_id: str) -> RevisionRecord | None: ...
@@ -415,7 +415,7 @@ class RevisionStore(Protocol):
 
     def prior_create(self, *, write_token_sha256: bytes) -> PriorCreate | None: ...
 
-    # The component whose create stored this write-token digest, read in its own transaction,
+    # The component whose create stored this write-token digest, read in its transaction,
     # so it sees any create committed before the call. `None` means no component stores it.
 
     def begin_write(
@@ -454,7 +454,7 @@ class ReleaseRegistry(Protocol):
 class VocabularySource(Protocol):
     """Today's words a card's description is worded from.
 
-    `current` gives the words no frame holds: the code index, the measure index and the
+    `current` gives the words no frame has: the code index, the measure index and the
     publisher short names. The assembler adds the labels and source documents of the frame a
     card draws, and revises the vocabulary's revision with the graph generation and catalogue
     build they were read under (`assembler.mint.card_description`)."""

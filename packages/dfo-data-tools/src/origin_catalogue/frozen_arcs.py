@@ -1,8 +1,8 @@
 """Arc answers the catalogue's tables give, built once per snapshot and held read-only.
 
-A `->*` answer the tables hold (`origin_catalogue.graph._table_arcs`) is a pure function
+A `->*` answer the tables have (`origin_catalogue.graph._table_arcs`) is a pure function
 of the arc rows that answer it, and those rows are fixed for the life of the catalogue
-build and the graph release that hold them. `ArcAnswers` builds each dcid's answer once
+build and the graph release that have them. `ArcAnswers` builds each dcid's answer once
 from its rows and serves the same `FrozenArcs` to every later read of those rows while the
 answer is among the `ARC_ANSWERS_HELD` most recently read, so a resolve that reads
 thousands of members builds each answer once. A reader of a `FrozenArcs` keeps what it
@@ -120,7 +120,7 @@ def served_arcs(rows: Iterable[UnArc]) -> FrozenArcs:
 
 
 def serves_arcs(rows: Iterable[UnArc]) -> bool:
-    """Whether `served_arcs(rows)` holds an arc, read without building it."""
+    """Whether `served_arcs(rows)` has an arc, read without building it."""
     return any(not import_added(arc) or arc.property == _CONSTRAINT_PROPERTIES for arc in rows)
 
 

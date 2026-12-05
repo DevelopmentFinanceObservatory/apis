@@ -2,7 +2,7 @@
 with the running code's declarations, base-party read and code-index export.
 
 It opens the release `DIR/format-<FORMAT>/current.json` names under `--source`, or, where
-`--source` holds no release of `FORMAT` and the running code declares `UPGRADES_FROM`, the
+`--source` has no release of `FORMAT` and the running code declares `UPGRADES_FROM`, the
 release of that earlier format, whose platform parts this format reads unchanged. It reads the base
 parties its platform parts and `DECLARATIONS` name (`base_party_ids`) and each place's national
 currency (`read_national_currency_blob`) from the graph, as the builder does, builds the DFO
@@ -10,7 +10,7 @@ parts (`build_dfo_parts`), and writes
 under `--dest` a release root whose pointer names a manifest with the stored platform parts and
 the new DFO parts, as a release of `FORMAT`. The stored `base_parties` and `national_currencies`
 parts are never read, so a tree that reads other arcs for its base parties builds its code index
-from its own read. It reads no bucket. Every part
+from its read. It reads no bucket. Every part
 file under `--dest` is a hard link into `--source` except the DFO parts the build changed, which
 are new files, so `--source` is never written. The manifest keeps the stored fields, `gates` and
 `builder_code_hash` included, apart from `format`, `parts` and `declarations_hash`. With unchanged
@@ -24,17 +24,17 @@ gets a Cloud Run ID token from Application Default Credentials. The declarations
 builder reads it, so a release built with datasets withheld rebuilds under the same setting.
 
 It prints the rebuilt release id. It exits `GRAPH_UNAVAILABLE_EXIT` (3) when the graph read
-fails, answers no node for a base party, holds an entity population past its ceiling, or
+fails, answers no node for a base party, has an entity population past its ceiling, or
 truncates its listing of currency units (`GraphReadError`, `GraphCapExceededError`,
 `MissingBaseParties`, `EntityPopulationOverCeiling`, `UpstreamResponseError`). Otherwise a release the running code cannot open or rebuild raises:
-`ReleaseFormatError` when `--source` holds no release of `FORMAT` or of a declared
+`ReleaseFormatError` when `--source` has no release of `FORMAT` or of a declared
 `UPGRADES_FROM`, and for a release this reader refuses, and `PlatformRefusal` where the
 declarations refuse the release.
 
 The eval gate copies this file outside its checkouts and runs it as a script in each tree's own
 environment (`scripts/stage_eval_data.py`), so it imports only the DFO layer's functions,
 `dc_graph`, `materialise.errors` and `origin_catalogue.graph`, reads every name a tree may lack
-with `getattr`, and each app serves the code index its own tree builds.
+with `getattr`, and each app serves the code index its tree builds.
 """
 
 from __future__ import annotations
@@ -200,8 +200,8 @@ def rebuild_dfo_layer(
 
 def source_release_format(source: Path) -> int:
     """The format of the release `rebuild_dfo_layer` rebuilds under `source`: `FORMAT` where
-    `source` holds a pointer of it, else the running code's `UPGRADES_FROM` where `source` holds
-    a pointer of that. Raises `ReleaseFormatError` naming the formats `source` holds otherwise.
+    `source` has a pointer of it, else the running code's `UPGRADES_FROM` where `source` holds
+    a pointer of that. Raises `ReleaseFormatError` naming the formats `source` has otherwise.
     `UPGRADES_FROM` is read where it exists, since a tree whose code predates it runs this file
     too (`scripts/stage_eval_data.py`) and declares none."""
     if (source / pointer_path(format_version=FORMAT)).exists():
@@ -222,7 +222,7 @@ def _graph_client_options() -> _GraphClientOptions:
     """The `GraphClient` options the running tree's builders set from the environment:
     `duplicate_lone_node_reads` from `origin_catalogue.graph.DUPLICATE_LONE_NODE_READS_ENV`, read
     where the tree has it, since a tree whose code predates the setting runs this file too and
-    its `GraphClient` takes no such argument."""
+    its `GraphClient` does not take any such argument."""
     from_env = getattr(origin_graph, "duplicate_lone_node_reads_from_env", None)
     if from_env is None:
         return _GraphClientOptions()

@@ -340,7 +340,7 @@ class _Exit:
 
 class _Unavailable(Exception):
     """A dependency that could not answer. The tick records no finding, and the next tick
-    retries. `phases` holds the build phases run before it, when a build ran."""
+    retries. `phases` has the build phases run before it, when a build ran."""
 
     def __init__(self, *entries: GateUnavailable) -> None:
         super().__init__("; ".join(f"{entry.dependency}: {entry.detail}" for entry in entries))
@@ -637,7 +637,7 @@ def _build(
     declarations: Declarations,
     clock: Callable[[], float],
 ) -> _Exit:
-    """Steps 5 to 7, holding the lease. The event that ends the build carries each phase's wall
+    """Steps 5 to 7, with the lease. The event that ends the build includes each phase's wall
     time and peak RSS."""
     phases = _Phases()
     try:
@@ -695,7 +695,7 @@ def _build_phases(
             try:
                 with phases("platform"):
                     platform = build_platform_parts(raw, authored=declarations.authored)
-                    del raw  # the platform parts hold everything the build reads from here
+                    del raw  # the platform parts have everything the build reads from here
                     staged = stage_platform_parts(
                         platform, staging_dir=staging, execution_id=execution
                     )
@@ -819,7 +819,7 @@ def _publish(
     phases: _Phases,
     gate: GateResult,
 ) -> _Exit:
-    """Publishes `manifest`. The published event carries `gate`'s notices and its
+    """Publishes `manifest`. The published event includes `gate`'s notices and its
     `blind_spots` report, whose `shared` count the notices alert on."""
     built = {"inputs": inputs.to_json(), "release_id": manifest.release_id}
     if pointer is not None and manifest.release_id == pointer.release_id:
@@ -904,7 +904,7 @@ def clear_failed(root: str) -> dict[str, object] | None:
 def last_built_inputs(root: str, release_id: str) -> Mapping[str, Any] | None:
     """The inputs the state file records as the last build of `release_id`, `None` when the state
     file is missing or its last build recorded another release or none. A build whose release id
-    equals the serving one records its inputs here and leaves the manifest, which holds the
+    equals the serving one records its inputs here and leaves the manifest, which has the
     inputs that first built it. Raises `ValueError` for a state file that is not a JSON object, or
     whose `last_built` is present, not null, and not a JSON object; a tick reads such a file as
     empty (`_read_state`)."""
@@ -945,7 +945,7 @@ def _parse_state(data: bytes) -> dict[str, Any]:
 def _change_state(
     root: str, change: Callable[[dict[str, Any]], dict[str, Any] | None]
 ) -> dict[str, Any]:
-    """Applies `change` to the state file, writing only while the file holds the version
+    """Applies `change` to the state file, writing only while the file has the version
     `change` read. Ticks write the unavailable inputs without the lease, so
     another writer can land between the read and the write, and the change is then applied
     again to what that writer left. `change` returns `None` to write nothing. Returns the state

@@ -13,21 +13,21 @@
   arcs in a read naming it alone is held empty. One a read naming several
   leaves out or answers empty is read again alone, and one left out of
   that read fails the build.
-- Schema arcs come from the same read, over the nodes a held node's arcs
+- Schema arcs come from the same read, over the nodes a stored node's arcs
   depend on (`schema_closure`).
-- The resolver indexes decide which other nodes the tables hold, so that
+- The resolver indexes decide which other nodes the tables have, so that
   every candidate our `/v2/resolve` can answer reads from them
   (`ResolverIndex`). Our side of the resolve searches Spanner's
-  `NodeEmbedding` table (`read_index_subjects`); a subject Spanner declares
-  no DFO variable for and our mixer holds no node for, its `->typeOf` read
+  `NodeEmbedding` table (`read_index_subjects`). A subject Spanner declares
+  no DFO variable for and our mixer has no node for, its `->typeOf` read
   answering no type (`held_by_mixer`), is left over from an import that
-  dropped it, and the `dfo` table holds it empty, a confirmed absence. A
-  subject Spanner holds `Edge` rows of reads absent only from a read naming
-  it alone; one Spanner holds no `Edge` row of reads absent from a read
+  dropped it, and the `dfo` table has it empty, a confirmed absence. A
+  subject Spanner has `Edge` rows of reads absent only from a read naming
+  it alone. One Spanner has no `Edge` row of reads absent from a read
   naming 500, since Spanner and the batch agree. One our mixer holds is read
   as a base variable. A subject the
   published build holds absent stays absent without the read when the
-  caller carries that build's absences forward (`carried_absent`). The base side
+  caller includes that build's absences forward (`carried_absent`). The base side
   searches the public base Data Commons embeddings index
   (`iter_base_index`); every dcid of it, with the leaves of each topic it
   names, is read as a base variable (`resolver_base_variables`). A subject
@@ -40,9 +40,9 @@
   `GraphClient.node_label` picks.
 
 `read_catalogue_arcs` puts the three together, taking the base arcs an
-earlier build read where the caller carries them forward. Every answer
+earlier build read where the caller includes them forward. Every answer
 becomes rows of one `arc_tables.ArcTablesBuilder` as it lands, so the
-stage holds the rows and one read's answer, and never every answer at once.
+stage has the rows and one read's answer, and never every answer at once.
 """
 
 from __future__ import annotations
@@ -280,7 +280,7 @@ def schema_closure(
 
 def index_subjects_sql(connection: str) -> str:
     """Every subject of Spanner's `NodeEmbedding` table, as `subject_id`, and
-    `has_edges`, whether Spanner holds an `Edge` row of it. Spanner answers
+    `has_edges`, whether Spanner has an `Edge` row of it. Spanner answers
     `has_edges` by key from `Edge`, so the read exports no `Edge` row; the
     inner query is a plain projection and BigQuery aggregates, as
     `dfo_edges_sql` does."""
@@ -294,7 +294,7 @@ def index_subjects_sql(connection: str) -> str:
 @dataclass(frozen=True, slots=True)
 class IndexSubjects:
     """The subjects of our resolver index (`read_index_subjects`), and
-    `unedged`, those Spanner holds no `Edge` row of, which an
+    `unedged`, those Spanner has no `Edge` row of, which an
     import that dropped them left behind (on dev 45,876 of 69,847)."""
 
     subjects: frozenset[str]
@@ -304,7 +304,7 @@ class IndexSubjects:
 def read_index_subjects(bq: BigQueryReader, *, connection: str) -> IndexSubjects:
     """Every node our side of `/v2/resolve` can answer, the subjects of
     Spanner's `NodeEmbedding` table, which our mixer searches for
-    `resolver: indicator`, and those of them Spanner holds no `Edge` row of."""
+    `resolver: indicator`, and those of them Spanner has no `Edge` row of."""
     subjects: set[str] = set()
     unedged: set[str] = set()
     for row in bq.stream(index_subjects_sql(connection)):
@@ -317,10 +317,10 @@ def read_index_subjects(bq: BigQueryReader, *, connection: str) -> IndexSubjects
 
 def iter_base_index(uri: str) -> Iterator[str]:
     """Each dcid the base Data Commons embeddings index at `uri` names, an
-    `embeddings.csv` holding a row per sentence whose `dcid` column lists the
+    `embeddings.csv` with a row per sentence whose `dcid` column lists the
     sentence's dcids, comma-separated. Base Data Commons answers the base side
-    of `/v2/resolve` from it. `uri` is `https://` or `file://`; the file is
-    read a line at a time, so the read holds one row. Raises `GraphReadError`
+    of `/v2/resolve` from it. `uri` is `https://` or `file://`. The file is
+    read a line at a time, so the read has one row. Raises `GraphReadError`
     when the HTTP read fails."""
     if urlsplit(uri).scheme == "file":
         with Path(urlsplit(uri).path).open(newline="") as lines:
@@ -351,7 +351,7 @@ def resolver_base_variables(
     *,
     topics: Mapping[str, Sequence[str]],
 ) -> frozenset[str]:
-    """The base nodes whose arcs the tables hold so that every base candidate
+    """The base nodes whose arcs the tables have so that every base candidate
     the base resolve can answer reads from them: each dcid of `index`, and in
     place of a topic of `topics` its every leaf, the leaves search's topic
     expansion reads. A UN dcid is left out, since the UN tables answer it;
@@ -365,8 +365,8 @@ def resolver_base_variables(
 @dataclass(frozen=True, slots=True)
 class ResolverIndex:
     """What `/v2/resolve` can answer beyond the variables the build lists:
-    `ours`, every subject our mixer's index holds (`read_index_subjects`),
-    `unedged`, those of `ours` Spanner holds no `Edge` row of, and `base`,
+    `ours`, every subject our mixer's index has (`read_index_subjects`),
+    `unedged`, those of `ours` Spanner has no `Edge` row of, and `base`,
     the base nodes `resolver_base_variables` draws from the base index."""
 
     ours: frozenset[str]
@@ -451,7 +451,7 @@ def read_catalogue_arcs(
     of `resolver_index` they do not hold, and the schema nodes their arcs
     depend on (`schema_closure`), with the label of every node their arcs
     name (`iter_node_labels`). A subject of our index that neither list
-    holds is read as a base node when our mixer holds it (`held_by_mixer`)
+    holds is read as a base node when our mixer has it (`held_by_mixer`)
     and held empty in the `dfo` table when it does not, and one of
     `carried_absent`, which an earlier build held empty, is held empty
     without the read. A subject of either index that admission refuses, one
@@ -465,11 +465,11 @@ def read_catalogue_arcs(
     dfo = read_dfo_arcs(bq, connection=connection, observed=observed, graph=graph, into=builder)
     # A DFO variable with no Spanner node reads as the base node it is.
     base_variables = set(base_variables) | dfo.without_node
-    # Admission refuses a withheld variable DFO holds no observations of.
+    # Admission refuses a withheld variable DFO has no observations of.
     refused = withheld - dfo.variables - dfo.without_node
     unlisted = sorted(resolver_index.ours - refused - dfo.variables - base_variables)
     unknown = [subject for subject in unlisted if subject not in carried_absent]
-    # Spanner holding no `Edge` row of a subject agrees with a batch answering it
+    # Spanner with no `Edge` row of a subject agrees with a batch answering it
     # untyped, so that answer stands without a read naming it alone.
     mixer_held = held_by_mixer(
         graph,
@@ -497,7 +497,7 @@ def read_catalogue_arcs(
     fresh = [variable for variable in listed if variable not in carried_base]
     for variable, arcs in iter_node_arcs(graph, fresh, deadline=deadline):
         builder.add("base", variable, arcs)
-    # Schema nodes are read afresh each build, a carried variable's from its rows.
+    # Schema nodes are read afresh each build, a included variable's from its rows.
     schema = schema_closure(
         [*builder.table("dfo").values(), *builder.table("base").values()],
         held=[*dfo.variables, *absent, *listed],

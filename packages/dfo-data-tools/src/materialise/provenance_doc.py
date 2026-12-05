@@ -11,46 +11,46 @@ catalogue, licence fields (`license.type`, `license.url`,
 (`transformation_log`, `version_history`, `methodology.description`,
 `data_notes`), any `document_errors`, `scope_and_units.currencies` and
 `scope_and_units.granularity` when the caller passes a `coverage_facts_of`
-lookup, and this reader's own `gaps` list. It makes at most five bounded reads:
+lookup, and this reader's `gaps` list. It makes at most five bounded reads:
 
 1. the node itself, for its identity arcs (`typeOf`, `name`, `url`,
    `isPartOf`, `source`);
 2. its `isPartOf` parents, only when the node is a Provenance that has any
-   and the caller's catalogue does not list it as its own entry (an admitted
+   and the caller's catalogue does not list it as its entry (an admitted
    row whose `dataset` is `None`, as for a UN agency). The first parent typed
    Dataset is its parent Dataset. A Provenance whose
    parents are all something else (a Source, a `ProvisionalNode`, a node the
-   graph does not hold) is an orphan;
-3. the Dataset's own children, via the reverse `isPartOf` arc filtered to
+   graph does not have) is an orphan.
+3. the Dataset's children, via the reverse `isPartOf` arc filtered to
    `{typeOf:Provenance}`, keeping those the caller's catalogue admits;
 4. one batched `node_arcs_many` covering the publisher's `name`, every
    child's roll-up properties, and a sole child's `description`, `url` and
-   four documents;
+   four documents.
 5. the `name` of the agreed `licenseType` node, only when every child names
    the same one.
 
 The graph chain is Source → Dataset → Provenance. Datasets link to Sources
-through `isPartOf`; Provenance nodes link to Datasets through `isPartOf` and
+through `isPartOf`. Provenance nodes link to Datasets through `isPartOf` and
 may also link directly to Sources. An orphan Provenance has no parent Dataset,
-acts as its own sole child, and is read in the batch like any other child. The
+acts as its sole child, and is read in the batch like any other child. The
 batch is skipped only when there is neither a publisher nor a child to read.
 
 Roll-up rules apply to a Dataset's Provenance children. With a catalogue,
 they are the children it admits, and a Dataset with none raises
-`SourceDocumentNotFound`, as the source index lists no entry for it.
+`SourceDocumentNotFound`, as the source index does not list any entry for it.
 `details.description`, `details.source_url`, `license.type`,
 `license.update_cadence` and `scope_and_units.years_covered` come from
 `origin_catalogue.card_facts.card_facts_of`, the function the catalogue job
 computes the source index's card facts with, so a card and its page agree.
 The Dataset supplies `name_of_source` and `source_url`, and the publisher
 comes from the Source's `name`. A sole child's `url` fills a missing Dataset
-URL, and the node's own name fills a missing Dataset name. `description` and
+URL, and the node's name fills a missing Dataset name. `description` and
 the four documents come from the sole child only. A Dataset with several
 children leaves them empty, gapped, and error-free, because the batch requests
 them only when there is exactly one child. It requests `name` only when there is a Source.
 
-`last_update` is the maximum child `lastDataRefreshDate`; `next_expected_update`
-is the minimum `nextDataRefreshDate`, the pipeline's own next refresh. ISO 8601
+`last_update` is the maximum child `lastDataRefreshDate`. `next_expected_update`
+is the minimum `nextDataRefreshDate`, the pipeline's next refresh. ISO 8601
 dates sort chronologically as strings. `years_covered` uses each date's leading
 four-digit year, takes the minimum start and maximum end, and returns `YYYY`,
 `YYYY-YYYY`, or `None` if either endpoint has no readable year.
@@ -61,7 +61,7 @@ returned only when every child has exactly one value and all values agree. A
 missing or conflicting child empties the field. `license.type` is the label of
 the agreed `licenseType` node: its `name` in the graph, else its dcid. The
 other four are plain text as stored. `sourceDataUrl` and `license` come from
-the children only, because Datasets carry neither.
+the children only, because Datasets include neither.
 
 The four document properties (`dataTransformationDescription`,
 `dataTransformationChangelog`, `sourceMethodologyDescription`, `dataNotes`)
@@ -71,7 +71,7 @@ matching `dfo_provenance_docs` parser. Identical repeated values collapse to
 one. A stored value longer than six characters per byte of
 `dfo_provenance_docs.MAX_DOCUMENT_BYTES` cannot decode within that limit, so it
 is refused as `document_too_large` before decoding. A value that is refused,
-fails to decode, or breaks its template, or a node carrying
+fails to decode, or breaks its template, or a node with
 two distinct values of one document property (`conflicting_values`), leaves
 the member empty and gapped, adds a `DocumentIssue`, and logs a WARNING. The
 rest of the document is still served.
@@ -84,10 +84,10 @@ The reverse `isPartOf` read is one hop. A transitive query would mix
 Provenance children from other Datasets under the same Source.
 
 `scope_and_units.countries` is empty because the graph has no path from a
-source to its StatVars and no place-coverage property on Dataset or Provenance.
+source to its statistical variables and no place-coverage property on Dataset or Provenance.
 `details.source` and `details.data_commons` come from the caller's catalogue,
-which holds a source and a Data Commons for each provenance. A Provenance dcid
-uses its own row, and its `name` becomes `details.name_of_source`. A Dataset
+which has a source and a Data Commons for each provenance. A Provenance dcid
+uses its row, and its `name` becomes `details.name_of_source`. A Dataset
 dcid uses its admitted children's rows when they agree. Without a catalogue,
 or when a Provenance is not admitted or the rows disagree, that member is
 empty and gapped.
@@ -220,7 +220,7 @@ _MAX_STORED_DOCUMENT_CHARS = 6 * MAX_DOCUMENT_BYTES
 # Cap child reads at 256 Provenance nodes per Dataset.
 _MAX_DATASET_CHILDREN = 256
 
-# The reason for a node carrying two distinct values of one document property.
+# The reason for a node with two distinct values of one document property.
 # Every other reason comes from `dfo_provenance_docs.DocumentErrorReason`.
 CONFLICTING_VALUES: Literal["conflicting_values"] = "conflicting_values"
 
@@ -236,7 +236,7 @@ class NodeArcsReader(Protocol):
         properties: Sequence[str],
         deadline: float | None = None,
     ) -> dict[str, dict[str, tuple[str, ...]] | None]:
-        """Read the requested arcs by dcid; missing nodes map to `None`."""
+        """Read the requested arcs by dcid. Missing nodes map to `None`."""
         ...
 
 
@@ -251,7 +251,7 @@ class ProvenanceNameReader(Protocol):
         properties: Sequence[str],
         deadline: float | None = None,
     ) -> dict[str, dict[str, tuple[ArcTarget, ...]] | None]:
-        """Each dcid's arcs with their targets' names and types; missing nodes map to `None`."""
+        """Each dcid's arcs with their targets' names and types. Missing nodes map to `None`."""
         ...
 
 
@@ -269,7 +269,7 @@ class ProvenanceGraphReader(NodeArcsReader, Protocol):
         max_results: int,
         deadline: float | None = None,
     ) -> SubjectPage:
-        """Read one page of subjects; `SubjectPage.truncated` marks a partial result."""
+        """Read one page of subjects. `SubjectPage.truncated` marks a partial result."""
         ...
 
 
@@ -314,7 +314,7 @@ class DocumentIssue:
 
     `member` is the wire path the document fills. `reason` is a
     `DocumentErrorReason` from the grammar, or `CONFLICTING_VALUES` when the
-    node carries two distinct values. `line` is 1-based in the decoded
+    node includes two distinct values. `line` is 1-based in the decoded
     document, or `None` when the problem has no line.
     """
 
@@ -327,8 +327,8 @@ class DocumentIssue:
 class CoverageFacts:
     """Facts the coverage index computes for a document's Provenances.
 
-    `currencies` holds the sorted ISO 4217 codes of every currency the
-    Provenances carry, empty when none is known. `granularity` is a display
+    `currencies` has the sorted ISO 4217 codes of every currency the
+    Provenances include, empty when none is known. `granularity` is a display
     phrase such as `Annual, by provider and recipient`, `None` when unknown.
     """
 
@@ -349,15 +349,15 @@ def coverage_facts_from_index(
     `coverage_facts_of` lookup `read_provenance_doc` takes.
 
     `currencies` are the sorted ISO codes of every currency facet the
-    Provenances carry. A Provenance without currency-valued coverage series
+    Provenances include. A Provenance without currency-valued coverage observation group
     adds none. `granularity` is `"<period label>, by <origin noun> and
-    <destination noun>"` when every Provenance has coverage series, all share
+    <destination noun>"` when every Provenance has coverage observation group, all share
     one observation period that `materialise.cadence` labels, and the union of
     their variables' role axes is the flow pair. The union is the finest
     granularity a source serves, so one-role totals beside by-creditor
     variables still read as a two-axis source. Anything else is `None`.
 
-    Each fact is derived under its own guard, so a failure logs a WARNING and
+    Each fact is derived under its guard, so a failure logs a WARNING and
     empties only that fact, and the function does not raise.
     """
     return CoverageFacts(
@@ -526,7 +526,7 @@ def read_provenance_doc(
     Raise `SourceDocumentNotFound` for a missing node or, with a catalogue, a
     Dataset none of whose children it admits, `NotASourceNode` for another
     type, or `TooManyChildProvenances` when the child page truncates.
-    A direct Dataset uses its own first read; an orphan Provenance is its own
+    A direct Dataset uses its first read. An orphan Provenance is its own
     sole child. With a catalogue, an admitted Provenance whose row names no
     Dataset is an orphan whatever its `isPartOf` parents, so the page matches
     its catalogue entry. Dataset takes precedence if both types appear.
@@ -568,7 +568,7 @@ def read_provenance_doc(
         dataset_dcid = dcid
         dataset_arcs = node
     elif own_row is not None and own_row.dataset is None:
-        # The catalogue lists this provenance as its own entry (a UN agency is
+        # The catalogue lists this provenance as its entry (a UN agency is
         # `isPartOf` the UNSD Dataset yet catalogued alone), so the page keeps
         # the card's shape.
         dataset_dcid, dataset_arcs = None, None
@@ -612,7 +612,7 @@ def read_provenance_doc(
         *(_ROLLUP_PROPERTIES if children_dcids else ()),
         *(_SOLE_CHILD_PROPERTIES if sole_child is not None else ()),
     )
-    # Skip the batch when no publisher or child exists, so this path makes no read.
+    # Skip the batch when no publisher or child exists, so this path does not make any read.
     batch = (
         without_unresolved(
             graph.node_arcs_many(batch_targets, properties=batch_properties, deadline=deadline)
@@ -837,7 +837,7 @@ def _compute_gaps(
         ("transformation_log", not has_transformation_log),
         ("version_history", not has_version_history),
     )
-    # `UNCONDITIONAL_GAPS` also feeds capabilities; keep its paths aligned with this spec-order table.
+    # `UNCONDITIONAL_GAPS` also feeds capabilities. Keep its paths aligned with this spec-order table.
     return tuple(path for path, empty in ordered if empty)
 
 
@@ -890,7 +890,7 @@ def cited_name(
     dcid: str, names: Sequence[str], *, parent: str | None, parent_names: Sequence[str]
 ) -> str | None:
     """The name a citation and `provenance_names` give provenance `dcid`: its parent Dataset
-    `parent`'s `parent_names`, else its own `names`, each through `display_name`."""
+    `parent`'s `parent_names`, else its `names`, each through `display_name`."""
     named_parent = display_name(tuple(parent_names), parent) if parent is not None else None
     return named_parent or display_name(tuple(names), dcid)
 
@@ -916,20 +916,20 @@ def provenance_names(
 ) -> tuple[dict[str, str], bool]:
     """The name of each distinct provenance of `dcids`, by dcid, and whether the graph read
     succeeded. This is the name a source citation gives it (`read_source_citations`), since a
-    base provenance's own graph `name` is its import's, such as `WHO_GHO`.
+    base provenance's graph `name` is its import's, such as `WHO_GHO`.
 
-    A declared composite, which neither the catalogue nor the graph holds, takes its declared
+    A declared composite, which neither the catalogue nor the graph has, takes its declared
     label, and a provenance `catalogue` lists takes its row's name, each with no read. Every
     other (`unnamed_provenances`, or `unlisted` when the caller has them) is read in one
     `node_arc_targets_many` of
     `PROVENANCE_NAME_PROPERTIES`, bounded by `deadline`. A node typed Dataset is named by its
     own `name`. Any other is named by its first `isPartOf` target typed Dataset
-    (`first_dataset_parent`'s rule), from the name the read carries beside that target, else
-    by its own `name`. Each name passes `display_name`'s guard, and a dcid with no name is
-    absent. A target carries the first of several names where `display_name` takes the
-    greatest; the 680 Dataset parents of the dev graph's 1,277 Provenances each carry one.
+    (`first_dataset_parent`'s rule), from the name the read includes beside that target, else
+    by its `name`. Each name passes `display_name`'s guard, and a dcid with no name is
+    absent. A target includes the first of several names where `display_name` takes the
+    greatest; the 680 Dataset parents of the dev graph's 1,277 Provenances each include one.
 
-    A call makes no request when every dcid is named without a read, or one otherwise, which
+    A call does not make any request when every dcid is named without a read, or one otherwise, which
     the graph client may answer from its cache. A failed read, `GraphReadError` with the
     deadline included, is logged and returns the names found without a read, with `False`.
     """
@@ -987,14 +987,14 @@ def read_source_citations(
     documented: bool = False,
     coverage_facts_of: Callable[[tuple[str, ...]], CoverageFacts] | None = None,
 ) -> dict[str, SourceCitation]:
-    """One `SourceCitation` per distinct dcid the catalogue lists or the graph holds, in
+    """One `SourceCitation` per distinct dcid the catalogue lists or the graph has, in
     first-seen order.
 
     A dcid in `catalogue`'s provenance table is cited from its row alone, with no graph
     read: its name, url, source, Data Commons and licence (`ProvenanceRow.licence`), and,
     when `documented`, its entry's documentation (`_catalogued_documentation`). Any other
     dcid, such as a declared dataset's id or a DFO provenance newer than the loaded
-    catalogue, is read from the graph whole. It carries no source or Data Commons, except a
+    catalogue, is read from the graph whole. It has no source or Data Commons, except a
     declared dataset of the bound release's code index, which takes the source and Data
     Commons its listed member provenances' rows share (`member_folds.dataset_origin`), as
     Search cites it (`search.observations.provenance_ref`), and, when its node states no
@@ -1003,14 +1003,14 @@ def read_source_citations(
     - `name`: the parent Dataset's `name` when the node is a Provenance with an `isPartOf`
       parent typed Dataset (`first_dataset_parent`), else the node's own, each through
       `node_label`'s self-reference guard. A node whose parents are missing or are not
-      Datasets is its own publication, as for `read_provenance_doc`.
-    - `url`: the node's `url`, else the publication's. The import's own page resolves where
+      Datasets is its publication, as for `read_provenance_doc`.
+    - `url`: the node's `url`, else the publication's. The import's page resolves where
       its Dataset's may 404.
     - the licence (`licence_of`): the node's `licenseType` when it asserts exactly one,
       labelled with that licence node's `name`, else its dcid, and the node's `license`
       when it asserts exactly one.
 
-    A dcid that neither the catalogue lists nor the graph holds has no entry, and a call
+    A dcid that neither the catalogue lists nor the graph has has no entry, and a call
     whose every dcid the catalogue lists reads nothing. The graph reads are one batched node
     read, and a second for the licence nodes and the `isPartOf` parents of unlisted
     Provenances.
@@ -1099,9 +1099,9 @@ def _catalogued_documentation(
 ) -> ProvenanceDoc | None:
     """The document `read_provenance_doc` gives a listed provenance, from the card facts and
     documentation facts of its catalogue entry (`entry_ref`), with the row's name, source and
-    Data Commons. `None` when the catalogue holds no card facts or no documentation facts for
+    Data Commons. `None` when the catalogue has no card facts or no documentation facts for
     the entry, or the entry's documentation does not list the provenance, as for a UN row
-    carried from a build that stored no UN facts."""
+    copied from a build that stored no UN facts."""
     ref = entry_ref(row)
     card = catalogue.dataset_facts(ref)
     documentation = catalogue.source_documentation(ref)

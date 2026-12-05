@@ -6,8 +6,8 @@ only the refcount. Task cancellation and its await happen outside that lock.
 The index rebuilds when the release service swaps releases, and after a build with a failed
 graph read until one has none. The application's lifespans acquire it with
 `wait_for_first_build=False`, so startup does not wait for the first build and the surfaces
-that need no skills serve at once. A request that needs the index awaits `SharedSkillsIndex.ready`,
-which waits for the first build attempt within the request's own bound. An acquirer that asks
+that do not need any skills serve at once. A request that needs the index awaits `SharedSkillsIndex.ready`,
+which waits for the first build attempt within the request's bound. An acquirer that asks
 to wait does so until one deadline, `SKILLS_INDEX_FIRST_BUILD_WAIT_SECONDS` after the index is
 created, so every such acquirer together waits no longer than one wait.
 """

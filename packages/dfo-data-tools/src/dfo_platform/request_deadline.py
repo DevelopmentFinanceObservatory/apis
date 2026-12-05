@@ -1,5 +1,5 @@
 """A request-scoped absolute deadline that bounds every outbound read made on the request's
-behalf, including reads whose call site passes no deadline of its own.
+behalf, including reads whose call site passes no separate deadline.
 
 A route binds the request's hard deadline with `request_deadline`. The graph and SDMX clients
 narrow each read's explicit deadline with `bounded_deadline`, so an explicit deadline still
@@ -12,11 +12,11 @@ caller's context, and pool threads only through `submit_with_context` or
 
 A shared flight, a read one request starts and other requests or doors join, runs detached
 from any one request's deadline. It runs in `detached_context`, a copy of the caller's context
-that keeps the bound origin catalogue, binds the flight's own deadline in place of the
+that keeps the bound origin catalogue, binds the flight's deadline in place of the
 request's, and logs even when a parser replay started it. `submit_detached` submits a
 function in such a context with the deadline cleared, for a flight that passes its deadline
 explicitly. `SingleFlightCache` runs every fetch it shares in one that binds the flight's
-deadline. Each request, the one that started the flight included, stops waiting at its own
+deadline. Each request, the one that started the flight included, stops waiting at its
 deadline while the flight runs on.
 
 httpx applies a timeout per transport phase, and its read timeout to each socket read, so a
@@ -61,8 +61,8 @@ def detached_context(*, deadline: float | None = None) -> contextvars.Context:
     """A copy of the caller's context with the request deadline bound to `deadline`, or cleared
     when it is None, and parser replay log suppression off, since the flight serves every
     request that joins it (`cloud_logging.end_replay_log_suppression`). Every other context
-    variable, such as the bound origin catalogue, carries over as `submit_with_context`
-    (`dfo_platform.executor`) carries it."""
+    variable, such as the bound origin catalogue, retains as `submit_with_context`
+    (`dfo_platform.executor`) includes it."""
     context = contextvars.copy_context()
     context.run(_deadline.set, deadline)
     context.run(end_replay_log_suppression)
@@ -74,7 +74,7 @@ def submit_detached[**P, R](
 ) -> Future[R]:
     """Submit `fn` in `detached_context()`, with the request deadline cleared.
 
-    For a shared flight that outlives the request that starts it and passes its own deadline
+    For a shared flight that outlives the request that starts it and passes its deadline
     to the reads it makes.
     """
     context = detached_context()

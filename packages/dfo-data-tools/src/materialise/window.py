@@ -45,12 +45,12 @@ def election_window(
     """The window a request with `window` elects its facets under and reads its rows in.
 
     A range with an open end means recorded data: it ends at the current year
-    (`clock_year`, or `current_year()` when None), so a facet holding only projection years
+    (`clock_year`, or `current_year()` when None), so a facet with only projection years
     does not lead a request that names no end, and no later year is read. A range that
     starts after the current year asks about the future, so it ends at `last_year`, the
-    last year its caller's coverage holds, or stays open without one. A closed range,
+    last year in its caller's coverage, or stays open without one. A closed range,
     `latest` and `all` are kept, so a closed range past the current year elects and reads
-    the facet holding those years.
+    the facet with those years.
 
     Each door applies it once, where it turns a requested window into the window it reads:
     the datasets adapter when it builds a request from an identity
@@ -93,16 +93,16 @@ def _leading_year(time_period: str | None) -> int | None:
 
 
 def latest_period(periods: Iterable[str | None], *, year: int | None = None) -> str | None:
-    """The period a `latest` window serves for one StatVar that elected no year. It is the
+    """The period a `latest` window serves for one `StatVar` that elected no year. It is the
     newest of `periods`, the greatest leading year and, within that year, the greatest period
     string, which orders zero-padded `YYYY`, `YYYY-MM` and `YYYY-MM-DD` chronologically. Null
     periods and periods without a leading year are skipped. None when none is left. With
-    `year`, the newest of the periods whose leading year it is: the period a StatVar that
+    `year`, the newest of the periods whose leading year it is: the period a `StatVar` that
     elected `year` serves (`LatestYear`).
 
-    A StatVar serves its one period on every read, place-keyed and role-bearing alike, and
-    only from the series holding it. A series holding no row at it serves nothing. A Datasets
-    read reduces a StatVar's rows by it (`columnar.latest_rows`, `columnar.elected_rows`), and
+    A `StatVar` serves its one period on every read, place-keyed and role-bearing alike, and
+    only from groups with a row in that period. A Datasets
+    read reduces a `StatVar`'s rows by it (`columnar.latest_rows`, `columnar.elected_rows`), and
     Search reduces its plan (`search.engine.retrieval.read_plan.PairPlan.served`) and the
     preview it reads (`observations.fetch._at_latest_periods`) by it."""
     newest: tuple[int, str] | None = None
@@ -118,14 +118,14 @@ def latest_period(periods: Iterable[str | None], *, year: int | None = None) -> 
 
 @dataclass(frozen=True)
 class LatestYear:
-    """The year a `latest` window served one StatVar. `elected` is the year the coverage
-    index elected for it (`materialise.generation.elected_latest_year`), None for a StatVar
+    """The year a `latest` window served one `StatVar`. `elected` is the year the coverage
+    index elected for it (`materialise.generation.elected_latest_year`), None for a `StatVar`
     that elects none: one outside the index, one with a facet finer than a year, one
-    holding only years after the index's build year. `served` is the year of the rows the
+    with years only after the index's build year. `served` is the year of the rows the
     read kept, None when it kept none, and `served_period` their newest period as the source
     states it (`2024-06`), None when it kept none and in a record made before reads
     recorded it. `facet_ids` and `omitted` are what the election
-    counted: the series of the facets the read dispatched, less the `(graph role, entity)`
+    counted: the observation group of the facets the read dispatched, less the `(graph role, entity)`
     rows a conversion left out. The same request, facets and omissions elect the same year
     from the same index."""
 
@@ -137,18 +137,18 @@ class LatestYear:
 
     @property
     def fell_back(self) -> bool:
-        """Whether the StatVar elected a year no row of the read holds, and so serves the
-        newest period any of its series holds."""
+        """Whether the `StatVar` elected a year no row of the read has, and so serves the
+        newest period available across its observation groups."""
         return self.elected is not None and self.served is not None and self.served != self.elected
 
 
 @dataclass(frozen=True)
 class ReadSeries:
-    """The series a read of one StatVar holds of its facet selection, under any window:
-    those of `facet_ids`, the facets it dispatched less those of a method continuing the
-    selected series, less the `(graph role, entity)` rows a conversion left out
-    (`omitted`). They are the series `LatestYear` elects over under a `latest` window,
-    which no method continues."""
+    """The observation groups used when reading one `StatVar` under any window.
+    `facet_ids` records the dispatched facets, excluding continuing methods.
+    `omitted` records the `(graph role, entity)` rows dropped by conversion.
+    `LatestYear` uses these groups for a `latest` window, where continuation
+    never applies."""
 
     facet_ids: tuple[str, ...] = ()
     omitted: tuple[tuple[str, str], ...] = ()

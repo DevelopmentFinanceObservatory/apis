@@ -1,10 +1,10 @@
 """A unit binding, held at facet admission.
 
-A catalogue holding a unit (`Catalogue.unit_hold`) admits, at each (StatVar, entity) pair of
-a StatVar the hold scopes (`UnitHold.stat_vars`), only the facets the hold keeps of those
+A catalogue with a unit (`Catalogue.unit_hold`) admits, at each (`StatVar`, entity) pair of
+a `StatVar` the hold scopes (`UnitHold.stat_vars`), only the facets the hold keeps of those
 its provenance admission keeps (`origin_catalogue.graph.admit_facets`). Every read that
-decides availability, window gaps, year spans, coverage and the election of those StatVars
-then sees only facets in the bound unit, and every other StatVar read under the hold, a
+decides availability, window gaps, year spans, coverage and the election of those statistical variables
+then sees only facets in the bound unit, and every other `StatVar` read under the hold, a
 related measure's among them, sees all of its facets. A hold keeps a set of unit dcids
 (`UnitRefHold`), each place's national currency
 (`materialise.national_currency.NationalCurrencyHold`), or one currency whatever its ref
@@ -21,11 +21,11 @@ from dc_graph import Facet
 
 
 class UnitHold(Protocol):
-    """The facets of one StatVar at one place that a unit binding keeps."""
+    """The facets of one `StatVar` at one place that a unit binding keeps."""
 
     @property
     def stat_vars(self) -> frozenset[str]:
-        """The StatVars the hold narrows. Every other StatVar keeps all of its facets."""
+        """The statistical variables the hold narrows. Every other `StatVar` keeps all of its facets."""
         ...
 
     @property

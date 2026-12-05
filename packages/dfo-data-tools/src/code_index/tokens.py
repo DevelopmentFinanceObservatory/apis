@@ -12,7 +12,7 @@ A label matches a query span when their words are equal, casefolded, and each ga
 between two words agrees. A gap is the separators between two words. A query gap with
 no separator matches any label gap, so "population policy programme" reads the label
 "population policy, programme". A query gap holding separators matches only the label
-gap holding the same ones, so "health. Education" never reads the label "health
+gap with the same ones, so "health. Education" never reads the label "health
 education". Separators before a label's first word and after its last match nothing.
 """
 
@@ -59,7 +59,7 @@ def word_tokens(text: str) -> tuple[Token, ...]:
 
 
 def singular(span: Sequence[Token]) -> tuple[Token, ...] | None:
-    """`span` less one trailing "s" on its last token, the one plural allowance the
+    """`span` less one trailing "s" on its last token, the one plural limit the
     matcher makes, or `None` when that token is a lone character or ends otherwise."""
     if not span:
         return None
@@ -75,14 +75,14 @@ def singular(span: Sequence[Token]) -> tuple[Token, ...] | None:
 @dataclass(frozen=True, slots=True)
 class _Key:
     """A token sequence's casefolded words and the separator texts of each gap between
-    two of them; edge separators are dropped."""
+    two of them. Edge separators are dropped."""
 
     words: tuple[str, ...]
     gaps: tuple[tuple[str, ...], ...]
 
 
 def _key(tokens: Sequence[Token]) -> _Key | None:
-    """The key of `tokens`, or `None` when they hold no word."""
+    """The key of `tokens`, or `None` when they have no word."""
     words: list[str] = []
     gaps: list[tuple[str, ...]] = []
     pending: list[str] = []
@@ -121,7 +121,7 @@ def text_matches(label: str, tokens: Sequence[Token]) -> bool:
 
 
 class TokenLookup[T]:
-    """Items found by the texts they carry, matched against query token sequences.
+    """Items found by the texts they include, matched against query token sequences.
 
     `entries` pairs each text with its item. `get` returns every item one of whose texts
     matches the query span, once each, in the order of their first matching entry.

@@ -1,6 +1,6 @@
-"""Query aliases for the common wordings of a group's name, generated from its own names.
+"""Query aliases for the common wordings of a group's name, generated from its names.
 
-Each group the registry holds gets one alias per name the resolver lists for it (canonical name,
+Each group the registry has gets one alias per name the resolver lists for it (canonical name,
 aliases and abbreviations) and per wording in `WORDINGS`: "G7 countries", "members of the G7",
 "all G-7 countries" and the like. An alias maps its text to the name it was built from, so a
 wording resolves to the group whose name it contains.
@@ -13,13 +13,13 @@ all read the group or none exists. A group whose curated rows disagree reads as 
 and is listed in `GroupWordings.conflicts`.
 
 A name is used only when its group is the top candidate past the listed-name gate. "AU" tops on
-Australia, so no wording holds it. A name that already ends in a set noun ("DAC countries"),
-carries a ", Total" suffix or ends in a bracketed qualifier ("Africa (DAC)") is not worded and
+Australia, so no wording has it. A name that already ends in a set noun ("DAC countries"),
+includes a ", Total" suffix or ends in a bracketed qualifier ("Africa (DAC)") is not worded and
 is recorded in `unnamed` with its reason. A generated text is dropped, and recorded in `skipped`,
 when another entity lists it as a name or alias, when two groups generate it, when a curated
-query alias already holds it (`query_aliases.json` is authoritative), when resolvekit
-reports an error on it, or when only its own group lists it and the group reads as itself (the
-text resolves as the group already). A text only its own group lists is kept as an alias when
+query alias already has it (`query_aliases.json` is authoritative), when resolvekit
+reports an error on it, or when only its group lists it and the group reads as itself (the
+text resolves as the group already). A text only its group lists is kept as an alias when
 the group reads as members, so the reading applies.
 
 Build on the thread that opened the resolver, since resolvekit's stores are thread-affine."""
@@ -103,7 +103,7 @@ class EntityResolutionError(Exception):
 @dataclass(frozen=True, slots=True)
 class QueryAlias:
     """The pack name a query text resolves as. `members` is true when the text names the
-    members of the set that name resolves to, each as its own place."""
+    members of the set that name resolves to, each as its place."""
 
     name: str
     members: bool = False
@@ -117,9 +117,9 @@ def load_query_aliases() -> dict[str, QueryAlias]:
 
 @dataclass(frozen=True, slots=True)
 class Skipped:
-    """A generated text left out of the table: `curated` when `query_aliases.json` holds it,
+    """A generated text left out of the table: `curated` when `query_aliases.json` has it,
     `listed` when an entity lists it as a name or alias (`owners` names them), `shared` when
-    two groups generate it (`owners` names the groups), `self_listed` when only its own group lists
+    two groups generate it (`owners` names the groups), `self_listed` when only its group lists
     it and the group does not read as members, `error` when resolvekit reported an error on it."""
 
     text: str
@@ -131,7 +131,7 @@ class Skipped:
 @dataclass(frozen=True, slots=True)
 class Unnamed:
     """A group name left out of the wordings: `gate` when the name does not resolve to its
-    group alone, `set_noun` when it ends in a set noun, `qualifier` when it carries a ", Total"
+    group alone, `set_noun` when it ends in a set noun, `qualifier` when it includes a ", Total"
     suffix or a bracketed qualifier."""
 
     group: str
@@ -153,7 +153,7 @@ class Wording:
 class GroupWordings:
     """`aliases` maps each normalised generated text to the `Wording` it resolves as.
     `unnamed` lists the names left out, each with its reason. `conflicts` maps a group whose
-    curated rows disagree to those rows' keys; it reads as itself."""
+    curated rows disagree to those rows' keys. It reads as itself."""
 
     aliases: Mapping[str, Wording]
     skipped: tuple[Skipped, ...]
@@ -237,7 +237,7 @@ def build_group_wordings(
 ) -> GroupWordings:
     """Generate the wording aliases of every group in `groups`.
 
-    `curated` holds the curated query aliases by normalised key; they win over a generated
+    `curated` has the curated query aliases by normalised key. They win over a generated
     text and give a generated text its reading."""
     context = ResolutionContext(entity_types=ADMITTED_TYPES)
     generated: dict[str, dict[str, Wording]] = {}

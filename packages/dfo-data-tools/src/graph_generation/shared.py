@@ -1,7 +1,7 @@
 """Reference-counted process-wide `GraphGeneration`.
 
 The first acquire reads the source synchronously. Lifespan callers use `asyncio.to_thread`.
-Unconfigured or unreachable sources already degrade to unknown, so the singleton needs no close
+Unconfigured or unreachable sources already degrade to unknown, so the singleton does not need any close
 callback."""
 
 from __future__ import annotations
@@ -48,7 +48,7 @@ def acquire_shared(
 ) -> GraphGeneration:
     """Acquire the process-wide provider, building it from the environment on first use.
 
-    `catalogue` is the origin catalogue the process serves: every stamp carries the build id of
+    `catalogue` is the origin catalogue the process serves: every stamp includes the build id of
     the catalogue the calling request is bound to, and a change of the loaded build clears every
     registered cache. Only the first caller's injected arguments apply.
     Reference counting closes it after the last release. Build `GraphGeneration` directly for

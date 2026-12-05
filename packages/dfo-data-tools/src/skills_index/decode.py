@@ -35,7 +35,7 @@ def _decode_content_arc(
     `text` empty and records why under `OVERSIZED_CONTENT_ARC`, without
     decoding any value. A value that does not decode leaves `text` empty and
     records the decoder's explanation under `UNDECODABLE_CONTENT_ARC`, so the
-    build tells an oversized or undecodable node from one that carries no text.
+    build tells an oversized or undecodable node from one that has no text.
     """
     values = node_arcs.get(CONTENT_ARC, ())
     max_stored_chars = JSON_ESCAPE_EXPANSION_FACTOR * max_decoded_bytes

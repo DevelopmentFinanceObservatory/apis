@@ -5,7 +5,7 @@ unchanged definition, each member a token that exists today.
 - `sources`: each dispatched provenance with its `lastDataRefreshDate`, a declared dataset's
   id with the newest of its Dataset node's and its members' dates.
 - `revisions`: each dispatched declared dataset's id with its members revision
-  (`member_folds.members_revision`), a digest of each member and its own date, so a member
+  (`member_folds.members_revision`), a digest of each member and its date, so a member
   that moves under a newer member's date, or a member added or removed, changes the
   fingerprint where the newest date holds. The revision is `None` while a member's date is
   unknown. A plain table has no entry.
@@ -21,7 +21,7 @@ unchanged definition, each member a token that exists today.
   the end `window.election_window` gave it from the clock, or `None` for a window that reads
   no clock.
 - `latest_years`: for each member of a `latest` run, the year the coverage index elected for
-  it and the year its rows hold, with the facets and omitted entities the election counted
+  it and the year its rows have, with the facets and omitted entities the election counted
   (`window.LatestYear`).
 - `held_back`: for each source, the horizon the read's held-back rule applied to it: its
   partial marks in the bound origin catalogue (`partial:<ref>`, the marks joined by commas, a
@@ -33,8 +33,8 @@ unchanged definition, each member a token that exists today.
 - `composites`: for a composite run, the composite provenance with the digest of the
   declaration the run composed it by (`code_index.composites.composite_digest`).
 - `imported_data`: the bound graph release's digest of the import it copied and the serving
-  views a mint reads (`graph_release.service.Release.imported_data`) when only DFO holds each
-  member StatVar and every provenance the run read, rate tables included, is one the bound
+  views a mint reads (`graph_release.service.Release.imported_data`) when only DFO has each
+  member `StatVar` and every provenance the run read, rate tables included, is one the bound
   origin catalogue lists as DFO's, as is the provenance of every candidate its election
   ranked, and no member's default place scope was a fallback this request alone took, or
   `None` otherwise (`run_imported_data`, `build_dependencies`). The head rule runs the
@@ -107,7 +107,7 @@ logger = logging.getLogger(__name__)
 @dataclass(frozen=True)
 class Dependencies:
     """A run's dependency fingerprint. Each pair tuple is sorted by its first element and
-    holds each ref, recipe id or StatVar once. `latest_years` holds one pair per member of a
+    has each ref, recipe id or `StatVar` once. `latest_years` has one pair per member of a
     `latest` run, keyed by the request's `stat_var`, and is empty for any other window."""
 
     members: str
@@ -190,12 +190,12 @@ def _recipe_digest(recipe_id: str) -> str | None:
 
 
 def applied_horizons(sources: Iterable[str]) -> tuple[tuple[str, str | None], ...]:
-    """The held-back horizon of each of `sources` as sorted `(<kind>:<ref>, horizon)` pairs: a
-    `partial:` entry holding the source's partial marks in the bound origin catalogue
+    """The excluded horizon of each of `sources` as sorted `(<kind>:<ref>, horizon)` pairs: a
+    `partial:` entry with the source's partial marks in the bound origin catalogue
     (`member_folds.partial_marks`), sorted and joined by commas, and a `projected:` entry
-    holding the sorted `measurementMethod`s declared its projections
-    (`member_folds.projection_methods`). A declared dataset's id holds every distinct mark its
-    member provenances carry, since it holds back each period any member marks, and every
+    with the sorted `measurementMethod`s declared its projections
+    (`member_folds.projection_methods`). A declared dataset's id has every distinct mark its
+    member provenances include, since it excludes each period any member marks, and every
     projection method any member declares. A source with neither has no entry, as one the
     catalogue does not document, and with no catalogue bound no source has a mark."""
     try:
@@ -245,7 +245,7 @@ def run_imported_data(*, stat_vars: Iterable[str], provenances: Iterable[str | N
     catalogue lists, so a dataset of DFO's provenances keys the run.
 
     Holding is the catalogue's `data_commons`, every origin with admitted data for the
-    StatVar at any place, so a base or UN facet that facet election could rank above DFO's
+    `StatVar` at any place, so a base or UN facet that facet election could rank above DFO's
     (`facets.rank_candidates`, `facets.dfo_precedence`) unkeys the run whatever it
     dispatched."""
     release = bound_release_or_none()
@@ -277,10 +277,10 @@ def build_dependencies(
 ) -> Dependencies:
     """The fingerprint of a run over `requests` that dispatched the provenances `source_refs`,
     converted with `conversion_records`, and served each `latest` member at `latest_years`
-    (`MaterialisationResult.latest_years`). `provenance_refresh` holds each dispatched
-    provenance's refresh dates; a ref it lacks records no date. The requests of one run share
+    (`MaterialisationResult.latest_years`). `provenance_refresh` has each dispatched
+    provenance's refresh dates. A ref it lacks records no date. The requests of one run share
     one window, so the first request's gives `window`. `imported_data` is `run_imported_data`
-    over the requests' StatVars and the provenances of the sources, the rate tables and
+    over the requests' statistical variables and the provenances of the sources, the rate tables and
     `candidate_provenances`, every candidate the run's election ranked, and `None` when
     `scope_settled` is false: a member's default place scope was a countries fallback this
     request alone took (`place_scope.DefaultPresence.unsettled`)."""
@@ -353,7 +353,7 @@ def serves_several_latest_periods(encoded: Mapping[str, object]) -> bool:
     different periods (`LatestYear.served_period`). A record of several members made before
     members recorded a period, whose served members elected no year, counts as several,
     since its years cannot tell two periods of one year apart, as a sub-annual group's
-    members serve them; its rebuild records the periods. A fingerprint recording no
+    members serve them. Its rebuild records the periods. A fingerprint recording no
     `latest_years`, or malformed ones, records none."""
     entries = encoded.get("latest_years")
     if not isinstance(entries, list):
@@ -421,7 +421,7 @@ def _decode_latest_years(entries: object) -> tuple[tuple[str, LatestYear], ...] 
 
 def decode_dependencies(encoded: Mapping[str, object]) -> Dependencies | None:
     """The fingerprint `Dependencies.as_json` stored as `encoded`, or `None` when its schema is
-    unknown or its shape malformed. One stored with no `latest_years` holds none, one with no
+    unknown or its shape malformed. One stored with no `latest_years` has none, one with no
     `imported_data` is keyed on no import, and one with no `revisions` or `member_sets` holds
     none of either."""
     members = encoded.get("members")
@@ -486,7 +486,7 @@ def refreshed_dependencies(
     arguments `stored` names, without materialising.
 
     The source and conversion-source refs keep `stored`'s, each with the `lastDataRefreshDate`
-    the graph holds now, read for all of them in one `node_arcs_many`, which `GraphReader`
+    the graph has now, read for all of them in one `node_arcs_many`, which `GraphReader`
     serves uncached. A declared dataset's id takes the newest of its Dataset node's date and
     every member's, as the run's did (`facets._probe_provenance_refresh`), and each stored
     source that is a declared dataset's id takes its members revision from the same read,
@@ -500,18 +500,18 @@ def refreshed_dependencies(
     resolved in.
 
     The `latest` requests elect one year now (`family_latest_year`), the year the run's
-    family election would give: each counts the series of the facets and omitted entities
+    family election would give: each counts the observation group of the facets and omitted entities
     its stored entry names, read under the source scope in context, as the run's were, and a
-    request `stored` holds no entry for counts every facet the index holds of its StatVar
+    request `stored` has no entry for counts every facet the index has of its `StatVar`
     under that scope. Each entry keeps `stored`'s with that year as `elected`. A request with
     no stored entry gains one when the family elects a year, and so differs in
     `latest_years`, and gains none when it elects none, as a family outside the index or a
     subject-only one does, and matches.
 
-    A read of one StatVar keeps the year it served, so a run that served another year than it
+    A read of one `StatVar` keeps the year it served, so a run that served another year than it
     elected differs only once the index elects another. A member of a family serves the
     family's year or nothing, or every member serves the newest period of the read when no
-    member holds a row of the family's year. A member stored as serving another year than
+    member has a row of the family's year. A member stored as serving another year than
     the family's beside members stored at another, which a mint made before the family
     elected one year did, is recorded as serving nothing and differs, and the head rebuilds.
 
@@ -548,7 +548,7 @@ def refreshed_dependencies(
 
     family = len(latest_requests) > 1
     elected_now = family_latest_year(map(_counted, latest_requests), coverage=coverage)
-    # A family's members serve one year between them: the family's, or, when none holds a
+    # A family's members serve one year between them: the family's, or, when none has a
     # row of it, the newest period of the read. Members stored at several years were minted
     # before the family elected one year.
     mixed = len({latest.served for latest in recorded.values() if latest.served is not None}) > 1

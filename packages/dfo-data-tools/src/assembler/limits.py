@@ -31,7 +31,7 @@ against that cap in place of this one (`resolve_selectors`'s `limit`), and its r
 
 
 def line_chart_limit(release: CatalogueRelease) -> Limit:
-    """The line chart's series cap, the `maxItems` of the catalogue's `line_chart` select
+    """The line chart's observation group cap, the `maxItems` of the catalogue's `line_chart` select
     array (`CatalogueRelease.line_chart_max_series`)."""
     return Limit(name="MAX_LINE_CHART_SERIES", cap=release.line_chart_max_series)
 
@@ -44,7 +44,7 @@ def table_rows_limit(release: CatalogueRelease) -> Limit:
 
 def points_per_series_limit(release: CatalogueRelease) -> Limit:
     """The periods a window may span at the frame's grain, for every member, tables
-    included: the `maxItems` of the line and bar chart series points
+    included: the `maxItems` of the line and bar chart observation group points
     (`CatalogueRelease.max_points_per_series`), which a release must state alike to build.
     Checked on the window before binding."""
     return Limit(name="MAX_POINTS_PER_SERIES", cap=release.max_points_per_series)
@@ -54,7 +54,7 @@ def chart_limits(release: CatalogueRelease) -> dict[RegisteredLimitName, int]:
     """The cap of each limit a chart's select and window can reach under `release`, keyed by
     the `limit_name` a refusal of it states: the same `Limit` objects the write path checks.
 
-    The catalogue's schemas own three caps (`MAX_LINE_CHART_SERIES`, `MAX_TABLE_ROWS`,
+    The catalogue's schemas three caps (`MAX_LINE_CHART_SERIES`, `MAX_TABLE_ROWS`,
     `MAX_POINTS_PER_SERIES`). The assembler's policy owns `MAX_SERIES_PER_COMPONENT`
     (`COMPONENT_SERIES_LIMIT`), no looser than the chart schemas' `series` cap
     (`CatalogueRelease.chart_max_series`).

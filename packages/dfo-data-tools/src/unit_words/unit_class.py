@@ -1,4 +1,4 @@
-"""Which class a series' unit falls in, and whether the class changes the magnitude.
+"""Which class an indicator's unit falls in, and whether the class changes the magnitude.
 
 A heading states the unit when it changes what the number means: "Japan's GDP per capita
 in PPP international dollars", "Ghana's external debt service as a share of exports". A
@@ -14,13 +14,13 @@ The class comes from graph types:
 - PPP and international dollars are the `PurchasingPowerUnit` node
   `PPPInternationalDollar` and the `UnitOfMeasure` nodes `InternationalDollar` and
   `PurchasingPowerStandard`, listed in `_PURCHASING_POWER_UNITS`.
-- Percent and a rate over a stated count come from the unit registry too. A rate's base
-  is the unit's own: the World Development Indicators crude birth rate divides by
+- Per cent and a rate over a stated count come from the unit registry too. A rate's base
+  is the unit's: the World Development Indicators crude birth rate divides by
   `Count_Person` and is served in `Per1000Persons`, so it is a rate per 1,000 people.
 - Per head is a `measurementDenominator` of `PerCapita` (base Data Commons) or
-  `Count_Person` (WEO, IDS) unless the unit is a percent or a registry rate. Tonnes and kWh
-  per person are per head, and so is a series whose unit is not yet known. A share of the
-  population is no per-person quantity, and a rate states its own base.
+  `Count_Person` (WEO, IDS) unless the unit is a percentage or a registry rate. Tonnes and kWh
+  per person are per head, and so is an indicator whose unit is not yet known. A share of the
+  population is no per-person quantity, and a rate states its base.
 """
 
 from __future__ import annotations
@@ -69,16 +69,16 @@ type Prices = Literal["current", "constant"]
 
 
 def is_known_non_currency(unit: str) -> bool:
-    """Whether `unit` is one the unit registry types as no money (a percent, a count, a rate)
-    or a PPP or international-dollar unit, which no graph currency unit can be, so
-    classifying it needs no `graph.currency_units()` read."""
+    """Whether `unit` is one the unit registry types as no money (a per cent, a count, a rate)
+    or a PPP or international-dollar unit, which cannot be a graph currency unit, so
+    classification does not require a `graph.currency_units()` read."""
     value = parse_unit(unit)
     return not isinstance(value, Money | UnpricedMoney | Other) or unit in _PURCHASING_POWER_UNITS
 
 
 def is_purchasing_power(unit: str) -> bool:
     """Whether `unit` is a PPP or international-dollar unit (`_PURCHASING_POWER_UNITS`): an
-    amount in money no currency names."""
+    amount of money with no currency name."""
     return unit in _PURCHASING_POWER_UNITS
 
 
@@ -89,7 +89,7 @@ def is_per_head_denominator(denominator: str | None) -> bool:
 
 @dataclass(frozen=True, slots=True)
 class UnitClass:
-    """The class of a series' unit and its denominator.
+    """The class of an indicator's unit and its denominator.
 
     `unit` is the facet unit dcid. `currency` is its ISO 4217 code when `kind` is
     `currency`. `per_head` is true for a per-person rate. `ratio_denominator` is the
@@ -116,7 +116,7 @@ class UnitClass:
     def changes_magnitude(self) -> bool:
         """Whether the unit changes what the number means, so the heading states it.
 
-        True for a per-head rate, a rate over a stated count, a percent or other ratio, PPP
+        True for a per-head rate, a rate over a stated count, a percentage or other ratio, PPP
         or international dollars, and any currency other than US dollars. False for US
         dollars and for units outside these classes, which the byline states.
         """
@@ -140,11 +140,11 @@ def classify_unit(
     denominator: str | None,
     currency_units: Mapping[str, str],
 ) -> UnitClass:
-    """Classify a series' unit and denominator.
+    """Classify an indicator's unit and denominator.
 
     Args:
         unit: the facet unit dcid (`ResolvedSpec.facets["unit"].ref`), or `None` when the
-            series names none.
+            the indicator has no unit.
         denominator: the shape's `measurementDenominator` dcid, or `None`.
         currency_units: `graph.currency_units()`, unit dcid to ISO 4217 code.
 
@@ -152,7 +152,7 @@ def classify_unit(
         The unit's class. A rate over a stated count takes the place of the denominator.
         Otherwise the denominator sets `per_head` or `ratio_denominator`, so a per-capita
         amount in Kenyan shillings is a `currency` with `per_head` true. A per-head
-        denominator under a percent sets neither, so a census share over `Count_Person` in
+        denominator under a percentage sets neither, so a census share over `Count_Person` in
         `Percent` is a plain `percent`.
     """
     value = parse_unit(unit) if unit is not None else None

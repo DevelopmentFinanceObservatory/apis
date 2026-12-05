@@ -3,19 +3,19 @@
 A GET may run under a claim (`claiming`), which says whether some caller waits on its read now.
 `ClaimedSlots` admits each GET when it asks for its slot, judging every claim by its caller's
 wait at that moment, so a read whose callers have left counts as waited on by no one while it
-holds its slot. A GET under no claim is an ordinary GET.
+has its slot. A GET under no claim is an ordinary GET.
 
 With `value` slots and `reserve`:
 
-- an ordinary GET takes a slot while fewer than `value` are held;
-- a claimed GET no caller waits on takes a slot while fewer than `value` are held and fewer than
-  `value - reserve` are held by claims no caller waits on, and only if its claim has taken no
+- an ordinary GET takes a slot while fewer than `value` are stored.
+- a claimed `GET` without a waiting caller takes a slot while fewer than `value` are stored and fewer than
+  `value - reserve` are stored by claims no caller waits on, and only if its claim has taken no
   slot before, so a read whose callers have left starts no GET past the one it holds;
-- a claimed GET a caller waits on takes a slot while fewer than `value` are held, or fewer than
+- a claimed GET a caller waits on takes a slot while fewer than `value` are stored, or fewer than
   `reserve` beyond those held by claims no caller waits on, up to `value + reserve`.
 
 So a claimed GET a caller waits on finds a slot free within `reserve` of those claims no caller
-waits on hold, however many reads their callers left, until those claims hold `value` slots.
+waits on hold, however many reads their callers left, until those claims have `value` slots.
 """
 
 from __future__ import annotations
@@ -32,11 +32,11 @@ starts and ends without a slot's release."""
 
 
 class ClaimRefusedError(Exception):
-    """A claimed GET no caller waits on asked for a slot after its claim had taken one."""
+    """A claimed `GET` without a waiting caller asked for a slot after its claim had taken one."""
 
 
 class GetClaim:
-    """The claim of one read's GETs. `waited` says whether a caller waits on the read now; the
+    """The claim of one read's GETs. `waited` says whether a caller waits on the read now. The
     read's owner sets it as callers join and leave, and `ClaimedSlots` reads it with no lock
     of the owner's."""
 
@@ -105,7 +105,7 @@ class ClaimedSlots(threading.BoundedSemaphore):
     __enter__ = acquire
 
     def release(self, n: int = 1) -> None:
-        """Free `n` slots the current claim holds."""
+        """Free `n` slots the current claim applies."""
         claim = current_claim()
         with self._cond:
             held = self._held.get(claim, 0)
@@ -123,7 +123,7 @@ class ClaimedSlots(threading.BoundedSemaphore):
             return sum(self._held.values())
 
     def _admits(self, claim: GetClaim | None) -> bool:
-        """Whether a GET under `claim` may take a slot now. The caller holds `_cond`."""
+        """Whether a GET under `claim` may take a slot now. The caller has `_cond`."""
         held = sum(self._held.values())
         if claim is None:
             return held < self.value

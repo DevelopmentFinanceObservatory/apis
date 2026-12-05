@@ -134,7 +134,7 @@ RetryMode = Literal["correct_and_retry", "refresh_then_retry", "retry_after_dela
 
 # The limit a `resource_exhausted` refusal crossed, stated on its problem body as `limit_name`:
 # the names `dfo_spec_kit.registry.LIMIT_NAMES` registers, spelled out so a type checker holds
-# every raise site to them. `tests/assembler/test_limit_names.py` holds the two equal.
+# every raise site to them. `tests/assembler/test_limit_names.py` has the two equal.
 RegisteredLimitName = Literal[
     "MAX_ENVELOPE_BYTES",
     "MAX_INTENT_BYTES",

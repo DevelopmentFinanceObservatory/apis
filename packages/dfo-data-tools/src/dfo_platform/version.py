@@ -10,7 +10,7 @@ changing this token.
 
 The token excludes field descriptions, mounted-surface selection, app-level exception dispatch,
 and surface-owned exception exemplars. Those inputs belong to schema docs, app composition, or a
-surface's own token. `app` imports this module's token, so including app-level dispatch here would
+surface's token. `app` imports this module's token, so including app-level dispatch here would
 create a cycle. The platform token covers code only and has no environment override.
 
 `HTTPStatus` reason phrases depend on the Python version, so the runtime and dependencies are
@@ -195,7 +195,7 @@ class _SyntheticTimeoutHttpException(asyncio.TimeoutError, StarletteHTTPExceptio
 
 
 # One fixture per pair of classifier branches pins their `isinstance` order.
-# TimeoutError constructors take no arguments because Python 3.11 aliases it to the built-in
+# TimeoutError constructors do not take any arguments because Python 3.11 aliases it to the built-in
 # OSError, whose `__new__` dispatches on errno-shaped positional arguments.
 _DISPATCH_ORDER_EXEMPLARS: tuple[BaseException, ...] = (
     _SyntheticValidationTimeoutException(),
@@ -288,7 +288,7 @@ def _render_codes_success_body_exemplars(catalogue: CodeCatalogue) -> dict[str, 
 def _render_exemplars(catalogue: CodeCatalogue) -> dict[str, object]:
     """Render all exemplars in an isolated context with refusal logs suppressed.
 
-    Synthetic trace IDs keep hashes stable. Restore the original logger level afterward."""
+    Synthetic trace IDs keep hashes stable. Restore the original logger level afterwards."""
     set_trace_id(_EXEMPLAR_TRACE_ID)
     refusal_logger = logging.getLogger(refusal.__name__)
     previous_level = refusal_logger.level
@@ -317,7 +317,7 @@ def _compute_platform_capability_version(
 
     Inputs default to live platform data and can be overridden to test that each moves the
     digest. Render exemplars in a copied context so their trace ID cannot leak to the caller.
-    Convert catalogue tuples to lists before canonical JSON serialization for stable hashing.
+    Convert catalogue tuples to lists before canonical JSON serialisation for stable hashing.
     The `plat_` prefix distinguishes this token from surface `cap_` tokens and schema versions."""
     if problem_details_schema is None:
         problem_details_schema = ProblemDetails.model_json_schema()

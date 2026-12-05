@@ -112,7 +112,7 @@ class GraphReader(Protocol):
         """Returns facets per entity from one POST. Empty entities return `{}`.
 
         An entity without observations maps to `[]`. `needs_dates` adds each facet's
-        per-observation dates and values (`Facet.dates`); without it they are empty.
+        per-observation dates and values (`Facet.dates`). Without it they are empty.
         Transport errors raise `GraphReadError`. An expired absolute monotonic `deadline`
         raises `GraphDeadlineExceededError` before the request. Otherwise the absolute
         deadline bounds the httpx timeout.
@@ -127,7 +127,7 @@ class GraphReader(Protocol):
         needs_dates: bool = False,
         deadline: float | None = None,
     ) -> dict[str, dict[str, list[Facet]]]:
-        """Returns facets for each StatVar/entity pair in one POST.
+        """Returns facets for each `StatVar`/entity pair in one POST.
 
         Pairs without observations map to `[]`. Empty `stat_vars` or `entities`
         returns `{}`. `needs_dates` follows `variable_facets_batch`.
@@ -149,7 +149,7 @@ class GraphReader(Protocol):
     def entities_with_data_by_variable(
         self, variable_dcids: list[str], entity_dcids: list[str], *, deadline: float | None = None
     ) -> dict[str, list[str]]:
-        """Returns, per StatVar, the entities where it has admitted data, in `entity_dcids`
+        """Returns, per `StatVar`, the entities where it has admitted data, in `entity_dcids`
         order. Empty inputs return `{}` without a request. Transport errors raise
         `GraphReadError`. `deadline` follows `variable_facets_batch`'s absolute-time
         contract."""
@@ -180,7 +180,7 @@ class GraphReader(Protocol):
         deadline: float | None = None,
     ) -> SubjectPage:
         """Returns distinct subjects in first-occurrence order. `filters` narrows them
-        to nodes carrying the given value-bound arcs.
+        to nodes with the given value-bound arcs.
 
         A cursor remaining at the page bound raises `GraphReadError`. A stuck
         cursor raises `GraphNotAdvancingError`. `deadline` is one absolute

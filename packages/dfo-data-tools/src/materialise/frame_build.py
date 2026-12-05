@@ -2,7 +2,7 @@
 
 `build_frame` wraps `Frame.build`. The table functions call
 `build_frame_from_arrow` under the observation-table contract. Content-version
-minting lives in `content_version.py`, and FRAME1 serialisation in `formats.py`.
+minting is in `content_version.py`, and FRAME1 serialisation in `formats.py`.
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ from materialise.errors import MaterialisationUsageError, UpstreamResponseError
 RECIPE_UNIT_TYPE = canonical_frame_schema(derive_columns(()), recipe=True).field(UNIT_COLUMN).type
 """The `unit` column's type when some cell carries a recipe."""
 
-# Mirrors the grammar's internal StatVar prefix. `test_frame_build.py` checks it.
+# Mirrors the grammar's internal `StatVar` prefix. `test_frame_build.py` checks it.
 _STAT_VAR_REF_PREFIX = "dcid:"
 _MEASUREMENT_METHOD_COLUMN = "measurementMethod"
 
@@ -54,10 +54,10 @@ def build_frame(*, role_keys: Iterable[str], rows: Iterable[Mapping[str, object]
 
 @dataclass(frozen=True)
 class ParquetFrameChunks:
-    """A fresh pass over a canonical frame held as Parquet bytes, one `Frame` per row group, on
+    """A fresh pass over a canonical frame had as Parquet bytes, one `Frame` per row group, on
     each call. Each pass opens a new `ParquetFile` over a zero-copy `BufferReader`, so repeated
-    passes copy nothing and hold at most one row group's rows. Every `Frame` takes the frame's
-    own `unit` layout, the recipe layout when `recipe`, a cell of the frame carrying a recipe,
+    passes copy nothing and have at most one row group's rows. Every `Frame` takes the frame's
+    own `unit` layout, the recipe layout when `recipe`, a cell of the frame with a recipe,
     whatever layout the bytes hold (`widen_frame_table`). `column_chunks` reads one column other
     than `unit` without decoding the others."""
 
@@ -87,9 +87,9 @@ class ParquetFrameSink:
     """Writes each frame chunk as one row group of an in-memory Parquet file, which `finish`
     returns as the `ParquetFrameChunks` that reads it back chunk for chunk.
 
-    A chunk carries the recipe `unit` layout when one of its own cells carries a recipe, so a
+    A chunk includes the recipe `unit` layout when one of its cells includes a recipe, so a
     later chunk can need the layout an earlier one lacks. Every row group is written in the
-    recipe layout, which keeps every cell, and the frame's own layout is applied as it is read
+    recipe layout, which keeps every cell, and the frame's layout is applied as it is read
     back. The first chunk sets the shared columns. Durable storage happens only after a
     successful materialisation.
     """
@@ -226,7 +226,7 @@ def build_frame_from_table(
 ) -> Frame:
     """Builds from an observed-row table under `observation_schema`.
 
-    The frame carries the `reporting_organisation` column when `reporting_organisation` is
+    The frame includes the `reporting_organisation` column when `reporting_organisation` is
     true, and when it is `None` exactly when a row of `table` names its reporter
     (`names_reporters`), so a plain table's frame has no such column. Empty tables produce
     the same columns-only `Frame` as `build_frame`.
@@ -252,7 +252,7 @@ def build_frame_from_member_tables(
     """Builds one group `Frame` from each member's `(stat_var, table)` pair.
 
     Each table gets `_grammar_table`'s checks, then the tables are
-    concatenated before one `build_frame_from_arrow` call. The frame carries the
+    concatenated before one `build_frame_from_arrow` call. The frame includes the
     `reporting_organisation` column as `build_frame_from_table` decides it, over every
     member's rows. A caller building one frame in several chunks passes the decision, so
     every chunk has the same columns. Empty input yields a columns-only `Frame` with no rows.
@@ -298,7 +298,7 @@ def period_grains(frame: Frame) -> dict[str, str]:
 
 def fold_method_periods(held: dict[str, tuple[str, str]], frame: Frame) -> None:
     """Widens `held`, each `measurementMethod` mapped to the earliest and latest period its
-    rows hold, by `frame`'s rows. Rows with no method are left out. Periods compare as
+    rows have, by `frame`'s rows. Rows with no method are left out. Periods compare as
     strings, which orders the periods of one grain, as `columnar.continuation_mask` does."""
     table = frame.table
     if table.num_rows == 0:

@@ -1,13 +1,13 @@
 """The graph release format: bucket layout, part schemas, manifest, writer
 and reader.
 
-A release lives under `GRAPH_RELEASE_URI`:
+A release is under `GRAPH_RELEASE_URI`:
 
     parts/<sha256>.arrow | .json | .json.gz
     manifests/<release_id>.json
     format-<FORMAT>/current.json {"release_id": "...", "hold": null}
 
-A tabular part is an uncompressed Arrow IPC file holding one record batch,
+A tabular part is an uncompressed Arrow IPC file with one record batch,
 sorted by the part's key, with dictionary key columns whose dictionaries are
 sorted. `series` and `edges` are written one file per provenance and split
 on `variable_measured` or `subject_id` boundaries at `MAX_ROWS`. A file's
@@ -20,12 +20,12 @@ null, so a new column, part or manifest field ships without a format change.
 A changed type, key, sort order or mask definition, a removed part, or a
 field a reader newly requires bumps `FORMAT`. Format 3 requires `types` on
 every code index party row. Format 4 keys a code index dataset row by `id`,
-lists the datasets of a StatVar row under `datasets`, and requires a `members` list on every
+lists the datasets of a `StatVar` row under `datasets`, and requires a `members` list on every
 code index dataset row. Format 5 lists a code index declaration's defaults in order under
-`defaults`, where format 4 carries one `default`. Format 6 requires the `entities` part
+`defaults`, where format 4 includes one `default`. Format 6 requires the `entities` part
 (`graph_release.entities`) and an `alternateName` list on every `base_parties` row.
 
-`write_part` and `write_blob_part` stage files locally and upload nothing;
+`write_part` and `write_blob_part` stage files locally and upload nothing.
 `graph_release.publish` is the only code that writes to the bucket.
 """
 
@@ -304,7 +304,7 @@ def compute_release_id(
 ) -> str:
     """The SHA-256 of the sorted part hashes, the import execution id, the
     serving revision and the format. Rebuilding one import against one mixer
-    revision gives one id; the read timestamp and gate results stay out."""
+    revision gives one id. The read timestamp and gate results stay out."""
     payload = {
         "dc_serving_revision": dc_serving_revision,
         "format": format_version,
@@ -484,9 +484,9 @@ def write_part(
     """Encodes, sorts and splits `table` per the format rules and writes each
     file to `staging_dir` as `<sha256>.arrow`.
 
-    `table` holds the part's columns in any order, strings either plain or
-    dictionary-encoded; an optional column may be left out. `series` and
-    `edges` take one provenance per call, and an `edges` table must hold
+    `table` has the part's columns in any order, strings either plain or
+    dictionary-encoded. An optional column may be left out. `series` and
+    `edges` take one provenance per call, and an `edges` table must have
     only that provenance. Raises `ValueError` for an unknown part, a layer
     that is not the part's, an unknown or missing column, or a null in a
     non-nullable column.
@@ -536,7 +536,7 @@ def write_part(
 
 
 def conform_part(table: pa.Table, *, name: str) -> pa.Table:
-    """`table` as tabular part `name` holds it: columns in schema order and
+    """`table` as tabular part `name` has it: columns in schema order and
     type, dictionary columns with sorted dictionaries, rows sorted by the
     key. An optional column may be left out. Raises `ValueError` for an
     unknown part, an unknown or missing column, or a null in a non-nullable
@@ -598,7 +598,7 @@ def _sorted_union(arrays: Sequence[pa.DictionaryArray]) -> pa.Array:
 
 
 def _onto(array: pa.DictionaryArray, dictionary: pa.Array) -> pa.DictionaryArray:
-    """`array` over `dictionary`, which holds every value of its own, by its indices."""
+    """`array` over `dictionary`, which has every value of its own, by its indices."""
     indices = pc.take(pc.index_in(array.dictionary, value_set=dictionary), array.indices)
     return pa.DictionaryArray.from_arrays(indices.cast(pa.int32()), dictionary)
 
@@ -684,7 +684,7 @@ def _dictionary(column: pa.ChunkedArray) -> pa.DictionaryArray:
 
 
 def _encode_dictionaries(table: pa.Table) -> pa.Table:
-    """Re-encodes each dictionary column so its dictionary holds only the
+    """Re-encodes each dictionary column so its dictionary has only the
     values `table` uses."""
     columns = [
         _sorted_dictionary(column.combine_chunks())

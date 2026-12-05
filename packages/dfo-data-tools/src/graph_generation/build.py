@@ -1,5 +1,5 @@
 """Build `GraphGeneration` from environment settings. Fixed token overrides Cloud Run.
-Every stamp carries the build id of the origin catalogue the calling request is bound to.
+Every stamp includes the build id of the origin catalogue the calling request is bound to.
 
 The shared singleton calls this builder. Tests inject a source into `GraphGeneration` directly."""
 

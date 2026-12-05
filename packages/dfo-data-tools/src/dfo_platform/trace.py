@@ -1,7 +1,7 @@
 """Request trace IDs shared by diagnostics, problem bodies, SSE `done` events, and logs.
 
-Two `ContextVar`s carry per-request IDs from app middleware to exception
-handlers, response helpers, and log records: the platform's own minted trace
+Two `ContextVar`s include per-request IDs from app middleware to exception
+handlers, response helpers, and log records: the platform's minted trace
 ID, and the Cloud Trace ID the load balancer sent with the request.
 """
 
@@ -60,7 +60,7 @@ def cloud_trace_id_from_headers(headers: Mapping[str, str]) -> str | None:
 
     Cloud Run's front end sets both headers on every request. `headers` must
     look up names case-insensitively, as Starlette's `Headers` does. Returns
-    `None` when neither header carries a well-formed, non-zero trace ID.
+    `None` when neither header includes a well-formed, non-zero trace ID.
     """
     candidates = (
         (headers.get("x-cloud-trace-context"), _CLOUD_TRACE_CONTEXT_RE),

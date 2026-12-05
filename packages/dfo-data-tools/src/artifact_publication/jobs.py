@@ -67,7 +67,7 @@ class AliasOnlySettings(BaseSettings):
 class BigQueryReader(Protocol):
     """Runs SQL to completion and returns rows as plain dictionaries:
     `query` all at once, `stream` as the result's pages arrive, so a caller
-    that keeps less than each row holds one page of rows at a time."""
+    that keeps less than each row has one page of rows at a time."""
 
     def query(self, sql: str) -> list[dict[str, Any]]: ...
 
@@ -112,7 +112,7 @@ _NEWEST_FIRST = "ORDER BY CreationTimestamp DESC, WorkflowExecutionID DESC LIMIT
 @dataclass(frozen=True, slots=True)
 class Ingestion:
     """The successful `IngestionHistory` row a build read, its creation time
-    as `str` of the UTC `datetime`. Two artifacts built from one ingestion record equal
+    as `str` of the UTC `datetime`. Two artefacts built from one ingestion record equal
     values, so a reader can tell whether a pair it loaded agree."""
 
     workflow_execution_id: str
@@ -223,7 +223,7 @@ class ImportKey:
 
     @property
     def buildable(self) -> bool:
-        """`False` while the lock is held or the newest row is not the newest
+        """`False` while the lock is active or the newest row is not the newest
         success, because the database could then hold part of an import."""
         return self.lock_owner is None and self.newest == self.newest_success
 
@@ -290,7 +290,7 @@ def emit(event: str, file: TextIO | None = None, /, **fields: object) -> None:
     """One structured JSON line to `file`, stdout by default. Cloud Logging's
     agent parses a JSON-formatted stdout or stderr line from a Cloud Run Job
     into `jsonPayload`, so alerts can match `jsonPayload.event`. A task whose
-    stdout carries its output passes `sys.stderr`. `file` is positional, so
+    stdout includes its output passes `sys.stderr`. `file` is positional, so
     every keyword stays a field of the line."""
     payload = {"event": event, "severity": "INFO", **fields}
     print(json.dumps(payload, sort_keys=True, default=str), file=file)
@@ -387,7 +387,7 @@ def unpublished_seconds(root: str, *, state_file: str, stamp: str, now: float) -
     """How long `stamp` has gone unpublished, tracked in `state_file` at `root`.
 
     The first call for a stamp records `now` and returns 0. A new stamp
-    starts its own clock. Call it only while the published stamp differs
+    starts its clock. Call it only while the published stamp differs
     from `stamp`.
     """
     uri = join_uri(root, state_file)
@@ -401,7 +401,7 @@ def unpublished_seconds(root: str, *, state_file: str, stamp: str, now: float) -
 
 def tracked_stamp(root: str, *, state_file: str) -> str | None:
     """The stamp `unpublished_seconds` last started a clock for in
-    `state_file` at `root`, or `None`. A run that cannot compute its own
+    `state_file` at `root`, or `None`. A run that cannot compute its
     stamp, such as one that finds `IngestionLock` held, reads it to check
     the stamp the last run saw."""
     state = _read_state(join_uri(root, state_file))
@@ -425,7 +425,7 @@ def acquire_lease(
     root: str, *, build_id: str, ttl_seconds: float, now: Callable[[], float] = time.time
 ) -> Lease | None:
     """Takes the create-only lease object `lease.json` at `root`, or returns
-    `None` when another build holds it.
+    `None` when another build has it.
 
     A lease whose `expires_at` has passed, or one that does not parse, is
     reclaimed by a write conditional on its version token, so two runs
@@ -449,7 +449,7 @@ def acquire_lease(
     )
     if not write_uri_bytes_if_unchanged(uri, payload, expected_generation=expected):
         return None
-    # Release needs this write's own token, which the conditional write does not return.
+    # Release needs this write's token, which the conditional write does not return.
     written = read_uri_bytes_and_generation(uri)
     if written is None or written[0] != payload:
         return None

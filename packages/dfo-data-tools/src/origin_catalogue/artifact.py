@@ -1,7 +1,7 @@
 """Writes and reads a published origin catalogue build.
 
 The catalogue job encodes `CatalogueTables` with `encode_build` and publishes
-them with `publish_build`; dfo-apis loads the published build with
+them with `publish_build`. Dfo-apis loads the published build with
 `load_catalogue`. Small tables are JSON and large ones Parquet:
 
 - `provenances.json`: one object per admitted provenance (about 160), with
@@ -12,8 +12,8 @@ them with `publish_build`; dfo-apis loads the published build with
   provenances holding it) and `places`, a little-endian bitset over the scan
   places, `ceil(len(scan_places) / 8)` bytes wide (up to about 160,000 rows).
 - `provenance_places.parquet`: `provenance` and `places`, the scan places
-  where the provenance holds a base variable, as the same bitset (one row
-  per base provenance holding a base variable, about 150).
+  where the provenance has a base variable, as the same bitset (one row
+  per base provenance with a base variable, about 150).
 - `withheld_variables.parquet`: one `variable` column, the variables with
   data at a scan place under a provenance neither admitted nor DFO's, and
   none under an admitted base provenance.
@@ -33,7 +33,7 @@ them with `publish_build`; dfo-apis loads the published build with
   variable that stands for it, null where none does
   (`origin_catalogue.successors`).
 - `manifest.json`: `CatalogueManifest`, written last, so a build directory
-  holding one is complete. It records the SHA-256 of every other file, and
+  with one is complete. It records the SHA-256 of every other file, and
   the loader refuses a file whose bytes do not match, so a file from another
   build or edited by hand never loads beside the others.
 
@@ -46,20 +46,20 @@ The UN tables (`un_mirror.UnMirror`) are five more files, which
   answer `node_arcs_batch` for a UN variable, and with it every fact shape
   derivation reads from the arcs: the five-tuple, the constraint properties
   and values, `observationProperties`, the name and `typeOf`. The rows of
-  one `series` are the members a UN series shape takes its slot keys from.
+  one `series` are the members a UN indicator shape takes its slot keys from.
 - `un_arcs.parquet`: one row per distinct arc target (`un_mirror.UnArc`):
   `property`, the target's `dcid` or literal `value`, its `name` and its
   `types`. A row's `name` answers `node_labels_batch` for a constraint
-  property, a constraint value and a series.
+  property, a constraint value and an indicator.
 - `un_excluded_variables.parquet`: `variable` and `series`, every member
-  variable of a series the registry excludes. Admission refuses these whole
+  variable of an indicator the registry excludes. Admission refuses these whole
   dcids. They have no row in `un_variables.parquet`.
 - `un_topics.parquet`: `topic` and `leaves`, each UN topic under
   `undata/topic/Root` and the admitted variables the topic walk reaches from
   it, in walk order. It answers the topic expansion of a UN topic.
-- `un_mirror.json`: `exclusions`, each excluded series and the DFO
+- `un_mirror.json`: `exclusions`, each excluded indicator and the DFO
   provenance its registry entry names, `series_names`, each excluded
-  series and its name, and `agencies`, each agency's
+  indicator and its name, and `agencies`, each agency's
   `UnAgencyCounts` by id segment.
 
 The arc tables (`arc_tables.ArcTables`) are five more files, in the UN
@@ -67,7 +67,7 @@ tables' shape:
 
 - `dfo_arcs.parquet`, `base_arcs.parquet`, `schema_arcs.parquet` and
   `walk_arcs.parquet`: one row per node, `node` and `arcs`, row numbers into
-  `arc_targets.parquet`. An empty `arcs` holds the node empty. The first two
+  `arc_targets.parquet`. An empty `arcs` has the node empty. The first two
   hold listed DFO and base variables, the third the schema nodes their arcs
   depend on, and the fourth the subjects of the walk pages none of the three
   holds, with the denominators their arcs name.
@@ -75,18 +75,18 @@ tables' shape:
   of `un_arcs.parquet` and `label`, the label of the node the row names
   (`ArcTables.labels`), null for a literal and for a node with no name.
 
-`walk_pages.parquet` holds the walk pages (`arc_tables.WalkPages`): one row
+`walk_pages.parquet` has the walk pages (`arc_tables.WalkPages`): one row
 per stored walk request, `dcid`, `property` and `filters` (a list of
 `property` and `value` pairs sorted by property) as
 `statvar_members.reverse.reverse_request` forms them, `subjects` in the
 graph's order, `truncated` and `cap`. Every subject of a page that is not a UN
-dcid is held by an arc table.
+dcid is stored by an arc table.
 
-`families.parquet` holds the family tables (`families.FamilyTables`), which
+`families.parquet` has the family tables (`families.FamilyTables`), which
 `encode_build` computes from the arc tables and the UN tables: one row per
 five-tuple family and role class (`families.FamilyKey`, one column per field)
 of the `dfo` and `base` variables, `un` false, and one per family of the
-admitted UN variables, `un` true. Each row carries `members`, the member
+admitted UN variables, `un` true. Each row includes `members`, the member
 dcids in table order, `properties` and `values`, each constraint property the members assert
 and the distinct values they assert for it, `shared`, the properties every
 member asserts at one value, and `total` and `total_name`, the family total
@@ -553,9 +553,9 @@ def _checked_walk_bytes(files: Mapping[str, bytes], pages: WalkPages, *, label: 
 
 
 def _check_walk_pages(arcs: ArcTables, pages: WalkPages, *, label: str) -> None:
-    """Refuses walk pages naming a subject no arc table holds, a UN dcid aside, which would
-    read live where the build promises the tables hold it, and a `walk` table node that is
-    neither a page's subject nor a walk subject's denominator. The `walk` table may hold
+    """Refuses walk pages naming a subject no arc table has, a UN dcid aside, which would
+    read live where the build promises the tables have it, and a `walk` table node that is
+    neither a page's subject nor a walk subject's denominator. The `walk` table may have
     withheld variables, which `_check_arc_scope` refuses in `dfo` and `base`, since it stays
     out of the family summaries."""
     named: set[str] = set()
@@ -590,9 +590,9 @@ def _check_arc_scope(tables: CatalogueTables, arcs: ArcTables, *, label: str) ->
     """Refuses arc tables that disagree with the variables the build lists.
 
     A `dfo` node with arcs must be a listed DFO variable, and an empty one a node the
-    build does not list: the `dfo` table holds empty each resolver-index subject the graph
+    build does not list: the `dfo` table has empty each resolver-index subject the graph
     has no node for (`origin_catalogue.arc_reads.read_catalogue_arcs`), which routes as a
-    confirmed absence. The `base` table holds the listed base variables, each DFO variable
+    confirmed absence. The `base` table has the listed base variables, each DFO variable
     whose node is base Data Commons', such as `Count_Person`, and each base node a
     resolver index names, so a `base` node may be any node admission admits. A `dfo` or
     `base` node must not be one admission refuses, a withheld variable that is not DFO's,
@@ -1026,19 +1026,19 @@ def load_catalogue(
     with the manifest's counts, UN tables whose row counts or agency counts
     disagree with the manifest's, a file whose SHA-256 the manifest does not
     record, arc tables whose row counts disagree with the manifest's, that hold
-    a node outside their scope or that hold no row for a listed variable
+    a node outside their scope or that have no row for a listed variable
     (`_check_arc_scope`), tables breaking
     `CatalogueTables`', `UnMirror`'s or `ArcTables`' invariants, family
     tables `decode_family_tables` refuses or whose row counts disagree with the
     manifest's, walk pages `decode_walk_pages` refuses, whose row counts disagree
-    with the manifest's or that name a subject no arc table holds
+    with the manifest's or that name a subject no arc table has
     (`_check_walk_pages`), and a successor the UN tables do not admit. Refuses with
     `CatalogueTooLargeError`, before reading any table, a build whose
     `resident_bytes`, `un_mirror.resident_bytes`, `arc_tables.resident_bytes`,
     `families.resident_bytes` and `walk_pages.resident_bytes` together exceed
     `max_resident_bytes`.
 
-    The snapshot's walk pages carry the manifest's `ingestion`. The snapshot also
+    The snapshot's walk pages include the manifest's `ingestion`. The snapshot also
     summarises the base arc table alone (`CatalogueSnapshot.base_families`), which
     `max_resident_bytes` does not count.
     """
@@ -1212,13 +1212,13 @@ def read_build_un_tables(build_uri: str) -> BuildUnTables:
     the empty `licence` format 4 added to every row, which a UN row decodes
     to whether or not its build wrote one. The entries of
     `dataset_facts.json` and `source_documentation.json` keyed by a UN row's
-    entry ref are read too. A build before format 7 holds none for its UN
-    entries and may lack either file, so it reads as holding none. Refuses, with
+    entry ref are read too. A build before format 7 has none for its UN
+    entries and may lack either file, so it reads as with none. Refuses, with
     `CatalogueArtifactError`, a missing or malformed file, a build of format
     7 or later lacking either facts file or a record in it for a UN row's
-    entry, and a build of format 7 or later holding any file it reads whose
+    entry, and a build of format 7 or later with any file it reads whose
     SHA-256 differs from the manifest's, UN tables breaking
-    `UnMirror`'s invariants or holding a variable no agency's id prefix
+    `UnMirror`'s invariants or with a variable no agency's id prefix
     starts, and UN tables whose row counts or agency counts disagree with the
     manifest's."""
     uri = join_uri(build_uri, MANIFEST_FILE)
@@ -1319,7 +1319,7 @@ def _un_entries(
     """The items of the JSON list file `logical` whose `ref` is in `refs`, so
     the current format's decoder reads them whatever the format of the
     file's other items. When `required`, refuses a build without the file or
-    without an item for each ref; otherwise a missing file reads as empty."""
+    without an item for each ref. Otherwise a missing file reads as empty."""
     if logical not in files and not required:
         return []
     entries = [item for item in json.loads(read(logical)) if item["ref"] in refs]
@@ -1376,7 +1376,7 @@ def _walk_pages_from(
 def decode_walk_pages(
     files: Mapping[str, bytes], *, label: str, ingestion: Ingestion | None = None
 ) -> WalkPages:
-    """Decodes the walk page file, keyed by its standard file name, into pages carrying
+    """Decodes the walk page file, keyed by its standard file name, into pages including
     `ingestion`. Pages share one string per distinct subject. Refuses a request twice, a
     filter property twice in one request, a page longer than its cap, and nulls."""
     try:
@@ -1529,10 +1529,10 @@ def decode_arc_tables(files: Mapping[str, bytes], *, label: str) -> ArcTables:
 
 def decode_un_mirror(files: Mapping[str, bytes], *, label: str) -> UnMirror:
     """Decodes the UN table files, keyed by their standard file names. Rows
-    share one `UnArc` per arc row and one string per property, type, series
+    share one `UnArc` per arc row and one string per property, type, indicator
     and variable, so the tables' memory scales with their distinct values.
     Each file is decoded `_UN_DECODE_ROWS` rows at a time, so the lists that
-    exist only while decoding hold one batch."""
+    exist only while decoding have one batch."""
     try:
         properties: dict[str, str] = {}
         types: dict[str, str] = {}

@@ -83,7 +83,7 @@ def _relation_to_binding(source: ConceptRelation, target: ConceptRelation) -> Co
 
 
 class DuplicateDcid(ValueError):
-    """Two rows -- code or StatVar -- in the same index share one dcid, or
+    """Two rows -- code or `StatVar` -- in the same index share one dcid, or
     two code rows in the same code system share one code string."""
 
 
@@ -97,13 +97,13 @@ class CyclicParent(ValueError):
 
 class UnknownPartyParent(ValueError):
     """A party row's `parent` names no party row of the index. The export writes only a parent
-    the index holds (`PartyRow.parent`), so the chain `CodeIndex.party_ancestors` walks and the
+    the index has (`PartyRow.parent`), so the chain `CodeIndex.party_ancestors` walks and the
     types a reader checks on it stay inside `parties`."""
 
 
 class CrossSystemParent(ValueError):
     """A code row's `parent` names a row in a different `code_system`.
-    `specializationOf` orders one code system's own codes, so a parent from
+    `specializationOf` orders one code system's codes, so a parent from
     another system would walk `descendants`/`covering_roots` outside the
     vocabulary and roll that other system's members up as this one's
     siblings."""
@@ -134,7 +134,7 @@ _UNCODED_KEY = "\U0010ffff"
 
 def code_order(row: CodeRow) -> tuple[str, str]:
     """The order of one system's code rows: by `CodeRow.code` as a string, then the rows with
-    no code by dcid. A system whose rows carry no code orders by dcid alone."""
+    no code by dcid. A system whose rows have no code orders by dcid alone."""
     return (_UNCODED_KEY if row.code is None else row.code, row.dcid)
 
 
@@ -200,14 +200,14 @@ class IndexFamily:
     """The rows of one five-tuple that one property set describes, and the datasets
     publishing them.
 
-    The datasets publishing a five-tuple form one family when their rows there carry the same
+    The datasets publishing a five-tuple form one family when their rows there include the same
     constraint properties (`properties`, the union over each dataset's rows), and separate
     families when they do not: the CRS and DAC1 both publish ODA disbursements, under
     `crs*` and `dac1AidType` codes, and so are two families. A family is what an election
     elects among (`code_index.members.elect_dataset`), what a Search shape is built from,
     and what an identity's named dataset or slot keys select
     (`code_index.members.query_family`). A row no dataset publishes joins the one family
-    whose properties hold its own, else a family of its own with no dataset."""
+    whose properties have its own, else a family of its own with no dataset."""
 
     five_tuple: FiveTuple
     properties: frozenset[str]
@@ -221,7 +221,7 @@ class IndexFamily:
     """The distinct constraint-property sets of `rows`."""
 
     def covers(self, keys: AbstractSet[str]) -> bool:
-        """Whether `keys` holds every constraint property of one of the family's rows."""
+        """Whether `keys` has every constraint property of one of the family's rows."""
         return any(row_keys <= keys for row_keys in self.key_sets)
 
 
@@ -284,7 +284,7 @@ def _dataset_pins(
     statvars: Iterable[StatVarRow], code_systems: Iterable[str]
 ) -> dict[tuple[str, FiveTuple], dict[str, str]]:
     """Maps each dataset and five-tuple it publishes to the code-system properties that
-    every one of the dataset's rows of the five-tuple carries with one value, and that
+    every one of the dataset's rows of the five-tuple includes with one value, and that
     value. Measure axes are not declared code systems, so no measure axis is pinned."""
     rows_by_key: dict[tuple[str, FiveTuple], list[StatVarRow]] = defaultdict(list)
     for row in statvars:
@@ -320,7 +320,7 @@ def _enrichment_digest(parties: Iterable[PartyRow]) -> str:
     The markers are in it, windows included, because a whole total's frame cell depends on the
     row's dataset and on whether its year falls inside the window, and the dataset kinds
     because a party's kind and class cells depend on the row's dataset. The publications are
-    in it because they decide which kind or marker a reader takes and which roles can hold a
+    in it because they decide which kind or marker a reader takes and which roles can have a
     total (`PartyRow.publishes`), and the composites' tables and bound totals because a
     composite provenance reads its kinds and markers through them. The parent is in it
     because a bound party reads its descendants' rows (`CodeIndex.party_closure`)."""
@@ -434,7 +434,7 @@ class CandidateCodes:
 
 def fold_word(word: str) -> str:
     """`word` casefolded, less one trailing "s" when it is longer than two letters.
-    Candidate retrieval applies this one plural allowance to query words and code text
+    Candidate retrieval applies this one plural limit to query words and code text
     alike."""
     folded = word.casefold()
     return folded[:-1] if len(folded) > 2 and folded.endswith("s") else folded
@@ -856,8 +856,8 @@ class CodeIndex:
         self._words_by_code = {dcid: frozenset(words) for dcid, words in words_by_code.items()}
 
         # A row's provenance reads as its declared dataset (`dataset_of`), so two members of
-        # one dataset holding a code are one holder and every source-code read names the
-        # dataset id the rows and facets of an answer carry.
+        # one dataset with a code are one holder and every source-code read names the
+        # dataset id the rows and facets of an answer include.
         members_by_source_code: dict[str, dict[str, set[str]]] = defaultdict(
             lambda: defaultdict(set)
         )
@@ -889,7 +889,7 @@ class CodeIndex:
     # --- Lookup ---
 
     def implied_values_of(self, population_type: str, measured_property: str) -> Mapping[str, str]:
-        """Each property mapped to the value the headline series of the measure
+        """Each property mapped to the value the headline indicator of the measure
         (`population_type`, `measured_property`) already means (`implied_values`). Empty
         for a measure that declares none."""
         return self._implied_by_measure.get((population_type, measured_property), _NO_IMPLIED)
@@ -898,7 +898,7 @@ class CodeIndex:
         """Each dataset mapped to the (property, value) pairs it states partly on `five_tuple`:
         the ones it declares (`partly_stated_values`) where one of its rows on the five-tuple
         states the value and another states nothing on the property. A five-tuple where every
-        row of the dataset states the property, or none states the value, holds none. Empty
+        row of the dataset states the property, or none states the value, has none. Empty
         for a five-tuple no declaring dataset states a value partly on."""
         return MappingProxyType(self._partly_stated_by_five_tuple.get(five_tuple, {}))
 
@@ -906,18 +906,18 @@ class CodeIndex:
         """The family of `five_tuple` that constraint properties `keys` select: the one
         family one of whose rows declares only properties among `keys`. When several or
         none have such a row, it is the one of those, or of all families, whose properties
-        hold every key and are fewest: a family whose properties extend another's is told
-        apart from it by the keys the extension adds. The constraint properties of a StatVar
-        the index does not hold and a shape's slot properties select their family through
+        have every key and are fewest: a family whose properties extend another's is told
+        apart from it by the keys the extension adds. The constraint properties of a `StatVar`
+        the index does not have and a shape's slot properties select their family through
         this method; an index row's family is `family_by_dcid`, and an identity's is
         `code_index.members.query_family`, which reads the dataset it names and which of
         its slots it binds. Whether `keys` cover a row of the family, so that the index
         decides membership, is `IndexFamily.covers`.
 
-        `None` when no family of `five_tuple` is selected, as for a debt series beside CRS
+        `None` when no family of `five_tuple` is selected, as for a debt indicator beside CRS
         flows, whose keys neither cover a CRS row nor lie among the CRS properties, and
-        when `keys` fit two families neither of whose properties hold the other's: no
-        StatVar carries both families' codes, so such keys name no population the index
+        when `keys` fit two families neither of whose properties have the other's: no
+        `StatVar` includes both families' codes, so such keys name no population the index
         describes, and the graph walk resolves them."""
         families = self.families_by_five_tuple.get(five_tuple, ())
         covered = [family for family in families if family.covers(keys)]
@@ -935,9 +935,9 @@ class CodeIndex:
         self, five_tuple: FiveTuple, measure_values: Mapping[str, str]
     ) -> tuple[IndexFamily, ...]:
         """The families of `five_tuple` that a dataset which is not opt-in publishes
-        (`DatasetDeclaration.opt_in`), and one of whose rows holds every property value of
+        (`DatasetDeclaration.opt_in`), and one of whose rows has every property value of
         `measure_values`, in serving order. On the CRS flows' five-tuple, gross disbursements
-        (`financialFlowType` Disbursement, `nettingBasis` Gross) are held by the CRS, DAC1,
+        (`financialFlowType` Disbursement, `nettingBasis` Gross) are stored by the CRS, DAC1,
         DAC2a and DAC2b families and not by IATI's, which is opt-in. A family whose rows all
         state another value, or none, on one of the properties is left out. Empty for a
         five-tuple no such family publishes. The result is built once per five-tuple and
@@ -958,7 +958,7 @@ class CodeIndex:
 
     def dataset_of(self, provenance: str) -> str:
         """The id of the declared dataset `provenance` is a member of, or `provenance` itself
-        when no declared dataset holds it. A plain table is its own sole member. A Dataset
+        when no declared dataset has it. A plain table is its sole member. A Dataset
         node's members are the provenances that are part of it (`provenances_of`)."""
         return self._dataset_by_provenance.get(provenance, provenance)
 
@@ -968,7 +968,7 @@ class CodeIndex:
         return self._provenances_by_dataset.get(dataset, (dataset,))
 
     def code_by_dcid(self, dcid: str) -> CodeRow | None:
-        """The code row for `dcid`, or `None` if this index holds no such
+        """The code row for `dcid`, or `None` if this index has no such
         row."""
         return self._codes_by_dcid.get(dcid)
 
@@ -978,7 +978,7 @@ class CodeIndex:
 
     def system_of_code(self, dcid: str) -> str | None:
         """The graph id of the system the code `dcid` belongs to (its declaration's
-        `enum_dcid`), or `None` when this index holds no such code or its system declares no
+        `enum_dcid`), or `None` when this index has no such code or its system declares no
         graph id."""
         row = self._codes_by_dcid.get(dcid)
         declaration = self.declarations.get(row.code_system) if row is not None else None
@@ -1022,9 +1022,9 @@ class CodeIndex:
         and Development Office files under `country/GBR`, the UK reads the office.
 
         `(dcid,)` where `datasets` publish no such descendant there, as on the CRS, which
-        lists no agency, and where `dcid` is a total or a residual there: a total already
-        holds its members (the World Bank Group beside IDA in DAC2a), and a descendant total
-        or residual would count its own members again. Each party names one row, so the
+        does not list any agency, and where `dcid` is a total or a residual there: a total already
+        has its members (the World Bank Group beside IDA in DAC2a), and a descendant total
+        or residual would count its members again. Each party names one row, so the
         closure's rows are disjoint. Search's place settling
         (`place_roles.assign_named_places`) reads a bound party through it."""
         row = self.parties.get(dcid)
@@ -1055,7 +1055,7 @@ class CodeIndex:
         )
 
     def declared_role_noun(self, datasets: Collection[str], axis: RoleAxis) -> str:
-        """The noun of the role the StatVars of `datasets` declare on `axis`
+        """The noun of the role the statistical variables of `datasets` declare on `axis`
         (`dfo_platform.columns.role_noun`): "agency" for IATI's `financingExtender`.
         `UNKNOWN_ROLE_NOUN` where they declare no role there or more than one."""
         roles = {
@@ -1072,13 +1072,13 @@ class CodeIndex:
         return self._whole_sets_by_phrase.get(fold_text(phrase))
 
     def statvar_by_dcid(self, dcid: str) -> StatVarRow | None:
-        """The StatVar row for `dcid`, from `statvars` or `listed_statvars`, or `None` if
-        this index holds no such row."""
+        """The `StatVar` row for `dcid`, from `statvars` or `listed_statvars`, or `None` if
+        this index has no such row."""
         return self._statvars_by_dcid.get(dcid)
 
     def statvar_provenances(self, dcids: Iterable[str]) -> frozenset[str]:
-        """The provenances that publish the StatVars `dcids` (`StatVarRow.datasets`), the
-        datasets a reader of them serves. A StatVar this index does not list adds none."""
+        """The provenances that publish the statistical variables `dcids` (`StatVarRow.datasets`), the
+        datasets a reader of them serves. A `StatVar` this index does not list adds none."""
         return frozenset(
             provenance
             for dcid in dcids
@@ -1088,13 +1088,13 @@ class CodeIndex:
 
     def code_by_code(self, code_system: str, code: str) -> CodeRow | None:
         """Returns the row for `code` in `code_system`. Code strings may recur across systems,
-        so pass both fields to identify the row. A system whose rows carry no code
+        so pass both fields to identify the row. A system whose rows have no code
         (`CodeRow.code`) returns `None` for every code."""
         return self._codes_by_system_code.get((code_system, code))
 
     def codes_by_text(self, text: str) -> tuple[CodeRow, ...]:
         """Every code row whose label or synonym equals `text` under `fold_text`, across
-        every code system this index carries, in index order. A row appears once, however
+        every code system this index includes, in index order. A row appears once, however
         many of its texts match, and the same text naming codes in different systems returns
         more than one row. The caller disambiguates. This method performs lookup only."""
         return self._codes_by_text.get(fold_text(text), ())
@@ -1102,7 +1102,7 @@ class CodeIndex:
     def codes_by_tokens(self, tokens: Sequence[Token]) -> tuple[CodeRow, ...]:
         """Every code row whose label or synonym matches the query span `tokens`
         (`code_index.tokens`). The words are equal casefolded, and each separator the span
-        holds sits where the text holds it. A row appears once, whichever of its texts
+        holds sits where the text has it. A row appears once, whichever of its texts
         match, and rows of several systems are all returned."""
         return self._codes_by_tokens.get(tokens)
 
@@ -1115,7 +1115,7 @@ class CodeIndex:
         seeds: Sequence[str] = (),
     ) -> CandidateCodes:
         """The candidate menu (`CandidateCodes`) of a phrase whose `words` no code reads. It
-        holds the codes of `code_systems` whose label or synonyms share one of `words`, its
+        has the codes of `code_systems` whose label or synonyms share one of `words`, its
         hits, and the relatives of each.
 
         A word of a code's texts matches a query word when the two are equal casefolded,
@@ -1123,12 +1123,12 @@ class CodeIndex:
         a code sharing at least one of `words`. Hits rank by how many of `words` and
         `context` (the words of the code terms beside the phrase) their texts share, then
         by how rare the shared words are (the sum, over the shared words, of one over the
-        number of codes whose texts hold the word), then by dcid, and the first
+        number of codes whose texts have the word), then by dcid, and the first
         `CANDIDATE_HITS` stay. The menu lists those hits, then `seeds` (the codes the terms
         beside the phrase name), then the ancestors of each hit and seed, nearest first,
         and its children, in index order, each code once and at most `CANDIDATE_LIMIT` of
         them. Empty when no code of `code_systems` shares one of `words`. "maternal"
-        shares no CRS purpose's text, while "contraceptive" shares 13030's synonym
+        does not share any CRS purpose's text, while "contraceptive" shares 13030's synonym
         "contraceptive delivery".
         """
         asked = {fold_word(word) for word in words}
@@ -1162,7 +1162,7 @@ class CodeIndex:
         return CandidateCodes(hits=tuple(hits), codes=tuple(menu)[:CANDIDATE_LIMIT])
 
     def names_word(self, word: str) -> bool:
-        """Whether the label or a synonym of some code holds `word`, compared as
+        """Whether the label or a synonym of some code has `word`, compared as
         `candidate_codes` compares it (`fold_word`). "malaria" is such a word
         (CRS 12262, "Malaria control")."""
         return fold_word(word) in self._codes_by_word
@@ -1177,32 +1177,32 @@ class CodeIndex:
     # --- Source codes ---
 
     def source_code_members(self, code: str) -> Mapping[str, tuple[str, ...]]:
-        """The StatVars the series code `code` names, by the dataset holding it (`dataset_of`
+        """The statistical variables the indicator code `code` names, by the dataset with it (`dataset_of`
         of each provenance holding it, so a declared dataset's members holding it are one
         holder), each sorted, and datasets in order. `code` compares upper-cased. Empty when
-        no provenance holds the code."""
+        no provenance has the code."""
         return self._members_by_source_code.get(code.upper(), MappingProxyType({}))
 
     def source_codes_of(self, dcid: str) -> tuple[tuple[str, str], ...]:
-        """The `(dataset, code)` pairs naming the StatVar `dcid`, each holder read as its
-        dataset (`dataset_of`), sorted. Empty for a StatVar no code names."""
+        """The `(dataset, code)` pairs naming the `StatVar` `dcid`, each holder read as its
+        dataset (`dataset_of`), sorted. Empty for a `StatVar` no code names."""
         return self._source_codes_by_dcid.get(dcid, ())
 
     def source_code_unit(self, provenance: str, code: str) -> UnitPin | None:
-        """The unit the series code `code` names under `provenance` (`SourceCodeRow.unit`): a
+        """The unit the indicator code `code` names under `provenance` (`SourceCodeRow.unit`): a
         unit dcid or a `NationalCurrency`. A member provenance reads as its dataset
         (`dataset_of`), as `shared_codes` reads it. `code` compares upper-cased. `None` for a
-        code that pins no unit and for one the dataset does not hold."""
+        code that pins no unit and for one the dataset does not have."""
         return self._units_by_source_code.get((self.dataset_of(provenance), code.upper()))
 
     def shared_codes(self, provenance: str, code: str) -> tuple[str, ...]:
-        """The other codes the dataset `provenance` gives a StatVar the code `code` names
+        """The other codes the dataset `provenance` gives a `StatVar` the code `code` names
         there, sorted, across every member of the dataset (`source_code_members`). Such a
-        StatVar answers either code, so it cannot stand for `code` alone. IDS gives one
-        net-flow StatVar both `DT.NFL.IMFC.CD` and `DT.NFL.MIDA.CD`. `code` compares
-        upper-cased. Empty for a code no StatVar shares, and for one the dataset does not
+        `StatVar` answers either code, so it cannot stand for `code` alone. IDS gives one
+        net-flow `StatVar` both `DT.NFL.IMFC.CD` and `DT.NFL.MIDA.CD`. `code` compares
+        upper-cased. Empty for a code no `StatVar` shares, and for one the dataset does not
         hold. A member provenance reads as its dataset. `code_stands_alone` says whether a
-        code stands alone in its own unit."""
+        code stands alone in its unit."""
         code = code.upper()
         dataset = self.dataset_of(provenance)
         return tuple(
@@ -1217,15 +1217,15 @@ class CodeIndex:
         )
 
     def code_stands_alone(self, provenance: str, code: str, unit: UnitPin | None) -> bool:
-        """Whether an answer served in `unit` is the series `provenance` files under `code`
+        """Whether an answer served in `unit` is the indicator `provenance` files under `code`
         and no other, so a search naming the code accepts it.
 
         A code that pins a unit stands alone only in that unit. A code that pins none and
-        shares no StatVar with another code of `provenance` stands alone in any unit. A code
+        does not share any `StatVar` with another code of `provenance` stands alone in any unit. A code
         that shares one stands alone only when it pins a unit, every code sharing its
-        StatVars pins a different one, and `unit` is the code's pin:
+        statistical variables pins a different one, and `unit` is the code's pin:
         WEO's `NGDPD` stands alone in US dollars and `NGDP` in national currency, though both
-        name one GDP StatVar. IDS's `DT.NFL.IMFC.CD` and `DT.NFL.MIDA.CD` pin none, so
+        name one GDP `StatVar`. IDS's `DT.NFL.IMFC.CD` and `DT.NFL.MIDA.CD` pin none, so
         neither ever stands alone. `unit` is the unit the answer serves unconverted (a unit
         dcid or a `NationalCurrency`), `None` for any other unit binding or none."""
         pin = self.source_code_unit(provenance, code)
@@ -1283,7 +1283,7 @@ class CodeIndex:
         time, in code-system order: the codes of each member binding several code systems,
         where `bound` holds exactly that member's codes on each, then each remaining code
         system alone. CRS type of flow 10 bound with type of finance 100 is one binding,
-        DAC2a's ODA grants; type of flow 10 bound with type of finance 110 is two."""
+        DAC2a's ODA grants. Type of flow 10 bound with type of finance 110 is two."""
         remaining = {system: frozenset(codes) for system, codes in bound.items()}
         groups: list[dict[str, frozenset[str]]] = []
         for member in self._multi_system_members:
@@ -1296,19 +1296,19 @@ class CodeIndex:
         return tuple(sorted(groups, key=lambda group: sorted(group)))
 
     def counterpart(self, bindings: Mapping[str, Collection[str]], *, dataset: str) -> Counterpart:
-        """What `dataset` holds for a binding of exactly `bindings` (code system to codes,
+        """What `dataset` has for a binding of exactly `bindings` (code system to codes,
         one binding of `concept_bindings`) made in another table's vocabulary.
 
         The binding reads as a concept (`concept_of`). Its counterpart is the concept's member
-        all of whose code systems `dataset` declares (`code_systems_of`): the binding's own
-        member where the dataset holds it, else the first in declaration order. The
+        all of whose code systems `dataset` declares (`code_systems_of`): the binding's
+        member where the dataset has it, else the first in declaration order. The
         `relation` compares the counterpart's scope with the binding's: `exact` where both
         members state the concept exactly or the member is the binding's own, the target
         member's relation where the binding's is exact, the inverse of the binding's where the
         target's is exact, and `overlapping` where both differ from the concept on the same
         side. With no member, the result is `absent` where the concept names one of the
         dataset's code systems in `Concept.absent`, else `undeclared`, as it is for a binding
-        that reads as no concept. DAC2a holds `DAC2aAidType206` for CRS type of flow 10, and
+        that reads as no concept. DAC2a has `DAC2aAidType206` for CRS type of flow 10, and
         DAC2b is `absent` for it."""
         found = self.concept_of(bindings)
         if found is None:
@@ -1348,7 +1348,7 @@ class CodeIndex:
         return declaration is not None and declaration.table_local
 
     def code_within(self, code: str, ancestor: str) -> bool:
-        """Whether `ancestor`'s scope holds `code`'s: `ancestor` sits above `code` on the
+        """Whether `ancestor`'s scope has `code`'s: `ancestor` sits above `code` on the
         chain of code-row parents and declared nestings
         (`CodeSystemDeclaration.nested_within`). False where the two are one code.
         DAC2a's humanitarian aid (216) lies within its ODA (206) by declaration, its ODA
@@ -1374,7 +1374,7 @@ class CodeIndex:
 
     def value_ancestors(self, dcid: str) -> tuple[str, ...]:
         """The `value_parents` chain above the constraint value `dcid`, nearest first. Empty
-        for a value with no parent and for one the index does not hold."""
+        for a value with no parent and for one the index does not have."""
         ancestors: list[str] = []
         node = self.value_parents.get(dcid)
         while node is not None:
@@ -1440,7 +1440,7 @@ class CodeIndex:
         in a system declared `disjoint_from_children`, whose parent-coded records are apart
         from its children's, so the parent's total spans them all; `dcid` alone in a system
         whose parent row is already the total of its children (DAC1 aid types), so a bound
-        parent names its own StatVar."""
+        parent names its `StatVar`."""
         row = self._codes_by_dcid.get(dcid)
         declaration = self.declarations.get(row.code_system) if row is not None else None
         if declaration is not None and not declaration.disjoint_from_children:
@@ -1490,7 +1490,7 @@ class CodeIndex:
         """Returns the ancestor of `dcid` at `depth` on its parent chain, or `None` when `dcid`
         sits shallower than `depth`.
 
-        Depth 0 is the chain's root, and `dcid`'s own depth returns `dcid`. Depth counts parent
+        Depth 0 is the chain's root, and `dcid`'s depth returns `dcid`. Depth counts parent
         steps, so codes of one length can sit at different depths. Flat-system and unknown codes
         are roots. A dangling parent is the root, as in `covering_roots`."""
         chain = [dcid]
@@ -1518,7 +1518,7 @@ class CodeIndex:
     # --- Filter ---
 
     def filter(self, query: ConstraintQuery) -> tuple[StatVarRow, ...]:
-        """Returns matching StatVar rows in index order.
+        """Returns matching `StatVar` rows in index order.
 
         `Bound` and `BoundSet` require a declared matching property. `Open`
         and omitted properties are ignored."""
@@ -1540,7 +1540,7 @@ class CodeIndex:
     # --- Level-scoped menus ---
 
     def value_counts(self, code_system: str) -> dict[str, int]:
-        """Counts StatVar rows by declared value in one linear scan."""
+        """Counts `StatVar` rows by declared value in one linear scan."""
         counts: dict[str, int] = defaultdict(int)
         for row in self.statvars:
             value = row.constraint_properties.get(code_system)
