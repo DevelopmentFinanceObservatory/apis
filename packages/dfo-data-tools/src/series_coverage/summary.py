@@ -53,7 +53,7 @@ class PartyCounts:
     `parties` counts parties with numbers attributed to them (a country, an organisation),
     `private` those of them whose class is private (a foundation), a subset of `parties`,
     `totals` parties representing totals for other parties ("Africa, Total" or a whole total such as
-    `Official Donors, Total` is one), and `residual` parties with numbers no other party
+    `"Official Donors, Total"` is one), and `residual` parties with numbers no other party
     does ("Africa, unallocated by country"). `unclassified` counts parties the code index
     does not list or publishes on no dataset on the role's axis. Each party counts once, under
     the first of `party`, `residual` and `total` it takes on the role's axis
