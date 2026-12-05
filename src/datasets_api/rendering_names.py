@@ -24,7 +24,7 @@ or poll repair writes that name when it lists the file.
 Migration 0061 must be applied before traffic reaches an image that uses the table: a link
 written without it fails, and its door answers 503. `GET
 /api/datasets/{spec_id}/renderings/{frame_version}` (`doors.versions`) reads the row for a frame
-pair. `tests/datasets_api/rendering_name_vectors.json` holds names dfo-ai's rule gave, and
+pair. `tests/datasets_api/rendering_name_vectors.json` lists names dfo-ai's rule gave, and
 `test_rendering_names` pins `frame_name` to them.
 """
 

@@ -135,7 +135,7 @@ the pending body with no operations and `Retry-After` 5 and logs one
 file is still served answers that body there (`analysis.stored_answer`), taking no analysis
 thread and no ledger reservation, so stored answers keep answering while every analysis thread
 computes. Any other run then waits for a thread of the analysis executor
-(`DATASETS_ANALYSIS_MAX_CONCURRENCY`) as keying waits for its own, up to `_RUN_WAIT_SECONDS`
+(`DATASETS_ANALYSIS_MAX_CONCURRENCY`) as keying waits for a slot, up to `_RUN_WAIT_SECONDS`
 or its deadline with `_RUN_QUEUE_PER_THREAD` runs waiting per thread, refusing retryable
 `service_unavailable` (503) at either bound or on a release swap, and computes the key it was
 given, keying nothing again. An anchor and a verification wait for a thread under the same
@@ -1100,7 +1100,7 @@ async def _once_more_if_unreadable(
 
 
 # The longest a request waits for a thread of the analysis key executor, as the shares door waits
-# for its own. Warm keys take well under a second, so a burst of stored answers queues within it.
+# for a slot. Warm keys take well under a second, so a burst of stored answers queues within it.
 _KEY_WAIT_SECONDS = 5.0
 # The requests that may wait for each thread of the analysis key executor. One more refuses 503
 # at once, so the waits polling the executor's semaphore stay few.
@@ -1471,7 +1471,7 @@ class _AnalysisRoutes:
         with one of the `analysis_settle_max_concurrency` settle places from before the job
         waits for a thread until it ends. The executor future's completion gives the place
         back, so a job still running after its request timed out keeps it, and a job never
-        submitted gives it back at once. A request finding every place held polls for one, on
+        submitted gives it back at once. A request finding every place occupied polls for one, on
         the event loop, for at most `_SETTLE_WAIT_SECONDS` and the request's deadline.
 
         Raises:

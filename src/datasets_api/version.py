@@ -125,9 +125,9 @@ def _compute_datasets_capability_version(
     schema_document: Mapping[str, object] | None = None,
     warning_catalogue: Mapping[str, tuple[str, str, str]] = DATASETS_WARNING_CATALOGUE,
 ) -> str:
-    """Deterministic `capability_version` token for this surface's own
+    """Deterministic `capability_version` token for this surface
     responses: a short content hash over every input named in this module's
-    own docstring.
+    docstring.
     """
     if capability_document is None:
         capability_document = build_capabilities(

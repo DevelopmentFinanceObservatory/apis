@@ -987,7 +987,7 @@ def _split(
 
 def _applied_window(trace: Mapping[str, object]) -> AppliedWindow | None:
     """The mint's applied window, from `trace.applied_window`, or `None` when the trace
-    contains no applied window."""
+    has no applied window."""
     entry = trace.get("applied_window")
     if not isinstance(entry, Mapping):
         return None

@@ -198,7 +198,7 @@ def classify_meta_exception(exc: BaseException) -> ProblemSpec | None:
         if stored is None:
             return problem
         # The status, code and retryable flag stay the operation's. The stored refusal's code
-        # is `cause.code`, beside the entities its cause names. Its status and its own
+        # is `cause.code`, beside the entities its cause names. Its status and its
         # cause code are not rendered.
         cause = problem.cause
         if cause is not None and stored.cause is not None:

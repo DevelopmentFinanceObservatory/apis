@@ -1457,7 +1457,7 @@ class LiveRootSource:
                 posted=posted,
             )
             plan = self._pinned_link(replace(plan, pinned=pinned), unserved=unserved)
-            # Over a party-totals cut the verdict is held until the plan is known to read the
+            # Over a party-totals cut the verdict waits until the plan is known to read the
             # cut's rows unsummed, and dropped when it sums them from the base.
             if plan.pin_refused is not None and self._cut_base(spec_id, content_version) is None:
                 return plan

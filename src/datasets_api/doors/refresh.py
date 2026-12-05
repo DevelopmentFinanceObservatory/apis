@@ -13,7 +13,7 @@ moved or its head is too old:
 
 The dataset and rendering come from stored records. A version record
 with no `base_content_version` is the dataset's default rendering. A derived version, a groupby
-collapse or a party-totals cut (`without_party_totals`) or both, is stored under its own
+collapse or a party-totals cut (`without_party_totals`) or both, is stored under a separate
 `content_version` and names the raw version in `base_content_version`. Its minting options
 (`recorded_rendering.MintingOptions`) are read from the requested-format file linked under the
 derived version, since the stored frame's rendering is the same for every frame
@@ -729,7 +729,7 @@ def build_refresh_door(
     principal: str | None = None,
 ) -> DoorContribution:
     """Build the frame refresh door over the surface's dependency cell. The route admits the
-    `refresh` grant alone, held by `principal`, which defaults to
+    `refresh` grant alone, granted to `principal`, which defaults to
     `settings.live_refresh_principal`. An empty principal refuses every caller.
     """
     require_refresh = Principals.resolve(

@@ -1303,7 +1303,7 @@ def recorded_fold_groups(
     axes and the axes no declaration lets it sum (`unsummed_axes`). Facets and units pass
     through, one value a group. So the groups are at most the profile's distinct count of each
     of those frame columns, multiplied, times the distinct code tuples the kept code columns
-    hold. Each `StatVar` decodes to one tuple, so the tuples are at most the frame's statistical variables.
+    contain. Each `StatVar` decodes to one tuple, so the tuples are at most the frame's statistical variables.
 
     Where the build recorded every `StatVar` of the frame among the trace's
     (`OutputProfile.stat_vars_within_trace`), the tuples are also at most those the resolved

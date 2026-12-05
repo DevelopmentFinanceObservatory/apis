@@ -3,8 +3,8 @@
 A dataset version records which of its rows reach a period their source's import has only
 part of, and which its catalogue could not judge (`ManifestFacts.incomplete_after`,
 `datasets_api.manifest.incomplete_after`, `manifest_models.IncompleteAfter`), keyed by the rows'
-own `provenance` and `stat_var` cells. A computed (`ops_`) version keeps or replaces those
-cells, so `derived_incomplete_after` gives it a record of its own, keyed the same way, which
+`provenance` and `stat_var` cells. A computed (`ops_`) version keeps or replaces those
+cells, so `derived_incomplete_after` gives it a separate record, keyed the same way, which
 the publish door stores with its lineage (`dataset_store.snapshot.FrameLineage`):
 
 - an output cell an input's entries name takes those entries' states.
@@ -184,7 +184,7 @@ def _cells(entry: Mapping[str, object]) -> list[Cell]:
 def _dataset_cells(version: StoredVersion) -> set[Cell]:
     """The cells a dataset version's rows include: each provenance its rows include
     (`provenance_refs_of`) with each variable its definition resolved. A computed version's
-    record identifies its own (`_cells`)."""
+    record identifies those cells (`_cells`)."""
     facts = version.facts
     if not isinstance(facts, ManifestFacts):
         return set()

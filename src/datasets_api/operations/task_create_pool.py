@@ -170,7 +170,7 @@ class TaskCreatePool:
         self._idle = threading.Condition()
 
     def offer[T](self, create: Callable[[], T]) -> Future[T] | None:
-        """Queue `create` and return its future, or return `None` when the pool already holds
+        """Queue `create` and return its future, or return `None` when the pool already has
         `capacity` creates or has shut down."""
         with self._idle:
             if self._closed or self._held >= self._capacity:

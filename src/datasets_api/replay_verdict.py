@@ -12,7 +12,7 @@
    it: `Frozen(root_not_read)`.
 3. a root is marked `RENDERING_SHARED`, so its options may be another request's:
    `Frozen(rendering_shared)`;
-4. the owner accepted the row as never replaying (`FROZEN_MARK`): `Frozen(accepted)`, holding
+4. the owner accepted the row as never replaying (`FROZEN_MARK`): `Frozen(accepted)`, with
    the reason `maintenance normalise-recipes` left it.
 5. the body states `RECIPE_FORM`: `Replayable`, with the dataset root each root record names;
 6. otherwise `Settleable`: a version 1 row `normalise-recipes` may still bring to the form.
@@ -77,8 +77,8 @@ class Settleable:
 @final
 @dataclass(frozen=True)
 class Frozen:
-    """A recipe the runner never computes again, for `reason`. `accepted` is the reason the
-    owner's mark holds (`FROZEN_MARK`), `None` for any other reason. `root` is the index in the
+    """A recipe the runner never computes again, for `reason`. `accepted` is the reason recorded in the
+    owner's mark (`FROZEN_MARK`), `None` for any other reason. `root` is the index in the
     body's `roots` of the root record a `root_not_read` or `rendering_shared` verdict names,
     the first such record, `None` for any other reason."""
 

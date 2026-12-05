@@ -1654,7 +1654,7 @@ def _publish_stored(
     state: _PublishDoorState,
 ) -> _StoredPublish:
     """Inflate (keeping at most `measured` bytes), decode, validate and store the body `sent`
-    holds, inside the job's reservation (`store_published_frame`). The body's bytes go once
+    contains, inside the job's reservation (`store_published_frame`). The body's bytes go once
     its text is decoded, and its rows a slice at a time once built (`publish_body`), and the
     frame once stored: what this returns has none of them."""
     body: bytes | bytearray = sent.pop()

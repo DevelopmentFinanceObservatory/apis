@@ -125,7 +125,7 @@ def movable_totals_roles(
     one of them there (`PartyRow.publishes`, `PartyRow.kinds_over`), or any total some dataset
     publishes on its axis when `datasets` is empty, as for a definition whose read selected no
     provenance. The index builds those rows from the coverage that lists each provenance's parties,
-    so a total an open role can hold in a covered provenance is one this rule names."""
+    so a total an open role can include in a covered provenance is one this rule names."""
     axes = totals_axes(identity)
     read = set(datasets)
     publishing = read or ANY_DATASET

@@ -1,5 +1,5 @@
 """The default enrichment of a dataset version: the enrichment columns a client's frame of it
-holds, chosen from the roles the version's frame has.
+contains, chosen from the roles the version's frame has.
 
 A version's roles are its coverage dimensions less the years (`coverage_roles`), since
 `materialise.columnar.coverage` counts one dimension per role the frame declares.

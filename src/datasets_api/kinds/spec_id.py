@@ -203,7 +203,7 @@ def _check_own_roles(
     or open role keys (`_resolve_members`) can elect another role class, so when the
     identity's roles fail against `shapes` under such a scope, the identity resolves again
     under its role keys and the scope's facets, and is checked against that shape. An
-    identity whose roles hold against `shapes` resolves once. The second resolution runs
+    identity whose roles match `shapes` resolves once. The second resolution runs
     under the same `bounds`."""
     try:
         check_reproducible(identity, spec_id=spec_id, shape=shapes[0])
@@ -309,10 +309,9 @@ def check_served_window(
     coverage: ServedCoverage,
     identity_pointer: str,
 ) -> None:
-    """`check_window_span` on the window a mint of `identity` under `scope` serves, over the
-    coverage horizon, before any write: `scope.window` when given, which replaces the
-    identity's whole and is refused at `/input/scope/window`, otherwise the identity's own
-    `requested_window`, refused at `identity_pointer`."""
+    """Run `check_window_span` over the coverage horizon before any write. Use `scope.window`
+    when supplied and report refusals at `/input/scope/window`. Otherwise validate the
+    identity's `requested_window` and report refusals at `identity_pointer`."""
     if scope is not None and scope.window is not None:
         window, pointer = window_to_identity(scope.window), "/input/scope/window"
     else:
@@ -346,7 +345,7 @@ def check_entity_kinds(
 ) -> None:
     """Refuse an entity a mint of `identity` under `scope` binds under a flow role of a
     role-bearing shape when its kind the role does not take (`check_role_kinds`), before any
-    write: `scope.entities` when given, which replaces the identity's whole and is refused at
+    write: `scope.entities` when given, which replaces the identity's entities and is refused at
     `/input/scope/entities/<role>`, otherwise the identity's `entities`, refused at
     `entities_pointer`'s `<role>`, or at `/input/spec_id` for a registered identity
     (`entities_pointer` `None`). The refusal identifies the role in the wording of the shapes' flow

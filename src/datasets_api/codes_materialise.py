@@ -10,9 +10,9 @@ raises their exception classes.
 `role_signature_incompatible` covers enumerated members whose `declared_roles` differ.
 `rollup_not_summable` and pivot/column refusals come from the reshape paths wired by this surface.
 `excluded_by_registry` replaces `default_facet_undefined` when the only data for the requested
-series sits under provenances the origin registry does not admit (`datasets_api.origin`).
-`UnSystemUnavailable` replaces it with the shared `upstream_error` when the UN could not serve a UN
-series at some of its places.
+`series` is under provenances the origin registry does not admit (`datasets_api.origin`).
+`UnSystemUnavailable` replaces it with the shared `upstream_error` when the UN could not serve a
+given `series` at some locations.
 """
 
 from __future__ import annotations
@@ -228,7 +228,7 @@ class DefinitionNotReproducible(Refusal):
 
 
 class SpecNotExportable(Refusal):
-    """A described-arm identity has no pinned `StatVar` series to export."""
+    """A described-arm identity lacks the pinned `StatVar` needed for export."""
 
     code = "spec_not_exportable"
 

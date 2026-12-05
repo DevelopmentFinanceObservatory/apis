@@ -117,7 +117,7 @@ def statvar_code_systems(refs: Iterable[str], *, index: CodeIndex) -> frozenset[
     """The declared code systems (`index.declarations`) the index rows of `refs`, bare or
     `dcid:` `StatVar` refs, include as constraint properties. These are the systems a frame of
     those statistical variables decodes, before a composite leaves out its marker axes. `None` where
-    `refs` holds statistical variables and the index has a row of none of them, so their systems are
+    `refs` contains statistical variables and the index has a row of none of them, so their systems are
     unknown. No refs have no system."""
     refs = list(refs)
     rows = _index_rows(refs, index=index)

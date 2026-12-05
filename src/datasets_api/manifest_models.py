@@ -81,7 +81,8 @@ def year_coverage_counted(coverage: Mapping[str, object]) -> bool:
 
     That mint names the members of every dimension on a flow axis (`CoverageDimension.noun`)
     in the same assembly, so a flow dimension with no noun marks a coverage stored before
-    versions held either. A coverage with no flow dimension has no year members to count and
+    versions recorded year members or flow-dimension nouns. A coverage with no flow dimension
+    has no year members to count and
     reads as counted.
     """
     dimensions = coverage.get("dimensions")
@@ -959,7 +960,7 @@ def facts_row_under(
 
 
 def _nested_model(annotation: object) -> type[BaseModel] | None:
-    """The model `annotation` holds, alone, optional or as list items, else `None`."""
+    """The model `annotation` contains, alone, optional or as list items, else `None`."""
     if isinstance(annotation, type) and issubclass(annotation, BaseModel):
         return annotation
     for arg in get_args(annotation):
@@ -1417,7 +1418,7 @@ class Manifest(BaseModel):
     def move_facts(self) -> MoveFactsWire | None:
         """The move facts every listed bare frame-layout Parquet file states, the files whose
         rendering states them (`render.states_move_facts`), `None` when none is listed, one
-        states none or two differ, so the facts hold for whichever of them a reader takes."""
+        states none or two differ. The facts therefore apply to any of the listed files."""
         return shared_move_facts((a.rendering, a.move_facts) for a in self.artifacts)
 
 

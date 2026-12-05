@@ -172,7 +172,7 @@ def _live_deps_factory(
     (`build_worker_app`), party kinds included.
     It has the process's `RebuildFlights`, so every run shares one.
 
-    Its runs fold up to `worker_groupby_fold_max_rows`, the ceiling of a process that holds
+    Its runs fold up to `worker_groupby_fold_max_rows`, the ceiling of a process with
     one frame at a time (`ByteLedger.single`), the worker's and a maintenance run's, in place
     of the serving surface's `groupby_fold_max_rows`, which the settings keep within a ledger
     class cap. The copy skips that check, which bounds a shared ledger alone.
@@ -383,7 +383,7 @@ def build_worker_app(
                         )
 
                 if _deps is None and _deps_for_index is None:
-                    # Refuse a ledger the container cannot hold before any pool or client opens.
+                    # Refuse a ledger the container cannot store before any pool or client opens.
                     if refuse_ledger_past_memory(_settings) is None:
                         logger.warning(
                             "Datasets worker: the container memory limit is unknown, so the "

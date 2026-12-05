@@ -703,7 +703,7 @@ class PublishFrameRequest(BaseModel):
     def _check_version_refs_are_retrieved(cls, value: list[Step] | None) -> list[Step] | None:
         """Refuses the first version reference anywhere but a `retrieve` step's `input`, at a
         pointer to it, then steps that retrieve no version, at `steps`. Every version the steps
-        name is then one the record's inputs hold, and the record has at least one input."""
+        name is then one listed in the record's inputs, and the record has at least one input."""
         if value is None:
             return value
         retrieved = False

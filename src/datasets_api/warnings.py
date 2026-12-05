@@ -83,7 +83,7 @@ def served_reporter_verdict(
     """Stored `warnings` as a read serves them, with at most one reporter warning: a
     `REPORTERS_COMBINED` beside a `REPORTERS_SUMMED` is left out, wherever either sits.
     `REPORTERS_SUMMED` says a value of the frame adds several reporting organisations, which
-    `REPORTERS_COMBINED` says no value does, so the sum's verdict holds. An older revision's
+    `REPORTERS_COMBINED` says no value does, so the sum's verdict remains valid. An older revision's
     collapse stores both when it copies its base version's `REPORTERS_COMBINED` beside the
     `REPORTERS_SUMMED` its sum raises (`manifest.collapsed_head_manifest`)."""
     if not any(warning.get("code") == REPORTERS_SUMMED for warning in warnings):

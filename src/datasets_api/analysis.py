@@ -2908,8 +2908,8 @@ def _read_stored(stores: AnalysisStores, read: _StoredRead) -> tuple[str | None,
     (`render.stored_frame_sha256`), and its output digest over `read.names`, from one read of
     the frame (`render.linked_stored_frame`). The caller has a reservation of at least
     `read.price`, and nothing here reads a record. The digest is `None` when `read.names` is,
-    when there is no hash, when the hash names `read.same_as`, or when no copy of the frame is
-    held. The frame is freed before this returns.
+    when there is no hash, when the hash names `read.same_as`, or when the store has no
+    copy of the frame. The frame is released before this returns.
 
     Raises:
         StoredFrameUnreadable: A copy of the stored frame does not decode and no other reads.
@@ -3175,7 +3175,7 @@ def _record_run(
             recipe=_held_hashes(recipe, published.recipe),
         )
 
-    # The pair whose recipe the run writes: the one answered, else its own.
+    # The pair whose recipe the run writes: the answered pair, or the run's pair.
     target = ref if answered is None else answered[0]
     try:
         try:
@@ -3995,7 +3995,7 @@ def _carried_result(
 
 def _with_record(summary: Mapping[str, Any], record: RecordRead | None) -> dict[str, Any]:
     """Replace `summary`'s move facts with the derived frame's record read from its link.
-    Use no move facts for an empty or unread record. Leave a minimal envelope as it is."""
+    Omit move facts for an empty or unread record. A minimal envelope stays as it is."""
     if envelope_kind(summary) == "minimal":
         return dict(summary)
     if record is None or record.facts is None:

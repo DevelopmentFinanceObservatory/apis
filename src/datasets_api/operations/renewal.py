@@ -1,6 +1,6 @@
 """Renews a working-tier file readers use before its retention ends.
 
-A working-tier location is held for `WORKING_TIER_RETENTION` (30 days) from its `stored_at`, and
+A working-tier location remains available for `WORKING_TIER_RETENTION` (30 days) from its `stored_at`, and
 the working bucket's lifecycle rule deletes each object 30 days after it was created. A read
 inside retention signs the stored copy and stores nothing, so a file read every day still ages
 out 30 days after it was written, and the next read renders or computes it again.
@@ -85,7 +85,7 @@ _PAST_RETENTION = timedelta(minutes=1)
 
 
 class RenewalDeps(Protocol):
-    """What a read that queues a renewal holds: the surface's `Deps` or a request's
+    """What a read that queues a renewal retains: the surface's `Deps` or a request's
     `DefinitionDeps`."""
 
     @property
@@ -127,7 +127,7 @@ def renewal_target(request_identity: object) -> tuple[str, datetime] | None:
 
 
 def expiring(location: StoredArtifactLocation, *, now: datetime, margin: timedelta) -> bool:
-    """Whether `location` is a working-tier location still held at `now` whose retention ends
+    """Whether `location` is a working-tier location still available at `now` whose retention ends
     within `margin` of it."""
     if location.tier != Tier.working.value:
         return False

@@ -12,8 +12,8 @@ nothing. A copy spends one unit of the day's pin budget (`AllowanceKind.pin_budg
 limit (`DATASETS_PIN_DAILY_ALLOWANCE`), all together onto its claim before the copy, so a
 refusal by one spends none of the others. A spent budget refuses `PinBudgetExhausted` or
 `OpenPinBudgetExhausted`, 503 with `retryable: true` and `Retry-After` naming the reset at the
-next UTC midnight, and a spent limit `AllowanceExhausted`, 429. A unit on a claim, held or
-behind a copy whose outcome is unknown, can come back, so its limit refuses `PinUnitHeld`, 503
+next UTC midnight, and a spent limit `AllowanceExhausted`, 429. A unit reserved by a `held`
+claim or a `copying` claim with an unknown outcome can come back, so its limit refuses `PinUnitHeld`, 503
 with `retryable: true` and a `Retry-After` of `allowance.RUNNING_CLAIM_RETRY_SECONDS` while the
 claim's lease runs, else `allowance.SWEEP_INTERVAL_SECONDS`.
 

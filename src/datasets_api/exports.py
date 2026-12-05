@@ -509,7 +509,7 @@ def _dataset_record(
 ) -> ExportRecord:
     frame = request.frame
     # The file has the enrichment a client's frame of the version has: the columns a Spec
-    # root reads it with, added to the long layout's own.
+    # root reads it with, added to the long layout.
     requested = resolve_enrichment(
         MintOptions(format=request.format, bundle=request.bundle, enrichment="default"),
         coverage=CoverageModel.model_validate(coverage),

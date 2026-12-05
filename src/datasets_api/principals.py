@@ -129,7 +129,7 @@ class Principal:
 
 @dataclass(frozen=True)
 class Principals:
-    """The principal header and the grant each configured secret holds."""
+    """The principal header and the grant each configured secret grants."""
 
     header: str
     secrets: tuple[tuple[str, Grant], ...]

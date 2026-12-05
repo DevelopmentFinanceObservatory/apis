@@ -8,9 +8,9 @@ submission, and the worker resolves the members afresh with nothing to compare t
 rendering the read asked for, so the readers of every rendering share one row. Those options
 name a bare parquet file in the frame layout, which the worker writes from the frame as
 reshaped, with no name read. The row includes a zero estimate, which the worker replaces with
-its own. `run_operation` serves it through `current.serve_current`, which judges the head,
+its estimate. `run_operation` serves it through `current.serve_current`, which judges the head,
 confirms it or rebuilds it, and advances it by compare-and-set. The head is the spec's, so a
-confirmation makes it current for every rendering it holds. A rebuild advances it to a version
+confirmation makes it current for every rendering it serves. A rebuild advances it to a version
 that has the check's rendering, and a reader of a rendering that version lacks takes the
 in-request path, which renders it from the stored frame.
 

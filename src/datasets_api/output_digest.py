@@ -18,8 +18,8 @@ A role cell is hashed as the frame has it. A decoded `stat_var_<code_system>` ce
 code's dcid (`datasets_api.decode`), so a relabelled code moves no digest, and a frame whose
 cells have labels hashes to another digest than the same frame containing dcids.
 
-`compare`, `sum_of`, `share_of` and `quotient_of` write their rows under a variable of their
-own, spelt `dcid:` and the step's `ops_` id, which hashes the versions the step read and the
+`compare`, `sum_of`, `share_of` and `quotient_of` write their rows under a step-specific
+variable, spelt `dcid:` and the step's `ops_` id, which hashes the versions the step read and the
 engine that ran it. The digest reads that variable under a name built from what was computed
 (`minted_variable_names`): `mv_` and the first 32 hex digits of the SHA-256 of the JCS form
 of `{"verb": ..., <slot>: [...]}`, each frame slot of the step with the sorted names of the

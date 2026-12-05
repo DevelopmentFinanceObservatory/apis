@@ -32,7 +32,7 @@ Two callers run it, neither on a request thread:
 
 - The datasets worker, after an operation whose run materialised a raw version, renders ahead
   from that version under the worker's one-build ledger reservation, after the operation
-  completes, so the caller polling it is not held by renders of other roots
+  completes, so the caller polling it does not wait on renders of other roots
   (`operations.worker.run_operation`). A rebuild on a request thread queues a render-ahead
   operation for the worker instead (`operations.render_ahead_queue`), one per dataset and head.
   `DATASETS_RENDER_AHEAD_PER_HEAD` caps each, and the run's work deadline bounds it.
@@ -235,8 +235,8 @@ def _recorded_from(
 def _due(
     read: Sequence[ReadRendering], *, recorded: _Recorded, deps: DefinitionDeps
 ) -> list[tuple[ReadRendering, Mapping[str, object]]]:
-    """Each of `read` this build renders as minting options, with the complete rendering it
-    renders, that `recorded` does not hold, in the order of `read`. Of the renderings linked
+    """Return renderings of minting options from `read` that are absent from `recorded`, in
+    input order and with their complete rendering definitions. Of the renderings linked
     under a version whose labels were not read, the first renders again and the rest count as
     recorded, so a run renders one per such version whatever that render reads."""
     due: list[tuple[ReadRendering, Mapping[str, object]]] = []

@@ -4,8 +4,7 @@ facet (`current.serve_current`), read from the process's shared facet profile ca
 name the same roots.
 
 `deps.open_deps` acquires it with the surface's live graph and releases it after the executors
-have drained. The operations worker is a separate process and acquires the cache in its own
-lifespan the same way.
+have drained. The separate operations worker process does the same during its lifespan.
 """
 
 from __future__ import annotations

@@ -161,7 +161,7 @@ def build_recipe_door(
     """Build the recipe door over the surface's dependency cell. Calls run on the read
     executor against the surface's recipe store, the one the publish door writes to.
 
-    Every route admits the `publish` grant, held by `allowed_principals`, which defaults to
+    Every route admits the `publish` grant, granted to `allowed_principals`, which defaults to
     `settings.first_party_principal` as on the publish door.
     """
     require_publish = Principals.resolve(

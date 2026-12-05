@@ -3,7 +3,7 @@
 Every file of a version renders from one of its serving frames
 (`recorded_rendering.serving_frames`), tried in order: a raw version's frame; a derived
 version's (`StoredVersion.base_content_version` set: a groupby collapse or a party-totals cut)
-own frame, then its base version's, or its base version's alone when the record cannot say what
+frame, then its base version's, or its base version's alone when the record cannot say what
 its frame has. Each serving frame's retention is that of the frame `retained_frame_location`
 gives, which the pin door also promotes. The version stays fetchable until its last serving frame
 ages, so it reports pinned when any serving frame is pinned, else the latest of their guarantees.
@@ -19,9 +19,8 @@ an aged frame builds the data from upstream, and a build of unchanged data uploa
 again, which restarts its clock. The snapshot and observations routes refuse `artifact_expired`
 once no listed file of the version is in retention, whatever the frame's bytes.
 
-A version none of whose serving frames links a frame renders nothing, so it reports over its own
-listed data artefacts instead: pinned when one is pinned, else the latest of their 30-day
-guarantees.
+A version none of whose serving frames links a frame renders nothing, so it reports on that version's
+listed data artefacts instead: pinned when one is pinned, else the latest of their 30-day guarantees.
 
 Each Manifest door sets `Manifest.retention` on its response inside the executor call that
 builds it: the mint, definition, snapshot and operation doors. No stored body has it, since

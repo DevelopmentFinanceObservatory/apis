@@ -1179,8 +1179,8 @@ class LiveVersionRecordWriter:
         """See `VersionRecordWriter.record_rendering_names`. A name already on record keeps its
         row, so the first link or mint to write a name dates it.
 
-        The transaction first takes the link lock (`lock_version_links`) of every version the
-        names hold, in `(spec_id, content_version)` order, as a link write has its version's
+        The transaction first takes the link lock (`lock_version_links`) for each version
+        referenced by a proposed name, in `(spec_id, content_version)` order, as a link write has its version's
         lock while it names the link (`_insert_link_name`). One statement then inserts every
         name, in `(spec_id, frame_version)` order. Two repairs take their locks in one order, and
         a repair and a link write meet on the version lock before either touches a name row."""

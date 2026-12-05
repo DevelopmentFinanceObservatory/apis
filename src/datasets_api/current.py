@@ -2992,7 +2992,7 @@ def _minted_rendering(
 def _queue_render_ahead(
     subject_id: str, content_version: str, *, snapshot: CoverageSnapshot, deps: DefinitionDeps
 ) -> None:
-    """Queue the render ahead from `content_version`, which a rebuild on a request thread just
+    """Queue the render ahead from `content_version`, which a rebuild on a request thread recently
     stored, for the worker (`operations.render_ahead_queue`), when an analysis root read a
     rendering of the dataset within the render-ahead window. A failure is logged and fails
     nothing."""

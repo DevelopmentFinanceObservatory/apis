@@ -6,8 +6,8 @@ fact that groups them back into one observation group, stored with its lineage
 (`dataset_store.snapshot.FrameLineage.continuations`) by the publish door and by the
 `backfill-descriptions` task:
 
-- a dataset input gives what its trace records, scoped to the method and source its series
-  were held under (`materialise.continued_series.continued_series_of_trace`).
+- a dataset input gives what its trace records, scoped to the method and source of its
+  observation groups (`materialise.continued_series.continued_series_of_trace`).
 - a computed input gives the entries it stores, unchanged, so a continuation keeps its root's
   scope through any chain of computations.
 - a computed input recorded before versions stored them gives what its stored lineage
@@ -69,7 +69,7 @@ def derived_continuations(
 
 def _matching(held: Sequence[StoredVersion], one: InputVersion) -> list[StoredVersion]:
     """The stored versions `one` names: its pair, or every subject at its content version
-    when its id is unknown. Sorted by subject so the order is the store's own."""
+    when its id is unknown. Sorted by subject so the order matches the store's."""
     return sorted(
         (
             version

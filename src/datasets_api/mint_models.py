@@ -476,7 +476,7 @@ def fold_party_totals(data: Any) -> Any:
 
 def refuse_unfolded_party_totals(value: bool | None, info: ValidationInfo) -> None:
     """Refuses a `party_totals` that `fold_party_totals` left in place: a null one, or one that
-    disagrees with `without_party_totals`. A `without_party_totals` that failed its own
+    disagrees with `without_party_totals`. A `without_party_totals` that failed the
     validation includes the refusal alone."""
     if value is None:
         raise ValueError("party_totals must be true or false")
@@ -513,7 +513,7 @@ def without_party_totals_field() -> Any:
 
 def party_totals_field() -> Any:
     """The input-only `party_totals` field. It is read on input, folded into
-    `without_party_totals` (`fold_party_totals`), held as `None` and left out of every dump, so
+    `without_party_totals` (`fold_party_totals`), stored as `None` and left out of every dump, so
     a model's dump and every key hashed from it are those of the request that spelled the cut
     `without_party_totals`. Its schema is a boolean with no default, and absent keeps totals."""
     return Field(default=None, exclude=True, json_schema_extra=_party_totals_schema)

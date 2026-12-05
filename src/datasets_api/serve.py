@@ -329,7 +329,7 @@ def _persisted_state(
     """The stored version and its linked locations when the head names `content_version`, so
     the version is on record, else `None` with no read.
 
-    A version on record that the head does not name, such as one a concurrent first mint just
+    A version on record that the head does not name, such as one a concurrent first mint recently
     recorded, is found by the write transaction instead (`VersionRecordWriter.write_version`).
     """
     if snapshot_reader is None or content_version != head_content_version:

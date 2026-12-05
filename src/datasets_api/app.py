@@ -33,8 +33,8 @@ problem details.
 Callers reach the API through the website's proxy, which answers `429` once an IP passes its
 limit, 120 calls a minute on `/api/*` by default, counted in a fixed window that every proxy
 instance shares in Postgres. A call whose count fails goes through. The proxy passes
-`Authorization` upstream unread. The deployment bounds request bodies, and publish also checks its
-own `Content-Length` ceiling at admission, before it reads the body.
+`Authorization` upstream unread. The deployment bounds request bodies. Publish checks
+its `Content-Length` ceiling at admission, before reading the body.
 """
 
 from __future__ import annotations
@@ -241,7 +241,7 @@ def datasets_surface(
     surface reads them too (`dfo_apis.app` gives Presentation's live share slots the same cell).
     `running_analyses` is the analysis keys the process is computing, given with `deps_cell` so
     the live share slots and `POST /api/datasets/analysis` compute one key once. Left out, the
-    analysis door has a set of its own.
+    analysis door has a separate set.
 
     Raises:
         LookupError: A door's exemplars do not cover the endpoints it binds and the types it

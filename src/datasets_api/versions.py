@@ -315,8 +315,8 @@ class VersionDescriber(Protocol):
 
     The writer calls it inside the transaction that writes the version row. A version that
     has no record gets the one `describe` builds from the version as stored, so a write that
-    found the row already recorded describes the stored facts, never its own. A version that
-    has one gets the late fields `settle` returns. Both run with no I/O of their own. Any
+    found the row already recorded describes the stored facts, not the facts supplied by the write. A version that
+    has one gets the late fields `settle` returns. Both run with no I/O. Any
     exception either raises, other than `DescriptionDiverges`, is a defect: the writer logs it
     (`log_description_build_failure`) and stores the version without touching its record.
     """
@@ -572,7 +572,7 @@ class ListedVersion:
 class HeadLink:
     """One file linked under a version: its `rendering`, and every raw head a write named as
     making it (`datasets.version_artifact_head`), empty on a link no write named a head for, as
-    on every link under a raw version and every link written before links held heads.
+    on every link under a raw version and every link written before links recorded heads.
     `rendered_under` maps each of those heads whose row records it to the stamp
     (`rendering_stamp`) of the code index and render format the last write naming that head
     rendered the file under, and `read_at` each head whose row records it to the last time an

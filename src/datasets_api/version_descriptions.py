@@ -99,7 +99,7 @@ def read_labels(
 def mint_title(
     record: DescriptionRecord, *, labels: Mapping[str, str], code_index: CodeIndex
 ) -> str | None:
-    """The title the composer gives `record`, which has none of its own, in the words
+    """The title the composer gives `record`, which has no title, in the words
     `labels` and the code index have, or `None` when they cannot word it. It composes the title
     alone, by the rule `describe_version` titles a version by (`version_title`). Only the title
     leaves, and the record stores its labels dated by their read, so no graph generation or
@@ -349,8 +349,8 @@ class PublishDescriber:
     record with steps refuses posted steps whose facts differ. A publish without steps
     settles nothing. `built` is the posted lineage and the record built from it before the
     write, which a stored version with that lineage takes as it is; one with another
-    lineage, as a stored version with composed variables does (the door posts none), gets
-    its own.
+    lineage, as a stored version with composed variables does (the door posts none), gets a
+    record built from that lineage.
     """
 
     steps: tuple[Step, ...] | None

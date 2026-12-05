@@ -295,7 +295,7 @@ class RenderingVersionNotStored(SnapshotNotFound):
 
 
 class RenderingFileGone(ArtifactExpired):
-    """The file named by a frame is no longer the file its dataset version links for its
+    """The file named by a frame is not the file its dataset version links for its
     rendering: it aged out, or a later render replaced the link under a new digest.
     Maps to `artifact_expired` (410)."""
 

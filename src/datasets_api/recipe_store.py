@@ -39,8 +39,8 @@ keyed by the pair and the run's overlap policy (`RunWarnings.policy_key`). `writ
 replaces the warnings, reporters and `recorded_at` of a row the key already has, so a row
 has the text of the latest run under its key: neither key hashes the message or severity
 the warning catalogue gives. The `reporting_organisation_count` of a `reporters_summed` or
-`reporters_combined` warning, of which a run raises at most one, is stored in a column of its
-own, beside the digest of the warnings it was written with, and given back to the warning on
+`reporters_combined` warning, of which a run raises at most one, has a separate column
+beside the digest of the warnings it was written with. Restore the count on
 read while that digest matches (`_stored_warnings`, `_read_warnings`), so the row's `warnings`
 have only fields an image without the count reads (`0060_frame_run_warning_reporter_count.sql`). A row has 1 to `MAX_RUN_WARNINGS` warnings in
 at most `MAX_RUN_WARNING_BYTES` of JSON as stored (`run_warnings_breach`). The analysis runner
@@ -879,7 +879,7 @@ def _write_recipe(
     run_warnings: RunWarnings | None = None,
 ) -> RecipeWritten:
     """`_stored_recipe`, then `run_warnings` written under their key, replacing the row it
-    holds (`_write_run_warnings`)."""
+    stores (`_write_run_warnings`)."""
     written = _stored_recipe(
         tx,
         record,

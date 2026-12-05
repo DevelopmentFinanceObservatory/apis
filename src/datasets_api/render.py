@@ -1219,7 +1219,7 @@ def _decoded_selection(
         QueryOptionsInvalid: A `codes` axis this frame does not decode, at
             `/options/groupby/codes/<axis>`. Its rows have no code to select on, so the
             selection would keep every row, which a caller could not tell from a selection
-            that held.
+            that applied.
     """
     if groupby.codes is None:
         return None

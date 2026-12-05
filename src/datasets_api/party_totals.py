@@ -302,8 +302,8 @@ def _role_cells(
 ) -> _RoleCells | None:
     """The cells of `role` in the frame `frame_chunks` passes over, less what `left_out` leaves
     out, or `None` when no row's party is a total, which leaves the role nothing to decide.
-    Cells are read from the chunk of the first total row on; the earlier chunks, which contain
-    no total, are then read again for their cells."""
+    Start at the chunk with the first total row, then read the earlier chunks again to
+    collect their cells."""
     is_total: dict[tuple[str, str | None], bool] = {}
     cells: _RoleCells | None = None
     for at, chunk in enumerate(frame_chunks()):

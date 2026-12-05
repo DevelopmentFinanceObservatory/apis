@@ -1965,7 +1965,7 @@ def source_evidence(citation: Mapping[str, object]) -> list[SourceEvidence]:
 def named_refs(record: DescriptionRecord, *, dimension_values: bool = True) -> list[str]:
     """The dcids a record's facts name, sorted: its one variable, fixed values, dimension
     values and the codes they narrow to, the refs inside its steps and the entities their
-    sides hold or are narrowed to (`bound_entities`), the variables a unit counts, such as
+    sides contain or are narrowed to (`bound_entities`), the variables a unit counts, such as
     the population of a per-capita denominator, and the observation groups and entities its caveats
     name. Without `dimension_values` a dimension names only the codes it narrows to."""
     refs: set[str] = set()

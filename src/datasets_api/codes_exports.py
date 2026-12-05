@@ -1,7 +1,7 @@
 """Refusal codes the exports door owns, and its refusals.
 
-`provenance_unavailable` and `licence_not_redistributable` are the door's own. Its other refusals
-reuse codes other doors own: `over_ceiling` (`codes_materialise`), and the platform's
+`provenance_unavailable` and `licence_not_redistributable` belong to the door. Its other refusals
+reuse codes defined by other doors: `over_ceiling` (`codes_materialise`), and the platform's
 `not_found` and `allowance_exhausted`. `NewestVersionUnservable` includes whichever registered
 code stands for why a bare `spec_id` could not be resolved.
 """

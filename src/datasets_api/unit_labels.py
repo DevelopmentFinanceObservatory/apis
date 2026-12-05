@@ -2,10 +2,10 @@
 
 A currency reads as its price basis and plural noun, the byline's unit token in sentence case:
 "Current US dollars", "Constant 2023 US dollars", and a conversion to constant prices adds
-whose prices deflated it, "Constant 2024 Nigerian naira, donor prices". The nouns are Search's
+whose prices deflated it, `"Constant 2024 Nigerian naira, donor prices"`. The nouns come from Search
 (`unit_words.currency_nouns`), so a download names a currency as the answer above it does.
 Any other unit reads as its graph name, else as `UNNAMED_UNIT_LABELS` for the units the graph
-leaves unnamed or never holds, else stays empty.
+leaves unnamed or never names, else stays empty.
 """
 
 from __future__ import annotations

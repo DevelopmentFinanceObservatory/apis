@@ -209,8 +209,7 @@ def bounded_materialise_slot(
     A background caller makes one attempt with no wait (`ByteLedger.try_reserve`), and raises
     `MintBackgroundDeclined` where a foreground caller would wait or raise `MintBackpressure`, a
     replaced release included. An ask above the background class's cap declines the same way
-    without an attempt, since a foreground caller may run what the background class cannot
-    hold.
+    without an attempt, since a foreground caller can reserve more bytes.
 
     An outside caller leading a shared rebuild (`RebuildFlights.turn`) reserves as Studio
     while a Studio caller waits on that rebuild (`ByteLedger.reserve`'s `lift`): it asks as
@@ -220,7 +219,7 @@ def bounded_materialise_slot(
     back to its class when the last Studio caller leaves, or at once when none waits by
     the grant, if they fit there then (`ledger.Reservation.unlift`). Bytes that do not fit
     stay Studio's until the slot ends, with one `datasets_ledger_lift_kept` line, since a
-    running build keeps what it holds. So the Studio caller's wait on the rebuild is a wait
+    running build keeps its reservation. So the Studio caller's wait on the rebuild is a wait
     on the Studio reserve, and a rebuild no Studio caller waits on any longer has no Studio
     bytes that its class has room for.
 
@@ -554,8 +553,8 @@ def sync_estimate(
 
     Group by component, dispatch key and window years, then use the same lanes and
     `StatVar` chunks as materialisation. A composite's components materialise apart
-    (`serve.build_version`), so each component's requests are priced as reads of their
-    own, under their windows and lanes, and the estimate is their sum. Only members with
+    (`serve.build_version`). Price each component under its window and lanes, then sum the
+    estimates. Only members with
     a coverage row under their bound roles in any year (`CoverageIndex.variables_with_rows`)
     are chunked and counted towards the lanes, in dcid order, since materialisation fetches no
     member without a dispatch facet (`generation._plan_collection_chunks`). Estimate each
