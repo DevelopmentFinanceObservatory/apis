@@ -84,6 +84,7 @@ from datasets_api.recipe_store import RecipeRecord, RunWarnings
 from datasets_api.reference_store import ReferenceWrite
 from datasets_api.retention_admission import OpenPinBudgetExhausted, PinBudgetExhausted
 from datasets_api.store_errors import DatasetsStoreUnavailable
+from dc_graph.read_tally import note_unread
 from description.citation import citation_line
 from description.facts import (
     Builds,
@@ -315,8 +316,10 @@ class _FakeArtifactStore:
 class _FakeGraphReader:
     """Record batched node reads and optionally fail the whole batch: one holding a dcid in
     `raise_for`, or one asking for exactly `raise_for_properties`. A dcid in `arcs` answers
-    with those arcs, any other with its `labels` entry as its `name`. Its generation stamp is
-    `generation`'s, unknown by default."""
+    with those arcs, any other with its `labels` entry as its `name`. A dcid in `unread`
+    answers `None` and counts as unread on the bound read tally, as the graph client leaves a
+    dcid it answers empty past its probe budget. Its generation stamp is `generation`'s,
+    unknown by default."""
 
     def __init__(
         self,
@@ -332,6 +335,7 @@ class _FakeGraphReader:
         self._generation = generation if generation is not None else FakeGeneration()
         self.raise_for = raise_for
         self.raise_for_properties = raise_for_properties
+        self.unread: frozenset[str] = frozenset()
         self.calls = 0
         self.node_arcs_many_calls: list[tuple[str, ...]] = []
         self.probe_budgets: list[int | None] = []
@@ -376,7 +380,9 @@ class _FakeGraphReader:
         self.probe_budgets.append(individual_probe_budget)
         self.node_arcs_many_calls.append(dcids)
         self.node_arcs_many_requests.append((dcids, tuple(properties), deadline))
-        return self._read(dcids, properties)
+        unread = [dcid for dcid in dcids if dcid in self.unread]
+        note_unread(len(unread))
+        return {**self._read(dcids, properties), **dict.fromkeys(unread)}
 
     def node_arc_targets_many(self, dcids, *, properties, deadline: float | None = None):
         """The arcs `node_arcs_many` answers, each target carrying the name and type this
@@ -3286,33 +3292,40 @@ def test_load_reads_the_variables_steps_summed_in_step_order_up_to_their_cap():
     assert "dc/summed/a00" not in resolved.labels
 
 
-def test_a_failed_description_label_read_keeps_the_row_labels_and_reads_them_again():
-    """A graph failure in the read of the refs a card's description labels costs only those
-    labels: the frame's row refs keep the labels their own read gave, and the frame is cached,
-    so a load within `_RECHECK` reads the graph no more. A load once `_RECHECK` has passed
-    reads the words again and labels the refs the failed read left unlabelled."""
+@pytest.mark.parametrize("failure", ["raised", "left-unread"])
+def test_a_failed_description_label_read_keeps_the_row_labels_and_reads_them_again(failure: str):
+    """A graph failure in the read of the refs a card's description labels, or an answer that
+    leaves some of them unread past its probe budget, costs only the refs it left unread: the
+    frame's row refs keep the labels their own read gave, and the frame is cached, so a load
+    within `_RECHECK` reads the graph no more. A load once `_RECHECK` has passed reads those
+    refs again in one read, and nothing else, and labels them."""
     summed = (*_SUMMED_AID, *_SUMMED_GRANTS)
+    unread = summed if failure == "raised" else (_SUMMED_AID[5], _SUMMED_GRANTS[7])
     clock = _Clock()
     store, frame_ref, graph, _ = _computed_frame_store(
         rows=_summed_rows(["country/ETH"]),
         steps=_joined_sums_steps(),
-        raise_for=frozenset({_SUMMED_AID[0]}),
+        raise_for=frozenset({_SUMMED_AID[0]}) if failure == "raised" else frozenset(),
         graph_labels={ref: f"Member {ref}" for ref in summed},
         clock=clock,
     )
+    graph.unread = frozenset(unread) if failure == "left-unread" else frozenset()
 
     first = store.load(frame_ref=frame_ref)
     reads_after_first_load = graph.calls
     second = store.load(frame_ref=frame_ref)
     reads_within_recheck = graph.calls - reads_after_first_load
-    graph.raise_for = frozenset()
+    graph.raise_for, graph.unread = frozenset(), frozenset()
     clock.pass_recheck()
+    retry_calls = len(graph.node_arcs_many_calls)
     third = store.load(frame_ref=frame_ref)
 
     assert first.labels.get("country/ETH") == "Ethiopia"
-    assert not set(summed) & first.labels.keys()
+    assert not set(unread) & first.labels.keys()
     assert reads_within_recheck == 0
     assert second.labels == first.labels
+    assert graph.calls - reads_after_first_load == 1
+    assert graph.node_arcs_many_calls[retry_calls:] == [unread]
     assert {ref: third.labels.get(ref) for ref in summed} == {
         ref: f"Member {ref}" for ref in summed
     }
@@ -3320,8 +3333,8 @@ def test_a_failed_description_label_read_keeps_the_row_labels_and_reads_them_aga
 
 def test_a_refresh_whose_description_label_read_fails_keeps_the_cached_labels():
     """A refresh of words gone stale on a new graph generation whose description label read
-    fails keeps the labels the cached frame's good read gave those refs, and reads them again
-    once `_RECHECK` has passed."""
+    fails keeps the labels the cached frame's good read gave those refs, and only those, and
+    reads them again once `_RECHECK` has passed."""
     summed = (*_SUMMED_AID, *_SUMMED_GRANTS)
     clock = _Clock()
     generation = FakeGeneration(token="gen-1")
@@ -3335,6 +3348,8 @@ def test_a_refresh_whose_description_label_read_fails_keeps_the_cached_labels():
     first = store.load(frame_ref=frame_ref)
     generation.advance("gen-2")
     graph._labels.update({ref: f"Renamed {ref}" for ref in summed})
+    # The new generation names no row ref the failed read did not read.
+    del graph._labels["country/ETH"]
     graph.raise_for = frozenset({_SUMMED_AID[0]})
 
     refreshed = store.load(frame_ref=frame_ref)
@@ -3351,6 +3366,8 @@ def test_a_refresh_whose_description_label_read_fails_keeps_the_cached_labels():
     assert {ref: refreshed.labels.get(ref) for ref in summed} == {
         ref: f"Member {ref}" for ref in summed
     }
+    assert first.labels.get("country/ETH") == "Ethiopia"
+    assert "country/ETH" not in refreshed.labels
     assert reads_within_recheck == 0
     assert {ref: reread.labels.get(ref) for ref in summed} == {
         ref: f"Renamed {ref}" for ref in summed
@@ -3440,7 +3457,9 @@ def test_a_slow_description_label_read_leaves_the_later_reads_their_time():
     assert [one.label for one in resolved.anchor.left_out] == ["Chad", "country/MLI"]
 
 
-def test_a_load_whose_frame_label_read_fails_does_not_wait_for_its_description_read():
+def test_a_load_whose_frame_label_read_fails_does_not_wait_for_its_description_read(
+    monkeypatch,
+):
     """When the frame's own label read fails, the load is not cached, so it returns while its
     description label read is still held, and that read's end later changes nothing."""
     store, frame_ref, _, _ = _computed_frame_store(
@@ -3448,19 +3467,96 @@ def test_a_load_whose_frame_label_read_fails_does_not_wait_for_its_description_r
     )
     graph = _HeldDescriptionGraph(raise_for=frozenset({"country/ETH"}))
     store._graph = cast("Any", graph)
+    # A pool and probe slots of the test's own, so the held read ends within the test, whether
+    # it was cancelled, ran or is still starting, and holds no slot past it.
+    pool = ThreadPoolExecutor(max_workers=8)
+    monkeypatch.setattr(frame_store, "_DESCRIPTION_LABEL_POOL", pool)
+    monkeypatch.setattr(
+        frame_store,
+        "_DESCRIPTION_PROBES",
+        frame_store._ProbeSlots(frame_store._DESCRIPTION_PROBE_SLOTS),
+    )
 
     thread, loaded = _load_on_a_thread(store, frame_ref, timeout_seconds=30)
     thread.join(timeout=30)
     returned_while_held = not thread.is_alive() and not graph.release.is_set()
     reads = list(graph.deadlines)
     graph.release.set()
-    held_read_ended = graph.finished.wait(timeout=30) if graph.entered.is_set() else True
+    pool.shutdown(wait=True)
 
     assert returned_while_held
     assert "country/ETH" not in loaded[0].labels
-    assert held_read_ended
     assert graph.deadlines == reads
     assert store._cache_get((frame_ref.spec_id, frame_ref.content_version)) is None
+
+
+class _SlowRowReadGraph(_FakeGraphReader):
+    """A graph whose first read of the frame's rows moves the store's clock on (`advance`),
+    and which records each read's dcids, its deadline and the store's clock once it answers."""
+
+    def __init__(self, *, clock: Callable[[], float], advance: Callable[[], None], **kwargs):
+        super().__init__(**kwargs)
+        self._clock = clock
+        self._advance = advance
+        self.sent: list[tuple[tuple[str, ...], float, float]] = []
+
+    def node_arcs_many(self, dcids, *, properties, individual_probe_budget=None, deadline=None):
+        dcids = tuple(dcids)
+        assert deadline is not None
+        if "country/ETH" in dcids and not any("country/ETH" in sent for sent, _, _ in self.sent):
+            self._advance()
+        self.sent.append((dcids, deadline, self._clock()))
+        return super().node_arcs_many(
+            dcids,
+            properties=properties,
+            individual_probe_budget=individual_probe_budget,
+            deadline=deadline,
+        )
+
+
+def test_a_description_label_read_run_on_the_loads_thread_takes_its_share_when_it_starts(
+    monkeypatch,
+):
+    """A description label read still queued when the frame's row read ends runs on the load's
+    thread, and its deadline is a share of the time left then: a row read that took 15 s of a
+    29 s load leaves it a third of the 14 s that remain, where a deadline taken when the load
+    began would already have passed."""
+    offset = [0.0]
+
+    def clock() -> float:
+        return time.monotonic() + offset[0]
+
+    def advance() -> None:
+        offset[0] += 15.0
+
+    monkeypatch.setattr(frame_store, "time", SimpleNamespace(monotonic=clock))
+    # A pool whose one worker is held, so the description read stays queued.
+    busy = ThreadPoolExecutor(max_workers=1)
+    held = threading.Event()
+    busy.submit(held.wait, 30)
+    monkeypatch.setattr(frame_store, "_DESCRIPTION_LABEL_POOL", busy)
+    store, frame_ref, _, _ = _computed_frame_store(
+        rows=_summed_rows(["country/ETH"]), steps=_joined_sums_steps()
+    )
+    graph = _SlowRowReadGraph(clock=clock, advance=advance, labels={"country/ETH": "Ethiopia"})
+    store._graph = cast("Any", graph)
+
+    try:
+        with frame_reads_bounded_by(timeout_seconds=30):
+            store.load(frame_ref=frame_ref)
+    finally:
+        held.set()
+        busy.shutdown(wait=True)
+
+    (rows,) = [(deadline, sent) for dcids, deadline, sent in graph.sent if "country/ETH" in dcids]
+    (described,) = [
+        (deadline, sent) for dcids, deadline, sent in graph.sent if _SUMMED_AID[0] in dcids
+    ]
+    load_deadline, rows_answered = rows
+    deadline, sent = described
+    assert sent >= rows_answered
+    assert load_deadline - rows_answered == pytest.approx(14, abs=0.5)
+    assert deadline == pytest.approx(sent + (load_deadline - sent) / 3, abs=0.5)
 
 
 def test_a_described_provenance_past_the_row_cap_is_named_by_the_frame_read():
@@ -3484,11 +3580,16 @@ def test_a_described_provenance_past_the_row_cap_is_named_by_the_frame_read():
     assert resolved.labels.get("provenance/Late") == "Late source"
 
 
-def test_a_description_label_read_probes_within_its_share_of_the_probe_pool():
+def test_a_description_label_read_probes_within_its_share_of_the_probe_pool(monkeypatch):
     """A description label read takes the probe slots free when it starts, two slots for each
     probe its budget allows, one per backend, so description reads never hold more than
     `_DESCRIPTION_PROBE_SLOTS` of the graph client's probe pool however many run at once: a
     read while another holds every slot sends no probe."""
+    monkeypatch.setattr(
+        frame_store,
+        "_DESCRIPTION_PROBES",
+        frame_store._ProbeSlots(frame_store._DESCRIPTION_PROBE_SLOTS),
+    )
     fake = _FakeGraphReader()
     graph = cast("Any", fake)
 

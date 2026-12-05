@@ -10,6 +10,7 @@ import threading
 from types import SimpleNamespace
 
 import httpx
+import pytest
 
 from dc_graph import GraphClient
 from dc_graph.read_tally import set_read_phase, tallying_reads
@@ -103,3 +104,46 @@ def test_an_inner_tally_counts_a_lone_group_retry_as_a_probe_and_adds_to_the_out
     # The batch and the group retry of the one empty dcid.
     assert inner == (2, 1)
     assert outer == inner
+
+
+@pytest.mark.parametrize(
+    ("dcids", "budget", "unread"),
+    [
+        # The batch's empty and omitted dcids are left unconfirmed.
+        (["sv/1", "sv/2", "sv/gone"], 0, 2),
+        # A single dcid's empty answer is confirmed; an omitted one is not.
+        (["sv/2"], 0, 0),
+        (["sv/gone"], 0, 1),
+        # The group retry leaves three dcids empty, one is probed and two are left unprobed.
+        (["sv/1", "sv/2", "sv/7", "sv/12"], 1, 2),
+        (["sv/1", "sv/2", "sv/7", "sv/12"], 3, 0),
+        (["sv/1", "sv/2", "sv/7", "sv/12"], None, 0),
+    ],
+)
+def test_a_read_counts_the_dcids_it_answers_none_unconfirmed_as_unread(
+    dcids: list[str], budget: int | None, unread: int
+) -> None:
+    """A read counts on the bound tally each dcid it maps to `None` without reading it alone:
+    with a budget of 0 every empty or omitted dcid of a batch, and past a positive budget each
+    dcid left unprobed. A dcid read alone, whose empty answer stands, is not counted."""
+    empty = {"sv/2", "sv/7", "sv/12"}
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        nodes = json.loads(request.content)["nodes"]
+        data = {
+            dcid: {} if dcid in empty else {"arcs": {"p": {"nodes": [{"dcid": f"v/{dcid}"}]}}}
+            for dcid in nodes
+            if dcid != "sv/gone"
+        }
+        return httpx.Response(200, json={"data": data})
+
+    graph = GraphClient(
+        base_url="http://graph.test", transport=httpx.MockTransport(answer), max_attempts=1
+    )
+
+    def read() -> int:
+        with tallying_reads() as tally:
+            graph.node_arcs_many(dcids, properties=["p"], individual_probe_budget=budget)
+        return tally.unread
+
+    assert contextvars.copy_context().run(read) == unread

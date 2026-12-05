@@ -13,10 +13,13 @@ its response headers, as the response log line measures it, and is summed per ph
 running at once each add their own time, so a phase's figure can exceed its wall time. A
 request that ends in a transport error counts with no time. A read of one dcid that confirms
 an empty answer from a batch, a probe or a group retry of one dcid, also counts once as a
-probe (`note_probe`), across phases.
+probe (`note_probe`), across phases. A dcid a read answers `None` without confirming the
+empty answer alone, past its probe budget or with none, counts as unread (`note_unread`), so a
+caller can tell a read that left dcids unconfirmed from one whose `None` answers the graph
+confirmed.
 
-A tally bound inside another adds every request, time and probe to the outer tally too, so
-an inner tally hides nothing from its caller's.
+A tally bound inside another adds every request, time, probe and unread dcid to the outer
+tally too, so an inner tally hides nothing from its caller's.
 """
 
 from __future__ import annotations
@@ -55,6 +58,7 @@ class ReadTally:
     _requests: dict[str, int] = field(default_factory=dict)
     _ms: dict[str, float] = field(default_factory=dict)
     _probes: int = 0
+    _unread: int = 0
     _outer: ReadTally | None = field(default=None, repr=False, compare=False)
 
     def sent(self, phase: str) -> None:
@@ -83,6 +87,19 @@ class ReadTally:
         """The probes counted so far."""
         with self._lock:
             return self._probes
+
+    def left_unread(self, count: int) -> None:
+        """Count `count` dcids a read answered `None` unconfirmed."""
+        with self._lock:
+            self._unread += count
+        if self._outer is not None:
+            self._outer.left_unread(count)
+
+    @property
+    def unread(self) -> int:
+        """The unread dcids counted so far."""
+        with self._lock:
+            return self._unread
 
     def by_phase(self) -> dict[str, PhaseReads]:
         """Each phase's reads so far, in the order its first request was sent."""
@@ -128,6 +145,13 @@ def note_probe() -> None:
         tally.probed()
 
 
+def note_unread(count: int) -> None:
+    """Count `count` dcids a read answered `None` unconfirmed on the bound tally, if one is
+    bound and `count` is positive."""
+    if count > 0 and (tally := _tally.get()) is not None:
+        tally.left_unread(count)
+
+
 def note_answered(sent: tuple[ReadTally, str], ms: float) -> None:
     """Add a request's `ms` to the tally and phase `note_sent` counted it on."""
     tally, phase = sent
@@ -141,6 +165,7 @@ __all__ = [
     "note_answered",
     "note_probe",
     "note_sent",
+    "note_unread",
     "set_read_phase",
     "tallying_reads",
 ]
