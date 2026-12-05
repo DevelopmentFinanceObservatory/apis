@@ -37,7 +37,7 @@ _WORD_RE: Final = re.compile(r"\w+")
 # The currency symbols the unit binder reads (`unit.lexicon.CURRENCY_ALIASES`), which a
 # country's code can prefix ("US$").
 _CURRENCY_SYMBOLS: Final = frozenset(key for key in CURRENCY_ALIASES if len(key) == 1)
-# The ending a name may take inside its token: "UK's" holds the name "UK".
+# The ending a name may take inside its token: "UK's" has the name "UK".
 _POSSESSIVE_RE: Final = re.compile(r"['\u2019]s?", re.IGNORECASE)
 
 
@@ -55,7 +55,7 @@ def _bound_dcids(resolution: Resolution) -> tuple[str, ...]:
 def bound_party_spans(text: str, resolutions: Iterable[Resolution]) -> tuple[CharSpan, ...]:
     """The character range of each stretch of `text` that names a party one of `resolutions`
     binds by a name Search reads it by (`pack.geo_names`): "US" in "total US ODA" beside the
-    donor United States, "G7" in "G7 ODA" beside the Group of Seven. The readers that count
+    provider United States, "G7" in "G7 ODA" beside the Group of Seven. The readers that count
     them as read (`ResolveState.party_alias_spans`) count exactly these ranges, so another
     copy of the same words ("Africa" in "Africa Finance Corporation") stays the phrase's
     own.
@@ -167,7 +167,7 @@ def _written_as(name: str, stretch: str) -> bool:
     """Whether `stretch`, an occurrence of `name` casing aside, writes each word `name`
     writes in capitals with no lowercase letter ("USA", "ASEAN", "G7") exactly as `name`
     does, and writes every letter of a name of two letters or fewer, a code, in capitals:
-    "EU" reads as the European Union. `stretch` holds the words of `name`, casing aside."""
+    "EU" reads as the European Union. `stretch` has the words of `name`, casing aside."""
     if sum(char.isalpha() for char in name) <= 2 and any(char.islower() for char in stretch):
         return False
     name_words, written = _WORD_RE.findall(name), _WORD_RE.findall(stretch)
@@ -202,7 +202,7 @@ def _inside_another_name(text: str, words: Sequence[re.Match[str]], start: int, 
 
 
 def _same_words(name: str, stretch: str) -> bool:
-    """Whether `stretch` holds the words of `name`, casing aside."""
+    """Whether `stretch` has the words of `name`, casing aside."""
     return [word.casefold() for word in _WORD_RE.findall(name)] == [
         word.casefold() for word in _WORD_RE.findall(stretch)
     ]

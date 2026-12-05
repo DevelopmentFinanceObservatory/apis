@@ -101,7 +101,7 @@ def apis_auth() -> ApisAuth:
 
 
 def _tokened_origin(url: httpx.URL) -> str | None:
-    """The audience a request to ``url`` needs, or None when it gets no token."""
+    """The audience a request to ``url`` needs, or None when it does not get any token."""
     if url.scheme != "https":
         return None
     port = f":{url.port}" if url.port is not None else ""

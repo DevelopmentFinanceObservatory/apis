@@ -15,7 +15,7 @@ def heap_bytes(
     `gc.get_referents`, apart from instances of `shared`, which the process holds without
     it. A record batch counts its Python object and its Arrow buffers (`nbytes`), and the
     walk does not descend into it. The walk stops once the total passes `limit`, returning
-    a total over it, so weighing a graph a cache refuses costs no more than weighing one it
+    a total over it, so weighing a graph a cache refuses does not cost any more than weighing one it
     keeps."""
     seen: set[int] = set()
     pending: list[object] = [root]

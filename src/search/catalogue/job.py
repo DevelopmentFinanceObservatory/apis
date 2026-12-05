@@ -5,9 +5,9 @@ A run:
 1. computes the build key from the origin catalogue build id and the graph
    release id the two pointers name, `DFO_BUILD_COMMIT` and a digest of
    `examples.toml`, and exits without loading the catalogue or opening the
-   release when `current.json` already carries it
+   release when `current.json` already includes it
    (`search_catalogue_job_noop`) or `refused.json` refused it within
-   `REFUSAL_RETRY_SECONDS` (`search_catalogue_job_still_refused`);
+   `REFUSAL_RETRY_SECONDS` (`search_catalogue_job_still_refused`).
 2. takes the create-only lease `lease.json` at the format root, which lapses
    `LEASE_TTL_SECONDS` after it was taken. While another run holds the lease,
    it logs `search_catalogue_job_waiting` and tries again every
@@ -17,11 +17,11 @@ A run:
 3. exits (`search_catalogue_job_skipped`) when the published build is from a
    run that started later (reason `superseded`), or, after waiting, when the
    holder published or refused the key the pointers now give (reason
-   `settled_while_waiting`);
+   `settled_while_waiting`).
 4. loads the origin catalogue build `ORIGIN_CATALOGUE_URI` names, under
    the serving surfaces' `ORIGIN_CATALOGUE_*` settings, binds the served
    graph release, and checks the key again against the catalogue it loaded
-   and the release it bound;
+   and the release it bound.
 5. finds each example's places with data (`search.catalogue.presence`) and
    counts publishers, countries and aid (`search.catalogue.counts`);
 6. runs each example through the search engine in-process, with the
@@ -33,11 +33,11 @@ A run:
    at `ERROR` and exits 1 without publishing or recording a refusal, so
    the next run builds again. A line that fails presence or any
    other run, including one the engine refused as input, drops out and
-   logs `search_catalogue_line_dropped` at `WARNING`;
+   logs `search_catalogue_line_dropped` at `WARNING`.
 7. refuses to publish when fewer than `FLOOR` lines pass, logging
    `search_catalogue_job_refused` at `ERROR`, recording the key in
    `refused.json` and exiting 1, so the last published build keeps
-   serving;
+   serving.
 8. publishes the build, stamped with the run's start, with a conditional
    `current.json` write, unless less than `_PUBLISH_MARGIN_SECONDS` of its
    lease is left (`search_catalogue_job_skipped`, reason `lease_lost`).
@@ -53,7 +53,7 @@ started, read from the task's clock. The deploy starts its run after the job
 moves to the new image, so a run of the old image whose process starts before
 the deploy's run never publishes over it. An old-image execution created
 before the job moved but whose container starts after the deploy run's can
-still publish the old commit's build over the new one; the next run on the new
+still publish the old commit's build over the new one. The next run on the new
 image replaces it.
 
 The run reads coverage from the bound release's coverage view, and the
@@ -66,7 +66,7 @@ the run before it takes the lease.
 
 Environment: `SEARCH_CATALOGUE_URI` (`gs://` or `file://`),
 `ORIGIN_CATALOGUE_URI` and `GRAPH_RELEASE_URI` are required, with the
-engine's own settings (`GEMINI_API_KEY`, `SEARCH_GRAPH_BASE`, ...).
+engine's settings (`GEMINI_API_KEY`, `SEARCH_GRAPH_BASE`, ...).
 `SEARCH_CATALOGUE_MAX_CONCURRENCY` bounds concurrent engine calls (default
 4).
 """
@@ -177,7 +177,7 @@ class CatalogueEngineError(Exception):
 
 
 class ReleaseUnavailable(Exception):
-    """The run has no graph release to bind; `reason` names why."""
+    """The run has no graph release to bind. `reason` names why."""
 
     def __init__(self, reason: str, detail: str) -> None:
         super().__init__(detail)
@@ -246,7 +246,7 @@ def nothing_to_build(
     settings: JobSettings, *, inputs: BuildInputs, clock: Callable[[], float] = time.time
 ) -> bool:
     """Whether a run with `inputs` has nothing to build: the published build
-    carries their key, or a build with it was refused within
+    includes their key, or a build with it was refused within
     `REFUSAL_RETRY_SECONDS`. When so, logs the no-op and the heartbeat, as
     `run` would. `main` asks this with the ids the origin catalogue's and the
     graph release's pointers name, so an unchanged run loads neither."""
@@ -614,7 +614,7 @@ def _pointer_inputs(
     name, or `None` when the origin pointer is missing or malformed. The
     release pointer is read first, so a run with no release raises
     `ReleaseUnavailable` whatever the origin pointer holds. The loaded
-    catalogue and the bound release decide the key a build carries; these
+    catalogue and the bound release decide the key a build includes. These
     only let an unchanged run skip loading them."""
     served = pointed_release_id()
     origin = read_origin_pointer(settings.origin_catalogue_uri)

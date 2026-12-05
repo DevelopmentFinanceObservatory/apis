@@ -88,20 +88,20 @@ _PARSED_MAX_SOURCE_MENTION_CHARS = 120
 _PARSED_MAX_PART_SOURCES = 8
 _PARSED_MAX_SOURCE_CODE_CHARS = 64
 _PARSED_MAX_RAW_QUERY_CHARS = 2000
-# At least extract's MAX_OPERATIONS, the most one query can carry, so every part
+# At least extract's MAX_OPERATIONS, the most one query can include, so every part
 # the engine echoes posts back unrefused. A test pins the relation.
 _PARSED_MAX_PART_OPERATIONS = 8
-# One declared default per identity slot (BaseIdentity.slots holds at most 64), two flow
-# roles and the place scope: the most assumptions one part carries.
+# One declared default per identity slot (BaseIdentity.slots has at most 64), two flow
+# roles and the place scope: the most assumptions one part includes.
 _RESUBMIT_MAX_ASSUMPTIONS = 67
-# Four scope axes, each with one explicit entry and the carried entries of earlier parts:
+# Four scope axes, each with one explicit entry and the included entries of earlier parts:
 # a bound well past the four entries one part applies.
 _RESUBMIT_MAX_SCOPE_ENTRIES = 16
 # The member provenances of every component table of the declared composites, the most a
 # part's excluded_sources holds (`scope.composite.composite_exclusions`). A test pins the
 # relation.
 _MAX_EXCLUDED_SOURCES = 32
-# The choices a conversation carries: one per axis, and on the sector axis one per concept
+# The choices a conversation includes: one per axis, and on the sector axis one per concept
 # asked for, the same bound a resubmitted part's scope entries hold.
 _PARSED_MAX_CARRIED_ENTRIES = 16
 # A user's message, which can quote a pasted answer beside the question.
@@ -192,7 +192,7 @@ def asked_open_axes(
 ) -> frozenset[RoleAxis]:
     """The flow axes a part asks every member of: ``open_axes``, the roles its request
     leaves open, and each flow axis one of its ``operations`` runs over (origin or
-    destination). An operation over `place` asks no flow axis. Resolution leaves these axes
+    destination). An operation over `place` does not ask any flow axis. Resolution leaves these axes
     open, and the part states no open-role assumption on them."""
     return frozenset(open_axes) | {
         operation.over
@@ -442,7 +442,7 @@ class ParsedPart(StrictModel):
             "text, appended to `sources`"
         ),
     )
-    # A dataset dcid is a source; it shares the source text's length cap.
+    # A dataset dcid is a source. It shares the source text's length cap.
     provenance: str | None = Field(
         default=None,
         min_length=1,
@@ -515,7 +515,7 @@ class ParsedPart(StrictModel):
     @classmethod
     def _normalise_source_code(cls, code: object) -> object:
         """Strip and upper-case a posted code, so both spellings of one code key, echo and
-        resolve alike; a blank code is no code."""
+        resolve alike. A blank code is no code."""
         if not isinstance(code, str):
             return code
         return code.strip().upper() or None
@@ -523,8 +523,8 @@ class ParsedPart(StrictModel):
     @model_validator(mode="after")
     def _fold_deprecated_sources(self) -> ParsedPart:
         """Append `provenance` and `source_text` to `sources` as included mentions, each
-        unless `sources` already holds it, so a dump posted back folds to the same list.
-        The folded list holds at most `_PARSED_MAX_PART_SOURCES` mentions."""
+        unless `sources` already contains it, so a dump posted back folds to the same list.
+        The folded list has at most `_PARSED_MAX_PART_SOURCES` mentions."""
         for mention in self._deprecated_mentions().values():
             if mention not in self.sources:
                 self.sources.append(mention)
@@ -701,11 +701,9 @@ class ResubmitIdentityPayload(StrictModel):
     )
 
 
-# ---------------------------------------------------------------------------
-# dataset_resubmit carries one ordered entry per response part through the shared
-# combiner. Every entry supplies variable_text for sentence composition; parsed
-# entries carry it inside ParsedPart.
-# ---------------------------------------------------------------------------
+# dataset_resubmit includes one ordered entry per response part through the shared
+# combiner. Every entry supplies variable_text for sentence composition. Parsed
+# entries include it inside ParsedPart.
 
 
 class WholeRequest(StrictModel):
@@ -739,7 +737,7 @@ MAX_PLACEHOLDER_WARNINGS = 32
 # offers none and its message stands.
 MAX_DIRECTION_READINGS = 6
 # An entity's identity within its part (`ParsedEntity.identity`), which a placeholder's
-# choice facts name; each must be one of its form's.
+# choice facts name. Each must be one of its form's.
 _EntityIdentity = Annotated[str, Field(min_length=1)]
 # The spec_ids an origin's equivalent sources answer: one per declared dataset publishing
 # its quantity, at most `MAX_EXCLUDED_DATASETS`, kept across two listings.
@@ -1207,7 +1205,7 @@ class ResubmitPlaceholderEntry(StrictModel):
 
     @model_validator(mode="after")
     def _check_choice_facts(self) -> ResubmitPlaceholderEntry:
-        """Each choice fact belongs to its own reason and names only `form`'s entities."""
+        """Each choice fact belongs to its reason and names only `form`'s entities."""
         if self.bound_roles and self.reason != "unit_not_resolved":
             raise ValueError("bound_roles is posted only for a unit_not_resolved part")
         if (self.direction_readings or self.untold_groups) and self.reason != "role_not_resolved":

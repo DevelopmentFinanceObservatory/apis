@@ -1,7 +1,7 @@
 """Choose a span's code or measure reading by the shape it is read against.
 
 A span such as "PPP" names a CRS purpose code and a price basis (`QualifierReadings`).
-Text cannot choose between them, and a shape can: the reading the shape carries is the
+Text cannot choose between them, and a shape can: the reading the shape includes is the
 one the query meant for it.
 """
 
@@ -29,13 +29,13 @@ from search.engine.shape import ShapeDraft
 
 
 def shape_carries_measure_match(shape: ShapeDraft, match: QualifierMatch) -> bool:
-    """Whether `shape` carries the measure value `match` names, in any spelling of its reading.
+    """Whether `shape` includes the measure value `match` names, in any spelling of its reading.
 
-    Index rows decide for a shape the index carries. Otherwise the shape's own five-tuple
-    field decides, and a constraint axis, which only index rows state, is not carried. A UN
+    Index rows decide for a shape the index includes. Otherwise the shape's five-tuple
+    field decides, and a constraint axis, which only index rows state, is not included. A UN
     series asserts no measurementQualifier, so the price basis the origin registry declares
     for it stands as its own (`declared_measurement_qualifier`): UNIDO's constant-2015
-    series carries RealValue, which "constant US dollars" names.
+    series includes RealValue, which "constant US dollars" names.
     """
     index = get_index()
     measure_index = get_measure_index()
@@ -97,8 +97,8 @@ def bound_value_reads_measure(
 def answer_reads_measure(
     shape: ShapeDraft, match: QualifierMatch, bindings: Sequence[SlotBindingDraft]
 ) -> bool:
-    """Whether an answer of `shape` read under `bindings` carries the measure value `match`
-    names: its shape carries it (`shape_carries_measure_match`) or a bound value reads it
+    """Whether an answer of `shape` read under `bindings` includes the measure value `match`
+    names: its shape includes it (`shape_carries_measure_match`) or a bound value reads it
     (`bound_value_reads_measure`)."""
     return shape_carries_measure_match(shape, match) or bound_value_reads_measure(
         shape, match, bindings
@@ -106,12 +106,12 @@ def answer_reads_measure(
 
 
 def reading_for_shape(readings: QualifierReadings, shape: ShapeDraft) -> QualifierMatch | None:
-    """The one reading `shape` carries, or `None` when it carries both or neither.
+    """The one reading `shape` includes, or `None` when it includes both or neither.
 
-    The code reading is carried when the shape declares its code system as a constraint
+    The code reading is included when the shape declares its code system as a constraint
     property, the test `_admit_qualifier_matches_against_elected_shape` applies to an
     ordinary match, among them a slot a breakdown decision left out
-    (`ShapeDraft.omitted_slots`). The measure reading is carried per
+    (`ShapeDraft.omitted_slots`). The measure reading is included per
     `shape_carries_measure_match`.
     """
     declared = {
@@ -139,7 +139,7 @@ def match_query_readings(
     """Collect two-reading spans from `variable`, `query_text` and each dropped phrase.
 
     Sources are matched separately, as `_match_query_qualifiers` matches them. The second
-    value holds the normalised phrases of `variable` and `query_text` readings, and the
+    value has the normalised phrases of `variable` and `query_text` readings, and the
     raw-text path owns dropped phrases. A reading of `query_text` naming only some of the
     words of one of `places`, the part's place names, or all of the words of one of
     `providers`, those it directs to the origin end, is left out (`place_spans`).

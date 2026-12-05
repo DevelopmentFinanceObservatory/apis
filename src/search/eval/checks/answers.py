@@ -1,4 +1,4 @@
-"""The answers a response part carries, and reads of each answer's identity.
+"""The answers a response part includes, and reads of each answer's identity.
 
 An answer is a body holding ``definition.identity``: a definite part's spec, each spec a
 candidates part offers, a no-data part's ``flagged_match`` (the elected measure, present on
@@ -40,7 +40,7 @@ class Answer:
 
 
 def answers(part: PartView, ctx: ScoreContext) -> list[Answer]:
-    """The answers ``part`` carries. A no-data part without a flagged match has none."""
+    """The answers ``part`` includes. A no-data part without a flagged match has none."""
     at = PartView.path
     match part.status:
         case "definite":
@@ -64,7 +64,7 @@ def over_answers(
     *,
     reading: bool,
 ) -> Result:
-    """``assertion`` over the answers ``part`` carries, n/a when it carries none.
+    """``assertion`` over the answers ``part`` includes, n/a when it includes none.
 
     A candidates part offers several readings of one request: an assertion about the
     reading (``reading=True``: measure, provenance) holds when one candidate satisfies it,

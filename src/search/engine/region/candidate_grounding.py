@@ -155,10 +155,10 @@ class _CandidatePrep:
     obs_entities: list[tuple[dict[str, list[str]], Warning | None]]
 
     elected_raw: list[Mapping[str, tuple[Mapping[str, FacetSelection], ...]]]
-    # Each candidate's definite unit refusals by StatVar (`CandidateUnitElections.refusals`).
+    # Each candidate's definite unit refusals by `StatVar` (`CandidateUnitElections.refusals`).
     unit_refusals: list[Mapping[str, MaterialisationError]]
     elected_units: list[Mapping[str, frozenset[str]]]
-    # Each candidate's StatVar facets in its elected units, for a request-form unit.
+    # Each candidate's `StatVar` facets in its elected units, for a request-form unit.
     facets_in_elected_units: list[dict[str, list[Facet]]] | None
     # Each candidate under the request's facet filter (`filter_answer`), leaving out the rows
     # its conversion omits (`convertible_answer`).
@@ -175,7 +175,7 @@ class _CandidatePrep:
     twin_unit_filters: list[Mapping[str, FacetAxisFilter] | None]
     # The elected candidate whose facet filtering refused, or whose plan a series code's
     # national-currency pin cannot serve (`phase_shared.code_unit_unservable`), so the part
-    # refuses as the definite answer does; None otherwise.
+    # refuses as the definite answer does. None otherwise.
     failed: _Candidate | None = None
     # The refusal `failed` raised, which `phase_shared.national_currency_refusal` answers.
     failed_refusal: FacetNotAvailableError | FacetBindingUnsupportedError | None = None
@@ -254,7 +254,7 @@ def _prepare_candidate_context(state: ResolveState, candidates: list[_Candidate]
                 if _is_elected(state, cand_index):
                     raise
                 # The mint refuses this alternate's identity, so it is dropped as an
-                # alternate whose walk the mint refuses is (`candidates._materialise_alt_shapes`);
+                # alternate whose walk the mint refuses is (`candidates._materialise_alt_shapes`).
                 # the elected answer stands.
                 logger.warning(
                     "alternate %r dropped: a member's dataset disagrees with the code index",
@@ -288,7 +288,7 @@ def _prepare_candidate_context(state: ResolveState, candidates: list[_Candidate]
         _cand_elected_units: list[Mapping[str, frozenset[str]]] = [{} for _ in candidates]
         _cand_facets_in_elected_units = None
 
-    # The candidate's per-StatVar unit elections for a request-form unit, else the literal
+    # The candidate's per-`StatVar` unit elections for a request-form unit, else the literal
     # unit filter, else its twin's currency.
     _cand_twin_unit_filters = _twin_unit_filters(state, candidates)
     # A series code's pin holds every read to its unit (`pipeline._unit_hold`). A candidate
@@ -391,10 +391,10 @@ def _prepare_candidate_context(state: ResolveState, candidates: list[_Candidate]
 def _settled_trailing(
     state: ResolveState, candidates: list[_Candidate], filtered: list[FilteredAnswer]
 ) -> tuple[list[_Candidate], list[FilteredAnswer]]:
-    """Each candidate read over the newest years its own filtered plan serves under a
-    trailing request (`trailing.settle_trailing`), so each Spec states its own range, and
-    each named window the opt-in its own plan settled (`facets.plan_answer`): the
-    candidate carries its settled date request and the departure a stale newest year raises
+    """Each candidate read over the newest years its filtered plan serves under a
+    trailing request (`trailing.settle_trailing`), so each Spec states its range, and
+    each named window the opt-in its plan settled (`facets.plan_answer`): the
+    candidate includes its settled date request and the departure a stale newest year raises
     (`_Candidate.date_request`). A candidate the request does not settle keeps its answer and
     the part's date request. The elected shape's result stays the state's
     (`ResolveState.mat_result`)."""
@@ -459,9 +459,9 @@ def _candidate_conversions(
     """Each candidate's conversion (`_CandidateConversion`), in input order.
 
     A conversion runs only where the collapse's bound-unit filter reads it: for a candidate
-    with data at the place whose plan serves a StatVar the unit decision serves under its elected unit
+    with data at the place whose plan serves a `StatVar` the unit decision serves under its elected unit
     (`convertibility.unit_gate`). Any other candidate keeps its answer and an empty coverage,
-    so a candidate the filter drops or passes unchecked makes no conversion read. Candidates
+    so a candidate the filter drops or passes unchecked does not make any conversion read. Candidates
     read nothing another writes, so several run side by side."""
 
     def convert(index: int) -> _CandidateConversion:
@@ -510,7 +510,7 @@ def _candidate_conversions(
 class _CandidateGroundwork:
     """Fields for assembling one candidate Spec."""
 
-    # Every facet the candidate's StatVars hold under the unit filter, served or not.
+    # Every facet the candidate's statistical variables hold under the unit filter, served or not.
     confirmed_facets: list[Facet]
     coverage: Coverage
     headline: Headline | None
@@ -542,8 +542,8 @@ def _ground_one_candidate(
 ) -> _CandidateGroundwork:
     """Ground one candidate from its filtered answer (`_CandidatePrep.filtered`)."""
     cand_shape, cand_bindings, cand_mat = cand.shape, cand.bindings, cand.mat
-    # Materialisation returns unfiltered facets. Request-form units narrow per StatVar to
-    # that candidate's election. A pooled predicate could admit another StatVar's facet.
+    # Materialisation returns unfiltered facets. Request-form units narrow per `StatVar` to
+    # that candidate's election. A pooled predicate could admit another `StatVar`'s facet.
     # Ref-form or unbound requests use the literal unit filter, and a twin its currency.
     _twin_unit_filter = prep.twin_unit_filters[cand_index]
     if prep.facets_in_elected_units is not None:
@@ -575,11 +575,11 @@ def _ground_one_candidate(
         # It lists the totals its read bound, as the answer does (`reading.roles_read`).
         roles_read(cand.place.roles.roles, cand.reading),
         state.graph,
-        # The candidate's filtered plan names its sources and dates its StatVars, as the
+        # The candidate's filtered plan names its sources and dates its statistical variables, as the
         # elected answer's does.
         _cand_filtered.plan,
         state.entity_label_text_by_dcid,
-        # A candidate's preview converts by the request against its own elections.
+        # A candidate's preview converts by the request against its elections.
         unit_request=state.unit_request,
         member_facts=cand_mat.member_facts,
         open_axes=cand.place.roles.open_axes,
@@ -613,7 +613,7 @@ def _ground_one_candidate(
         else []
     )
 
-    # Use the admitted population for broadest-first Spec ordering. The grounded StatVar
+    # Use the admitted population for broadest-first Spec ordering. The grounded `StatVar`
     # representative count measures a different quantity. The fallback handles hand-built results.
     cand_member_count = (
         cand_mat.population.admitted
@@ -651,7 +651,7 @@ def _ground_one_candidate(
     )
     cand_slots = bind_when_slot(cand_slots, window=_cand_coverage.window)
     cand_slots = apply_slot_expansions(cand_slots, slot_expansions(cand_bindings))
-    # Count the menus over the candidate's own probe entities, as its probes read them. Its
+    # Count the menus over the candidate's probe entities, as its probes read them. Its
     # identity binds a unit for a bound unit request or a twin's currency (`_finish_candidate`).
     facets_pinned = state.bound_unit_outcome is not None or _twin_unit_filter is not None
     cand_probe_entities = coverage_probe_role_entities(
@@ -708,7 +708,7 @@ def _ground_one_candidate(
 def _ground_each_candidate(
     state: ResolveState, candidates: Sequence[_Candidate], prep: _CandidatePrep
 ) -> list[_CandidateGroundwork]:
-    """Ground every candidate (`_ground_one_candidate`), in input order. Each makes its own
+    """Ground every candidate (`_ground_one_candidate`), in input order. Each makes its
     label and type reads and reads nothing another writes, so several are grounded side by
     side and their reads take the steps of one."""
     if len(candidates) < 2:
@@ -732,7 +732,7 @@ class _GroundedCandidate:
     Specs it is handed (basis, equivalent readings, options, lexicon version) under the same
     `spec_id`, so it reads only the facts here.
 
-    A Spec minted as a composite (`minted`) reads its preview per component, so it carries
+    A Spec minted as a composite (`minted`) reads its preview per component, so it includes
     no probe inputs, since the table's slot options would stream under the composite's
     spec_id.
     Its scope lists the composite's parties (`CompositeMint.parties`).
@@ -745,7 +745,7 @@ class _GroundedCandidate:
     # The members the Spec serves, which its unit conversion offer reads with `plan`, and a
     # definite survivor's region states (`RegionResult.served_members`).
     served_members: tuple[MemberFacts, ...]
-    # Every facet the candidate's StatVars hold under the unit filter
+    # Every facet the candidate's statistical variables hold under the unit filter
     # (`_CandidateGroundwork.confirmed_facets`), which the collapse compares provenance sets
     # from. No answer cites them.
     confirmed_facets: tuple[Facet, ...]
@@ -756,7 +756,7 @@ class _GroundedCandidate:
     probe_slot_options: tuple[SlotOptions, ...] | None
     role_axis_facts: tuple[RoleAxisFactInput, ...]
     measure_partition: MeasurePartition | None
-    # The sibling partitions and open constraint axes a definite survivor's region carries,
+    # The sibling partitions and open constraint axes a definite survivor's region includes,
     # so a same-shape merge re-mints its measure label.
     measure_siblings: tuple[MeasurePartition, ...]
     open_axis_facts: tuple[OpenAxisFact, ...]
@@ -764,9 +764,9 @@ class _GroundedCandidate:
     # The scope the Spec lists (`_CandidatePrep.scope_members`), which the discovered-scope
     # warning counts for the candidates a response keeps.
     scope_members: tuple[str, ...] | None
-    # The candidate's unit elections by StatVar, empty with no unit request.
+    # The candidate's unit elections by `StatVar`, empty with no unit request.
     elected: Mapping[str, tuple[Mapping[str, FacetSelection], ...]]
-    # The candidate's definite unit refusals by StatVar, its election's and its
+    # The candidate's definite unit refusals by `StatVar`, its election's and its
     # conversion's (`UnitCoverage.refusal`), which answer a bound unit no candidate serves.
     unit_refusals: Mapping[str, MaterialisationError]
     unit_coverage: UnitCoverage
@@ -829,9 +829,9 @@ class _GroundedCandidate:
 
 
 class _CarrierFlags(NamedTuple):
-    """What a candidate's own reads left unsettled, which the response warns of once
+    """What a candidate's reads left unsettled, which the response warns of once
     (`grounding.carrier_flag_warnings`). The elected candidate's warned at binding, so its
-    flags are all False. `role_names` are the roles its StatVars declare by axis
+    flags are all False. `role_names` are the roles its statistical variables declare by axis
     (`grounding.axis_role_names`), which name the open origin's warning."""
 
     role_declaration_unverified: bool
@@ -842,7 +842,7 @@ class _CarrierFlags(NamedTuple):
 
 def _is_elected(state: ResolveState, cand_index: int) -> bool:
     """Whether candidate `cand_index` is the elected reading. That is the first candidate,
-    and only while the elected shape holds data (`ResolveState.elected_has_data`)."""
+    and only while the elected shape contains data (`ResolveState.elected_has_data`)."""
     return cand_index == 0 and state.elected_has_data
 
 
@@ -889,7 +889,7 @@ def _candidate_identity(
     it holds, read before its scope is decided or the rest of its Spec is assembled, so a
     candidate whose identity an earlier one holds can be skipped at no further cost."""
     facet_bindings: dict[str, IdentityFacetBinding] | None = (
-        # A bound outcome guarantees a unit request. The type checker cannot carry that
+        # A bound outcome guarantees a unit request. The type checker cannot include that
         # attribute invariant through this access.
         {"unit": IdentityFacetValueRequest(request=cast(IdentityUnitRequest, state.unit_request))}
         if state.bound_unit_outcome is not None
@@ -930,7 +930,7 @@ def _candidate_answer(
     """The scope decided for candidate `cand`, whose Spec is minted from `identity` holding
     `facet_bindings` (`_candidate_identity`), and the composite its Spec is minted as.
 
-    The scope applies the provider reading the candidate's own read elected
+    The scope applies the provider reading the candidate's read elected
     (`_Candidate.reading`), as the definite answer's applies its read's
     (`reading.decide_read_scope`), so a candidate read within a composite's population
     is minted as that composite and labelled by the reading that read its rows."""
@@ -973,7 +973,7 @@ def _finish_candidate(
     `rivalled` holds when the status rule offers a structural or nominated rival beside
     the elected reading.
 
-    The candidate's probes, observation reads and bulk read follow its own place context.
+    The candidate's probes, observation reads and bulk read follow its place context.
     """
     cand_shape, cand_bindings, cand_mat = cand.shape, cand.bindings, cand.mat
     # Candidate triples contain data. Flagged-unavailable results may have
@@ -1003,7 +1003,7 @@ def _finish_candidate(
         if cand_scope_member_dcids is not None
         else None
     )
-    # Served member facts determine each candidate's measure partition. A missing StatVar
+    # Served member facts determine each candidate's measure partition. A missing `StatVar`
     # entry violates the materialisation contract. Share the partition cache across candidates.
     cand_served_member_facts = cand_mat.member_facts or {}
     cand_served_members = [cand_served_member_facts[dcid] for dcid in cand_mat.sv_dcids]
@@ -1071,7 +1071,7 @@ def _finish_candidate(
         facet_bindings=answer.facet_bindings,
         answer=answer.identity,
         # An alternate states where its slots came from as the same shape elected states
-        # them: the properties its own settling binds as the query's text reads them, those
+        # them: the properties its settling binds as the query's text reads them, those
         # that bound a grouping, those its measure election forced, and those its declared
         # and slot defaults bound (`candidates._Alternate`).
         text_recognized_properties=(
@@ -1101,13 +1101,13 @@ def _finish_candidate(
     check_breakdown_settled(cand_shape, cand.walked, cand_spec)
     cand_spec = apply_declaration_version(cand_spec, cand_bindings)
     # Each candidate states the conversions it offers, as a single-table answer does
-    # (`phase_answer._build_definite_spec`), from its own members and plan.
+    # (`phase_answer._build_definite_spec`), from its members and plan.
     cand_spec = with_unit_conversion(
         cand_spec,
         members=cand_served_members,
         plans=(groundwork.plan,) if groundwork.plan is not None else (),
     )
-    # `build_spec` mints the Spec as `answer`, so it holds the id the dedup checked.
+    # `build_spec` mints the Spec as `answer`, so it has the id the dedup checked.
     assert cand_spec.spec_id == answer.spec_id, (cand_spec.spec_id, answer.spec_id)
     coverage = prep.unit_coverage[cand_index]
     unit_refusals = dict(prep.unit_refusals[cand_index])
@@ -1164,7 +1164,7 @@ class _GroundedCandidates:
     """The kept candidates' records (`_GroundedCandidate`) by `spec_id`, one per Spec, in
     candidate order. ``answer_t0`` excludes context preparation from answer timing.
     `failed` is the elected candidate grounding stops at with no record kept, so the part
-    refuses describing it; None otherwise. It fails in one of two ways: its facet
+    refuses describing it. None otherwise. It fails in one of two ways: its facet
     filtering refused (`phase_shared.code_unit_unservable`), whose error is
     `failed_refusal` and which answers as the definite door does
     (`phase_shared.national_currency_refusal`), or it was read within a composite's
@@ -1221,10 +1221,10 @@ def restate_scope_warning(state: ResolveState, entries: Sequence[_GroundedCandid
     The warning states a count only when every scope on its axis lists the same members
     (`scopes_on_axis`), and otherwise names every member with data. Grounding restates it
     over every kept candidate, and the collapse over the candidates the unit filter keeps,
-    so a lone survivor's warning counts its own scope, as its resubmit does. Where the
+    so a lone survivor's warning counts its scope, as its resubmit does. Where the
     elected candidate's Spec is minted as a composite, the count is the composite's parties
     (`CompositeMint.role_scope_warnings`), as the definite answer's is, and a scope that
-    lists no member removes the warning, as it does for any candidate."""
+    does not list any member removes the warning, as it does for any candidate."""
     if state.opposite_labels is None or not isinstance(state.mat_result, Materialised):
         return
     axis = scope_axis(state.mat_result)
@@ -1267,7 +1267,7 @@ def ground_candidates(state: ResolveState, candidates: list[_Candidate]) -> _Gro
     each candidate's scope lists its own. A scope on another axis, a subject-only
     alternate's places beside a role-bearing candidate's recipients, is no part of the
     comparison. A ``family_total_absent`` fact names one Spec's member, so each is recorded
-    on the state by ``spec_id`` for the terminal that holds that Spec.
+    on the state by ``spec_id`` for the terminal that has that Spec.
 
     A candidate read within a composite's population that no scope minting the composite
     states has no label for its rows to stand under (`reading.decide_read_scope`). The
@@ -1304,7 +1304,7 @@ def ground_candidates(state: ResolveState, candidates: list[_Candidate]) -> _Gro
     grounded: list[bool] = []
     for cand_index, (cand, groundwork) in enumerate(zip(candidates, groundworks, strict=True)):
         identity, facet_bindings = _candidate_identity(state, cand_index, cand, groundwork, prep)
-        # A candidate whose identity or Spec an earlier one holds adds no Spec or record: its
+        # A candidate whose identity or Spec an earlier one holds does not add any Spec or record: its
         # scope is not decided again, its composite not minted again, and its Spec not
         # assembled. It follows the candidate it repeats, so it is never the elected one.
         if identity.spec_id in decided:
@@ -1373,7 +1373,7 @@ def _warn_for_candidates(
             role_names=next(
                 (f.role_names for f in flags if f.open_origin_defaulted), NO_ROLE_NAMES
             ),
-            # The elected shape's own unsettled membership already warned at binding.
+            # The elected shape's unsettled membership already warned at binding.
             membership_unverified=any(f.membership_unverified for f in flags)
             and all(warning.code != MEMBERSHIP_UNVERIFIED for warning in state.warnings),
         )

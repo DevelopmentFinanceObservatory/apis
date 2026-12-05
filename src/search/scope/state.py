@@ -16,7 +16,7 @@ class AxisRecord:
     """What a binder settled on one axis.
 
     `rule` names the declared rule it applied, `active` the option id the part's identity
-    now holds and `provenance` what settled it. `entry` is the explicit or carried entry the
+    now holds and `provenance` what settled it. `entry` is the explicit or included entry the
     binder applied, None for a default, and `concept` the concept the axis was asked for
     ('health'), None when the axis has none."""
 
@@ -39,7 +39,7 @@ class ScopeIntake:
     """The scope a request posts for one part, before its binders run.
 
     `entries` are the explicit entries read from the part's words and the conversation's
-    carried entries. `total` is whether the words ask for a total ("total health aid"),
+    included entries. `total` is whether the words ask for a total ("total health aid"),
     which the provider default reads. It is a fact about the request and sits outside the
     entries. `sums_providers` is whether the explicit provider entry was read from words
     summing the bilateral and multilateral lines and naming no imputed share ("bilateral
@@ -67,7 +67,7 @@ class ScopeState:
     """The scope entries one part resolves with, and the record of every axis its binders
     settle.
 
-    `entries` are the part's explicit and carried entries. A binder reads those on its axis
+    `entries` are the part's explicit and included entries. A binder reads those on its axis
     (`entries_on`) and applies precedence itself, then writes one `AxisRecord` (`write`).
     `total` is the request's total intent (`ScopeIntake.total`), `sums_providers` whether
     its provider entry sums the bilateral and multilateral lines (`ScopeIntake.sums_providers`)
@@ -82,7 +82,7 @@ class ScopeState:
     def origin_of(self, words: str) -> TextOrigin:
         """The origin of an entry read from `words`: their first occurrence in `text`,
         matched without regard to case or runs of whitespace, as `text` writes them. Words
-        `text` does not hold have an empty span at its start."""
+        words absent from `text` have an empty span at its start."""
         pattern = r"\s+".join(map(re.escape, words.split()))
         found = re.search(pattern, self.text, re.IGNORECASE) if pattern else None
         if found is None:
@@ -90,7 +90,7 @@ class ScopeState:
         return TextOrigin(text=found.group(), start=found.start(), end=found.end())
 
     def entries_on(self, axis: ScopeAxis, *, concept: str | None = None) -> tuple[Entry, ...]:
-        """The entries on `axis`, explicit before carried, each in posted order. With
+        """The entries on `axis`, explicit before included, each in posted order. With
         `concept`, an entry made for another concept is left out; one made for no concept
         is kept."""
         return tuple(
@@ -105,7 +105,7 @@ class ScopeState:
         )
 
     def write(self, record: AxisRecord) -> None:
-        """Record what a binder settled. Raises `ValueError` when the axis already holds a
+        """Record what a binder settled. Raises `ValueError` when the axis already has a
         record, since one part settles each axis once."""
         if record.axis in self.records:
             raise ValueError(f"the {record.axis!r} axis is already settled")

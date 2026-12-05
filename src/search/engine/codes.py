@@ -17,7 +17,7 @@ refusals, including:
   anchor order or duplicates.
 - ``provider_ambiguous`` is reserved by the shared registry. Search accepts multiple origins.
 - Three ``NoData.gate`` codes belong to the contract's gate vocabulary. Gate is their only surface.
-- ``population_empty`` marks a shape with no StatVar population in the code index or graph.
+- ``population_empty`` marks a shape with no `StatVar` population in the code index or graph.
   ``exact_binding_unsupported`` marks a posted exact slot binding.
   ``directional_children_unsupported`` reserves flow-axis children scope.
 - ``requested_option_unavailable`` and ``conflicting_requested_options`` refuse the scope
@@ -72,7 +72,7 @@ SEARCH_REFUSAL_CODES: frozenset[str] = frozenset(
         "only_alternate_has_data",
         "no_member_has_data_at_place",
         "no_member_asserts_bound_properties",
-        # The identity shape has no StatVar population in the code index or graph.
+        # The identity shape has no `StatVar` population in the code index or graph.
         "population_empty",
         # Posted slot bindings with state="exact" are served only by datasets doors.
         "exact_binding_unsupported",
@@ -293,7 +293,7 @@ WARNING_CODES: frozenset[str] = frozenset(
         # A resubmit's elected members the graph does not hold, left out of the answer
         # (region/codes.py).
         "members_absent_from_graph",
-        # Denominator, artifact-pair and catalogue-index checks (region/codes.py).
+        # Denominator, artefact-pair and catalogue-index checks (region/codes.py).
         "denominator_unverified",
         "artifact_pair_stale",
         "catalogue_index_drift",
@@ -308,11 +308,11 @@ WARNING_CODES: frozenset[str] = frozenset(
         "time_text_not_parsed",
         "time_window_defaulted",
         # Registered, and no stage emits it: a dataset_resubmit placeholder restates its
-        # part's own warnings (`ResubmitPlaceholderEntry.warnings`).
+        # part's warnings (`ResubmitPlaceholderEntry.warnings`).
         "part_restated",
         # A projected rate or deflator supplied the conversion facet.
         "deflator_projected",
-        # A conversion into each entity's own currency omitted entities no currency names
+        # A conversion into each entity's currency omitted entities no currency names
         # (region/codes.py).
         "currency_unmapped_omitted",
         # A constant-price conversion omitted the rows of entities in years the deflator
@@ -331,7 +331,7 @@ WARNING_CODES: frozenset[str] = frozenset(
         "candidates_collapsed_definite",
         # A replayed selection has no surviving candidates.
         "candidates_collapsed_no_data",
-        # The elected shape cannot carry the named place's flow direction.
+        # The elected shape cannot include the named place's flow direction.
         "direction_discarded",
         # A contested organisation was read as the source of the data or as a party to the
         # flow, the reading chosen before the part's pass from its recall (region/codes.py).

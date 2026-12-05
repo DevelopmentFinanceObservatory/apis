@@ -31,9 +31,9 @@ from search.models import (
 
 
 def _requested_window(slots: Iterable[Slot]) -> TimeWindow | None:
-    """Return the window a bound ``when`` slot carries, or None when it names none.
+    """Return the window a bound ``when`` slot includes, or None when it names none.
 
-    Identity hashing excludes the ``when`` axis; the window rides on ``requested_window``.
+    Identity hashing excludes the ``when`` axis. The window rides on ``requested_window``.
     """
     for slot in slots:
         binding = slot.binding
@@ -52,7 +52,7 @@ def resubmit_identity(resubmit: Resubmit) -> BaseIdentity:
     Subject entities key under `observationAbout`. A case naming origins keys its
     entities under `destination` and its origins under `origin`. A bound ``when`` slot's
     window becomes the identity's ``requested_window``. A case opens no role. Raises ``ValueError`` when a
-    what or how slot carries a literal or time-window value no identity holds.
+    what or how slot includes a literal or time-window value no identity holds.
     """
     slots, explicit_facets = _legacy_slots_with_provenance(resubmit.slots, resubmit.facets)
     entities: list[Entity] = []
@@ -87,7 +87,7 @@ def resubmit_identity(resubmit: Resubmit) -> BaseIdentity:
 
 
 def _directional(axis: Literal["destination", "origin"]) -> EntityRoleDirectional:
-    """A directional role named by its own axis, as legacy cases carry no role names."""
+    """A directional role named by its axis, as legacy cases have no role names."""
     return EntityRoleDirectional(role=GraphRef(ref=axis, label=axis), axis=axis)
 
 
@@ -98,7 +98,7 @@ def _legacy_slots_with_provenance(
     """Move legacy ``facets.provenance`` onto the canonical source slot.
 
     ``build_spec_identity`` hashes provenance only from a source-axis wire Slot. A legacy
-    case can carry both forms, so this applies the same single-channel rule before minting.
+    case can include both forms, so this applies the same single-channel rule before minting.
     A bound source slot beside a provenance facet is a contradiction and raises
     ``ValueError``. An unbound source slot takes the provenance, and a record with no source
     slot gets one appended. ``measurementMethod`` and ``unit`` stay explicit facets.

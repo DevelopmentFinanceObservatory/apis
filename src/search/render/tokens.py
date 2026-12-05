@@ -84,7 +84,7 @@ def _pieces(heading: Heading, *, period: bool, capitalise: bool) -> list[Heading
 def _move_space_into_lead(pieces: list[HeadingPiece]) -> None:
     """Move the space after the possessive suffix into the lead, so a lead stated once
     before several noun phrases keeps it. The space is the first token with text after
-    the lead, whichever piece holds it, since a silent modifier can come first."""
+    the lead, whichever piece contains it, since a silent modifier can come first."""
     for index, piece in enumerate(pieces[1:], start=1):
         position = next((i for i, token in enumerate(piece.tokens) if token.text), None)
         if position is None:
@@ -281,7 +281,7 @@ def _possessive_suffix(name: str) -> str:
 
 def _lower_first_noun_word(tokens: list[SentenceToken]) -> None:
     """Lower the first word after a possessive lead when it is plain Title Case, since
-    the noun phrase no longer starts the sentence ("Kenya's female population")."""
+    the noun phrase does not start the sentence ("Kenya's female population")."""
     for i, tok in enumerate(tokens[2:], start=2):
         if tok.kind == "slot" and tok.text:
             tokens[i] = tok.model_copy(update={"text": _lower_first_word(tok.text)})
@@ -294,7 +294,7 @@ _ENTITY_PIECES = frozenset({"lead", "role", "subject", "period"})
 
 def lowered_opening(pieces: Sequence[HeadingPiece]) -> list[SentenceToken]:
     """The pieces' tokens with the first word lowered when plain Title Case, for a
-    phrase that no longer opens the sentence. A phrase whose first piece with text is a
+    phrase that does not open the sentence. A phrase whose first piece with text is a
     lead, role, subject or period keeps its case."""
     tokens = piece_tokens(pieces)
     first = next((piece for piece in pieces if any(t.text for t in piece.tokens)), None)

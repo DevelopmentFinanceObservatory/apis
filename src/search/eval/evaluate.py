@@ -4,7 +4,7 @@ Pydantic Evals records a task that raises as one case's failure and runs every o
 and records an evaluator that raises the same way. For single mode and the nightly an
 exception there is a fault in the driver, not a verdict, so running on would spend the
 whole run's traffic and keep nothing. ``evaluate_or_raise`` cancels the evaluation at the
-first task that raises and raises that exception with its own traceback.
+first task that raises and raises that exception with its traceback.
 """
 
 from __future__ import annotations
@@ -37,7 +37,7 @@ async def evaluate_or_raise[InputsT, OutputT, MetadataT](
         The report, when no task and no evaluator raised.
 
     Raises:
-        Exception: The first exception a task raised; the other cases are cancelled.
+        Exception: The first exception a task raised. The other cases are cancelled.
         RuntimeError: An evaluator raised. Each failure's traceback is printed first.
     """
     first: list[BaseException] = []

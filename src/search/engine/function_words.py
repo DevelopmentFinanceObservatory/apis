@@ -13,7 +13,7 @@ from __future__ import annotations
 import re
 
 # Words that only join a measure's words ("rate of extreme poverty"). The flow cues
-# "to", "from" and "by" stay out, so restoring a variable's order carries no cue into
+# "to", "from" and "by" stay out, so restoring a variable's order has no cue into
 # its text. "and", "or" and "in" stay out too, since they join two measures or a measure
 # and its scope ("unemployment rate and youth unemployment").
 JOINING_WORDS = frozenset(
@@ -51,7 +51,7 @@ FUNCTION_WORDS = (
 )  # fmt: skip
 
 # Nouns that name the quantity a measure counts and nothing about which flows it counts:
-# "health spending", "aid spend", "imputed multilateral flows", "CRS figures". A word that
+# "health spending", "aid spend", "imputed multilateral flows", `"CRS figures"`. A word that
 # restricts the flows ("private", "grant", "domestic") stays out.
 AMOUNT_WORDS = frozenset(
     {
@@ -61,7 +61,7 @@ AMOUNT_WORDS = frozenset(
 )  # fmt: skip
 
 # Nouns that name data itself and nothing about what it measures: "health data",
-# "education statistics", "aid figures by indicator". A subject question names its subject
+# "education statistics", `"aid figures by indicator"`. A subject question names its subject
 # beside them.
 DATA_WORDS = frozenset({"data", "statistics", "numbers", "information", "indicators", "series"})
 
@@ -77,7 +77,7 @@ FLOW_VERBS = frozenset(
 )  # fmt: skip
 
 # Nouns that say a measure is divided by another: "ODA as a share of GNI", "ODA GNI ratio".
-# A shape with a denominator states them; on an amount shape they restrict.
+# A shape with a denominator states them. On an amount shape they restrict.
 RATIO_WORDS = frozenset({"share", "ratio", "percent", "percentage", "proportion"})
 
 # Nouns that say a measure counts what it names: "number of refugees" is their count. A

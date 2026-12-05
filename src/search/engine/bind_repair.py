@@ -170,7 +170,7 @@ def _above_default_unnamed(
     named_codes: frozenset[str],
 ) -> tuple[str, ...]:
     """The values of the reply's `binding` broader than the declared default that the
-    question does not name, in binding order, on a slot whose taxonomy holds the default;
+    question does not name, in binding order, on a slot whose taxonomy has the default;
     empty when there are none.
 
     A code system that declares a default states what a question naming none of its codes
@@ -208,10 +208,10 @@ def _taxonomy_holds(shape_draft: ShapeDraft, property_dcid: str, value_dcid: str
 def _taxonomy_reads(
     shape_draft: ShapeDraft, property_dcid: str, code: str, *, index: CodeIndex
 ) -> bool:
-    """Whether ``shape_draft``'s slot on ``property_dcid`` holds a code a binding of
+    """Whether ``shape_draft``'s slot on ``property_dcid`` has a code a binding of
     ``code`` reads (``CodeIndex.expansion``): the code itself or, in a system whose parent
-    sums its children, a child. A parent no StatVar holds, such as IATI's disbursements
-    parent, reads the children the shape holds."""
+    sums its children, a child. A parent no `StatVar` holds, such as IATI's disbursements
+    parent, reads the children the shape contains."""
     return any(
         _taxonomy_holds(shape_draft, property_dcid, value) for value in index.expansion(code)
     )
@@ -284,7 +284,7 @@ def _beside_default_unnamed(
     texts: Sequence[str | None],
 ) -> tuple[str, ...]:
     """The reply's values beside the declared `default` that its `when_named` word replaces,
-    on a system whose bound code names the measure
+    on a system whose bound code identifies the measure
     (`CodeSystemDeclaration.bound_code_names_measure`), where one of `texts` states a
     `when_named` word of the default (`word_stated`); empty otherwise.
 
@@ -361,19 +361,19 @@ def apply_declared_defaults(
     words can be attributed to this variable. Both it and the extracted ``variable`` can
     trigger a default.
 
-    A slot must be open, have no ``requested_all`` evidence, hold a code the default's
-    binding reads in its taxonomy (``_taxonomy_reads``), and hold no pin of the elected
+    A slot must be open, have no ``requested_all`` evidence, have a code the default's
+    binding reads in its taxonomy (``_taxonomy_reads``), and have no pin of the elected
     dataset. A slot the reply bound to values above the default that the question does not
     name (`_above_default_unnamed`, read against `named_codes`, the codes the question
     names) takes the default as an open one does: the default replaces exactly those values
     and the slot keeps the reply's others, so a set beside them stays bound. A default that
     fires on a `when_named` word stated as a modifier of the measure also replaces the
     reply's one value beside it that the question does not name, on a system whose bound
-    code names the measure (`_beside_default_unnamed`). "IATI disbursements" with the reply
+    code identifies the measure (`_beside_default_unnamed`). "IATI disbursements" with the reply
     on expenditure binds the disbursements parent, and a leg of a drafted set under the
     default reads the default. Wherever the default does not fire the slot keeps the
     reply's values. ``pinned_properties`` names the pins, and every row of that dataset
-    holds the pinned value, so the slot takes no default. Any raw qualifier match or tie for
+    has the pinned value, so the slot does not take any default. Any raw qualifier match or tie for
     that code system blocks the default, including unresolved ambiguity, save one: a
     ``when_named`` word a union connective joins to a match of the system
     (`_named_beside_match`) adds its code to the codes the slot holds, so "disbursements and expenditure" binds the
@@ -389,8 +389,8 @@ def apply_declared_defaults(
     (``CodeSystemDeclaration.no_vocabulary_terms``) gets the pipeline's separate
     ``qualifier_not_bound`` refusal. Every declaration reads the same original bindings, so
     trigger decisions are order-independent. The wire records fired defaults as ``declared_default``
-    provenance. A fired default with a declared note states it (``defaulted_slot_notes``);
-    one without warns only where the query names its slot (``defaulted_slots_named``).
+    provenance. A fired default with a declared note states it (``defaulted_slot_notes``).
+    one without warns only where the query identifies its slot (``defaulted_slots_named``).
 
     Returns the listified input and ``[]`` when unchanged. Otherwise returns the repaired
     bindings and each fired default (`FiredDefault`): the slot's pre-default entry and the
@@ -521,7 +521,7 @@ def _joined_default(
     values, none of them the default's code or above it, and the slot's taxonomy reads the
     code (`apply_declared_defaults`). "disbursements and expenditure" adds the disbursements
     parent to the type 4 "expenditure" binds, and the widening of the set reads each
-    StatVar once (`options.population`). "OOF aid" adds no ODA: no connective joins the words."""
+    `StatVar` once (`options.population`). "OOF aid" does not add any ODA: no connective joins the words."""
     system = binding.property_dcid
     if system is None or binding.kind not in ("value", "set") or not binding.value_dcids:
         return None
@@ -604,7 +604,7 @@ def apply_named_exclusions(
     """Bind each open slot of `shape_draft` holding a value whose graph label is, word for word,
     one of the `exclusions`: "without IMF credit" binds `WithoutIMFCredit` on
     `includesIMFCredit`. An open slot is as `_slot_open_to_default` reads it, and no pin of the
-    elected dataset (`pinned_properties`) holds it. The label is the value's own, so the
+    elected dataset (`pinned_properties`) contains it. The label is the value's own, so the
     answer leaves the phrase out by construction. A label whose every word lies in what the
     stretch leaves out (`LeftOut.things`, taken together) names the value it excludes, so it
     binds nothing.
@@ -650,11 +650,11 @@ def apply_shape_slot_defaults(
     ``populationType`` (``CodeIndex.shape_slot_defaults``).
 
     A slot takes its default under the conditions ``apply_declared_defaults`` puts on a slot:
-    it is unbound or absent, carries no ``requested_all`` evidence, and its taxonomy holds
+    it is unbound or absent, has no ``requested_all`` evidence, and its taxonomy holds
     the default value. The availability read at the queried place must also have run
     (``ShapeDraft.place_available`` is true or false); where it failed, was skipped, or had
     no place to read (``None``), the slot stays open and the family's total answers. Where
-    the read found data on some member but on none that holds the default value
+    the read found data on some member but on none that has the default value
     (`_default_has_no_data`), the default is not applied either: the slot stays open, the
     total answers, and the default is returned as relaxed. A slot the binder gave a value
     keeps it.
@@ -697,8 +697,8 @@ def apply_broad_readings(
 
     A ``value`` or ``set`` binding holding ``BroadReading.value_dcid`` holds
     ``BroadReading.reads_as`` in its place unless a ``value`` or ``set`` binding on
-    ``BroadReading.unless_bound`` the query mentions holds ``BroadReading.held_with``, the
-    value every series of the narrow value holds, and when the slot's taxonomy holds the
+    ``BroadReading.unless_bound`` the query mentions has ``BroadReading.held_with``, the
+    value every series of the narrow value holds, and when the slot's taxonomy has the
     broader value. Another value on ``unless_bound`` ("publicly guaranteed government debt")
     names no narrow series, so the reading fires. A set that collapses to one value becomes a
     ``value`` binding.
@@ -748,7 +748,7 @@ def _default_has_no_data(shape_draft: ShapeDraft, default: ShapeSlotDefault) -> 
     ``shape_draft`` and on none that reads ``default``'s value. False where the read holds
     no per-member coverage (``ShapeDraft.member_coverage`` is None), as for a role-bearing
     shape, where no member has data, since the default reading then has as much data as the
-    total, and where a member with data has no arcs read, since it may hold the value."""
+    total, and where a member with data has no arcs read, since it may have the value."""
     coverage = shape_draft.member_coverage
     if coverage is None:
         return False
@@ -756,7 +756,7 @@ def _default_has_no_data(shape_draft: ShapeDraft, default: ShapeSlotDefault) -> 
     if not with_data:
         return False
     arcs = shape_draft.sv_arc_facts or {}
-    # A member whose arcs were not read may hold the value.
+    # A member whose arcs were not read may have the value.
     return all(
         arcs.get(sv) and read_constraints(arcs[sv]).get(default.property_dcid) != default.value_dcid
         for sv in with_data
@@ -769,7 +769,7 @@ def defaulted_slots_named(
     """Return ``(plain_name, default label)`` for each defaulted slot one of ``texts``
     names.
 
-    ``defaulted`` holds the fired defaults ``apply_declared_defaults`` returns. A text
+    ``defaulted`` has the fired defaults ``apply_declared_defaults`` returns. A text
     names a slot by its declared plain name, singular or plural (``names_plain_name``), so
     "top 5 aid flows" names the flow slot. A default fires only on a slot no operation and
     no ``requested_all`` claim opened, so each pair is a slot the query asked about and
@@ -798,7 +798,7 @@ def defaulted_slot_notes(defaulted: Sequence[FiredDefault], *, index: CodeIndex)
     for one whose named word replaced a reply's value beside it
     (``FiredDefault.replaced_beside``), a sentence naming the default as the question's and
     the value it replaced; for any other, its declared note (``DeclaredDefault.note``) where
-    it carries one."""
+    it includes one."""
     notes: list[str] = []
     for fired in defaulted:
         declaration = index.declarations.get(fired.entry.property_dcid or "")
@@ -824,7 +824,7 @@ def defaulted_slot_notes(defaulted: Sequence[FiredDefault], *, index: CodeIndex)
 
 
 def _code_label(dcid: str, *, index: CodeIndex) -> str:
-    """The code index's full label for `dcid`, or the dcid where it holds no row."""
+    """The code index's full label for `dcid`, or the dcid where it has no row."""
     row = index.code_by_dcid(dcid)
     return row.label if row is not None else dcid
 

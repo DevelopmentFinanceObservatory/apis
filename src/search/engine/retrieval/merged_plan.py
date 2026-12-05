@@ -1,27 +1,27 @@
 """Rebuild a same-shape merged answer's read plan in memory from its members' plans.
 
-A merged answer elects as one answer does: one facet group across every StatVar it reads
+A merged answer elects as one answer does: one facet group across every `StatVar` it reads
 (`read_plan.PairPlan`, a bulk plan's lead facet), and under `latest` one year for every
-StatVar across every entity it names (`PairPlan.elected_years`). Its members' counts
+`StatVar` across every entity it names (`PairPlan.elected_years`). Its members' counts
 therefore do not add up to its own. `merged_read_plan` builds the plan a resolve of the
 merged identity builds and runs those elections over it, from what the members' plans and
 the request's coverage index hold, so the merged Spec's download, coverage and headline
-come from the functions a single answer's come from. It makes no graph read.
+come from the functions a single answer's come from. It does not make any graph read.
 
 - A role-bearing per-series plan reads its series and probes from the coverage index under
   the union of the members' bound roles (`role_scope.pair_series`, `role_scope.member_probes`),
-  as a resolve reads them. Each StatVar then keeps the facets its members' plans kept under
+  as a resolve reads them. Each `StatVar` then keeps the facets its members' plans kept under
   their elected datasets and the request's facet filter (`read_plan.in_elected_datasets`,
   `ReadPlan.narrowed`), each of which keeps or drops a facet by the facet alone. A unit
-  request's units, which an answer elects over its own group, are not such a filter, and the
+  request's units, which an answer elects over its group, are not such a filter, and the
   caller rebuilds no plan for members narrowed by them (`same_shape._merged_counts`).
 - A standard per-series plan unions the members' series, already filtered, over the union of
   their places, and elects over probes built from them (`read_plan.series_probes`), as
   `read_plan.plan_standard` does.
-- A bulk plan unions the members' candidates, each StatVar's pairs its own, and elects again
+- A bulk plan unions the members' candidates, each `StatVar`'s pairs its own, and elects again
   (`read_plan.role_election`).
 
-The rows a conversion leaves out and the members a unit decision leaves out carry over
+The rows a conversion leaves out and the members a unit decision leaves out retain
 (`ReadPlan.omitting`, `ReadPlan.leaving_out`).
 
 The plan is None where it cannot be rebuilt without a read the members did not make, or
@@ -29,18 +29,18 @@ where the members' plans do not decide it:
 
 - plans of different kinds, years, places-scope, or role names;
 - a role-bearing per-series plan with a role it does not bind, an open axis, whose preview
-  mode counts members the role-class election kept that no plan holds;
-- a role-bearing per-series plan whose StatVars times bound entities, or whose series, pass
+  mode counts members the role-class election kept that no plan holds.
+- a role-bearing per-series plan whose statistical variables times bound entities, or whose series, pass
   `obs_preview_max_pairs`, which a resolve reads in bulk;
-- a role-bearing StatVar holding a facet at the merged entities that no member's plan of it
+- a role-bearing `StatVar` holding a facet at the merged entities that no member's plan of it
   held, whose filtering no plan states;
-- a standard merge across places whose members read different StatVars, whose series at
-  each other's places no plan holds;
+- a standard merge across places whose members read different statistical variables, whose series at
+  each other's places no plan holds.
 - a standard plan leaving rows out for a conversion, whose group was elected over the
   series it then left out (`PairPlan.omitting`), which the plan does not hold;
 - a standard merge at one place whose election ties on a variable's whole breadth
   (`materialise.facets.PendingBreadth`), which only a graph read settles;
-- bulk plans at different entities or year lists, sharing a StatVar, or leaving rows out for
+- bulk plans at different entities or year lists, sharing a `StatVar`, or leaving rows out for
   a conversion, which a bulk plan elects before it leaves them out (`BulkPlan.omitting`).
 """
 
@@ -78,7 +78,7 @@ def merged_read_plan(
     plans: Sequence[ReadPlan], *, coverage_index: CoverageIndex
 ) -> ReadPlan | None:
     """The read plan of the same-shape merge of the answers `plans` read, one plan each, or
-    None where the module docstring says it cannot be rebuilt. One plan is its own merge."""
+    None where the module docstring says it cannot be rebuilt. One plan is its merge."""
     first, *rest = plans
     if not rest:
         return first
@@ -179,8 +179,8 @@ def _refuse_breadth(stat_vars: Sequence[str], *, deadline: float | None) -> NoRe
 def _merged_standard(plans: Sequence[PairPlan]) -> PairPlan | None:
     """The standard per-series plan of the merge, built from the members' series over the
     union of their places and elected over probes built from them. Each probe's whole breadth
-    refuses to read (`_refuse_breadth`), so an election that would read it leaves no plan. The plan
-    states the merged answer's counts and is not elected again, so its probes hold no
+    refuses to read (`_refuse_breadth`), so an election that would read it does not leave any plan. The plan
+    states the merged answer's counts and is not elected again, so its probes have no
     breadth a later election could read."""
     first = plans[0]
     if any(plan.scope != first.scope or plan.omitted for plan in plans):
@@ -211,8 +211,8 @@ def _merged_standard(plans: Sequence[PairPlan]) -> PairPlan | None:
 
 
 def _merged_bulk(plans: Sequence[BulkPlan]) -> BulkPlan | None:
-    """The bulk plan of the merge of `plans`, which read disjoint StatVars at the same
-    entities over the same year list. Their candidates are unioned by facet, each StatVar's
+    """The bulk plan of the merge of `plans`, which read disjoint statistical variables at the same
+    entities over the same year list. Their candidates are unioned by facet, each `StatVar`'s
     pairs stay its own, and the facet is elected again."""
     first = plans[0]
     if any(

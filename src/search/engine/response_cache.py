@@ -2,7 +2,7 @@
 
 The lock guards cache bookkeeping only; callers run pipeline work outside it,
 and followers wait on a per-key event. Different keys never block one another.
-`leave()` can cancel a flight with no interested callers; the search cache does
+`leave()` can cancel a flight with no interested callers. The search cache does
 not use it, while the LLM memo does.
 """
 
@@ -15,13 +15,13 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import NamedTuple
 
-import graph_generation.config as generation_config  # the constructor's own unknown-generation TTL default
+import graph_generation.config as generation_config  # the constructor's unknown-generation TTL default
 import search.engine.config as config  # module-attribute access for runtime-resolved values
 
 
 @dataclass
 class Lease:
-    """A cache miss claim. Leaders fetch and publish; followers await the leader.
+    """A cache miss claim. Leaders fetch and publish. Followers await the leader.
 
     `_waiter` survives removal of the in-flight entry, and `_left` makes
     `leave()` idempotent.
@@ -66,8 +66,8 @@ class _Waiter:
     """Shared signal and result for one in-flight key.
 
     `event` wakes all followers. `value=None` means abandonment; otherwise
-    `timed_out`, `degraded_leg` and `storable` carry the leader's verdict. `interest` counts
-    leases not yet released; `on_orphaned` runs when that count reaches zero.
+    `timed_out`, `degraded_leg` and `storable` include the leader's verdict. `interest` counts
+    leases not yet released. `on_orphaned` runs when that count reaches zero.
     """
 
     event: Event = field(default_factory=Event)
@@ -84,8 +84,8 @@ class ResponseCache:
 
     Size limits default to `SEARCH_RESPONSE_CACHE_*` settings. `ttl_s` defaults
     to the unknown-generation lifetime and applies when `publish()` omits
-    `max_age_s`. The search cache passes its generation lifetime; the LLM memo
-    supplies its own `ttl_s` and does not use `max_age_s`.
+    `max_age_s`. The search cache passes its generation lifetime. The LLM memo
+    supplies its `ttl_s` and does not use `max_age_s`.
     """
 
     def __init__(
@@ -122,7 +122,7 @@ class ResponseCache:
         self._follower_waits = 0
 
     async def get(self, key: str) -> bytes | None:
-        """Return a live value or `None`; a hit becomes most-recently-used."""
+        """Return a live value or `None`. A hit becomes most-recently-used."""
         async with self._lock:
             value = self._get_locked(key)
             if value is None:
@@ -150,7 +150,7 @@ class ResponseCache:
             return None, Lease(key=key, is_leader=True, _waiter=waiter)
 
     def _get_locked(self, key: str) -> bytes | None:
-        """Return a live value and update LRU order; drop expired entries.
+        """Return a live value and update LRU order. Drop expired entries.
 
         Callers update hit and miss counters themselves.
         """
@@ -164,17 +164,17 @@ class ResponseCache:
         return entry.value
 
     async def await_leader(self, lease: Lease) -> LeaderAnswer | None:
-        """Wait for a follower's leader; return its `LeaderAnswer` or `None` on abandon.
+        """Wait for a follower's leader. Return its `LeaderAnswer` or `None` on abandon.
 
-        Calling this with a leader lease raises `ValueError`. The wait is unbounded;
-        callers enforce their own deadlines.
+        Calling this with a leader lease raises `ValueError`. The wait is unbounded.
+        callers enforce their deadlines.
         """
         if lease.is_leader:
             raise ValueError(
                 "await_leader() called on a leader lease; the leader runs the "
                 "fetch itself and calls publish() or abandon(), never await_leader()"
             )
-        assert lease._waiter is not None  # every lease acquire() returns carries one
+        assert lease._waiter is not None  # every lease acquire() returns includes one
         await lease._waiter.event.wait()
         waiter = lease._waiter
         if waiter.value is None:
@@ -182,13 +182,13 @@ class ResponseCache:
         return LeaderAnswer(waiter.value, waiter.timed_out, waiter.degraded_leg, waiter.storable)
 
     def on_orphaned(self, lease: Lease, callback: Callable[[], object]) -> None:
-        """Register the leader's orphan callback; non-leader leases raise `ValueError`.
+        """Register the leader's orphan callback. Non-leader leases raise `ValueError`.
 
         Synchronous registration lets the leader install it before any caller can leave.
         """
         if not lease.is_leader:
             raise ValueError("on_orphaned() called on a non-leader lease")
-        assert lease._waiter is not None  # every lease acquire() returns carries one
+        assert lease._waiter is not None  # every lease acquire() returns includes one
         lease._waiter.on_orphaned = callback
 
     def leave(self, lease: Lease) -> None:
@@ -203,7 +203,7 @@ class ResponseCache:
             return
         lease._left = True
         waiter = lease._waiter
-        assert waiter is not None  # every lease acquire() returns carries one
+        assert waiter is not None  # every lease acquire() returns includes one
         waiter.interest -= 1
         if waiter.interest > 0 or self._inflight.get(lease.key) is not waiter:
             return
@@ -228,17 +228,17 @@ class ResponseCache:
         """Wake followers and optionally store `value` under this and `also` keys.
 
         A detached lease may still store its correct result, but wakes no
-        waiters; any in-flight entry then belongs to a newer leader. `max_age_s`
+        waiters. Any in-flight entry then belongs to a newer leader. `max_age_s`
         sets the lifetime for all keys, while `None` uses the cache's `ttl_s`.
 
         `storable=False` still publishes the value to followers. They also
         receive the leader's `timed_out`, `degraded_leg` and `storable` verdicts, which
         the response bytes cannot show. Oversized storable values are not stored
-        and increment `oversized`; non-storable values do not.
+        and increment `oversized`. Non-storable values do not.
 
         Retained bytes count each stored bytes object once, however many keys
-        hold it: the `also` keys, and a second lease published with the same
-        object, add no bytes. Only a leader lease may publish; others raise
+        contain it: the `also` keys, and a second lease published with the same
+        object, do not add any bytes. Only a leader lease may publish. Others raise
         `ValueError`.
         """
         if not lease.is_leader:
@@ -294,10 +294,10 @@ class ResponseCache:
         )
 
     def clear_sync(self) -> None:
-        """Clear stored entries and byte accounting; in-flight work is untouched.
+        """Clear stored entries and byte accounting. In-flight work is untouched.
 
         Run on the store's event-loop thread. A background refresh thread must
-        schedule this callback with `loop.call_soon_threadsafe()`; no lock is
+        schedule this callback with `loop.call_soon_threadsafe()`. No lock is
         needed because the callback runs to completion without coroutine interleaving.
         """
         self._store.clear()

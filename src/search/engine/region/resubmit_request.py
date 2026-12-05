@@ -161,8 +161,8 @@ def _requested_window_from_identity(window: IdentityWindow) -> RequestedWindow |
     its opt-in (`TimeWindow.include`).
 
     Raises:
-        EngineInputError: `request_invalid` for a `latest` or every-year window carrying an
-            opt-in. Search reads held-back years on a range alone, and would otherwise
+        EngineInputError: `request_invalid` for a `latest` or every-year window including an
+            opt-in. Search reads excluded years on a range alone, and would otherwise
             answer under another spec_id than the one posted.
     """
     if not isinstance(window, IdentityWindowRange) and window.include:
@@ -186,7 +186,7 @@ def _source_dcids_from_facets_provenance(
     facets: dict[str, IdentityFacetBinding] | None,
 ) -> list[str]:
     """Return the posted `facets.provenance` refs (`code_index.members.pinned_refs`), the
-    one source of a resubmit's provenance pin; `[]` when provenance is unbound."""
+    one source of a resubmit's provenance pin. `[]` when provenance is unbound."""
     binding = (facets or {}).get("provenance")
     if binding is None:
         return []
@@ -199,7 +199,7 @@ def pinned_provenance_scope(
     """Bind the request's catalogue narrowed to the provenances the posted
     `facets.provenance` refs name under `code_index` (`source_scope.read_provenances`, every
     member provenance of a dataset's id and a member's id alone;
-    `origin_catalogue.scoped_reads`), so a pinned source is admitted before DFO precedence and a base pin serves at a place where a DFO table also holds data. Binds nothing when
+    `origin_catalogue.scoped_reads`), so a pinned source is admitted before DFO precedence and a base pin serves at a place where a DFO table also contains data. Binds nothing when
     provenance is unbound, or binds a declared composite, whose reads are those of the
     identity its option was set on (`code_index.composites.table_identity`), which pins no
     provenance."""
@@ -217,8 +217,8 @@ def identity_unit_held_reads(
     of units or national-currency form, held at facet admission
     (`facets.identity_unit_hold`, `origin_catalogue.unit_held_reads`), as a Datasets mint
     of the identity serves them: availability, window gaps, year spans and the election of
-    `members` see only the bound unit's facets, and any other StatVar read under it, a
-    related measure's among them, keeps every unit. Yields the record of the (StatVar,
+    `members` see only the bound unit's facets, and any other `StatVar` read under it, a
+    related measure's among them, keeps every unit. Yields the record of the (`StatVar`,
     place) pairs the hold emptied, `None` with no hold. The provenance refs bind for the
     whole resubmit (`pinned_provenance_scope`)."""
     return unit_held_reads(identity_unit_hold((facets or {}).get("unit"), stat_vars=members))
@@ -226,7 +226,7 @@ def identity_unit_held_reads(
 
 def unit_hold_emptied() -> bool:
     """Whether the resubmit's unit hold (`identity_unit_held_reads`) has so far emptied a
-    (StatVar, place) pair, that is a place holding data with none of it in the bound unit."""
+    (`StatVar`, place) pair, that is a place with data with none of it in the bound unit."""
     record = unit_emptied_record()
     return record is not None and bool(record.pairs())
 
@@ -236,8 +236,8 @@ def emptied_unit_refusal(
 ) -> EngineInputError | None:
     """The `facet_not_available` refusal of a resubmit whose unit hold
     (`identity_unit_held_reads`) emptied every place in `places`, the ones its read resolved,
-    for its elected `members`, so each holds data and none of it is in the bound unit, which
-    for the national-currency form is each place's own currency. None while any place kept
+    for its elected `members`, so each contains data and none of it is in the bound unit, which
+    for the national-currency form is each place's currency. None while any place kept
     a facet of a member, or for a read over no place or under no hold."""
     wanted = list(dict.fromkeys(places))
     if emptied is None or not wanted or not set(wanted) <= emptied.entities(members):
@@ -287,9 +287,9 @@ def _facet_filter_from_bindings(
     `pinned_provenance_scope`, so the provenance filter keeps what admission kept. Each
     other axis tests its value through `_facet_binding_admits`, the one matching rule every
     filtered election applies, so a null ref admits the facets that declare no value on the
-    axis. Elected units are supplied when per-StatVar narrowing replaces the unit axis, which
-    then adds no unit filter here. A unit request reads the graph's currency units within
-    the absolute monotonic `deadline`, and with no `graph` adds no unit filter
+    axis. Elected units are supplied when per-`StatVar` narrowing replaces the unit axis, which
+    then does not add any unit filter here. A unit request reads the graph's currency units within
+    the absolute monotonic `deadline`, and with no `graph` does not add any unit filter
     (`posted_facet_filter`). Return `None` when no axis is constrained.
     """
     result: dict[str, FacetAxisFilter] = {}
@@ -319,15 +319,15 @@ def _facet_binding_admits(
     deadline: float | None,
 ) -> Callable[[str | None], bool] | None:
     """The matching rule for one facet binding over an axis value, `None` for a facet that
-    carries no value on the axis.
+    has no value on the axis.
 
     Ref, set and null-ref bindings apply `binding_admits_value`. A literal unit ref or set
     has already narrowed the reads of the elected members (`identity_unit_held_reads`), so
     its predicate admits every facet they return. Request-form units use `satisfies`, and a
     facet without a unit fails them. With `elected_units`, unit admission is handled per
-    StatVar elsewhere, so return `None`, and with no `graph` to read currency units from.
+    `StatVar` elsewhere, so return `None`, and with no `graph` to read currency units from.
     Unbound bindings also return `None`, as does a national-currency unit, which the reads
-    hold to each place's own currency (`identity_unit_held_reads`).
+    hold to each place's currency (`identity_unit_held_reads`).
     """
     if isinstance(binding, IdentityBindingValue | IdentityBindingSet | IdentityFacetValueAbsent):
         return lambda value, binding=binding: binding_admits_value(binding, value)
@@ -380,7 +380,7 @@ def _reject_inexpressible_unit(facets: dict[str, IdentityFacetBinding] | None) -
     The first refusal is `facet_binding_unsupported` (501), the same as the later facet
     check. The second is `facet_binding_unsupported` (422), as a Datasets mint refuses it
     (`facets.unit_binding_unheld`), before the conversion catalogue the hold reads is
-    consulted. The check reads nothing from the graph. Ref and set bindings need no check.
+    consulted. The check reads nothing from the graph. Ref and set bindings do not need any check.
     """
     unit_binding = (facets or {}).get("unit")
     if (unheld := unit_binding_unheld(unit_binding)) is not None:
@@ -444,7 +444,7 @@ def served_posted_identity(
     (`whole_totals.with_containing_total`), and an inclusive composite whose providers a
     fresh search would not offer the inclusive scope, as where the entry echoes an exclusion
     of one of its tables (`excluded`, `PartFacts.excluded`), serves its bilateral line, with
-    that scope a carried entry (`scope.provider.without_uncounted_inclusive`). Reads coverage
+    that scope a included entry (`scope.provider.without_uncounted_inclusive`). Reads coverage
     and scans families, so callers run it off the event loop."""
     bound = with_containing_total(identity, coverage=coverage.index)
     facts = ScopeFacts(index=get_index(), coverage=coverage, part=PartFacts(excluded=excluded))
@@ -461,10 +461,10 @@ def posted_date_request(window: IdentityWindow) -> DateRequest | None:
     """The date request a posted identity's `window` reads, None for every year.
 
     An explicit `latest` sentinel resolves against the current latest year on
-    each resubmit. A concrete range is applied directly, reading the held-back years its
+    each resubmit. A concrete range is applied directly, reading the excluded years its
     `include` names (`DateRequest.reads_held`). The posted `include` stands as posted
     (`DateRequest.posted_opt_in`), so Search answers under the spec_id posted, including
-    once a partial year it names has completed; a window narrowed from it settles again.
+    once a partial year it names has completed. A window narrowed from it settles again.
     """
     requested_window = _requested_window_from_identity(window)
     if requested_window == "latest":
@@ -503,7 +503,7 @@ def _graph_members(
     membership: MembershipPolicy,
     deadline: float | None,
 ) -> dict[str, frozenset[str] | None]:
-    """The members of each node in `dcids` the membership policy does not hold, `None` where
+    """The members of each node in `dcids` the membership policy does not apply, `None` where
     there is no complete answer.
 
     A region the policy omits (`MembershipPolicy.holds_region`, such as Antarctica) has no
@@ -536,8 +536,8 @@ def _policy_members(
     """The members the membership policy holds today under the default projection for each
     dcid in `dcids` that names one of its groups or regions, `None` where the authority
     records no such projection. The policy answers without a graph read, so a group whose
-    node carries no member arcs, such as `GroupOfSeven`, is still confirmed, and a region
-    holds the countries the Graph API's resolve and members doors give."""
+    node has no member arcs, such as `GroupOfSeven`, is still confirmed, and a region
+    has the countries the Graph API's resolve and members doors give."""
     members = {dcid: membership.members(dcid).members for dcid in dcids if dcid in membership}
     return {
         dcid: frozenset(held) if isinstance(held, tuple) else None for dcid, held in members.items()
@@ -566,7 +566,7 @@ def _registry_group(group: EntityGroup, role: str) -> Membership | None:
     """The membership registry's group `group.group_id` names, `None` when it posts none.
 
     Raises:
-        EngineInputError: the registry holds no group with that id.
+        EngineInputError: the registry has no group with that id.
     """
     if group.group_id is None:
         return None
@@ -642,19 +642,19 @@ def resubmit_named_groups(
     side, one batch each, under the fail-open budget (`degraded_reads.fail_open_reads`), and
     the members after the types, under the request's deadline. Each dropped group is logged
     at info with the reason. A lost type read, or a `GraphInfraError` on the members read,
-    drops the groups it covers; a lost label read drops the groups read as their members and
+    drops the groups it covers. A lost label read drops the groups read as their members and
     keeps those read as their total. Each lost read is logged at warning and noted
     (`degraded_reads.note_lost_read`), and the role's entities still bind.
 
     A role whose entities the identity's dataset reads as the whole population of its side
-    (`_whole_named_groups`) carries that population where the request posts a whole group,
+    (`_whole_named_groups`) includes that population where the request posts a whole group,
     the plain set a first answer states for a whole total set, or none on it, so a first
     answer's whole total survives a resubmit that posts no group and a plain set read whole
     in the resubmit's years reads whole. A whole group posted on a role the identity does
     not read whole drops where it stands for one whole total, which the role then binds as
     a party, as a first answer states it (`whole_reading.unread_whole_group`); any other is
     checked as above, its `whole_of` set aside. A role bound to its side's containing total
-    carries the total's group only where the request posts none on it, as on a side the
+    includes the total's group only where the request posts none on it, as on a side the
     posted identity left open, so a resubmit of "ODA from DAC donor countries" keeps the
     group its first answer named.
     """
@@ -684,7 +684,7 @@ def resubmit_named_groups(
             )
             continue
         role_entities = frozenset(entities[role])
-        # A summed region binds its residual buckets beside its members; the group stands
+        # A summed region binds its residual buckets beside its members. The group stands
         # for the members (`scope.region.is_residual`).
         role_members = (
             frozenset(without_residuals(role_entities, get_index(), axis=role_key_axis(role)))
@@ -806,9 +806,9 @@ def confirmed_named_sets(
     type for the node. A set posting only a `group_id` is kept when the registry's members
     under the default projection are the posted members, and takes the registry's label, as
     a first answer names a group with no node (`phase_intake._phase_resolve_places`). A
-    kept set whose node the graph gives no label keeps its posted label, as
+    kept set whose node the graph does not give any label keeps its posted label, as
     `resubmit_named_groups` keeps a group's, since the first answer named it by the
-    question's words and nothing else holds them. A kept set carries no other posted field
+    question's words and nothing else contains them. A kept set has no other posted field
     of its group, and a set posting neither a dcid nor a `group_id` drops. The reads run as
     `resubmit_named_groups` runs them: labels and types under the fail-open budget, members
     under the request's deadline, and a lost read drops the sets it covers. Each dropped set
@@ -849,7 +849,7 @@ def confirmed_named_sets(
             if members.get(dcid) != frozenset(item.members):
                 logger.info("resubmit dropped set %s: the graph does not confirm it", dcid)
                 continue
-            # A node the graph gives no label keeps the posted one, as `resubmit_named_groups`
+            # A node the graph does not give any label keeps the posted one, as `resubmit_named_groups`
             # keeps it: the first answer named it by the question's words, held nowhere else.
             label = labels.get(dcid, item.group.label)
             confirmed[index] = item.model_copy(
@@ -885,9 +885,9 @@ def _whole_named_groups(
 ) -> dict[str, NamedGroup]:
     """The whole population of each flow role, by role key, read over the identity's window
     as a first answer reads it (`whole_reading.whole_groups_over_identity`), in one read: on
-    a role `posted` carries a whole group on (`EntityGroup.whole_of`), the plain set a first
+    a role `posted` includes a whole group on (`EntityGroup.whole_of`), the plain set a first
     answer states for a whole total set (`_posts_plain_whole_set`), or no group on. A role
-    posted with any other group gains none. A role that reads none and carries no
+    posted with any other group gains none. A role that reads none and includes no
     posted group takes the containing total of its side (`whole_totals.containing_reading`:
     DAC1's `DACCountriesTotal`) with its registry group. Empty for an identity whose
     dataset the code index does not elect."""

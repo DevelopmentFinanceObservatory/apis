@@ -1,9 +1,9 @@
 """Whether a side of a flow reads as its whole population, from the code index alone.
 
-The code index marks a total as whole in a dataset where it holds every party of some classes
+The code index marks a total as whole in a dataset where it has every party of some classes
 on its one axis (`code_index.types.WholeMarker`), over the marker's years. `whole_reading`
 reads one total, or the members of one whole total set, against those markers, and
-`identity_whole_groups` reads each role of an identity over its own dataset and window, and
+`identity_whole_groups` reads each role of an identity over its dataset and window, and
 `whole_groups_over_identity` restricts that reading to the roles a door reads: a first answer
 the roles its request named or was offered a whole population on
 (`spec_build.answer_identity`), a resubmit the roles it posts a whole group or no group on
@@ -27,7 +27,7 @@ from search.models import BaseIdentity, IdentityWindow, RoleAxis
 
 def total_label(total: str) -> str:
     """The code index's label for the party `total` (`PartyRow.label`), else its dcid. It
-    names a party's own place set and a group bound as the one total party `total`, on a
+    names a party's place set and a group bound as the one total party `total`, on a
     first answer, on a resubmit and on a minted sources row alike, whatever named the
     group."""
     row = get_index().parties.get(total)
@@ -54,9 +54,9 @@ class WholeReading:
     group_id: str | None = None
 
     def named_group(self) -> NamedGroup:
-        """The group a Spec carries for the side (`spec_build.role_entity_groups`): a single
-        total names itself as the role's total and holds no members of its own, so a role
-        binding it is no named set of members; a set's members are the role's entities."""
+        """The group a Spec includes for the side (`spec_build.role_entity_groups`): a single
+        total names itself as the role's total and has no members of its own, so a role
+        binding it is no named set of members. A set's members are the role's entities."""
         return NamedGroup(
             label=self.label,
             dcid=None,
@@ -89,8 +89,9 @@ def identity_years(window: IdentityWindow) -> YearsAsked | None:
 
 
 def _within(marker: WholeMarker, years: YearsAsked | None) -> bool:
-    """Whether `marker` holds in every year of `years`. A marker with no window holds in
-    every year. A windowed marker holds only for a request stating both ends inside it: an
+    """Whether `marker` covers every year of `years`. A marker with no window applies in
+    every year. A windowed marker applies only when a request's start and end years both lie
+    inside it: an
     open end, `latest` or no period at all can reach a year the composition check behind the
     window never read.
 
@@ -211,7 +212,7 @@ def identity_whole_groups(identity: BaseIdentity) -> dict[str, NamedGroup]:
     roles it posts a whole group or no group on, so both label such a role alike, a span
     counted back from now included. An identity naming every member of a whole total set
     reads as that set on a resubmit that posts no group on the role, since the identity does
-    not carry the request's words. "official donors" beside "private donors" answers two
+    not include the request's words. "official donors" beside "private donors" answers two
     named parties, and a resubmit of its identity reads "all donors including private"."""
     dataset = identity_dataset(identity)
     if dataset is None:

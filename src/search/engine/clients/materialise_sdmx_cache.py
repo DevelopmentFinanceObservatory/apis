@@ -6,7 +6,7 @@ batches a read yields and stores them once the consumer exhausts the stream, so 
 a complete read. A read the consumer leaves early, or that raises, stores nothing. A hit replays
 the stored roles and batches without a request. Each entry is weighed once, when it is stored,
 by its Arrow bytes plus the heap its key and stored tuples hold and a fixed charge for the
-cache's own bookkeeping, so an empty read costs more than zero and the byte budget bounds the
+cache's bookkeeping, so an empty read costs more than zero and the byte budget bounds the
 entry count. Entries expire with the graph generation they were read under. Other methods are
 uncached.
 """
@@ -195,7 +195,7 @@ class CachingMaterialiseSdmxClient(SdmxClient):
     ) -> Iterator[pa.RecordBatch]:
         """Yield `batches`, then store them under `key` once they run out, unless the entry's
         weight passes the per-entry cap. Once the running Arrow total passes the cap the kept
-        batches are dropped, so an oversized read holds only the batch in flight."""
+        batches are dropped, so an oversized read has only the batch in flight."""
         kept: list[pa.RecordBatch] = []
         size = 0
         for batch in batches:

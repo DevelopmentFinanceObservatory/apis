@@ -139,7 +139,7 @@ class SlotBindingDraft(BaseModel):
     # Who wrote the draft: the bind reply (`bind_universal` stamps its drafts) or the
     # engine, which writes every other one. Left out of the schema the model fills and of
     # every dump. A ``sole_option`` draft of the reply claims that every member asserts
-    # its value; one the engine wrote is bound by the rule that wrote it.
+    # its value. One the engine wrote is bound by the rule that wrote it.
     drafted_by: SkipJsonSchema[Literal["reply", "engine"]] = Field(default="engine", exclude=True)
     # Whether a ``sole_option`` claim of the reply rests on a recall sample that does not
     # refute it (`phase_election._validate_sole_option_bindings`), so the walk of the
@@ -150,7 +150,7 @@ class SlotBindingDraft(BaseModel):
     # family backs and for every draft the validator did not judge. Left out of the schema
     # and of every dump, as `drafted_by` is.
     sampled: SkipJsonSchema[bool] = Field(default=False, exclude=True)
-    # The values of a drafted set the shape it was grounded on holds none of, removed from
+    # The values of a drafted set the shape it was grounded on contains none of, removed from
     # it (`bind.grounded_drafts`): the answer departs ``measure_not_applied`` for each. Left
     # out of the schema and of every dump, as `drafted_by` is.
     narrowed_out: SkipJsonSchema[tuple[str, ...]] = Field(default=(), exclude=True)
@@ -159,7 +159,7 @@ class SlotBindingDraft(BaseModel):
     def _names_its_values(self) -> SlotBindingDraft:
         """A ``value`` or ``set`` draft names at least one dcid and no empty one. Read as no
         binding, an empty one would leave the slot open and answer for every value, so the
-        response that holds it is refused at parse, as a `SCHEMA_REFUSAL` error: the
+        response that contains it is refused at parse, as a `SCHEMA_REFUSAL` error: the
         model's answer, which the caller answers for."""
         if self.kind in ("value", "set") and (
             not self.value_dcids or not all(dcid.strip() for dcid in self.value_dcids)
@@ -173,13 +173,13 @@ class SlotBindingDraft(BaseModel):
 
 
 def sole_option_properties(bindings: Iterable[SlotBindingDraft]) -> frozenset[str]:
-    """The properties the bind reply bound to a value only because the slot offered no
+    """The properties the bind reply bound to a value only because the slot did not offer any
     other (`SlotBindingDraft.evidence` ``sole_option``, `drafted_by` the reply): the
     request's words name none of them, and each claims that every member asserts its
     value, which a member conflicting on it refutes. A ``sole_option`` value the engine
-    wrote makes no such claim: a partition value (`standard.bind_partition_values`) sits
-    on a slot the members differ on, and a series code's shared values
-    (`bound_values.bind_member_values`) are shared by that code's StatVars alone. Those
+    wrote does not make any such claim: a partition value (`standard.bind_partition_values`) sits
+    on a slot the members differ on, and the shared values of a publisher's `source_code`
+    (`bound_values.bind_member_values`) are shared by that code's statistical variables alone. Those
     give way as values the request named."""
     return frozenset(
         b.property_dcid
@@ -265,7 +265,7 @@ class _UniversalBindOutput(BaseModel):
     )
     # The reply's drafts as the binder wrote them, stamped as the reply's and with the source
     # axis left to the engine, before any grounding on a shape (`ground_bind_output`). Each
-    # alternate grounds these on its own shape (`grounded_drafts`), as a reply electing it
+    # alternate grounds these on its shape (`grounded_drafts`), as a reply electing it
     # does. None for an output no grounding saw. Left out of the schema the model fills and
     # of every dump.
     drafted: SkipJsonSchema[list[SlotBindingDraft] | None] = Field(default=None, exclude=True)
@@ -285,7 +285,7 @@ DROPPED_QUALIFIERS_HEADER = (
 
 @functools.cache
 def bind_schema(size: int) -> type[_UniversalBindOutput]:
-    """`_UniversalBindOutput` for a menu of `size` shapes, whose `measuring` holds at most
+    """`_UniversalBindOutput` for a menu of `size` shapes, whose `measuring` has at most
     `size` entries, one per shape.
 
     The bound ends a reply that repeats an entry. Asked to rate a menu none of whose shapes
@@ -462,7 +462,7 @@ Example output (completely off-topic variable):
 
 
 def _inserted(text: str, *, before: str, insert: str) -> str:
-    """`text` with `insert` placed before `before`, which it holds exactly once."""
+    """Insert `insert` before the sole occurrence of `before` in `text`."""
     if text.count(before) != 1:
         raise ValueError(f"the bind prompt holds {before!r} {text.count(before)} times")
     return text.replace(before, insert + before)
@@ -521,9 +521,9 @@ def menu_denominator(
     A schema term shows its meaning (`quantity.schema_denominator_kind`) whether or not its
     arc resolves, so `Count_Person` and the ProvisionalNode `PerCapita` show one per-person
     base. Any other unresolved arc shows `UNRESOLVED_DENOMINATOR`, which keeps it distinct
-    from a resolved shape sharing its dcid, and a StatVar denominator shows its dcid.
+    from a resolved shape sharing its dcid, and a `StatVar` denominator shows its dcid.
 
-    `base_axis` names the flow end whose party's own total the shape divides by
+    `base_axis` names the flow end whose party's total the shape divides by
     (`bound_values.ratio_base_axis`), and the text names that party after the base: DAC1's
     ODA as a share of GNI shows "... of the provider", DAC2a's "... of the recipient", so
     the menu states the two ratios apart."""
@@ -557,7 +557,7 @@ class StatedReading(NamedTuple):
 
 def stated_reading(shape: ShapeDraft) -> StatedReading:
     """The reading the bind menu states for `shape`: its label, its origin, its family
-    (standard, or the roles its series declare), its five-tuple, and its denominator by
+    (standard, or the shape's declared roles), its five-tuple, and its denominator by
     meaning and the party whose total it is (`menu_denominator`). The prompt prints these
     fields and `rank_elected` compares them, so two shapes the menu states alike are equal here. The sample member
     dcids a block also prints are examples of its members and state no reading."""
@@ -593,15 +593,14 @@ def _states_same_reading(
     """Whether the menu states `other` as the reading `elected` is, under the `bindings`
     the model drafted on `elected`.
 
-    The two print one `StatedReading` and hold the same constraint slots. Their
+    The two print one `StatedReading` and have the same constraint slots. Their
     denominators mean one base (`quantity.denominator_meaning`): a schema term's meaning or
     the same arc, since two unresolved arcs that name no schema term print alike
     (`UNRESOLVED_DENOMINATOR`). Each slot reads the same members on both. A value the
     bindings bind on it applies to codes covering the same leaf codes on both, and to at
-    least one (`reads_bound_values_alike`). A code only one of them offers outside the bound value
-    tells no reading apart, and a shape holding only a child of a bound parent reads the
-    child alone. A slot the bindings bind no value on holds one taxonomy on both, since it stays
-    open over every value it holds."""
+    least one (`reads_bound_values_alike`). Ignore differences outside the bound value.
+    If a shape offers only a child of the bound parent, it reads that child alone. An
+    unbound slot reads every value in its taxonomy, so both taxonomies must match."""
     if stated_reading(elected) != stated_reading(other):
         return False
     if _slot_properties(elected) != _slot_properties(other):
@@ -625,9 +624,9 @@ def reads_bound_values_alike(
     """Whether each value `bindings` bind on a slot of `elected` applies to taxonomy codes
     of `other`'s slot on that property that cover the same leaf codes as those of
     `elected`'s (`covered_leaves`), and to at least one (`applies_value`), so
-    `other` holds every bound value as `elected` does. A family that lists a parent code
+    `other` has every bound value as `elected` does. A family that lists a parent code
     beside its children reads the parent as another listing lists its children alone. A
-    shape with no slot on the property holds none of its values. Both sides read their
+    shape with no slot on the property contains none of its values. Both sides read their
     codes within the pair's datasets (`pair_datasets`)."""
     bound = _bound_slots(bindings)
     own, held = elected.slot_taxonomy or {}, other.slot_taxonomy or {}
@@ -656,14 +655,13 @@ def covered_leaves(codes: Iterable[str], *, datasets: Collection[str]) -> frozen
     shapes passes one universe for both sides, the union of their datasets
     (`pair_datasets`), so a parent both shapes list covers the same leaves on each. A
     listed code always covers itself, and so does a parent none of whose leaves count. No
-    IATI row holds a code under reimbursable grants (`CRSTypeOfFinance422`), so within the
+    IATI row has a code under reimbursable grants (`CRSTypeOfFinance422`), so within the
     IATI dataset it covers itself and reads apart from a shape binding nothing.
 
-    The union is conservative where two datasets hold different children of one parent: a
-    CRS shape listing the CRS-held children of upper secondary education
-    (`CRSPurposeCode113`) alone does not read alike with an IATI shape listing the parent,
-    because the union holds 11321 and 11322, which only IATI rows hold and the CRS shape
-    does not list."""
+    The union distinguishes datasets that publish different children of the same parent.
+    For upper secondary education (`CRSPurposeCode113`), a CRS shape listing only its
+    children differs from an IATI shape listing the parent. The union includes 11321 and
+    11322, which only the IATI rows publish."""
     index = get_index()
     listed = set(codes)
     bindable = bindable_codes(index, datasets=datasets)
@@ -703,12 +701,12 @@ def rank_elected(
 
     `shapes` is the bind menu in rank order and `availability` what each stated of data at
     the named places, empty when the menu stated none. A choice between two shapes the
-    menu states as one reading (`_states_same_reading`) with the same availability carries
+    menu states as one reading (`_states_same_reading`) with the same availability includes
     no information, so the rank that orders the menu makes it: the first such shape is
     elected. A shape the menu tells apart from the model's choice leaves that choice as it
     is.
 
-    `among` holds the shapes the house policies left standing (`house_policy.PolicyChoice`),
+    `among` has the shapes the house policies left standing (`house_policy.PolicyChoice`),
     `None` where no policy step ran. The rank breaks ties among those survivors alone. A
     shape the policies set aside, or one outside their pool, is not elected here, so the
     rank cannot undo a policy's move."""
@@ -732,7 +730,7 @@ def _display_taxonomy_values(shape: ShapeDraft, values: list[str]) -> list[str]:
     roots, whose subtrees remain bindable through the codes a candidate menu offers and
     the forced bindings, then both paths use the 20-value prompt cap.
     Values stay bare dcids: a ``(label)`` suffix gets copied into ``value_dcids`` and never
-    matches a StatVar arc. ``_taxonomy_labels_line`` supplies labels on a separate line.
+    matches a `StatVar` arc. ``_taxonomy_labels_line`` supplies labels on a separate line.
     """
     if not shape.slot_taxonomy_index_sourced:
         return values
@@ -745,7 +743,7 @@ def _taxonomy_labels_line(shape: ShapeDraft, displayed_values: list[str]) -> str
     An index-sourced shape reads each label from its code row. Any other shape reads it
     from `ShapeDraft.value_labels`, the graph labels derive fetched for its values, and
     skips a label that only repeats the dcid. Return ``None`` when no displayed dcid has a
-    label. Codes remain the bind values; labels guide selection. The prompt skips this line
+    label. Codes remain the bind values. Labels guide selection. The prompt skips this line
     for fixed qualifiers and tied alternatives because a covering-root label could bias the
     model away from the named descendant.
     """
@@ -769,7 +767,7 @@ def _taxonomy_labels_line(shape: ShapeDraft, displayed_values: list[str]) -> str
 
 def _listed_slots(shape: ShapeDraft, withheld_measure_axes: frozenset[str]) -> list[SlotKeyDraft]:
     """The constraint slots the prompt lists for `shape`. Only an index-sourced shape has an
-    election to settle a withheld axis; a recall-sourced shape binds it here like any other
+    election to settle a withheld axis. A recall-sourced shape binds it here like any other
     constraint slot. A slot an invariant fixes is withheld from every shape."""
     withheld_axes = shape_invariants(shape).keys() | (
         withheld_measure_axes if shape.slot_taxonomy_index_sourced else frozenset()
@@ -787,9 +785,9 @@ class CandidateMenu:
     block offers for it (`phase_rank_bind._candidate_menus`).
 
     `text` is the phrase, `start` and `end` its offsets in the variable. `candidates`
-    holds the codes the shape's family holds, in menu order
-    (`code_index.query.CodeIndex.candidate_codes`). `hits` holds those of them that share
-    a word of the phrase the shape's own reading leaves unread. Only a choice of a hit,
+    has the codes available for the shape's family, in menu order
+    (`code_index.query.CodeIndex.candidate_codes`). `hits` has those of them that share
+    a word of the phrase the shape's reading leaves unread. Only a choice of a hit,
     or of a descendant of one, reads the phrase (`phase_rank_bind._menu_choices`).
     """
 
@@ -813,7 +811,7 @@ class CandidateMenu:
 
 @dataclass(frozen=True, slots=True)
 class _QualifierMenu:
-    """One shape's own fixed values, tie groups and candidate menus, as its prompt block
+    """One shape's fixed values, tie groups and candidate menus, as its prompt block
     lists them."""
 
     fixed: tuple[QualifierMatch, ...]
@@ -828,11 +826,11 @@ def _qualifier_menu(
     withheld_measure_axes: frozenset[str],
     candidate_menus: tuple[CandidateMenu, ...] = (),
 ) -> _QualifierMenu:
-    """`shape`'s own admitted `matches` and `ties` on the constraint slots it lists, less the
+    """`shape`'s admitted `matches` and `ties` on the constraint slots it lists, less the
     withheld measure axes, and its candidate menus' codes on those slots. A tie group left
     with fewer than two rows has nothing to elect between and is dropped, as is a menu left
-    with no code. A match a menu holds (`CandidateMenu.holds`) is no fixed value, since
-    the menu reads the phrase around it."""
+    with no code. Leave matches within a candidate-menu phrase out of the fixed context
+    (`CandidateMenu.holds`). The menu supplies the reading for the full phrase."""
     listed = {
         s.property_dcid for s in _listed_slots(shape, withheld_measure_axes)
     } - withheld_measure_axes
@@ -881,11 +879,10 @@ def _build_universal_bind_prompt(
     ``requested_all`` evidence
     and a verbatim phrase echo. The block appears only when phrases exist.
 
-    ``admitted_qualifiers`` and ``admitted_ties`` hold each shape's own admitted matches and
-    ties, in `shapes` order; an empty sequence admits none on any shape. Each shape lists its
-    own under its slots, as ``fixed_context`` and ``query_named_alternatives``, so a shape
-    is shown only its own vocabulary's reading of each word. A fixed value or tie row shows
-    only on a constraint slot the shape lists.
+    ``admitted_qualifiers`` and ``admitted_ties`` have each shape's admitted matches and
+    ties, in `shapes` order. An empty sequence admits none. Put each shape's matches in its
+    ``fixed_context`` and ties in ``query_named_alternatives``, using only constraint slots
+    the shape lists.
 
     ``withheld_measure_axes`` removes matching fixed-context rows, and matching slots of
     an index-sourced shape, whose measure election applies them after the call. A
@@ -894,11 +891,11 @@ def _build_universal_bind_prompt(
     row. Binding happens downstream. Fixed-context matches are supplied as preselected.
 
     A slot an invariant of the dataset the shape's part names fixes (`shape_invariants`) is
-    withheld from every shape. It holds one value on every row of that dataset, so the
+    withheld from every shape. It has one value on every row of that dataset, so the
     identity, which names the dataset, binds that value (`canonical_pin_bindings`). A part
     that names no dataset is offered every slot, and a value the model binds stays bound.
 
-    ``candidate_menus`` holds each shape's candidate menus (`CandidateMenu`), in `shapes`
+    ``candidate_menus`` has each shape's candidate menus (`CandidateMenu`), in `shapes`
     order. A shape lists each menu's codes under its phrase as ``candidate_menus``, every
     code of it whatever `_MAX_TAXONOMY_VALUES_SHOWN` caps, and a match inside the phrase
     on a code system the menu names leaves the shape's fixed context: the model reads the
@@ -907,19 +904,17 @@ def _build_universal_bind_prompt(
 
     Empty qualifier, tie, withheld-axis, dropped-phrase and menu inputs leave
     recall-sourced prompts unchanged. Each slot shows its values' labels on a separate line
-    (`_taxonomy_labels_line`). Slots named by fixed context, a tie or a candidate menu use
-    no label line.
+    (`_taxonomy_labels_line`). Omit the label line for slots in fixed context, a tie or a candidate menu.
 
     ``frame``, the part's frame, opens the prompt as fixed context (`_frame_lines`). A shape
     is listed with its origin, our Data Commons or the UN System Data Commons
-    (`shape.is_un_shape`), and its family: standard Data Commons, or for a role-bearing shape the roles
-    its series declare. The shapes come in menu order and their retrieval scores are left
-    out: a score orders the menu and says nothing else. ``availability`` holds, in `shapes`
-    order, whether each shape has data at the places the part names, `None` where no read
-    settled it, and each shape states it on a line after its origin; an empty sequence, a
-    part naming no place, adds no line.
+    (`shape.is_un_shape`), and its family, either standard Data Commons or the shape's
+    declared roles. Keep menu order and omit retrieval scores. ``availability`` lists
+    whether each shape has data for the named places, in
+    `shapes` order, with `None` when no read settled it. Print it after each shape's origin.
+    Omit this line when `availability` is empty.
 
-    After the shapes, a numbered NOT ELECTABLE list holds ``refused``, the readings refused
+    After the shapes, a numbered NOT ELECTABLE list has ``refused``, the readings refused
     only on a pinned part of the question, each with the part it fails, which
     ``nearest_refused_index`` indexes.
     """
@@ -993,11 +988,11 @@ def _build_universal_bind_prompt(
                 f"measurementDenominator={stated.denominator or '(none)'}"
             )
 
-        # Only an index-sourced shape has an election to settle a withheld axis; a
+        # Only an index-sourced shape has an election to settle a withheld axis. A
         # recall-sourced shape binds it here like any other constraint slot. A slot an
         # invariant fixes is withheld from every shape.
         constraint_slots = _listed_slots(shape, withheld_measure_axes)
-        # Slots named by the shape's fixed context or alternatives get no labels line (see
+        # Slots named by the shape's fixed context or alternatives do not get any labels line (see
         # _taxonomy_labels_line).
         tied_properties = (
             {m.code_system for m in menu.fixed}
@@ -1147,18 +1142,18 @@ async def bind_universal(
 ) -> tuple[_UniversalBindOutput, dict | None]:
     """Elect a shape and bind its slots from the ordered candidate shapes.
 
-    Each shape must have a populated taxonomy. Admitted qualifiers and ties are each
-    shape's own, in `shapes` order, already checked against that shape, and so are its
-    candidate menus. Withheld axes are omitted from the prompt. Dropped
+    Each shape must have a populated taxonomy. Supply admitted qualifiers, ties and
+    candidate menus in `shapes` order, each already checked against its shape. Omit
+    withheld axes from the prompt. Dropped
     phrases ask for ``unbound`` with ``requested_all`` evidence and a verbatim echo.
     ``frame`` opens the prompt, and
     ``refused`` lists the readings the model may name as nearest, never elect, and
     ``availability`` states whether each shape has data at the places the part names. The
     stage wrapper applies bind-specific thinking settings without changing the injected LLM.
-    The prompt holds the variable phrase, dropped-qualifier phrases, the frame, and
+    The prompt has the variable phrase, dropped-qualifier phrases, the frame, and
     graph-sourced text. The frame shows a place by the places it resolved to and an operation
-    by its verb, so the only other user text it holds is a place name that resolved to
-    nothing and a source mention's words. The reply also rates each shape that measures the
+    by its verb. Other user text in the frame is limited to unresolved place names and
+    the words of source mentions. The reply also rates each shape that measures the
     phrase (`_MEASURING_BIND_SYSTEM_PROMPT`), in a schema bounded to the menu
     (`bind_schema`).
 
@@ -1196,8 +1191,7 @@ def ground_bind_output(
 
     A source-axis draft comes back unbound (`_without_source_values`). When the reply
     elects a menu shape, each value is grounded in its slot's taxonomy on that shape
-    (`_grounded_in_taxonomy`), and a value the shape's datasets state on only some of the
-    series that hold it comes back unbound (`_without_partly_stated_values`).
+    (`_grounded_in_taxonomy`) and unbind partly stated values (`_without_partly_stated_values`).
     """
     bindings = _without_source_values(
         [draft.model_copy(update={"drafted_by": "reply"}) for draft in output.bindings]
@@ -1210,9 +1204,8 @@ def ground_bind_output(
 
 def grounded_drafts(bindings: list[SlotBindingDraft], shape: ShapeDraft) -> list[SlotBindingDraft]:
     """A reply's drafts grounded on `shape`, the shape it elects: each value in the slot's
-    taxonomy (`_grounded_in_taxonomy`), each drafted set narrowed to the values the shape
-    holds (`_narrowed_to_held`), and each value the shape's datasets state on only some of
-    the series that hold it unbound (`_without_partly_stated_values`)."""
+    taxonomy (`_grounded_in_taxonomy`), each drafted set narrowed to available values
+    (`_narrowed_to_held`), and partly stated values unbound (`_without_partly_stated_values`)."""
     return _without_partly_stated_values(
         _narrowed_to_held(_grounded_in_taxonomy(bindings, shape), shape), shape
     )
@@ -1258,13 +1251,10 @@ def population_kind(shape: ShapeDraft) -> PopulationKind:
 
 
 def narrows_at(shape: ShapeDraft) -> Literal["grounding", "walk"]:
-    """Where a set drafted on `shape` narrows to the values its family holds: at grounding
-    (`_narrowed_to_held`) where the slot taxonomy describes the whole family, so a value no
-    taxonomy value applies to is one no member holds, and on the family the walk settles
-    otherwise (`phase_place_materialise._narrow_to_walked`), since a member the taxonomy
-    lacks may hold the value. The taxonomy is the whole family's on the index's rows when
-    it was read from them, and on a held family the tables hold whole, whose members the
-    taxonomy of a shape stamped with it describes. One of the two narrows every set."""
+    """Narrow a drafted set at grounding (`_narrowed_to_held`) if its taxonomy covers the
+    whole family, from the index's rows or an exact catalogue family. Otherwise defer to
+    the family the walk settles (`phase_place_materialise._narrow_to_walked`) because a
+    member absent from the taxonomy may supply another value."""
     if population_kind(shape) in (PopulationKind.INDEX_ROWS, PopulationKind.HELD_FAMILY_EXACT):
         return "grounding"
     return "walk"
@@ -1274,26 +1264,23 @@ def claim_needs_walk(shape: ShapeDraft) -> bool:
     """Whether a ``sole_option`` claim on `shape` rests on a recall sample, so a claim the
     sample does not refute is marked `SlotBindingDraft.sampled` for the walk to settle
     (`phase_election._validate_sole_option_bindings`). A claim on the index's rows or on any
-    family the catalogue holds a member of is judged on that family as whole.
+    family the catalogue has a member of is judged on that family as whole.
 
-    A held family of base variables is a floor a walk may extend (`narrows_at`), but a claim
-    names a value the question did not, so it stands on the family the catalogue states. A
-    base member the walk adds outside it is no reading the claim leaves out. "fertility
-    rate in Kenya" claims ``gender=Female``, which every member of the held World
-    Development Indicators family asserts. Read as a sample, the claim goes to the walk with
-    ``gender`` open, which settles a family holding a member that asserts no gender, and the
-    walk refutes the value the held family forces."""
+    The walk may extend a catalogue family of base variables (`narrows_at`). Judge a
+    ``sole_option`` claim against the catalogue family because that value was absent from
+    the question. An added member falls outside the reading checked by the claim. "fertility
+    rate in Kenya" claims ``gender=Female``, which every member of the World Development
+    Indicators catalogue family asserts. If treated as a sample, the walk starts with
+    ``gender`` open, adds a member that asserts no gender, and refutes the claim."""
     return population_kind(shape) is PopulationKind.RECALL_SAMPLE
 
 
 def missing_value_reads_open(shape: ShapeDraft, *, index_decided: bool) -> bool:
-    """Whether a bound value none of `shape`'s members holds reads open in the alternate
-    guard (`alternate_guard.AlternateJudge.selected_members`), since a member the
-    population lacks may hold it. `index_decided` says the guard's member read
-    (`bound_values.shape_member_facts`) returned the index's rows for its query. Those rows,
-    an exact elected set (`ShapeDraft.sv_arc_facts_complete`) and a held family a walk can
-    extend no further are whole, so a value they lack no member holds. Any other population
-    reads it open."""
+    """Whether the alternate guard leaves a missing bound value open because an unseen
+    member may have it (`alternate_guard.AlternateJudge.selected_members`). Treat absence
+    as decisive if the guard read the index's full result (`index_decided`), the elected
+    set is complete (`ShapeDraft.sv_arc_facts_complete`), or the walk cannot extend the
+    catalogue family. Leave it open otherwise."""
     if index_decided or shape.sv_arc_facts_complete:
         return False
     return population_kind(shape) is not PopulationKind.HELD_FAMILY_EXACT
@@ -1306,10 +1293,10 @@ def _narrowed_to_held(
     slot's taxonomy on `shape` applies (`bound_values.applies_value`), where at least one is and not
     all are, on a shape whose sets narrow at grounding (`narrows_at`). The removed values ride on
     the draft (`SlotBindingDraft.narrowed_out`), and the answer departs for each. "male and female
-    literacy rate" drafts Female and Male on a gender slot whose members hold Female alone, and
-    binds Female. A single value, a set no taxonomy value applies, and a slot with no taxonomy entry
-    stay as written for the unrealisable rules to judge (`region.unrealisable`). On a recall sample
-    a set stays as written too, since a member the sample lacks may hold the value, and the walk of
+    literacy rate" drafts Female and Male on a gender slot whose members have only Female, and
+    binds Female. A single value, a set with no applicable taxonomy value, and a slot with
+    no taxonomy entry stay as written for `region.unrealisable` to judge. On a recall sample
+    a set stays as written too, since a member the sample lacks may have the value, and the walk of
     the family narrows it (`phase_place_materialise._narrow_to_walked`)."""
     taxonomy = shape.slot_taxonomy or {}
     narrowed: list[SlotBindingDraft] = []
@@ -1336,7 +1323,7 @@ def _narrowed_to_held(
 
 
 def slot_label(slot_key_draft: SlotKeyDraft) -> str:
-    """The label a slot carries for people: an indexed code system's declared plain_name,
+    """The label a slot includes for people: an indexed code system's declared plain_name,
     else the draft's graph label with a dcid echo humanised. The draft keeps the graph's
     label for binding."""
     prop = slot_key_draft.property_dcid
@@ -1362,7 +1349,7 @@ def _names_slot(phrase: str, slot_key_draft: SlotKeyDraft) -> bool:
     (`_slot_name`), singular or plural (`names_plain_name`).
 
     "Across all flows" names the flow slot and "across all types of finance" the DAC type
-    of finance, while "total", "total aid" and "all DAC donors" name no slot, so a declared
+    of finance, while "total", "total aid" and `"all DAC donors"` name no slot, so a declared
     default still binds and the phrase stays disclosed.
     """
     return names_plain_name(phrase, _slot_name(slot_key_draft))
@@ -1374,7 +1361,7 @@ def validate_requested_all_bindings(
     *,
     slot_keys: Collection[SlotKeyDraft],
 ) -> tuple[list[SlotBindingDraft], frozenset[str]]:
-    """Validate a binder's ``requested_all`` claims before any holds check, default or
+    """Validate a binder's ``requested_all`` claims before any availability check, default or
     warning suppression uses them.
 
     A claim must be unbound, name a property among `slot_keys` (the elected shape's),
@@ -1418,11 +1405,11 @@ def _without_partly_stated_values(
     A dataset states a value partly on a five-tuple when it declares the value
     (`code_index.types.PartlyStatedValue`) and one of its rows there states nothing on the
     property (`bound_values.shape_partly_stated`). The rows that state the value and the
-    rows that leave it unsaid hold the same kind of thing, so no phrase names one side:
+    rows that leave it unsaid have the same kind of thing, so no phrase names one side:
     the debt statistics state ``financingResource=DebtInstrument`` on the debt service
     owed to each named lender and on no debt service total, and a reply binding it answers
-    "debt service on external debt" with the series for one lender. Only an identity names
-    such a row (a series code, a posted definition), and the engine binds the value from
+    "debt service on external debt" with the observations for one lender. Only an identity
+    names such a row (a publisher code or a posted definition), and the engine binds the value from
     it, so a value the model writes there is dropped and the slot is the engine's, as
     `_without_source_values` does for the source axis. The rule reads the value against
     the rows that leave it unsaid, and a value the dataset states beside it does not keep
@@ -1432,7 +1419,7 @@ def _without_partly_stated_values(
 
     A value is dropped when every member asserting it, among the members the slot's
     taxonomy describes (`five_tuple_member_facts`), belongs only to datasets stating it
-    partly here. A member of another dataset, or one the index holds no row for, states
+    partly here. A member of another dataset, or one the index has no row for, states
     the value in full, and the value binds as written. So does a value no member asserts,
     which `region.unrealisable` judges, and a value on a five-tuple where every row of
     the dataset states the property: the debt statistics state the resource on every
@@ -1485,7 +1472,7 @@ def split_stray_bindings(
     no slot for, and those drafts.
 
     Such a draft names a value the question asked for that the elected reading cannot
-    apply, as `testSex=Female` on an aggregate with no sex slot. The caller holds every
+    apply, as `testSex=Female` on an aggregate with no sex slot. The caller has every
     answer to it, and the part refuses with the elected reading when no other reading
     applies it.
     Only a ``value`` or ``set`` draft binds anything; an ``unbound`` or ``absent`` draft,
@@ -1526,7 +1513,7 @@ def _without_source_values(bindings: list[SlotBindingDraft]) -> list[SlotBinding
 
 
 def left_to_the_engine(draft: SlotBindingDraft) -> SlotBindingDraft:
-    """`draft` unbound, as the engine's own draft of its slot."""
+    """`draft` unbound, as the engine's draft of its slot."""
     return draft.model_copy(
         update={
             "kind": "unbound",
@@ -1542,15 +1529,15 @@ def _grounded_in_taxonomy(
 ) -> list[SlotBindingDraft]:
     """Return the model's drafts with each value grounded in `shape`'s slot taxonomy.
 
-    A value the slot's taxonomy holds, or a code the index knows (a covering root, a
+    A value in the slot's taxonomy, or a code in the index (a covering root, a
     candidate menu row), binds as written. Any other value binds the one taxonomy value it
     equals once both are lowercased and stripped of every non-alphanumeric character, so
     ``undataAGE-Y0T4`` binds ``undata/AGE-Y0T4``. A value equal to two taxonomy values that
     way leaves its whole slot unbound, and the chosen shape stays elected. A value equal to
-    none binds as written: it is a value no member holds, which materialise refuses as
+    none binds as written. No member has it, so materialisation refuses it as
     `BoundValuesUnrealisable` and `region.unrealisable` unbinds, refusing on it when the
     request named it. A draft on a slot with no taxonomy entry, or of a kind other than
-    value or set, passes through. A grounded value is still the reply's draft; a slot
+    value or set, passes through. A grounded value is still the reply's draft. A slot
     left unbound here is the engine's.
     """
     taxonomy = shape.slot_taxonomy or {}

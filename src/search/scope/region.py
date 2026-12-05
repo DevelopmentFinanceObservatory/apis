@@ -4,13 +4,13 @@ residual buckets ("Africa, unallocated by country") beside its member countries.
 A region read as one sum binds its members and the residuals its total counts beside them
 (`PartyRow.residuals`), where the served dataset publishes them on the recipient axis, so
 the members and residuals together equal the region's total. A ranking, or any other
-operation that needs every member's own value, reads the members alone, and so does a
+operation that needs every member's value, reads the members alone, and so does a
 region the request names for its members ("African countries"). The parties a residual
 row names are kept out of every member count by their party kind (`is_residual`).
 
 A graph region the OECD counts with other members (`REGION_READINGS`: sub-Saharan Africa,
 which the graph holds without Sudan) has two readings: the OECD's region, its DAC members
-and residuals, which a summed part on a DAC dataset takes, and the graph region's own
+and residuals, which a summed part on a DAC dataset takes, and the graph region's
 member countries, which a ranking takes. The axis offers both, each label stating the
 composition it counts.
 """
@@ -61,7 +61,7 @@ def is_residual(dcid: str, index: CodeIndex, *, axis: RoleAxis | None) -> bool:
     """Whether `dcid` is a party the code index lists as a residual in every dataset that
     publishes it on `axis` (`PartyRow.kinds_over`), such as "Africa, unallocated by country"
     on the recipient side or IDS's unidentified creditors on the creditor side. A role on no
-    flow axis (`axis` `None`) holds no residual."""
+    flow axis (`axis` `None`) has no residual."""
     party = index.parties.get(dcid)
     return axis is not None and party is not None and party.kinds_over(axis) == {"residual"}
 
@@ -93,7 +93,7 @@ def published_residuals(
 def sums_recipients(operations: Sequence[Operation]) -> bool:
     """Whether a part with `operations` reads its recipient region as one sum: no operation
     other than `aggregate` runs over the recipients (`destination`) or over the places
-    (`place`). A rank, share or growth over them needs every member's own value."""
+    (`place`). A rank, share or growth over them needs every member's value."""
     return all(
         operation.verb == "aggregate"
         for operation in operations
@@ -113,8 +113,8 @@ def oecd_region_reading(region: str) -> RegionReading | None:
 
 @functools.cache
 def policy_members(ref: str) -> frozenset[str]:
-    """The members the membership policy holds for group or region `ref`, empty when it
-    holds none. Cached by ref, since the policy is the process's
+    """The members the membership policy applies for group or region `ref`, empty when it
+    contains none. Cached by ref, since the policy is the process's
     (`shared_membership_policy`)."""
     policy = shared_membership_policy()
     if ref not in policy:
@@ -124,9 +124,9 @@ def policy_members(ref: str) -> frozenset[str]:
 
 
 def policy_members_throughout(ref: str, first: date, last: date) -> frozenset[str]:
-    """The countries the membership policy holds for group or region `ref` on every day from
-    `first` to `last`, empty when it holds none. A member's rows are merged, so one that left
-    and rejoined the next day holds throughout, and an undated membership holds its members
+    """The countries the membership policy applies for group or region `ref` on every day from
+    `first` to `last`, empty when it contains none. A member's rows are merged, so one that left
+    and rejoined the next day holds throughout, and an undated membership has its members
     on every day."""
     policy = shared_membership_policy()
     if ref not in policy:
@@ -155,9 +155,9 @@ def _covers(spans: list[tuple[date, date]], first: date, last: date) -> bool:
 
 
 def policy_members_between(ref: str, first: date, last: date) -> frozenset[str]:
-    """The countries the membership policy holds for group or region `ref` on any day from
-    `first` to `last`, empty when it holds none. A country that joined or left inside those
-    days counts. An undated membership holds its members on every day."""
+    """The countries the membership policy applies for group or region `ref` on any day from
+    `first` to `last`, empty when it contains none. A country that joined or left inside those
+    days counts. An undated membership has its members on every day."""
     policy = shared_membership_policy()
     if ref not in policy:
         return frozenset()
@@ -183,9 +183,9 @@ def region_total(
 ) -> PartyRow | None:
     """The total that sums the region a role reads: the total holding the role's group
     (`CodeIndex.totals_by_group`, by the group's node, else its registry id), or the DAC
-    total a graph region reads as (`oecd_region_reading`); else the total whose group's
+    total a graph region reads as (`oecd_region_reading`). Else the total whose group's
     members, or whose graph region's (`REGION_READINGS`), are the members the role holds;
-    else the total counting the most of the residuals the role holds, the one counting the
+    else the total counting the most of the residuals the role contains, the one counting the
     fewest residuals among equals, so a subregion's total wins over its continent's, then
     the first by dcid. A role holding fewer than two members matches no region by its
     members. None for a role reading no summed region."""
@@ -275,8 +275,8 @@ def region_rule(
 
     The axis is present when the recipient role reads the members of a region whose total
     sums them with residuals (`region_total`), and binds neither the total itself nor
-    nothing. `region:members_and_residuals` adds the residuals the role holds, else those
-    the served datasets publish there (`published_residuals`); `region:members_only` adds
+    nothing. `region:members_and_residuals` adds the residuals the role contains, else those
+    the served datasets publish there (`published_residuals`). `region:members_only` adds
     none. A graph region the OECD counts with other members (`REGION_READINGS`), on a part a
     dataset publishing its DAC total serves, reads both ways (`_oecd_readings`). The option
     the identity holds comes first in the preference, so a part's derived default is the
@@ -384,12 +384,12 @@ def _oecd_readings(
     """The two readings of a graph region the OECD counts with other members: the OECD's
     region, the members of the group `total` sums with `residuals`, and the graph region's
     own members, labelled with the count each holds (`OPTION_LABELS.region_as_oecd_counts`,
-    `region_place_members`). Each option adds what it holds that the other does not, the
+    `region_place_members`). Each option adds what it has that the other does not, the
     OECD's region its residuals and the countries only the OECD lists (Sudan for sub-Saharan
     Africa), the graph's the countries only the graph lists (Japan for Asia), so a switch
-    removes the other's and adds its own (`scope.edits`). The identity holds the OECD's
+    removes the other's and adds its own (`scope.edits`). The identity has the OECD's
     region when it binds a residual (`binds_residuals`) or the OECD's members where they
-    differ from the graph's (`held_members`). None when the membership policy holds either
+    differ from the graph's (`held_members`). None when the membership policy contains either
     group empty, or both readings bind the same places."""
     oecd = policy_members(total.totals) if total.totals is not None else frozenset()
     place = policy_members(reading.region)

@@ -29,7 +29,7 @@ _FIELDS = ("verb", "over", "target_year")
 def operations(
     block: StatusExpect, part: PartView, response: Mapping[str, Any], ctx: ScoreContext
 ) -> Result:
-    """The part carries the expected operations, in order."""
+    """The part includes the expected operations, in order."""
     expected = block.operations
     if expected is None:
         return NA

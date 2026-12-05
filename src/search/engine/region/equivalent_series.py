@@ -1,10 +1,10 @@
-"""Curated clusters of StatVars that encode the same indicator across vocabularies.
+"""Curated clusters of statistical variables that encode the same indicator across vocabularies.
 
 The graph has no reliable link for these twins, and a five-tuple cannot identify
 members whose measured-property node lacks a dcid. The JSON schema is tooling-only
 because ``jsonschema`` is a dev/eval dependency. The package-data registry is
 validated by its loader at import. Missing or malformed data raises an error.
-This leaf module reads no data beyond its own package resource.
+This leaf module reads no data beyond its package resource.
 """
 
 from __future__ import annotations
@@ -28,16 +28,16 @@ _ALLOWED_ENTRY_KEYS = {"members", "note", "preferred", "currency"}
 
 @dataclass(frozen=True)
 class EquivalentCluster:
-    """A registered set of StatVars encoding the same indicator.
+    """A registered set of statistical variables encoding the same indicator.
 
     `preferred` is an authority choice between members that cover a question equally: the
-    member an answer serves first when it is shown to hold data in every requested year the
+    member an answer serves first when it is shown to contain data in every requested year the
     elected twin holds, at every place (`candidate_collapse._preferred_twin`). A question
     that names no dates compares twins by place only, so the preferred member serves
     whenever it has data at the question's places, whatever its history. Where it covers
     less, the elected twin answers and lists it. `None` leaves the elected twin first. Membership alone states semantic equivalence. `currency` is the ISO 4217
     code the members are equivalent in, so a member is a twin only through its facets
-    in that currency. It is `None` when the indicator carries no currency.
+    in that currency. It is `None` when the indicator has no currency.
     """
 
     members: frozenset[str]
@@ -181,8 +181,8 @@ def _load_clusters(*, directory: Traversable | None = None) -> tuple[EquivalentC
 
 
 _CLUSTERS: tuple[EquivalentCluster, ...] = _load_clusters()
-# The cluster of every registered StatVar. A StatVar belongs to at most one, and a member
-# set intersected with the keys holds only registered StatVars.
+# The cluster of every registered `StatVar`. A `StatVar` belongs to at most one, and a member
+# set intersected with the keys has only registered statistical variables.
 CLUSTER_BY_MEMBER: Mapping[str, EquivalentCluster] = MappingProxyType(
     {member: cluster for cluster in _CLUSTERS for member in cluster.members}
 )

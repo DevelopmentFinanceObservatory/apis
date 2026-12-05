@@ -1,48 +1,47 @@
-"""The provider axis: whose spending a part counts, the donor's bilateral flows alone, with
+"""The provider axis: whose spending a part counts, the provider's bilateral flows alone, with
 its imputed share of multilateral spending, with its core contributions to multilaterals, or
 the core contributions alone.
 
 The inclusive scope binds a stacked composite of the part's bilateral flows and an imputed
-multilateral line as the identity's source; on the CRS the bilateral scope removes it. Each
+multilateral line as the identity's source. On the CRS the bilateral scope removes it. Each
 table that offers the scope declares its composite and the measure bases it adds on
 (`code_index.scope_conventions.INCLUSIVE_SOURCES`): the CRS with ONE's imputed multilateral
-table on gross disbursements, and DAC2a's total ODA with its own imputed multilateral ODA on
-gross and net flows. The axis is present on a part the CRS serves and on a donor's published
-total (`provider_rule`). A published total holds the scope its declared row names
+table on gross disbursements, and DAC2a's total ODA with its imputed multilateral ODA on
+gross and net flows. The axis is present on a part the CRS serves and on a provider's published
+total (`provider_rule`). A published total has the scope its declared row names
 (`code_index.scope_conventions.PUBLISHED_PROVIDER_SCOPES`): DAC1's total ODA the contributions
 scope, its bilateral ODA the bilateral scope and its multilateral ODA the multilateral scope,
 and DAC2a's total ODA the contributions scope, since it lists the multilateral agencies among
-its recipients and counts the donor's core contributions to them. Each DAC1 total offers the
-others' scopes as options binding their aid types. Such an option serves the years every donor
-holding its own total in a year also holds the other in, or, for a part asking for the latest
-year, the one year the pool's read elects (`_published_table`). DAC2a's bilateral scope binds a
+its recipients and counts the provider's core contributions to them. Each DAC1 total offers the
+others' scopes as options binding their aid types. A sibling option covers a year if every provider with data for the current total also
+has data for the sibling that year. A latest-year request uses the year elected for the
+pool (`_published_table`). DAC2a's bilateral scope binds a
 composite of its total ODA that reads the bilateral destinations alone
 (`code_index.scope_conventions.BILATERAL_SOURCES`): countries, regions and the DAC's
 unallocated lines. One rule reads the destinations a part names (`destination_rule`): on a part
 naming a multilateral agency the bilateral and inclusive scopes are unavailable
 (`multilateral_destination`, naming the agency), and on a part naming all recipients they read
 the DAC's total of developing countries in its place, as their labels say (`_rebound_label`).
-Over destinations on the bilateral side alone the total holds no core contribution, so a
-composite reading offers no switch to it. Where a table declares an inclusive source, the
+Over destinations on the bilateral side alone the total has no core contribution, so a
+composite reading does not offer any switch to it. Where a table declares an inclusive source, the
 inclusive option serves the years both lines cover for the part (`inclusive_reach`): available
-when they cover every year the bilateral answer holds, partial with a shorter window of its own
+when they cover every year in the bilateral answer, partial over a shorter window
 when they cover fewer, and, for a part asking for the latest year, available over the year a
 `latest` read elects among those both cover. It is not offered (`provider_not_offered`) where
 the imputed line cannot serve what the part binds, or cannot count the providers it names
-(`_providers_not_offered`): a part naming no provider, a provider the line carries no rows for,
+(`_providers_not_offered`): a part naming no provider, a provider the line has no rows for,
 or a pool naming a multilateral whose outflows the line attributes to its funders. On any other
 basis the source does not add on it conflicts with the measure-basis option
 (`AxisTable.conflicts`).
 
-The default is declared (`code_index.scope_conventions.PROVIDER_CONVENTIONS`): a named donor's
+The default is declared (`code_index.scope_conventions.PROVIDER_CONVENTIONS`): a named provider's
 total of a CRS sector or recipient part counts both, when they cover every year asked for.
-`settle_provider` applies it, or the part's explicit or carried entry, on the parsed door,
+`settle_provider` applies it, or the part's explicit or included entry, on the parsed door,
 where the answer can serve it (`_served_in_pass`). A fresh DAC2a part counting total ODA
 reads its bilateral destinations before the axis is read (`bilateral_default_reading`), where
-it names no destination or only bilateral ones, whatever donors it names. A choice names the
-convention's rule only where the request matched the convention and the part holds its scope.
-Otherwise it names the rule of the option it holds, its own scope's (`AxisTable.rules`), as
-every resubmit does.
+it names no destination or only bilateral ones, whatever providers it names. A choice names the
+convention's rule only where the request matched the convention and the part has its scope.
+Otherwise, as on a resubmit, it names the active option's scope rule (`AxisTable.rules`).
 """
 
 from __future__ import annotations
@@ -207,13 +206,13 @@ class Withheld:
 
 @dataclass(frozen=True, slots=True)
 class InclusiveReach:
-    """What the inclusive scope serves of a part: `asked`, the years its bilateral answer
-    holds in the window it asks for, read under the caller's source scope as the part's own
+    """What the inclusive scope serves of a part: `asked`, the years with bilateral data
+    in the requested window, read under the caller's source scope as the part's
     answer reads it, and `covered`, those of them the composite serves, in
     the years both tables cover (`composite.served_components`). For a part asking for the
     latest year, `latest` is the year a `latest` read elects
-    (`series_coverage.index.elected_year`) over `covered`, counting the series of both
-    tables in each; None otherwise, or when `covered` is empty."""
+    (`series_coverage.index.elected_year`) over `covered`, counting both tables' observation
+    groups each year. It is None for other windows or when `covered` is empty."""
 
     asked: frozenset[int]
     covered: frozenset[int]
@@ -224,7 +223,7 @@ def inclusive_reach(identity: BaseIdentity, facts: ScopeFacts, *, composite: str
     """The years the inclusive scope binding `composite` serves of a part whose bilateral
     identity is `identity` (`InclusiveReach`), read from the coverage snapshot in memory: the
     years every component serves (`composite.served_components`), so a line that reads a
-    missing row as unknown leaves out the years it holds none in. Raises
+    missing row as unknown leaves out the years it contains none in. Raises
     `code_index.composites.CompositeNotServable` where the imputed line cannot serve what
     `identity` binds."""
     document = identity.model_dump(mode="json", exclude_none=True)
@@ -240,8 +239,8 @@ def inclusive_reach(identity: BaseIdentity, facts: ScopeFacts, *, composite: str
 
 
 def _served_counts(served: Sequence[ServedComponent]) -> dict[int, int]:
-    """The series per year a composite serves, summed over its `served` components
-    (`composite.served_components`), in the years every component serves, so a `latest` read
+    """Observation-group counts per year, summed over `served` components
+    (`composite.served_components`) for years they all serve, so a `latest` read
     of the composite and an option electing its year count alike."""
     if not served:
         return {}
@@ -266,14 +265,14 @@ def provider_rule(
 
     Read from `base`, so a resubmit of a served identity offers what its search offered. A
     published total offers what `_published_table` states. On a part the CRS serves, the
-    option `base` holds leads the preference, so a part's default is the scope it resolved;
+    scope in `base` is preferred, so a part defaults to its resolved scope.
     the bilateral option is always available, and the inclusive option is available, partial
     or unavailable by `inclusive_reach`, or not offered (`_not_offered`). Each option names
-    its own rule (`AxisTable.rules`): its row's on a published total, and its scope's
+    its rule (`AxisTable.rules`): its row's on a published total, and its scope's
     (`PROVIDER_SCOPE_RULES`) on the CRS or where no row declares the scope. A fresh search's
     `record` names the rule that settled its option (`settle_provider`), which the table
     names for that option, so a resubmit, which settles no convention, names the option's
-    own rule. An option binding a composite one of whose component tables the part's source
+    rule. An option binding a composite one of whose component tables the part's source
     mentions exclude is unavailable (`composite.excluded_availability`). The table of `base`
     is read once per scope build."""
     key = "provider_table:" + base.model_dump_json(exclude_none=True)
@@ -323,7 +322,7 @@ def _with_whole(table: AxisTable, dataset: str | None, *, below: bool = False) -
     """`table`, a provider table on `dataset`, with the whole its dataset declares
     (`PROVIDER_WHOLES`): `ProviderWhole.named_scope` where the part names recipients below
     the population's total (`below`), else `ProviderWhole.scope` with its alternatives, each
-    where the table offers it and the part does not hold it, and the recipient total it reads
+    where the table offers it and the part does not contain it, and the recipient total it reads
     beside it (`ProviderWhole.recipient`) as `whole_rebind`. A table offering no declared
     whole declares none (`whole_not_offered`), with the alternatives it offers."""
     row = _WHOLES.get(dataset) if dataset is not None else None
@@ -375,14 +374,14 @@ def _published_table(
     """The provider table of a part counting the published total `row` declares, whose
     identity is `identity` (`_published_row`).
 
-    The part holds `row`'s scope, the inclusive one where `identity` binds its dataset's
+    The part has `row`'s scope, the inclusive one where `identity` binds its dataset's
     inclusive source (`INCLUSIVE_SOURCES`), or the bilateral one where it binds the bilateral
     source of `row`'s total (`BILATERAL_SOURCES`). Every other row of its dataset and code
     system (`PUBLISHED_PROVIDER_SCOPES`) is an option binding that row's code, so a switch to
     it reads the total that counts its scope: on DAC1's total ODA, bilateral flows bind
     bilateral ODA and core contributions alone multilateral ODA, and on bilateral ODA, core
-    contributions bind total ODA. Such an option serves the years every donor holding the
-    part's total in a year also holds the sibling in (`_sibling_option`), or, on a part asking
+    contributions bind total ODA. Such an option serves the years every provider with the
+    part's total in a year also has the sibling in (`_sibling_option`), or, on a part asking
     for the latest year, the one year the pool's read elects (`_latest_sibling_option`).
     Where `row`'s total declares a bilateral source, the bilateral option binds its composite
     (`_bilateral_option`), and the destinations the part names are read by one rule
@@ -393,11 +392,10 @@ def _published_table(
     counts them in place of an imputed share of the multilaterals' spending, and
     `provider_not_offered` (why `dataset`) on any other. Each option names its row's rule,
     the bilateral source's its rule, and the inclusive one its scope's. A total that declares
-    a bilateral source names its own option by `BilateralSource.total_label`, and on a part
-    holding a composite over destinations on the bilateral side alone that option is not
-    offered (`provider_not_offered`, why `destination_bilateral`): those destinations hold no
-    core contribution, so it reads the composite's figures. No preference but the held scope
-    leads, so no default moves the part to another total: a fresh part reads the bilateral
+    a bilateral source identifies its option by `BilateralSource.total_label`, and on a part
+    using a composite restricted to bilateral destinations, that option is not
+    offered (`provider_not_offered`, why `destination_bilateral`): those destinations have no
+    core contribution, so it reads the composite's numbers. Only the current scope takes precedence, so no default moves the part to another total: a fresh part reads the bilateral
     source before its table is read (`bilateral_default_reading`)."""
     rows = {
         sibling.scope: sibling
@@ -411,8 +409,8 @@ def _published_table(
     bilateral_held = split is not None and ref == split.composite
     bilateral = _without_provider_composite(identity, ref)
     rule = destination_rule(bilateral, split, facts) if split is not None else None
-    # Over bilateral-side destinations alone the total holds no core contribution, so a
-    # switch to it from a composite reads the same figures under another label.
+    # Over bilateral-side destinations alone the total has no core contribution, so a
+    # switch to it from a composite reads the same numbers under another label.
     total_alike = (
         rule is not None and rule.named and rule.bilateral and (bilateral_held or inclusive_held)
     )
@@ -499,12 +497,12 @@ class DestinationRule:
     """How the composite of `source` (`BilateralSource`), which reads the bilateral
     destinations of `source`'s total alone, reads the destinations a part names, each placed
     by `code_index.scope_conventions.destination_side` in `source`'s dataset: `multilateral`,
-    the first one on the multilateral side, None when none is, where the composite holds no
+    the first one on the multilateral side, None when none is, where the composite has no
     row and the part reads the total itself; `spanning`, `source`'s total
     of both sides, None when the part does not name it, which the composite reads at the
     total of the bilateral side in its place (`read`); `bilateral`, whether
     the part names no destination or only ones on the bilateral side; and `named`, whether it
-    names any. A destination the index holds no row for, or that it cannot place, is on
+    names any. A destination the index has no row for, or that it cannot place, is on
     neither side.
 
     One rule for a fresh part's provider options and its default (`_published_table`,
@@ -564,7 +562,7 @@ def _destination_rule(
 def _population_unavailable(composite: str, facts: ScopeFacts) -> bool:
     """Whether a component of `composite` reads a population of destinations that is
     unavailable in `facts`' indexes (`code_index.composites.population_check`): a destination
-    the code index or the coverage snapshot holds that
+    the code index or the coverage snapshot has that
     `code_index.scope_conventions.destination_side` cannot place, which the mint refuses to
     read."""
     return population_check(facts.index, facts.coverage.index).refusal(composite) is not None
@@ -583,8 +581,8 @@ def _bilateral_option(identity: BaseIdentity, rule: DestinationRule, facts: Scop
     none of the composite's years). Otherwise it serves the years its one component serves
     (`_composite_years`), judged as a sibling total is (`_sibling_option`,
     `_latest_sibling_option`, each `option_not_covered`): available when they cover every
-    year the part's answer holds, partial over their latest run when they cover fewer, and
-    unavailable when they cover none, as for a donor whose total ODA holds no breakdown by
+    year in the part's answer, partial over their latest run when they cover fewer, and
+    unavailable when they cover none, as for a provider whose total ODA has no breakdown by
     recipient. It is unavailable before any of these where the part's source mentions exclude
     the composite's table (`composite.excluded_availability`). Where the part names the total
     of both sides, the composite reads the total
@@ -637,11 +635,11 @@ def _read_bilateral_option(
 
 @dataclass(frozen=True, slots=True)
 class _CompositeYears:
-    """What the bilateral option of a part reads (`_composite_years`), for each donor the
-    part names, in order, or for every donor together where it names none: `own`, the years
-    it holds a series of the total the part counts, and `held`, the years the composite
-    serves it (`composite.served_components`). `counts` are the composite's series per year
-    it serves (`_served_counts`), which `elect_latest_window` elects by too."""
+    """What the bilateral option of a part reads (`_composite_years`), for each provider the
+    part names, in order, or for every provider together where it names none: `own`, the years
+    it has data for the total the part counts, and `held`, the years the composite
+    serves it (`composite.served_components`). `counts` gives the composite's observation-group
+    counts by year (`_served_counts`), also used by `elect_latest_window`."""
 
     own: list[frozenset[int]]
     held: list[frozenset[int]]
@@ -651,10 +649,9 @@ class _CompositeYears:
 def _composite_years(
     identity: BaseIdentity, read: BaseIdentity, composite: str, facts: ScopeFacts
 ) -> _CompositeYears:
-    """The years the part whose identity is `identity` holds of its total, and those
-    `composite` over `read` serves it, from the components it binds
+    """Years with data for the total in `identity` and those served by `composite` over `read`, from the components it binds
     (`composite.served_components`): a population's members on an open destination, so a
-    donor whose rows sit at the DAC's totals alone holds none. Raises
+    provider whose rows sit at the DAC's totals alone contains none. Raises
     `code_index.composites.CompositeNotServable` as `composite.served_components` does."""
     document = _with_composite(read.model_dump(mode="json", exclude_none=True), composite)
     served = served_components(document, facts=facts)
@@ -733,18 +730,18 @@ def with_bilateral_default(identity: BaseIdentity, facts: ScopeFacts) -> BaseIde
     pin to the total's dataset, the index elects that dataset for it, it names no
     destination or only destinations on the bilateral side (`destination_rule`), and its
     bilateral option is available (`_bilateral_option`), so the composite serves every year
-    its answer holds. A donor whose total ODA holds no breakdown by recipient in those years
-    keeps total ODA, and so does a part whose population is unavailable. The donors it names
-    do not matter otherwise, so the rule holds whether or not the part has a provider axis,
-    as for a ranking over every donor. `identity` itself otherwise.
+    in its answer. A provider whose total ODA has no breakdown by recipient in those years
+    keeps total ODA, and so does a part whose population is unavailable. The providers it names
+    do not matter otherwise, so the rule applies whether or not the part has a provider axis,
+    as for a ranking over every provider. `identity` itself otherwise.
 
-    The composite then is the answer's own reading and the scope's base: its provider table
-    holds the bilateral option, a switch of another axis posted over the base keeps it, and a
+    The composite then is the answer's reading and the scope's base: its provider table
+    has the bilateral option, a switch of another axis posted over the base keeps it, and a
     switch to the total itself or to the inclusive scope reads another source. The composite
     replaces a provenance pin to the total's dataset (`edits._with_source`), so a part
     pinned to DAC2a and switched to total ODA from the composite reads the unpinned total,
-    whose figures are the pinned one's under another spec_id. A resubmit settles nothing,
-    so a posted identity reads as it binds: a bare total holds the contributions scope
+    whose numbers are the pinned one's under another spec_id. A resubmit settles nothing,
+    so a posted identity reads as it binds: a bare total has the contributions scope
     (`PUBLISHED_PROVIDER_SCOPES`)."""
     defaulted = _default_bilateral_option(identity, facts)
     if defaulted is None or defaulted[1].availability.status != "available":
@@ -805,11 +802,11 @@ def bilateral_default_withheld(
 ) -> Withheld | None:
     """Why a fresh reading of `identity` that the bilateral default reaches
     (`with_bilateral_default`) reads total ODA, where no provider axis states it
-    (`provider_rule`) and no stated or carried provider entry asks for total ODA: the
+    (`provider_rule`) and no stated or included provider entry asks for total ODA: the
     reason its unavailable bilateral option states (`_bilateral_option`, `_withheld`),
     `destination_unclassified` for an unavailable population, `slot_not_served` naming the
     slot where the composite cannot serve one `identity` binds, and `option_not_covered` where
-    it does not cover every year the answer holds. A part with a provider axis states the reason on its
+    it does not cover every year in the answer. A part with a provider axis states the reason on its
     bilateral option instead. None where the default applies or does not reach `identity`, and
     where the part's source mentions exclude the composite's table (`source_excluded`), since
     the part asked to leave out what the default would read."""
@@ -860,10 +857,10 @@ def bilateral_default_reading(
     `scope_decision.choose_provider`.
 
     DAC2a's total ODA reads its bilateral destinations (`with_bilateral_default`) unless the
-    part's first provider entry, explicit before carried (`ScopeState.entries_on`), asks for
+    part's first provider entry, explicit before included (`ScopeState.entries_on`), asks for
     total ODA (`provider:contributions`), which keeps `identity`. Where the part has a
     provider axis (`provider_rule`), its table settles the entry as it settles any
-    (`settle_provider`). Where it has none, as on a ranking over every donor, no table can
+    (`settle_provider`). Where it has none, as on a ranking over every provider, no table can
     apply the entry, so the default serves it here: a `provider:contributions` entry keeps
     total ODA and a `provider:bilateral` one reads the composite, and the entry leaves the
     selection, so the scope does not report it as dropped. Any other entry, or one on a part
@@ -889,16 +886,14 @@ def _sibling_option(
     label: str | None = None,
 ) -> Option:
     """The option of `scope` binding the sibling total `binding` names, labelled `label` or
-    else its scope's label, on a part asking for a range or every year. `own` and `held` name, for each donor of the part in order,
-    the years it holds the part's own total and the sibling in (`_donor_years`). The answer
-    holds the years any donor holds its own total in; one of them is covered when every
-    donor holding its own total in it holds the sibling in it, so a donor holding no own
-    total in a year places no demand on it. The option is available when every year the
-    answer holds is covered, partial over the covered years when those are fewer, with
-    their latest run as the window a switch reads (`SlotBinding.window`) and the years its
-    label states, and unavailable when none is. Where no donor holds a year of its own
-    total, the answer holds no year to measure against, so the option is available where
-    every donor holds the sibling in the window, and unavailable otherwise. Each reason is
+    else its scope's label, on a part asking for a range or every year. `own` and `held` name, for each provider of the part in order,
+    the years it has the part's total and the sibling in (`_donor_years`). The answer
+    has the years any provider has its total in. One of them is covered when every
+    provider with a value for the current total that year also has a value for the sibling.
+    The option is available with full coverage, partial over the latest run of covered
+    years shown in the label and supplied in `SlotBinding.window`, and unavailable with
+    no coverage. If no provider has data for the current total, the option is available
+    only if every provider has data for the sibling in the window. Each reason is
     `option_not_covered`."""
     asked = frozenset[int]().union(*own)
     if not asked:
@@ -938,14 +933,14 @@ def _latest_sibling_option(
 ) -> Option:
     """The option of `scope` binding the sibling total `binding` names, labelled `label` or
     else its scope's label, on a part asking for the latest year, whose read elects `own_year` for the pool. `own` and `held` are as
-    `_sibling_option` takes them, and `counts` the sibling's series per year
+    `_sibling_option` takes them, and `counts` gives the sibling's observation groups by year
     (`_year_counts`). A `latest` read elects one year for the whole pool, so the option
-    elects the sibling's year as `elected_year` does among the years every donor holds it
-    in, the donors holding their own total in `own_year` (every donor when it is None),
+    elects the sibling's year as `elected_year` does among the years every provider contains it
+    in, the providers with data for the current total in `own_year` (every provider when it is None),
     and a switch reads that one year (`SlotBinding.window`). The option is available when
     that year is `own_year`, partial over it, stated in its label, when it is another, and
-    unavailable when the donors share no year, or when no donor holds its own total in
-    `own_year`, which the series count and the donor scan can disagree on. Each reason is
+    unavailable when the providers do not share any year, or when no provider has its total in
+    `own_year`, which the observation-group count and the provider scan can disagree on. Each reason is
     `option_not_covered`."""
     demanded = [
         theirs
@@ -985,8 +980,8 @@ def _tables(
 
 
 def _year_counts(identity: BaseIdentity, facts: ScopeFacts) -> dict[int, int]:
-    """How many series of the tables `identity` reads hold each year of its window
-    (`component_years`), summed over the tables."""
+    """Count observation groups by year in `identity`'s window across its tables
+    (`component_years`)."""
     counts: dict[int, int] = {}
     tables, reading = _tables(identity, facts)
     with reading:
@@ -997,8 +992,8 @@ def _year_counts(identity: BaseIdentity, facts: ScopeFacts) -> dict[int, int]:
 
 
 def _donor_years(identity: BaseIdentity, facts: ScopeFacts) -> list[frozenset[int]]:
-    """The years of its window in which each donor `identity` names holds a series of the
-    total it counts, on its basis, in the order it names them, from one coverage scan per
+    """For each provider in `identity`, return the years with data for the total on the
+    requested basis, in provider order, from one coverage scan per
     table it reads (`composite.donor_years`). On the OECD headline, a year counts on the
     basis the headline reads it on: net flows before 2018, grant equivalents from 2018
     (`component_identities`)."""
@@ -1053,7 +1048,7 @@ def _published_row(identity: BaseIdentity, facts: ScopeFacts) -> PublishedProvid
     """The declared row (`PUBLISHED_PROVIDER_SCOPES`) of the total `identity` counts: a row
     whose code `identity` binds as a value and whose dataset the index elects for the table
     identity `identity` reads (`table_identity`, the net identity of the OECD headline), when
-    every provider `identity` names counts as a donor (`_counts_as_donor`) and they do not
+    every provider `identity` names counts as a provider (`_counts_as_donor`) and they do not
     pool a redistributed provider with one of its funders (`_pools_funder`). A composite
     naming its dataset's total of both sides is read as it reads it (`_as_composite_reads`). None otherwise,
     or when the composite `identity` binds cannot derive its components. The bound codes
@@ -1061,12 +1056,11 @@ def _published_row(identity: BaseIdentity, facts: ScopeFacts) -> PublishedProvid
 
     A pool of an EU member and the EU institutions counts the member's core contributions to
     the institutions twice in total ODA, as the member's contributions and as the
-    institutions' own aid, and a switch from bilateral ODA would reach that total, so such a
-    pool has no record: every scope a record would hold or offer for it is either one it
-    double counts or one a switch leaves for one it double counts. A pool of the EU
-    institutions and a donor outside the EU counts no contribution twice. Membership is
+    institutions' aid, and a switch from bilateral ODA would reach that total, so such a
+    pool has no record: any recorded scope would double-count the aid or offer a switch to one that does. A pool of the EU
+    institutions and a provider outside the EU counts no contribution twice. Membership is
     read over the part's window (`_window_days`), so the United Kingdom counts as a member
-    over any window holding a year before it left in 2020."""
+    over any window that includes a year before it left in 2020."""
     bound = {
         (slot.property, slot.binding.ref)
         for slot in identity.slots
@@ -1116,7 +1110,7 @@ def provider_total_code(code_system: str, code: str, index: CodeIndex) -> str | 
 
 
 def _names_donors_alone(identity: BaseIdentity, index: CodeIndex) -> bool:
-    """Whether `identity` names one or more providers, every one a donor
+    """Whether `identity` names one or more providers, every one a provider
     (`_counts_as_donor`), with no redistributed provider pooled with one of its funders
     (`_pools_funder`): the providers whose published total and imputed share count no
     multilateral's outflows twice."""
@@ -1132,7 +1126,7 @@ def without_uncounted_inclusive(
     identity: BaseIdentity, entries: Sequence[Entry] | None, *, facts: ScopeFacts
 ) -> tuple[BaseIdentity, Sequence[Entry] | None]:
     """A posted `identity` and its scope `entries`, with the inclusive scope its identity
-    binds read as a carried entry where a fresh search would not offer it.
+    binds read as a included entry where a fresh search would not offer it.
 
     The rule is the one a fresh search reads: the provider table of the identity's
     bilateral line (`provider_rule`) offers the inclusive option, so the providers it names
@@ -1142,9 +1136,9 @@ def without_uncounted_inclusive(
     provider whose total already counts the multilaterals' outflows, the identity is served its
     bilateral line: the table the composite stacks on (`_without_provider_composite`), read
     as a fresh search reads it (`with_bilateral_default`), so DAC2a's total ODA reads the
-    bilateral destinations alone. `provider:inclusive` joins its entries as a carried entry
-    from the posted identity's provider choice, unless they hold a provider entry, so the
-    scope drops it as it drops any carried entry the part cannot take (`compile`), and says
+    bilateral destinations alone. `provider:inclusive` joins its entries as a included entry
+    from the posted identity's provider choice, unless they have a provider entry, so the
+    scope drops it as it drops any included entry the part cannot take (`compile`), and says
     so. `identity` and `entries` themselves otherwise."""
     try:
         ref = composite_ref(identity.model_dump(mode="json", include={"facets"}))
@@ -1174,7 +1168,7 @@ def without_uncounted_inclusive(
 
 
 def _counts_as_donor(party: str, index: CodeIndex) -> bool:
-    """Whether a published donor total counts `party` as a donor: a country, an organisation
+    """Whether a published provider total counts `party` as a provider: a country, an organisation
     `DONOR_ORGANISATIONS` declares, or a total of a group of countries alone
     (`_members`), as the G7 or the DAC countries. Any other organisation or total, the
     DAC's total of the multilaterals among them, counts multilateral outflows."""
@@ -1186,7 +1180,7 @@ def _counts_as_donor(party: str, index: CodeIndex) -> bool:
 
 def _members(party: str, index: CodeIndex) -> frozenset[str]:
     """What a total of `party` sums: the country itself, or the members of the group it
-    totals (`PartyRow.totals`) in the membership policy (`region.policy_members`); empty for
+    totals (`PartyRow.totals`) in the membership policy (`region.policy_members`). Empty for
     any other party."""
     if party.startswith(COUNTRY_PREFIX):
         return frozenset((party,))
@@ -1201,7 +1195,7 @@ def _pools_funder(providers: Collection[str], window: IdentityWindow, index: Cod
     member of the group that funds it on any day of `window` (`_window_days`), or a total
     that sums one (`_members`), such as the EU institutions with an EU member state or with
     the G7. A published total counts such a pool's core contributions to the provider twice. Where
-    the policy holds no members for the funding group, any pool with the provider counts as
+    the policy has no members for the funding group, any pool with the provider counts as
     one."""
     first, last = _window_days(window)
     for row in REDISTRIBUTED_PROVIDERS:
@@ -1232,7 +1226,7 @@ def _window_days(window: IdentityWindow) -> tuple[date, date]:
 
 
 def _pools_redistributed(providers: Collection[str]) -> bool:
-    """Whether `providers` pool two or more providers, one of them a multilateral whose own
+    """Whether `providers` pool two or more providers, one of them a multilateral whose
     outflows a scope counting multilateral aid also counts inside its funders' shares
     (`REDISTRIBUTED_PROVIDERS`)."""
     return len(providers) > 1 and not _REDISTRIBUTED.isdisjoint(providers)
@@ -1255,15 +1249,14 @@ def _inclusive_option(
     """The inclusive option binding `source`'s composite over `bilateral`, the part's
     identity without it. It is not offered for what `_not_offered` and
     `_providers_not_offered` refuse, or where the imputed line cannot serve a slot
-    `bilateral` binds (why `slot_not_served`, `_composite_fault`), even when the part holds
-    it. Otherwise it is unavailable with no window where the part's source mentions exclude
-    one of the composite's tables (`composite.excluded_availability`), held or not. For a
+    `bilateral` binds (why `slot_not_served`, `_composite_fault`), even if it is the part's current option. Otherwise it is unavailable with no window where the part's source mentions exclude
+    one of the composite's tables (`composite.excluded_availability`), including for the current option. For a
     part asking for the latest year it
     is available over the year `inclusive_reach` elects, which its window states
     (`elect_latest_window`). Otherwise it is available when both lines cover every year the
-    bilateral answer holds; partial over the latest run of years they cover, with that run as
-    its window, when they cover fewer; and unavailable when they cover none. The option a part
-    holds over a range or every year is available over its own window. On a part counted on
+    bilateral answer includes, partial over the latest run when they cover fewer, and
+    unavailable when they cover none. The part's current option over a range or every year
+    is available over that window. On a part counted on
     net flows its label says the imputed line is added as published
     (`OPTION_LABELS.provider_inclusive_net`)."""
     try:
@@ -1315,7 +1308,7 @@ def elect_latest_window(identity: BaseIdentity, facts: ScopeFacts) -> BaseIdenti
     identity, or one whose tables elect no year, is `identity` itself.
 
     A part's base keeps its `latest` window, so an option that removes the composite
-    compiles to its table's own latest year; a composite compiles here to one year."""
+    compiles to its table's latest year. A composite compiles here to one year."""
     if identity.requested_window.kind != "latest":
         return identity
     try:
@@ -1345,7 +1338,7 @@ def _years_label(window: YearSpan) -> str:
 def _not_offered(identity: BaseIdentity, source: InclusiveSource) -> str | None:
     """Why the inclusive scope binding `source`'s composite cannot serve `identity`, None
     when it can: the identity pins a provenance that admits a table other than the one the
-    bilateral answer reads (`provenance_pinned`; a pin to `InclusiveSource.dataset` alone
+    bilateral answer reads (`provenance_pinned`. A pin to `InclusiveSource.dataset` alone
     passes, since the composite reads that table), is counted on a basis the source does not
     add its imputed line on (`basis`, `InclusiveSource.bases`), or at constant prices, which
     the imputed lines are not published at (`constant_prices`)."""
@@ -1381,14 +1374,12 @@ def _providers_not_offered(
     `identity` names, None when it can.
 
     The imputed line attributes each multilateral's spending to the providers that fund it,
-    each by its own share of the multilateral's core resources, so the imputed shares of two
-    providers are disjoint and add. The scope serves a part when the table carries rows for
+    each by its share of the multilateral's core resources, so the imputed shares of two
+    providers are disjoint and add. The scope serves a part when the table includes rows for
     every provider it names, in the family the scope reads, in any year and to any recipient,
-    and, for two or more providers, none is a multilateral whose own outflows the table's rows
-    attribute to others (`REDISTRIBUTED_PROVIDERS`). A pool holding a multilateral the table
-    carries no rows for, IDA beside the US, would add IDA's outflows to the US share of them.
+    and, for two or more providers, none is a multilateral whose outflows the table attributes to others (`REDISTRIBUTED_PROVIDERS`). A pool that includes a multilateral absent from the table, IDA beside the US, would add IDA's outflows to the US share of them.
     Otherwise the why is `all_providers` for a part naming no provider, whose total never adds
-    imputed figures, `provider` for one provider the table does not carry, and
+    imputed numbers, `provider` for one provider the table does not include, and
     `pooled_providers` for several. Raises `code_index.composites.CompositeNotServable` where
     the imputed table cannot serve what `identity` binds."""
     providers = identity.entities.get("origin") or []
@@ -1517,7 +1508,7 @@ def without_unoffered_multilateral(
 ) -> ScopeState:
     """`state` without the explicit multilateral entry its words state ("multilateral ODA",
     `stated_scope._MULTILATERAL_ROW`) where the provider table of the part whose answer is
-    `identity` offers no multilateral option (`provider_rule`), as on a CRS or DAC2a part
+    `identity` does not offer any multilateral option (`provider_rule`), as on a CRS or DAC2a part
     or one with no provider table. Those words name DAC1's multilateral ODA only on a
     dataset that publishes it, so elsewhere the axis is unstated and the entry is neither
     applied nor reported. `state` itself where the table offers the option."""
@@ -1544,18 +1535,17 @@ def settle_provider(
     """The provider record of a fresh search's part whose answer is `identity`, None where
     the axis does not apply (`provider_rule`).
 
-    The first entry on the axis (`ScopeState.entries_on`, explicit before carried) whose
+    The first entry on the axis (`ScopeState.entries_on`, explicit before included) whose
     option the pass can serve (`_served_in_pass`) settles it. An explicit entry on a partial
     option settles it too: the scope compiles the option over the latest run of years it
     covers (`ProviderBinding.window`), as a switch to it does, and the answer states the
-    narrowing as a departure. A carried entry on a partial option is not applied, since
-    only the user's own words or a switch accept fewer years than asked for. Otherwise the declared convention matching the part (`provider_convention`,
+    narrowing as a departure. A included entry on a partial option is not applied, since
+    only the user's words or a switch accept fewer years than asked for. Otherwise the declared convention matching the part (`provider_convention`,
     with the request's total intent) settles its scope where the pass can serve it, else the
-    scope `identity` holds, else the bilateral scope, else the first available option
-    (`_settled`). Every convention reads the CRS, so a published total reads none and holds
-    the scope its row declares. The record names the matched convention's rule when it holds
-    the convention's scope, and otherwise the rule of the option it holds
-    (`AxisTable.rule_of`)."""
+    scope in `identity`, else the bilateral scope, else the first available option
+    (`_settled`). Conventions apply only to CRS reads. A published total uses its declared
+    scope. The record names the matched convention's rule when that scope applies, and
+    otherwise the selected option's rule (`AxisTable.rule_of`)."""
     table = provider_rule(identity, None, facts)
     if table is None:
         return None
@@ -1572,8 +1562,8 @@ def _settled(
 ) -> AxisRecord:
     """The record of `table` under the matched `convention`: the first option an entry on
     the axis asks for that the pass serves, else the first of the convention's option, the
-    held one and the bilateral one that it serves, else the first option `table` marks
-    available, the bilateral one on a part the CRS serves. The record never holds an option
+    current option and the bilateral option that it serves, else the first option `table` marks
+    available, the bilateral one on a part the CRS serves. The record never has an option
     `table` marks unavailable."""
     matched = provider_option_id(convention.scope) if convention is not None else None
 
@@ -1600,9 +1590,9 @@ def _settled(
 
 def _served_in_pass(table: AxisTable, option_id: str, *, explicit: bool = False) -> bool:
     """Whether a fresh search serves option `option_id` of `table` as its answer: it is
-    the option the answer holds or one binding a composite, which the scope applies to the
+    the answer's current option or one binding a composite, which the scope applies to the
     answer (`edits.applies_in_pass`, `build._with_recorded_composites`), and it is
-    available or, asked for by an `explicit` entry, partial, served over its own window."""
+    available or, asked for by an `explicit` entry, partial, served over its window."""
     option = table.option(option_id)
     if option is None:
         return False

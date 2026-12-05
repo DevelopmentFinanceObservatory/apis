@@ -1,8 +1,8 @@
-"""Read the default facet each admitted StatVar declares in the graph.
+"""Read the default facet each admitted `StatVar` declares in the graph.
 
-A mint serves a StatVar's declared default on an unbound axis ahead of the deployment
+A mint serves a `StatVar`'s declared default on an unbound axis ahead of the deployment
 ranking (`materialise.facets.select_facet`, `materialise.group_facets.elect_group`). Search
-reads the same declarations once for every admitted StatVar, and every read plan elects under
+reads the same declarations once for every admitted `StatVar`, and every read plan elects under
 them from its first election (`read_plan.plan_pairs`, `read_plan.role_election`), so a
 preview, the answer's facets, an option's coverage and a download serve one method.
 

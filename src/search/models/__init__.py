@@ -1,6 +1,6 @@
 """Public exports for the Search v1 typed contract.
 
-Import models from ``search.models`` or ``search``; submodule imports are unsupported.
+Import models from ``search.models`` or ``search``. Submodule imports are unsupported.
 Frozen enums are module-level aliases for direct imports. Field descriptions form part of
 the public OpenAPI and MCP schemas and describe the contract for external clients.
 """

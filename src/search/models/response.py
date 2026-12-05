@@ -625,7 +625,7 @@ class Skill(StrictModel):
 
 def _kind_required(schema: dict[str, Any]) -> None:
     """List `kind` as required in a response kind's JSON schema, since every serialised
-    response carries its discriminator while the constructor keeps its default."""
+    response includes its discriminator while the constructor keeps its default."""
     required = schema.setdefault("required", [])
     if "kind" not in required:
         required.append("kind")

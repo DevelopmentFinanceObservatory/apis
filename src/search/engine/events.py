@@ -1,7 +1,7 @@
-"""Typed Search pipeline events and their SSE frame serializer.
+"""Typed Search pipeline events and their SSE frame serialiser.
 
 `resolve_events` yields these transport-neutral models. `engine.app` maps them to SSE.
-The module lives under `search.engine` because `ExtractedDate` is engine-specific and the
+The module is under `search.engine` because `ExtractedDate` is engine-specific and the
 engine package requires the `engine` extra.
 """
 
@@ -211,7 +211,7 @@ class RouteEvent(BaseModel):
         """The event announcing the offer `route` of the request traced as `trace_id`.
 
         Raises:
-            ValueError: `route` is not an offer, or carries no probability.
+            ValueError: `route` is not an offer, or has no probability.
         """
         if route.mode != "offer" or route.probability is None:
             raise ValueError(f"not an offer with a probability: {route!r}")
@@ -602,12 +602,12 @@ EventSink = Callable[[Event], Awaitable[None]]
 
 
 class HeldEvents:
-    """A leg's event sink that holds its `frame` and `shape` events until the part's words
+    """A leg's event sink that has its `frame` and `shape` events until the part's words
     are known to name its measure (`release`), for a text that may answer as a catalogue
     (`ResolveState.sources_alone`). Once one event is held, every later one is held behind
     it, so the leg's events reach `sink` in the order it sent them. `withheld` is what is
     still held when the leg ends, which the door sends once every leg ends while the
-    request stays a resolution; a catalogue answer sends its `step` events alone
+    request stays a resolution. A catalogue answer sends its `step` events alone
     (`fanout._FanOutResult.withheld`)."""
 
     def __init__(self, sink: EventSink) -> None:
@@ -615,7 +615,7 @@ class HeldEvents:
         self._held: deque[Event] | None = deque()
 
     async def emit(self, event: Event) -> None:
-        """Send `event` to the sink, or hold it: a `frame` or `shape` event, or any event
+        """Send `event` to the sink, or contain it: a `frame` or `shape` event, or any event
         once one is held, before `release`."""
         if self._held is not None and (self._held or isinstance(event, FrameEvent | ShapeEvent)):
             self._held.append(event)

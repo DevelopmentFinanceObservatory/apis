@@ -2,7 +2,7 @@
 
 ``LEXICON_VERSION`` identifies this snapshot. Lookup keys are lowercase, with
 multi-word phrases space-joined to match ``unit.bind`` normalisation. The ISO 4217 code set
-the binder matches bare codes against lives in ``unit_words.currency_codes``.
+the binder matches bare codes against is in ``unit_words.currency_codes``.
 """
 
 from __future__ import annotations
@@ -38,13 +38,11 @@ AMBIGUOUS_ISO_CODES: frozenset[str] = frozenset(
     }
 )
 
-# ---------------------------------------------------------------------------
 # Currency names. Each code's nouns in `unit_words.currency_nouns`, plural and
 # singular ("Malawian kwachas", "Malawian kwacha"), name it alone, and so does
 # their last word ("kwachas", "kwacha") when no other code shares it. A last word
 # that several codes share names all of them and refuses with each as an
 # alternative ("francs", "kwacha"). `_derived_names` builds both tables at import.
-# ---------------------------------------------------------------------------
 
 # Names the nouns do not give: symbols, other spellings and short names, and the
 # readings that win over a shared last word ("dollars" is the US dollar).

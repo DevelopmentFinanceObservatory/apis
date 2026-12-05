@@ -1,7 +1,7 @@
 """Counts what DFO holds, globally and at each country, from one origin
 catalogue build and one coverage index build.
 
-- Indicators (global only): the StatVars search can serve, meaning the
+- Indicators (global only): the statistical variables search can serve, meaning the
   origin catalogue's base variables, its DFO variables, the coverage
   variables it does not withhold, and the UN variables (none with the UN
   origin off), as `series_coverage.served_variables.served_variables` gives
@@ -13,28 +13,28 @@ catalogue build and one coverage index build.
   variable there (`CatalogueTables.provenance_places`) and of the coverage
   facets with a row naming it.
 - Countries: `country/` dcids with a base variable's place bit set, or named
-  as donor or recipient on a coverage row.
-- Aid: donors, recipients and years over the coverage rows on a facet of a
+  as provider or recipient on a coverage row.
+- Aid: providers, recipients and years over the coverage rows on a facet of a
   declared dataset (`CodeIndex.datasets`). A variable that declares one
-  role adds no entity on the role it lacks. A party the code index declares
-  a total of other parties (`CodeIndex.parties`) is no donor or recipient of
-  its own. At a country, the donors to it, the recipients of its own aid,
+  role does not add any entity on the role it lacks. A party the code index declares
+  a total of other parties (`CodeIndex.parties`) is no provider or recipient of
+  its own. At a country, the providers to it, the recipients of its aid,
   and the years of either.
 - Origin split (`Counts.by_origin`, global only): one group per origin, and
   a provenance belongs to the group of its `ProvenanceRow.data_commons`. The
-  dfo group (`DFO`) holds the DFO variables, the provenances of that origin
+  dfo group (`DFO`) has the DFO variables, the provenances of that origin
   and the coverage variables search serves on a facet of one of them. The
-  data_commons group (`BASE`) holds the base variables, the base provenances
+  data_commons group (`BASE`) has the base variables, the base provenances
   and the coverage variables search serves on a facet of one of them. The un
-  group (`UN_SYSTEM`) holds the UN variables of the origin catalogue's
+  group (`UN_SYSTEM`) has the UN variables of the origin catalogue's
   `un_variables.parquet`, the UN provenances and the coverage variables
   search serves on a facet of one of them. With the UN origin off it admits
-  no UN provenance and holds nothing. A coverage variable therefore follows
+  no UN provenance and contains nothing. A coverage variable therefore follows
   the origin of its facet's provenance. Something more than one group holds,
   such as a publisher with a dfo and a base provenance, counts in each, so
   the split can exceed the global figure. The provenance ids of each group
   are kept beside the counts (`CatalogueCounts.provenances`). The global
-  `indicators` is the union of the groups' indicators, so a StatVar in two
+  `indicators` is the union of the groups' indicators, so a `StatVar` in two
   groups counts once there. A coverage facet with no provenance, or one the
   catalogue does not admit, adds to no group.
 - Variables (per country only): base variables with data there, plus
@@ -97,11 +97,11 @@ class _BaseByCountry:
 
 @dataclass(frozen=True, slots=True)
 class _CoverageByCountry:
-    """What the coverage rows naming each country, as donor or recipient,
+    """What the coverage rows naming each country, as provider or recipient,
     hold. `overlap` counts the variables that are also base variables with data
     there.
-    `aid_donors` counts the donors of aid to the country and
-    `aid_recipients` the recipients of its own aid."""
+    `aid_donors` counts the providers of aid to the country and
+    `aid_recipients` the recipients of its aid."""
 
     variables: Mapping[str, int]
     overlap: Mapping[str, int]
@@ -120,14 +120,14 @@ def catalogue_counts(
     parties: Mapping[str, PartyRow],
 ) -> CatalogueCounts:
     """Counts over `catalogue`'s admitted provenances and base variable
-    table and every row of `coverage`. `datasets` holds the ids of the
+    table and every row of `coverage`. `datasets` has the ids of the
     declared datasets (`CodeIndex.datasets`). Their coverage rows are the
     aid rows, a member provenance's rows read as its dataset's in the bound
     release's code index (`code_index.shared.dataset_of`). The aid counts
     leave out each aid row's party that totals other parties on its role's
     axis in the row's dataset (`parties`, `PartyRow.kind_over` of `total` on
     `COVERAGE_ROLE_AXES` for the facet's dataset), so the IMF trust funds, a
-    total as a donor in some datasets, count as a donor in the others."""
+    total as a provider in some datasets, count as a provider in the others."""
     provenances = catalogue.provenance_rows()
     source_of = {row.id: row.source.ref for row in provenances}
     base = _base_by_country(catalogue, source_of)
@@ -202,12 +202,12 @@ def _coverage_by_country(
     parties: Mapping[str, PartyRow],
 ) -> _CoverageByCountry:
     """Every country's coverage summary from five grouped passes over the
-    index: each role by facet and by variable, and the donor and recipient
+    index: each role by facet and by variable, and the provider and recipient
     pairs by facet."""
     provenance_of = {
         facet_id: meta.provenance_id for facet_id, meta in coverage.facet_metadata.items()
     }
-    # A declared dataset's facets carry member provenances; its rows count under its id.
+    # A declared dataset's facets include member provenances. Its rows count under its id.
     dataset_by_facet = {
         facet_id: dataset_of(provenance)
         for facet_id, provenance in provenance_of.items()
@@ -242,7 +242,7 @@ def _coverage_by_country(
     # Pairs repeat a party across many rows, so each (party, role, dataset) is judged once.
     @functools.cache
     def counted(dcid: str, role: Role, dataset: str) -> bool:
-        # A one-role variable's rows hold `ABSENT_ENTITY` on the role it lacks.
+        # A one-role variable's rows have `ABSENT_ENTITY` on the role it lacks.
         if dcid == ABSENT_ENTITY:
             return False
         party = parties.get(dcid)

@@ -27,7 +27,7 @@ from typing import Protocol
 logger = logging.getLogger(__name__)
 
 # The samples whose agreement a stored reading passed: `clients.llm.two_samples` draws this
-# many, and `extraction_key` carries it, so a reading stored under another sampling policy
+# many, and `extraction_key` includes it, so a reading stored under another sampling policy
 # is a miss.
 AGREEMENT_SAMPLES = 2
 
@@ -41,7 +41,7 @@ def extraction_key(query: str, *, version: str, year: int, identity: Mapping[str
     names, the model's `identity` (its id, seed and thinking level) and `AGREEMENT_SAMPLES`.
 
     The exact text keys the reading because `extract()` checks the reading against it:
-    role cues, operation phrases and restored word order all read the query's own text.
+    role cues, operation phrases and restored word order all read the query's text.
     """
     document = {
         "query": query,

@@ -1,4 +1,4 @@
-"""``_resolve_standard_promote``'s fourth phase: resolve the answering StatVar
+"""``_resolve_standard_promote``'s fourth phase: resolve the answering `StatVar`
 survivor set from the elected members (region/resubmit_promote.py).
 """
 
@@ -12,10 +12,10 @@ from search.engine.retrieval.facts import read_constraints
 
 
 def _narrowed_members(state: _PromoteState) -> list[str]:
-    """The elected members that carry, for every edited property, one of its requested
+    """The elected members that include, for every edited property, one of its requested
     values or a descendant of one, as a binding widens a value (`members_by_value`) and as
     the menu counted the option, and assert every untouched bound property. Empty when a
-    requested value is carried, with its descendants, by no member, or no member
+    requested value is included, with its descendants, by no member, or no member
     qualifies."""
     constraints = {sv: read_constraints(state.confirmed_arcs[sv]) for sv in state.stat_var_dcids}
     admitted = set(constraints)
@@ -39,7 +39,7 @@ def _narrowed_members(state: _PromoteState) -> list[str]:
 def _phase_resolve_survivors(state: _PromoteState) -> RegionResult | None:
     """Resolve the members that answer the posted identity.
 
-    These are the elected members, narrowed to those carrying a requested value when some
+    These are the elected members, narrowed to those including a requested value when some
     member asserts a value outside them (`_narrowed_members`). Return `None` once the
     survivor set is stored on state."""
     t0 = now_ms()

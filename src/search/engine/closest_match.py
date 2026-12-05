@@ -1,7 +1,7 @@
 """Closest match: an answer that shows a measure other than the one the request named.
 
 `closest_match_fact` raises the departure at any retrieval score. A publisher series code
-the words hold that stands for the answer (`SourceCode.exact`) clears it.
+the words have that stands for the answer (`SourceCode.exact`) clears it.
 
 When the request's words for the variable name declared measures
 (`qualifier_match.declared_measures_named`: a label, `also_called` entry or declared acronym,
@@ -14,14 +14,14 @@ undeclared. The measure holds where every member declares a related value ("gros
 disbursements" answered with gross ODA disbursements). Members that split between the
 measure and another, or of which some declare nothing, read `some`, and the fact is raised:
 "GDP India" answered with GDP beside sector gross value added raises it. The name of the
-StatVar it divides by names its base, so "GDP" answered with any share of GDP raises none.
-Its noun or every StatVar name show a measure only where its values relate to no declared
+`StatVar` it divides by names its base, so "GDP" answered with any share of GDP raises none.
+Its noun or every `StatVar` name show a measure only where its values relate to no declared
 measure, so "GDP" answered with GDP growth raises it.
 
 When the words name no declared measure, it raises it unless a content word
 (`search.heading.words`) of them appears in the heading's measure noun, among the words
-every StatVar name holds, or in a name of a code the answer binds (its label, synonyms and
-`DeclaredDefault.when_named`), or the words hold a bound code's `CodeRow.also_called` name
+every `StatVar` name holds, or in a name of a code the answer binds (its label, synonyms and
+`DeclaredDefault.when_named`), or the words have a bound code's `CodeRow.also_called` name
 whole ("aid" for ODA). A declared acronym whose expansion names no declared measure ("PPG")
 adds the expansion's content words. A hyphenated word in the evidence (the noun, a member
 or bound-code name, the elected label) counts with its parts beside it (`_evidence_words`),
@@ -102,7 +102,7 @@ def words_name_elected_measure(
     (`admissibility.draft_evidence`), by the rule `closest_match_fact` applies to an answer:
     every declared measure the words name reads holds, some or base, else a content word
     of them, or of a declared acronym's expansion, appears in the draft's label or a name
-    of a code in `bound_codes`, or the words hold a bound code's `also_called` name whole.
+    of a code in `bound_codes`, or the words have a bound code's `also_called` name whole.
     A draft's evidence reads no served member, so a declared name some member holds reads
     ``some``, and the draft names no members to share words. Words with no content word
     name no measure."""
@@ -116,7 +116,7 @@ def words_name_offered_reading(variable_text: str, spec: Spec) -> bool:
     answers with or offers, by `words_name_elected_measure` on the reading's shape: its
     five-tuple, its label as the noun, and the codes it binds on its what and how slots
     (`reading_inputs`). The rule reads no member names, as on a shape draft. A Spec's
-    evidence differs from a draft's (`admissibility.draft_evidence`) in two ways: it carries
+    evidence differs from a draft's (`admissibility.draft_evidence`) in two ways: it includes
     no family summary values, only the values its served members declare, and no
     denominator pairs, only the denominator's name."""
     evidence, bound_codes, _series = reading_inputs(spec, measure_noun=spec.resolved.shape.label)
@@ -142,7 +142,7 @@ def _names_measure(
     """Whether `variable_text` names the measure `evidence` states: every declared measure
     it names reads a verdict in `named_verdicts`; else a content word of it, or of a declared
     acronym's expansion it holds, appears in the evidence's noun, among the words every
-    member name holds, or in a name of a code in `bound_codes`, or it holds a bound code's
+    member name holds, or in a name of a code in `bound_codes`, or it has a bound code's
     `also_called` name whole."""
     named = declared_measures_named(variable_text)
     if named:
@@ -202,7 +202,7 @@ def _shared_words(names: Iterable[str]) -> frozenset[str]:
 
 
 def _names_bound_code(variable_text: str, bound_codes: Sequence[str]) -> bool:
-    """Whether `variable_text` holds an `also_called` name of a bound code whole."""
+    """Whether `variable_text` has an `also_called` name of a bound code whole."""
     index = get_index()
     return any(
         holds_words(variable_text, name)
@@ -228,7 +228,7 @@ def reading_inputs(
     bound slot its bound values, which every member declares, and on an axis the query left
     open the values `ResolvedSpec.open_axis_facts` lists. Those are counts of the served
     members, so every member declares one where none is undeclared (`undeclared_count` 0); a
-    Spec carries no family summary values. Its series codes are the publisher codes that
+    Spec has no family summary values. Its series codes are the publisher codes that
     stand for it (`ResolvedStatVars.source_codes`, `exact`). A Spec states no denominator
     pairs (`ReadingEvidence.denominator_pairs` is `None`), only the denominator's name."""
     resolved = spec.resolved
@@ -304,10 +304,10 @@ def _bound_values(binding: Binding) -> list[SlotValue]:
 
 def substituted_measure_fact(*, variable_text: str | None, measure_noun: str) -> DepartureFact:
     """The `closest_match` departure of an answer on a measure other than the one elected,
-    because the elected measure holds no data: its measure sibling, or a member of a family
-    whose total holds none. `measure_noun` is the measure noun the answer's heading shows,
+    because the elected measure has no data: its measure sibling, or a member of a family
+    whose total contains none. `measure_noun` is the measure noun the answer's heading shows,
     and `variable_text` the request's words for the measure, `None` on a door that holds
-    none (a resubmit). The engine made the substitution, so it needs no lexical test."""
+    none (a resubmit). The engine made the substitution, so it does not need any lexical test."""
     return DepartureFact(
         code="closest_match", binding_ref=None, asked=variable_text, shown=measure_noun
     )
@@ -317,7 +317,7 @@ def substituted_readings_fact(
     *, variable_text: str, readings: Iterable[tuple[Spec, str]]
 ) -> DepartureFact | None:
     """The `closest_match` departure of a candidates answer offered because the elected
-    measure holds no data, or `None` when one of its readings shows the measure asked.
+    measure has no data, or `None` when one of its readings shows the measure asked.
 
     Args:
         variable_text: the request's words for the variable.
@@ -340,7 +340,7 @@ def substituted_readings_fact(
 def bound_code_names(bound_codes: Iterable[str]) -> Iterator[str]:
     """The names of each code in `bound_codes`: its code-index label and synonyms, then,
     when it is its code system's declared default, the words that name that default
-    (`DeclaredDefault.when_named`). Codes the code index does not hold add no names."""
+    (`DeclaredDefault.when_named`). Codes the code index does not hold do not add any names."""
     index = get_index()
     for dcid in bound_codes:
         row = index.code_by_dcid(dcid)

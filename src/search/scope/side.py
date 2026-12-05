@@ -1,4 +1,4 @@
-"""The donor and recipient axes: a flow side as the part names it, its total, or its members.
+"""The provider and recipient axes: a flow side as the part names it, its total, or its members.
 
 A part that names parties on a flow side offers `<axis>:named`, the parties as posted, which
 the part holds, each total that can stand for the side's whole as `<axis>:<dcid>`, and
@@ -16,13 +16,13 @@ publishes:
 - else the members' sum.
 
 Where the code index marks two totals whole, the side declares no whole
-(`whole_ambiguous`). A containing total holds only the members of its group over the part's
+(`whole_ambiguous`). A containing total has only the members of its group over the part's
 years, so it is unavailable (`part_outside_whole`) where the part names a party outside
-that group: DAC1's DAC countries' total holds no non-DAC donor and no multilateral. The
+that group: DAC1's DAC countries' total has no non-DAC provider and no multilateral. The
 totals the code index marks whole are then offered beside it. A published total is
-otherwise available where the coverage snapshot the table is read from holds a series of
-the part's variables at it beside the other side's places (`series_held`); unavailable
-(`option_not_covered`) where it holds none or no variable is elected there, and
+otherwise available where the coverage snapshot the table is read from has a series of
+the part's variables at it beside the other side's places (`series_held`). Unavailable
+(`option_not_covered`) where it contains none or no variable is elected there, and
 (`coverage_unknown`) where the snapshot cannot say. A side the part leaves open or names
 only by its whole already is whole: its one option is the one it holds, so a whole request
 refuses `part_is_whole`. A side the dataset publishes no party on is absent. The recipient
@@ -30,9 +30,9 @@ side also offers its dataset's total of both sides (`BilateralSource.spanning`, 
 Recipients, Total"), outside the whole's alternatives, for a provider whole that rebinds the
 side (`AxisTable.whole_rebind`).
 
-A donor side summed over its members counts every reporting donor, the multilateral
+A provider side summed over its members counts every reporting provider, the multilateral
 agencies among them, so it conflicts (`agencies_counted_twice`) with the provider options
-that count a donor's money through those agencies, the inclusive scope and total ODA.
+that count a provider's money through those agencies, the inclusive scope and total ODA.
 
 These rules are not in `rules.AXIS_RULES`: a fresh answer does not show them, and only a
 whole request reads them (`whole.derive_whole`).
@@ -222,7 +222,7 @@ def _spanning(
 ) -> Option | None:
     """The option binding the recipient side to its dataset's total of both sides
     (`BilateralSource.spanning`, DAC2a's "All Recipients, Total"), which a provider whole
-    rebinds the side to (`ProviderWhole.recipient`); None on the donor side, on a dataset
+    rebinds the side to (`ProviderWhole.recipient`); None on the provider side, on a dataset
     declaring none, or where the part names that total alone."""
     dcid = _SPANNING.get(dataset) if axis == "recipient" else None
     if dcid is None or named == [dcid] or not _OPTION_ID.fullmatch(f"{axis}:{dcid}"):
@@ -291,7 +291,7 @@ def _outside(
     members (a country itself, or the members of the group it totals on any day of the
     window) are not all members of the group `total` totals on every day of it
     (`region.policy_members_throughout`), as Korea is not of the DAC's before 2010. A window
-    open at either end reads the part's own data `years` there, where the snapshot holds
+    open at either end reads the part's data `years` there, where the snapshot holds
     them."""
     first, last = _window_days(window)
     if years is not None and first == date.min:
@@ -313,9 +313,9 @@ def _outside(
 
 
 def _years(identity: BaseIdentity, facts: ScopeFacts) -> tuple[int, int] | None:
-    """The first and last year the snapshot holds a series of `identity`'s variables at the
-    places it names, less the years a read of its window holds back (`series_span`), None
-    where it holds none."""
+    """The first and last year the snapshot has a series of `identity`'s variables at the
+    places it names, less the years a read of its window excludes (`series_span`), None
+    where it contains none."""
     bound = {
         axis: dcids
         for role, dcids in identity.entities.items()
@@ -344,7 +344,7 @@ def _group_members(
     party: str, index: CodeIndex, members_of: Callable[[str], frozenset[str]]
 ) -> frozenset[str]:
     """What a total of `party` sums: the country itself, or `members_of` the group it totals
-    (`PartyRow.totals`); empty for any other party."""
+    (`PartyRow.totals`). Empty for any other party."""
     if party.startswith(COUNTRY_PREFIX):
         return frozenset((party,))
     row = index.parties.get(party)
@@ -367,10 +367,10 @@ def _marked(dataset: str, flow: RoleAxis, window: IdentityWindow) -> tuple[str, 
 def _availability(
     identity: BaseIdentity, key: str, total: str | None, facts: ScopeFacts
 ) -> OptionAvailability:
-    """Whether the side's `total` serves the part: available where the snapshot holds a
+    """Whether the side's `total` serves the part: available where the snapshot has a
     series of `identity`'s variables at it on the side `key` beside the other side's places,
     or where no total is bound (the side summed over its members). Unavailable with
-    `option_not_covered` where the snapshot holds no such series or the code index elects
+    `option_not_covered` where the snapshot has no such series or the code index elects
     no variable there, and with `coverage_unknown` where the snapshot cannot say, since a
     whole stated on an unread total would read as covered."""
     if total is None:

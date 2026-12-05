@@ -177,9 +177,9 @@ def with_sentence(
 ) -> Spec:
     """Render a confirmation sentence and store its text and token plan on ``resolved``.
 
-    The plan holds the heading and byline alone: how the answer departs from its request
+    The plan has the heading and byline alone: how the answer departs from its request
     is the part's ``departures``. Sentence rendering uses the cached axis-label index and
-    makes no LLM or graph call. Update the nested ``resolved`` model because
+    does not make any LLM or graph call. Update the nested ``resolved`` model because
     ``model_copy(update=...)`` skips validation and the sentence fields live there.
     ``keep_how_properties`` preserves sibling differences that sentence folding could
     erase. The sentence states no slot the identity's five-tuple pins
@@ -199,7 +199,7 @@ def with_sentence(
 def with_skills(spec: Spec, *, index: SkillsIndex) -> Spec:
     """Attach skill matches for the spec and each equivalent reading under ``resolved.skills``.
 
-    Match each twin on its own bindings. Rebuild the parent readings list because
+    Match each twin on its bindings. Rebuild the parent readings list because
     twins are one level deep. Update ``resolved`` because ``model_copy(update=...)`` skips
     validation and the skills field belongs to that nested model.
     """
@@ -269,7 +269,7 @@ def _surviving_qualifier_warnings(
     """Keep dropped-qualifier warnings that remain true across all regions.
 
     Each warning stays paired with its extracted phrase. One region admitting a phrase
-    makes the request-wide warning false. A part's departures read its own region's
+    makes the request-wide warning false. A part's departures read its region's
     admission (`unapplied_qualifier_warnings`, `RegionResult.unapplied_qualifier_warnings`).
     """
     admitted = frozenset(
@@ -304,7 +304,7 @@ def part_departure_facts(
 ) -> tuple[DepartureFact, ...]:
     """A part's departure facts in `DEPARTURE_ORDER`, without repeats. They are `raised`,
     the facts whose warnings the part or its envelope holds, and those read off the `spec`
-    it answers with and the `operations` it carries (`departures.spec_departure_facts`,
+    it answers with and the `operations` it includes (`departures.spec_departure_facts`,
     which asks a group in `entity_words`, words a whole side's way back to its members as
     `members_in_words` says, and reads the sides the request named off `named_sides` where
     given). A part answering with no Spec reads only its
@@ -344,7 +344,7 @@ def part_departures(
     `family` is the flow family of the part's answer, which names the roles a breakdown is
     over; `shown` are the Specs whose heading and byline the part shows, under
     `keep_how_properties` on a candidates part, and `shows_data` whether it shows data,
-    false on a no-data part. A part whose door holds no words of the request (a resubmit,
+    false on a no-data part. A part whose door has no words of the request (a resubmit,
     `request_words` false) asks for nothing (`departures.without_request_words`)."""
     stated = [plan_words(_heading(spec, keep_how_properties=keep_how_properties)) for spec in shown]
     facts = stated_facts(facts, stated=stated)
@@ -383,9 +383,9 @@ def _with_readings_substituted(
     variable_text: str | None,
 ) -> tuple[DepartureFact, ...]:
     """`facts` of a candidates part with the plural `closest_match` fact
-    (`substituted_readings_fact`) when `warnings` hold `elected_shape_no_data`, no fact of
+    (`substituted_readings_fact`) when `warnings` have `elected_shape_no_data`, no fact of
     `facts` states a closest match yet, and none of the readings `shown` names the measure
-    asked: the readings were elected in place of a measure that holds no data. A resubmit
+    asked: the readings were elected in place of a measure that has no data. A resubmit
     (`variable_text` `None`) names no measure in words for the plural text to ask for, so
     it states none."""
     if (
@@ -485,11 +485,11 @@ def build_definite_part(
 ) -> DefinitePart:
     """Build a definite part around its answering spec.
 
-    Every definite spec must contain a StatVar. The part's election warnings
+    Every definite spec must contain a `StatVar`. The part's election warnings
     (`slot_defaulted`, `family_total_absent`) stay on the part. Skill matches attach when
     requested and indexed. ``departure_facts`` are the raised facts whose warnings the part or
     its envelope holds. ``definite_departures`` adds those the spec, the operations
-    and the reading's match carry. ``entity_words`` are the request's own words for each
+    and the reading's match include. ``entity_words`` are the request's words for each
     entity name (`RegionResult.entity_words`), in which a group read as members is asked.
     ``assumption_echo`` is the list a dataset resubmit entry echoed
     (`RegionResult.assumption_echo`), of which the part states those that still hold
@@ -497,8 +497,8 @@ def build_definite_part(
     ``name_corrections`` are the entity names the request's door read in place of its
     typed words (`RegionResult.name_corrections`), of which the part states those ``spec``
     binds. ``asked_axes`` are the flow axes the request's words asked every member of
-    (`RegionResult.every_member_axes`); they and the axes ``operations`` run over state no
-    open role. ``own_spec`` is the part's own Spec before a same-shape merge gave it
+    (`RegionResult.every_member_axes`). They and the axes ``operations`` run over state no
+    open role. ``own_spec`` is the part's Spec before a same-shape merge gave it
     ``spec``, from which its declared defaults are read; None when ``spec`` is its own.
     ``members_in_words`` is whether the part's door asks for a flow side's members in the
     question's words (`RegionResult.members_in_words`). ``scope_choices`` is how the part
@@ -507,12 +507,12 @@ def build_definite_part(
     answer's measure and window (`asked.part_asked`): the measure values its words or basis
     entry named (`RegionResult.named_measure`), whether a dataset_resubmit identity entry
     posted the identity, and the first answer that entry switched the part from, which the
-    part carries back.
+    part passes back.
     ``excluded_sources`` are the member provenances the part excludes
     (`RegionResult.excluded_sources`). The part echoes those that belong to a composite's
     component tables (`composite.composite_exclusions`), and its `asked` records the
     datasets they belong to. ``carried_asked`` is what the part keeps of its entry's echoed
-    `asked` where it is its own origin (`RegionResult.carried_asked`), and
+    `asked` where it is its origin (`RegionResult.carried_asked`), and
     ``asked_exclusions`` and ``idle_exclusions`` the exclusions its question asked
     (`RegionResult.asked_exclusions`, `RegionResult.idle_exclusions`), and
     ``stated_warnings`` the response's warnings whose phrase it leaves unapplied, which its
@@ -523,7 +523,7 @@ def build_definite_part(
     alone. ``named_sides`` are the flow sides a rebuilt part's question named
     (`RegionResult.named_sides`), None on a question door.
     """
-    # A definite spec must carry at least one confirmed StatVar.
+    # A definite spec must include at least one confirmed `StatVar`.
     assert spec.resolved.members, "definite Spec has empty stat_vars"
     spec = with_sentence(spec)
     if scope_choices is not None:
@@ -658,7 +658,7 @@ def build_no_data_part(
     ``flagged_match`` is the elected variable and place without data. ``nearest_real`` holds
     confirmed specs with data after constraint relaxation. ``alternate_match`` is a
     different, data-bearing reading when ``gate`` is ``only_alternate_has_data``. The gate
-    code lives on ``NoData.gate``. ``elected_stat_vars`` lets sentence composition name an
+    code is on ``NoData.gate``. ``elected_stat_vars`` lets sentence composition name an
     exact series match before a nearest substitute.
 
     ``entity_terms`` preserves the place wording seen by the engine, ``unlisted`` the populations
@@ -667,22 +667,22 @@ def build_no_data_part(
     origin or destination axis in ``no_observations`` copy, and the side the misdirected populations
     of a ``role_incompatible`` refusal sit on (`misdirected_sentence`). ``bound_role_dcids`` records
     query-bound role values for alternate validation, including when both roles are bound.
-    ``ambiguous_candidates`` feeds the wording. ``ambiguous_entities`` carries structured
+    ``ambiguous_candidates`` feeds the wording. ``ambiguous_entities`` includes structured
     graph candidates, and ``ambiguous_roles`` names the flow axis of each ambiguous wording
     the sentence marks as a slot, parallel to ``entity_terms``. ``options`` are the ready
     requests of a refusal that asks for a choice (`conjoin._options`).
     ``source_terms`` are the source wordings a ``source_not_resolved`` or
     ``source_ambiguous`` outcome rests on, or the series code a ``source_code_*`` outcome
     rests on, and ``ambiguous_sources`` pairs each ambiguous one with its candidates. For
-    ``source_ambiguous`` and ``source_code_ambiguous`` ``ambiguous_candidates`` holds the
+    ``source_ambiguous`` and ``source_code_ambiguous`` ``ambiguous_candidates`` has the
     candidates' labels. ``source_code_refusal`` is the refusal a ``source_code_*`` outcome
     rests on, whose sentence it words.
     ``qualifier_terms`` are the category terms of a ``qualifier_not_bound`` outcome, and
     ``unbound_sources`` the sources it could not bind. ``NoData.unbound_qualifiers`` holds
     both, terms first. ``scope`` names the sources an outcome the request reached was read
     under (`no_data.scope_sentence`), and an unresolved outcome ignores it.
-    ``unit_alternatives`` carries a ``unit_not_resolved`` refusal's capped currencies.
-    ``None`` omits it. ``denominator`` carries a ``denominator_not_available`` refusal's
+    ``unit_alternatives`` includes a ``unit_not_resolved`` refusal's capped currencies.
+    ``None`` omits it. ``denominator`` includes a ``denominator_not_available`` refusal's
     denominator asked and found, which its sentence names.
     ``NoData.message`` is the bare no-data sentence with every term the part names.
 
@@ -690,17 +690,17 @@ def build_no_data_part(
     request adds ``skills_not_matchable`` for the answer and matches available near-matches
     when an index is available. ``cause`` is populated for ``rate_coverage_gap``.
     ``window_gap_fact`` is the `year_unavailable` fact of
-    years asked that hold no point of the elected series (`departures.window_gap_fact`).
-    The part carries it unless its sentence shows an alternate.
+    years asked that have no point of the elected series (`departures.window_gap_fact`).
+    The part includes it unless its sentence shows an alternate.
     ``departure_facts`` are the raised facts whose warnings the part or its envelope holds,
     stated without the request's words when ``request_words`` is false (a resubmit).
     An alternate the sentence shows (`alternate_preserves_bound_role`) adds its reading's
     `closest_match` fact (`_with_closest_match`) and its facts in ``reading_facts``, by
-    `spec_id` (`RegionResult.unpublished_whole_facts`). The part shows no data, so no departure
+    `spec_id` (`RegionResult.unpublished_whole_facts`). The part does not show any data, so no departure
     text claims it shows anything.
     A check limited to the values the engine chose for the flagged match adds a
     `scope_limited` departure (`departures.scope_limited_fact`).
-    A part whose ``reason`` is unresolved (`NoData.category`) ran no check, so it carries
+    A part whose ``reason`` is unresolved (`NoData.category`) ran no check, so it includes
     only `operation_not_applied`, the one departure about Search itself.
     """
     shown_alternate = (
@@ -710,8 +710,8 @@ def build_no_data_part(
         and alternate_preserves_bound_role(alternate_match, bound_role_dcids)
         else None
     )
-    # The years asked hold no point of the elected series. An alternate the sentence shows
-    # holds them, so the fact would misstate what the part shows.
+    # The years asked have no point of the elected series. An alternate the sentence shows
+    # contains them, so the fact would misstate what the part shows.
     year_facts = [window_gap_fact] if window_gap_fact and shown_alternate is None else []
     scope_fact = scope_limited_fact(flagged_match) if flagged_match is not None else None
     alternate_facts = (
@@ -932,26 +932,26 @@ def build_candidates_part(
     own spec (`member_unavailable_fact`), and its text names the source that reading reads,
     which ties it to the reading.
     ``reading_facts`` are the facts of each reading by `spec_id`, each naming the dataset
-    it holds for (`RegionResult.unpublished_whole_facts`); the part states those of the
+    it holds for (`RegionResult.unpublished_whole_facts`). The part states those of the
     readings it shows, once each. Their text names roles in the flow family every clamped
     reading shares. A part warned
     `elected_shape_no_data` states one `closest_match` departure
     (`_with_readings_substituted`).
-    ``request_words`` is false on a door that holds no words of the request (a resubmit).
+    ``request_words`` is false on a door that has no words of the request (a resubmit).
     ``name_corrections`` are the entity names the request's door read in place of its
-    typed words (`RegionResult.name_corrections`); each reading states those it binds.
+    typed words (`RegionResult.name_corrections`). Each reading states those it binds.
     ``asked_axes`` are the flow axes the request's words asked every member of
-    (`RegionResult.every_member_axes`); they and the axes ``operations`` run over state no
-    open role. `CandidatesPart.reading_assumptions` holds each shown reading's own list, as
-    a definite part answering it would carry (`assumptions_for`), and the part's
+    (`RegionResult.every_member_axes`). They and the axes ``operations`` run over state no
+    open role. `CandidatesPart.reading_assumptions` has each shown reading's list, as
+    a definite part answering it would include (`assumptions_for`), and the part's
     assumptions are the items every one of those lists holds alike (`common_assumptions`).
-    ``assumption_echoes`` holds the list a dataset resubmit candidates entry echoed for a
+    ``assumption_echoes`` has the list a dataset resubmit candidates entry echoed for a
     reading, under its spec_id (`RegionResult.reading_assumption_echoes`), with which that
     reading's list is read.
     """
     cap = max_candidates if max_candidates is not None else len(specs)
     clamped = list(specs)[:cap]
-    # Report either upstream budget omissions or this function's own cap.
+    # Report either upstream budget omissions or this function's cap.
     truncated = budget_truncated or len(specs) > cap
 
     keep_how_properties = sibling_how_properties(clamped)
@@ -984,7 +984,7 @@ def build_candidates_part(
         keep_how_properties=keep_how_properties,
         request_words=request_words,
     )
-    # What each reading assumes once picked: the list its definite part would carry. The
+    # What each reading assumes once picked: the list its definite part would include. The
     # part assumes what every one of them holds.
     reading_lists = [
         assumptions_for(

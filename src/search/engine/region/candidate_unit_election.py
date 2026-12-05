@@ -1,10 +1,10 @@
 """Elect and memoise each candidate's bound unit for the also-plausible fan-out.
 
 Every candidate is one Spec and decides through `convertibility.decide_spec_unit`, the
-decision a resubmit of it runs: one group across its members, over its own read plan's
+decision a resubmit of it runs: one group across its members, over its read plan's
 probes. The fan-out can include ``max_candidates - 1``
 alternates, so shared decisions avoid repeating probes. ``state.unit_elected_selections`` is
-not filled yet when the fan-out runs, so this module keeps its own memo. ``bound_facets``
+not filled yet when the fan-out runs, so this module keeps its memo. ``bound_facets``
 stays empty, as in the elected-shape path.
 """
 
@@ -38,7 +38,7 @@ from search.engine.retrieval.read_plan import PlanYears, plan_window
 from search.models import IdentityUnitRequest
 from series_coverage.index import CoverageIndex
 
-# A candidate refused for one of these reasons definitely cannot serve the unit, so the
+# A candidate refused for one of these reasons cannot serve the unit, so the
 # fan-out omits its members and keeps the refusal for the no-survivor answer. Every other
 # `MaterialisationError` (an upstream version change, a ceiling that stops the member count,
 # members the deployment does not hold, a dataset disagreement) propagates, as it does on the
@@ -54,7 +54,7 @@ _DEFINITE_UNIT_REFUSALS = (
 # roles, the window its years read (`plan_window`), unit request, each member's elected
 # dataset, and each member's probe with the probe's series counts under that window
 # (`_probe_key`). The value is the election or the refusal that ended it. Role/DCID pairs
-# distinguish candidates that share entities on different axes; the probes distinguish
+# distinguish candidates that share entities on different axes. The probes distinguish
 # candidates whose read plans give a member different facets.
 type _ProbeKey = tuple[
     tuple[Facet, ...],

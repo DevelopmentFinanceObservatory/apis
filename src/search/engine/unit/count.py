@@ -1,6 +1,6 @@
 """Which facet units say a series counts things.
 
-A StatVar whose measured property is ``value`` (every SDG and UN System series) says it
+A `StatVar` whose measured property is ``value`` (every SDG and UN System series) says it
 counts only through the unit on its facets. The graphs name count units two ways:
 
 - The UN System Data Commons types its units ``undata/UNIT_MEASURE`` and names each by its
@@ -13,7 +13,7 @@ counts only through the unit on its facets. The graphs name count units two ways
   shares, rates, money, physical quantities or indexes.
 
 The units in `_PERSON_COUNT_UNITS` name persons as what they count. A UN System series has
-its own population type and says it counts persons only through its unit.
+its population type and says it counts persons only through its unit.
 """
 
 from __future__ import annotations

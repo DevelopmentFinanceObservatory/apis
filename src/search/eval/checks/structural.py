@@ -1,6 +1,6 @@
 """``structural``: the response validates against the response models of this checkout.
 
-A resolve response must carry ``search.models.SCHEMA_VERSION`` and validate with
+A resolve response must include ``search.models.SCHEMA_VERSION`` and validate with
 ``RESOLVE_RESPONSE_ADAPTER``. A problem document (``base.problem_code``) must validate
 as ``dfo_platform.ProblemDetails``. These are the models of the checkout the driver runs
 from, which is the head checkout in CI, so the check scores the head app against its own
@@ -24,7 +24,7 @@ from search.models import RESOLVE_RESPONSE_ADAPTER, SCHEMA_VERSION
 @register("structural")
 def structural(case: Case, response: Mapping[str, Any], ctx: ScoreContext) -> Result:
     """The head response validates: a problem document as one, any other body as a resolve
-    response carrying this checkout's schema version."""
+    response including this checkout's schema version."""
     if ctx.side == "base":
         return NA
     try:

@@ -1,4 +1,4 @@
-"""What a reading holds at each place or role tuple, and whether one reading covers another.
+"""What a reading has at each place or role tuple, and whether one reading covers another.
 
 Two decisions remove or replace a reading on the strength of another: the default-reading
 collapse drops a member a better-ranked price basis covers
@@ -8,7 +8,7 @@ registry's preferred twin in the elected reading's place
 facets their probes already hold, and both decide with `covers`.
 
 Coverage is shown only from evidence. A facet's first and last years are observed years, and
-the years between them are observed only when the facet carries every dated observation. A
+the years between them are observed only when the facet includes every dated observation. A
 comparison the evidence cannot settle answers that the reading is not covered, so the
 alternative reading stays.
 
@@ -39,9 +39,9 @@ class ObservedYears:
     """The years a reading holds observations in at one place or role tuple.
 
     `first` and `last` are the earliest and latest years its facets report, each None when
-    no facet reports one. `years` is every year it holds a point in when each data-bearing
-    facet carries all its dated observations, and None otherwise, when only `first` and
-    `last` are known to hold one.
+    no facet reports one. `years` is every year it has a point in when each data-bearing
+    facet includes all its dated observations, and None otherwise, when only `first` and
+    `last` are known to have one.
     """
 
     first: int | None
@@ -49,13 +49,13 @@ class ObservedYears:
     years: frozenset[int] | None
 
     def known(self) -> frozenset[int]:
-        """The years it is shown to hold a point in."""
+        """The years it is shown to have a point in."""
         if self.years is not None:
             return self.years
         return frozenset(year for year in (self.first, self.last) if year is not None)
 
     def requested(self, window: TimeWindow) -> frozenset[int] | None:
-        """The years inside `window` it may hold a point in, or None when they are unbounded:
+        """The years inside `window` it may have a point in, or None when they are unbounded:
         its years there when complete, else every year its span shares with `window`."""
         if self.years is not None:
             return frozenset(year for year in self.years if _inside(year, window))
@@ -78,7 +78,7 @@ it holds nothing is absent."""
 
 
 def holds_in(coverage: ReadingCoverage, window: TimeWindow | None) -> bool:
-    """Whether a reading holds a point at some key of `coverage`, inside `window` when one is
+    """Whether a reading has a point at some key of `coverage`, inside `window` when one is
     given, or may: a span stated without its years counts when it overlaps the window."""
     return any(
         window is None or years.requested(window) != frozenset() for years in coverage.values()
@@ -86,7 +86,7 @@ def holds_in(coverage: ReadingCoverage, window: TimeWindow | None) -> bool:
 
 
 def observed_years(facets: Iterable[Facet]) -> ObservedYears | None:
-    """What `facets` hold at one place or role tuple, or None when none holds an
+    """What `facets` have at one place or role tuple, or None when none has an
     observation. A data-bearing facet without a complete dated read
     (`Facet.dates_complete`), or with a date naming no year, leaves `years` None."""
     held = [f for f in facets if f.obs_count > 0]
@@ -105,7 +105,7 @@ def observed_years(facets: Iterable[Facet]) -> ObservedYears | None:
 
 
 def _covers_at(a: ObservedYears | None, b: ObservedYears, window: CoverageYears) -> bool:
-    """Whether `a` (None: nothing there) is shown to hold every requested year `b` may hold
+    """Whether `a` (None: nothing there) is shown to have every requested year `b` may hold
     at one key."""
     if window is None:
         return a is not None
@@ -120,9 +120,9 @@ def _covers_at(a: ObservedYears | None, b: ObservedYears, window: CoverageYears)
 
 
 def covers(a: ReadingCoverage | None, b: ReadingCoverage | None, window: CoverageYears) -> bool:
-    """Whether reading `a` stands in for `b` under `window`: at every key `b` holds data,
-    `a` is shown to hold every requested year `b` may hold there. Undated, `a` need only
-    hold data at each such key; under `"latest"` its last year there must be no earlier
+    """Whether reading `a` stands in for `b` under `window`: at every key `b` contains data,
+    `a` is shown to have every requested year `b` may hold there. Undated, `a` need only
+    contain data at each such key. Under `"latest"` its last year there must be no earlier
     than `b`'s. A `b` holding nothing at any key is covered. Otherwise unknown coverage on
     either side covers nothing."""
     if b is None:

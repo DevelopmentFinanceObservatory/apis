@@ -3,11 +3,11 @@ unit request converts (`conversion_period`).
 
 An answer converts when its served members share one conversion recipe: every member is
 in nominal prices with a population type the recipe converts, and every served
-provenance names the recipe. The answer's unit is a currency, or a unit request already
+provenance identifies the recipe. The answer's unit is a currency, or a unit request already
 converted it.
 
 `ConversionAvailability` decides which years convert, for an answer and a target
-(currencies, price basis, base year). A row converts only when the tables hold every term
+(currencies, price basis, base year). A row converts only when the tables have every term
 `materialise.convert` reads for it (`materialise.convert.row_terms`): the native
 currency's rate in the row's year, and at current prices the target currency's rate in that
 year, or at constant prices the deflator of the row's entity on the recipe's deflator role
@@ -15,20 +15,20 @@ in that year and in the base year, and the target's rate in the base year. The d
 key follows the recipe's fallback rule (`RecipeTables.deflator_years_of`). A missing rate
 refuses the conversion, so the rates bound the years of every row. A missing deflator
 leaves out only the rows of its entity, so the deflators bound a year only when no
-entity's deflator holds it, and an entity whose deflator lacks the base year loses its
+entity's deflator contains it, and an entity whose deflator lacks the base year loses its
 rows and bounds no base year. The offers, the period a unit request shows
 (`convertibility.unit_request_period`), the rows each count keeps (`CountedConversion`) and
 the conversion itself read those terms, so an offer never names a year or base year the
 conversion refuses, and a count states the rows the conversion writes.
 
 The answer's native currencies are those of the facets its read plans serve
-(`read_plan.served_units`), whatever unit request the answer carries: a request served
+(`read_plan.served_units`), whatever unit request the answer includes: a request served
 natively, such as current US dollars on a dollar series, leaves the rows in their native
 currency, and a later conversion still divides by its rates. Its deflator entities are the
 entities its plans serve on the recipe's deflator role (`read_plan.served_role_entities`),
 read from the plan and the coverage index in memory. That holds for an open role too, such
-as the donors of "humanitarian aid from donors to Kenya". A donor whose deflator starts
-late loses its earlier rows and shortens no other donor's run; the answer names it
+as the providers of `"humanitarian aid from donors to Kenya"`. A provider whose deflator starts
+late loses its earlier rows and shortens no other provider's run. The answer names it
 (`convertibility.deflator_omissions`).
 
 The offer lists each currency the recipe's exchange-rate table holds with the years each
@@ -40,8 +40,8 @@ and declare (`RecipeTables.base_year_min` to `base_year_max`), and the national 
 each role bound to one entity, among the offered currencies.
 
 Every fact comes from the request's `ConversionCatalogue`, loaded once at app startup, and
-the answer's read plans, so the offer makes no network read. With no catalogue loaded, an
-answer offers nothing, and a currency answer carries `unit_conversion_unavailable`
+the answer's read plans, so the offer does not make any network read. With no catalogue loaded, an
+answer offers nothing, and a currency answer includes `unit_conversion_unavailable`
 (`conversion_unavailable_warning`) so that null does not read as "cannot convert".
 """
 
@@ -101,9 +101,9 @@ _NOMINAL = "Nominal"
 
 @dataclass(frozen=True)
 class ConvertedYears:
-    """The years of a set whose rows convert, split by the table that holds their terms:
-    `rates`, in which the exchange-rate table holds every rate a row reads, and
-    `deflators`, in which the deflator table holds the deflators of at least one entity's
+    """The years of a set whose rows convert, split by the table that has their terms:
+    `rates`, in which the exchange-rate table has every rate a row reads, and
+    `deflators`, in which the deflator table has the deflators of at least one entity's
     rows."""
 
     rates: frozenset[int]
@@ -132,12 +132,12 @@ class ConversionAvailability:
     """Which years convert for rows in `natives` deflated through `deflator_entities` under
     one recipe's tables, read only from the tables in memory.
 
-    `native_years` holds the years the exchange-rate table holds a rate for every native
+    `native_years` has the years the exchange-rate table has a rate for every native
     currency, None when it names no currency, which then bounds no year. `deflator_years`
-    holds, for each deflator entity, the years the deflator table holds a value for its key
+    holds, for each deflator entity, the years the deflator table has a value for its key
     (`RecipeTables.deflator_years_of`). A missing rate refuses every row of its year, so the
     rates bound the years for all rows. A missing deflator leaves out only its entity's rows
-    (`materialise.convert`), so a year converts while any entity's deflator holds it. Build
+    (`materialise.convert`), so a year converts while any entity's deflator contains it. Build
     one with `of`.
     """
 
@@ -181,10 +181,10 @@ class ConversionAvailability:
         base_year: int | None,
     ) -> ConvertedYears:
         """The years of `years` whose rows convert into `targets` at `prices`: each year in
-        which the tables hold every rate term of `materialise.convert.row_terms(prices)` for
+        which the tables have every rate term of `materialise.convert.row_terms(prices)` for
         every native currency and target, and at constant prices the deflator terms of at
         least one deflator entity (`entity_years`). A target's rate the tables miss in
-        `base_year` leaves no year; None leaves the base-year terms unread, as an offer
+        `base_year` does not leave any year; None leaves the base-year terms unread, as an offer
         states its years before a base year is picked. Empty `targets` bound nothing, as for
         a role-shaped target with no mapped entity."""
         held = self._rates_held(targets)
@@ -209,7 +209,7 @@ class ConversionAvailability:
 
     def base_years(self, *, targets: Collection[str]) -> frozenset[int]:
         """The base years a constant-price conversion into `targets` accepts: those in which
-        the tables hold the target's rate (the rate base-year term of
+        the tables have the target's rate (the rate base-year term of
         `materialise.convert.row_terms("constant")`) for every target and the deflator of at
         least one deflator entity. An entity whose deflator lacks the base year loses its
         rows, so it bounds no base year."""
@@ -224,7 +224,7 @@ class ConversionAvailability:
         return accepted
 
     def _rates_held(self, targets: Collection[str]) -> Mapping[TermKey, frozenset[int] | None]:
-        """The years the exchange-rate table holds every key of each rate term key, None for
+        """The years the exchange-rate table contains every key of each rate term key, None for
         no key."""
         return {
             "native": self.native_years,
@@ -247,13 +247,13 @@ class CountedConversion:
     """The rows a unit request's conversion keeps of each series an answer counts.
 
     A rate the tables lack refuses the conversion, and the period a unit request shows
-    (`conversion_period`) already leaves out the years without one, so rates leave no row
+    (`conversion_period`) already leaves out the years without one, so rates do not leave any row
     out of a count. A deflator the tables lack leaves out its entity's rows
     (`materialise.convert`): at constant prices a series keeps the years its entity on
-    `deflator_role` holds a deflator in, and none when that entity's deflator lacks
+    `deflator_role` has a deflator in, and none when that entity's deflator lacks
     `base_year` (`ConversionAvailability.entity_years`). A conversion into each entity's
     own currency (`target_role`) leaves out every row of an entity no single currency
-    names. `natives` are the ISO codes of the currencies the counted rows convert from; a
+    names. `natives` are the ISO codes of the currencies the counted rows convert from. A
     series in a facet of any other unit converts under rules this count did not read."""
 
     tables: RecipeTables
@@ -306,9 +306,9 @@ def counted_conversion(
     `plan` serves, read from `catalogue` and the plan in memory.
 
     None without a unit request, or for one every served facet satisfies natively (a
-    current-price request in their own currency). `UNDECIDED` when no catalogue is loaded,
+    current-price request in their currency). `UNDECIDED` when no catalogue is loaded,
     the served facets name a unit that is no currency or more or fewer than one recipe, or
-    the plan's roles place no single deflator role or no role the target names; each of
+    the plan's roles place no single deflator role or no role the target names. Each of
     those conversions refuses or reads tables per member, so a count cannot follow it."""
     binding = (facets or {}).get("unit")
     if plan is None or not isinstance(binding, IdentityFacetValueRequest):
@@ -369,7 +369,7 @@ def merged_conversion(conversions: Sequence[CountConversion]) -> CountConversion
 def counted_exact(
     exact: bool, conversion: CountConversion, *, units: Iterable[str | None] = ()
 ) -> bool:
-    """Whether a count is exact under `conversion`: `exact`, the count's own exactness over
+    """Whether a count is exact under `conversion`: `exact`, the count's exactness over
     the rows the conversion keeps, unless the conversion is `UNDECIDED` or converts rows in
     a facet of one of `units` under rules it did not read (`CountedConversion.converts`).
     `download.rows`, a slot option's and a measure alternative's `served_rows` all state
@@ -400,7 +400,7 @@ def with_unit_conversion(
 def conversion_unavailable_warning(spec: Spec) -> Warning | None:
     """`unit_conversion_unavailable` for an answer in a currency, or converted by a unit
     request, served while the request's scope binds no loaded catalogue
-    (`conversion_catalogue_unavailable`); None otherwise."""
+    (`conversion_catalogue_unavailable`). None otherwise."""
     if not conversion_catalogue_unavailable() or not _states_currency(spec):
         return None
     return Warning(
@@ -425,14 +425,14 @@ def unit_conversion(
     Args:
         spec: the built answer; its unit facet, unit request, provenances, entities, and
             download window are read.
-        members: the served members' facts, whose five-tuples hold their population type
+        members: the served members' facts, whose five-tuples have their population type
             and `measurementQualifier`, and whose declared roles place the recipe's
             deflator role (`resolve_deflator_role`).
         plans: the read plans whose rows the answer states, one per answer a same-shape
-            merge joins; their served facets give the native currencies
+            merge joins. Their served facets give the native currencies
             (`read_plan.served_units`) and their served entities the deflator entities
             (`read_plan.served_role_entities`).
-        catalogue: the loaded conversion catalogue; None offers nothing.
+        catalogue: the loaded conversion catalogue. None offers nothing.
 
     The offer also states whose prices its constant-price conversion deflates by, from the
     recipe and the roles the members declare (`_deflated_by`).
@@ -552,7 +552,7 @@ def _states_currency(spec: Spec) -> bool:
 def _natives(spec: Spec, plans: Sequence[ReadPlan]) -> frozenset[str] | None:
     """The ISO codes of the native currencies of the rows the answer serves: those of the
     facets its plans serve (`served_units`), whether or not a unit request converted them.
-    With no served facet, the answer's own unit currency, unless a unit request bound it,
+    With no served facet, the answer's unit currency, unless a unit request bound it,
     which leaves the native currency unknown. None when a served unit or the answer's unit
     is no currency, or the native currency is unknown; such an answer offers nothing."""
     units = frozenset[str | None]().union(*(served_units(plan) for plan in plans))

@@ -8,7 +8,7 @@ and failed reads return False, and a role-shaped currency never matches a concre
 graph code. Every graph read takes the caller's absolute monotonic `deadline`, and an
 expired deadline raises instead of naming no currency. `expressible` asks whether the engine can serve a request at all, which
 conversion widens to every ISO code and role shape at either price basis. Whether
-each StatVar can be converted is decided later, per member, by
+each `StatVar` can be converted is decided later, per member, by
 `materialise.member_conversion.decide_member_conversion`.
 """
 
@@ -73,7 +73,7 @@ def unit_currency(
     A ref the unit registry reads as money (`Currency<ISO>`, `USDollar`, a bare `INR`,
     `SDG_CU_USD`) names its code with no graph read. Any other ref the registry leaves
     untyped is read from the graph's currency units within the absolute monotonic
-    `deadline`. An expired deadline raises; any other failed read names no currency.
+    `deadline`. An expired deadline raises. Any other failed read names no currency.
     """
     return _graph_currency(graph, unit_dcid, deadline=deadline)
 
@@ -98,7 +98,7 @@ def unit_prices(
     deadline: float | None,
 ) -> UnitPrices | Literal["unread"] | None:
     """The price basis a series in `unit_dcid` is served in, under the `measurementQualifier`
-    `qualifier` of its StatVar, by the rule `satisfies` reads, with whether the data states
+    `qualifier` of its `StatVar`, by the rule `satisfies` reads, with whether the data states
     it. A unit the registry prices (`Money`) states its own, a chained one constant prices.
     Any other currency unit (`_graph_currency`) is in the prices a priced qualifier states
     (`PRICES_BY_QUALIFIER`: `Nominal` current, `RealValue` constant), else in current prices

@@ -149,7 +149,7 @@ class JevCall:
 
 
 class JevFailure(Exception):
-    """A Jev request that gave no answer: the breaker was open, the request was too large
+    """A Jev request that did not give any answer: the breaker was open, the request was too large
     to send, or the call failed or overran its ceiling (`jev_client.JevError`), or a bind
     whose answers the span rule could not settle within its search budget
     (`jev_assemble.SpanSearchExhausted`). `reason` classes it and `kind` names it (the
@@ -201,7 +201,7 @@ class JevBinder:
         request, None when it sent none.
 
         Raises:
-            LLMInfraError: The request gave no answer.
+            LLMInfraError: The request did not give any answer.
         """
         try:
             ratings, call = await self.restated(request)
@@ -229,12 +229,12 @@ class JevBinder:
         bindings replace: "birth" on life expectancy at Age=years 0, with age bound to 60.
         The request's answer replaces the bind's, and a word the request leaves unanswered
         is unrated. Any other word keeps the bind's rating, and a shape whose bindings
-        override and restrict nothing, on an answer serving its label alone, sends no
+        override and restrict nothing, on an answer serving its label alone, does not send any
         request. A shape off the bind's menu (`StatedWordsRequest.on_bind_menu`), on which the
         bind rated no word, has every word of `request` rated in the request.
 
         Raises:
-            JevFailure: The request gave no answer.
+            JevFailure: The request did not give any answer.
         """
         ratings = self.stated_words(request)
         decision, index = request.decision, request.shape_index
@@ -271,7 +271,7 @@ class JevBinder:
 
     def stated_words(self, request: StatedWordsRequest) -> dict[str, float]:
         """Each word of `request` the bind's answers rate on the elected shape
-        (`BindResult.stated_words`); none on a shape outside the menu."""
+        (`BindResult.stated_words`). None on a shape outside the menu."""
         decision, index = request.decision, request.shape_index
         if decision is None or index is None:
             return {}
@@ -285,7 +285,7 @@ class JevBinder:
         """The quantity read and the Jev request it took.
 
         Raises:
-            JevFailure: The request gave no answer.
+            JevFailure: The request did not give any answer.
         """
         state, questions = quantity_request(
             request.variable,
@@ -306,9 +306,9 @@ class JevBinder:
         the event loop.
 
         Raises:
-            JevFailure: Either request gave no answer, or the span rule passed its search
+            JevFailure: Either request did not give any answer, or the span rule passed its search
                 budget (``span_budget``), which it does before the house policies run. A
-                failed span round, and a passed budget, carry both requests' time and
+                failed span round, and a passed budget, include both requests' time and
                 questions.
         """
         menu = jev_menu(request)
@@ -350,11 +350,11 @@ class JevBinder:
         time left before `deadline` (`time.monotonic`) where that is less
         (`deadline.call_ceiling`). A call that shorter ceiling cuts with a request sent
         without waiting for its slot fails as ``deadline_cut``, which the binder's breaker
-        does not count; one cut while its requests waited for a slot keeps its kind
+        does not count. One cut while its requests waited for a slot keeps its kind
         (``slot_wait``, ``queued_timeout``).
 
         Raises:
-            JevFailure: The request gave no answer, or too little time was left to send it
+            JevFailure: The request did not give any answer, or too little time was left to send it
                 (``deadline``).
         """
         ceiling = call_ceiling(settings().jev_ceiling_s, deadline)
@@ -414,14 +414,14 @@ def member_population(shape: ShapeDraft) -> Population | None:
     a later source facet or entity role can elect members outside the subset an unbound
     query elects. It is one of:
 
-    - the shape's own members, when they are the exact elected set
-      (`ShapeDraft.sv_arc_facts_complete`);
+    - the shape's members, when they are the exact elected set
+      (`ShapeDraft.sv_arc_facts_complete`).
     - the listed rows of its five-tuple (`CodeIndex.listed_by_five_tuple`) with the index
-      rows of its family, which the export verifies are every StatVar of the five-tuple, so
+      rows of its family, which the export verifies are every `StatVar` of the five-tuple, so
       the graph walk elects among them alone (`code_index.members.listed_group`), as for
-      World Bank IDS;
-    - every row of the family the index carries for it, whatever dataset publishes the row
-      (`bound_values.index_member_rows`);
+      World Bank IDS.
+    - every row of the family the index includes for it, whatever dataset publishes the row
+      (`bound_values.index_member_rows`).
     - every member of the family the catalogue holds whole for it
       (`bound_values.held_family_exact`), of every role class
       (`bound_values.held_family_arcs`).

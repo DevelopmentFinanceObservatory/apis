@@ -65,7 +65,7 @@ if TYPE_CHECKING:
     from search.engine.region.option_coverage import RoleServedFilter
 
     # region.place_options sits downstream of the exact same cycle (see
-    # region/resubmit_promote.py's own _relaunch_place_options closure for
+    # region/resubmit_promote.py's _relaunch_place_options closure for
     # the full chain), so PlaceOptionsPool is deferred here for the same
     # reason.
     from search.engine.region.place_options import PlaceOptionsPool
@@ -78,7 +78,7 @@ if TYPE_CHECKING:
 
 @dataclasses.dataclass(slots=True, kw_only=True)
 class _PromoteState:
-    """Request context is fixed at construction; later fields hold phase outputs."""
+    """Request context is fixed at construction. Later fields hold phase outputs."""
 
     # --- (a) request context -------------------------------------------------
     inp: ResubmitIdentityPayload
@@ -97,14 +97,14 @@ class _PromoteState:
     # Shared coverage snapshot for materialise, unit decisions, and observations; required.
     coverage: CoverageSnapshot
     # The composite the Spec is minted as (`ResubmitIdentityPayload.composite`), None when it
-    # answers its own identity.
+    # answers its identity.
     composite: CompositeMint | None = None
     # The years the preview reads rows in (`fetch._build_observations`), None for the years
     # its read plan elected under. A composite's component read sets the years it serves.
     preview_years: frozenset[int] | None = None
 
     # --- (b) evolving state ----------------------------------------------------
-    # Initial display text; the shape phase assigns the verified slug.
+    # Initial display text. The shape phase assigns the verified slug.
     variable_text: str = ""
     # The members the identity elects (`promote_reread._elected_members`).
     stat_var_dcids: list[str] = dataclasses.field(default_factory=list)
@@ -120,12 +120,12 @@ class _PromoteState:
     # Exact qualifier values seen on the elected family's graph arcs. This
     # retains dangling dcids that read_five_tuple omits from public identity.
     family_measurement_qualifiers: frozenset[str | None] = frozenset()
-    # Display slug from the shared five-tuple; shape identity uses the regenerated structure.
+    # Display slug from the shared five-tuple. Shape identity uses the regenerated structure.
     regenerated_shape_id: str = ""
     # The index family that decides every elected member's membership, or None when the
     # members span families or the graph walk decides them.
     index_family: IndexFamily | None = None
-    # Union of every elected SV's own constraint map, keyed by property to the
+    # Union of every elected SV's constraint map, keyed by property to the
     # set of values asserted across the whole elected set.
     union_constraints: dict[str, set[str]] = dataclasses.field(default_factory=dict)
     # What/how properties some elected member asserts outside the requested values, keyed to
@@ -140,17 +140,17 @@ class _PromoteState:
     posted_bound_values: dict[str, list[str]] = dataclasses.field(default_factory=dict)
     # A code requirement (`region.state.Requirement`) on each set of posted values the
     # answer cannot apply: those unbinding removed (`unrealisable.unbind_posted`), the
-    # values of an edited posted set no elected member carries, and a single edited value no
-    # elected member carries (`promote_bindings._phase_build_bindings`). The resubmit
+    # values of an edited posted do not set any elected member includes, and a single edited value no
+    # elected member includes (`promote_bindings._phase_build_bindings`). The resubmit
     # refuses on each it leaves unmet (`requirements.settle_posted`). A value of an unedited
-    # posted set no survivor carries is a requirement no answer is judged on, which departs
+    # posted do not set any survivor includes is a requirement no answer is judged on, which departs
     # (`unrealisable.disclose_posted_values`).
     requirements: tuple[Requirement, ...] = ()
     # The judgement of the resubmit's answer (`requirements.settle_posted`), `None` until
     # it is judged. The resubmit emits the departures it leaves at its exit
     # (`requirements.with_requirement_departures`).
     judgement: Judgement | None = None
-    # Final StatVar set served by this resubmit after any narrowing.
+    # Final `StatVar` set served by this resubmit after any narrowing.
     resolved_stat_var_dcids: list[str] = dataclasses.field(default_factory=list)
     # resolved_stat_var_dcids' own confirmed arcs, and from _phase_build_shape on those of
     # every member of the family the mint resolves.
@@ -168,7 +168,7 @@ class _PromoteState:
     # Reconstructed from the shared five-tuple and resolved members' arcs.
     shape_draft: ShapeDraft = dataclasses.field(default=cast(ShapeDraft, None))
     # Posted where-set members (destination or observationAbout), read from identity.entities.
-    # Counts above the place bound raise in _phase_validate; accepted values stay intact.
+    # Counts above the place bound raise in _phase_validate. Accepted values stay intact.
     standard_where_dcids: list[str] = dataclasses.field(default_factory=list)
     # Posted origin refs from identity.entities, normalised by its schema.
     origin_dcids: list[str] = dataclasses.field(default_factory=list)
@@ -179,23 +179,23 @@ class _PromoteState:
     posted_slots: list[Slot] = dataclasses.field(default_factory=list)
     # The shape's place context from _phase_where_places: its role entities, wire roles, probe
     # places and any default scope. _phase_materialise settles it on a discovered scope or on
-    # the default scope of the StatVars the answer serves. The cast marks its
+    # the default scope of the statistical variables the answer serves. The cast marks its
     # phase-dependent value.
     place: PlaceContext = dataclasses.field(default=cast(PlaceContext, None))
-    # The presence read a default scope comes from; None when the shape binds a place.
+    # The presence read a default scope comes from. None when the shape binds a place.
     default_presence: ConsultedPresence | None = None
     # where + arc-derived constraint bindings for this resubmit's answer.
     bindings: list[SlotBindingDraft] = dataclasses.field(default_factory=list)
-    # Resolved from identity.requested_window; re-resolves "latest" to the
+    # Resolved from identity.requested_window. Re-resolves "latest" to the
     # current latest year.
     date_request: DateRequest | None = None
-    # Whether the index or the mint's walk settled the family the shape holds, so this
+    # Whether the index or the mint's walk settled the family the shape contains, so this
     # resubmit elects among it as the first answer does (`_phase_build_shape`).
     family_settled: bool = False
     # What the mint states of the members the walk settled for this resubmit's identity,
     # `None` when no walk settled them (`MembershipResolution.walked`).
     walked: WalkedMembers | None = None
-    # The standard resolver's own materialise() outcome for this resubmit.
+    # The standard resolver's materialise() outcome for this resubmit.
     mat_result: Materialised | NoDataDraft | MaterialisedCandidates | UnsupportedDraft | None = None
     # Shared timing dict populated by every timed step.
     timing: dict[str, int] = dataclasses.field(default_factory=dict)
@@ -205,11 +205,11 @@ class _PromoteState:
     # identity.facets.
     facet_filter: Mapping[str, FacetAxisFilter] | None = None
     # The memoised opposite-role label lookup the materialised warnings were built with
-    # (`grounding.memoised_labels`); grounding restates them through it.
+    # (`grounding.memoised_labels`). Grounding restates them through it.
     opposite_labels: Callable[[Sequence[str]], Sequence[str]] | None = None
     # Coverage, the headline and the preview read plan under `facet_filter` and the elected
     # units (`region.facets.filter_answer`). The plan also names the sources, dates each
-    # StatVar and lists the scope members.
+    # `StatVar` and lists the scope members.
     narrowed_coverage: Coverage = dataclasses.field(default=cast(Coverage, None))
     narrowed_headline: Headline | None = None
     narrowed_plan: ReadPlan | None = None
@@ -218,13 +218,13 @@ class _PromoteState:
     # leave out the rows it omits, and the bound-unit gate reports its refusal or warning.
     unit_coverage: UnitCoverage = dataclasses.field(default_factory=UnitCoverage)
     # The plan the bound-unit gate reads (`convertibility.unit_gate`): the filtered plan, less
-    # what a `latest` read omits before it takes each StatVar's latest period, until the
-    # conversion narrows the answer's own plan. None when the gate is never reached.
+    # what a `latest` read omits before it takes each `StatVar`'s latest period, until the
+    # conversion narrows the answer's plan. None when the gate is never reached.
     unit_gate_plan: ReadPlan | None = None
     # The unit refs a bound unit request's convertibility decision elected,
     # per stat_var (region/convertibility.py's elected_unit_refs).
     # Non-None only when state.elected_unit is itself non-None. Read by
-    # _phase_ground_build's own facet-narrowing step and by its final
+    # _phase_ground_build's facet-narrowing step and by its final
     # facet_refusal gates.
     elected_units: Mapping[str, frozenset[str]] | None = None
     # Grounded Slot objects from _ground_answer's unpack, later rebound by
@@ -234,15 +234,15 @@ class _PromoteState:
     source_refs: list[ProvenanceRef] = dataclasses.field(default_factory=list)
     # The same unpack's label batch, which `facets.answer_facets` reads.
     labels: dict[str, str] = dataclasses.field(default_factory=dict)
-    # _ground_answer's own warnings, kept separate from `warnings` until the
+    # _ground_answer's warnings, kept separate from `warnings` until the
     # definite return stamps them with spec.spec_id.
     ground_warnings: list[Warning] = dataclasses.field(default_factory=list)
     # The departure facts raised beside warnings this resubmit made (`depart`), each under
-    # its warning's key. The resolved region holds them (`resubmit_promote`), and a part
+    # its warning's key. The resolved region contains them (`resubmit_promote`), and a part
     # keeps one while it keeps the warning.
     departure_facts: dict[WarningKey, DepartureFact] = dataclasses.field(default_factory=dict)
     # Property dcids among `slots`' constraint slots that no resolved
-    # StatVar asserts, recomputed from resolved_arcs.
+    # `StatVar` asserts, recomputed from resolved_arcs.
     inapplicable_slots: list[str] = dataclasses.field(default_factory=list)
     # Same arc-based source as inapplicable_slots, reporting the
     # present-but-unresolved state directly.
@@ -251,7 +251,7 @@ class _PromoteState:
     # grounded five-tuple/slot refs. Same not-yet-run placeholder rationale
     # as ft above.
     shape_model: Shape = dataclasses.field(default=cast(Shape, None))
-    # The grounded StatVar objects built from sv_refs and resolved_arcs.
+    # The grounded `StatVar` objects built from sv_refs and resolved_arcs.
     stat_vars: list[StatVar] = dataclasses.field(default_factory=list)
     # Entity objects assembled from _ground_answer's grounded entity data.
     entities: list[Entity] = dataclasses.field(default_factory=list)
@@ -293,7 +293,7 @@ class _PromoteState:
     # The IdentityUnitRequest basis derived from identity.facets, when a unit
     # request is bound.
     unit_request_basis: dict[str, RequestBasis] | None = None
-    # decide_spec_unit's own per-stat_var selection map for a bound
+    # decide_spec_unit's per-stat_var selection map for a bound
     # request-form unit (region/convertibility.py), kept so _phase_finalize
     # can pass it straight to the answer's PreviewRead
     # as `elected=`, steering the preview onto the same facet(s)
@@ -304,7 +304,7 @@ class _PromoteState:
     # include_observations, or a bound facet filter with a resolved window
     # requires one.
     fetched_obs: SpecObservations | None = None
-    # Raw entity options used by the slot-options relaunch; populated during finalisation.
+    # Raw entity options used by the slot-options relaunch. Populated during finalisation.
     entity_options_raw: list[EntityOptions] | None = None
 
     def depart(self, warning: Warning, fact: DepartureFact) -> Warning:
@@ -314,8 +314,8 @@ class _PromoteState:
         return warning
 
     def refusal_warnings(self) -> tuple[Warning, ...]:
-        """The warnings a refusal carries, as a fresh request's refusal carries them for the
-        same evidence: a refusal holds no Spec, so ground warnings stay unstamped, and they
+        """The warnings a refusal includes, as a fresh request's refusal includes them for the
+        same evidence: a refusal has no Spec, so ground warnings stay unstamped, and they
         precede the observation-entities warning."""
         return (
             *self.warnings,

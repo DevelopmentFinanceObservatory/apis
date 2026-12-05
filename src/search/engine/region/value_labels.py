@@ -129,7 +129,7 @@ def _worded_values(
     dropped qualifier phrase or the single-variable query, each read separately. A name of
     the query naming only some of the words of a place the part names, or all of the words
     of a provider it names, is the place's word (`place_spans`), in a variable or dropped
-    phrase that is the query's own text as well."""
+    phrase that is the query's text as well."""
     query_text = state.query_text
     texts = [
         state.variable,

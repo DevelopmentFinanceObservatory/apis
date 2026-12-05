@@ -1,6 +1,6 @@
 """Shared slot- and place-options relaunch closures for definite region results.
 
-Callers bind each region's probe context; relaunches can target a merged spec. Resubmits
+Callers bind each region's probe context. Relaunches can target a merged spec. Resubmits
 build separate closures because they invoke them from the event loop after a worker-thread run."""
 
 from __future__ import annotations

@@ -3,7 +3,7 @@
 A `dataset_resubmit` request re-resolves every part of an answer, so on a website edit each
 untouched identity part repeats the resolution it ran on the request before. The memo holds
 each identity entry's region under `response_cache_keys.part_memo_key`, and a hit costs a
-lookup. Stored regions hold no task and no relaunch closure
+lookup. Stored regions have no task and no relaunch closure
 (`promote_relaunch.without_relaunches`). A hit binds the closures over the request it serves.
 The memo keeps the in-memory objects, so private attributes on a Spec survive a hit.
 
@@ -34,7 +34,7 @@ from series_coverage.index import CoverageIndex
 
 # Objects a region refers to that the process holds apart from it: classes, modules and
 # functions, and the process-wide code, measure and coverage indexes. A region reaches the
-# coverage index through `RegionResult.served_filter`. The memo key carries the coverage
+# coverage index through `RegionResult.served_filter`. The memo key includes the coverage
 # stamp, so a hit reads the same index.
 _SHARED = (
     type,
@@ -55,7 +55,7 @@ def region_bytes(region: RegionResult, *, limit: int | None = None) -> int:
     same-shape fold, such as the served members, read plans, member population and
     `promote_relaunch`. Any other object the region shares, such as a string an index also
     holds, counts in full, so the weight errs high. The walk stops once the total passes
-    `limit`, returning a total over it, so weighing a region the memo refuses costs no more
+    `limit`, returning a total over it, so weighing a region the memo refuses does not cost any more
     than weighing one it keeps."""
     return heap_bytes(region, shared=_SHARED, limit=limit)
 

@@ -1,9 +1,9 @@
-"""Derive an options request's StatVar population and declared role signature.
+"""Derive an options request's `StatVar` population and declared role signature.
 
 The release's code index supplies the population of an identity whose membership it
 decides (`index_decides_membership`, the Datasets mint's test). Its synthetic
 `ShapeDraft` sets `sv_arc_facts_complete=False` so `shape_member_facts` reads
-the family the index resolves; an empty indexed result remains empty. Other
+the family the index resolves. An empty indexed result remains empty. Other
 identities use the mint's graph walk, through the enumerator every surface shares
 (`statvar_members.shared_enumerator`), with registry-defined absent readings: a first
 page that truncates without proof reads the whole filtered set up to
@@ -18,7 +18,7 @@ walk past the deadline raises `MemberReadDeadline`, a `TimeoutError` the door an
 An empty result raises `population_empty`. A set past the subject ceiling raises
 `scope_too_broad`, as the mint refuses it. A first page a confirmed root proves complete
 answers without the full read.
-Role disagreement raises `role_signature_incompatible`; enumeration data
+Role disagreement raises `role_signature_incompatible`. Enumeration data
 integrity failures raise `request_invalid`, as does a walk that leaves a candidate
 undismissed, as the mint refuses it, retryable when a later walk can settle that candidate
 (`MemberGroup.undismissed_rereadable`). The search-owned
@@ -74,13 +74,13 @@ from statvar_members import FiveTuple as MemberFiveTuple
 
 @dataclass(frozen=True, slots=True)
 class OptionsPopulation:
-    """The StatVar population and agreed role signature for one identity shape.
+    """The `StatVar` population and agreed role signature for one identity shape.
 
-    `source` identifies index or graph derivation; neither source falls back
+    `source` identifies index or graph derivation. Neither source falls back
     to the other. `declared_roles` is shared by all members, including
     `("observationAbout",)` for subject-only populations.
 
-    `datasets` holds the elected dataset of each member of an index-resolved family, which
+    `datasets` has the elected dataset of each member of an index-resolved family, which
     every facet read of the population is kept to (`retrieval.elected_dataset`).
     """
 
@@ -106,10 +106,10 @@ def _absent_readings() -> Mapping[str, AbsentReading]:
 def _member_five_tuple(shape: IdentityShapeSchema) -> MemberFiveTuple:
     """`shape`'s five schema members, translated into `statvar_members`'
     own `FiveTuple` -- a field-for-field mirror by construction
-    (`statvar_members`'s own package docstring), so this is a retag, never
+    (`statvar_members`'s package docstring), so this is a retag, never
     a re-derivation. The `measurement_denominator` sub-union unpacks the
     same way `retrieval.bound_values.synthetic_shape_for_identity` unpacks
-    it for `ShapeDraft`: a resolved ref's own dcid, or `None` with
+    it for `ShapeDraft`: a resolved ref's dcid, or `None` with
     `denominator_unresolved=True` for the unresolved-arc marker.
     """
     denominator = shape.measurement_denominator
@@ -126,9 +126,9 @@ def _member_five_tuple(shape: IdentityShapeSchema) -> MemberFiveTuple:
 
 
 def _member_slot_bindings(slots: Sequence[IdentitySlot]) -> dict[str, SlotBinding]:
-    """`identity.slots`, retagged into `statvar_members`'s own `SlotBinding`
+    """`identity.slots`, retagged into `statvar_members`'s `SlotBinding`
     triad -- the identical value/set/unbound states `IdentitySlot.binding`
-    already carries, just reshaped from the wire's tagged-object form into
+    already includes, just reshaped from the wire's tagged-object form into
     `enumerate_members`'s tuple form.
 
     `IdentityBindingExact` has no arm here: `engine.identity_edit
@@ -163,7 +163,7 @@ def _widen_hierarchical_slots(slots: Mapping[str, SlotBinding]) -> dict[str, Slo
     (`CodeIndex.expansion`).
 
     Leaves, flat code systems, and unknown dcids pass through unchanged.
-    This accepts typed `IdentitySlot` bindings; the shared wire adapter
+    This accepts typed `IdentitySlot` bindings. The shared wire adapter
     accepts raw mappings, so only the widening loop is repeated here.
     """
     index = get_index()
@@ -216,7 +216,7 @@ def _role_signature_incompatible(stat_vars: Iterable[str]) -> EngineInputError:
 def options_population(
     identity: BaseIdentity, graph: GraphReader, *, deadline: float | None = None
 ) -> OptionsPopulation:
-    """The StatVar population `identity`'s shape denotes, server-derived.
+    """The `StatVar` population `identity`'s shape denotes, server-derived.
 
     `deadline` bounds the graph walk's reads, its full read included; `None` leaves them
     unbounded.
@@ -224,21 +224,21 @@ def options_population(
     `identity.shape` must already be the described arm (`IdentityShapeSchema`)
     -- the caller runs `identity_edit.check_described_arm` first, exactly as
     every other Search door does, so the pinned arm (`IdentityShapePin`)
-    never reaches this function; a pinned identity has one StatVar and no
+    never reaches this function. A pinned identity has one `StatVar` and no
     population to derive at all.
 
     Raises:
         EngineInputError: the population is empty and, for a non-index
-            enumeration, its own candidate page read in full
+            enumeration, its candidate page read in full
             (`code="population_empty"`, 422 -- a new Search-own code; see
-            this module's own docstring for the registry-lag note), a
+            this module's docstring for the registry-lag note), a
             non-index enumeration exceeds the shared enumerator's member cap or passes
             the subject ceiling
             (`code="scope_too_broad"`, 422, mirroring `options/surface.py`'s
             own use of that code for the same "too broad to enumerate"
             shape), the elected members disagree on declared entity roles on
             either source (`code="role_signature_incompatible"`,
-            422, mirroring `options/resolve.py`'s own use of that code), or a
+            422, mirroring `options/resolve.py`'s use of that code), or a
             non-index enumeration hits one of `enumerate_members`'s other
             data-integrity refusals (`code="request_invalid"`, 400).
     """

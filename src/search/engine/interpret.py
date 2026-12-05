@@ -1,12 +1,12 @@
 """Recall stage: graph-backed SV detection and entity resolution.
 
 Calls graph.detect_svs() for candidate SV dcids on the bare variable text, or takes the
-StatVars a part's series code names in its place, and
+statistical variables a part's series code names in its place, and
 entity_resolution.EntityResolver.resolve() for every entity name recall() was
 not handed a cached resolution for -- one call for the whole miss set,
 concurrent with detect_svs in the same gather.
 
-All graph calls run in asyncio.to_thread (graph client is sync); resolver.resolve
+All graph calls run in asyncio.to_thread (graph client is sync). Resolver.resolve
 is itself async and awaited directly alongside the to_thread coroutine.
 """
 
@@ -50,7 +50,7 @@ logger = logging.getLogger(__name__)
 @dataclass(frozen=True, slots=True)
 class PinnedResolved(Resolved):
     """A caller-pinned dcid (the parsed door's `ParsedEntity.dcid`), graph-
-    confirmed by type only: `entity.name` is the graph's own label for the
+    confirmed by type only: `entity.name` is the graph's label for the
     dcid, and the caller's text is only the key it was pinned under. Every
     reader treats it as a `Resolved`; grounding alone tells it apart, so
     the caller's text never overrides the graph label the way a resolver-
@@ -58,7 +58,7 @@ class PinnedResolved(Resolved):
     """
 
 
-# Two entries hold the patterns of the served code index's aliases and of the one it replaced.
+# Two entries have the patterns of the served code index's aliases and of the one it replaced.
 @functools.lru_cache(maxsize=2)
 def _alias_pattern(aliases: tuple[str, ...]) -> re.Pattern[str] | None:
     """The whole-word, case-insensitive pattern matching any of `aliases`."""
@@ -109,7 +109,7 @@ class Recall(BaseModel):
     # (`settle_un`, region/phase_intake.py), and `un_candidates` and `un_unavailable` read
     # it once settled.
     un_leg: Future[tuple[DetectedSV, ...] | None] = Field(default_factory=lambda: settled_un(()))
-    # Our resolve's hits under their own dcids, above the recall floor (`Detection.hits`):
+    # Our resolve's hits under their dcids, above the recall floor (`Detection.hits`):
     # our pool's derivation confirms these. `None` reads as `candidates`.
     hits: list[DetectedSV] | None = None
 
@@ -161,12 +161,12 @@ def _without_stated_words(
     """`text` less each word some declared dataset states of its rows
     (`DatasetDeclaration.stated_words`) and each of `party_words`, with its whitespace
     collapsed, and the words removed, casefolded. A word is a whole token (`word_tokens`),
-    so "non-bilateral" holds no stated word. `None` when `text` holds none, or nothing else.
+    so "non-bilateral" has no stated word. `None` when `text` contains none, or nothing else.
 
     The graph's text search matches a variable's name. "Bilateral ODA" returns the DAC1
     series whose names hold "bilateral" and none of the CRS or DAC2a series, which state
     the word of every row without naming it, so those tables never become candidates.
-    "Multilateral ODA" returns no DAC2a series either, though DAC2a's provider
+    "Multilateral ODA" does not return any DAC2a series either, though DAC2a's provider
     `DACMultilaterals` is what the word names (`DatasetDeclaration.party_words`)."""
     stated = {
         word.word for dataset in index.datasets.values() for word in dataset.stated_words
@@ -193,7 +193,7 @@ def _states_a_word(
     """Whether the index row of `dcid` (`CodeIndex.statvar_by_dcid`) belongs to a dataset
     that states one of `words` of the row's measured property, or names a party for one of
     them that is also among `party_words` (`DatasetDeclaration.party_words`). A series the
-    index holds no row for states nothing."""
+    index has no row for states nothing."""
     row = index.statvar_by_dcid(dcid)
     return row is not None and any(
         declared.word in words and declared.measured_property == row.measured_property
@@ -212,12 +212,12 @@ def _states_a_word(
 
 def _pooled(first: Detection, second: Detection, joins: Callable[[str], bool]) -> Detection:
     """`first` with the series of `second` that `joins` admits by the dcid each stands as
-    (`stand_in`). `candidates` and `hits` each hold a series once, a recalled row before a
+    (`stand_in`). `candidates` and `hits` each have a series once, a recalled row before a
     rival-family row (`DetectedSV.rival`) and then at its higher score, in descending
     score. A rival-family row of `second` does not join. A `hits` of `None` reads as that
     detection's `candidates` and stays `None` only when both are.
 
-    The pool is not cut again, so it holds at most twice `SEARCH_DETECT_K` hits: the two
+    The pool is not cut again, so it has at most twice `SEARCH_DETECT_K` hits: the two
     scores rate different texts, and a cut would let one search displace the other. The UN
     leg is `first`'s, the resolve of the text as asked."""
     catalogue = current_catalogue()
@@ -257,7 +257,7 @@ async def _detect(
 ) -> Detection:
     """The graph's detection of `text` (`EngineGraphClient.detect_svs`), with a row of each
     family that reads a code `variable` names where no recalled family of its five-tuple
-    reads it (`_with_reading_families`). When `text` holds a word some declared dataset
+    reads it (`_with_reading_families`). When `text` has a word some declared dataset
     states, or one of `party_words` (`_without_stated_words`), the graph is searched
     concurrently on the text without it, and the series of the datasets that state or name
     a party for a removed word join the pool (`_states_a_word`, `_pooled`). A failure of
@@ -315,7 +315,7 @@ def _with_reading_families(
 class Detected:
     """The graph's detection of `text` for the part variable `variable`, as `recall` makes
     it with no party word removed, made under the catalogue bound when it ran
-    (`detect_measure`). `recall` takes it in place of its own detection of the same text and
+    (`detect_measure`). `recall` takes it in place of its detection of the same text and
     variable (`recall`'s `detected`)."""
 
     text: str
@@ -367,11 +367,11 @@ async def recall(
     party_words: AbstractSet[str] = frozenset(),
     detected: Detected | None = None,
 ) -> Recall:
-    """Recall candidate StatVars and resolve entity names concurrently.
+    """Recall candidate statistical variables and resolve entity names concurrently.
 
-    `raw_query` overrides `variable` for graph detection; callers use it to
+    `raw_query` overrides `variable` for graph detection. Callers use it to
     add coded-qualifier retrieval hints. Those hints do not constrain the
-    population. `pre_resolved` supplies entity results shared across variables;
+    population. `pre_resolved` supplies entity results shared across variables.
     only missing names go to one resolver call alongside `detect_svs`. `entity_surfaces`
     maps a name to the query words that name it, which that call resolves it through
     (`surface_resolution.resolve_names`).
@@ -387,7 +387,7 @@ async def recall(
     A family of a recalled five-tuple that reads a code of `variable` no recalled family
     there reads joins the pool (`_with_reading_families`).
 
-    `members` are the StatVars a part's series code names (`search.engine.source_code`).
+    `members` are the statistical variables a part's series code names (`search.engine.source_code`).
     They are the candidates, each at score 1.0 and admitted by the request's catalogue as a
     resolve's hits are, and neither resolver is asked, so the part has no UN candidate.
 

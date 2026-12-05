@@ -276,7 +276,7 @@ _ALTERNATES_SLOTS: Final = threading.BoundedSemaphore(_ALTERNATES_WORKERS)
 # (`tests/engine/test_first_answer_place_scenarios.py`) start at most 3 and 1.1 on average,
 # and a request runs at most `SEARCH_MAX_VARIABLE_CONCURRENCY` (8) parts at once, so 16
 # workers run every walk of about 14 parts (16 / 1.1) with none queued, which is less than
-# two requests at their full fan-out. A walk holds its worker for its three or so graph
+# two requests at their full fan-out. A walk has its worker for its three or so graph
 # reads.
 _WALK_WORKERS: Final[int] = 16
 """Threads that run, process-wide, the member walks of the alternates and re-election
@@ -298,7 +298,7 @@ def _note_named_places(state: ResolveState) -> None:
     rcl = cast(Recall, state.rcl)
 
     # Subject shapes bind all places in ``where``. Role-bearing shapes bind destinations
-    # there and carry origins in ``identity.entities``. Arc-derived bindings describe only
+    # there and include origins in ``identity.entities``. Arc-derived bindings describe only
     # alternate shapes, which have no bind call.
     if not state.pac:
         state.warnings.append(
@@ -328,30 +328,29 @@ async def _phase_place_bindings(state: ResolveState) -> RegionResult | None:
     chosen (`_reelection_siblings`), and the admission guards and candidate budget are
     applied (`_plan_admission`), all before any read.
 
-    A place set that holds a node and members settles on the shape's own read
-    (`_run_materialise_task`), and until then the context holds its members
+    A place set that has a node and members settles on the shape's read
+    (`_run_materialise_task`), and until then the context has its members
     (`UnsettledPlace.unread`). When no read decides a set, the context is the settled one,
     and places over the bound on the places a Spec binds answer `entity_set_too_large`.
 
-    A subject-only shape the query names no place for takes the default scope of its own
-    StatVars. The presence read that scope comes from is the request's one read on this
+    A subject-only shape the query names no place for takes the default scope of its
+    statistical variables. The presence read that scope comes from is the request's one read on this
     path: it also covers every shape the request may go on to probe over a default scope,
     the alternates admission would materialise, the re-election siblings and the shapes a
     widened search would add, so each derives its scope from it and no read is started for
-    a shape the answer may not reach. A role-bearing elected shape makes no presence read;
+    a shape the answer may not reach. A role-bearing elected shape does not make any presence read.
     the read its subject-only alternates need starts here and runs beside its
     materialisation (`_start_alternates_presence_read`). An elected shape that cannot take
     a default scope refuses the request (`DefaultScopeIndexSourcedError`).
 
-    A role-bearing family the walk or the catalogue's tables read whole and found no member
-    of under the bindings (`MembershipResolution.no_member`) has bound values no member holds
-    together (`role_resolve.unrealisable_bound_values`). They lose a minimal set here, by
+    A role-bearing family the walk or the catalogue's tables read whole and did not find any member
+    of under the bindings (`MembershipResolution.no_member`) has no member that shares all its bound values (`role_resolve.unrealisable_bound_values`). They lose a minimal set here, by
     the rule the read applies (`unrealisable.unbind_unrealisable`), and the family is
     settled again, so the place context is built once, on the family of the bindings the
     answer states. `membership_unverified` then says only that a family could not be read.
 
     The walk reads each slot a recall sample alone claimed open
-    (`phase_election.without_sampled_claims`), so the family it settles holds the members
+    (`phase_election.without_sampled_claims`), so the family it settles has the members
     the claim would exclude, and the claim is confirmed or refuted on that family
     (`_judge_sampled_claims`). A family no walk settles leaves the claim standing on the
     sample, under `membership_unverified`. A set the reply drafted on a recall sample,
@@ -376,7 +375,7 @@ async def _phase_place_bindings(state: ResolveState) -> RegionResult | None:
     state.elected_place_roles = bound
     await _settle_breakdown(state)
     # The bound roles elect one role class among the shape's members, and every later
-    # step reads the shape narrowed to it. The election reads a held family whole, so it
+    # step reads the shape narrowed to it. The election reads the full assigned family, so it
     # runs off the event loop. The mint's walk then settles the members, off the event loop
     # too, for any shape the index or the catalogue's tables leave unsettled and with a
     # member graph to walk. Members it does not settle still answer, under a warning.
@@ -402,7 +401,7 @@ async def _phase_place_bindings(state: ResolveState) -> RegionResult | None:
     # A shape spanning a ratio's denominator twins leaves the election on one denominator,
     # so the query is read on the elected shape's five-tuple from here on.
     role_query = query_of(state.shape_draft)
-    # The alternates and siblings start their walks now, beside the elected shape's own, under
+    # The alternates and siblings start their walks now, beside the elected shape, under
     # the plan the recalled election gives. A walk that changes the elected shape makes the
     # plan again, and a walk the new plan needs and this one did not starts then.
     planned, plan = state.shape_draft, await _plan_alternates(state)
@@ -421,12 +420,12 @@ async def _phase_place_bindings(state: ResolveState) -> RegionResult | None:
         except (RoleSignatureError, FamilyNotResolvableError) as exc:
             return _election_refusal(state, exc)
         state.shape_draft = resolution.value
-    # A role-bearing family read whole that holds no member under the bindings is not one
+    # A role-bearing family read whole that has no member under the bindings is not one
     # the walk failed to read: bound values that match no member together lose a set
     # (`unbind_unrealisable`) and the family is settled again under what remains, so the
     # members every later step reads are the family of the bindings the answer states. The
     # conflicts are the mint's (`role_resolve._mint_conflicts`), which the role path reads
-    # by; a standard part relaxes at its own read (`standard._admit_standard_members`).
+    # by. A standard part relaxes at its read (`standard._admit_standard_members`).
     relaxed = False
     while (
         resolution.no_member
@@ -505,7 +504,7 @@ def _election_refusal(
 async def _state_read_direction(state: ResolveState, bound: PlaceAssignment) -> None:
     """State the direction a place named without one is read on where a rule settled it
     before election (`ResolveState.undirected_axis`) and the elected shape binds the place
-    on that axis as named, as DAC1 binds "ODA in Germany" to the donor. The answer states
+    on that axis as named, as DAC1 binds "ODA in Germany" to the provider. The answer states
     it, with the rule that settled it, as `_settle_direction` states a direction it settles
     (`departures.direction_inferred`)."""
     name = undirected_place_name(state)
@@ -543,15 +542,15 @@ def _settle_direction(
     (`place_roles.direction_assignments`): the availability read runs once per role
     assignment (`availability.series_at_places`). Exactly one with data is served, and the
     answer states the direction it reads the place on (`departures.direction_inferred`).
-    When several hold data the first is served and each other is offered beside it as a
-    `direction` candidate: a copy of the elected shape on the menu, bound on its own
+    When several contain data the first is served and each other is offered beside it as a
+    `direction` candidate: a copy of the elected shape on the menu, bound independently
     assignment (`ResolveState.direction_rivals`). When readings exist and every read says
     empty (`False`) the places refuse ``no_direction_holds``, a ``role_not_resolved`` that
-    offers no reading, since each is known empty. A read the coverage index cannot answer
+    does not offer any reading, since each is known empty. A read the coverage index cannot answer
     (`None`) is unknown. Otherwise they refuse ``role_not_resolved``, as a question
     whose direction no rule settles. The served assignment binds the first whole total a
-    side it leaves unnamed offers where the bindings hold its series
-    (`place_roles.holds_whole_total`); each rival decides its own when it is walked
+    side it leaves unnamed offers where the bindings have its series
+    (`place_roles.holds_whole_total`). Each rival evaluates total availability when it is walked
     (`_walked_alternates`)."""
     shape = state.shape_draft
     series = series_at_places(state)
@@ -587,13 +586,13 @@ def _settle_direction(
 
 
 async def _settle_breakdown(state: ResolveState) -> None:
-    """The elected shape's breakdown when its family holds no total and the question names
+    """The elected shape's breakdown when its family has no total and the question names
     none that serves a member (`standard.Candidates`): one copy of the shape per breakdown
     signature, each narrowed to the bound properties and that signature
     (`phase_election.narrowed_to_breakdown`) and bound with the signature's slots open
     (`_breakdown_bindings`). The copies are ordered by `_breakdown_rank` and capped at
     `max_candidates`, a cut the candidate set states (`ResolveState.breakdown_truncated`,
-    `CandidateSet.truncated`). The first is installed as the elected shape; each other is
+    `CandidateSet.truncated`). The first is installed as the elected shape. Each other is
     offered beside it as a `breakdown` candidate (`ResolveState.breakdown_rivals`). A lone
     copy answers alone, narrower than asked (`standard.Narrow.lone_signature`)."""
     decision = state.breakdown
@@ -661,9 +660,9 @@ def breakdown_copies(
 
 def _breakdown_unread(shape: ShapeDraft, decision: Candidates) -> list[str]:
     """The members of `decision` whose coverage `_breakdown_coverage` reads. None unless
-    `max_candidates` cuts a signature and `shape` carries coverage at places it can read
+    `max_candidates` cuts a signature and `shape` includes coverage at places it can read
     more at (`ShapeDraft.availability_places`). Then those `shape`'s coverage lacks, at most
-    `region_max_members` of them, the bound the facet prewarm holds, one from each breakdown
+    `region_max_members` of them, the limit the facet prewarm applies, one from each breakdown
     in turn, so a family of thousands reads a sample of each breakdown."""
     coverage = shape.named_place_coverage or shape.member_coverage
     if (
@@ -686,11 +685,11 @@ def _breakdown_coverage(
     """The coverage `_breakdown_rank` reads for the members of `decision`: `shape`'s at the
     places the part names (`ShapeDraft.named_place_coverage`, else
     `ShapeDraft.member_coverage`). When `max_candidates` cuts a signature, the members
-    recall did not return, which the catalogue's tables or the code index hold in the
+    recall did not return, which the catalogue's tables or the code index include in the
     family, are read at the same places (`ShapeDraft.availability_places`) in batched facet
-    reads (`availability.read_coverage`), so a breakdown holding data only in them is
+    reads (`availability.read_coverage`), so a breakdown with data only among them is
     ranked as one recalled would be (`_breakdown_unread`). A failed read leaves them without
-    data. A part naming no place has no coverage at places and makes no read, so its cut
+    data. A part naming no place has no coverage at places and does not make any read, so its cut
     ranks on the members recall returned. The read blocks."""
     coverage = shape.named_place_coverage or shape.member_coverage
     if coverage is None:
@@ -759,10 +758,10 @@ async def _plan_alternates(state: ResolveState) -> _AdmissionPlan:
     (`ready_alternate_plans`), apply the admission guards and the status rule to them
     (`_plan_status`), choose the readings rule 1 tries when the elected shape has no data
     (`_stand_in_indices`), apply the candidate budget (`_plan_admission`), and start the
-    walk of each alternate and stand-in the plan names (`_start_alternate_walks`). Makes no
-    request of its own.
+    walk of each alternate and stand-in the plan names (`_start_alternate_walks`). No request
+    budget applies to this walk.
 
-    A registry twin is walked at the StatVar it is offered as beside an elected shape with
+    A registry twin is walked at the `StatVar` it is offered as beside an elected shape with
     data, the case in which admission offers it. A stand-in twin is walked at the one it is
     offered as beside an elected shape without data, the only case in which rule 1 runs
     (`_walk_plan`)."""
@@ -811,9 +810,9 @@ def _open_axes(state: ResolveState) -> OpenAxes:
 def _plan_status(state: ResolveState) -> StatusPlan:
     """The status rule over the elected shape's admissible alternates
     (`status_rule.plan_status`): every capped shape beside it whose roles the query's places
-    bind (`state.alternate_place_roles`, which holds no `state.unbindable_alternates`) and
+    bind (`state.alternate_place_roles`, which has no `state.unbindable_alternates`) and
     that the alternate guard admits (`AlternateJudge.inadmissible`, as `_plan_admission`
-    judges it), each with D read on its own assignment
+    judges it), each with D read on its assignment
     (`availability.has_data_where_asked`), whether bind nominated it, and whether the
     registry pairs it with the elected shape. The guard runs first, so `sole` means P is
     the only admissible reading with data. Its shape-level checks judge every reading, and
@@ -907,7 +906,7 @@ def _members_admitted(
 
 
 def _too_many_places(state: ResolveState, exc: PlaceSetTooLargeError) -> RegionResult:
-    """The answer of an elected shape that binds more places than a Spec holds. No other
+    """The answer of an elected shape that binds more places than a Spec permits. No other
     shape is elected in its place."""
     logger.info(
         "shape %r binds %d places, over the bound of %d",
@@ -948,7 +947,7 @@ def _install_shape(
 
     Election, the settling of the elected shape's place sets and the adoption of a
     zero-observation sibling all call this, so the shape, its where binding, its roles and
-    probe places, and the place warnings always describe one shape. `unsettled` holds the
+    probe places, and the place warnings always describe one shape. `unsettled` has the
     shape's places before its sets settle, for the reads that settle them again; a shape
     installed with a settled context alone has none. A model-emitted where binding without
     a property gives way to the shape's bound places (`with_where`). The place warnings of
@@ -970,11 +969,11 @@ def _start_countries_listing(state: ResolveState, plan: _AdmissionPlan) -> None:
     walk, on a query naming no place, when a default-scope presence read may follow.
 
     For a subject-only recalled elected shape the listing is required work, run on the
-    default executor; the elected shape's presence read awaits it (`_place_contexts`). For a
+    default executor. The elected shape's presence read awaits it (`_place_contexts`). For a
     role-bearing one whose alternates the plan admits take a default scope
     (`takes_default_scope`), it serves those alternates alone, so it runs on the alternates'
-    pool (`_submit_alternates_read`) and is not started while that pool is busy; their
-    presence read waits for it (`state.alternates_listing`). Either way the listing adds no
+    pool (`_submit_alternates_read`) and is not started while that pool is busy. Their
+    presence read waits for it (`state.alternates_listing`). Either way the listing does not add any
     step in series. A listing no read takes, because the walk made the shape role-bearing
     and no alternate needs it, is cancelled when the pass ends
     (`pipeline._cancel_queued_reads`): still queued, it never runs, and running, it
@@ -1023,13 +1022,13 @@ bindings and places it is answered under."""
 def _group_stat_vars(
     state: ResolveState, group: Sequence[int], takers: Sequence[_Taker] = ()
 ) -> list[str]:
-    """The StatVars a default-scope presence read covers for `takers`, each answered under
-    its own bindings (`presence_stat_vars`, as `_read_taker_stat_vars` elected it), then for
-    the capped shapes at `group`'s indices,
-    whose bindings are not yet known (`default_scope_stat_vars`). A taker standing for a
-    held family's members past its recall reads the members a mint serves for it, since
-    reading the scope of every member of a held family would cost one availability read per
-    member. `takers` holds shapes as the role-class election returned them, which the capped
+    """The statistical variables a default-scope presence read covers for `takers`, each answered under
+    its bindings (`presence_stat_vars`, as `_read_taker_stat_vars` elected it), then for
+    the capped shapes at `group`'s indices, whose bindings are not yet known
+    (`default_scope_stat_vars`). For a taker assigned a catalogue family beyond recall, use
+    the members a mint would serve under its bindings; reading each family member's scope
+    would cost one availability read per
+    member. `takers` contains shapes returned by the role-class election, which the capped
     menu does not."""
     return list(
         dict.fromkeys(
@@ -1050,12 +1049,12 @@ def _group_stat_vars(
 def _consulted_stat_vars(
     state: ResolveState, group: Sequence[int], takers: Sequence[_Taker] = ()
 ) -> list[str]:
-    """The StatVars of a presence read for `takers` and the capped shapes at `group`'s
+    """The statistical variables of a presence read for `takers` and the capped shapes at `group`'s
     indices (`_group_stat_vars`) whose scopes a decision of the request can read, in order:
     the members a mint serves for each taker (`TakerStatVars.served`), which its place context
     and resolve take, then the group's recalled members (`default_scope_stat_vars`), which
     the status rule reads D over (`_plan_status`, `availability.has_data_where_asked`) and
-    which become a shape's own once it is answered. A taker's recalled members it does not
+    which become a shape's once it is answered. A taker's recalled members it does not
     serve are read by no decision, so the read probes them."""
     return list(
         dict.fromkeys(
@@ -1074,17 +1073,17 @@ def _consulted_stat_vars(
 
 
 def _taker_key(taker: _Taker) -> tuple[int, tuple[str, ...], RoleKeys]:
-    """The key `state.taker_stat_vars` holds `taker` under: its shape, bindings and role
+    """The key `state.taker_stat_vars` has `taker` under: its shape, bindings and role
     keys."""
     shape, bindings, roles = taker
     return id(shape), tuple(b.model_dump_json() for b in bindings), roles.role_keys
 
 
 async def _read_taker_stat_vars(state: ResolveState, takers: Iterable[_Taker]) -> None:
-    """Elect, off the event loop, the served and covered StatVars (`taker_stat_vars`) of
-    each of `takers` that takes a default scope and that `state.taker_stat_vars` does not
-    hold yet. For a shape standing for a held family's members the election reads the
-    whole population, about 90 ms for a family of 9,641, so every reader on the event loop
+    """Elect, off the event loop, the served and covered statistical variables (`taker_stat_vars`) of
+    each of `takers` that takes a default scope and that `state.taker_stat_vars` has not
+    recorded it yet. For `shape` representing a catalogue family beyond its recalled members,
+    the election reads the whole population, about 90 ms for a family of 9,641, so every reader on the event loop
     (`_group_stat_vars`, `_lacks_presence`, `_unsettled_places`) reads it from here."""
     unread = {
         _taker_key(taker): taker
@@ -1104,7 +1103,7 @@ async def _read_taker_stat_vars(state: ResolveState, takers: Iterable[_Taker]) -
 
 
 def _stat_vars_of(state: ResolveState, taker: _Taker) -> TakerStatVars:
-    """`taker`'s served and covered StatVars as `_read_taker_stat_vars` elected them. A taker
+    """`taker`'s served and covered statistical variables as `_read_taker_stat_vars` elected them. A taker
     it has not read is elected here."""
     key = _taker_key(taker)
     if key not in state.taker_stat_vars:
@@ -1116,8 +1115,8 @@ def _stat_vars_of(state: ResolveState, taker: _Taker) -> TakerStatVars:
 def _lacks_presence(
     state: ResolveState, group: Sequence[int], takers: Sequence[_Taker] = ()
 ) -> bool:
-    """Whether `state.default_presence` lacks a StatVar the presence read covers for
-    `takers` or the capped shapes at `group`'s indices (`_group_stat_vars`), or holds one it
+    """Whether `state.default_presence` lacks a `StatVar` the presence read covers for
+    `takers` or the capped shapes at `group`'s indices (`_group_stat_vars`), or has one it
     consults (`_consulted_stat_vars`) unsettled (`ConsultedPresence.lacks`)."""
     known = state.default_presence
     if known is None:
@@ -1137,7 +1136,7 @@ async def _unsettled_places(
 ) -> list[UnsettledPlace]:
     """The places of each of `shapes` before its place sets settle, each with its bindings
     and its assignment, in order, over `presence`. A shape that takes a default scope takes
-    the scopes of the StatVars a Datasets mint serves for it (`served_stat_vars`).
+    the scopes of the statistical variables a Datasets mint serves for it (`served_stat_vars`).
 
     Settling uses a set's reading only on roles that admit its type, so role admission is
     asked here, once per pass for each role and the types of each set's node and members
@@ -1179,16 +1178,16 @@ async def _place_contexts(
     """The places of each of `shapes` before its place sets settle, in order
     (`_unsettled_places`), over the request's presence read.
 
-    Election and re-election call this; candidate admission reads its alternates' presence
-    on their own pool (`_read_alternates_presence`). `group` holds the capped-shape indices
+    Election and re-election call this. Candidate admission reads its alternates' presence
+    on their pool (`_read_alternates_presence`). `group` has the capped-shape indices
     of every shape whose default scope the request's presence read must cover from here
     on: at election every shape the request may probe over a default scope, at re-election
     the siblings. `shapes` are the shapes as the role-class election returned them, so the
-    read covers each of them that takes a default scope whatever the capped menu holds at
+    read covers each of them that takes a default scope whatever the capped menu has at
     its index. When one does and `state.default_presence` still lacks one of their
-    StatVars or of the group's, one presence read off-thread adds those it lacks
+    statistical variables or of the group's, one presence read off-thread adds those it lacks
     (`read_default_presence`), and the result becomes `state.default_presence`. The read
-    consults the StatVars a decision can read (`_consulted_stat_vars`) and probes the rest
+    consults the statistical variables a decision can read (`_consulted_stat_vars`) and probes the rest
     of `_group_stat_vars`. Graph errors propagate as
     retryable failures.
     """
@@ -1290,7 +1289,7 @@ def _derived_reading(state: ResolveState, shape: ShapeDraft) -> DerivedReading |
     under, and the properties those bindings name (`_named_properties`). Where its plan
     drops it, the reason the guard refuses it on, so nothing counts or admits an alternate
     the walk drops. `None` for a shape off the menu, as a sibling narrowed to its stand-in
-    members is, and for a breakdown of the elected shape, which keeps its own bindings."""
+    members is, and for a breakdown of the elected shape, which keeps its bindings."""
     index = next((i for i, menu in enumerate(state.capped_shapes) if menu is shape), None)
     if index is None or index == state.elected_index or index in state.breakdown_rivals:
         return None
@@ -1402,7 +1401,7 @@ def _plan_admission(state: ResolveState) -> _AdmissionPlan:
     rule offers beside the shape in play (`_offered`), making no request.
 
     A shape that is not a reading of the shape in play (`alternate_guard`) is rejected
-    before budget or materialisation; registry twins pass for equivalent-series handling.
+    before budget or materialisation. Registry twins pass for equivalent-series handling.
     A shape whose roles the query's places cannot bind, or that cannot take the default
     scope a query naming no place gives it (`state.unbindable_alternates`), is rejected the
     same way, twins included. The status rule plans over the guarded menu
@@ -1450,7 +1449,7 @@ class _WalkPlan:
     came from (`phase_election.binding_provenance`), and what rides on the alternate the
     walk returns (`candidates._Alternate`): the properties its settling binds as the query's
     text reads them, those that bound a grouping, those its measure election forced and
-    those its declared and slot defaults bound. A breakdown or a registry twin carries
+    those its declared and slot defaults bound. A breakdown or a registry twin includes
     none."""
 
     shape: ShapeDraft
@@ -1481,7 +1480,7 @@ _WalkKey = tuple[object, ...]
 
 def _walk_key(index: int, plan: _WalkPlan) -> _WalkKey:
     """The memo key of a walk: everything `walk_alternate` reads from the request and every
-    field of the plan its result carries (`candidates._Alternate`). That is the alternate,
+    field of the plan its result includes (`candidates._Alternate`). That is the alternate,
     by capped-shape index, the members it is walked through, the dataset its shape names
     and its slots, the role keys its places bind under, its bindings with the values
     grounding narrowed out of each (`_walk_plan`), and the properties its settling binds as
@@ -1525,7 +1524,7 @@ def _alternate_settled(state: ResolveState, index: int) -> SettledShape:
     values and breakdown read the whole population a question electing it reads. The
     drafts are the reply's as the binder wrote them (`ResolveState.reply_drafts`) and its
     stray drafts (`ResolveState.stray_drafts`), on the properties the shape declares
-    (`_alternate_drafts`). The places are the alternate's own (`_alternate_binder`).
+    (`_alternate_drafts`). The places are those assigned to the alternate (`_alternate_binder`).
     Settled once per election entry and assignment of the alternate's places
     (`ResolveState.alternate_settles`). A direction rival's places are the elected shape's
     (`ResolveState.direction_rivals`), fixed for its index within one election."""
@@ -1546,10 +1545,10 @@ def _alternate_settled(state: ResolveState, index: int) -> SettledShape:
 
 def _settles_beside(state: ResolveState, index: int | None = None) -> None:
     """Empty the settle and plan memos when another election has taken the place of the one
-    they were made on, whose entry (`ResolveState.pre_election`) they hold as
+    they were made on, whose entry (`ResolveState.pre_election`) they read as
     `ResolveState.alternate_settles_entry`, and forget the alternate at `index`'s settling
     and plan when they were made under another assignment of its places than
-    `state.alternate_place_roles` holds: the part binds its alternates' places again each
+    `state.alternate_place_roles` records: the part binds its alternates' places again each
     time it plans them (`_plan_alternates`), within one election too.
 
     A settling and a plan read the election's entry, the alternate's places and the reply's
@@ -1569,7 +1568,7 @@ def _settles_beside(state: ResolveState, index: int | None = None) -> None:
 
 
 def alternate_plan(state: ResolveState, index: int) -> AlternatePlan:
-    """The plan of the alternate at `index`, a capped shape settled on its own reading:
+    """The plan of the alternate at `index`, a capped shape settled on its reading:
     what its walk reads, or why it drops. The guard derives its reading from the plan
     (`_derived_reading`), and through the guard the status rule (`_plan_status`) and the
     candidate budget (`_plan_admission`) count only what the walk (`_walk_plan`) reads.
@@ -1579,11 +1578,11 @@ def alternate_plan(state: ResolveState, index: int) -> AlternatePlan:
     The walk reads the bindings the election's pipeline settles the reply on its shape
     (`_alternate_settled`), under the places that settling binds, with the shape the
     settling leaves, naming the dataset the part is served from and narrowed to the slots
-    its identity carries. A family with no total the settling offers as a breakdown walks as
+    its identity includes. A family with no total the settling offers as a breakdown walks as
     the copy a question electing the shape installs (`elect_breakdown`). A settling that
     refuses (`SettledShape.refusal`), a drafted value the question names that its shape does
-    not hold (`_named_unheld`), or places that refuse to bind drop the alternate. The plan
-    carries the settling's records, so the alternate's Spec states the slots its measure
+    not appear in its taxonomy (`_named_unheld`), or places that refuse to bind drop the alternate. The plan
+    includes the settling's records, so the alternate's Spec states the slots its measure
     election forced and its defaults bound as the same shape elected states them.
 
     Every reader is synchronous and reads the plan `ready_alternate_plans` made beside the
@@ -1743,11 +1742,11 @@ def _alternate_drafts(state: ResolveState, shape: ShapeDraft) -> list[SlotBindin
     `shape` declares, grounded on `shape` as a reply electing it is (`bind.grounded_drafts`):
     what a reply electing `shape` would leave it. The drafts are taken before any grounding
     on the elected shape, so no rule of that grounding reaches `shape`. A stray draft on a
-    property the drafts already hold is the same draft.
+    property already has the same draft.
 
-    A drafted value no taxonomy value of `shape` holds was written for the elected shape
-    and does not transfer, so a draft holding none leaves its slot to the engine and a set
-    keeps the values `shape` holds. One the question's words name drops the alternate
+    A drafted value absent from `shape`'s taxonomy was written for the elected `shape` and does
+    not transfer. A draft with no matching taxonomy value leaves its slot to the engine; a
+    set retains only values present in the taxonomy. One the question's words name drops the alternate
     (`_named_unheld`)."""
     return [draft for draft, _unheld in _held_drafts(state, shape)]
 
@@ -1756,14 +1755,14 @@ def _named_unheld(
     state: ResolveState, shape: ShapeDraft, settled: SettledShape
 ) -> tuple[tuple[str, str], ...]:
     """The values of each draft on a property `shape` declares that no taxonomy value of
-    `shape` holds at all, which the question names for `shape`
+    `shape` has at all, which the question names for `shape`
     (`value_labels.named_values`), by property. A value is named when a qualifier match or
-    menu choice of the alternate's own settling (`settled`) covers it, or when the
-    question's words spell a name of it, under the labels the part holds with no read
+    menu choice of the alternate's settling (`settled`) covers it, or when the
+    question's words spell a name of it, under the labels available to the part without a graph read
     (`value_labels.held_value_labels`). Such a draft leaves its slot to the engine
     (`_held_drafts`), so the alternate would serve every value of the slot where the elected
     answer refuses on the named one (`region.unrealisable`). The alternate is dropped
-    (`_walk_plan`). A set the shape holds a value of binds that value, by membership, as on
+    (`_walk_plan`). A set the shape has a value of binds that value, by membership, as on
     the elected shape."""
     named: list[tuple[str, str]] = []
     for draft, unheld in _held_drafts(state, shape):
@@ -1781,14 +1780,13 @@ def _named_unheld(
 def _held_drafts(
     state: ResolveState, shape: ShapeDraft
 ) -> list[tuple[SlotBindingDraft, tuple[str, ...]]]:
-    """Each of the reply's drafts and stray drafts on a property `shape` declares, grounded
-    on `shape` (`bind.grounded_drafts`) with the values no taxonomy value of `shape` holds
-    left out, beside those values: the values grounding narrowed out of a set
-    (`SlotBindingDraft.narrowed_out`), or every value of a draft no taxonomy value applies
-    to (`bound_values.applies_value`), which leaves its slot to the engine. Both hold only
-    where sets narrow at grounding (`bind.narrows_at`). Elsewhere a value the population
-    lacks may still be held, so every draft stays as written and the alternate's walk
-    decides."""
+    """Each reply or stray draft on a property `shape` declares, grounded on `shape`
+    (`bind.grounded_drafts`), paired with values its taxonomy excludes: values grounding
+    narrowed out of a set (`SlotBindingDraft.narrowed_out`), or all values of a draft that
+    no taxonomy value can apply to (`bound_values.applies_value`), leaving the slot to the
+    engine. These cases occur only where sets narrow during grounding (`bind.narrows_at`).
+    Elsewhere, a population may lack a value without disproving it, so drafts stay as written
+    and the alternate's walk decides."""
     declared = {slot.property_dcid for slot in shape.slot_keys if slot.property_dcid}
     drafted = {draft.property_dcid for draft in state.reply_drafts}
     taxonomy = (shape.slot_taxonomy or {}) if narrows_at(shape) == "grounding" else {}
@@ -1824,7 +1822,7 @@ def _alternate_binder(state: ResolveState, index: int) -> Callable[[ShapeDraft],
     election (`_plan_alternates`), with the elected shape's axis and settled direction, a
     deliberate read of the elected reading, as a direction rival's places are the elected
     shape's. A debt total's recipient stays the recipient of a by-creditor alternate. A
-    stand-in's replayed election makes its own, as a fresh election does. The region record
+    stand-in's replayed election makes a separate assignment, as a fresh election does. The region record
     is the one the part as it stood on entry to the election settles for the shape asked
     for (`ResolveState.pre_election`, `place_roles.placed_roles`), so nothing is written."""
     rival = state.direction_rivals.get(index)
@@ -1845,10 +1843,10 @@ def _walk_plan(
     """What the walk of the alternate at `index`, offered as `shape`, reads, or `None` when
     it has no bindings to walk under.
 
-    A breakdown of the elected shape walks under its own bindings
+    A breakdown of the elected shape walks under its bindings
     (`ResolveState.breakdown_rivals`), and a registry twin of the elected reading, by the
     predicate that offers it through its twin members (`AlternateJudge.is_twin`,
-    `_offered_shapes`), under those of the StatVar it is offered as, its identity
+    `_offered_shapes`), under those of the `StatVar` it is offered as, its identity
     (`alternate_representative`, under `elected_has_data`). Each judges the whole totals
     its places offer under those bindings (`_judged_assignment`).
 
@@ -1876,9 +1874,9 @@ def _judged_assignment(
     state: ResolveState, index: int, shape: ShapeDraft, bindings: Sequence[SlotBindingDraft]
 ) -> PlaceAssignment:
     """The assignment the alternate at `index`, offered as `shape` and walked under
-    `bindings` of its own, is walked under: its places with the first whole total its shape
+    its `bindings`, is walked under: its places with the first whole total its shape
     offers on a side they leave unnamed (`place_roles.whole_total_candidates`) whose series
-    those bindings, named and in canonical form under that total's role keys, hold
+    those bindings, named and in canonical form under that total's role keys, stand
     (`candidates._served_alternate`, `place_roles.holds_whole_total`), else its places as
     bound (`state.alternate_place_roles`). A breakdown copy's bindings keep the elected
     shape's sampled claims, which select no series until the walk confirms them."""
@@ -1901,7 +1899,7 @@ def _start_alternate_walks(
     it is offered through (`_offered_shapes`), under the bindings and the assignment it is
     walked under (`_walk_plan`), on `_WALK_POOL`, and keep each in `state.alternate_walks`
     under its `_walk_key`. A walk already kept is not started again. With no walks to run
-    (`state.role_class_walks` is `None`) the election makes no request, so nothing is
+    (`state.role_class_walks` is `None`) the election does not make any request, so nothing is
     started and `_walk` elects in place."""
     if state.role_class_walks is None:
         return
@@ -1943,7 +1941,7 @@ async def _walk(
     query's places it answers under (`_walk_plan`), or `None` when it has no bindings to
     walk under or the walk drops it. The walk is the one `_start_alternate_walks` started,
     awaited however long it waits in `_WALK_POOL`'s queue, else one queued there now. With
-    no walks to run the election makes no request and runs in place."""
+    no walks to run the election does not make any request and runs in place."""
     plan = _walk_plan(state, index, shape, elected_has_data=elected_has_data)
     if plan is None:
         return None
@@ -1997,9 +1995,9 @@ async def _walked_alternates(
     The mint's walk can replace a role-bearing shape with a subject-only family, or the
     reverse, so the presence read, the place context and the probe places all belong to the
     shape this returns. Every alternate is walked, whether or not it declares a flow role,
-    so an offered shape lists the members its own resubmit serves. The walks run beside one
+    so an offered shape lists the members its resubmit serves. The walks run beside one
     another off the event loop. A shape keeps that assignment unless the election turns it
-    from role-bearing to subject-only or the reverse (`place_roles.bound_after_election`); a
+    from role-bearing to subject-only or the reverse (`place_roles.bound_after_election`). A
     shape whose new binding refuses is dropped.
     """
     await ready_alternate_plans(state)
@@ -2025,7 +2023,7 @@ def _start_alternates_presence_read(
     the elected shape's materialisation, and return it; `None` when none is needed or none
     was started.
 
-    A role-bearing elected shape on a query naming no place makes no presence read, so a
+    A role-bearing elected shape on a query naming no place does not make any presence read, so a
     subject-only alternate that passed the admission guards and the candidate budget
     (`plan`) has no read to ride. Every answer that reaches candidate admission needs this
     one, so it starts here, and admission awaits it (`_read_alternates_presence`). When the
@@ -2043,7 +2041,7 @@ def _start_alternates_presence_read(
 
 def _submit_alternates_read[T](read: Callable[..., T], /, **kwargs: object) -> Future[T] | None:
     """Submit `read(**kwargs)` to `_ALTERNATES_POOL` and return it, or return `None` when
-    every worker of the pool is busy. A read that stalls holds one of the pool's workers
+    every worker of the pool is busy. A read that stalls has one of the pool's workers
     until its source answers, and none of the default executor's, which required work runs
     on."""
     if not _ALTERNATES_SLOTS.acquire(blocking=False):
@@ -2069,7 +2067,7 @@ def _presence_after_listing(
 ) -> ConsultedPresence:
     """`read_default_presence`, taking Earth's countries from `listing` when the read knows
     no presence yet. The listing runs on another worker of the alternates' pool, so waiting
-    for it holds no worker it needs, and its failure is the read's."""
+    for it has no worker it needs, and its failure is the read's."""
     if known is None and listing is not None:
         known = listing.result()
     return read_default_presence(
@@ -2136,9 +2134,9 @@ async def _read_alternates_presence(
     """Read the presence the alternates in `shapes` need for their default scopes, and
     return the indices left without it, in order, each with the reason.
 
-    `shapes` holds each alternate by capped-shape index as the role-class election returned
+    `shapes` has each alternate by capped-shape index as the role-class election returned
     it, with its bindings and the places bound to that shape (`_walked_alternates`), so the
-    read covers the StatVars the alternate is probed through (`_group_stat_vars`). The read started beside a role-bearing
+    read covers the statistical variables the alternate is probed through (`_group_stat_vars`). The read started beside a role-bearing
     elected shape's materialisation (`state.alternates_presence`) is awaited first. Presence
     the request still lacks is read over those shapes and the rest of `group`, the shapes a
     widened search may add, on `_ALTERNATES_POOL`
@@ -2146,13 +2144,13 @@ async def _read_alternates_presence(
     series.
 
     The read is optional: it serves alternates only. One rule covers every way it can fail
-    to complete. With every worker of the pool busy it is not made (`no_capacity`); a
+    to complete. With every worker of the pool busy it is not made (`no_capacity`). A
     presence source that fails gives `upstream_error`, and one that times out `timed_out`.
     The failure is recorded on the pass (`state.alternates_presence_failure`), and the
     pass tries no other optional presence read after it, whichever alternates it would have
-    served; the UN System pass starts from a fresh state and reads its own upstream, so it
+    served; the UN System pass starts from a fresh state and reads its upstream, so it
     reads independently. Each alternate whose default scope the read would give is returned and
-    recorded in `state.unevaluated_alternates`; the pass's result states them
+    recorded in `state.unevaluated_alternates`. The pass's result states them
     (`alternates_unevaluated`) and stays out of the response cache.
     """
     takers = {i: taker for i, taker in shapes.items() if takes_default_scope(taker[0], taker[2])}
@@ -2213,7 +2211,7 @@ async def _phase_facet_requests(state: ResolveState) -> RegionResult | None:
     A part whose series code pins a unit (`SeriesCodeMembers.unit`) binds the unit facet to
     the pin (`_bind_code_unit`). Unit text whose stated members agree with the pin adds
     nothing (`_states_pin`), and unit text stating another currency or constant prices
-    refuses `source_code_not_held` with cause `unit`, since the code names its series in
+    refuses `source_code_not_held` with cause `unit`, since the code identifies its series in
     one unit and serves it as published.
     """
     pin = state.source_code.unit if state.source_code is not None else None
@@ -2244,7 +2242,7 @@ async def _phase_facet_requests(state: ResolveState) -> RegionResult | None:
                 llm_usage=state.var_usage,
                 unit_alternatives=unit_alternatives(unit_outcome),
             )
-            # A held code's part refuses `source_code_not_held` instead, which reads no unit.
+            # A stored code's part refuses `source_code_not_held` instead, which reads no unit.
             if refused.no_data_reason != "unit_not_resolved":
                 return refused
             return dataclasses.replace(refused, unit_bound_roles=bound_roles)
@@ -2310,10 +2308,10 @@ def _states_pin(outcome: BoundUnitRequest, pin: UnitPin, *, places: Sequence[str
 
     A stated currency matches a unit dcid when it is the pin's (`nominal_currency`: "in US
     dollars" states `CurrencyUSD`), and a role-shaped currency ("in local currency") matches
-    it when the loaded conversion catalogue names the pin's currency the national currency
+    it when the loaded conversion catalogue identifies the pin's currency the national currency
     of every place in `places`, the places the part names (NGDPD for the United States). A
     stated currency matches a national-currency pin as the role-shaped currency of the pin's
-    role, or as an ISO code the catalogue names the national currency of every place in
+    role, or as an ISO code the catalogue identifies the national currency of every place in
     `places` ("in Kenyan shillings" for Kenya). Reading the catalogue with none loaded raises
     a retryable `EngineInfraError`."""
     if outcome.prices != "current":
@@ -2331,7 +2329,7 @@ def _states_pin(outcome: BoundUnitRequest, pin: UnitPin, *, places: Sequence[str
 
 
 def _national_currency_of_each(currency: str | None, places: Sequence[str]) -> bool:
-    """Whether the loaded conversion catalogue names the ISO code `currency` the national
+    """Whether the loaded conversion catalogue identifies the ISO code `currency` the national
     currency of each of `places`, false for no places or no currency. With no catalogue
     loaded, raises a retryable `EngineInfraError`."""
     if currency is None or not places:
@@ -2347,7 +2345,7 @@ def _national_currency_of_each(currency: str | None, places: Sequence[str]) -> b
 
 def _bind_code_unit(state: ResolveState, pin: UnitPin) -> None:
     """Bind the part's unit facet to its series code's pin, served unconverted
-    (`source_code.pin_binding`). Every read of the part already holds the pin's facets
+    (`source_code.pin_binding`). Every read of the part already has the pin's facets
     (`pipeline._unit_hold`)."""
     state.code_unit = pin_binding(pin)
 
@@ -2370,13 +2368,13 @@ class _ElectedRead:
 def _cluster_hold(
     state: ResolveState, shape: ShapeDraft, target: PlaceContext | UnsettledPlace
 ) -> CurrencyHold | None:
-    """The hold the elected read takes when its StatVars form one twin cluster naming a
-    currency and the facets they hold at the part's places report it beside others
+    """The facets selected by the elected read when its statistical variables form one twin cluster naming a
+    currency and the facets they have at the part's places report it beside others
     (`facets.cluster_currency`), read before the answer is: every read of the answer then
     sees only facets in that currency, so its window gap, year span and coverage are that
     currency's. None when the request binds a unit or its series code pins one, for a
-    role-bearing shape, or places not yet bound. The hold keeps the cluster's members to
-    the currency and leaves any other StatVar the read reaches whole (`CurrencyHold`)."""
+    role-bearing shape, or places not yet bound. The read restricts cluster members to
+    the currency and leaves any other `StatVar` the read reaches whole (`CurrencyHold`)."""
     if (
         state.unit_request is not None
         or state.unit_facet_filter is not None
@@ -2407,7 +2405,7 @@ def _cluster_hold(
 def _materialise_task(state: ResolveState) -> asyncio.Task[_ElectedRead]:
     """Start materialising the elected shape over `state.bindings` off-thread
     (`_elected_read`), and return its read. A shape whose place sets are not decided
-    settles them on this read; any other shape is read in the context it was installed
+    settles them on this read. Any other shape is read in the context it was installed
     with."""
     unsettled = state.unsettled_place
     target = unsettled if unsettled is not None and not unsettled.decided else state.place
@@ -2437,14 +2435,14 @@ def _elected_read(
 
     A target whose place sets are unsettled settles them on this read
     (`place_context.settle_sets`): it is materialised at a set's node and, where the node
-    holds no data in the years asked for, at the set's members, from one facet read.
+    has no data in the years asked for, at the set's members, from one facet read.
 
     Each read elects its provider reading first, at the place it tries, and reads the
     composite the reading names within its population (`reading.ElectedReads`), so a part
     that settles on a composite is read once, as a resubmit of the composite reads it. The
-    read the sets settle on carries its own election, and the place it was read at stays as
+    read the sets settle on includes its election, and the place it was read at stays as
     the request named it: a total the composite binds on an axis the part leaves out enters
-    the read's entities alone (`reading.ReadBinding`). A twin cluster's currency holds the
+    the read's entities alone (`reading.ReadBinding`). A twin cluster's currency has the
     read's facets (`_cluster_hold`).
     """
 
@@ -2491,7 +2489,7 @@ def _elected_read(
 
 
 class _RelaxedPartRefused(Exception):
-    """No table serves the part under the bindings an unbinding leaves; `result` is its
+    """No table serves the part under the bindings an unbinding leaves. `result` is its
     refusal (`phase_election._settle_served_dataset`)."""
 
     def __init__(self, result: RegionResult) -> None:
@@ -2539,13 +2537,13 @@ def _narrowed_on_walked(
     role_keys: RoleKeys,
 ) -> tuple[list[SlotBindingDraft], WalkedMembers, dict[str, tuple[str, ...]]]:
     """`bindings` with each set of two or more values on a slot of `recalled`'s taxonomy
-    narrowed to the values a member of the family the walk settled holds
+    narrowed to values present in the family settled by the walk
     (`walked_shape.sv_arc_facts`, `bound_values.applies_value`), where one is and not all
     are, the walk keyed to the query binding those (`WalkedMembers.binding`), and the
     values removed by property. This is grounding's narrowing (`bind._narrowed_to_held`),
     which on a shape whose sets narrow on the walk (`bind.narrows_at`) leaves a set
-    as written, since a member the taxonomy lacks may hold the value. The walk read the set
-    as bound, so every member it settled holds a value left. The removed values ride on the
+    as written, since a member the taxonomy lacks may have the value. The walk read the set
+    as bound, so every member it settled has a value left. The removed values ride on the
     binding (`SlotBindingDraft.narrowed_out`)."""
     taxonomy = recalled.slot_taxonomy or {}
     constraints = [read_constraints(arcs) for arcs in (walked_shape.sv_arc_facts or {}).values()]
@@ -2584,7 +2582,7 @@ def _narrowed_on_walked(
 def _judge_sampled_claims(state: ResolveState, role_keys: RoleKeys) -> frozenset[str]:
     """The properties of the claims a recall sample alone backs
     (`phase_election.sampled_claims`) that the family the walk settled refutes, once each
-    claim it confirms is no longer marked sampled.
+    claim it confirms is not marked sampled.
 
     The walk read each claimed slot open (`phase_election.without_sampled_claims`), and its
     family (`ShapeDraft.sv_arc_facts` of the shape it settled) confirms a claim when every
@@ -2705,7 +2703,7 @@ async def _run_materialise_task(state: ResolveState) -> _MaterialiseOutcome:
 async def _cover_unbound(state: ResolveState) -> None:
     """Top `state.default_presence` up, off-thread, with the scopes the elected shape's
     resolve under `state.bindings` reads and the read made under its earlier bindings lacks
-    (`presence_covering`). Unbinding can widen a held shape's served members past the ones
+    (`presence_covering`). Unbinding can widen the served members of a catalogue-family shape past the ones
     that read covered. Nothing is read off a default scope."""
     presence = state.default_presence
     if presence is None or state.place.default_scope is None:
@@ -2732,8 +2730,8 @@ def _members_holding_bound_values(
     property `bound_values` binds, at a bound value, with their arcs.
 
     A qualifier variant measures the elected quantity only when it keeps the elected
-    bindings: nominal GDP beside inflation-adjusted GDP both hold
-    ``activitySource=GrossDomesticProduction``, and GNI at purchasing power parity holds
+    bindings: nominal GDP beside inflation-adjusted GDP both include
+    ``activitySource=GrossDomesticProduction``, and GNI at purchasing power parity includes
     another value. No bound value admits every member.
     """
     return {
@@ -2748,7 +2746,7 @@ def _stand_in_members(shape: ShapeDraft, bindings: Sequence[SlotBindingDraft]) -
     those asserting every property a binding the request named binds at a bound value
     (`_members_holding_bound_values`), and no value other than the one a value the request
     did not name binds (`sole_option_properties`). Such a value is the elected family's
-    own description of itself, so a member stating nothing on its property reads the same
+    description of itself, so a member stating nothing on its property reads the same
     quantity another way: the IDS gross national income states its income as
     ``economicActivityType`` beside the Atlas method's ``activitySource=GrossNationalIncome``."""
     unnamed = sole_option_properties(bindings)
@@ -2788,16 +2786,16 @@ def _stand_in_indices(state: ResolveState) -> list[int]:
 
 def _sibling_shapes_of(state: ResolveState) -> dict[int, ShapeDraft]:
     """Each re-election sibling (`state.reelection_siblings`) by capped-shape index, whole as
-    the menu recalled it, so its walk selects the members its own settled bindings select
+    the menu recalled it, so its walk selects the members its settled bindings select
     (`_walk_plan`), as a question electing it would, and none the elected bindings alone
     keep.
 
     A sibling spanning a ratio family's classes is first put on the class its query elects
     (`on_elected_ratio_class`), the query of its five-tuple under the elected bindings and
-    the role keys of its own place assignment (`state.alternate_place_roles`), so the class
+    the role keys of its place assignment (`state.alternate_place_roles`), so the class
     follows from the query and the index alone. A sibling whose roles cannot choose between
     the ratio and its twin is left out, as its walk would drop it
-    (`candidates.walk_alternate`). Its walk elects the class again under its own settled
+    (`candidates.walk_alternate`). Its walk elects the class again under its settled
     bindings (`alternate_plan`)."""
     bindings = without_sampled_claims(state.bindings)
     siblings: dict[int, ShapeDraft] = {}
@@ -2822,14 +2820,14 @@ async def _reelect_zero_observation_sibling(
     equivalent readings, then its measurement-qualifier siblings.
 
     Each stand-in's members are settled first by the mint's walk (`_walked_alternates`), so
-    one that answers lists the members its own resubmit serves, and
-    ``_materialise_alt_shapes`` then prewarms facets and resolves them. Each settles its own
-    place sets on its own read, for the shape the election returned (`_place_contexts`,
-    `place_context.settle_sets`), or takes the default scopes of its own StatVars when it is
+    one that answers lists the members its resubmit serves, and
+    ``_materialise_alt_shapes`` then prewarms facets and resolves them. Each settles independently
+    place sets on its read, for the shape the election returned (`_place_contexts`,
+    `place_context.settle_sets`), or takes the default scopes of its statistical variables when it is
     subject-only and the query names no place. The elected shape's presence read covers
     the scopes of the stand-ins' recalled members (`_phase_place_bindings`), so a read is
     made here only for a stand-in whose walk replaced its members, or for the members a mint
-    serves (`_group_stat_vars`) of one narrowed from a held family's members past its
+    serves (`_group_stat_vars`) of one narrowed from catalogue-family members past its
     recalled ones. Stand-ins with separate probe places are read concurrently, so their
     facet reads take one serial step between them.
 
@@ -2863,7 +2861,7 @@ async def _reelect_zero_observation_sibling(
     # to the shape it is answered through.
     _walked = await _walked_alternates(state, _sibling_shapes, elected_has_data=False)
     # A qualifier sibling stands in only as a reading of the elected shape's role class, as
-    # its walk elects it; an equivalent reading of the five-tuple stands in whatever its
+    # its walk elects it. An equivalent reading of the five-tuple stands in whatever its
     # role class.
     equivalents = frozenset(state.status_plan.equivalents)
     _walked = {
@@ -2881,7 +2879,7 @@ async def _reelect_zero_observation_sibling(
     by_scope: dict[tuple[str, ...] | None, list[tuple[int, _Alternate, UnsettledPlace]]] = {}
     for (i, walked), place in zip(_walked.items(), places, strict=True):
         try:
-            # Grouping decides nothing; the stand-in's own reading consults these scopes again.
+            # Grouping decides nothing. The stand-in's reading consults these scopes again.
             with recording_degraded_reads(detached=True):
                 scope = place.unread().probe_dcids
         except PlaceSetRefusedError:
@@ -2966,7 +2964,7 @@ async def _reelect_zero_observation_sibling(
         if isinstance(replayed, _ReplayLostRead):
             return mat_result
         if isinstance(replayed, str):
-            # The probe read data that the stand-in's own election does not. The two
+            # The probe read data that the stand-in's election does not. The two
             # disagree about one shape, so the elected shape's no-data result stands.
             logger.error(
                 "part %d: the stand-in at menu index %d read data on its probe, but its "
@@ -2993,7 +2991,7 @@ def _read_empty(
     """The menu indices this request read empty, for a stand-in's replayed election
     (`ResolveState.read_empty`): the elected shape, and each stand-in whose probe read
     (`readings`) completed with no data. A probe that lost or cut a read (`DegradedReads.reads`,
-    `DegradedReads.cut`) found no data on a partial read, which confirms no absence."""
+    `DegradedReads.cut`) did not find any data on a partial read, which confirms no absence."""
     with_data = frozenset(with_data)
     return frozenset(
         {
@@ -3022,15 +3020,15 @@ _REPLAY_REFUSALS: Final = (
 
 class _FacetReads:
     """The part's graph, keeping the facets each `observation_facets_batch` read returns for
-    each StatVar, place and date need, and passing every other call through. A view that
-    `serves` answers a read of pairs all held from what it holds, with no request, as the
+    each `StatVar`, place and date need, and passing every other call through. A view that
+    `serves` answers a read of pairs all cached from its earlier reads, with no request, as the
     live client's observation cache does (`dc_graph.GraphClient.observation_facets_batch`),
     and reads any other through the graph.
 
     A stand-in's probe reads through a view that keeps without serving: its first read is
     the facet prewarm, which warms the live cache for the read that follows. Its replayed
     election reads through the serving view (`served`), so its materialise read of the
-    stand-in's members at the places the probe read them makes no request."""
+    stand-in's members at the places the probe read them does not make any request."""
 
     def __init__(
         self,
@@ -3049,17 +3047,17 @@ class _FacetReads:
         return getattr(self._graph, name)
 
     def served(self) -> _FacetReads:
-        """A view of the same graph and held facets that serves held reads."""
+        """A view of the same graph and cached facets that serves cached reads."""
         return _FacetReads(self._graph, held=self._held, lock=self._lock, serves=True)
 
     def observation_facets_batch(
         self, stat_vars: list[str], entities: list[str], *args: Any, **kwargs: Any
     ) -> dict[str, dict[str, list[Facet]]]:
-        """`EngineGraphClient.observation_facets_batch`, served from the held facets when this
-        view serves and holds every pair, else read through the graph, with the arguments
-        given, and kept. The held facets are keyed on the date need the graph reads with:
-        the argument, or a block that forces full facets (`force_full_facets`), as the live
-        client keys its cache."""
+        """This `_FacetReads` view implements `EngineGraphClient.observation_facets_batch`.
+        Serve cached facets only when the view serves and every pair is cached.
+        Otherwise read through the graph, cache the returned facets, and return them.
+        Cache keys include whether the graph read needs dates, including when a block forces
+        full facets (`force_full_facets`), as in the live client's cache."""
         needs_dates = bool(args[0] if args else kwargs.get("needs_dates", False))
         needs_dates = needs_dates or _force_full_facets.get()
         pairs = [(needs_dates, sv, entity) for sv in stat_vars for entity in entities]
@@ -3095,7 +3093,8 @@ async def _replayed_election(
     shape, as a question electing it would, made as a fork of the part as it stood at election entry
     (`ResolveState.pre_election`) whose kept reply elects `index` (`elect_reply`), run through
     settlement, place binding, facet requests and the materialise read. The fork tries no stand-in
-    of its own, since `_phase_materialise` is not run on it, and emits no progress events. Returns
+    as a separate replay; `_phase_materialise` does not run on the part and the replay emits no
+    progress events. Returns
     the fork when its read has data, else why it does not answer: a phase refused, the election
     settled on another index, the read has no data, or the fork raised. Any error the fork raises
     leaves the elected shape's no-data result standing. A refusal a replay expects
@@ -3104,15 +3103,16 @@ async def _replayed_election(
     a deadline crossed inside the fork, is noted and returns `_ReplayLostRead`, so no cache stores
     the no-data answer a later request may answer with the stand-in's data.
 
-    The replay starts whatever the time left. The fork's materialise read is served from
-    what the stand-in's probe read (`facet_reads`), and its phases keep their own deadline
-    handling, so a stand-in whose probe found data is not thrown away for the clock alone.
+    The fork skips a recursive materialise phase and emits no progress events. Its
+    materialise read uses facets from the stand-in's probe (`facet_reads`); other phases
+    keep their deadline handling, so the clock alone does not discard a stand-in whose
+    probe found data.
 
-    The fork owns every read it starts: its member walks, its alternates' presence read
+    The fork starts and cleans up its reads: its member walks, its alternates' presence read
     and a listing of Earth's countries it started in the pass's `countries_listings`.
-    Every exit that returns no fork, cancellation included, cancels them
+    Every exit that does not return any fork, cancellation included, cancels them
     (`_cancel_fork_reads`). The fork records its lost reads and consulted scopes in a
-    record of its own: a fork that answers hands both to the part's (`attach`), and one
+    separate record: a fork that answers hands both to the part (`attach`), and one
     that does not its lost reads alone, as a reading the outcome passed over does
     (`degraded_reads.carry`).
 
@@ -3120,17 +3120,16 @@ async def _replayed_election(
     no house policy's move. This is the same grounding `bind.ground_bind_output` gives a
     reply electing it, which is what the replay harness takes as a fresh election of it.
 
-    `facet_reads` is the stand-in's probe's graph, which the fork's materialise read goes
-    through, so a read the probe made is served from what it returned (`_FacetReads`). The
-    fork reads through its own graph everywhere else and keeps it, so nothing a part that
-    adopts the fork holds reads through the view.
+    `_replayed_phases` temporarily swaps in `facet_reads` only for
+    `_run_materialise_task`, then restores `fork.graph` in a `finally` block. Other reads
+    use the fork's graph.
 
     The fork elects `index` outright (`ResolveState.replayed_index`,
     `phase_election._elected_index`), with no menu rank tie-break. The probe chose the
-    stand-in on its own read, and the rank would send the fork to the first shape stating
+    stand-in on its read, and the rank would send the fork to the first shape stating
     the same reading, which the probe read empty or never read.
 
-    `read_empty` holds the menu indices this request read empty (`ResolveState.read_empty`),
+    `read_empty` has the menu indices this request read empty (`ResolveState.read_empty`),
     the elected index alone by default, which the fork's status rule takes as confirmed
     absences (`_plan_status`)."""
     snapshot = state.pre_election
@@ -3176,7 +3175,7 @@ async def _replayed_phases(
 ) -> str | None:
     """Run `fork`'s election of `index` (`_replayed_election`) and return why it does not
     answer, or `None` when its read has data. Only the materialise read goes through
-    `facet_reads`, and the fork's own graph is back in place when this returns."""
+    `facet_reads`, and the fork's graph is back in place when this returns."""
     await elect_reply(fork, index)
     for phase in (_phase_settle, _phase_place_bindings, _phase_facet_requests):
         if (refused := await phase(fork)) is not None:
@@ -3198,11 +3197,11 @@ async def _replayed_phases(
 def _cancel_fork_reads(
     fork: ResolveState, state: ResolveState, *, held_listings: CountriesListings
 ) -> None:
-    """Cancel every read `fork` started that the part `state` does not hold, as the pass
-    does for its own when it ends (`pipeline._cancel_queued_reads`): its member walks, its
+    """Cancel every read `fork` started that the part `state` does not retain, as the pass
+    does for reads started by the pass when it ends (`pipeline._cancel_queued_reads`): member walks and
     alternates' presence read, its related-measures reads and a listing of Earth's countries
     it started in the pass's `countries_listings`, which goes back to the listings
-    `held_listings` names, those held when the fork began. A read still queued never runs,
+    the listing references saved in `held_listings` when the fork began. A read still queued never runs,
     and a running one finishes on its worker with its result dropped."""
     held_walks = {id(walk) for walk in state.alternate_walks.values()}
     for walk in fork.alternate_walks.values():
@@ -3227,9 +3226,9 @@ def _cancel_fork_reads(
 
 
 def _carry_readings(readings: Mapping[int, DegradedReads], *, compared: Iterable[int]) -> None:
-    """Carry each stand-in reading's record into the part's (`degraded_reads.carry`): every
+    """Include each stand-in reading's record into the part's (`degraded_reads.carry`): every
     lost read, and the scopes consulted by the readings at `compared`, those the outcome's
-    rule compared. A reading the rule never reached shaped no answer the reply holds."""
+    rule compared. A reading the rule never reached did not shape the final reply."""
     compared = frozenset(compared)
     for i, record in readings.items():
         carry(record, consulted=i in compared)
@@ -3287,7 +3286,7 @@ async def _phase_materialise(state: ResolveState) -> RegionResult | None:
 
     # Read the answer over the context its result settles: every later probe and the preview
     # bind a discovered scope's members, on the axis the scope reports, including origin-only
-    # scopes, or the default scope of the StatVars the answer serves.
+    # scopes, or the default scope of the statistical variables the answer serves.
     # The open axes narrow to those the elected members serve, and the shape declares their
     # roles.
     if isinstance(mat_result, Materialised):
@@ -3297,7 +3296,7 @@ async def _phase_materialise(state: ResolveState) -> RegionResult | None:
     # Preserve no-data precedence. ``no_matching_slice`` and ``variable_not_resolved`` win.
     # Otherwise an elected shape that does not serve the leg's quantity
     # (`quantity.serves_quantity`: an amount, or a share of GNI, for "aid per capita"; a
-    # dollar level for "debt to GDP ratio"; a share of GNI for "debt to GDP") outranks
+    # dollar level for "debt to GDP ratio". A share of GNI for "debt to GDP") outranks
     # ``no_observations`` or base-measure data.
     if not serves_leg_quantity(state, state.shape_draft):
         # Defer a place-less missing slice (no member asserts every bound value, so no
@@ -3359,7 +3358,7 @@ def note_denominator_unverified(
     """Warn `denominator_unverified` when `shape`, a shape the answer serves, is not
     checked against the denominator the question names (`quantity.check_denominator`):
     it states its base only in its name, or it divides by a base the quantity read
-    matched to none of the listed ones. The warning carries the `spec_id` of the spec
+    matched to none of the listed ones. The warning includes the `spec_id` of the spec
     `shape` answers through, definite or candidate."""
     named = state.named_denominator
     if named is not None and check_denominator(shape, named) == "unverified":
@@ -3379,7 +3378,7 @@ _SCHEMA_BASE_WORDS = {"person": "people", "area": "land area"}
 
 def _denominator_name(state: ResolveState, arc: str) -> str | None:
     """The name of the base `arc` divides by: words for a schema term, else the graph's
-    name for the StatVar (`state.denominator_reads`), `None` when the graph gives none."""
+    name for the `StatVar` (`state.denominator_reads`), `None` when the graph gives none."""
     if (kind := schema_denominator_kind(arc)) is not None:
         return _SCHEMA_BASE_WORDS.get(kind)
     read = state.denominator_reads.get(arc)
@@ -3390,7 +3389,7 @@ def denominator_unverified_warning(
     named: NamedDenominator, *, divides: bool, arc_name: str | None, spec_id: str | None
 ) -> Warning:
     """Describe an answer the search could not check against the denominator the question
-    names, `named`, quoting the question's own words for it. A series that `divides` by a
+    names, `named`, quoting the question's words for it. A series that `divides` by a
     stated base, `arc_name` when known, names that base beside them; any other series
     states no base, so only its name says whether it divides by the named one."""
     if divides:
@@ -3486,13 +3485,13 @@ async def _denominator_refusal(
     open_roles: Collection[RoleAxis] = (),
 ) -> RegionResult:
     """Refuse ``denominator_not_available`` with the elected shape as the flagged match,
-    naming the StatVars materialise elected (`mat_result`), else `members`, else every
+    naming the statistical variables materialise elected (`mat_result`), else `members`, else every
     confirmed member of the shape, its level reading as nearest_real (`_level_relaxation`),
     and the denominator the question named beside the one the flagged match divides by. The
     flagged match keeps the open axes materialise confirmed the elected members declare
     (`Materialised.open_axes`, `NoDataDraft.open_axes`), else `open_roles`, so "external debt per capita by
     every creditor in Kenya" flags a by-creditor reading. A shape with no level relaxation,
-    such as one that is already a level, carries no nearest_real: relaxing one of its
+    such as one that is already a level, has no nearest_real: relaxing one of its
     bindings would offer the reading the gate refused."""
     if isinstance(mat_result, (Materialised, NoDataDraft)):
         members = mat_result.sv_dcids
@@ -3519,9 +3518,9 @@ def _level_relaxation(state: ResolveState) -> tuple[ShapeDraft, Relaxation] | No
     """The level reading of the elected shape, the relaxation that drops its denominator: a
     recalled shape with the same population type, measured property, stat type and
     constraint properties, no denominator arc, and the same qualifier. A ratio states no
-    qualifier where its denominator carries the price basis (IDS's outstanding external
+    qualifier where its denominator includes the price basis (IDS's outstanding external
     debt as a share of GNI, beside the stock in current US dollars), so a ratio with no
-    qualifier reads the one level whose qualifier is the only one its levels hold. `None`
+    qualifier reads the one level whose qualifier is the only one available in its levels. `None`
     when the elected shape divides by nothing, or no recalled shape is its level."""
     elected = state.shape_draft
     denominator = elected.meas_denom_dcid
@@ -3570,16 +3569,17 @@ async def _nearest_real_for(
     one level reading of the elected shape (`_level_relaxation`).
 
     Each relaxation is probed in the original answer's place context and each suggestion is
-    read over its own (`SuggestionRead.place`): the preview binds the places the
-    suggestion's StatVars settle on, and a suggestion whose scope warning the shape in play
-    does not hold carries it stamped with its `spec_id`. Fetch observations for survivors
+    read over that place (`SuggestionRead.place`): the preview binds the places the
+    suggestion's statistical variables settle on. If the shape in play lacks the
+    suggestion's scope warning, include that warning stamped with the suggestion's
+    `spec_id`. Fetch observations for survivors
     only on the buffered path. Return ``None`` when no relaxation finds data.
 
     The probe runs under `nearest_real_budget_s` from here
-    (`degraded_reads.fail_open_reads`), so a slow or stalled graph holds the no-data answer
+    (`degraded_reads.fail_open_reads`), so a slow or stalled graph has the no-data answer
     for the budget at most. The probe notes each read it loses and answers without it.
-    When the budget runs out first, the answer carries no suggestions. Each suggestion's
-    preview runs after the probe, under a budget of its own (`_read_preview`), and a lost
+    When the budget runs out first, the answer has no suggestions. Each suggestion's
+    preview runs after the probe, under a separate budget (`_read_preview`), and a lost
     preview leaves its suggestion without observations.
     """
     probe: _NearestRealProbe | None = None
@@ -3701,7 +3701,7 @@ async def _read_preview(
     near_read: SuggestionRead,
     obs_entities: dict[str, list[str]],
 ) -> tuple[SpecObservations, Warning | None] | None:
-    """`near_spec`'s observations at `obs_entities`, read under their own fail-open budget
+    """`near_spec`'s observations at `obs_entities`, read under their fail-open budget
     (`fail_open_reads`, `fail_open_read_budget_s`), or `None` when the read is lost: the
     suggestion stands without its preview. A preview `_build_observations` omits as
     `observations_timed_out` is lost the same way, with its warning. Its read crossed a

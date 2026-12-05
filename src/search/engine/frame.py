@@ -14,7 +14,7 @@ operations, open roles and dropped phrases, and code readers state the unit phra
 sources. On `parsed`, the caller states all of them. The `dataset_resubmit` door resolves a
 posted identity without recall or bind and builds no frame.
 
-A field the question leaves unstated carries its default with `stated_by="default"`: the
+A field the question leaves unstated includes its default with `stated_by="default"`: the
 window reads every year, the statType is `measuredValue` unless a measure word states
 another, the form is a level, the price basis is the dataset's declared default reading,
 and each constraint slot takes its declared default (`FrameMeasure.slot_defaults`).

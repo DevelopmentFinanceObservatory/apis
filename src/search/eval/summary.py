@@ -6,12 +6,12 @@ then the checks base passed on a wrong answer, then what the change did to the c
 against base. ``single_text`` prints, case by case, every check that did not pass on every
 sample. ``single_markdown`` is its Markdown form for a job summary. All three read the
 report ``scripts/eval_paired.py`` writes. Both Markdown forms name the report's shard, and
-say so when the selection holds no eligible case.
+say so when the selection has no eligible case.
 
 ``pr_comment_markdown`` is the sticky PR comment: every shard's report joined by
 ``merge_reports``, a headline, the paired ``answer`` rate change from ``paired_delta``, and
 the cases that moved. ``python -m search.eval.summary pr-comment <dir>`` writes it from the
-downloaded shard artifacts.
+downloaded shard artefacts.
 """
 
 from __future__ import annotations
@@ -235,7 +235,7 @@ def _rounds(entry: Mapping[str, Any]) -> Iterator[Mapping[str, Any] | None]:
 
 
 def _detail(entry: Mapping[str, Any]) -> str:
-    """The entry's own detail when the driver wrote one, as for ``answer``, otherwise the
+    """The entry's detail when the driver wrote one, as for ``answer``, otherwise the
     first detail of a sample that did not pass, head samples first, a failed or unverifiable
     sample before an unreached or n/a one."""
     if detail := entry.get("detail"):
@@ -365,7 +365,7 @@ class Delta:
     ``b`` cases pass only on base, ``c`` only on head and ``both`` on both, out of ``n``
     comparable cases.
     ``delta``, ``low`` and ``high`` are fractions; ``low``-``high`` is the 95% interval.
-    ``p`` is the exact two-sided McNemar p-value on ``b`` and ``c``; the change is
+    ``p`` is the exact two-sided McNemar p-value on ``b`` and ``c``. The change is
     ``measurable`` when there is a discordant case and ``p`` is below 0.05.
     """
 
@@ -498,7 +498,7 @@ def pr_comment_markdown(
     Args:
         report: The merged report (``merge_reports``), or None when no shard wrote one.
         run_url: The workflow run, linked from the header.
-        shards: How many shards ran, for the artifact list in the footer.
+        shards: How many shards ran, for the artefact list in the footer.
         reasons: Shard number to ``head_crash``, ``infra`` or ``crash``, for every shard
             that could not judge, including those that wrote no report.
         base_name: The base branch's name, shown beside its commit.
@@ -569,7 +569,7 @@ def _render(view: _View, *, fold: bool) -> str:
         f"Commit {head_label} vs {base_label} · {_count(delta.n, 'comparable case')} · "
         f"[workflow run]({view.run_url})",
         "",
-        # A rate that is not judged gets no table; the sentence below says why.
+        # A rate that is not judged does not get any table. The sentence below says why.
         *(() if view.rate_problem else _rate_table(delta, base=base_label, head=head_label)),
         _rate_line(
             delta,
@@ -842,7 +842,7 @@ _MEANING = {
 
 def _rate_table(delta: Delta, *, base: str, head: str) -> list[str]:
     """Base against this PR on ``answer``, first sample on each side, over the comparable
-    cases; nothing when no case is comparable."""
+    cases. Nothing when no case is comparable."""
     if delta.n == 0:
         return []
     base_pass, head_pass = delta.both + delta.b, delta.both + delta.c
@@ -897,7 +897,7 @@ def _regressions(cases: Mapping[str, Any], ids: Sequence[str]) -> list[str]:
 
 
 def _fold(title: str, items: list[str], *, bodies: bool, note: str = "") -> list[str]:
-    """A collapsed list titled ``Title (count)note``; without ``bodies`` only that shows."""
+    """A collapsed list titled ``Title (count)note``. Without ``bodies`` only that shows."""
     if not items:
         return []
     heading = f"{title} ({len(items)}){note}"
@@ -915,7 +915,7 @@ def _fold(title: str, items: list[str], *, bodies: bool, note: str = "") -> list
 
 
 def _truncate(text: str, limit: int) -> str:
-    """Whole lines of ``text`` within ``limit`` characters, a pointer to the artifacts, and
+    """Whole lines of ``text`` within ``limit`` characters, a pointer to the artefacts, and
     any ``<details>`` the cut left open closed."""
     note = "\n_Cut here to fit GitHub's limit. The full lists are in the shard reports._\n"
     closing = "\n</details>\n"
@@ -1037,7 +1037,7 @@ def _not_judged_detail(case: Mapping[str, Any], check: str, entry: Mapping[str, 
 
 
 def _issue(case: Mapping[str, Any] | None) -> str:
-    """The known failure's issue as ``#N``, or a note that none is linked."""
+    """The known failure's issue as ``#N``, or a none is linked."""
     issue = case.get("known_failure_issue") if case else None
     return f"#{issue}" if issue else "no issue linked"
 
@@ -1048,7 +1048,7 @@ def _pp(fraction: float) -> str:
 
 
 def _short(ref: str) -> str:
-    """A full SHA cut to seven characters; any other ref as it is."""
+    """A full SHA cut to seven characters. Any other ref as it is."""
     return ref[:_SHORT_SHA] if _FULL_SHA.fullmatch(ref) else ref
 
 
@@ -1139,7 +1139,7 @@ def _pr_comment(args: argparse.Namespace) -> int:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Entry point: ``pr-comment`` writes the PR comment from the shard artifacts.
+    """Entry point: ``pr-comment`` writes the PR comment from the shard artefacts.
 
     Returns 0 when the comment was written, 2 on malformed input.
     """

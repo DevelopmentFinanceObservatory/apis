@@ -1,7 +1,7 @@
 """Confirm graph nodes before minting `GraphRef` values.
 
-Absent nodes raise `GroundingMiss`; transport and non-2xx failures propagate
-as `EngineInfraError`. Callers either drop missing dcids or return no data.
+Absent nodes raise `GroundingMiss`. Transport and non-2xx failures propagate
+as `EngineInfraError`. Callers either drop missing dcids or do not return any data.
 """
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ def graphref(dcid: str, *, graph: EngineGraphClient) -> GraphRef:
 def graphrefs(dcids: list[str], *, graph: EngineGraphClient) -> list[GraphRef]:
     """Confirm each dcid, dropping absent nodes and preserving input order.
 
-    `GroundingMiss` is ignored; `GraphInfraError` propagates as
+    `GroundingMiss` is ignored. `GraphInfraError` propagates as
     `EngineInfraError`.
     """
     result: list[GraphRef] = []

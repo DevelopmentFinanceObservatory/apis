@@ -1,8 +1,8 @@
-"""Every Spec a response carries, read from the raw body.
+"""Every Spec a response includes, read from the raw body.
 
-A definite part carries its spec, a candidates part each candidate, and a no-data part its
+A definite part includes its spec, a candidates part each candidate, and a no-data part its
 ``nearest_real`` suggestions, ``flagged_match`` and ``alternate_match``. Each spec may add
-``resolved.equivalent_readings``, whose twins carry no twins of their own. This is the set
+``resolved.equivalent_readings``, whose twins have no twins of their own. This is the set
 ``search.engine.envelope.iter_response_specs`` walks to build the envelope's skills map.
 """
 
@@ -28,7 +28,7 @@ class SpecView:
 
 
 def part_specs(part: PartView, ctx: ScoreContext, *, twins: bool = True) -> Iterator[SpecView]:
-    """The specs ``part`` carries, each followed by its equivalent readings when ``twins``."""
+    """The specs ``part`` includes, each followed by its equivalent readings when ``twins``."""
     at, pointer = PartView.path, f"/parts/{part.index}"
     found: list[SpecView | None] = []
     match part.status:

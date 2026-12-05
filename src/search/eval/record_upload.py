@@ -52,7 +52,7 @@ logger = logging.getLogger(__name__)
 
 
 class ObjectExistsError(RuntimeError):
-    """The bucket already holds an object an upload would create."""
+    """The bucket already has an object an upload would create."""
 
 
 class Blob(Protocol):
@@ -81,7 +81,7 @@ def upload_runs(*, bucket: Bucket, root: Path) -> list[str]:
 
     Raises:
         FileNotFoundError: ``root/apis-search`` does not exist.
-        ObjectExistsError: The bucket already holds an object the upload would create. The
+        ObjectExistsError: The bucket already has an object the upload would create. The
             run's later files, its manifest among them, are not uploaded.
     """
     created = []
@@ -106,7 +106,7 @@ def upload_runs(*, bucket: Bucket, root: Path) -> list[str]:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Upload the run records the arguments name and return 0; any error raises."""
+    """Upload the run records the arguments name and return 0. Any error raises."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--bucket", required=True, help="the eval runs bucket's name")
     parser.add_argument("root", type=Path, help="the records root (the nightly's --records)")

@@ -1,7 +1,7 @@
 """Validate a resubmitted identity.
 
 A posted identity passes the identity core before any door reads it, and Search doors
-refuse the `exact` binding, the pinned-StatVar arm and an identity binding more places than
+refuse the `exact` binding, the pinned-`StatVar` arm and an identity binding more places than
 a Spec holds. A composite provenance is read as the identity its option was set on
 (`composite_table_identity`). The resubmit and options doors share these checks.
 """
@@ -54,7 +54,7 @@ why `destination_unclassified`)."""
 def check_no_exact_bindings(identity: BaseIdentity, *, pointer: str) -> None:
     """Refuse the first `exact` slot binding at its JSON pointer.
 
-    Search readers do not handle this identity-core binding; only dataset
+    Search readers do not handle this identity-core binding. Only dataset
     readers do. Run this before core validation, which accepts `exact`.
     """
     for i, slot in enumerate(identity.slots):
@@ -76,9 +76,9 @@ def validate_edited_identity(identity: BaseIdentity, *, pointer: str = "/input/i
     (collapsed silently by a naive dict build rather than refused) chief
     among them. The posted identity must therefore pass the authoritative
     core before any door reads its shape, slots, entities, window, or
-    facets. `pointer` defaults to the resubmit path's own nested identity field;
-    a caller whose posted identity lives under a different wire shape (e.g.
-    options/resolve.py's `OptionsRequest.identity`) passes its own pointer,
+    facets. `pointer` defaults to the resubmit path's nested identity field.
+    a caller whose posted identity is under a different wire shape (e.g.
+    options/resolve.py's `OptionsRequest.identity`) passes its pointer,
     the same convention `check_described_arm` already follows.
 
     Refuses `exact_binding_unsupported` (501) first, ahead of the core
@@ -103,7 +103,7 @@ def open_requested_role(identity: BaseIdentity, *, role: str) -> BaseIdentity:
     twin of an IDS total. `identity` comes back unchanged when `role` names no flow axis
     (`observationAbout`) or when an `entities` key or an open role already names the axis.
     Keys match by axis (`dfo_platform.roles.role_key_axis`), since they keep the caller's
-    spelling. A population whose StatVars declare no role on the axis drops the open role
+    spelling. A population whose statistical variables declare no role on the axis drops the open role
     at election, so the door's role-target check still refuses it.
     """
     axis = role_key_axis(role)
@@ -157,7 +157,7 @@ def refuse_over_place_bound(
     (`SearchSettings.max_child_places`). Places count as distinct dcids per role, summed
     over the roles.
 
-    `pointer` is the door's own path to the identity's entity map. The refusal names the
+    `pointer` is the door's path to the identity's entity map. The refusal identifies the
     first role that exceeds the bound alone, and the whole entity map when only the sum
     does."""
     bound = settings().max_child_places
@@ -186,7 +186,7 @@ class TableRead:
     `populations` maps each `entities` key of `identity` that binds a population in place of
     names the caller posted (`code_index.composites.TableIdentity.populations`): a reader of
     the caller's names reads such a role as open within the population's members. `sides`
-    holds the population of each flow axis the composite reads on one side alone
+    has the population of each flow axis the composite reads on one side alone
     (`ComponentRecipe.destinations`), whether the posted identity names that axis, opens it
     or leaves it out, so an options read of the axis offers that side's destinations alone.
     Both are empty for an identity that binds no such composite."""
@@ -206,10 +206,10 @@ def composite_table_identity(
 
     Refuses a composite that reads a population of destinations that is unavailable, in the
     code index (`code_index.composites.PopulationUnavailable`) or in `coverage`, the
-    request's coverage snapshot, or the release's where the door holds none
+    request's coverage snapshot, or the release's where the door contains none
     (`code_index.composites.population_check`), with 422 `requested_option_unavailable`,
     cause `provider_not_offered`, the destinations `destination_side` cannot place, at `pointer`
-    joined with the provenance facet; the alternative names the dataset whose total ODA reads
+    joined with the provenance facet. The alternative names the dataset whose total ODA reads
     every destination (`_population_unavailable`), as a fresh search reads it then. Refuses a
     composite that reads one side of its destinations and is posted naming a destination off
     that side, an agency or the total spanning both sides, with 422
@@ -255,7 +255,7 @@ def _population_unavailable(
     """The refusal of composite `ref`, whose population of `unclassified.dataset`'s
     destinations is unavailable: the code index cannot place a destination on a side, so the
     composite is not offered (`provider_not_offered`, why `destination_unclassified`), and
-    the dataset's own total ODA, which reads every destination, is the alternative."""
+    the dataset's total ODA, which reads every destination, is the alternative."""
     dataset = unclassified.dataset
     label = index.datasets[dataset].label if dataset in index.datasets else dataset
     destinations = list(unclassified.destinations)
@@ -353,9 +353,9 @@ def check_described_arm(shape: IdentityShape, *, pointer: str = "/input/shape") 
     Search doors (a dataset_resubmit identity entry, options) resolve described
     asks only -- the pin arm is Datasets' statvar_set identity, never a Search
     input. `pointer` defaults to the resubmit path's identity shape
-    (`ResubmitIdentityPayload.identity.shape`); a caller whose posted value lives under a
+    (`ResubmitIdentityPayload.identity.shape`). A caller whose posted value is under a
     different wire shape (e.g. options/resolve.py's `OptionsRequest.identity.shape`)
-    passes its own pointer so the refusal lands where the client can act on it.
+    passes its pointer so the refusal lands where the client can act on it.
     """
     if isinstance(shape, IdentityShapePin):
         raise EngineInputError(
