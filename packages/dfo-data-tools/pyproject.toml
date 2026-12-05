@@ -78,7 +78,7 @@ generation = ["httpx>=0.28.1", "google-auth[requests]>=2.55"]
 # estimates with dc_sdmx's request planner, so `coverage` carries `sdmx`'s
 # own dependencies too.
 coverage = [
-    "numpy>=2.0",
+    "numpy>=2.5.5",
     "google-cloud-storage>=2.18",
     "google-cloud-bigquery>=3.27",
     "dfo-data-tools[sdmx]",
