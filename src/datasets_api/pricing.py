@@ -2,95 +2,94 @@
 byte.
 
 Every ask a holder makes of `ledger.ByteLedger` is a `Price` this module returns: the bytes the
-holder will hold at its peak, and the `PriceKind` that names the holder on the grant line
+holder will have at its peak, and the `PriceKind` that names the holder on the grant line
 (`admission.bounded_materialise_slot`). Each price is computed from what the records say (a
 version's recorded rows, a location's recorded size, the verbs of a tree) before the holder
 reads any frame byte, and each figure below was measured on Linux arm64 with the image's
 allocator settings (`MALLOC_MMAP_THRESHOLD_` and `MALLOC_TRIM_THRESHOLD_` at 131072). A price
 that passes the cap of its caller's class refuses `over_ceiling` before any reservation, as a
 `ledger.CapacityOverCeiling`, the type every capacity refusal takes, so no holder asks the
-ledger above a cap (`ledger.AskAboveCap`). A background caller is held to the
-outside class's cap here, and one whose price fits that cap but not its own declines at the
+ledger above a cap (`ledger.AskAboveCap`). A background caller is limited to the
+outside class's cap here, and one whose price fits that cap but not its declines at the
 reservation, since a foreground caller could run it.
 
 Every holder keeps seven rules:
 
 1. Every ask comes from this module, computed from records before the holder reads a frame
    byte.
-2. A reservation is the priced peak of one phase. A phase contains no wait except the store
+2. A reservation is the priced peak of one phase. A phase has no wait except the store
    reads and writes of its bytes and the fetches that produce them. Every ledger is bound, a
    task's one-holder ledger included.
 
    A render that writes a bare frame-layout Parquet file of a frame with no groupby reads its
    move facts in the same phase, and their summed read folds the frame again
-   (`render.check_summed_read`). Where it runs there, the render's price holds that fold
-   (`render_with_facts`): a fold's share a row and a group beside the render's own, decided
+   (`render.check_summed_read`). Where it runs there, the render's price has that fold
+   (`render_with_facts`): a fold's share a row and a group beside the render's row and group charges, decided
    once, when the render is priced. A render whose price with the fold would pass its caller's
-   own class cap (`own_class_cap`), so that no render declines for the fold, or whose records bound no more than one StatVar, is priced alone, and its file
-   defers the facts to the worker's refill, which reads them under a reservation of its own
+   class cap (`own_class_cap`), so that no render declines for the fold, or whose records bound no more than one `StatVar`, is priced alone, and its file
+   defers the facts to the worker's refill, which reads them under a separate reservation
    (`facts_refill`, `operations.move_facts_refill`). A render priced with the fold waits
    for the render's and the fold's bytes together, up to `DATASETS_MATERIALISE_WAIT_SECONDS`
    (30 s by default) or the request deadline, and answers 503 when they do not free in time,
    where the render priced alone might have been granted.
 3. Graph, client, record and lock waits sit between holders. A slot body returns a value that
-   references no frame and holds nothing the records written from it do not hold. The code
+   references no frame and returns only data recorded from that frame. The code
    after the slot reads the graph and reads and writes records. A holder never grows: nothing
-   opens a scope beside a reservation, and a slot entered while the context holds one raises
+   opens a scope beside a reservation, and a slot entered while the context has one raises
    (`admission.bounded_materialise_slot`).
 4. A capacity refusal propagates. It is never read as a comparison verdict.
-5. A serving path reads no frame to learn a fact a record can hold.
+5. A serving path reads no frame to learn a fact a record can have.
 6. A give-back never blocks, never raises into its caller and never runs ledger code inside
    ledger code (`ledger.ByteLedger`).
-7. Bytes handed over to a send are held by no holder (`ledger.Reservation.hand_over`). They
-   are a rendered response body and what its stream holds, never a frame. The code that holds
-   them reads no store, record or graph. The service bounds how long they are held: each
-   message waits at most `derived_send_stall_seconds`, and a release swap cuts the send off at
-   once (`doors.derived`).
+7. Sending a rendered response body keeps its bytes reserved without counting a holder
+   (`ledger.Reservation.hand_over`). A send uses only the body and stream bytes
+   and performs no store, record or graph reads. Each message can wait at most
+   `derived_send_stall_seconds`. A release swap cuts the send off at once (`doors.derived`).
 
 Rule 3 has these exceptions, and no others:
 
-- Materialisation's own SDMX and graph reads (`serve._materialise_scoped`), the empty-probe
+- Materialisation's SDMX and graph reads (`serve._materialise_scoped`), the empty-probe
   refusal checks included. They produce the rows the build charge prices and interleave with
   the fetch, so they cannot move.
 - Enrichment label reads inside `render.render_and_store`. The refs come from the frame being
   rendered, and every priced byte is live.
-- The observations preview's assembly, whose graph reads run under the series it keeps
-  (`doors.observations._snapshot_observations`, priced by `observations_retained_bytes`). It
-  shrinks to bytes that stay live, and nothing grows afterwards.
+- The observations preview releases its decoded frame and keeps a smaller reservation
+  for the retained observation groups through graph reads and assembly
+  (`doors.observations._snapshot_observations`, priced by `observations_retained_bytes`).
 
 The prices:
 
 - A build, rebuild or refresh reserves the build charge (`build`), which the row ceiling
   bounds, while it materialises and stores the canonical frame and statistics
-  (`serve.build_version`). It describes and records the version holding nothing, and a
+  (`serve.build_version`). It describes and records the version with nothing, and a
   rendering the call asks for renders from the stored frame as a head hit does.
 - A render from a stored frame reserves `STORED_RENDER_BASE_BYTES` and
   `STORED_RENDER_BYTES_PER_ROW` a recorded row, with `ARROW_FOLD_BYTES_PER_ROW` a row and
   `ARROW_FOLD_BYTES_PER_GROUP` a group for a fold, its groups bounded by the version's records
   (`groupby.recorded_fold_groups`) and one a row where they bound none, and a frame1 document
   at least its decode (`render`). A render whose file's move facts read the frame summed adds
-  that fold where the sum fits its caller's own class cap (`render_with_facts`), and the
+  that fold where the sum fits its caller's class cap (`render_with_facts`), and the
   worker's refill of those facts prices the file, the stored frame and the fold
   (`facts_refill`).
 - A comparison with a stored frame, by the publish door for a pair recorded without a frame
   hash and by an analysis run or verification for the pair it answers, reads that frame under
-  a reservation of its own, holding nothing else, priced on its links before it reads any
+  a separate reservation, with nothing else, priced on its links before it reads any
   (`stored_frame_compare`).
 - An analysis run reserves `ANALYSIS_BASE_BYTES`, the read of each root (`root_read_bytes`),
   an engine term of its root rows times its operator class's bytes a row, and a join term for
   each join over the most rows it writes (`join_output_rows`) (`analysis`). A verification
-  prices the same, each rendering it makes in memory at its own render price.
+  prices the same, each rendering it makes in memory at its render price.
 - A renewal reserves nothing: it copies its object server-side
   (`artifact_store.RenewingArtifactStore.renew`), so no frame byte enters the process.
 - An export's read of its file's shape reserves a per-format multiple of the file
   (`export_shape`), and a derived file render a per-format share a row at the most rows a
-  derived frame holds (`derived_render`).
+  derived frame has (`derived_render`).
 - An observations preview reserves a base, a share per recorded row and a share per recorded
-  series (`observations`), and shrinks to the series it keeps once the frame is freed
+  observation-group count (`observations`), then shrinks to the groups retained after freeing the frame
   (`observations_retained_bytes`).
 - A publish reserves `PUBLISH_BASE_BYTES` and `PUBLISH_BYTES_PER_BODY_BYTE` times its decoded
   body, and again for each byte its text takes a character past one (`publish`).
-- A serial maintenance task holds its one-holder ledger whole (`serial`).
+- A serial maintenance task has its one-holder ledger whole (`serial`).
 """
 
 from __future__ import annotations
@@ -150,10 +149,10 @@ def class_cap(ledger: ByteLedger | None, *, caller: CallerClass | None = None) -
 
 
 def class_cap(ledger: ByteLedger | None, *, caller: CallerClass | None = None) -> int | None:
-    """The most bytes a holder of `caller`, else of the caller in context, may hold, as a price
-    is checked against it: its class's cap, the outside class's for a background caller, whose
-    reservation declines past its own (`admission.bounded_materialise_slot`), `None` with no
-    ledger."""
+    """The most bytes a holder of `caller`, else of the caller in context, may reserve, as a price
+    is checked against it: its class's cap. Use the outside class cap when pricing a background caller. The reservation
+    still checks the background class limit (`admission.bounded_materialise_slot`). Return `None`
+    without a ledger."""
     if ledger is None:
         return None
     caller = caller_class() if caller is None else caller
@@ -161,10 +160,10 @@ def class_cap(ledger: ByteLedger | None, *, caller: CallerClass | None = None) -
 
 
 def own_class_cap(ledger: ByteLedger | None) -> int | None:
-    """The most bytes a reservation of the caller in context may take: its own class's cap, a
-    background caller's own included, past which its reservation declines
+    """The most bytes a reservation of the caller in context may take: its class's cap, a
+    background caller's included, past which its reservation declines
     (`admission.bounded_materialise_slot`). `None` with no ledger. An optional share of a price
-    is held to it, so the share never makes a reservation decline."""
+    is limited to it, so the share never makes a reservation decline."""
     if ledger is None:
         return None
     return ledger.cap(caller_class())
@@ -187,7 +186,7 @@ def build(build_charge: int) -> Price:
 
 
 def frame1_decode_bytes(location: StoredArtifactLocation) -> int:
-    """The bytes the decode of the frame1 document at `location` holds, the document included:
+    """The bytes the decode of the frame1 document at `location` uses, the document included:
     `STORED_RENDER_BASE_BYTES` and `FRAME1_DECODE_BYTES_PER_BYTE` a recorded byte."""
     return STORED_RENDER_BASE_BYTES + FRAME1_DECODE_BYTES_PER_BYTE * location.size_bytes
 
@@ -200,12 +199,12 @@ def stored_render_charge(
     fold_max_rows: int,
     groups: int | None = None,
 ) -> int:
-    """The bytes a render from the stored frame at `location` holds, priced from its recorded
+    """The bytes a render from the stored frame at `location` needs, priced from its recorded
     `rows` before it is read (`config.stored_render_bytes`): the render's base and share per
     row, and when the render `folds` it, a fold's share for at most `fold_max_rows` rows and
     for the `groups` groups the records bound it to keep (`groupby.recorded_fold_groups`), one
-    a row when `groups` is `None`. A frame1 document holds at least its decode
-    (`frame1_decode_bytes`): its decode's transient objects are freed before the render holds
+    a row when `groups` is `None`. A frame1 document has at least its decode
+    (`frame1_decode_bytes`): its decode's transient objects are freed before the render has
     its rows, so the larger of the two is its peak."""
     charge = stored_render_bytes(rows, folds=folds, fold_max_rows=fold_max_rows, groups=groups)
     if location.media_type == FRAME1_MEDIA_TYPE:
@@ -264,7 +263,7 @@ def facts_fold_bytes(rows: int, *, fold_max_rows: int, groups: int | None) -> in
 
 @dataclass(frozen=True)
 class RenderAsk:
-    """A render's price, and whether it holds the fold of its file's move facts' summed read
+    """A render's price, and whether it has the fold of its file's move facts' summed read
     (`render_with_facts`), so the render runs that read in place of deferring it."""
 
     price: Price
@@ -285,8 +284,8 @@ def render_with_facts(
     """A render's price (`render`) and, when `facts_fold` says its file's move facts read the
     frame summed, the fold of that read added (`facts_fold_bytes`, its groups bounded by
     `facts_groups`). The fold is added only when the frame's `rows` are within the fold ceiling
-    `fold_max_rows` and the sum fits the cap of the caller's own class (`own_class_cap`), the
-    bytes its reservation may take, a background caller's own cap included; otherwise the
+    `fold_max_rows` and the sum fits the cap of the caller's class (`own_class_cap`), the
+    bytes its reservation may take, a background caller's cap included; otherwise the
     render is priced alone and `sums_facts` is false, so the file defers its facts to the
     worker's refill. No render declines for its facts' fold. This is
     the one place the decision is made.
@@ -321,13 +320,13 @@ def facts_refill(
 ) -> Price:
     """The worker's refill of a file's move facts (`operations.move_facts_refill`), priced
     before it reads a byte: the file's recorded `file_bytes`, the stored frame it reads at
-    `rows` recorded rows held as a render from it holds it (`stored_render_charge`), at the
+    `rows` recorded rows priced as for a render (`stored_render_charge`), at the
     dearest of the `copies` the read may request, and the summed read's fold
     (`facts_fold_bytes`), its groups bounded by `groups`, one a row when `None`. A render that
-    sums its facts asks the same beside its own file (`render_with_facts`).
+    sums its facts asks the same beside its file (`render_with_facts`).
 
     Raises:
-        CapacityOverCeiling: `bytes`, past the caller's own class cap (`own_class_cap`), which
+        CapacityOverCeiling: `bytes`, past the caller's class cap (`own_class_cap`), which
             its reservation would decline.
     """
     frame = max(
@@ -346,7 +345,7 @@ def facts_refill(
 
 def stored_frame_read_bytes(location: StoredArtifactLocation, *, rows: int) -> int:
     """The bytes a read of the stored frame at `location`, of `rows` rows, into a `Frame`
-    holds: a frame1 document's decode, the document included, priced on its recorded size
+    uses: a frame1 document's decode, the document included, priced on its recorded size
     (`frame1_decode_bytes`), else a render of `rows` rows (`config.stored_render_bytes`), the
     object included."""
     if location.media_type == FRAME1_MEDIA_TYPE:
@@ -360,9 +359,9 @@ def stored_frame_compare(
     """A read of a pair's stored frame to hash it, as the publish door compares a pair recorded
     without a frame hash (`render.linked_stored_frame`), where `copies` are the links the read
     may request: the pair's canonical frames and its frame1 documents within the decode bound.
-    It holds `STORED_RENDER_BASE_BYTES`, and at most the read of one copy
+    It has `STORED_RENDER_BASE_BYTES`, and at most the read of one copy
     (`stored_frame_read_bytes`) at the pair's recorded `rows` beside the recorded size of each
-    other copy, which a copy that does not decode may leave held while the next is read.
+    other copy, which a copy that skips decoding may keep in memory while the next is read.
 
     Raises:
         CapacityOverCeiling: `bytes`, past the cap of the caller's class (`class_cap`).
@@ -396,7 +395,7 @@ def stat_var_read(
 
 
 def root_read_bytes(location: StoredArtifactLocation | None, *, rows: int) -> int:
-    """The bytes an analysis root of `rows` recorded rows holds once read: a stored frame read
+    """The bytes an analysis root of `rows` recorded rows has once read: a stored frame read
     (`stored_frame_read_bytes`), a frame1 document at the larger of its decode and its rows,
     and a root with no stored frame located, read from a file or a rendering, by its rows."""
     by_rows = stored_render_bytes(rows, folds=False, fold_max_rows=0)
@@ -437,24 +436,24 @@ VERB_CLASSES: dict[Verb, OperatorClass] = {
 }
 _PER_PERIOD_ROW_GROWING = frozenset({Verb.RANK})
 
-# Bytes a root row a row-growing verb holds above its roots: the worst measured, 1,704
+# Bytes a root row a row-growing verb uses above its roots: the worst measured, 1,704
 # (`share_of`, 1,000,000 entities), times 1.25.
 ROW_GROWING_BYTES_PER_ROW = 2_130
-# Bytes a root row a reducer holds above its roots: the worst measured, 660 (`growth`, high
+# Bytes a root row a reducer uses above its roots: the worst measured, 660 (`growth`, high
 # cardinality), times 1.25.
 REDUCER_BYTES_PER_ROW = 825
-# Bytes a root row a reducer holds over roots whose groups are few (`LOW_CARDINALITY_GROUPS`):
+# Bytes a root row a reducer uses when its roots have few groups (`LOW_CARDINALITY_GROUPS`):
 # the worst measured at 200 entities, 403 (`filter`, 250,000 rows), times 1.25.
 LOW_CARDINALITY_REDUCER_BYTES_PER_ROW = 504
 # The most groups a root may record and still price as low cardinality: its roles' member
-# counts multiplied, times its StatVars (`ResolvedRoot.groups`). The low-cardinality cases
-# measured held 200 reporters and up to 400 counterparts, 80,000 pairs, with one StatVar.
+# counts multiplied, times its statistical variables (`ResolvedRoot.groups`). The low-cardinality cases
+# measured had 200 reporters and up to 400 counterparts, 80,000 pairs, with one `StatVar`.
 LOW_CARDINALITY_GROUPS = 80_000
-# Bytes a join holds per output row, beside its roots: the worst measured, 1,399 a row of its
+# Bytes a join uses per output row, beside its roots: the worst measured, 1,399 a row of its
 # 2 x 250,000-row output, times 1.25. A join writes at most `join_output_rows` rows.
 JOIN_BYTES_PER_OUTPUT_ROW = 1_750
-# What a run holds beside its roots and the engine: the store of its output, written a row
-# group at a time, and its digest, as a render from a stored frame holds them.
+# What a run has beside its roots and the engine: the store of its output, written a row
+# group at a time, and its digest, as a render from a stored frame has them.
 ANALYSIS_BASE_BYTES = STORED_RENDER_BASE_BYTES
 
 
@@ -466,7 +465,7 @@ _YEARS_DIMENSION = "years"
 @dataclass(frozen=True)
 class Step:
     """One verb of a tree, as pricing reads it: the verb, whether it keeps periods apart, and
-    the most rows each of its inputs holds as records bound them (`input_rows`), `None` for
+    the maximum recorded row count for each input (`input_rows`), `None` for
     an input they do not bound. Only a join's inputs are read (`join_output_rows`)."""
 
     verb: Verb
@@ -483,7 +482,7 @@ def operator_class(step: Step) -> OperatorClass:
 
 @dataclass(frozen=True)
 class RootRead:
-    """One root a run reads: its recorded `rows`, the bytes it holds once read (`held`), and
+    """One root a run reads: its recorded `rows`, its bytes in memory once read (`held`), and
     the groups its records bound (`groups`), `None` where they bound none."""
 
     rows: int
@@ -494,7 +493,7 @@ class RootRead:
 def recorded_groups(dimensions: Iterable[tuple[str, int]], *, stat_vars: int | None) -> int | None:
     """The most groups a version's records bound: the member count of each coverage dimension
     but `years` (`manifest_models.CoverageDimension`), multiplied, times its `stat_vars`
-    StatVars as its records bound them (`groupby.recorded_stat_var_bound`), `None` where they
+    statistical variables as its records bound them (`groupby.recorded_stat_var_bound`), `None` where they
     bound none."""
     if stat_vars is None:
         return None
@@ -506,9 +505,9 @@ def recorded_groups(dimensions: Iterable[tuple[str, int]], *, stat_vars: int | N
 
 
 def engine_bytes_per_row(steps: Iterable[Step], roots: Sequence[RootRead]) -> int:
-    """The bytes a root row the tree's verbs hold above its roots: the row-growing figure when
+    """Extra bytes per root row used by the tree's verbs: the row-growing figure when
     any verb grows rows, else the reducer figure, low when every root records at most
-    `LOW_CARDINALITY_GROUPS` groups. A tree of no verb holds none."""
+    `LOW_CARDINALITY_GROUPS` groups. A tree of no verb has none."""
     classes = {operator_class(step) for step in steps}
     if not classes:
         return 0
@@ -522,7 +521,7 @@ def engine_bytes_per_row(steps: Iterable[Step], roots: Sequence[RootRead]) -> in
 
 
 def join_output_rows(step: Step, *, max_join_rows: int) -> int:
-    """The most rows the join `step` writes, from the rows its inputs hold (`Step.input_rows`).
+    """The most rows the join `step` writes, from the row counts of its inputs (`Step.input_rows`).
 
     The engine's join (`dfo_analysis_engine.engine.join.run_join`) is an inner join, its only
     kind, on the join keys and `time_period`. It refuses `JoinAmbiguousKeyError` when a key
@@ -538,7 +537,7 @@ def join_output_rows(step: Step, *, max_join_rows: int) -> int:
 
 
 def analysis_bytes(*, roots: Sequence[RootRead], steps: Sequence[Step], max_join_rows: int) -> int:
-    """The bytes a run over `roots` of `steps` holds: `ANALYSIS_BASE_BYTES`, each root's read,
+    """The bytes a run over `roots` of `steps` needs: `ANALYSIS_BASE_BYTES`, each root's read,
     the engine term (the root rows times `engine_bytes_per_row`) and, for each join,
     `JOIN_BYTES_PER_OUTPUT_ROW` times the most rows it writes (`join_output_rows`)."""
     rows = sum(root.rows for root in roots)
@@ -606,9 +605,9 @@ def analysis_rows_fitting(
 
 # --- Exports -------------------------------------------------------------------------------------
 
-# Peak bytes `exports.file_shape` holds per byte of the file it reads, the file included, by
+# Peak bytes `exports.file_shape` uses per byte of the file it reads, the file included, by
 # format and whether it is a zip bundle: the most measured over files of 50,000, 100,000 and
-# 250,000 rows, times 1.25. A CSV streams, so it holds about the file; a bundle's xlsx or
+# 250,000 rows, times 1.25. A CSV streams, so memory use is close to the file size; a bundle's xlsx or
 # Parquet member is unzipped whole beside the bundle. Each figure here and below is the peak
 # resident growth of one case in a fresh interpreter on Linux arm64 with the image's
 # allocator settings (`MALLOC_MMAP_THRESHOLD_` and `MALLOC_TRIM_THRESHOLD_` at 131072).
@@ -620,8 +619,8 @@ EXPORT_SHAPE_BYTES_PER_FILE_BYTE: dict[tuple[str, bool], float] = {
     ("parquet", False): 1.11,
     ("parquet", True): 2.38,
 }
-# What an export's shape read holds beside its file: none measured above the file, kept as
-# margin for the reader's own buffers.
+# What an export's shape read has beside its file: none measured above the file, kept as
+# margin for the reader's buffers.
 EXPORT_SHAPE_BASE_BYTES = 16 * 2**20
 
 
@@ -641,9 +640,9 @@ def export_shape(size_bytes: int, *, format: str, bundle: bool, ledger: ByteLedg
     return Price(held, PriceKind.export_shape)
 
 
-# Peak bytes a derived file render holds per row of the derived frame it reads, the stored
+# Peak bytes a derived file render has per row of the derived frame it reads, the stored
 # frame, its decode and the file included, by format and whether it is a zip bundle: the
-# render of a 250,000-row frame, the most a derived frame holds, over its rows, times 1.25.
+# render of a 250,000-row frame, the most a derived frame has, over its rows, times 1.25.
 # Smaller frames peaked higher a row, up to 1,687 bytes at 50,000 rows, but far below this
 # price's total.
 DERIVED_RENDER_BYTES_PER_ROW: dict[tuple[str, bool], int] = {
@@ -659,7 +658,7 @@ DERIVED_RENDER_BYTES_PER_ROW: dict[tuple[str, bool], int] = {
 def derived_render(*, format: str, bundle: bool, max_rows: int, ledger: ByteLedger | None) -> Price:
     """A derived file render in `format`, alone or in a bundle (`derived.render_derived_file`,
     `derived.restore_frame_file`): the format's bytes a row (`DERIVED_RENDER_BYTES_PER_ROW`) at
-    `max_rows`, the most rows a derived frame holds (`doors.publish.PUBLISH_MAX_ROWS`), since a
+    `max_rows`, the most rows a derived frame has (`doors.publish.PUBLISH_MAX_ROWS`), since a
     derived version records no row count.
 
     Raises:
@@ -674,16 +673,16 @@ def derived_render(*, format: str, bundle: bool, max_rows: int, ledger: ByteLedg
 
 # --- Observations --------------------------------------------------------------------------------
 
-# What an observations preview holds as it decodes a stored frame to Python objects and groups
-# its rows into series (`doors.observations._load_series_reads`): a base, a share per recorded
-# row and a share per series. Measured over canonical frames of 250,000, 1,000,000 and
-# 2,000,000 rows in series of 25 points and of 1 point, the preview peaked at 183, 419 and 711
+# The memory an observations preview uses as it decodes a stored frame to Python objects and groups
+# its rows into observation groups (`doors.observations._load_series_reads`): a base, a share per recorded
+# row and a share per observation group. Measured over canonical frames of 250,000, 1,000,000 and
+# 2,000,000 rows grouped into 25-point and 1-point sequences, the preview peaked at 183, 419 and 711
 # MB and at 417, 1,410 and 2,704 MB, which a base of 127 MB, 251 bytes a row and 1,043 bytes a
-# series fit. The shares are those times 1.25.
+# groups fit. The shares are those times 1.25.
 OBSERVATIONS_BASE_BYTES = 128 * 2**20
 OBSERVATIONS_BYTES_PER_ROW = 315
 OBSERVATIONS_BYTES_PER_SERIES = 1_305
-# Bytes the series a preview keeps hold once its frame is freed, per point and per series
+# Bytes the retained observation groups use after the preview frees the frame, per point and per observation group
 # (`search.observations.SeriesRead`): 89 and 705 measured with `tracemalloc` over the same
 # frames, times 1.25.
 OBSERVATIONS_RETAINED_BYTES_PER_POINT = 112
@@ -692,7 +691,7 @@ OBSERVATIONS_RETAINED_BYTES_PER_SERIES = 882
 
 def observations_bytes(rows: int, *, series: int | None) -> int:
     """The bytes a preview of a stored frame of `rows` recorded rows in `series` recorded
-    series holds, every row its own series where the version records no count."""
+    observation group has, one group per row when the version records no count."""
     return (
         OBSERVATIONS_BASE_BYTES
         + OBSERVATIONS_BYTES_PER_ROW * rows
@@ -701,7 +700,7 @@ def observations_bytes(rows: int, *, series: int | None) -> int:
 
 
 def observations_rows_fitting(cap: int, *, points_per_series: float) -> int:
-    """The most recorded rows a preview of series of `points_per_series` points fits within
+    """The most recorded rows a preview whose groups contain `points_per_series` points each fits within
     `cap` (`observations_bytes`), 0 when none does."""
     per_row = OBSERVATIONS_BYTES_PER_ROW + OBSERVATIONS_BYTES_PER_SERIES / max(
         1.0, points_per_series
@@ -717,12 +716,12 @@ def observations(
     ledger: ByteLedger | None,
 ) -> Price:
     """An observations preview of the stored frame at `location`, of `rows` recorded rows in
-    `series` recorded series (`observations_bytes`), a frame1 document at least its decode
+    `series` recorded observation groups (`observations_bytes`), a frame1 document at least its decode
     (`frame1_decode_bytes`).
 
     Raises:
         CapacityOverCeiling: `rows`, past the cap of the caller's class (`class_cap`), with the
-            most rows a preview of series of that length fits as its cap.
+            most rows that fit in a preview with groups of that length.
     """
     held = observations_bytes(rows, series=series)
     if location.media_type == FRAME1_MEDIA_TYPE:
@@ -743,7 +742,7 @@ def observations(
 
 
 def observations_retained_bytes(*, points: int, series: int) -> int:
-    """The bytes `series` series of `points` points in all hold once decoded, the frame freed:
+    """The bytes for `series` observation groups with `points` points in total, after freeing the decoded frame:
     what a preview keeps through its graph reads for labels."""
     return (
         OBSERVATIONS_RETAINED_BYTES_PER_POINT * points
@@ -756,7 +755,7 @@ def observations_retained_bytes(*, points: int, series: int) -> int:
 # What a publish reserves on the byte ledger: `PUBLISH_BASE_BYTES` and
 # `PUBLISH_BYTES_PER_BODY_BYTE` times its decoded body (`publish_charge`). Measured through the
 # publish door in a fresh process on Linux with the image's allocator settings, the larger of a
-# publish whose rows each start a series and one of the same bytes in series of 50 periods
+# publish whose rows each start an observation group and one of the same bytes in groups of 50 periods
 # peaked above the idle process at 26.9 MiB at 10,000 rows of 70 bytes, 88.0 MiB at 100,000
 # rows of 72 bytes, 194.9 MiB at 250,000 rows of 73 bytes, 184.7 MiB at 250,000 rows of 132
 # bytes, and 721.5 MiB at 240,000 rows of 532 bytes (121.8 MiB). Bodies past 30 MiB peak at 5.5
@@ -773,7 +772,7 @@ PUBLISH_BYTES_PER_BODY_BYTE = 6
 
 
 def publish_charge(decoded_bytes: int, *, text_bytes_per_byte: int = 1) -> int:
-    """The bytes a publish of `decoded_bytes` decoded body bytes holds: `PUBLISH_BASE_BYTES`
+    """The bytes a publish of `decoded_bytes` decoded body bytes uses: `PUBLISH_BASE_BYTES`
     and `PUBLISH_BYTES_PER_BODY_BYTE` times its size, and the bytes its decoded text takes
     past one a body byte, when it takes `text_bytes_per_byte` a body byte."""
     per_byte = PUBLISH_BYTES_PER_BODY_BYTE + text_bytes_per_byte - 1
@@ -793,9 +792,9 @@ def publish(decoded_bytes: int, *, text_bytes_per_byte: int) -> Price:
 
 
 def serial(ledger: ByteLedger) -> Price:
-    """What a maintenance task that runs one recipe at a time holds on its own one-holder
+    """What a maintenance task that runs one recipe at a time reserves on its single-holder
     ledger (`ledger.ByteLedger.single`): all of it. The task bounds its memory by running
-    serially, and the ledger only marks the context as holding."""
+    serially, and the ledger only marks the context as having a reservation."""
     return Price(ledger.budget, PriceKind.serial)
 
 

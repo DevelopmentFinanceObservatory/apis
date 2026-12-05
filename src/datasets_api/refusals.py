@@ -1,6 +1,6 @@
 """Render a Datasets refusal, `classify_datasets_refusal`.
 
-A refusal renders from its own attributes (`dfo_platform.problem.classify_refusal`), with two
+A refusal renders from its attributes (`dfo_platform.problem.classify_refusal`), with two
 materialisation exceptions apart. Conversion refusals render through `conversion_errors`, since
 their `cause` is a bare code. A `MixedGrainError` is a fault on this side, which
 `datasets_api.failures` maps. Every door classifies refusals through this one function, so the

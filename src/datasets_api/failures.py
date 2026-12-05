@@ -1,7 +1,7 @@
-"""Classify the store, graph, SDMX, artifact and frame failures a Datasets door meets that are not
+"""Classify the store, graph, SDMX, artefact and frame failures a Datasets door meets that are not
 refusals. A retry may clear them, or they are faults on this side.
 
-Each `_Failure` row names its classes, the code and detail the problem carries, whether a retry
+Each `_Failure` row identifies its classes, the code and detail the problem includes, whether a retry
 can clear it, and the line it logs, if any. A failure maps by its most specific class, so a row
 for a subclass outranks its base's whatever the order. The rows read as the mint words them.
 Classifying logs nothing: each problem names its line (`ProblemSpec.log`), which the request
@@ -158,7 +158,7 @@ def _record_conflict(exc: ArtifactRecordConflictError) -> ProblemSpec:
 
 
 def _mixed_grain(exc: MixedGrainError) -> ProblemSpec:
-    # A facet stating no observation period dated its rows at two grains. The problem carries
+    # A facet stating no observation period dated its rows at two grains. The problem includes
     # the catch-all's code and no detail.
     return ProblemSpec(
         registered_status("internal_error"),
@@ -171,7 +171,7 @@ def _mixed_grain(exc: MixedGrainError) -> ProblemSpec:
 
 def _inventory_failed(exc: ArtifactInventoryError) -> ProblemSpec:
     # A failed write orphans the uploaded bytes and logs the reconciliation marker. A failed
-    # lookup carries no bucket or object.
+    # lookup has no bucket or object.
     if exc.bucket is None or exc.object_name is None:
         log = "artifact inventory lookup failed"
         return _Failure((), "service_unavailable", _LOOKUP_FAILED, True, log).classify(exc)
@@ -187,7 +187,7 @@ def _inventory_failed(exc: ArtifactInventoryError) -> ProblemSpec:
 
 def _variable_breadth_unread(exc: VariableBreadthUnreadError) -> ProblemSpec:
     # A mint stores its election, so it refuses rather than record the facet the unit's name
-    # would pick. A retry reads a transient failure again; a defect would fail alike.
+    # would pick. A retry reads a transient failure again. A defect would fail alike.
     if not exc.transient:
         spec = _Failure((), "internal_error", "{exc}", retryable=False).classify(exc)
         return spec._replace(

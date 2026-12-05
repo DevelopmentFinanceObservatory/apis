@@ -2,26 +2,26 @@
 Data Package. The party-totals cut, decode, groupby, selection, enrichment, and pivot run before
 the writer, in that order. Selection, enrichment and pivot preserve the version's
 `content_version`. A cut that leaves rows out (`options.without_party_totals`,
-`datasets_api.party_totals`) and a groupby collapse to a frame of its own each mint a version of
-their own (`DerivedVersion`); a groupby over a cut frame sums the rows the cut kept.
+`datasets_api.party_totals`) and a groupby collapse to a frame of its each mint a version of
+their separate versions (`DerivedVersion`). A groupby over a cut frame sums the rows the cut kept.
 
 Decode runs first and adds `stat_var_{code_system}` columns, so selection and pivot can name them.
 `options.columns` resolves a token to a real or decoded column first, then to an enabled
 `{entity_column}_{field}` enrichment (for example `recipient_iso3`). Table and decoded columns
-select; a list that names none keeps every default column and only adds the enrichments. Unknown
+select. A list that names none keeps every default column and only adds the enrichments. Unknown
 tokens list the parseable qualified tokens as `alternatives`.
 
-Decoded `stat_var_<code_system>` cells hold code dcids (`datasets_api.decode`). Long (unpivoted)
+Decoded `stat_var_<code_system>` cells have code dcids (`datasets_api.decode`). Long (unpivoted)
 output is written in the layout `materialise.projection` defines: each decoded
 `stat_var_<code_system>` column becomes a `<code_system>` code column and a `<code_system>_label`
-column holding the code's `code_index` label, each entity, `measurementMethod` and `provenance` gets
+column with the code's `code_index` label, each entity, `measurementMethod` and `provenance` gets
 a `_label` name column (and `stat_var` one when no axis decodes), `unit` splits into `unit`,
 `unit_label`, `currency`, `price_basis` and `base_year`, enrichments sit beside their entity, the
 order is fixed whatever order `columns` names, and `status` is left out. Names are cited source
 labels, else graph names read per chunk within the render's deadline (`_LongLayout`). A missing name
 or a failed or late read leaves the cell empty and adds `enrichment_unavailable`. A failed read also
-links the artifact as incomplete (`incomplete_rendering`). `measurementMethod_label` holds only a
-name that differs from the method's dcid and raises no warning. A selection keeps every decoded
+links the artefact as incomplete (`incomplete_rendering`). `measurementMethod_label` has only a
+name that differs from the method's dcid and does not raise any warning. A selection keeps every decoded
 column unless it names some, and `status` and `<role>_label` tokens are accepted and ignored.
 Requests, pivot output, frames and collapse frames keep the grammar names, and so does a bare
 parquet file requested with `options.layout = "frame"` (`FRAME_LAYOUT`), which is written as
@@ -36,9 +36,9 @@ frame layout write the machine cells instead, each only when a token asks for it
 otherwise).
 
 A long CSV or XLSX keeps total rows out of its main table (`_TotalRows`). A row is a total when a
-role that can hold a total (`datasets_api.output_options.movable_totals_roles`, the rule the
-options document's `long_layout_totals` reads) holds a party the code index declares a `total`,
-whole or not. A role bound to one entity makes no total row, and residuals and private parties
+role that can have a total (`datasets_api.output_options.movable_totals_roles`, the rule the
+options document's `long_layout_totals` reads) has a party the code index declares a `total`,
+whole or not. A role bound to one entity does not make any total row, and residuals and private parties
 stay with the parties. A bundle's CSV writes the totals as a second data file
 (`data/<slug>-totals.csv`), an XLSX on a second sheet (`totals`), and a bare CSV leaves them
 out. Parquet, pivot output and the frame layout keep every row.
@@ -51,7 +51,7 @@ Every mint also streams the version's canonical frame to the store
 Presentation, the observations door and every later rendering of the version read
 (`servable_frame_location`). Every writer reads its input in 8,192-row slices cut the same way
 from any chunking (`_reslice_chunks`), so a rendering made from the stored frame has the bytes of
-one made from the fresh frame. Series statistics are stored separately from the requested
+one made from the fresh frame. Observation-group statistics are stored separately from the requested
 rendering.
 """
 
@@ -354,15 +354,15 @@ class GroupbyCollapseRendering:
     code axis as a string grain column. `role_columns` names the frame's roles, each kept code
     axis's column included. It is independent of selected columns, pivot, and format.
     `frame_sha256` is the hash of `frame`. `content_version` is the version `frame` is: minted
-    from that hash alone, or the base version's own token when `frame` is the base frame
+    from that hash alone, or the base version's token when `frame` is the base frame
     (`render_and_store`).
-    `contributing_member_count` counts distinct StatVars with rows that a `groupby.codes`
+    `contributing_member_count` counts distinct statistical variables with rows that a `groupby.codes`
     selection keeps, every one with no selection. Callers use it to warn about sums. `adds` says
-    whether the collapse added those StatVars together (`groupby.adds_stat_vars`); a re-key
-    that keeps each StatVar in a tuple of its own adds none. `summed_reporters` counts the
+    whether the collapse added those statistical variables together (`groupby.adds_stat_vars`). A re-key
+    that keeps each `StatVar` in a tuple of its adds none. `summed_reporters` counts the
     reporting organisations of the totals adding the rows of two or more of them, 0 when none
     does (`groupby.ReporterCheck.summed_reporters`), the count the `reporters_summed` warning
-    states. `framed_reporters` counts the reporting organisations whose rows the frame holds
+    states. `framed_reporters` counts the reporting organisations whose rows the frame has
     (`groupby.ReporterCheck.framed_reporters`), the count the `reporters_combined` warning
     states. Both are 0 for a frame of a dataset declaring no overlap."""
 
@@ -396,7 +396,7 @@ def entity_roles(role_columns: Sequence[str]) -> tuple[str, ...]:
 
 @dataclass(frozen=True)
 class ReshapeResult:
-    """Carries the reshaped table, warnings, and optional collapse frame. `warning_order`
+    """Includes the reshaped table, warnings, and optional collapse frame. `warning_order`
     records decode-then-enrichment order for merging chunk warnings."""
 
     table: Table
@@ -407,17 +407,17 @@ class ReshapeResult:
 
 @dataclass(frozen=True)
 class DerivedVersion:
-    """A version a rendering mints of its own, beside the version of the frame it read: a
+    """A version minted by the rendering, separate from the version it read: a
     `groupby` collapse's frame, the frame `without_party_totals` cut (`datasets_api.party_totals`),
     or a collapse of the cut frame. `frame_chunks` returns a fresh pass over its frame, whose
     role columns are `role_columns`. `rows` counts its rows and `distinct` the distinct values of
     each coverage dimension the cut changed, empty for a collapse of an uncut frame.
     `frame_sha256` hashes the frame and `content_version` is minted from that hash alone.
     `summed` is set when the frame is a collapse, which sums the definition's variables.
-    `party_totals_left_out` holds the trace entries of the totals the cut left out
+    `party_totals_left_out` has the trace entries of the totals the cut left out
     (`PartyTotalsCut.trace_entries`), empty when none. `adds` says whether a collapse added
-    StatVars together (`GroupbyCollapseRendering.adds`). `groupby` is the groupby that summed a
-    collapse, whose `codes` select the StatVars it adds, `None` for a cut alone.
+    statistical variables together (`GroupbyCollapseRendering.adds`). `groupby` is the groupby that summed a
+    collapse, whose `codes` select the statistical variables it adds, `None` for a cut alone.
     `reporters_summed` says a total of a collapse adds the rows of two or more reporting
     organisations (`GroupbyCollapseRendering.reporters_summed`), never for a cut alone."""
 
@@ -499,10 +499,10 @@ def _unselectable_codes(
     listed: Sequence[str], *, code_system: str, depth: int | None, code_index: CodeIndex
 ) -> list[str]:
     """The entries of `listed`, a `groupby.codes` list on `code_system`, that no row of the
-    rendering can hold, so they would select nothing: each that is no dcid of a `code_system`
+    rendering can contain, so they would select nothing: each that is no dcid of a `code_system`
     code in `code_index` (a publisher code, a label, a `dcid:`-prefixed dcid), and, with a
     `levels` `depth`, each code below that depth, which the roll-up rewrites to its ancestor
-    (`groupby.roll_up_levels`). A code shallower than the depth keeps its own dcid, so it
+    (`groupby.roll_up_levels`). A code shallower than the depth keeps its dcid, so it
     stays selectable."""
     unselectable: list[str] = []
     for code in listed:
@@ -522,7 +522,7 @@ def _column_cap(format: str) -> int:
 
 def _enrichment_refs(table: Table, *, enrichments: Sequence[tuple[str, str]]) -> tuple[str, ...]:
     """The distinct string cell values, first-seen order, that `enrichments`'
-    entity columns carry on `table`. This is the ref set `EnrichmentLookup
+    entity columns continue `table`. This is the ref set `EnrichmentLookup
     .lookup` needs, collected once across every requested entity column,
     since two requests naming the same entity column share one ref set.
     """
@@ -543,7 +543,7 @@ def _groupby_population(
     resolved_stat_var_refs: Iterable[str],
     lookup: Mapping[str, Mapping[str, str]],
 ) -> tuple[tuple[str, ...], frozenset[tuple[object, ...]]]:
-    """Projects each resolved StatVar to `(stat_var, decoded values...)` for groupby population
+    """Projects each resolved `StatVar` to `(stat_var, decoded values...)` for groupby population
     checks. It uses the same decode lookup as the table. `refuse_decode_gaps` must run first because
     this function indexes every requested code system directly."""
     columns = (_STAT_VAR_COLUMN, *(f"{_STAT_VAR_COLUMN}_{cs}" for cs in decoded_code_systems))
@@ -592,7 +592,7 @@ def _reslice_chunks(chunks: Iterable[Frame]) -> Iterator[Table]:
 class _FrameSlice(ArrowRows):
     """A slice of a canonical frame: its Arrow `table`, and the tuple rows `Frame.rows` gives
     built on first read of `rows`. A decoded slice (`_decode_in_arrow`) is an `ArrowRows` that
-    holds more than a frame's columns, so it is no `_FrameSlice`."""
+    has more than a frame's columns, so it is no `_FrameSlice`."""
 
 
 def _frame_rows(columns: tuple[str, ...], table: pa.Table) -> Table:
@@ -603,7 +603,7 @@ def _frame_rows(columns: tuple[str, ...], table: pa.Table) -> Table:
 class FoldPastCeiling(CapacityOverCeiling):
     """`over_ceiling` (`rows`) for a frame past the rows a groupby that sums it may fold
     (`refuse_past_fold_ceiling`). The ceiling is the process's `groupby_fold_max_rows`, derived
-    from the bytes its outside class may hold (`config.fold_rows_fitting`), or the operations
+    from the bytes its outside class may reserve (`config.fold_rows_fitting`), or the operations
     worker's, so another instance can fold what this one refuses: it is a refusal for capacity,
     and a comparison records no verdict from it (`ledger.CapacityOverCeiling`). It answers as
     every `OverCeilingError` does."""
@@ -633,7 +633,7 @@ class Frame1PastDecodeBound(CapacityOverCeiling):
 
 
 def refuse_frame1_past_decode_bound(location: StoredArtifactLocation, *, max_bytes: int) -> None:
-    """Raises `Frame1PastDecodeBound` (`bytes`) when `location` holds a frame1 document past
+    """Raises `Frame1PastDecodeBound` (`bytes`) when `location` has a frame1 document past
     `max_bytes` (`config.Frame1DecodeSettings.frame1_decode_max_bytes`), on its recorded size,
     before its object is requested. A canonical frame passes: its rows are bounded where they
     are read."""
@@ -651,12 +651,12 @@ def refuse_frame1_past_decode_bound(location: StoredArtifactLocation, *, max_byt
 
 
 def _within_fold_ceiling(chunks: Iterable[Table], *, cap: int) -> Iterator[Table]:
-    """`chunks` in order, raising `FoldPastCeiling` (`rows`) at the chunk that carries the
+    """`chunks` in order, raising `FoldPastCeiling` (`rows`) at the chunk that includes the
     frame past `cap`. A frame whose row count is known refuses before it is read
     (`_reshape_stream`), so this check stands behind it for a frame read with no count. The
     collapse codes each slice as it arrives and checks nothing until the last has
     (`groupby_codes.collapse_codes`), so on such a frame the refusal comes at the slice that
-    crosses `cap`, before every refusal of the collapse, and the fold holds the codes of the
+    crosses `cap`, before every refusal of the collapse, and the fold has the codes of the
     slices before it alone."""
     rows = 0
     for chunk in chunks:
@@ -688,7 +688,7 @@ def _known_frame_rows(
 
 @dataclass(frozen=True)
 class _GroupbyOutcome:
-    """Carries the groupby table, pending decode plan, warnings, and optional collapse
+    """Includes the groupby table, pending decode plan, warnings, and optional collapse
     frame."""
 
     table: Table
@@ -716,7 +716,7 @@ def member_coverage(
     identity: Mapping[str, object],
     code_index: CodeIndex,
 ) -> MemberCoverage | None:
-    """The release coverage a collapse of `identity`'s frame reads an absent member's series
+    """The release coverage a collapse of `identity`'s frame reads an absent member's observation groups
     from (`groupby.MemberCoverage`): `index`, read only when a total misses a member, scoped
     to the member provenances `identity` pins (`adapter.provenance_pin`). A composite
     identity pins no member, so it reads every member. None without `index`."""
@@ -754,40 +754,40 @@ def _reshape_groupby_collapse(
     """Collapses `stat_var` then each requested axis. With `selection`, a `groupby.codes`
     selection on axes the frame decodes, a sum checks the groups it sums. `provenance_refs`
     and the rows' `provenance` cells name datasets. Every row of a declared dataset's member
-    provenances carries the dataset's id (`materialise.columnar.dataset_cells`), so a total
-    over rows of several members carries that id. The checks before the folds read every row: provenance disagreement, decode gaps (which refuse a level
-    roll-up's missing ancestor), StatVar collision and, for a spliced composite's components,
-    a StatVar no one component serves or a cell holding rows of two components
+    provenances includes the dataset's id (`materialise.columnar.dataset_cells`), so a total
+    over rows of several members includes that id. The checks before the folds read every row: provenance disagreement, decode gaps (which refuse a level
+    roll-up's missing ancestor), `StatVar` collision and, for a spliced composite's components,
+    a `StatVar` no one component serves or a cell with rows of two components
     (`groupby.SpliceCheck.refuse_structure`), so they refuse as the same render without a
     selection does. A sum written as a frame-layout file (`frame_layout`) refuses after the
     decode-gap check when it is no grammar frame, with `components` as
-    `groupby.yields_grammar_frame` reads it (`groupby.refuse_frameless_sum`). A splice's own missing-member check
+    `groupby.yields_grammar_frame` reads it (`groupby.refuse_frameless_sum`). A splice's missing-member check
     (`groupby.SpliceCheck.refuse_missing`) runs after the `stat_var` fold's preconditions, on
     the whole-table and streamed paths alike. Then only the rows whose `stat_var_<axis>` cell is
     a selected code reach the folds (`_selected_table_rows`), so a fold precondition
     (facet homogeneity, missing members, a finite total, the expected population, a unique
     grain) reads the selected groups alone, and a fault in a group the selection leaves out
     refuses nothing. Each kept axis is a key of every sum, so a selected group's rows and total
-    are those of the same group without a selection. The contributors are the selected StatVars
-    with rows, so the collapse counts and adds only what its rows hold.
+    are those of the same group without a selection. The contributors are the selected statistical variables
+    with rows, so the collapse counts and adds only what its rows have.
 
     Frame slices (`frame_chunks`) fold through `materialise.groupby_codes.collapse_codes`, which
     runs these checks in this order over integer codes and gives the outputs, totals and
-    refusals of the folds over the frame held as rows. With `check_only` the collapse stops once
+    refusals of the folds over the frame had as rows. With `check_only` the collapse stops once
     that fold passes and returns it (`_Collapsed.checked`), building no output; it needs frame
-    slices and ends by `deadline`, the move facts' own. Its caller's reservation prices it
+    slices and ends by the move-facts `deadline`. Its caller's reservation prices it
     (`check_summed_read`).
 
     With `grammar_frame`, it restores `stat_var` on every row and builds a frame whose roles are
     `entity_columns` plus the `stat_var_{code_system}` column of each `kept` axis. That frame leaves out the column of each
     decoded axis the sum does not collapse (`groupby.unsummed_axes`), which `grammar_frame`
-    holds to one value. A member with no rows counts as zero when the frame's dataset declares
+    is constrained to one value. A member with no rows counts as zero when the frame's dataset declares
     it (`absent_member_reads_zero`). A dataset declaring `members_report_overlapping_accounts`
-    reads it as zero only in the years the member provenance filing its series holds, as the
+    reads it as zero only in the years the member provenance filing its observation group has, as the
     release's coverage records both (`member_coverage`,
     `groupby.ReporterCheck.refuse_unknown_absence`), and a total of rows two or more of its
     reporting organisations filed raises `reporters_summed` (`groupby.ReporterCheck`), and a
-    frame holding rows two or more of them filed, with no such total, raises
+    frame with rows two or more of them filed, with no such total, raises
     `reporters_combined` (`reporter_warnings`). Appends
     decode, streaming and reporter warnings to `warnings` and returns any unconsumed decode
     plan. A grammar frame requires `subject_id` unless one member
@@ -919,7 +919,7 @@ def _reshape_groupby_collapse(
                 index=code_index,
                 composite=composite,
             ),
-            # A check-only fold is the move facts', which end by their own deadline.
+            # A check-only fold is the move facts', which end by their deadline.
             deadline=deadline if check_only else None,
             clock=_monotonic,
         )
@@ -958,8 +958,8 @@ def _reshape_groupby_collapse(
         contributors = contributing_dcids(current)
         if selection is not None:
             current = _selected_table_rows(current, selection)
-        # A spliced cell holds one component's members, so every fold reads the others'
-        # absence there as no row, and `splice` checks the holding component's members.
+        # A spliced cell has one component's members, so every fold reads the others'
+        # absence there as no row, and `splice` checks the members of the component that supplies the cell.
         missing_reads_zero = missing_declared_as_zero or splice is not None
         remaining_columns = population_columns
         collapsed = cast(ReshapeTable, current)
@@ -983,7 +983,7 @@ def _reshape_groupby_collapse(
                 ),
             )
             if axis_index == 0 and splice is not None:
-                # After the fold's own preconditions, as the streamed fold checks it.
+                # After the fold's preconditions, as the streamed fold checks it.
                 splice.refuse_missing()
             if axis_index == 0 and reporters is not None:
                 reporters.refuse_unknown_absence()
@@ -1026,7 +1026,7 @@ def _reshape_groupby_collapse(
                 "sole-contributor full collapse is the only one that does not need it"
             )
         stat_var_ref = f"{_STAT_VAR_REF_PREFIX}{subject_id}"
-    # A grammar frame holds each unsummed axis to one value, so its column describes the
+    # A grammar frame constrains each unsummed axis to one value, so its column describes the
     # family and the frame leaves it out.
     left_out = {_STATUS_COLUMN} | {
         f"{_STAT_VAR_COLUMN}_{code_system}"
@@ -1056,8 +1056,8 @@ def _reshape_groupby_collapse(
 
 def reporter_warnings(*, summed: int, framed: int) -> list[MaterialisationWarning]:
     """The reporter warning of a collapse whose totals adding two or more reporting
-    organisations name `summed` of them and whose frame holds the rows of `framed`:
-    `reporters_summed` when a total adds two or more, which already says the frame holds
+    organisations name `summed` of them and whose frame has the rows of `framed`:
+    `reporters_summed` when a total adds two or more, which already says the frame has
     several, else `reporters_combined` when the frame sets two or more side by side, else
     none. Each states its count in `reporting_organisation_count`."""
     if summed >= 2:
@@ -1217,7 +1217,7 @@ def _decoded_selection(
 
     Raises:
         QueryOptionsInvalid: A `codes` axis this frame does not decode, at
-            `/options/groupby/codes/<axis>`. Its rows hold no code to select on, so the
+            `/options/groupby/codes/<axis>`. Its rows have no code to select on, so the
             selection would keep every row, which a caller could not tell from a selection
             that held.
     """
@@ -1251,13 +1251,13 @@ def _reshape_groupby(
     """Applies `groupby` when options and `code_index` are set. Otherwise inputs pass through.
     Unknown `by` axes fail before frame classification. The collapse set is the frame's decoded,
     declared-summable axes absent from `by`. `groupby.levels` first rewrites each level axis's
-    decoded codes to their depth ancestors' dcids (`groupby.roll_up_levels`); a code above the
-    depth keeps its own. A `by` that leaves out `stat_var` and keeps every decoded summable axis
-    collapses `stat_var` alone, each kept tuple holding one StatVar, so the frame is keyed by
+    decoded codes to their depth ancestors' dcids (`groupby.roll_up_levels`). A code above the
+    depth keeps its original identifier. A `by` that leaves out `stat_var` and keeps every decoded summable axis
+    collapses `stat_var` alone, each kept tuple with one `StatVar`, so the frame is keyed by
     the kept axes under one `stat_var` as any other sum's is (`groupby.rekeys_stat_vars`).
 
-    For a collapse or a level roll-up, decode includes resolved StatVars with zero rows. It checks
-    decode gaps, StatVar collisions, and provenance agreement before summing each axis in order,
+    For a collapse or a level roll-up, decode includes resolved statistical variables with zero rows. It checks
+    decode gaps, `StatVar` collisions, and provenance agreement before summing each axis in order,
     with `stat_var` first. Each sum uses its expected population and the source's
     absent-observation rule. Naming `stat_var` and all decoded axes in `by` with no level is a
     no-op. With no
@@ -1265,12 +1265,12 @@ def _reshape_groupby(
     `RollupNotSummableError`.
 
     `frame_chunks` streams the `stat_var` collapse over all input rows. Later axes use the reduced
-    output. The streamed path preserves whole-table refusal order. When every unsummed axis holds
+    output. The streamed path preserves whole-table refusal order. When every unsummed axis has
     one value (`groupby.yields_grammar_frame`), the sum becomes a grammar frame: `stat_var` is
     the sole contributor's dcid on a full collapse and `dcid:{subject_id}` otherwise, and each
     kept code axis is a role column. A grammar frame requires `subject_id`
     unless it is a sole contributor's full collapse.
-    The frame gets a version from its own content. A sole-contributor full collapse leaves the
+    The frame gets a version from its content. A sole-contributor full collapse leaves the
     frame unchanged and so shares the base version.
 
     With `check_only` a collapse of frame slices runs its checks and returns its fold
@@ -1313,7 +1313,7 @@ def _reshape_groupby(
     )
     if not sums:
         # A family rollup needs a decoded summable axis. `current` is the raw table here, so
-        # `contributing_dcids` counts its StatVars. A sum checks its sources and StatVars as
+        # `contributing_dcids` counts its statistical variables. A sum checks its sources and statistical variables as
         # it collapses (`_reshape_groupby_collapse`).
         refuse_groupby_stat_vars(
             contributing_dcids(current),
@@ -1328,7 +1328,7 @@ def _reshape_groupby(
         decoded_code_systems=decoded_code_systems,
         declarations=code_index.declarations,
     )
-    # A stacked composite's components are added and a spliced one's spliced; either collapse
+    # A stacked composite's components are added and a spliced one's spliced. Either collapse
     # runs the loop below.
     components = sums_components(
         by=options.groupby.by, composite=frame_composite
@@ -1403,7 +1403,7 @@ def _reshape_select_pivot_enrich(
     tokens are accepted and ignored there, as are the party field tokens and `<role>_kind`,
     which its `<role>_kind` column answers, and a selection naming `<role>_label` keeps `<role>`.
     A frame-layout request (`FRAME_LAYOUT`) is not long output: its selection is the list as
-    parsed, as for pivot output, plus each attribute column the frame holds
+    parsed, as for pivot output, plus each attribute column the frame has
     (`classify_columns(...).attribute_columns`, its `reporting_organisation`), so an analysis
     step over the file can count the reporting organisations it adds.
 
@@ -1609,7 +1609,7 @@ def _decode_in_arrow(
     the rows, a ref the lookup gives nothing for an empty cell. The result's rows, warnings and
     refusals are those `decode_columns` gives, and the writers read it without building a row.
 
-    `None` leaves the decode to `decode_columns` where the Arrow table cannot hold its output:
+    `None` leaves the decode to `decode_columns` where the Arrow table cannot have its output:
     a decoded name that repeats a column, a table whose columns are not `table.columns`, or an
     entity column that is not plain text.
 
@@ -1626,7 +1626,7 @@ def _decode_in_arrow(
         refs = arrow.column(entity_column)
         if not pa.types.is_string(refs.type):
             return None
-        # A null ref takes a dictionary entry of its own, which `lookup_cell` reads as a miss.
+        # A null ref takes a separate dictionary entry, which `lookup_cell` reads as a miss.
         encoded = cast(
             pa.DictionaryArray, refs.combine_chunks().dictionary_encode(null_encoding="encode")
         )
@@ -1662,7 +1662,7 @@ def cited_source_names(
     provenance_refs: Sequence[str], citations: Mapping[str, CitationSource]
 ) -> list[str]:
     """The distinct cited names of `provenance_refs` in first-seen order. A ref the citation
-    lacks stands as its own name. A version's bundle headings and download file names derive
+    lacks stands as its name. A version's bundle headings and download file names derive
     from these names."""
     return _source_names(_sources(provenance_refs, citations))
 
@@ -1674,7 +1674,7 @@ def stored_artifact_file_name(
     prepared_at: datetime,
     content_version: str,
 ) -> str:
-    """Name a linked artifact from its version's cited source names, `prepared_at` and
+    """Name a linked artefact from its version's cited source names, `prepared_at` and
     `content_version`, as the mint names it.
 
     A definition's sources are its citation's. A ref the citation lacks stands as its name.
@@ -1692,7 +1692,7 @@ def stored_artifact_file_name(
 
 
 def linked_under(manifest: Manifest, subject_id: str) -> Manifest:
-    """`manifest` with every artifact's download link naming `subject_id`, the id the request
+    """`manifest` with every artefact's download link naming `subject_id`, the id the request
     named. A click on the link then checks the revocations the request honoured: a request
     naming the served id honours revocations under it, and a request naming a posted id
     honours those under the posted and the served id (`doors.snapshot.read_under_served_id`).
@@ -1716,7 +1716,7 @@ def linked_under(manifest: Manifest, subject_id: str) -> Manifest:
 
 
 def _file_kind(rendering: Mapping[str, object]) -> str | None:
-    """The file-name kind of a linked artifact: the statistics file's or the canonical frame's,
+    """The file-name kind of a linked artefact: the statistics file's or the canonical frame's,
     else `None` for a requested rendering."""
     if is_statistics_rendering(rendering):
         return STATISTICS_FILE_KIND
@@ -1725,7 +1725,7 @@ def _file_kind(rendering: Mapping[str, object]) -> str | None:
     return None
 
 
-# A text value names its field in a file name only when it is a short lowercase word.
+# A text value identifies its field in a file name only when it is a short lowercase word.
 _SHAPE_WORD = re.compile(r"[a-z][a-z0-9]{0,15}")
 
 
@@ -1733,7 +1733,7 @@ def _file_shape(rendering: Mapping[str, object]) -> str | None:
     """The file-name shape token of a requested rendering, `None` for the default long table
     and for a file with a `_file_kind`.
 
-    The shaping fields are the rendering without the keys every requested rendering carries
+    The shaping fields are the rendering without the keys every requested rendering includes
     whatever its shape (`format`, `bundle`, a bundle's `RENDITION_KEY` and a bare file's
     `LAYOUT_KEY = DATA_LAYOUT_VERSION`), so the default table keeps its name. The token names
     each field in key order, by its value when that is a short lowercase word (`frame`, `incomplete`) and by its
@@ -1741,7 +1741,7 @@ def _file_shape(rendering: Mapping[str, object]) -> str | None:
     SHA-256 over the fields' sorted JSON, so two renderings that differ in any field, such as two
     pivots on other axes, take two names: `pivot-1a2b3c`, `frame-4d5e6f`. The hash covers the
     fields alone and omits the `versions.RENDER_FORMAT` salt that `rendering_key` adds to a
-    frame-layout file's key, so a file's name holds when its format changes."""
+    frame-layout file's key, so a file's name stays the same when its format changes."""
     if _file_kind(rendering) is not None:
         return None
     shaping = {
@@ -1768,22 +1768,22 @@ def stored_artifact_entry(
     enrichment_digest: str | None,
     facts_key: FactsKey | None = None,
 ) -> ArtifactEntryModel:
-    """The manifest entry of one linked artifact location, carrying its stable download link.
+    """The manifest entry of one linked artefact location, with its stable download link.
     Building it signs nothing.
 
     `enrichment_digest` is the serving code index's (`CodeIndex.enrichment_digest`). The entry
-    carries it as `enrichment_stamp` when the location is linked under the key it salts
-    (`version_store.enriched_rendering_key`), which only a file holding party-kind cells read
+    includes it as `enrichment_stamp` when the location is linked under the key it salts
+    (`version_store.enriched_rendering_key`), which only a file with party-kind cells read
     under it is (`versions.link_digest`). A file linked under any other key states no
     stamp: the key does not say which index an older file was rendered under.
 
     `facts_key` is the serving key of the version's move facts: the serving code index's facts
     stamp and the digest of the version's judged inputs (`move_facts.stored_judged`). The
-    entry of a file that states move facts (`states_rendered_move_facts`) carries the facts of
+    entry of a file that states move facts (`states_rendered_move_facts`) includes the facts of
     the row stored for its bytes under that key (`manifest_models.facts_row_under`), with the
     key's stamp when a row is stored, facts or none, and the key's `judged` whether or not, so
     an analysis root's read of an entry with no row queues its refill
-    (`operations.move_facts_refill`). With no key it carries none."""
+    (`operations.move_facts_refill`). With no key it includes none."""
     stamped = (
         enrichment_digest is not None
         and carries_party_kind(location.rendering)
@@ -1854,7 +1854,7 @@ def _member_provenance(
     composites: tuple[CompositeNote, ...],
 ) -> MemberProvenance:
     """One bundle member, titled by its sources and years, with each column documented from
-    `scan`, naming the `composites` its rows carry."""
+    `scan`, naming the `composites` its rows include."""
     entry = BundleArtifactEntry(
         path=data_path,
         bytes=written.size_bytes,
@@ -1880,7 +1880,7 @@ def _member_provenance(
 
 @dataclass(frozen=True)
 class _TotalsFile:
-    """A bundle's second CSV data file, holding the total rows (`_TotalRows`): its path, the
+    """A bundle's second CSV data file, with the total rows (`_TotalRows`): its path, the
     written file, its scan and the first table written, which types its schema."""
 
     path: str
@@ -1955,9 +1955,9 @@ def _members(
     composites: tuple[CompositeNote, ...] = (),
 ) -> tuple[MemberProvenance, ...]:
     """The bundle's members: the data file, then the totals file when the total rows are
-    written as one (`_write_totals_entry`). Each description says where the total rows are,
-    and the data file's says when it holds no row because every row is a total. An XLSX file
-    holds both sheets, so when its data sheet holds no row the totals sheet's first table
+    written as one (`_write_totals_entry`). Each description indicates where the total rows are,
+    and the data file's says when it has no row because every row is a total. An XLSX file
+    has both sheets, so when its data sheet has no row the totals sheet's first table
     types its schema."""
     if (
         options.format == "xlsx"
@@ -2009,7 +2009,7 @@ def _members(
 def _data_description(
     options: MintOptions, *, scan: TableScan, totals: _TotalRows | None, totals_path: str | None
 ) -> str | None:
-    """What one row of the data file holds, `None` for a pivot, which spreads observations
+    """What one row of the data file has, `None` for a pivot, which spreads observations
     across columns. With total rows set apart, it names where they are: `totals_path` for a
     CSV, the second sheet for an XLSX, whose `scan` covers both sheets."""
     if options.pivot is not None:
@@ -2038,7 +2038,7 @@ def _table_scan(
     role_columns: Sequence[str], *, options: MintOptions, code_index: CodeIndex | None
 ) -> TableScan:
     """A scan of one data file written under `options`, told the pivot that shaped it and the
-    axis code columns the file can hold, each code taking its code system's plain name as its
+    axis code columns the file can have, each code taking its code system's plain name as its
     kind: `<code_system>` in long output and `stat_var_<code_system>` in pivot output."""
     pivot = options.pivot
     axis_kinds: dict[str, str] = {}
@@ -2075,10 +2075,10 @@ def _known_labels(
     *,
     code_index: CodeIndex | None,
 ) -> dict[str, str]:
-    """The names a render gives outright: each cited source's label; each declared
+    """The names a render gives outright: each cited source's label. Each declared
     composite's bundle name (`materialise.bundle_sources.composite_bundle_labels`), which
-    neither a citation nor the graph holds, so its `provenance` cells and codes-table row
-    name it apart from its tables; and a collapsed family's `(ref, label)`."""
+    neither a citation nor the graph has, so its `provenance` cells and codes-table row
+    name it apart from its tables, and a collapsed family's `(ref, label)`."""
     known = {ref: cited.label for ref, cited in citations.items()}
     if code_index is not None:
         known |= composite_bundle_labels(code_index)
@@ -2097,8 +2097,8 @@ def _codes(
 ) -> BundleCodes:
     """The codes table of the scanned files. Cited sources take their cited names, a collapsed
     family's `(ref, label)` takes its label, and an axis code, in a cell or a pivot heading,
-    takes its `code_index` label, the name a long file's `<code_system>_label` cell holds. The
-    graph names every other code through the
+    takes its `code_index` label, the name a long file's `<code_system>_label` cell has. The
+    graph identifies every other code through the
     render's `reads`, so the read shares the render's deadline and makes none after a failed
     name read."""
     known = _known_labels(citations, family, code_index=code_index)
@@ -2191,7 +2191,7 @@ def _store_artifact(
     artifact_store: ArtifactStore,
     phase_name: str,
 ) -> ArtifactEntryModel:
-    """Store `data` as a working-tier artifact, timing the write under `phase_name`."""
+    """Store `data` as a working-tier artefact, timing the write under `phase_name`."""
     with phase(phase_name):
         try:
             stored = artifact_store.put(data, tier=Tier.working)
@@ -2218,9 +2218,9 @@ def _commit_stored(
     subject_id: str,
     content_version: str,
 ) -> ArtifactEntryModel:
-    """Builds the `ArtifactEntryModel` of a committed `put` or `open_put` result, carrying its
+    """Builds the `ArtifactEntryModel` of a committed `put` or `open_put` result, with its
     stable download link. Streaming writes pass the committed sink result directly, avoiding a
-    whole-artifact buffer."""
+    whole-artefact buffer."""
     return ArtifactEntryModel(
         artifact_digest=stored.digest,
         rendering=dict(rendering),
@@ -2240,7 +2240,7 @@ def _long_output_tokens(
     columns: Sequence[str], *, table_columns: Sequence[str], entity_columns: Sequence[str]
 ) -> tuple[list[str], tuple[str, ...]]:
     """The `options.columns` tokens a long output parses, and the roles whose name or kind the
-    list asked for. Long output writes `status` nowhere, and writes each role's `<role>_label`
+    requested list. Long output writes `status` nowhere, and writes each role's `<role>_label`
     and each party role's `<role>_kind` by default, and `<role>_kind` reads every party field
     (`PARTY_FIELDS`), so those tokens (`long_layout_written_tokens`) and the bare party field
     tokens are dropped. A list that selects keeps each named role's entity column, which its
@@ -2282,11 +2282,11 @@ def _native_price_basis(
     shape_qualifier: str | None,
 ) -> Callable[[object], PriceBasis | None]:
     """The price basis of a native currency unit on a row, from the row's `stat_var`: the
-    `measurementQualifier` the code index records for that StatVar (`PRICES_BY_QUALIFIER`).
-    A summed family ref takes the basis every resolved StatVar shares, when the index knows
+    `measurementQualifier` the code index records for that `StatVar` (`PRICES_BY_QUALIFIER`).
+    A summed family ref takes the basis every resolved `StatVar` shares, when the index knows
     them all and they agree. Any other row takes `shape_qualifier`, the identity shape's
-    `measurementQualifier`, which every member shares. The code index holds the CRS StatVars
-    only, so a series from another source gets its basis from the shape."""
+    `measurementQualifier`, which every member shares. The code index has the CRS statistical variables
+    only, so an observation group from another source gets its basis from the shape."""
     shape_basis = PRICES_BY_QUALIFIER.get(shape_qualifier) if shape_qualifier else None
     if code_index is None:
         return lambda _stat_var: shape_basis
@@ -2358,7 +2358,7 @@ class _RenderReads:
     ) -> dict[str, dict[str, str]]:
         """Each of `nodes` mapped to those of its enrichment graph `fields` that could be read.
         The party fields (`PARTY_FIELDS`) are left out. A party's cells depend on the axis of
-        the column that holds it, so readers take them from the code index per column
+        the column that has it, so readers take them from the code index per column
         (`materialise.enrichment.row_party_cell`). One `lookup` reads the graph fields of every
         node, and runs only when one is asked for. A read that fails, or follows a failed one,
         leaves those fields out. An absent field's cells stay empty and count as
@@ -2392,18 +2392,18 @@ _TOTALS_FORMATS = frozenset(("csv", "xlsx"))
 
 class _TotalRows:
     """The total rows a long CSV or XLSX render keeps out of its main table
-    (`materialise.projection.split_totals`): the rows where one of `roles` holds a party of
+    (`materialise.projection.split_totals`): the rows where one of `roles` has a party of
     kind `total`, its `<role>_kind` cell reading `total` or `whole total`. Parties and
     residuals stay in the main table.
-    `roles` are the roles that can hold a total
+    `roles` are the roles that can have a total
     (`datasets_api.output_options.movable_totals_roles`), the ones the options document's
     `long_layout_totals` names, read from the definition before the first chunk, since the
     layout streams.
 
     With `keep` set the rows are spooled, one pickled table per chunk, in memory up to
     `_TOTALS_SPOOL_MEMORY_BYTES` and in a temporary file beyond it, so they wait out the main
-    table without holding a large share of the data in memory. A bare CSV has no place for
-    them and keeps none. `rows` counts the rows set apart either way, and `first` holds the
+    table without storing a large share of the data in memory. A bare CSV has no place for
+    them and keeps none. `rows` counts the rows set apart either way, and `first` has the
     first non-empty table kept, which types the totals file's schema."""
 
     def __init__(self, *, roles: Sequence[str], keep: bool) -> None:
@@ -2428,7 +2428,7 @@ class _TotalRows:
         datasets: Collection[str],
     ) -> _TotalRows | None:
         """The total rows of a render under `options`, or `None` for a format outside
-        `_TOTALS_FORMATS`, a pivot, or a definition with no role that can hold a total, read
+        `_TOTALS_FORMATS`, a pivot, or a definition with no role that can have a total, read
         over the code index's `parties` and the provenances the definition read, `datasets`."""
         if options.format not in _TOTALS_FORMATS or options.pivot is not None:
             return None
@@ -2472,7 +2472,7 @@ class _TotalRows:
 
 def _nonempty_chunks(chunks: Iterable[Table]) -> Iterator[Table]:
     """`chunks` less its empty tables, or its last table when every one is empty, so a
-    writer's first chunk, which types its columns, holds rows whenever any chunk does. Total
+    writer's first chunk, which types its columns, has rows whenever any chunk does. Total
     rows leave a long output's chunks, which can empty one."""
     last: Table | None = None
     yielded = False
@@ -2488,9 +2488,9 @@ def _nonempty_chunks(chunks: Iterable[Table]) -> Iterator[Table]:
 
 
 def _frame_period_grain(frame_chunks: Callable[[], Iterator[Frame]]) -> str | None:
-    """The period grain of the whole frame `frame_chunks` holds
+    """The period grain of the whole frame stored in `frame_chunks`
     (`materialise.projection.period_grain`), each distinct `time_period` read once
-    (`pc.unique`). A frame held as Parquet reads that column alone of each row group
+    (`pc.unique`). A frame had as Parquet reads that column alone of each row group
     (`ParquetFrameChunks.column_chunks`), any other its tables."""
 
     def periods() -> Iterator[object]:
@@ -2514,7 +2514,7 @@ class _LongLayout:
     (`materialise.projection.long_kind_cell`) for the dataset and year of its row, read with no
     graph call, so the split of totals is the same in every chunk and every render of a
     version, whether or not a graph read succeeds. A whole total (`PartyRow.whole`) reads
-    `whole total` in the dataset and years its marker holds and `total` outside them. A party
+    `whole total` in the dataset and years covered by its marker and `total` outside them. A party
     the index does not list has an empty kind cell and stays in the main table. Each chunk's
     names come from one `reads.fields_of` read before it is projected, the read the reshape
     enrichment also uses, and a value is asked for once per layout. A graph read that fails or runs out of time
@@ -2528,7 +2528,7 @@ class _LongLayout:
     parties and residuals and passes the total rows to `totals`.
 
     A frame-layout request (`FRAME_LAYOUT`) gets a layout with `frame` set, whose `apply`
-    returns each table unchanged and reads no names, so its file holds the frame's grammar
+    returns each table unchanged and reads no names, so its file has the frame's grammar
     columns."""
 
     entity_columns: Sequence[str]
@@ -2619,7 +2619,7 @@ class _LongLayout:
                 to_read.append(ref)
         if not to_read:
             return
-        # StatVar cells carry the frame's `dcid:` spelling. The graph names the bare dcid.
+        # `StatVar` cells include the frame's `dcid:` spelling. The graph identifies the bare dcid.
         bare = {ref: ref.removeprefix(_STAT_VAR_REF_PREFIX) for ref in to_read}
         fields = self.reads.fields_of(tuple(dict.fromkeys(bare.values())), fields=("label",))
         for ref, node in bare.items():
@@ -2766,10 +2766,10 @@ def _stream_bare_pivot(
 
     The fold counts rows per enrichment ref, and one `_RenderReads.fields_of` read after it
     gives the whole-table missing-value warnings. A party field counts as a pivot reads it,
-    over the datasets the fold finds the party in (`pivot_party_cell`). Pivot output carries
+    over the datasets the fold finds the party in (`pivot_party_cell`). Pivot output includes
     the index and pivoted values.
 
-    `output_profile` describes the frame these chunks carry. Its facts for the requested pair let
+    `output_profile` describes the frame these chunks include. Its facts for the requested pair let
     the fold refuse a cap before scanning and name the `varying` columns of a non-unique pair. A
     request whose `no_summable_axis` refusal can apply ignores them, since that refusal reads every
     chunk.
@@ -2902,7 +2902,7 @@ def _stream_bare_pivot(
                 decoded = select_columns(decoded, keep=select, classification=classification)
             yield decoded
 
-    # The refusal needs every contributing StatVar, so a fold that reads one chunk and stops on a
+    # The refusal needs every contributing `StatVar`, so a fold that reads one chunk and stops on a
     # stored cap fact would decide it on a prefix. Such a request reads the whole stream.
     rollup_unsummable = (
         options.groupby is not None
@@ -2987,11 +2987,11 @@ def _stream_bare_pivot(
 
 @dataclass(frozen=True)
 class _StreamedRender:
-    """Carries writer chunks and their result callback. Call `finish` after the writer drains. It
+    """Includes writer chunks and their result callback. Call `finish` after the writer drains. It
     reads accumulated table and warnings and may raise a deferred `no_summable_axis` refusal.
-    Callers run it inside `open_put` so that refusal aborts the artifact. `names_complete`,
+    Callers run it inside `open_put` so that refusal aborts the artefact. `names_complete`,
     read after the writer drains, is `False` when a long output's name read failed
-    (`_LongLayout`), so the caller links the artifact as incomplete."""
+    (`_LongLayout`), so the caller links the artefact as incomplete."""
 
     chunks_for_writer: Iterable[Table]
     collapse: GroupbyCollapseRendering | None
@@ -3103,7 +3103,7 @@ def _probe_groupby_collapse(
 def _frame_composite(
     code_index: CodeIndex, provenance_refs: Sequence[str]
 ) -> CompositeDeclaration | None:
-    """The declared composite a frame's rows carry as their one provenance, or `None` for a
+    """The declared composite a frame's rows include as their one provenance, or `None` for a
     frame of a dataset or of several provenances."""
     distinct = set(provenance_refs)
     return code_index.composite(next(iter(distinct))) if len(distinct) == 1 else None
@@ -3163,7 +3163,7 @@ def groupby_collapse_sha256(
 def requests_default_enrichment_alone(
     columns: Sequence[str] | None, *, roles: Sequence[str], entity_columns: Sequence[str]
 ) -> bool:
-    """Whether a frame-layout file of the roles `entity_columns` requested with `columns` holds
+    """Whether a frame-layout file of the roles `entity_columns` requested with `columns` has
     the frame and part of the default enrichment of `roles` alone: `columns` parse, as the
     render parses them (`parse_column_tokens`), to no selection and to enrichment requests the
     default enrichment's tokens parse to, so a token qualifying a role
@@ -3250,14 +3250,14 @@ def with_root_enrichment(
     """`cells`, rows of a frame-layout file of a frame of the roles `entity_columns`, with each
     column of the default enrichment of `roles`, the version's, they lack
     (`default_enrichment.with_default_enrichment`), the columns a root that leaves its columns
-    to the default reads (`analysis_roots.record_options`). `cells` holding every one come back
+    to the default reads (`analysis_roots.record_options`). `cells` with every one come back
     as they are. Each missing cell is read as that root's render reads it, by
     `_reshape_select_pivot_enrich` through `reads`, from the row's roles, `time_period` and
     `provenance`.
 
-    A graph field is read against `deadline`, the facts' own (`move_facts_deadline`), and only
-    when the render read a name of its own (`_RenderReads.read`), so a render that reads no
-    name, as a frame-layout file of no enrichment column, makes no graph read for its facts;
+    A graph field is read against `deadline`, the deadline for the facts (`move_facts_deadline`), and only
+    when the render read a separate name (`_RenderReads.read`), so a render that reads no
+    name, as a frame-layout file of no enrichment column, does not make any graph read for its facts;
     party fields come from the code index whatever the deadline and whatever `reads` failed.
     `None` when a graph field is missing and its read fails before `deadline`, or an earlier
     read of `reads` did.
@@ -3345,18 +3345,18 @@ def check_summed_read(
     """Runs the checks of the summed read an analysis root makes of the frame `frame_chunks`
     passes over (`_SUMMED_READ`), as `_reshape_stream` runs them for a render of that groupby,
     and returns the fold of a sum that passes them. It builds no output. `None`
-    when the frame holds no row, or the groupby sums no `stat_var` and the frame's StatVars
+    when the frame has no row, or the groupby sums no `stat_var` and the frame's statistical variables
     with rows number one at most: `stat_vars` of them when the caller counted them, as the tap
     does over the file's rows, else as a second pass of the frame counts them. It waits for
     nothing: its caller's reservation prices its fold (`pricing.render_with_facts` where
-    `RenderAsk.sums_facts`, or the refill's own, `pricing.facts_refill`), and it ends by `deadline`: its fold stops
+    `RenderAsk.sums_facts`, or the refill charge from `pricing.facts_refill`), and it ends by `deadline`: its fold stops
     within one slice or one stage of it. `member_coverage` dates an absent member of a dataset
     of reporting organisations as the render's sum dates it (`_reshape_groupby_collapse`).
 
     Raises:
         RollupNotSummableError: As the summed read refuses, before or during its fold.
         ValueError: A group the expected population does not describe, as the read raises.
-        OverCeilingError: The frame holds more than `fold_max_rows` rows.
+        OverCeilingError: The frame has more than `fold_max_rows` rows.
         FoldDeadlinePassed: `deadline` passed while the fold ran.
     """
     chunks = _reslice_chunks(frame_chunks)
@@ -3623,12 +3623,12 @@ def _reshape_stream(
 @dataclass(frozen=True)
 class RenderedDefinition:
     """The `render_and_store` result. `collapse` is set for a groupby collapse to a frame.
-    `derived` is set when the artifact belongs to a version of its own (`DerivedVersion`), and
+    `derived` is set when the artefact belongs to a separate version (`DerivedVersion`), and
     `datasets_api.serve` and `datasets_api.current` use it to write that version's canonical
     frame, statistics and version record.
     `labels_complete` is `False` when a bundle's code label read
     (`BundleCodes.label_read_complete`) or a long output's name read failed, and the caller
-    then links the artifact as incomplete (`incomplete_rendering`)."""
+    then links the artefact as incomplete (`incomplete_rendering`)."""
 
     artifact: ArtifactEntryModel
     warnings: tuple[MaterialisationWarning, ...]
@@ -3671,7 +3671,7 @@ def render_and_store(
     applied_window: Mapping[str, object] | None = None,
     facts_stamp: str | None,
 ) -> RenderedDefinition:
-    """Renders one definition to a stored artifact and returns its reshape warnings.
+    """Renders one definition to a stored artefact and returns its reshape warnings.
     `frame_chunks` returns a fresh pass over the materialised frame's `Frame` chunks in order. Long
     output reads the frame's period grain first (`_frame_period_grain`), which types every
     `time_period` cell of the file alike, and every render reads one pass to write.
@@ -3684,40 +3684,40 @@ def render_and_store(
     are named by one batched graph read through `enrichment`. Every graph name read of the
     render shares `deadline`, and a failed read stops the rest (`_RenderReads`). `enrichment`
     is `None` for a render that reads no name, which raises should it try. A fresh render of one
-    version therefore matches the artifact linked for it while the sources' documentation and
+    version therefore matches the artefact linked for it while the sources' documentation and
     the graph's code names are unchanged. `site` supplies the origin of every link.
 
     Decode, selection, and enrichment stream one chunk at a time. Enrichment warnings merge into
     one count per column. Groupby folds across chunks. Pivot folds to bounded output. No-op groupby
     also streams, so wide results can exceed 1,000,000 rows. The raw-fetch guard allows 1.5 times
     the coverage estimate. A groupby that sums the frame refuses `over_ceiling` (`rows`) when the
-    frame holds more than `groupby_fold_max_rows` rows, since its fold holds codes for every
+    frame has more than `groupby_fold_max_rows` rows, since its fold contains codes for every
     row. The refusal comes before the fold whenever the frame's rows are known first
     (`_known_frame_rows`): a cut's count, a Parquet frame's footer, or `frame_rows`, the
-    caller's count of the frame `frame_chunks` holds.
+    caller's count of the frame stored in `frame_chunks`.
 
     `code_index` controls decoding and gives the party rows (`CodeIndex.parties`) that every
     party cell, cut of totals and split of totals reads. A render without one reads no party
-    row. The artifact carries its `enrichment_digest` as `enrichment_stamp` when it holds
+    row. The artefact includes its `enrichment_digest` as `enrichment_stamp` when it includes
     party-kind cells (`versions.enrichment_stamp`, over the role columns of the frame it
     renders). `resolved_stat_var_refs` and `provenance_refs`
     support groupby population and source checks: `provenance_refs` are the provenances the
-    frame's rows carry. `member_coverage` names the member provenance filing each series and
-    the years each holds (`groupby.MemberCoverage`), which a sum over a dataset of reporting
-    organisations reads an absent member by; without it such a sum reads every absent member
+    frame's rows include. `member_coverage` names the member provenance filing each observation group and
+    the years each covers (`groupby.MemberCoverage`), which a sum over a dataset of reporting
+    organisations reads an absent member by. Without it such a sum reads every absent member
     unknown. `facts_stamp` is the facts stamp the caller serves, which the file's move facts are
     keyed by (`move_facts.facts_stamp`), `None` for a render with no `code_index`, which reads
     none. `citation_refs` are the sources the bundle names and the datasets whose
-    totals the file splits out, `provenance_refs` when `None`. A composite's rows carry its own
-    provenance and its citation names its component tables
-    (`datasets_api.manifest.source_refs_of`). A collapse frame mints its own version,
-    which its artifact uses; every other artifact uses `content_version`. `serve` writes
+    totals the file splits out, `provenance_refs` when `None`. A composite's rows include its
+    provenance and its citation identifies its component tables
+    (`datasets_api.manifest.source_refs_of`). A collapse frame mints its version,
+    which its artefact uses. Every other artefact uses `content_version`. `serve` writes
     version records.
 
-    A collapse frame that is the base frame is the base version, so its collapse carries
+    A collapse frame that is the base frame is the base version, so its collapse includes
     `content_version`. The frames are compared by hash. `base_frame_sha256` gives the hash of
-    the frame `frame_chunks` holds (`stored_frame_sha256`), given when that frame is read back
-    from the store, whose version may carry a token of an earlier frame grammar. It is called
+    the frame stored in `frame_chunks` (`stored_frame_sha256`), given when that frame is read back
+    from the store, whose version may include a token of an earlier frame grammar. It is called
     only for a collapse of as many rows as `frame_rows` counts, so a collapse that changes the
     row count, or a render that refuses before its collapse, hashes no stored frame.
     Without it `content_version` is the token minted from `frame_chunks`, which equals the
@@ -3728,42 +3728,42 @@ def render_and_store(
     `options.without_party_totals` cuts the group totals of the open party roles of `spec`'s
     identity out of the frame before any reshape (`datasets_api.party_totals`), reading the
     kinds from the code index's party rows. A cut that leaves rows out renders from the cut frame,
-    which is a version of its own, so the artifact and any collapse of it belong to a version
-    minted from their own frame (`RenderedDefinition.derived`). A cut that leaves nothing out
+    which is a separate version, so the artefact and any collapse of it belong to a version
+    minted from their frame (`RenderedDefinition.derived`). A cut that leaves nothing out
     renders the frame as it is. `recorded_cut` is the cut a derived version's trace records
     (`recorded_rendering.recorded_party_cut`), which a render of that version from its base
     frame replays in place of deriving the cut afresh, so the cut frame hashes to the version
     its mint recorded.
 
-    `frame_mode` says what `frame_chunks` holds of the version (`FrameMode`). A derived
-    version's own stored frame is not cut again, and a summed one is not collapsed again either
+    `frame_mode` says which frame `frame_chunks` stores for the version (`FrameMode`). A derived
+    version's stored frame is not cut again, and a summed one is not collapsed again either
     and mints no version. `options` keep the version's minting options, so they still name the
     rendering, the reproducing call and the bundle's description, and a collapse's family ref
     keeps its label.
 
     A composite's rows are named and described from its declaration over the code index
-    (`materialise.bundle_sources.composite_notes`), so a render of a frame whose rows carry a
+    (`materialise.bundle_sources.composite_notes`), so a render of a frame whose rows include a
     declared composite raises `MaterialisationUsageError` without `code_index`, which would
     write its bundle with no word of the composite.
 
     A bare frame-layout Parquet file rendered with `code_index`, a `groupby` sum's included,
-    carries the move facts of the frame an analysis root reads of it
+    includes the move facts of the frame an analysis root reads of it
     (`datasets_api.move_facts.MoveFactsTap`, `ArtifactEntryModel.move_facts`), read from the
     row groups its writer writes with the default enrichment the file lacks read for their
     cells through the render's reads (`with_root_enrichment`). That enrichment is the one of
     `version_roles`, the roles of the version's coverage (`default_enrichment.coverage_roles`),
     which a root that leaves its columns to the default is read with
     (`analysis_roots.record_options`), and of `entity_columns` when `None`. A file of a raw
-    or cut frame with no `groupby` and several StatVars describes the summed read such a root makes
+    or cut frame with no `groupby` and several statistical variables describes the summed read such a root makes
     when it sums, once its checks pass over a fresh pass of `frame_chunks`
     (`check_summed_read`), which builds none of the read's output, when `facts_sum_priced` says
-    the caller's reservation holds that read's fold (`pricing.render_with_facts`); otherwise
+    the caller's reservation has that read's fold (`pricing.render_with_facts`). Otherwise
     the file defers its facts to the worker's refill. The facts are read by
     `move_facts_deadline(deadline)`, and skipped when it gives none. `partial_years` are the
     years the frame serves partly reported or projected (`move_facts.served_partial_years`),
     where its complete periods stop, `None` when the version states none.
     `stated_five_tuples` are the `statType` and `measurementDenominator` arcs the version's
-    trace states for its StatVars (`materialise.trace.stated_five_tuples`), which its
+    trace states for its statistical variables (`materialise.trace.stated_five_tuples`), which its
     additivity reads beside the code index. `move_facts` false reads no move facts, for a
     rendering no link keeps (`current.render_unstored`).
 
@@ -3911,7 +3911,7 @@ def render_and_store(
         if collapse is not None:
             summed_ref: str | None = collapse.stat_var_ref
         elif frame_mode is FrameMode.SUMMED and options.groupby is not None:
-            # The family ref a summed frame's collapse wrote. A ref no file holds is not listed.
+            # The family ref a summed frame's collapse wrote. A ref no file has is not listed.
             summed_ref = f"{_STAT_VAR_REF_PREFIX}{subject_id}"
         else:
             summed_ref = None
@@ -3921,14 +3921,14 @@ def render_and_store(
         try:
             with artifact_store.open_put(tier=Tier.working) as sink:
                 if options.bundle:
-                    # Streamed: the member's own data entry is written
+                    # Streamed: the member's data entry is written
                     # first (`force_zip64=True` since its size is unknown
                     # until the writer finishes -- see `artifact_store
-                    # .store.ArtifactSink`'s own never-seekable shape, which
-                    # is what makes `zf`'s own `_seekable` probe land False
+                    # .store.ArtifactSink`'s never-seekable shape, which
+                    # is what makes `zf`'s `_seekable` probe land False
                     # and every entry use a data descriptor regardless), so
-                    # `datapackage.json` (built from the member's own
-                    # digest/size, only known afterward) can be written
+                    # `datapackage.json` (built from the member's
+                    # digest/size, only known afterwards) can be written
                     # last, into the same still-open archive.
                     # `ArtifactSink` provides `write`/`tell` and checks seekability at construction.
                     # Cast it to `IO[bytes]` for `zipfile`'s nominal parameter type.
@@ -3954,7 +3954,7 @@ def render_and_store(
                         # `streamed.finish()` runs while `sink`/`zf` are
                         # still open, so a refusal it raises (the deferred
                         # `no_summable_axis` check) still aborts this write
-                        # -- see `_StreamedRender`'s own docstring.
+                        # -- see `_StreamedRender`'s docstring.
                         table, warnings = streamed.finish()
                         totals_file = (
                             _write_totals_entry(
@@ -4037,7 +4037,7 @@ def render_and_store(
                     labels_complete = streamed.names_complete()
             stored = sink.result()
         except ArtifactRecordConflictError as exc:
-            # See `_store_artifact`'s own identical clause: this call sites
+            # See `_store_artifact`'s identical clause: this call sites
             # the same conflict context (`subject_id`/`content_version`)
             # onto the exception before it propagates.
             exc.subject_id = subject_id
@@ -4062,9 +4062,9 @@ def render_and_store(
                 # The budget counts the tap's reading of the row groups the writer handed it.
                 facts_deadline -= tap.reading_s
             facts = tap.facts(deadline=facts_deadline) if facts_deadline is not None else None
-            # Facts left unread for want of time, of a price that holds the summed read
+            # Facts left unread for want of time, of a price that has the summed read
             # (`pricing.RenderAsk.sums_facts`), of a fold within the process's ceiling or
-            # of a graph read carry no stamp, so nothing is stored and the render's caller
+            # of a graph read have no stamp, so nothing is stored and the render's caller
             # queues the refill (`operations.move_facts_refill`). A file that cannot state
             # facts is a read of none.
             unread = tap.states_facts and (facts_deadline is None or tap.deferred)
@@ -4118,15 +4118,15 @@ def move_facts_tap(
     enrichment of `version_roles` read for its cells through `name_reads`
     (`with_root_enrichment`), and, for a file of a raw or cut frame with no `groupby`, the
     summed read over a fresh pass of the frame (`check_summed_read`). The read runs only when
-    `sum_priced` says the caller's reservation priced its fold; otherwise a file of two or more
-    StatVars defers its facts to the worker's refill (`MoveFactsTap.deferred`). A file of a
-    `groupby` sum reads the arcs of the StatVars its sum adds
+    `sum_priced` says the caller's reservation priced its fold. Otherwise a file of two or more
+    statistical variables defers its facts to the worker's refill (`MoveFactsTap.deferred`). A file of a
+    `groupby` sum reads the arcs of the statistical variables its sum adds
     (`groupby.selected_contributors`). `member_coverage` reaches the summed read."""
     roles = version_roles if version_roles is not None else entity_columns
 
     def summed_read(facts_deadline: float, stat_vars: int) -> CodesCollapse | None:
-        # The read an analysis root of several StatVars makes, over a fresh pass. The tap
-        # counted the StatVars the file holds, so a read that sums nothing reads no more.
+        # The read an analysis root of several statistical variables makes, over a fresh pass. The tap
+        # counted the statistical variables the file has, so a read that sums nothing reads no more.
         return check_summed_read(
             frame_chunks(),
             code_index=code_index,
@@ -4164,7 +4164,7 @@ def move_facts_tap(
             options.columns, roles=roles, entity_columns=entity_columns
         ),
         enrich=root_enrichment,
-        # A cut version's own frame is the frame its mint read after the cut, so a render
+        # A cut version's frame is the frame its mint read after the cut, so a render
         # from it makes the summed read the mint made.
         summed_read=(
             summed_read if options.groupby is None and frame_mode is not FrameMode.SUMMED else None
@@ -4218,7 +4218,7 @@ def file_move_facts(
     applied_window: Mapping[str, object] | None = None,
 ) -> FileMoveFacts:
     """The move facts of `data`, a frame-layout Parquet file of `options` linked to a version
-    served by the stored frame `frame`, which holds what `frame_mode` says of the version
+    served by the stored frame `frame`, which has what `frame_mode` says of the version
     (`recorded_rendering.serving_frames`), read with no render: its row groups go through the
     tap the render's writer feeds (`move_facts_tap`), as the writer wrote them, and the summed
     read runs over `frame`, less the party totals a cut version leaves out when `frame` is its
@@ -4300,9 +4300,9 @@ def reads_graph_names(columns: Sequence[str] | None, *, entity_columns: Sequence
     """Whether a frame-layout file of the roles `entity_columns` requested with `columns`
     reads names from the graph: its columns, parsed as the render parses them
     (`parse_column_tokens`), request an enrichment field outside the code index's party fields
-    (`PARTY_FIELDS`). A render of such a file with rows reads a name of its own
+    (`PARTY_FIELDS`). A render of such a file with rows reads a separate name
     (`_RenderReads.read`), so its move facts may read the graph fields of the default
-    enrichment its cells lack (`with_root_enrichment`); the refill reads the same flag from the
+    enrichment its cells lack (`with_root_enrichment`). The refill reads the same flag from the
     link's rendering (`file_move_facts`)."""
     if not columns:
         return False
@@ -4332,8 +4332,8 @@ def _derived_version(
     entity_columns: Sequence[str],
     groupby: GroupbyOptions | None = None,
 ) -> DerivedVersion | None:
-    """The version a render's artifact belongs to when it is not `content_version`, the version
-    of the frame the render read: the collapse when it is a frame of its own, summed by
+    """The version a render's artefact belongs to when it is not `content_version`, the version
+    of the frame the render read: the collapse when it is a separate frame, summed by
     `groupby`, else the cut frame, else `None`. A collapse equal to the frame it summed (one contributor, nothing
     kept) is that frame, so a collapse of the cut frame equal to it is the cut frame."""
     if collapse is not None and collapse.content_version == content_version:
@@ -4440,20 +4440,20 @@ def rendition_token(site: PublicSiteSettings) -> str:
 
 
 def artifact_rendering(options: MintOptions, *, site: PublicSiteSettings) -> dict[str, object]:
-    """The `rendering` an artifact rendered under `options` is stored, linked and matched under.
+    """The `rendering` an artefact rendered under `options` is stored, linked and matched under.
 
     It is `options` without unset fields (`exclude_none=True`, so a defaulted `format` or
     `bundle` always appears and an unset reshape never does) and without a false
-    `without_party_totals`, so a rendering that leaves no totals out has the key of the same
+    `without_party_totals`, so a rendering that does not leave any totals out has the key of the same
     options with no such field, plus `RENDITION_KEY` for a bundle
     and `LAYOUT_KEY = DATA_LAYOUT_VERSION` for a bare file in the long layout. A frame-layout
-    request's `options` already carry `LAYOUT_KEY = FRAME_LAYOUT`, so its rendering is the
+    request's `options` already include `LAYOUT_KEY = FRAME_LAYOUT`, so its rendering is the
     options dump as sent. The rendering key hashes this dict
-    (`version_store.rendering_key`), so a layout or settings change gives new artifacts a new
+    (`version_store.rendering_key`), so a layout or settings change gives new artefacts a new
     key and leaves old links matching only themselves.
 
     Raises:
-        ValueError: `options` holds an unresolved `enrichment`, which names no rendering until
+        ValueError: `options` has an unresolved `enrichment`, which names no rendering until
             it is resolved against a version (`default_enrichment.resolve_enrichment`).
     """
     if options.enrichment is not None:
@@ -4469,12 +4469,12 @@ def artifact_rendering(options: MintOptions, *, site: PublicSiteSettings) -> dic
 
 
 def incomplete_rendering(rendering: Mapping[str, object]) -> dict[str, object]:
-    """The `rendering` an artifact is stored and linked under when a graph metadata read of
+    """The `rendering` an artefact is stored and linked under when a graph metadata read of
     its render failed: `rendering` plus `METADATA_KEY`.
 
-    Its rendering key differs from `rendering`'s, so the artifact is linked and downloadable
+    Its rendering key differs from `rendering`'s, so the artefact is linked and downloadable
     while no request's key matches it (`artifact_rendering_keys`), and the next render of
-    `rendering` reads the graph again and links its artifact beside this one.
+    `rendering` reads the graph again and links its artefact beside this one.
     """
     return {**rendering, METADATA_KEY: METADATA_INCOMPLETE}
 
@@ -4487,7 +4487,7 @@ def is_incomplete_rendering(rendering: Mapping[str, object]) -> bool:
 def artifact_rendering_keys(
     options: MintOptions, *, site: PublicSiteSettings, enrichment_digest: str | None
 ) -> tuple[str, ...]:
-    """The rendering keys a current artifact rendered under `options` can be linked under: the
+    """The rendering keys a current artefact rendered under `options` can be linked under: the
     keys (`version_store.current_rendering_keys`) of `artifact_rendering(options, site=site)`.
     The definition door's currency check, the bundle-link check and the operations poll all
     derive a request's keys here, so they narrow a version to the same rendering.
@@ -4496,7 +4496,7 @@ def artifact_rendering_keys(
     rendering that asks for a party-kind cell has two keys, salted with the digest and with
     `versions.NO_PARTY_ROLE`, and its file is linked under the one its frame's roles pick;
     any other rendering has one. The salt stays out of `artifact_rendering`, so the rendering
-    a caller selects an artifact by is the same under every digest.
+    a caller selects an artefact by is the same under every digest.
     """
     return current_rendering_keys(artifact_rendering(options, site=site), enrichment_digest)
 
@@ -4523,7 +4523,7 @@ def current_enrichment_locations(
 ) -> list[StoredArtifactLocation]:
     """`locations` without the files that a re-render under `enrichment_digest` has replaced.
 
-    After a change to a party's kind a version holds both generations of a file with party-kind
+    After a change to a party's kind a version has both generations of a file with party-kind
     cells, with equal `rendering` dicts, and a caller selecting by `rendering` takes the first
     it meets. A file is hidden when it is linked under no current key
     (`version_store.current_rendering_keys`) and a file of the same `rendering` is linked under
@@ -4558,7 +4558,7 @@ def rendering_options(
     (canonical or frame1) and statistics renderings, a bundle of a superseded rendition, a
     bare file in an old layout and an incomplete rendering (`incomplete_rendering`), whose
     `METADATA_KEY` no options produce. The options of an incomplete rendering's complete
-    form (`complete_rendering`) render the artifact its request named.
+    form (`complete_rendering`) render the artefact its request named.
     """
     fields = dict(rendering)
     fields.pop(RENDITION_KEY, None)
@@ -4580,7 +4580,7 @@ _FRAME1_RENDERING: Mapping[str, object] = {"format": "frame1"}
 
 
 def is_canonical_frame_rendering(rendering: Mapping[str, object]) -> bool:
-    """Matches the canonical frame rendering, which every version's canonical frame carries."""
+    """Matches the canonical frame rendering, which every version's canonical frame includes."""
     return dict(rendering) == CANONICAL_FRAME_RENDERING
 
 
@@ -4616,10 +4616,10 @@ def stored_frame_sha256(
     `recorded`, the hash on its record (`StoredVersion.frame_sha256`); else the hash of the
     stored frame `read` returns, as `datasets_api.store_errors.read_stored_frame` reads it;
     else, when `read` returns none, the digest of a frame1 document among `locations`, its
-    links; else `None`. `read` is called only when the record holds no hash.
+    links. Else `None`. `read` is called only when the record has no hash.
 
     The frame is read before the digest is taken because a frame1 document's digest is its
-    frame's hash only for a whole document: one that predates a column the frame holds
+    frame's hash only for a whole document: one that predates a column the frame has
     (`materialise.formats._FRAME1_OPTIONAL_COLUMNS`) has another. A digest names the frame
     only when no bytes are left to read."""
     if recorded is not None:
@@ -4654,19 +4654,19 @@ def linked_stored_frame(
     frame1_max_bytes: int | None = None,
 ) -> Frame | None:
     """The version's stored frame read from `artifact_store` at the first of its links
-    `locations` whose object a tier still holds and reads as a frame, or `None` when no tier
-    holds one. Its servable locations come first, then those past retention, whose objects may
+    `locations` whose object a tier still has and reads as a frame, or `None` when no tier
+    has one. Its servable locations come first, then those past retention, whose objects may
     outlive it; within each, its canonical frame comes before its frame1 document
     (`stored_frame_location`). An object that does not hash to its digest is passed over as a
     missing one is, as the stored-frame reads in `current` do, and so is one that does not
-    decode; each such copy logs a WARNING (`STORED_FRAME_COPY_PASSED_OVER`).
+    decode. Each such copy logs a WARNING (`STORED_FRAME_COPY_PASSED_OVER`).
 
     A frame1 copy recorded past `frame1_max_bytes`, the process's
     `Frame1DecodeSettings.frame1_decode_max_bytes` unless given, is passed over before its
     object is requested, so a later canonical copy still reads. When no other copy reads, the
     read refuses.
 
-    The caller holds a reservation priced on every copy the read may request
+    The caller has a reservation priced on every copy the read may request
     (`pricing.stored_frame_compare`) before it calls this.
 
     Raises:
@@ -4761,7 +4761,7 @@ def render_and_store_series_statistics(
     content_version: str,
     artifact_store: ArtifactStore,
 ) -> ArtifactEntryModel:
-    """Stores each materialisation's `series-statistics/1` Parquet as a listable artifact,
+    """Stores each materialisation's `series-statistics/1` Parquet as a listable artefact,
     independent of the requested format. Manifests list it when `series_count` is set."""
     return _store_artifact(
         data=data,
@@ -4781,8 +4781,8 @@ def render_and_store_canonical_frame(
     content_version: str,
     artifact_store: ArtifactStore,
 ) -> ArtifactRecord:
-    """Streams the canonical frame of `frame_chunks` into the store as an unsigned artifact,
-    holding at most one row group (`materialise.formats.write_canonical_frame`), whatever the
+    """Streams the canonical frame of `frame_chunks` into the store as an unsigned artefact,
+    with at most one row group (`materialise.formats.write_canonical_frame`), whatever the
     frame's size. Readers find it on the version record by `CANONICAL_FRAME_RENDERING`. Encoding
     runs inside the `store_frame` phase, which overlaps the requested write's `store_rendering`
     when the two run side by side."""
@@ -4830,13 +4830,13 @@ def render_and_store_frame_file(
     site: PublicSiteSettings,
     artifact_store: ArtifactStore,
 ) -> ArtifactRecord:
-    """Store the frame `frame_chunks` holds as a version's file of `FRAME_FILE_OPTIONS`,
+    """Store the frame stored in `frame_chunks` as a version's file of `FRAME_FILE_OPTIONS`,
     rendered by `render_and_store` as a dataset version's file of those options is, so `unit`
     is text (a ref as its string, a converted or composed unit as its JCS text). Returns the
     record a version links it under.
 
-    The frame layout reshapes nothing, reads no names and cuts no totals, so the render takes
-    no code index and no enrichment lookup, and reads no graph while its caller holds the
+    The frame layout reshapes nothing, reads no names and cuts no totals, so the render does
+    not take any code index and no enrichment lookup, and reads no graph while its caller has the
     frame's bytes (`pricing`, rule 3). `prepared_at` and `site` reach no byte, because only a
     bundle writes the date or a link. The same frame stores the same digest whenever it is
     published."""

@@ -10,14 +10,14 @@ order and type irrelevant to the id.
 `create_or_join` inserts a new row `pending` with a NULL `dispatched_at`, commits, and tells only
 the caller whose statement wrote the row that it did (`create_or_get` drops that answer). That
 caller creates the Cloud Tasks task and calls `mark_dispatched`, which sets `dispatched_at` once
-for the submission. A `pending` row whose `dispatched_at` stays NULL had its create lost; the
+for the submission. A `pending` row whose `dispatched_at` stays NULL had its create lost. The
 operations poll, or a caller that reads the row without polling it (a head check, a render
 ahead, a renewal, a facts refill), creates the task again under the same name
 (`datasets_api.operations.dispatch.dispatch_if_due`) once it has claimed that retry with
 `claim_dispatch_retry`, which moves the row's `updated_at` and so admits one caller per retry
 interval across instances. Nothing else reads `updated_at` on a `pending` row. A submission has
 at most one first-delivery task whoever creates it, since that task is named by the operation and
-its submission (`operations.task_client`); the worker's scheduled retries of a failed attempt are
+its submission (`operations.task_client`). The worker's scheduled retries of a failed attempt are
 the deliberate exception, each named `-retry{n}` after it. The claim limits the recovery of a lost
 create to one create per interval.
 
@@ -26,7 +26,7 @@ A caller whose finished row must not run again (a render ahead, a renewal, a fac
 abandoned row resets under a new submission, so an abandoned row runs again at the next queue.
 
 Every stamp and every time rule reads the database's clock in the statement that applies it
-(`_CLOCK`), and each row a store method returns carries that statement's instant as
+(`_CLOCK`), and each row a store method returns includes that statement's instant as
 `Operation.read_at`, so a caller judging a row by its age judges it on the clock that stamped
 it.
 
@@ -51,15 +51,15 @@ A lease that has ended means its attempt has stopped owning the row. Whether ano
 will run it is what `final_delivery` records. A row is abandoned when nothing will finish it:
 
 - a `running` row whose lease has ended and whose `final_delivery` is true or NULL, since no
-  later delivery is due or none is known;
+  later delivery is due or none is known.
 - a `running` row whose lease has ended and whose `final_delivery` is false, once the operation
   deadline (`DATASETS_OPERATION_DEADLINE_SECONDS`) has passed since its dispatch, or its
-  submission when no dispatch is recorded. Until then a later delivery is due and claims it;
+  submission when no dispatch is recorded. Until then a later delivery is due and claims it.
 - a `pending` row once the operation deadline has passed since its dispatch or else its
   submission.
 
 A `running` row with no `claimed_at` was claimed by an image that renewed its lease by updating
-`updated_at` and stored no `final_delivery`; its lease has ended once `updated_at` is
+`updated_at` and stored no `final_delivery`. Its lease has ended once `updated_at` is
 `LEASE_SECONDS` old. `abandon` fails an abandoned row as retryable `internal_error` in one
 update fenced on the attempt its caller read. The operations poll calls it, and so does the
 worker route for a delivery that arrives past the deadline, so the deadline ends a submission
@@ -77,7 +77,7 @@ preserves the original options and estimate. A reset returns the row to `pending
 lease, `final_delivery`, `refusal_code`, `refusal`, `retryable` and `dispatched_at`, sets
 `rows_written` to 0, and updates `submitted_at` while incrementing `submission_count`, so its
 task gets a new name. Identity, options, admission coverage, and catalogue build keep their
-admitted values. The attempt token carries on, so a superseded attempt's late writes stay
+admitted values. The attempt token continues, so a superseded attempt's late writes stay
 fenced. Deterministic failures stay unchanged.
 
 A new row or a reset takes `pg_advisory_xact_lock`, re-reads the id under the lock, and counts
@@ -89,7 +89,7 @@ or resets and reads the result back. `ON CONFLICT (id) DO NOTHING` protects the 
 
 `fail_unservable_done` fails a `done` row as retryable `internal_error` in one update guarded by
 `state = 'done'` and the `attempt_count` the poll read. The operations poll calls it when the
-snapshot lists no artifact for the row's rendering, so the next resubmit resets the row and
+snapshot does not list any artefact for the row's rendering, so the next resubmit resets the row and
 re-runs it. A re-run claims a higher attempt, so a poll that stalls across one leaves the newer
 completion done, even when it repeats the content version.
 
@@ -99,11 +99,11 @@ retention window, in bounded batches, reading only the store and the clock. It n
 advertised `operation_retention_days`, after `fail_abandoned_operations`.
 
 `fail` stores the caller's retryability classification. Deterministic failures are not reset on
-resubmit and carry their classified refusal in `refusal`. Transient failures and abandoned runs
+resubmit and include their classified refusal in `refusal`. Transient failures and abandoned runs
 are retryable and record `refusal_code` alone. A stored refusal this image cannot parse reads as
 `None` with a logged warning, so the row still names its `refusal_code`. Every statement selects
 the columns of `0024_operation_attempt_fencing.sql`, so the store needs that migration applied
-before it runs. The store reads the database's clock in each statement (`_CLOCK`); the `now`
+before it runs. The store reads the database's clock in each statement (`_CLOCK`). The `now`
 a `LiveOperationStore` takes replaces it in tests only.
 """
 
@@ -165,7 +165,7 @@ _QUEUED_SINCE = "COALESCE(dispatched_at, submitted_at)"
 
 def _lease_ended_at(now: str, untracked_cutoff: str) -> str:
     """A running row whose lease ended at `now`, with `untracked_cutoff` now minus
-    `LEASE_SECONDS`. A row with no `claimed_at` carries its lease in `updated_at`, which the
+    `LEASE_SECONDS`. A row with no `claimed_at` includes its lease in `updated_at`, which the
     image that claimed it renewed."""
     return (
         f"(state = 'running' AND ({_LEASE_END} < {now} "
@@ -180,7 +180,7 @@ def _pending_past_deadline_at(deadline_cutoff: str) -> str:
 
 def _abandoned_at(now: str, untracked_cutoff: str, deadline_cutoff: str) -> str:
     """Rows nothing will finish at `now`. A running row whose lease ended is abandoned at once
-    unless its claim recorded that a later delivery is due (`final_delivery = FALSE`); that row
+    unless its claim recorded that a later delivery is due (`final_delivery = FALSE`). That row
     and a pending row are abandoned past the deadline."""
     return (
         f"(({_lease_ended_at(now, untracked_cutoff)} AND (final_delivery IS DISTINCT FROM FALSE "
@@ -214,7 +214,7 @@ _NOW = "clock.t"
 # the worker counts its deadline from before the claim call either way.
 _CLAIM_INSTANT = "COALESCE(%s::timestamptz, clock_timestamp())"
 
-# Stands in `_update_one`'s `set_params` for the statement's own `_CLOCK` parameter, so a test
+# Stands in `_update_one`'s `set_params` for the statement's `_CLOCK` parameter, so a test
 # clock is read once per statement.
 _STATEMENT_CLOCK = object()
 
@@ -226,7 +226,7 @@ def _now_minus(seconds: float) -> str:
 
 def _cutoff(seconds: float) -> str:
     """The store's clock less `seconds` as a scalar subquery, for a statement whose FROM clause
-    cannot carry `_CLOCK`, at `_CLOCK`'s parameter."""
+    cannot include `_CLOCK`, at `_CLOCK`'s parameter."""
     return f"(SELECT {_now_minus(seconds)} FROM {_CLOCK})"
 
 
@@ -341,7 +341,7 @@ class Operation:
     recorded or reset by this image since its last completion. An older image's reset leaves
     it in place. When that image completes the row at another confirmation the poll states the
     family unknown, and when it writes the confirmation the family was recorded at, the poll
-    states that family while the basis holds. Failed rows carry `refusal_code` and `retryable`
+    states that family while the basis holds. Failed rows include `refusal_code` and `retryable`
     to mark transient failures. `refusal` is the classified refusal a deterministic failure
     ended on, and `None` on every other row, including one whose stored refusal this image
     cannot parse.
@@ -357,7 +357,7 @@ class Operation:
     is the catalogue build the submitting request was bound to, `None` on a row submitted
     before the column existed. `read_at` is the store's clock, the database's on a live store,
     at the statement that read or wrote this row, and for a claim the instant it stamped
-    `claimed_at`. Every row a store returns carries it.
+    `claimed_at`. Every row a store returns includes it.
     """
 
     id: str
@@ -427,7 +427,7 @@ class OperationStore(Protocol):
         """Creates or reuses the operation keyed by identity, catalogue build, and rendering.
 
         A new row commits `pending` with no dispatch. Existing rows remain unchanged unless
-        resettable; a `done` row always is. Raises `OperationBacklogFull` when a new row
+        resettable. A `done` row always is. Raises `OperationBacklogFull` when a new row
         would leave fewer than `headroom` of the configured backlog limit free. A background
         mint leaves one for foreground callers.
         """
@@ -479,7 +479,7 @@ class OperationStore(Protocol):
         increments the fencing token and the submission's claim count
         (`Operation.submission_attempts`). It stores `final_delivery` true when the claiming
         delivery is the task's last or the incremented count reaches `max_attempts`, so the
-        stored flag matches the run's own last-attempt rule. Returns `None` for an unknown or terminal row, another submission, a
+        stored flag matches the run's last-attempt rule. Returns `None` for an unknown or terminal row, another submission, a
         live lease, or a row past the operation deadline.
         """
         ...
@@ -532,7 +532,7 @@ class OperationStore(Protocol):
         ...
 
     def fail_unservable_done(self, id: str, *, attempt: int) -> Operation | None:
-        """Fails a `done` row whose rendering the snapshot lists no artifact for as retryable
+        """Fails a `done` row whose rendering the snapshot does not list any artefact for as retryable
         `internal_error`, so a resubmit resets and re-runs it. `attempt` is the `attempt_count`
         the poll read. Returns `None` for any row not `done` at that attempt or an unknown
         id."""
@@ -683,7 +683,7 @@ def _operation_from_row(row: Mapping[str, object], *, read_at: datetime) -> Oper
 
 
 def _stored_refusal(row: Mapping[str, object]) -> ProblemSpec | None:
-    """Parse the row's `refusal`, or return `None` when it holds none or one this image cannot
+    """Parse the row's `refusal`, or return `None` when it has none or one this image cannot
     parse: a key a newer worker image wrote, or a value of the wrong type. `refusal_code`
     still names the failure, so the poll answers with the code alone."""
     stored = cast("Mapping[str, object] | None", row["refusal"])
@@ -911,7 +911,7 @@ class LiveOperationStore:
         or reset wrote, with true: `RETURNING` hands that row only to the transaction whose
         statement wrote it. Each comes with the instant of the statement that read or wrote it.
         The read runs under the lock, and the backlog count, the insert and the reset each
-        judge and stamp at their own statement's instant, so a wait for the lock never
+        judge and stamp at their statement's instant, so a wait for the lock never
         backdates a stamp. Returns `None` when a commit since the read left the insert or reset
         nothing to write, which leaves the decision to the next pass.
         """
@@ -921,7 +921,7 @@ class LiveOperationStore:
             existing, now, deadline=self._deadline, reset_done=reset_done
         ):
             return existing, False, now
-        # The row being reset keeps its own place, so only the others count.
+        # The row being reset keeps its place, so only the others count.
         live = _live_at(_NOW, self._untracked_cutoff(), self._deadline_cutoff())
         backlog_row = tx.fetch_one(
             f"SELECT count(*) AS n FROM datasets.operation, {_CLOCK} WHERE id <> %s AND {live}",
@@ -955,7 +955,7 @@ class LiveOperationStore:
                 return None
             return inserted, True, cast(datetime, inserted["read_at"])
         # The reset rule re-checks the row as it stands when the update runs, and the update
-        # stamps the instant of its own statement.
+        # stamps the instant of its statement.
         rule = _resettable_at(
             _NOW, self._untracked_cutoff(), self._deadline_cutoff(), reset_done=reset_done
         )
@@ -1170,8 +1170,8 @@ def delete_terminal_operations(
     """Deletes `done` and `failed` rows last updated more than `older_than` ago on the
     database's clock (`_CLOCK`), or on `now` in a test.
 
-    It reads only `store` and the clock, so a job that runs it needs no settings. Each batch of
-    at most `batch_size` rows commits in its own transaction, and the run stops at the first
+    It reads only `store` and the clock, so a job that runs it does not need any settings. Each batch of
+    at most `batch_size` rows commits in its transaction, and the run stops at the first
     short batch. The outer predicate repeats the state and age test, so a row a concurrent
     resubmit resets to `pending` between the select and the delete stays. Returns the number of
     rows deleted.

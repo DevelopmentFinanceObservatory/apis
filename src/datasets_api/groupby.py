@@ -4,7 +4,7 @@ The collapse set is the decoded, declared-summable axes minus `by`. Unknown
 names refuse before per-frame checks. An undeclared axis absent from one frame
 is a no-op. `stat_var` joins the collapse only when a CRS axis collapses or a
 kept axis rolls up to a level. A decoded axis not declared summable stays out
-of the collapse. Each decoded `stat_var_<axis>` cell holds the code's dcid
+of the collapse. Each decoded `stat_var_<axis>` cell has the code's dcid
 (`datasets_api.decode`), so a kept axis groups by code and two codes sharing a
 label stay two rows. `groupby.levels` rewrites a kept hierarchical axis's decoded
 codes to their ancestors at one depth (`roll_up_levels`), so the sum groups each
@@ -86,8 +86,8 @@ def collapse_axes(
     """Return sorted decoded summable axes absent from `by`.
 
     `stat_var` is added by the caller only when this tuple is non-empty.
-    Unknown names are checked separately. An axis absent from this frame adds
-    no collapse entry.
+    Unknown names are checked separately. An axis absent from this frame contributes
+    zero collapse entry.
     """
     keep = frozenset(by)
     present = declared_axes_present(
@@ -112,7 +112,7 @@ def levels_in_frame(
     *, levels: Mapping[str, int] | None, decoded_code_systems: Sequence[str]
 ) -> dict[str, int]:
     """Return the `groupby.levels` entries whose axis this frame decodes. A level axis the
-    frame's StatVars do not carry rolls nothing up, as an absent `by` axis collapses nothing."""
+    frame's statistical variables do not include rolls nothing up, as an absent `by` axis collapses nothing."""
     decoded = frozenset(decoded_code_systems)
     return {axis: depth for axis, depth in (levels or {}).items() if axis in decoded}
 
@@ -123,13 +123,13 @@ def selected_stat_vars(
     codes: Mapping[str, Sequence[str]] | None,
     decoded_code_systems: Sequence[str],
 ) -> frozenset[str] | None:
-    """Return the StatVar refs of `lookup` whose decoded code on each `groupby.codes` axis this
+    """Return the `StatVar` refs of `lookup` whose decoded code on each `groupby.codes` axis this
     frame decodes is one of that axis's listed codes, or `None` when `codes` names no such
     axis. `lookup` is the decode lookup after any `levels` roll-up (`roll_up_levels`), so a
-    StatVar is selected by its rolled code. A row's decoded cell is its StatVar's lookup cell,
-    so a row is kept exactly when its `stat_var` is in the result; a StatVar with no cell on an
+    `StatVar` is selected by its rolled code. A row's decoded cell is its `StatVar`'s lookup cell,
+    so a row is kept exactly when its `stat_var` is in the result. A `StatVar` with no cell on an
     axis reads an empty cell, which no code matches. An axis outside `decoded_code_systems`
-    selects on nothing; a render refuses a selection on one (`render._decoded_selection`)."""
+    selects on nothing. A render refuses a selection on one (`render._decoded_selection`)."""
     decoded = frozenset(decoded_code_systems)
     in_frame = {
         axis: frozenset(listed) for axis, listed in (codes or {}).items() if axis in decoded
@@ -153,7 +153,7 @@ def selected_contributors(
     """Return `contributors` (`dcid:` refs or bare dcids), in their order, that a groupby with
     the selection `codes` and the roll-up `levels` sums: each one whose code-index code on every
     `codes` axis, after any `levels` roll-up (`roll_up_levels`), is listed (`selected_stat_vars`),
-    as the render sums only the rows of those codes. An axis no contributor carries selects on
+    as the render sums only the rows of those codes. An axis no contributor includes selects on
     nothing."""
     refs = list(contributors)
     if not codes:
@@ -171,10 +171,10 @@ def selected_contributors(
 
 def sums_components(*, by: Sequence[str], composite: CompositeDeclaration | None) -> bool:
     """Return true when the groupby adds the components of `composite`, the composite the
-    frame's rows carry as their provenance or `None`, into one total: the composite's
-    components sum (`code_index.composites.components_sum`) and `by` keeps no `stat_var`.
+    frame's rows include as their provenance or `None`, into one total: the composite's
+    components sum (`code_index.composites.components_sum`) and `by` does not keep any `stat_var`.
 
-    A stacked composite's components are parts of one total by declaration, so their StatVars
+    A stacked composite's components are parts of one total by declaration, so their statistical variables
     sum whether or not they decode a summable axis. DAC2a's total ODA and its imputed
     multilateral ODA differ only on the aid type, which is not summable."""
     return composite is not None and components_sum(composite) and _STAT_VAR_COLUMN not in by
@@ -182,9 +182,8 @@ def sums_components(*, by: Sequence[str], composite: CompositeDeclaration | None
 
 def splices_components(*, by: Sequence[str], composite: CompositeDeclaration | None) -> bool:
     """Return true when the groupby splices the components of `composite`, the composite the
-    frame's rows carry as their provenance or `None`, into one series per cell: the
-    composite's components splice (`code_index.composites.components_splice`) and `by` keeps
-    no `stat_var`. Each cell takes the members of the one component holding it, and
+    frame's rows include as their provenance or `None`, into one observation group per cell: the
+    composite's components splice (`code_index.composites.components_splice`) and `by` omits `stat_var`. Each cell takes the members of the component that supplies it, and
     `SpliceCheck` refuses a frame in which it cannot."""
     return composite is not None and components_splice(composite) and _STAT_VAR_COLUMN not in by
 
@@ -197,7 +196,7 @@ def sums_stat_vars(
     declarations: Mapping[str, CodeSystemDeclaration],
     composite: CompositeDeclaration | None = None,
 ) -> bool:
-    """Return true when the groupby collapses this frame's StatVars: a decoded summable axis
+    """Return true when the groupby collapses this frame's statistical variables: a decoded summable axis
     collapses, `by` leaves out `stat_var` on a frame decoding a summable axis
     (`rekeys_stat_vars`), a kept axis rolls up to a level, the frame's stacked composite adds
     its components (`sums_components`), or its spliced composite splices them
@@ -223,31 +222,31 @@ _CODES_COLUMN = "__codes"
 
 class SpliceCheck:
     """The rows of a spliced composite's frame, noted chunk by chunk as Arrow group-bys before
-    its `stat_var` collapse, so the collapse serves each cell from one component and adds no
+    its `stat_var` collapse, so the collapse serves each cell from one component and leaves out
     two components' values.
 
     A cell is a role tuple and time period (`cell_columns`). A row's component is the one of
-    `composite` that serves its StatVar (`code_index.composites.component_of`). Each noted
+    `composite` that serves its `StatVar` (`code_index.composites.component_of`). Each noted
     chunk keeps only its distinct cells with their components, and its distinct cells with
-    the kept codes and StatVars of the members `selection` keeps, so the check holds at most
+    the kept codes and statistical variables of the members `selection` keeps, so the check has at most
     a few short columns per frame row, beside the fold's `config.ARROW_FOLD_BYTES_PER_ROW`, and no
     Python object per row.
 
     `refuse_structure` reads every row, whatever `selection` keeps, and raises
     `RollupNotSummableError` (`rollup_not_summable`): `spliced_component_unknown` for a
-    StatVar no one component serves, among the resolved `members` or the rows, else
-    `spliced_overlap` for the first cell holding rows of two components.
+    `StatVar` no one component serves, among the resolved `members` or the rows, else
+    `spliced_overlap` for the first cell with rows of two components.
 
     While a splice runs, every fold of the collapse reads an absent member as no row, since a
-    spliced cell holds one component's members and none of the others', and its codes on a
+    spliced cell has one component's members and none of the others', and its codes on a
     collapsed axis can differ from another component's. `refuse_missing`, run after the
-    `stat_var` fold's own preconditions, states the folds' missing-member rule for the
-    component holding each cell instead, unless `missing_reads_zero`: a cell's group of kept
+    `stat_var` fold's preconditions, states the folds' missing-member rule for the
+    component supplying each cell instead, unless `missing_reads_zero`: a cell's group of kept
     codes (`kept_code_systems`, the decoded axes the collapse does not sum, read from
     `lookup`) expects every member of that component that `selection` keeps with those codes,
-    so every code of a collapsed axis that component's members hold. A row with a null or
+    so every code of a collapsed axis that component's members have. A row with a null or
     non-string `stat_var` refuses `missing_members` too, where the fold would read it: with no
-    `selection`, since a selection keeps no row without a member."""
+    `selection`, since a selection does not keep any row without a member."""
 
     def __init__(
         self,
@@ -281,7 +280,7 @@ class SpliceCheck:
 
     def note(self, stat_vars: pa.Array | pa.ChunkedArray, cells: pa.Table) -> None:
         """Note the rows whose `stat_var` refs are `stat_vars`, strings with a null for a row
-        holding none, and whose cells are the rows of `cells`, its `cell_columns`."""
+        with none, and whose cells are the rows of `cells`, its `cell_columns`."""
         stat_vars = pc.cast(stat_vars, pa.string())
         if stat_vars.null_count:
             if self._selection is None:
@@ -314,8 +313,8 @@ class SpliceCheck:
         )
 
     def refuse_structure(self) -> None:
-        """Raise `RollupNotSummableError` for a StatVar no one component serves, else for a
-        cell holding rows of two components."""
+        """Raise `RollupNotSummableError` for a `StatVar` no one component serves, else for a
+        cell with rows of two components."""
         if self._unknown is not None:
             raise RollupNotSummableError(
                 f"groupby axis {_STAT_VAR_COLUMN!r} refused: {self._unknown!r} is a member of "
@@ -354,7 +353,7 @@ class SpliceCheck:
 
     def refuse_missing(self) -> None:
         """Raise `RollupNotSummableError` (`missing_members`) for a row with no `stat_var`, or
-        a cell lacking a member of the component holding it, unless `missing_reads_zero`."""
+        a cell lacking a member of the component supplying it, unless `missing_reads_zero`."""
         if self._missing_reads_zero:
             return
         if self._null_rows:
@@ -419,12 +418,12 @@ _PROVENANCE_COLUMN = "provenance"
 
 
 class MemberCoverage:
-    """The release's record of which member provenance files each series of a dataset
+    """The release's record of which member provenance files each observation group of a dataset
     declaring `members_report_overlapping_accounts`, as `ReporterCheck` reads it.
 
     `index` returns the bound release's `CoverageIndex`. It is called at most once, when a
     total first misses a member, and every later read of the collapse reads the index that
-    call returned (`index()`), so one collapse reads one release. `scope` holds the member
+    call returned (`index()`), so one collapse reads one release. `scope` has the member
     provenances the request's pin selects (`datasets_api.adapter.provenance_pin`), `None`
     for a request pinning none, which selects every member."""
 
@@ -449,12 +448,12 @@ class _Located:
     """Where the release's coverage files the expected members of the totals a
     `ReporterCheck` found short.
 
-    `refs` maps each expected StatVar's bare dcid to its ref. `names` holds the coverage role
-    names of each expected StatVar the coverage holds and names roles for, by bare dcid, and
-    `unlocatable` the refs of those it holds with no role names. `rows` are the short totals'
-    rows. `filers` holds, per short total and filer, the expected StatVars the filer files at
-    the total's key (`filed`) and those of them the total holds (`held`); `any_filer` holds
-    the same per short total for the StatVars any filer files there. A filer is a member
+    `refs` maps each expected `StatVar`'s bare dcid to its ref. `names` has the coverage role
+    names of each expected `StatVar` whose coverage includes role names, by bare dcid, and
+    `unlocatable` the refs with coverage but no role names. `rows` are the short totals'
+    rows. `filers` records, per short total and filer, the expected statistical variables the filer files at
+    the total's key (`filed`) and those present in the total (`held`). `any_filer` contains
+    the same per short total for the statistical variables any filer files there. A filer is a member
     provenance, or null for a facet naming no provenance."""
 
     index: CoverageIndex
@@ -469,13 +468,13 @@ class _Located:
 class ReporterCheck:
     """The rows a collapse of a dataset declaring `members_report_overlapping_accounts` sums,
     noted chunk by chunk as Arrow group-bys before its `stat_var` collapse: each row's cell,
-    kept codes, StatVar and reporting organisation (`reporting_organisation`, the member
+    kept codes, `StatVar` and reporting organisation (`reporting_organisation`, the member
     provenance that filed it).
 
     A cell is a role tuple and time period (`cell_columns`). A total is a cell and the codes
     of the decoded axes the collapse does not sum (`kept_code_systems`, read from `lookup`).
-    Only the rows of the StatVars `selection` keeps are noted, and a row with no `stat_var`
-    is not, so the check holds a few short columns per distinct row.
+    Only the rows of the statistical variables `selection` keeps are noted, and a row with no `stat_var`
+    is not, so the check has a few short columns per distinct row.
 
     `summed_reporters` counts the reporting organisations whose rows the collapse sums, and
     reads zero unless some total folds rows of two or more of them, the figure the
@@ -485,26 +484,26 @@ class ReporterCheck:
     `reporters_combined` warning describes when two or more sit side by side in the frame and
     no total adds two of them.
 
-    `refuse_unknown_absence`, run with `reads_zero` after the `stat_var` fold's own
+    `refuse_unknown_absence`, run with `reads_zero` after the `stat_var` fold checks its
     preconditions, refuses a total missing a member whose absence the dataset reads as
     unknown in the cell's year. The expected members of a total are the `members` that
-    `selection` keeps with its codes. An absent member's series is the member at the total's
-    key: the cell's values in the columns its coverage role names map the donor and recipient
+    `selection` keeps with its codes. An absent member's observation group is the member at the total's
+    key: the cell's values in the columns its coverage role names map the provider and recipient
     to (`CoverageIndex.role_names`), `ABSENT_ENTITY` for a role it lacks, and any value of a
     cell column it records no role in or of a role whose column the cells lack. The coverage
     names the provenances filing it (`coverage`), whatever years the request reads:
 
-    - A series some of `member_provenances` file reads zero when each of them inside the
-      request's `MemberCoverage.scope` holds data in the cell's year,
-      `reads_zero(provenance, year)` (`code_index.members.absent_reads_zero_in`). A series
+    - An observation group some of `member_provenances` file reads zero when each of them inside the
+      request's `MemberCoverage.scope` has data in the cell's year,
+      `reads_zero(provenance, year)` (`code_index.members.absent_reads_zero_in`). An observation group
       filed only outside the scope adds nothing to the scoped total and is not missing.
-    - A series no member files, one no member ever published, reads zero when every reporting
-      organisation of the total's rows holds data in that year, as a publisher reporting only
+    - An observation group no member files, one no member ever published, reads zero when every reporting
+      organisation of the total's rows has data in that year, as a publisher reporting only
       some of the family's members reads.
-    - A member the coverage holds with no role names cannot be placed, and a series a facet
+    - A member with coverage but no role names cannot be placed, and an observation group a facet
       naming no provenance files has no known publisher, so either absence reads unknown.
 
-    Without `coverage` no series is known to be filed, so each absent member is judged by
+    Without `coverage` no observation group is known to be filed, so each absent member is judged by
     the total's reporting organisations."""
 
     def __init__(
@@ -617,13 +616,13 @@ class ReporterCheck:
         """Raise `RollupNotSummableError` (`missing_members`) for a total missing a member
         whose absence reads unknown in its cell's year. A no-op without `reads_zero`.
 
-        The check counts, per short total and filer, the distinct expected StatVars the
-        filer files at the total's key against those of them the total holds
-        (`_filed_absences`), and per short total the StatVars no filer files. The index
-        counts the filers per key and names the filers of the observed StatVars alone
+        The check counts, per short total and filer, the distinct expected statistical variables the
+        filer files at the total's key against those present in the total
+        (`_filed_absences`), and per short total the statistical variables no filer files. The index
+        counts the filers per key and names the filers of the observed statistical variables alone
         (`CoverageIndex.series_filers`), so the tables grow with the short totals, their
-        filers and the noted rows, whatever the count of expected StatVars, and no coverage
-        row of an unobserved series is listed. Python judges each distinct
+        filers and the noted rows, whatever the count of expected statistical variables, and no coverage
+        row of an unobserved group is listed. Python judges each distinct
         `(provenance, year)` pair once and reads the refused total alone to name its
         member."""
         if self._reads_zero is None or not self._parts:
@@ -645,8 +644,8 @@ class ReporterCheck:
         self._refuse_unfiled(rows, short, located)
 
     def _short_totals(self, noted: pa.Table) -> pa.Table | None:
-        """The totals of `noted` holding fewer distinct expected StatVars than their codes
-        expect: `_TOTAL_COLUMN`, then the count of distinct expected StatVars each holds
+        """The totals in `noted` with fewer distinct expected statistical variables than their codes
+        expect: `_TOTAL_COLUMN`, then the count of distinct expected statistical variables in each total
         (`observed`) and the count its codes expect (`expected`). None when no total is
         short."""
         pair_columns = [_CODES_COLUMN, _STAT_VAR_COLUMN]
@@ -709,13 +708,13 @@ class ReporterCheck:
         )
 
     def _locate(self, index: CoverageIndex, rows: pa.Table) -> _Located:
-        """Where the coverage files the expected StatVars at the keys of `rows`, the short
+        """Where the coverage files the expected statistical variables at the keys of `rows`, the short
         totals' rows (`_Located`).
 
-        The expected StatVars sharing coverage role names form one part, keyed by the cell
+        The expected statistical variables sharing coverage role names form one part, keyed by the cell
         columns those names map (`_part_key`). One `CoverageIndex.series_filers` read per part
         counts the part's filers at each key and names the filers of the totals' observed
-        StatVars at theirs. Parts hold disjoint StatVars, so their counts add."""
+        statistical variables at theirs. Parts have disjoint statistical variables, so their counts add."""
         by_variable = {_bare_dcid(ref): ref for refs in self._expected.values() for ref in refs}
         covered = {v: index.role_names.get(v) for v in by_variable if index.covers(v)}
         names = {v: found for v, found in covered.items() if found is not None}
@@ -778,7 +777,7 @@ class ReporterCheck:
                 join_type="inner",
             )
             filers.append(_counted(at_totals, [_TOTAL_COLUMN, _PROVENANCE_COLUMN], "filed"))
-            # Every filer's row of one total and part carries the part's one count.
+            # Every filer's row of one total and part includes the part's one count.
             highest: tuple[str, Literal["max"], None] = ("key_filed", "max", None)
             any_filer.append(
                 _counted(
@@ -810,10 +809,10 @@ class ReporterCheck:
     def _part_key(
         self, names: RoleNames, rows: pa.Table
     ) -> tuple[tuple[str, ...], dict[Role, frozenset[str]], tuple[Role, ...]]:
-        """How a part of StatVars with coverage role names `names` keys a total: the cell
-        columns that hold its roles, the values its series can hold in each role, and its open
-        roles. A role the StatVars lack holds `ABSENT_ENTITY`. A role held in a cell column
-        holds that column's values in `rows`. A role whose column the cells lack is open, so
+        """How a part of statistical variables with coverage role names `names` keys a total: the cell
+        columns that have its roles, the values its observation groups can have in each role, and its open
+        roles. A role the statistical variables lack has `ABSENT_ENTITY`. A role represented in a cell column
+        has that column's values in `rows`. A role whose column the cells lack is open, so
         every value of it matches. A cell column the part records no role in matches any value."""
         role_columns = self.cell_columns[:-1]
         key_columns: list[str] = []
@@ -834,9 +833,9 @@ class ReporterCheck:
         return tuple(key_columns), bound, tuple(open_roles)
 
     def _observed_series(self, queries: pa.Table, names: RoleNames) -> pa.Table:
-        """The coverage series of each row of `queries`, a short total's StatVar and key
+        """The covered observation groups for each row of `queries`, a short total's `StatVar` and key
         columns, as `CoverageIndex.series_filers` reads `observed`: the bare dcid, and each
-        role's cell value, `ABSENT_ENTITY` for a role the StatVar lacks, null for an open
+        role's cell value, `ABSENT_ENTITY` for a role the `StatVar` lacks, null for an open
         role."""
         refs = queries.column(_STAT_VAR_COLUMN).combine_chunks()
         distinct = pc.unique(refs)
@@ -896,9 +895,9 @@ class ReporterCheck:
         return rows.select(columns).group_by(columns, use_threads=False).aggregate([])
 
     def _filed_absences(self, located: _Located) -> pa.Table:
-        """One row per short total and filer filing an expected StatVar at the total's key
-        that the total lacks: the `_totals` columns and `provenance`. The table holds the
-        short totals times their filers, whatever the count of expected StatVars."""
+        """One row per short total and filer filing an expected `StatVar` at the total's key
+        that the total lacks: the `_totals` columns and `provenance`. The table has the
+        short totals times their filers, whatever the count of expected statistical variables."""
         filed = _counts(located.filers.column("filed"))
         held = _counts(located.filers.column("held"))
         _assert_held_within_filed(located.filers, filed, held)
@@ -912,7 +911,7 @@ class ReporterCheck:
         )
 
     def _refuse_unlocatable(self, located: _Located) -> None:
-        """Refuse the first short total missing an expected StatVar the coverage holds with no
+        """Refuse the first short total missing an expected `StatVar` with coverage but no
         role names."""
         if not located.unlocatable:
             return
@@ -941,9 +940,9 @@ class ReporterCheck:
         raise self._refusal(self._first_absent(absent, row), row)
 
     def _refuse_filed(self, located: _Located) -> None:
-        """Refuse the first short total lacking an expected StatVar a filer files at the
+        """Refuse the first short total lacking an expected `StatVar` a filer files at the
         total's key, where the filer is a member provenance inside the request's scope that
-        holds no data in the total's year, or a facet naming no provenance, whose publisher
+        has no data in the total's year, or a facet naming no provenance, whose publisher
         is unknown."""
         absences = self._filed_absences(located)
         assert self._coverage is not None
@@ -975,8 +974,8 @@ class ReporterCheck:
         raise self._refusal(self._first_absent(absent, row), row)
 
     def _refuse_unfiled(self, rows: pa.Table, short: pa.Table, located: _Located | None) -> None:
-        """Refuse the first short total missing an expected StatVar no filer files at its key,
-        when a reporting organisation of the total's rows holds no data in its year."""
+        """Refuse the first short total missing an expected `StatVar` no filer files at its key,
+        when a reporting organisation of the total's rows has no data in its year."""
         totals = self._totals(rows)
         total_codes = totals.column(_TOTAL_COLUMN)
         missing = _aligned(total_codes, short, _TOTAL_COLUMN, "expected") - _aligned(
@@ -1021,7 +1020,7 @@ class ReporterCheck:
         return min(absent)
 
     def _observed_refs(self, rows: pa.Table, total: Mapping[str, object]) -> set[str]:
-        """The StatVars of `rows` in the short total `total`."""
+        """The statistical variables of `rows` in the short total `total`."""
         held = rows.filter(
             pc.equal(rows.column(_TOTAL_COLUMN), pa.scalar(total[_TOTAL_COLUMN], pa.int64()))
         )
@@ -1030,7 +1029,7 @@ class ReporterCheck:
     def _filed_at(
         self, located: _Located, total: Mapping[str, object]
     ) -> dict[str, set[str | None]]:
-        """The filers of each expected StatVar of the short total `total`'s codes at its key,
+        """The filers of each expected `StatVar` of the short total `total`'s codes at its key,
         read for that key alone: member provenances, and null for a facet naming none."""
         codes = total[_CODES_COLUMN]
         parts: dict[RoleNames, list[str]] = {}
@@ -1080,7 +1079,7 @@ class ReporterCheck:
 
 
 def _role_column(names: RoleNames, role: Role) -> str | None:
-    """The cell column holding `role` of a StatVar whose coverage role names are `names`."""
+    """The cell column with `role` of a `StatVar` whose coverage role names are `names`."""
     return names.donor if role == "donor" else names.recipient
 
 
@@ -1100,7 +1099,7 @@ def _counted(table: pa.Table, keys: Sequence[str], column: str) -> pa.Table:
 
 
 def _held(table: pa.Table, keys: Sequence[str]) -> pa.Table:
-    """Per distinct `keys` of `table`, the distinct StatVars it holds as `held`, no
+    """Per distinct `keys` of `table`, the distinct statistical variables present in the total as `held`, no
     `filed`."""
     counted = table.group_by(list(keys), use_threads=False).aggregate([_distinct_stat_vars()])
     return pa.table(
@@ -1135,7 +1134,7 @@ def _summed(tables: Sequence[pa.Table], keys: Sequence[str]) -> pa.Table:
 
 
 def _assert_held_within_filed(table: pa.Table, filed: np.ndarray, held: np.ndarray) -> None:
-    """Assert no row of `table` holds more filed StatVars than its filers file (`filed`,
+    """Assert no row of `table` has more filed statistical variables than its filers file (`filed`,
     `held`), naming the first total that does."""
     over = held > filed
     if over.any():
@@ -1159,14 +1158,14 @@ def _counts(column: pa.ChunkedArray | pa.Array) -> np.ndarray:
 def _aligned(
     keys: pa.ChunkedArray, table: pa.Table, key_column: str, value_column: str
 ) -> np.ndarray:
-    """`table`'s `value_column` at each of `keys` in its `key_column`, 0 where `table` holds
+    """`table`'s `value_column` at each of `keys` in its `key_column`, 0 where `table` has
     no such key."""
     positions = pc.index_in(keys, value_set=table.column(key_column).combine_chunks())
     return _counts(table.column(value_column).take(positions))
 
 
 def _row_codes(table: pa.Table, columns: Sequence[str]) -> pa.Int64Array:
-    """One code per row of `table`, equal exactly where every one of `columns` holds the same
+    """One code per row of `table`, equal exactly where every one of `columns` has the same
     value or null (`dfo_frame_grammar.unit_codes`)."""
     return cast(
         "pa.Int64Array",
@@ -1184,7 +1183,7 @@ def _python_rows(table: pa.Table) -> list[dict[str, object]]:
 
 
 def _leading_year(period: object) -> int | None:
-    """The year a `time_period` cell begins with, `None` for a cell holding none."""
+    """The year a `time_period` cell begins with, `None` for a cell with no year."""
     if not isinstance(period, str):
         return None
     try:
@@ -1201,7 +1200,7 @@ def rekeys_stat_vars(
 ) -> bool:
     """Return true when `by` leaves out `stat_var` and the frame decodes a declared-summable
     axis: the groupby reads one `stat_var` keyed by the axes `by` keeps, summing those it
-    leaves out. With every such axis kept it sums nothing, each kept tuple holding one StatVar,
+    leaves out. With every such axis kept it sums nothing, each kept tuple with one `StatVar`,
     and still reads the frame keyed by them (conformance C118)."""
     return _STAT_VAR_COLUMN not in by and bool(
         declared_axes_present(decoded_code_systems=decoded_code_systems, declarations=declarations)
@@ -1231,11 +1230,11 @@ def yields_grammar_frame(
     """Return true when the sum leaves a grammar frame: this frame decodes a summable axis, or
     the collapse adds a stacked composite's components (`sums_components`) or splices a
     spliced one's (`splices_components`), either of which `components` states, and every
-    unsummed axis holds one value across the resolved members in `lookup`.
+    unsummed axis has one value across the resolved members in `lookup`.
 
-    The frame carries one `stat_var` on every row and keeps each summable axis named in `by`
-    (`kept_axes`) as a string grain column. An unsummed axis holding one value describes the
-    whole family, so its constant column is left out of that frame. One holding several values
+    The frame includes one `stat_var` on every row and keeps each summable axis named in `by`
+    (`kept_axes`) as a string grain column. An unsummed axis with one value describes the
+    whole family, so its constant column is left out of that frame. A column with several values
     keeps its column and the rows stay a table grouped by it. An empty summable axis set is
     false unless `components`.
     """
@@ -1260,8 +1259,8 @@ def roll_up_levels(
 ) -> dict[str, dict[str, str]]:
     """Return `lookup` with each level axis's code replaced by its depth ancestor's dcid.
 
-    A StatVar's code maps to `CodeIndex.ancestor_at_depth`. A code shallower than its depth has
-    no ancestor there and keeps its own dcid, so its row names it. A declared absence and a
+    A `StatVar`'s code maps to `CodeIndex.ancestor_at_depth`. A code shallower than its depth has
+    no ancestor there and keeps its dcid, so its row names it. A declared absence and a
     missing cell stay as they are, and an ancestor with no code row drops the cell, which
     `refuse_decode_gaps` then refuses.
     """
@@ -1296,7 +1295,7 @@ def recorded_fold_groups(
     index: CodeIndex,
 ) -> int:
     """The most groups a groupby keeping `by`, rolled up to `levels`, keeps of a stored frame of
-    `rows` rows, from the records alone: the version's stored output `profile`, the StatVars its
+    `rows` rows, from the records alone: the version's stored output `profile`, the statistical variables its
     trace resolved (`resolved_stat_var_refs`) and the code index, at most `rows`.
 
     A sum keys its groups by every grain and role column but `stat_var`, which it collapses,
@@ -1304,15 +1303,15 @@ def recorded_fold_groups(
     axes and the axes no declaration lets it sum (`unsummed_axes`). Facets and units pass
     through, one value a group. So the groups are at most the profile's distinct count of each
     of those frame columns, multiplied, times the distinct code tuples the kept code columns
-    hold. Each StatVar decodes to one tuple, so the tuples are at most the frame's StatVars.
+    hold. Each `StatVar` decodes to one tuple, so the tuples are at most the frame's statistical variables.
 
-    Where the build recorded every StatVar of the frame among the trace's
+    Where the build recorded every `StatVar` of the frame among the trace's
     (`OutputProfile.stat_vars_within_trace`), the tuples are also at most those the resolved
-    StatVars decode to after the roll-up, and one of empty cells for a StatVar the decode does
+    statistical variables decode to after the roll-up, and one of empty cells for a `StatVar` the decode does
     not read. The decode is the render's (`decode.build_decode_plan`) over the resolved
-    StatVars, so it leaves no composite's component axes out, which only adds tuples. A
-    profile that records a StatVar outside the trace, or records nothing, as one stored before
-    profiles did, is bounded by its StatVars alone, as is one whose traced StatVars decode no
+    statistical variables, so it does not leave any composite's component axes out, which only adds tuples. A
+    profile that records a `StatVar` outside the trace, or records nothing, as one stored before
+    profiles did, is bounded by its statistical variables alone, as is one whose traced statistical variables decode no
     code system (`recorded_stat_var_bound`).
 
     The records bound no smaller count, and this returns `rows`, when `by` keeps `stat_var` and
@@ -1339,12 +1338,12 @@ def recorded_fold_groups(
 def recorded_stat_var_bound(
     profile: OutputProfile | None, *, traced: Callable[[], int | None]
 ) -> int | None:
-    """The most StatVars a version's frame holds as its records bound them: its stored output
-    `profile`'s distinct count of `stat_var`, and at most `traced()`, the count of the StatVars
-    its trace resolved, only where the build recorded every StatVar of the frame among the
-    trace's (`OutputProfile.stat_vars_within_trace`) and the trace names them. A frame holding
-    a StatVar outside its trace holds more than the trace's, so a profile that records one, or
-    records nothing, is bounded by its own count alone, as is one whose trace names none.
+    """The most statistical variables a version's frame has as its records bound them: its stored output
+    `profile`'s distinct count of `stat_var`, and at most `traced()`, the count of the statistical variables
+    its trace resolved, only where the build recorded every `StatVar` of the frame among the
+    trace's (`OutputProfile.stat_vars_within_trace`) and the trace names them. A frame with
+    a `StatVar` outside its trace has more than the trace's, so a profile that records one, or
+    records nothing, is bounded by its count alone, as is one whose trace names none.
     `None` where the records bound none: no profile, or no distinct count of `stat_var`."""
     counted = _profiled_stat_vars(profile)
     if counted is None or profile is None or not profile.stat_vars_within_trace:
@@ -1375,7 +1374,7 @@ def _traced_code_tuples(
     index: CodeIndex,
 ) -> int | None:
     """The distinct code tuples the columns a groupby keeping `by` keeps decode to over the
-    StatVars `refs`, after the roll-up to `levels`, with one of empty cells for a StatVar the
+    statistical variables `refs`, after the roll-up to `levels`, with one of empty cells for a `StatVar` the
     decode does not read, `None` when `refs` decode no code system."""
     plan = build_decode_plan(Table(columns=(), rows=()), index=index, extra_refs=refs)
     if plan is None:
@@ -1395,7 +1394,7 @@ def _traced_code_tuples(
 
 
 def contributing_dcids(table: TableLike) -> frozenset[str]:
-    """Return distinct StatVars with rows, before `stat_var` collapses.
+    """Return distinct statistical variables with rows, before `stat_var` collapses.
 
     Only members with rows contribute. The count drives the `stat_vars_summed`
     warning for full collapses.
@@ -1414,18 +1413,18 @@ def refuse_stat_var_collision(
     composite: CompositeDeclaration | None = None,
 ) -> None:
     """Raise `RollupNotSummableError` (`rollup_not_summable`,
-    `stat_var_ambiguous`) when distinct StatVars share values across all decoded axes.
+    `stat_var_ambiguous`) when distinct statistical variables share values across all decoded axes.
 
     Once `stat_var` collapses, decoded axes alone distinguish rows. Population
     type, measured property, and related identity fields sit outside the frame,
-    so matching axes can merge distinct measures. Check every StatVar before
+    so matching axes can merge distinct measures. Check every `StatVar` before
     collapsing, even when rows differ elsewhere.
 
-    `composite` is the declared composite the frame's rows carry as their provenance, or
-    `None`. Its components' members are parts of one total, so a group of StatVars passes
+    `composite` is the declared composite the frame's rows include as their provenance, or
+    `None`. Its components' members are parts of one total, so a group of statistical variables passes
     when each is a member of a different component (`code_index.composites.component_of`),
     as the bilateral and imputed parts of one sector are, or the net and grant-equivalent
-    years of one aid type, which share no year.
+    years of one aid type, which do not share any year.
     """
     if _STAT_VAR_COLUMN not in table.columns:
         return
@@ -1464,17 +1463,17 @@ def adds_stat_vars(
     components: bool,
     composite: CompositeDeclaration | None = None,
 ) -> bool:
-    """Whether a groupby collapse adds StatVars together: a level roll-up or a stacked
+    """Whether a groupby collapse adds statistical variables together: a level roll-up or a stacked
     composite's component sum ran, or two of `contributors` (`dcid:` refs or bare dcids), the
-    StatVars with rows, hold one tuple of codes on the `kept` axes. A collapse where each kept
-    tuple holds one StatVar re-keys the frame under one `stat_var` and adds nothing
+    statistical variables with rows, have one tuple of codes on the `kept` axes. A collapse where each kept
+    tuple has one `StatVar` re-keys the frame under one `stat_var` and adds nothing
     (`rekeys_stat_vars`).
 
-    `composite` is the composite the frame's rows carry, or `None`. A spliced composite's
-    collapse is a splice: each cell holds one component's members (`SpliceCheck`), so its
+    `composite` is the composite the frame's rows include, or `None`. A spliced composite's
+    collapse is a splice: each cell has one component's members (`SpliceCheck`), so its
     contributors are keyed on their component (`code_index.composites.component_of`) as well
     as their kept codes, and only two members of one component sharing kept codes add. The
-    headline's net and grant-equivalent members add nothing. A StatVar no one component
+    headline's net and grant-equivalent members add nothing. A `StatVar` no one component
     serves reads as adding, since nothing tells it apart; the mint refuses it
     (`SpliceCheck`, `spliced_component_unknown`)."""
     spliced = composite is not None and composite.kind == "spliced"
@@ -1489,7 +1488,7 @@ def adds_stat_vars(
             assert composite is not None
             role = component_of(composite, statvar) if statvar is not None else None
             if role is None:
-                # A StatVar no one component serves cannot be told apart from the others, so
+                # A `StatVar` no one component serves cannot be told apart from the others, so
                 # the collapse is read as adding it (`SpliceCheck` refuses it at the mint).
                 return True
             key = (role, *key)
@@ -1544,7 +1543,7 @@ def refuse_decode_gaps(
     ref lacks a decoded value for a requested code system.
 
     A declared absence has a value. A lookup miss becomes an empty cell and
-    could merge distinct StatVars after collapse. Check every ref, including
+    could merge distinct statistical variables after collapse. Check every ref, including
     zero-row members, across every decoded code system.
     """
     missing: list[str] = []
@@ -1568,10 +1567,10 @@ def refuse_provenance_disagreement(*, provenance_refs: Sequence[str]) -> None:
     `provenance_disagreement`) when the frame spans multiple datasets.
 
     `provenance_refs` are dataset ids. The rows of a declared dataset's member provenances
-    carry the dataset's id (`materialise.columnar.dataset_cells`), so the members of one
+    include the dataset's id (`materialise.columnar.dataset_cells`), so the members of one
     dataset agree. Each dataset declares whether absent observations count as zero or stay
     unknown. Mixed datasets can disagree, so refuse before selecting a rule. A materialised
-    group carries one dataset, so this guards other callers.
+    group includes one dataset, so this guards other callers.
     """
     distinct = sorted(set(provenance_refs))
     if len(distinct) > 1:
@@ -1597,12 +1596,12 @@ def latest_window_spans_years(applied_window: Mapping[str, object] | None) -> bo
 
 def refuse_mixed_latest_sum(applied_window: Mapping[str, object] | None) -> None:
     """Raise `RollupNotSummableError` (`rollup_not_summable`, `latest_mixed_years`) for a sum
-    across the StatVars of a frame whose stored applied window (`coverage.window`) is
+    across the statistical variables of a frame whose stored applied window (`coverage.window`) is
     `latest` and starts and ends in different years.
 
     A `latest` read serves one period for the whole read, so a stored `latest` frame whose
-    window spans several years holds its StatVars at different years, and a sum of it would
-    add figures of different years under each year's label. The refusal names one year to
+    window spans several years has its statistical variables at different years, and a sum of it would
+    add numbers of different years under each year's label. The refusal identifies one year to
     ask for, the window's last. A frame of any other window, or with no stored window,
     passes."""
     if applied_window is None or not latest_window_spans_years(applied_window):
@@ -1624,7 +1623,7 @@ def refuse_stored_mixed_latest_sum(
     """`refuse_mixed_latest_sum` for a stored rendering of `groupby` over the version whose
     stored applied window is `applied_window`, as a render of any groupby refuses it
     (`render._reshape_groupby_collapse`): a groupby keeping `stat_var` still adds the members
-    its StatVars decode to on the axes it sums. A linked or recorded sum is served without a
+    its statistical variables decode to on the axes it sums. A linked or recorded sum is served without a
     render, so the stored reads check the window before they serve it
     (`current.head_rendering`, `analysis_roots.AnalysisRootSource`). A version such a sum
     recorded is checked where it is read (`recorded_rendering.refuse_summed_version`)."""
@@ -1644,8 +1643,8 @@ def lacks_summable_axis(
     declarations: Mapping[str, CodeSystemDeclaration],
 ) -> bool:
     """Whether a groupby that leaves out `stat_var` has no decoded declared-summable axis to
-    add the frame's StatVars over, so it refuses `no_summable_axis` when more than one StatVar
-    holds rows (`refuse_no_summable_axis`)."""
+    add the frame's statistical variables over, so it refuses `no_summable_axis` when more than one `StatVar`
+    has rows (`refuse_no_summable_axis`)."""
     return _STAT_VAR_COLUMN not in by and not declared_axes_present(
         decoded_code_systems=decoded_code_systems, declarations=declarations
     )
@@ -1660,7 +1659,7 @@ def refuse_no_summable_axis(
 ) -> None:
     """Raise `RollupNotSummableError` (`rollup_not_summable`, `no_summable_axis`) when `by`
     leaves out `stat_var`, the frame decodes no declared-summable axis
-    (`lacks_summable_axis`), and `contributors`, the StatVars with rows, number more than one.
+    (`lacks_summable_axis`), and `contributors`, the statistical variables with rows, number more than one.
     A sole contributor reads as itself."""
     if contributors > 1 and lacks_summable_axis(
         by=by, decoded_code_systems=decoded_code_systems, declarations=declarations
@@ -1683,10 +1682,10 @@ def refuse_frameless_sum(
 ) -> None:
     """Raise `RollupNotSummableError` (`rollup_not_summable`) for a sum written as a
     frame-layout file that is no grammar frame (`yields_grammar_frame`, with `components`), so
-    the two agree by construction: `unsummed_axis_values` when an axis no sum collapses holds
+    the two agree by construction: `unsummed_axis_values` when an axis that no sum collapses has
     several values across the resolved members in `lookup`, so the sum keeps them apart and
-    its rows hold no `stat_var`, and `no_summable_axis` when the frame decodes no summable
-    axis and adds no composite's components. A frame-layout file holds a frame, the one an
+    its rows have no `stat_var`, and `no_summable_axis` when the frame decodes no summable
+    axis and does not add any composite's components. A frame-layout file has a frame, the one an
     analysis root reads, so such a root is read unsummed (`analysis_roots`)."""
     if yields_grammar_frame(
         decoded_code_systems=decoded_code_systems,
@@ -1723,7 +1722,7 @@ def refuse_groupby_stat_vars(
     index: CodeIndex,
     composite: CompositeDeclaration | None,
 ) -> None:
-    """The check of a groupby over `stat_vars`, the `dcid:` refs of the StatVars with rows: one
+    """The check of a groupby over `stat_vars`, the `dcid:` refs of the statistical variables with rows: one
     that sums them (`sums`) refuses two that decode alike (`refuse_stat_var_collision`), and one
     that sums nothing refuses several with no summable axis (`refuse_no_summable_axis`)."""
     distinct = sorted(set(stat_vars))

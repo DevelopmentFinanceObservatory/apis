@@ -1,29 +1,29 @@
 """Assembles manifests, records the facts each version stores, and assembles a stored
 version's manifest from its facts at read time.
 
-`assemble_manifest` combines registry records, materialisation results, artifacts, citations,
+`assemble_manifest` combines registry records, materialisation results, artefacts, citations,
 warnings, and output options. Matching `record_*_version` functions write version records, whose
 facts `manifest_facts` builds (`dataset_store.snapshot.ManifestFacts`). Every read of a stored
 version assembles its wire manifest from those facts in `stored_manifest`, so a wire change is a
 read-side change.
 
-A version stores its `OutputProfile` and leaves out artifacts and deployment-specific
+A version stores its `OutputProfile` and leaves out artefacts and deployment-specific
 `output_options`. Reads derive options from the stored profile and current capabilities
 (`stored_output_profile`). A version without a profile returns `output_options=None`. A profile
 whose label read failed (`ManifestFacts.labels_incomplete`) counts every ref as missing each
 graph field, so its options offer those fields as `partial` with nothing covered. A converted
-definition also stores one conversion record per series (`materialise.series_conversion`), off the
+definition also stores one conversion record per observation group (`materialise.series_conversion`), off the
 wire and outside the content-version preimage, and `stored_series_conversions` reads them. A
 definition also stores whether the mint's default place scope was plural
 (`ManifestFacts.default_scope_plural`), which decides the stored version's preview mode. Definition
-records include a canonical frame artifact that the response omits. Snapshot manifests list all
+records include a canonical frame artefact that the response omits. Snapshot manifests list all
 servable renderings. A version's `coverage` also sets its frame's one year beside the years
 around it, counted from the coverage index its run elected over (`year_coverage`) and stored
 with the version.
 
 Each serve call reads the name, url, licence, source, Data Commons and documentation of every
 dispatched provenance ref once (`materialise.provenance_doc.read_source_citations`), and every
-manifest's citation is built from it. Every manifest carries the `prepared_at` its caller passes,
+manifest's citation is built from it. Every manifest includes the `prepared_at` its caller passes,
 the instant of the version's first mint, which a re-mint reads back from the stored record.
 
 A manifest's `diagnostics` are facts about how the response was produced, which a version does
@@ -32,7 +32,7 @@ each non-empty citation adds `processing_level_undeclared`. Every new manifest's
 the request's origin catalogue build as `origin_catalogue_build_id`, and a stale catalogue adds
 `origin_catalogue_stale` (`datasets_api.origin`). What a mint chose and summed, and the
 conversion terms it projected, are steps and caveats of the version's description record,
-built from the trace (`datasets_api.description_record`), so a new manifest raises no
+built from the trace (`datasets_api.description_record`), so a new manifest does not raise any
 `facet_default_selected`, `stat_vars_summed` or `deflator_projected` warning. A stored manifest
 serves the warnings it was minted with.
 """
@@ -144,7 +144,7 @@ logger = logging.getLogger(__name__)
 
 
 class StatisticsFacts(Protocol):
-    """What a manifest reads of a version's series statistics: their count and the figures
+    """What a manifest reads of a version's observation-group statistics: their count and the numbers
     folded from them, not the file's bytes (`materialise.statistics.SeriesStatisticsFile`)."""
 
     @property
@@ -156,8 +156,8 @@ class StatisticsFacts(Protocol):
 
 class LatestServedFacts(Protocol):
     """What `year_members` reads of a materialisation: its coverage, its read and latest
-    years, and the series its `latest` read served (`MaterialisationResult.latest_served`),
-    an Arrow table per StatVar, which only the materialisation holds."""
+    years, and the observation groups its `latest` read served (`MaterialisationResult.latest_served`),
+    an Arrow table per `StatVar`, which only the materialisation has."""
 
     @property
     def coverage(self) -> Coverage: ...
@@ -225,7 +225,7 @@ _PROCESSING_LEVEL_UNDECLARED_TITLE, _PROCESSING_LEVEL_UNDECLARED_DETAIL = BUNDLE
 
 def warning_model(warning: Mapping[str, object]) -> WarningModel:
     """Converts a complete `{code, severity, message}` warning mapping, with any structured
-    fields it carries (`materialise.codes.MaterialisationWarning`), without reformatting it."""
+    fields it includes (`materialise.codes.MaterialisationWarning`), without reformatting it."""
     return WarningModel.model_validate(warning)
 
 
@@ -233,7 +233,7 @@ def merged_warnings(
     warnings: Sequence[WarningModel], extra: Sequence[WarningModel]
 ) -> list[WarningModel]:
     """`warnings`, a version's, then `extra`, a rendering's, with one verdict on reporting
-    organisations: a reporter warning of `extra`, which a collapse counts from its own rows
+    organisations: a reporter warning of `extra`, which a collapse counts from its rows
     (`groupby.ReporterCheck`), replaces the version's."""
     if any(warning.code in REPORTER_CODES for warning in extra):
         warnings = [warning for warning in warnings if warning.code not in REPORTER_CODES]
@@ -244,7 +244,7 @@ def with_reporter_verdict(
     warnings: Sequence[WarningModel], verdict: Sequence[WarningModel]
 ) -> list[WarningModel]:
     """`warnings` with their reporter warnings, `reporters_summed` or `reporters_combined`,
-    replaced by `verdict`, a version's own: at most one, counted over the version's own rows."""
+    replaced by `verdict`, at most one warning for the version, counted over the version's rows."""
     return [
         *(warning for warning in warnings if warning.code not in REPORTER_CODES),
         *verdict,
@@ -255,7 +255,7 @@ def reshape_warning_models(warnings: Sequence[Mapping[str, object]]) -> tuple[Wa
     """Formats reshape warnings from this surface's catalogue.
 
     `enrichment_unavailable` adds its column and empty-cell count to the message, and
-    `reporters_summed` and `reporters_combined` keep their own (`warnings.reporters_summed_message`,
+    `reporters_summed` and `reporters_combined` keep their corresponding messages (`warnings.reporters_summed_message`,
     `warnings.reporters_combined_message`) with their `reporting_organisation_count`.
     """
     models: list[WarningModel] = []
@@ -341,7 +341,7 @@ class JudgedIncompleteAfter:
     `built_at` of the origin catalogue build that judged them, which orders the judgements of
     one version (`version_store._refresh_judged_record`). A dataset version's runs are its
     `coverage.held_back` (`judged_record`), and `None` states none, as a computed version's
-    record does. A computed version's record carries the newest build among the judgements it
+    record does. A computed version's record includes the newest build among the judgements it
     derives from, `None` when one names none (`lineage_incomplete.derived_incomplete_after`)."""
 
     entries: list[dict[str, object]]
@@ -350,7 +350,7 @@ class JudgedIncompleteAfter:
 
 
 def incomplete_after(result: MintFacts) -> JudgedIncompleteAfter | None:
-    """How complete the rows of the frame `result` holds are, judged per source against the
+    """How complete the rows of the frame `result` has are, judged per source against the
     origin catalogue bound to the mint, which joins the graph release the rows were read from
     (`IncompleteAfter`), with that catalogue's `built_at`. Every judgement is
     `materialise.held_back.judge`'s, the one the mint's cut makes, so a frame records only
@@ -358,10 +358,10 @@ def incomplete_after(result: MintFacts) -> JudgedIncompleteAfter | None:
     composite component serving the variable (`trace.components`), else the provenance itself
     (`held_back.source_of`).
 
-    A pair holding projected rows is `projected` from the earliest period they start
+    A pair with projected rows is `projected` from the earliest period they start
     (`SeriesFigures.projected_by_source`). Its other rows are judged at the latest period they
     reach (`SeriesFigures.actual_by_source`): `partial` when it reaches the period its source's
-    import holds only part of, `unknown` when the catalogue does not document its source
+    import has only part of, `unknown` when the catalogue does not document its source
     (`Undocumented`), its rows name no provenance, or the frame grammar cannot read the mark or
     the period. Its actual rows are complete when its source's documentation states no
     `partialObservationDate`, whatever the source's origin, a UN System agency included. A
@@ -370,7 +370,7 @@ def incomplete_after(result: MintFacts) -> JudgedIncompleteAfter | None:
     A `partial` entry states how much of the year its mark starts in its source has reported,
     against the year before (`reported_share.reported_share`), from the year sums the read
     folded over the entry's variables before its window cut them
-    (`MaterialisationResult.year_totals`). It states none when the read held no series in the
+    (`MaterialisationResult.year_totals`). It states none when the read had no observation groups in the
     year before.
 
     `None`, unknown as a whole, with no catalogue bound or when the catalogue judged no pair, so
@@ -411,20 +411,20 @@ def incomplete_after(result: MintFacts) -> JudgedIncompleteAfter | None:
 def collapsed_incomplete_after(
     raw: Sequence[Mapping[str, object]] | None, figures: SeriesFigures
 ) -> list[dict[str, object]] | None:
-    """The `incomplete_after` of a collapse, whose series reach the periods `figures` gives,
+    """The `incomplete_after` of a collapse, whose observation groups reach the periods `figures` gives,
     of a version whose record is `raw` (a groupby or party-totals cut, `serve` and
-    `current`). A collapse keeps each row's `provenance` cell and period; a party-totals
+    `current`). A collapse keeps each row's `provenance` cell and period. A party-totals
     cut keeps its `stat_var` cell too, and a sum names its rows by the definition's spec id. A
-    pair whose variable `raw` names under its provenance takes those entries; any other pair is
+    pair whose variable `raw` names under its provenance takes those entries. Any other pair is
     the sum of its provenance's raw cells, so it is partial from the earliest partial period
     among its provenance's raw entries that its rows reach (by start, ties broken by source),
-    else unknown when its provenance holds an unknown cell, else complete, and projected as
+    else unknown when its provenance has an unknown cell, else complete, and projected as
     well from the earliest projected period among its provenance's raw entries that its rows
     reach. `None` when `raw` is.
 
     An entry keeps the `reported_share` of the raw entry it takes when its basis is `value`:
     the summed values of the collapse's rows are the raw rows' sums. A `series` share is left
-    out, since a collapse holds other series than its base and its stored rows need not hold
+    out, since a collapse has different observation groups from its base, and its stored rows need not include
     the year the share is counted against.
     """
     if raw is None:
@@ -532,7 +532,7 @@ def _entries(
     shares: Mapping[_Group, Mapping[str, object] | None] | None = None,
 ) -> list[dict[str, object]]:
     """The `IncompleteAfter` entries of `grouped`'s partial, projected and unknown groups,
-    each with its `reported_share` from `shares` where it holds one."""
+    each with its `reported_share` from `shares` where it has one."""
     fields = ("provenance", "source", "status", "partial_period")
     shares = shares or {}
     return [
@@ -592,17 +592,17 @@ _FULLEST_YEAR_SPAN = 10
 def held_back_coverage(
     result: MintFacts, *, requests: Sequence[MaterialisationRequest]
 ) -> list[dict[str, object]]:
-    """The `held_back` runs of the frame `result` holds (`manifest_models.HeldBack`): every run
-    of partial and projected years the mint's read found its sources hold past their served
+    """The `held_back` runs of the frame `result` has (`manifest_models.HeldBack`): every run
+    of partial and projected years the mint's read found in the sources beyond their served
     actual years, whatever the requests' window (`MaterialisationResult.held_runs`), by the
     rules Search states them by (`materialise.held_runs`). A run is `served` when the window's
-    `include` names its kind and the window holds a year of it.
+    `include` names its kind and the window has a year of it.
 
     A partial run states the share of its first year its source has reported against the year
     before, from the year sums the mint folded over the source's rows of the two years before
-    its window and held-back cuts (`MaterialisationResult.year_totals`,
+    its window and cuts that exclude data (`MaterialisationResult.year_totals`,
     `reported_share.reported_share`), whatever the window opts in to. It states none where the
-    read held no series of the year before.
+    read had no observation groups of the year before.
 
     Empty with no catalogue bound, which a mint refuses before it gets here."""
     if not requests or not result.held_runs:
@@ -630,10 +630,10 @@ def _stated_run(
     served: bool,
     catalogue: Catalogue | None = None,
 ) -> dict[str, object]:
-    """`run` as the frame `result` holds states it (`manifest_models.HeldBack`): `catalogue`,
+    """`run` as the frame `result` has states it (`manifest_models.HeldBack`): `catalogue`,
     by default the one bound, names its source (`materialise.member_folds.dataset_name`, the
     name a declared dataset's members share, else its declared label), and a partial run
-    carries its reported share (`_reported_share`)."""
+    includes its reported share (`_reported_share`)."""
     catalogue = catalogue or current_catalogue()
     share = (
         _reported_share(result, run=run, component_of=_component_of(result))
@@ -652,8 +652,8 @@ def _stated_run(
 
 
 def _window_holds(window: RequestedWindow, run: HeldRun) -> bool:
-    """Whether a read of `window` holds a year of `run`: every date, `latest` (which serves
-    each series' newest year, a held run's when the window opts in to it), or a range
+    """Whether a read of `window` has a year of `run`: every date, `latest` (which serves
+    each observation group's newest year, including an excluded run's newest year when the window opts in), or a range
     sharing a year with it."""
     if window.kind != "range":
         return True
@@ -693,11 +693,11 @@ def _reported_share(
 def judged_record(
     result: MintFacts, *, requests: Sequence[MaterialisationRequest]
 ) -> JudgedIncompleteAfter | None:
-    """The judged record of the frame `result` holds: its `incomplete_after`
+    """The judged record of the frame `result` has: its `incomplete_after`
     (`incomplete_after`) with its `held_back` runs (`held_back_coverage`), judged under one
     catalogue build and stored together (`version_store._refresh_judged_record`). Every
     partial or projected entry lies in a served run of its kind and source
-    (`_reconciled_runs`), so a reader of the runs alone finds every year the frame serves held
+    (`_reconciled_runs`), so a reader of the runs alone finds every served year in the excluded runs
     back. `None` when `incomplete_after` judged nothing, so a stale catalogue's mint leaves
     both stored members standing."""
     judged = incomplete_after(result)
@@ -766,12 +766,12 @@ def year_coverage(
     members: Mapping[str, object],
     judged: JudgedIncompleteAfter | None,
 ) -> dict[str, object]:
-    """The members of the `coverage` of the frame `result` holds that its mint counts once
+    """The members of the `coverage` of the frame `result` has that its mint counts once
     and stores with the version: the year members `members`, counted by `year_members` while
     the materialisation was in hand, and the `held_back` runs of `judged`, its judged record
     (`judged_record`), each absent when not stated. A mint whose catalogue judged nothing
     (`judged` None) states the runs its read found (`held_back_coverage`), projected runs
-    included, which need no catalogue. A version already on record keeps its stored runs over
+    included, which do not need any catalogue. A version already on record keeps its stored runs over
     these (`serve._base_record`)."""
     members = dict(members)
     runs = held_back_coverage(result, requests=requests) if judged is None else judged.held_back
@@ -784,7 +784,7 @@ def with_held_back(
     coverage: Mapping[str, object], held: Sequence[Mapping[str, object]] | None
 ) -> Mapping[str, object]:
     """`coverage`, a version's stored `coverage`, stating the `held_back` runs `held` in place
-    of its own: without the member when `held` is empty, and as it stands when `held` is None,
+    for that member: without it when `held` is empty, and as it stands when `held` is None,
     a write that stated no runs."""
     if held is None:
         return coverage
@@ -797,9 +797,9 @@ def with_held_back(
 def _served_keys(
     latest_served: Mapping[str, pa.Table], *, recipient: str | None, donor: str | None
 ) -> pa.Table:
-    """The series key table (`series_coverage.index.series_keys`) of each StatVar's served
+    """The key table for observation groups (`series_coverage.index.series_keys`) of each `StatVar`'s served
     role rows in `latest_served`, whose `recipient` and `donor` columns are the coverage
-    index's recipient and donor roles, `ABSENT_ENTITY` for one a row does not carry."""
+    index's recipient and provider roles, `ABSENT_ENTITY` for one a row does not include."""
 
     def column(table: pa.Table, name: str | None) -> pa.Array:
         if name is not None and name in table.column_names:
@@ -828,42 +828,42 @@ def year_members(
     index: CoverageIndex | None,
 ) -> dict[str, object]:
     """The `recent_years`, `elected_year` and `fullest_year` of the `coverage` of the frame
-    `result` holds, as `index`, the one its run elected over, counts them over the series
+    `result` has, as `index`, the one its run elected over, counts them over the observation groups
     `requests` read. They are the members that set the frame's one year beside the years
     around it, counted once at the mint and stored with the version. Empty when they are
     not stated.
 
     They are stated for a frame of one year whose requests ask for `latest` or for one
-    named year, and whose StatVars the index holds under one pair of role names. The counts
-    cover the series each request's run read (`MaterialisationResult.read_series`): those of
-    its StatVar's selected facets, less the entities a conversion omitted.
+    named year, and whose statistical variables the index has under one pair of role names. The counts
+    cover the observation groups each request's run read (`MaterialisationResult.read_series`): those of
+    its `StatVar`'s selected facets, less the entities a conversion omitted.
 
-    Under `latest` the StatVars must have elected one year between them, the family's
+    Under `latest` the statistical variables must have elected one year between them, the family's
     (`MaterialisationResult.latest_years`), and each must have served it or nothing, since
-    the index's counts otherwise describe other rows than the frame's. A StatVar with no row
-    in that year serves nothing, and the counts of `recent_years` hold the series it drops. A
+    the index's counts otherwise describe other rows than the frame's. A `StatVar` with no row
+    in that year serves nothing, and the counts of `recent_years` include the observation groups it drops. A
     named year states the members a `latest` frame of the requests would: the family must
-    elect one year over the series read (`CoverageIndex.elected_family_year`), at or before
+    elect one year over the observation groups read (`CoverageIndex.elected_family_year`), at or before
     the named year, which the index's build year must not precede. An earlier named year
-    states nothing, and neither do StatVars the index elects no year for, as those of a
+    states nothing, and neither do statistical variables the index elects no year for, as those of a
     facet finer than a year.
 
-    Under `latest`, `missing_year` counts the series read that the frame's cross-section
+    Under `latest`, `missing_year` counts the observation groups read that the frame's cross-section
     leaves out of the year it serves (`MaterialisationResult.latest_served`), each at its
     newest indexed year before that year (`series_coverage.index.missing_year`), and is
     `None` when none is left out. A frame that served another year than it elected, or
     elected none, states it alone. A named year states none.
 
     `recent_years` is `CoverageIndex.headline`'s three calendar years, newest first, up to
-    the index's build year, and `elected_year` the newest year a request's StatVar elected.
-    `fullest_year` counts the year holding the most series of the ten ending at the newest
+    the index's build year, and `elected_year` the newest year a request's `StatVar` elected.
+    `fullest_year` counts the year with the most observation groups out of the ten years ending at the newest
     of `recent_years`, the newest of them on a tie, and is `None` unless that year is
-    earlier than the three and the frame's year holds under `ANCHOR_SHARE` of it. When one
-    of the three is the fullest, `elected_year` already names a year holding at least that
+    earlier than the three and the frame's year has less than `ANCHOR_SHARE` of its count. When one
+    of the three is the fullest, `elected_year` already names a year with at least that
     share.
 
-    Every count leaves out the years the requests' window holds back unless it opts in to
-    them (`RequestedWindow.include`), as the read's own election does, so a `latest` frame's
+    Every count leaves out the years the requests' window excludes unless it opts in to
+    them (`RequestedWindow.include`), as the read's election does, so a `latest` frame's
     `elected_year` is the year it serves.
 
     Each `role_counts` is keyed by the role's graph name, the `label` of the role's entry in
@@ -908,7 +908,7 @@ def year_members(
         if role in coverage_role
     ]
     selection = SeriesSelection(variables=variables, bound=bound, served=served, excluded=excluded)
-    # A mint reads every series it selects, so a series it did not serve is absent.
+    # A mint reads every observation group it selects, so an observation group it did not serve is absent.
     latest_read = LatestRead(
         served=_served_keys(
             result.latest_served, recipient=labels["recipient"], donor=labels["donor"]
@@ -922,7 +922,7 @@ def year_members(
                 return {}
             if recorded.fell_back or recorded.elected is None:
                 # The read served another year than it elected, or elected none, so no
-                # headline of an elected year counts it; the series it left out still hold.
+                # headline of an elected year counts it. The other observation groups are still available.
                 missing = _missing_year(
                     index.missing_at(
                         selection=selection, latest_read=latest_read, year=year, include=include
@@ -992,8 +992,8 @@ def year_members(
 
 
 def _missing_year(found: MissingYear | None) -> MissingYearCoverage | None:
-    """The `coverage.missing_year` of the series a `latest` read left out of the year it
-    serves (`series_coverage.index.missing_year`). None when no series is missing it."""
+    """The `coverage.missing_year` of the observation groups a `latest` read left out of the year it
+    serves (`series_coverage.index.missing_year`). None when no observation group is missing it."""
     if found is None:
         return None
     return MissingYearCoverage(
@@ -1079,7 +1079,7 @@ def build_citation(
 
     Levels parallel `provenance_refs` and default to `None`. `text` is
     `description.citation.citation_line` over the distinct source labels, the `retrieved` date
-    and whether the DFO changed the version's figures (`processed`, from
+    and whether the DFO changed the version's numbers (`processed`, from
     `description.citation.figures_processed`). `source_citations` is
     `read_source_citations` output for at least `provenance_refs`. `label` falls back to the
     ref, and the licence fields, `url`, `source`, `data_commons` and `documentation` stay
@@ -1111,9 +1111,9 @@ def _labels(sources: Sequence[CitationSource]) -> list[str]:
 def minted_figures_processed(
     *, spec_id: str, trace: Mapping[str, object], definition: Mapping[str, object]
 ) -> bool:
-    """Whether the DFO changed the figures of a minted version of `spec_id` with `trace` and
+    """Whether the DFO changed the numbers of a minted version of `spec_id` with `trace` and
     `definition` (`description.citation.figures_processed`), read from the steps its
-    description record holds (`datasets_api.description_record.mint_steps`). Steps that
+    description record has (`datasets_api.description_record.mint_steps`). Steps that
     cannot be built count as unknown, as they do for the description, so the mint goes on
     and cites the route of a version whose steps are unknown."""
     try:
@@ -1137,7 +1137,7 @@ def collapsed_citation(citation: CitationModel, *, base: Manifest) -> CitationMo
         retrieved=base.prepared_at.astimezone(UTC).date(),
         sources=_labels(citation.sources),
         # A collapse always ends in a `sum_variables` step (`collapse_steps`), which
-        # changes figures.
+        # changes numbers.
         processed=True,
     )
     return citation.model_copy(update={"text": text})
@@ -1210,7 +1210,7 @@ def citation_healed_from(
 ) -> CitationModel:
     """`citation` with the `None` `HEALED_FIELDS` of each source filled from its `live` citation
     (`read_source_citations` output), turned into a `CitationSource` by `cited_source` as a
-    first mint does. Every set field stands, and a source `live` does not hold is kept as
+    first mint does. Every set field stands, and a source absent from `live` is kept as
     stored."""
     sources: list[CitationSource] = []
     for stored in citation.sources:
@@ -1232,7 +1232,7 @@ def citation_healed_from(
 
 
 def _code_index_stamp_entry(code_index: CodeIndex) -> dict[str, object]:
-    """Returns the three code-index stamp fields carried in the trace. `exported_at` is the
+    """Returns the three code-index stamp fields included in the trace. `exported_at` is the
     bound release's read time, the index's lineage."""
     return {
         "content_hash": code_index.stamp.content_hash,
@@ -1259,15 +1259,15 @@ def assemble_manifest(
 ) -> Manifest:
     """Builds a definition manifest. `definition_version_record` encodes it for storage.
 
-    `year_coverage` holds the year members of its `coverage` (`year_coverage`), counted by
-    the caller that ran the materialisation; `None` states none.
+    `year_coverage` has the year members of its `coverage` (`year_coverage`), counted by
+    the caller that ran the materialisation. `None` states none.
 
     Uses the caller's `CodeIndex` for rendering and the trace stamp. `coverage_stamp` is
     admission-time lineage, excluded from `content_version`. `None` leaves it unset.
     `prepared_at` is the version's first-mint instant. `provenance_refs` are the sources the
     citation names (`source_refs_of`): a composite's component tables.
 
-    `warnings` holds the materialisation's warnings, then `extra_warnings`. `diagnostics` holds
+    `warnings` has the materialisation's warnings, then `extra_warnings`. `diagnostics` contains
     the citation's (`citation_diagnostics`), then a stale origin catalogue's. A choice of source,
     a sum and a projected conversion term are no warning: the version's description record
     states them from the trace (`datasets_api.description_record`).
@@ -1309,7 +1309,7 @@ def assemble_manifest(
         warnings=warnings,
         diagnostics=[*citation_diagnostics_, *_stale_diagnostics()],
         artifacts=list(artifacts),
-        # The statistics artifact is in `artifacts`. This field carries only its count.
+        # The statistics artefact is in `artifacts`. This field includes only its count.
         series_count=materialisation.series_statistics.series_count,
         output_options=manifest_output_options(
             materialisation,
@@ -1363,7 +1363,7 @@ def recorded_output_options(
     """The output options a write that found `stored` on record answers: those its stored
     profile offers (`stored_output_profile`, `derive_output_options`), as a snapshot read of it
     derives them, or `served`, this call's, when the stored profile's labels were not read
-    (`ManifestFacts.labels_incomplete`) or the version stores no profile. A call whose own label
+    (`ManifestFacts.labels_incomplete`) or the version stores no profile. A call whose label
     read failed then answers a labelled version's options as recorded."""
     facts = stored.facts
     if not isinstance(facts, ManifestFacts) or facts.labels_incomplete is not None:
@@ -1400,15 +1400,15 @@ def manifest_facts(
     labels_incomplete: str | None = None,
 ) -> ManifestFacts:
     """The facts a definition version stores for `manifest`: every manifest member but
-    `artifacts`, `output_options` and `content_version` (the record's own column), with
+    `artifacts`, `output_options` and `content_version` (the record's column), with
     `output_profile` in place of options. The citation is stored as
     `CitationModel.stored_json` gives it.
 
-    `series_conversions`, when non-empty, stores one entry per converted series
+    `series_conversions`, when non-empty, stores one entry per converted observation group
     (`materialise.series_conversion.encode_series_conversions`), and an unconverted version
     stores `None`. `default_scope`, the places of the mint's default place scope
-    (`MaterialisationResult.default_scope`), stores whether it holds more than one place, so
-    the worldwide total alone and a bound place store `False`; `None` stores `None`.
+    (`MaterialisationResult.default_scope`), stores whether it has more than one place, so
+    the worldwide total alone and a bound place store `False`. `None` stores `None`.
     `incomplete_after`, `incomplete_after_built_at` and `labels_incomplete` are stored as given
     (`ManifestFacts.incomplete_after`, `ManifestFacts.incomplete_after_built_at`,
     `ManifestFacts.labels_incomplete`).
@@ -1444,12 +1444,12 @@ def provenance_refs_of(facets: Iterable[Mapping[str, object]]) -> list[str]:
 
 
 def source_refs_of(trace: ManifestTrace | Mapping[str, object]) -> list[str]:
-    """The provenance refs a version's figures come from, in first-seen order: for a composite
+    """The provenance refs a version's numbers come from, in first-seen order: for a composite
     each component's (`trace.components`), whose tables its citation names, and otherwise the
-    dataset its rows carry (`provenance_refs_of`), a plain table's provenance or a declared
-    dataset's id, which every row of its member provenances carries. A live `ManifestTrace` or
+    dataset its rows include (`provenance_refs_of`), a plain table's provenance or a declared
+    dataset's id, which every row of its member provenances includes. A live `ManifestTrace` or
     a stored or wire trace mapping. The citation cites these, and the parties of their datasets
-    decide which rows are totals; `provenance_refs_of` gives what the rows carry, which the
+    decide which rows are totals; `provenance_refs_of` gives what the rows include, which the
     render's source guards read."""
     if isinstance(trace, ManifestTrace):
         components: Sequence[Mapping[str, object]] = trace.components
@@ -1471,9 +1471,9 @@ def source_refs_of(trace: ManifestTrace | Mapping[str, object]) -> list[str]:
 def frame_code_systems(
     trace: ManifestTrace | Mapping[str, object], *, index: CodeIndex
 ) -> frozenset[str] | None:
-    """The declared code systems the StatVars of a version's `trace.resolved_stat_vars` carry
+    """The declared code systems the statistical variables of a version's `trace.resolved_stat_vars` include
     (`decode.statvar_code_systems`), the axes its frame can sum over, or `None` for a stored
-    trace that records no `resolved_stat_vars` or records StatVars the index holds no row
+    trace that records no `resolved_stat_vars` or records statistical variables the index has no row
     of. `trace` is a live `ManifestTrace` or a stored or wire trace mapping."""
     if isinstance(trace, ManifestTrace):
         entries: Iterable[Mapping[str, object]] | None = trace.resolved_stat_vars
@@ -1513,7 +1513,7 @@ def _stored_manifest_fields(stored: StoredVersion) -> dict[str, object]:
 def stored_manifest(
     stored: StoredVersion, *, output_options: OutputOptionsModel | None = None
 ) -> Manifest:
-    """The manifest a stored dataset version's facts assemble, with no artifacts and
+    """The manifest a stored dataset version's facts assemble, with no artefacts and
     `output_options`, and its citation's diagnostics (`citation_diagnostics`). Every read of a
     stored version assembles its manifest here."""
     manifest = Manifest.model_validate(
@@ -1545,7 +1545,7 @@ def with_stat_vars_within_trace(
     profile: Mapping[str, object] | None, *, of: Mapping[str, object] | None
 ) -> Mapping[str, object] | None:
     """The stored output `profile` stating what the profile `of` states on whether every
-    StatVar of the frame is among its trace's (`OutputProfile.stat_vars_within_trace`), and
+    `StatVar` of the frame is among its trace's (`OutputProfile.stat_vars_within_trace`), and
     stating nothing where `of` does not, as a profile stored before profiles recorded it. Both
     profiles describe one frame, and the word goes with the trace members it was said of, so a
     record that takes another build's members takes its word."""
@@ -1557,7 +1557,7 @@ def with_stat_vars_within_trace(
 
 
 def stored_series_conversions(facts: ManifestFacts) -> dict[SeriesKey, SeriesConversion]:
-    """The per-series conversion records a definition version stores, keyed by bare StatVar
+    """The per-group conversion records a definition version stores, keyed by bare `StatVar`
     and role tuple. Empty for an unconverted version and for a converted version minted
     before versions stored them, which a reader tells apart by `trace.conversion`."""
     if facts.series_conversions is None:
@@ -1566,12 +1566,12 @@ def stored_series_conversions(facts: ManifestFacts) -> dict[SeriesKey, SeriesCon
 
 
 def version_document(stored: StoredVersion) -> dict[str, object]:
-    """The JSON document a Presentation frame carries as its manifest: a dataset version's
+    """The JSON document a Presentation frame includes as its manifest: a dataset version's
     manifest without `artifacts`, `output_options`, `diagnostics` and `retention`, or a
     published frame's `op_spec_hash` (its subject id), `input_content_versions` and
     `continuations` (`FrameLineage.continuations`): its entries when it stores any, `null` while
     they are unknown, on a version recorded before versions stored them until
-    `backfill-descriptions` fills them, and left out when nothing continues its series. Either
+    `backfill-descriptions` fills them, and left out when none of its observation groups has a continuation. Either
     adds `incomplete_after`, how complete the version's rows are, judged per source
     (`ManifestFacts.incomplete_after`, `FrameLineage.incomplete_after`), left out while unknown.
     Its `citation` is the served form, `licence*` members included. `version_body` stores the
@@ -1600,23 +1600,23 @@ def version_body(record: VersionRecord) -> dict[str, object]:
 
     A dataset version's body is its `version_document` with its citation as stored
     (`CitationModel.stored_json`), and `output_profile` and a non-null `default_scope_plural`
-    added. The `series_conversions` column alone holds the per-series
+    added. The `series_conversions` column alone has the per-group
     conversion records, which run to tens of megabytes on a wide converted mint. A published
-    frame's body is its `version_document`, which holds its `continuations` when they are known and some continue
-    its series, with a non-empty `composed_stat_vars` added. An absent fact omits its key. Neither
-    holds `incomplete_after`, which its own column alone stores, nor its coverage's
-    `missing_year`, which its own column stores too, so a body stays one the previous image
+    frame's body is its `version_document`, which has its `continuations` when they are known and some continue
+    its observation groups, with a non-empty `composed_stat_vars` added. An absent fact omits its key. Neither
+    has `incomplete_after`, which its column alone stores, nor its coverage's
+    `missing_year`, which its column stores too, so a body stays one the previous image
     decodes. Nothing in this image reads the body.
     """
     body = version_document(unlinked_state(record).version)
     body.pop("incomplete_after", None)
     if isinstance(coverage := body.get("coverage"), Mapping):
-        # `missing_year` is stored in its own column (`snapshot.stored_coverage`).
+        # `missing_year` is stored in its column (`snapshot.stored_coverage`).
         body["coverage"] = stored_coverage(cast("Mapping[str, object]", coverage))
     facts = record.facts
     if isinstance(facts, FrameLineage):
         if facts.continuations is None:
-            # A body states known continuations only, as the previous image's bodies hold none.
+            # A body states known continuations only, as the previous image's bodies have none.
             del body["continuations"]
         if facts.composed_stat_vars:
             body["composed_stat_vars"] = [dict(entry) for entry in facts.composed_stat_vars]
@@ -1644,7 +1644,7 @@ def persisted_manifest(
     call's, `reshape_warning_models`) is appended when no stored warning has its `code` and
     `message`. A stored `origin_catalogue_stale` warning is dropped, since this call's
     diagnostics state the staleness of the catalogue bound to it. A `reshape_warnings`
-    reporter warning, the collapse's own, replaces the stored one (`merged_warnings`).
+    reporter warning for the collapse, replaces the stored one (`merged_warnings`).
     """
     manifest = stored_manifest(stored)
     stored_warnings = [
@@ -1684,7 +1684,7 @@ def definition_version_record(
 ) -> VersionRecord:
     """The version record of a definition materialisation, linking `artifacts` and
     `record_only_artifacts`. A derived version stores the raw version it was rendered from as
-    `base_content_version`, whether its frame holds its summed rows as `frame_summed`
+    `base_content_version`, whether its frame has its summed rows as `frame_summed`
     (`render.DerivedVersion.summed`), and the stamp of the code index and render format it was
     rendered under (`versions.rendering_stamp`) as `code_index_stamp`. A raw version passes none of
     them. `reporter_policy_key` is the key of the overlap policy its reporter warning was
@@ -1694,11 +1694,11 @@ def definition_version_record(
     record, which a later write refreshes together (`version_store._refresh_judged_record`).
     A derived version's runs are its base call's, since runs are stated whatever the window.
     `labels_incomplete` says why the graph read of the profile's labels failed, `None` when it
-    did not (`ManifestFacts.labels_incomplete`). Only a raw version stores the per-series conversion records. A derived version's rows are
-    not those series, and the observations door, their reader, serves raw versions alone.
+    did not (`ManifestFacts.labels_incomplete`). Only a raw version stores the per-group conversion records. A derived version's rows are
+    not those observation groups, and the observations door, their reader, serves raw versions alone.
 
     Each of `artifacts`, rendered by this call, is linked under the key its `enrichment_stamp`
-    salts (`versions.link_digest`). `record_only_artifacts` carry their own salt."""
+    salts (`versions.link_digest`). `record_only_artifacts` include their salt."""
     return VersionRecord(
         subject_id=stored.spec_id,
         subject_kind="spec",
@@ -1750,9 +1750,9 @@ def collapsed_head_manifest(
     fresh materialisation.
 
     Updates content version, row count and the dimension counts the derived frame counts anew,
-    series count, artifacts, output options, and warnings: the raw version's and
-    `extra_warnings`, the rendering's, with `reporter_warnings`, the derived version's own
-    verdict on its reporting organisations, in place of any reporter warning either holds
+    observation-group count, artefacts, output options, and warnings: the raw version's and
+    `extra_warnings`, the rendering's, with `reporter_warnings`, the warning for the derived version
+    verdict on its reporting organisations, in place of any reporter warning already present in either
     (`with_reporter_verdict`). A party-totals cut adds the totals it left out to the trace
     (`party_totals.TRACE_KEY`), and a collapse rewrites the citation line for its sum
     (`collapsed_citation`). The cited sources, the rest of the trace, definition and
@@ -1826,7 +1826,7 @@ def record_collapsed_head_version(
     labels failed (`ManifestFacts.labels_incomplete`). The `held_back` runs of
     `manifest.coverage` are the base's, which
     a write of a version already on record stores with `incomplete_after`
-    (`version_store._refresh_judged_record`). The artifacts in `manifest`
+    (`version_store._refresh_judged_record`). The artefacts in `manifest`
     are linked as `definition_version_record` links its `artifacts`. `ON CONFLICT DO NOTHING`
     makes repeated writes idempotent. `describer_for` gives the describer that writes the
     version's description record in the same transaction, from the record this call stores;

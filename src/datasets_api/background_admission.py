@@ -10,11 +10,11 @@ the callers that do. Where a foreground mint would wait or be refused, it is ref
   the work executor (`door_executor.ClassSeats`), and its ledger bytes
   (`admission.bounded_materialise_slot`), held for the whole fetch, only within the background
   cap and while no ask is queued (`ledger.ByteLedger.try_reserve`). A release replaced under it
-  refuses;
+  refuses.
 - a rebuild of the subject another caller is running (`admission.RebuildFlights.turn`) refuses
-  it, since that rebuild already warms the subject and waiting would hold a work seat, and so
+  it, since that rebuild already warms the subject and waiting would have a work seat, and so
   does a render of the rendering it asks for another caller is running, the turn of its own
-  rebuild having ended (`current.head_rendering`);
+  rebuild having ended (`current.head_rendering`).
 - an over-budget mint records a new operation only while `BACKGROUND_HEADROOM` places of the
   operation backlog stay free after (`OperationStore.create_or_get`). The operation runs on the
   worker as any other, since its id is shared by every caller of the same rendering.
@@ -23,7 +23,7 @@ Once admitted, it runs as a foreground mint does. A head that already links the 
 answers it with no ledger bytes.
 
 The door binds the background class to the request's context (`ledger.admitting_as`), which the
-work executor carries into the mint's thread, and each limit reads it (`ledger.caller_class`,
+work executor passes into the mint's thread, and each limit reads it (`ledger.caller_class`,
 `admission_headroom`). A request without the header binds none and takes every limit as a
 foreground mint does.
 """

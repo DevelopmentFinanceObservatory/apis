@@ -1,5 +1,5 @@
 """`Backpressure`, the base of every refusal a full executor or permit raises, and the
-`Retry-After` it carries."""
+`Retry-After` it includes."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from dfo_platform.problem import BACKPRESSURE_HEADERS, Refusal
 
 
 class Backpressure(Refusal):
-    """Capacity is full. Each subclass maps to retryable `service_unavailable` (503) and carries
+    """Capacity is full. Each subclass maps to retryable `service_unavailable` (503) and includes
     `Retry-After`; the base names no code of its own, so it is no refusal by itself."""
 
     retryable = True

@@ -1,5 +1,5 @@
 """The publish door stores derived `ops_`/`ocv_` frames from analysis-mcp so
-`LiveFrameStore` can serve them through the existing version and artifact path.
+`LiveFrameStore` can serve them through the existing version and artefact path.
 
 The request sends grammar-independent JSON in `role_keys` and `rows`. `apis`
 and `ai` pin different `spec-kit` revisions, so this door builds the frame
@@ -17,17 +17,17 @@ The `datasets.publish` registry maps `publish_conflict` (409),
 but have distinct `constraint_id` values.
 
 The version stores `input_content_versions` as the derivation trace
-(`dataset_store.snapshot.FrameLineage`). Derived frames use their own
+(`dataset_store.snapshot.FrameLineage`). Derived frames use their
 reference as the sole provenance input. Beside it the version stores the
-continuations of its series, derived before the write from the stored facts
+continuations of its observation groups, derived before the write from the stored facts
 of the versions its `retrieve` steps name, or without steps the versions its
 `input_content_versions` name (`lineage_continuations.derived_continuations`),
-so a series its roots' estimates continue is one series from the first read.
+so an observation group its roots' estimates continue is one observation group from the first read.
 A failed read of those versions fails the publish as a store outage. A
 repeat publish that fills the steps of a version published without them
 replaces its stored continuations with those its retrieved versions give, in
-the write that fills the steps, and its record's series facts with those
-counted under them; any other repeat publish leaves them as they are.
+the write that fills the steps, and its record's observation-group facts with those
+counted under them. Any other repeat publish leaves them as they are.
 
 A repeat publish succeeds with `created=False` only when the stored frame and
 `input_content_versions` both match. Frames match by `frame_sha256`, the hash of
@@ -35,9 +35,9 @@ the frame's canonical frame1 bytes, which the version records with its first
 publish (`StoredVersion.frame_sha256`), so the same rows match whatever PyArrow
 version encoded either Parquet file, and the comparison reads no stored object.
 A pair recorded without the hash is compared by the hash of its stored frame, or else by the
-digest of its frame1 document, the same hash. A pair holding neither refuses as a different
+digest of its frame1 document, the same hash. A pair with neither refuses as a different
 frame. Through the door the stored frame is read once the publish's reservation has ended,
-under a reservation of its own priced on the pair's links before any is read
+under a separate reservation priced from the pair's links before reading a file
 (`pricing.stored_frame_compare`), which waits for its bytes as a render does: past the wait it
 refuses retryable `service_unavailable` (503), and past the caller's class cap `over_ceiling`
 (`bytes`). The publish's bytes are stored by then, so a retry uploads nothing. The comparison
@@ -67,7 +67,7 @@ an existing version row. The first check runs for recorded pairs only.
 `SnapshotRevoked` is non-retryable. Revocation rows are permanent.
 
 Publishing requires the `publish` grant (`datasets_api.principals`), which
-`DATASETS_FIRST_PARTY_PRINCIPAL` holds. No other secret holds it, and none of the
+`DATASETS_FIRST_PARTY_PRINCIPAL` has. No other secret has it, and none of the
 pin or live-refresh secrets opens this route.
 
 A publish of more than 250,000 rows (`PUBLISH_MAX_ROWS`) refuses `over_ceiling` (422) once its
@@ -82,7 +82,7 @@ and not stored, since Presentation refuses to open one.
 structure and the kit's bounds (`MAX_STEPS`, `MAX_STEPS_BYTES`) and refuses as `request_invalid`
 (400) with a pointer into `steps` before anything is written. They go to the version's
 description record (`datasets.description_record`), which the version row's transaction writes
-once. A republish of a pair whose record holds `steps: null` fills them once. A republish whose
+once. A republish of a pair whose record has `steps: null` fills them once. A republish whose
 steps state other facts than the recorded ones (inputs, operations, policies, parameters, units
 or counts, leaving labels aside) refuses as a lineage divergence, `publish_conflict` (409) with
 pointer `/steps`, and a republish without steps changes nothing. A step's `reporters_summed`
@@ -98,24 +98,24 @@ middleware before the door reads the body. The first refuses any
 refuses missing or unparseable lengths, before parsing chunked bodies, and
 lengths past `publish_decoded_cap`: `MAX_PUBLISH_BODY_BYTES`, or fewer where the cap the
 request's caller's price is checked against (`pricing.class_cap`, the outside class's for a
-background caller) cannot hold the charge of that many (`publish_charge`). At the
-defaults `MAX_PUBLISH_BODY_BYTES` binds for every class. A class whose cap cannot hold the
+background caller) cannot have the charge of that many (`publish_charge`). At the
+defaults `MAX_PUBLISH_BODY_BYTES` binds for every class. A class whose cap cannot have the
 charge of an empty body, 128 MiB, refuses every publish the same way, whatever its length.
 A length past the cap refuses `over_ceiling` (422, `ceiling_kind`
 `publish_body_decoded_bytes`), an identity or a gzip body alike, since a gzip
-body longer than the cap decodes to more than it. The legitimate client holds
+body longer than the cap decodes to more than it. The client with that principal has
 its body in memory and can send `Content-Length`.
 
-The route class from `_publish_route_class` serves the route with the door's own
+The route class from `_publish_route_class` serves the route with the door's
 handler, so FastAPI neither reads nor parses the body, and admits each request in
 this order. On the event loop: principal, work seat, body read. The `publish`
 grant check reads the principal from the headers, so an unauthorized caller gets
-`publish_not_permitted` (403) without holding a seat or having its body read,
-whatever the body holds. The seat is one of the work executor's for the request's
+`publish_not_permitted` (403) without taking a seat or having its body read,
+whatever the body has. The seat is one of the work executor's for the request's
 caller class (`door_executor.ClassSeats`), taken without waiting: when none is free
-the door refuses with `service_unavailable` (503). The seat bounds the bodies held
+the door refuses with `service_unavailable` (503). The seat limits how many request bodies can be in flight
 in memory with nothing reserved. The door reads the body from the request's stream
-into its own buffer, refuses a stream that runs past its `Content-Length` with
+into its buffer, refuses a stream that runs past its `Content-Length` with
 `request_invalid` (400), and answers a body still arriving `_PUBLISH_READ_SECONDS`
 (30) after the seat was taken with retryable `service_unavailable` (503). A client
 disconnect during the read returns the 400 FastAPI gives one. Every outcome from the seat on,
@@ -130,9 +130,9 @@ measured size on the byte ledger for the request's caller class
 `DATASETS_MATERIALISE_WAIT_SECONDS` and refusing `service_unavailable` (503) after
 it, and inside the reservation inflates the body again keeping at most the measured
 size, then decodes, validates and builds it a slice of rows at a time
-(`publish_body.decode_publish_body`), so its peak grows with its bytes whatever its rows hold,
+(`publish_body.decode_publish_body`), so its peak grows with its bytes whatever its rows have,
 and stores its frame (`store_published_frame`). The reservation ends there. The job then
-records the stored frame holding nothing (`record_published_frame`): it writes the inventory
+records the stored frame with nothing (`record_published_frame`): it writes the inventory
 rows the stores owe, reads the version's lineage and any stored version, reads the labels its
 description names, and writes the version row and its description in one transaction.
 The members other than rows are decoded whole, and together may span at most
@@ -144,31 +144,31 @@ refuses `over_ceiling` (`publish_row_chars`) before it is decoded. Both count ch
 JSON: `count` the characters spanned, or one past `cap` when the bound was found first.
 The ledger sees only measured bytes, the reservation's grant labels the request's timings line,
 and the wait counts as `permit_wait_ms`. A body whose decoding or validation fails answers what
-FastAPI's own body handling answers (`_BodyReader`). The decode runs on the seat's thread, and
-each member's scan and each slice's validation and build holds the GIL for its call, so other
+FastAPI's body handling answers (`_BodyReader`). The decode runs on the seat's thread, and
+each member's scan and each slice's validation and build has the GIL for its call, so other
 requests can wait for one such call. Corrupt or truncated gzip data, or bytes after the gzip
 member, refuse with `PublishBodyEncodingInvalid`, `request_invalid`
 (400). The executor future releases the seat when the job ends, so a cancelled
 request leaves the job its seat and its bytes until it returns.
 
-A publish may carry the frame's `recipe`. `publish_frame` hands it to the
+A publish may include the frame's `recipe`. `publish_frame` hands it to the
 recipe store once the version row is verified, on a first publish and on a
 republish alike, and never stores it on the version. A republish may
 therefore add a recipe to a frame published without one, and a republish
 without a recipe leaves the stored one in place. The store keeps a pair's
 first recipe: a later one with a different `normal_form_hash` or `replay_key`,
-or a `replay_key` another frame holds, refuses with `publish_conflict` (409)
-under its own `constraint_id` (`datasets_api.recipe_store`). The frame is
+or a `replay_key` another frame has, refuses with `publish_conflict` (409)
+under its `constraint_id` (`datasets_api.recipe_store`). The frame is
 recorded by then, so the caller may republish without the recipe. A
-`publish_frame` call given no recipe store refuses a publish carrying a recipe
+`publish_frame` call given no recipe store refuses a publish with a recipe
 with `internal_error` (500) before it writes anything. The store keeps every
 recipe it can in the canonical form, schema version 2: one sent at version 1
 is brought to it as `maintenance normalise-recipes` brings a stored row
 (`RecipeStore.normalised`), and one that rewrite cannot bring there is stored
 as sent, at version 1, and logged. A recipe stating `schema_version` 2 outside
 the canonical form, or under hashes it does not give, refuses `request_invalid`
-(400) before the publish writes anything. The response's `recipe` holds the
-`normal_form_hash` and `replay_key` the stored recipe holds, which for one sent
+(400) before the publish writes anything. The response's `recipe` has the
+`normal_form_hash` and `replay_key` in the stored recipe, which for one sent
 at version 1 are those of its canonical form.
 """
 
@@ -332,12 +332,12 @@ PUBLISH_MAX_ROWS = 250_000
 # The row ceiling's bound on the decoded bytes of one publish body. The door's memory grows with
 # these bytes, so the bound comes from measured rows rather than from schema limits, which allow
 # rows over 40 KiB. The 250,000-row benchmark body, with two role keys and synthetic keys, is
-# 54,470,651 bytes of JSON, 218 bytes a row. Real DCIDs and StatVar names are longer, and 512
+# 54,470,651 bytes of JSON, 218 bytes a row. Real DCIDs and `StatVar` names are longer, and 512
 # bytes a row is about 2.3 times the measured row. The 1,000,000 bytes cover metadata and JSON
-# punctuation, and are the recipe's own allowance (`MAX_RECIPE_BYTES`). Step records add
-# `MAX_STEPS_BYTES` (65,536) of their own. At 250,000 rows the bound is 129,065,536 bytes, about
+# punctuation, and are the recipe's limit (`MAX_RECIPE_BYTES`). Step records add
+# `MAX_STEPS_BYTES` (65,536) as an additional budget. At 250,000 rows the bound is 129,065,536 bytes, about
 # 123 MiB. It is the door's ceiling for every class at the defaults (`publish_decoded_cap`). Cloud
-# Run carries at most 32 MiB in an HTTP/1 request, so a body near it arrives gzipped.
+# Run includes at most 32 MiB in an HTTP/1 request, so a body near it arrives gzipped.
 _ADMISSION_ROW_BYTES = 512
 MAX_PUBLISH_BODY_BYTES = (
     PUBLISH_MAX_ROWS * _ADMISSION_ROW_BYTES + MAX_RECIPE_BYTES + MAX_STEPS_BYTES
@@ -351,8 +351,8 @@ _INFLATE_STEP_BYTES = 1 << 20
 # steps is at most this long.
 _INFLATE_FEED_BYTES = 1 << 16
 
-# Longest a publish body may take to arrive once the door holds a work seat for it, so a slow
-# sender holds a seat no longer than this.
+# Longest a publish body may take to arrive once the door has a work seat for it, so a slow
+# sender can occupy a seat for at most this interval.
 _PUBLISH_READ_SECONDS = 30.0
 
 _PUBLISH_CONTENT_ENCODINGS = frozenset({"identity", "gzip"})
@@ -407,7 +407,7 @@ class PublishContentLengthRequired(Refusal):
 
 
 class PublishBytesDiverge(Refusal):
-    """This pair already holds different frame bytes. Maps to non-retryable
+    """This pair already has different frame bytes in storage. Maps to non-retryable
     `publish_conflict` (409). The caller must use the recorded bytes or a new id.
     """
 
@@ -429,7 +429,7 @@ class PublishBytesDiverge(Refusal):
 
 
 class PublishLineageDiverge(Refusal):
-    """This pair holds identical frame bytes but a different
+    """This pair has identical stored frame bytes but a different
     `input_content_versions` trace, or step records whose facts differ from the posted
     `steps` (`steps_message`, with `pointer` `/steps`). Because `ocv_` identifies a recipe,
     reporting success would discard the new lineage. Maps to non-retryable
@@ -471,7 +471,7 @@ class PublishLineageDiverge(Refusal):
 
 class PublishRecordMissing(Refusal):
     """The post-write read returned `None` for the version row. The frame
-    artifact is stored. This signals a writer/reader mismatch or failed insert.
+    artefact is stored. This signals a writer/reader mismatch or failed insert.
     Maps to non-retryable `internal_error` (500). Retries with the same wiring
     fail identically.
     """
@@ -492,7 +492,7 @@ class PublishRecordMissing(Refusal):
 
 
 class PublishRecipeStoreMissing(Refusal):
-    """A publish carries a recipe and this door has no recipe store to hold it. Maps to
+    """A publish includes a recipe and this door has no recipe store to have it. Maps to
     non-retryable `internal_error` (500). The door refuses before any write, so no frame is
     published with its recipe dropped.
     """
@@ -518,9 +518,9 @@ class PublishBackpressure(Backpressure):
 
 
 class PublishBodyRejected(Exception):
-    """A publish body that failed decoding or validation, carrying the refusal FastAPI's own
+    """A publish body that failed decoding or validation, with the refusal from FastAPI's
     body handling would give it (`dfo_platform.validation.validation_problem`), rendered on the
-    work thread so the exception holds no part of the body."""
+    work thread so the exception has no part of the body."""
 
     def __init__(self, spec: ProblemSpec) -> None:
         self.spec = spec
@@ -543,14 +543,14 @@ class PublishResult:
     content_version: str
     artifact_digest: str
     created: bool
-    # The recipe write's outcome, `None` when the publish carried no recipe.
+    # The recipe write's outcome, `None` when the publish had no recipe.
     recipe: RecipeWritten | None = None
 
 
 def frame_lineage(
     *, input_content_versions: Sequence[str], continuations: Sequence[Mapping[str, object]] = ()
 ) -> FrameLineage:
-    """The facts a derived frame stores: its lineage and the continuations of its series."""
+    """The facts a derived frame stores: its lineage and the continuations of its observation groups."""
     return FrameLineage(
         input_content_versions=list(input_content_versions), continuations=list(continuations)
     )
@@ -573,7 +573,7 @@ def write_frame_recipe(
 ) -> RecipeWritten:
     """Store `recipe` for the frame and index its replay key, with the warnings an Analysis
     run of it raised, `run_warnings` (`RecipeStore.write_recipe`). Return whether this call
-    creates the row and the hashes the row holds, which for a frame already holding a matching
+    creates the row and the hashes the row has, which for a frame already with a matching
     recipe are the stored row's.
     """
     return recipe_store.write_recipe(
@@ -590,7 +590,7 @@ def _refuse_recipe_form(*, spec_id: str, content_version: str, recipe: Recipe | 
     written its inventory rows (`record_published_frame`).
 
     Raises:
-        RecipeFormRefused: The body states version 2 and holds a `FormFault`.
+        RecipeFormRefused: The body states version 2 and has a `FormFault`.
     """
     if recipe is None:
         return
@@ -631,7 +631,7 @@ one."""
 class StoredFrame:
     """A frame `store_published_frame` stored, as `record_published_frame` records it.
 
-    It holds no frame. `canonical` and `frame_file` are the two artifacts stored, `inventory`
+    It has no frame. `canonical` and `frame_file` are the two artefacts stored, `inventory`
     the rows their writes owe (`artifact_store.InventoryBatch.entries`), and `facts` what the
     record and checks read of the frame (`description_record.PublishedFrameFacts`), whose size
     follows the frame's distinct cells and its distinct provenance, unit and method sequences,
@@ -738,7 +738,7 @@ def store_published_frame(
     writes.
 
     Raises:
-        OverCeilingError: `rows`, `frame` holds more than `ceiling` rows.
+        OverCeilingError: `rows`, `frame` has more than `ceiling` rows.
         PublishFrameInvalid: `invalid_unit` at `/rows`, a unit ref in `frame` spells the key
             text of a converted or composed unit (`materialise.unit_cells.shared_unit_key`).
     """
@@ -808,9 +808,9 @@ def held_stored_frame_hash(
     artifact_store: ArtifactStore,
     now: datetime,
 ) -> StoredFrameHash:
-    """The `StoredFrameHash` that reads a pair's stored frame under a reservation of its own on
+    """The `StoredFrameHash` that reads a pair's stored frame under a separate reservation on
     `ledger`, priced on the pair's links before any is read (`pricing.stored_frame_compare`)
-    at the most rows a published frame holds, `PUBLISH_MAX_ROWS`, since a computed pair
+    at the most rows a published frame has, `PUBLISH_MAX_ROWS`, since a computed pair
     records none. It waits up to `wait_seconds` for its bytes and returns the hash alone, so the
     frame it reads is freed before the bytes go back. A frame1 copy past the process's
     `Frame1DecodeSettings.frame1_decode_max_bytes`, read from the environment on each call as
@@ -868,7 +868,7 @@ def record_published_frame(
     enrichment: EnrichmentLookup | None = None,
     refuse_steps: Callable[[], None] | None = None,
 ) -> PublishResult:
-    """Record the frame `stored` names and verify the stored version, holding no reservation.
+    """Record the frame `stored` names and verify the stored version, with no reservation.
 
     In order: write the inventory rows `stored` owes (`VersionRecordWriter.write_inventory`),
     derive the lineage, then check for an existing version. Revocation takes precedence. A
@@ -886,15 +886,15 @@ def record_published_frame(
 
     A `recipe` goes to `recipe_store` after the version is verified, whether this call or an
     earlier one recorded it, with `run_warnings`, the warnings the analysis runner's run raised
-    (`RecipeStore.write_recipe`). It takes no part in the body comparison. The caller refuses a
+    (`RecipeStore.write_recipe`). It does not take any part in the body comparison. The caller refuses a
     `recipe` with no `recipe_store` before it stores anything (`PublishRecipeStoreMissing`). A
     `recipe` the store refuses (`RecipeStore.write_refusal`) raises `RecipeFormRefused` once the
     inventory rows are written and before anything else is recorded, so a refused publish
-    leaves no version behind and its stored objects inventoried, which the sweep counts: one
+    does not leave any version behind and its stored objects inventoried, which the sweep counts: one
     stating version 2 outside the canonical form (`recipe_store.form_refusal`, which the doors
     also ask before they store anything) and, while the write fence is on, a version 1 recipe
     the sweep cannot bring to version 2, which is otherwise stored as sent and logged
-    (`RecipeStore.write_recipe`). The check can read records, so it runs here, holding
+    (`RecipeStore.write_recipe`). The check can read records, so it runs here, with
     nothing, and the stored bytes stay unlinked in the working tier.
 
     `refuse_steps`, when given, runs once the inventory rows are written and the recipe is
@@ -902,11 +902,11 @@ def record_published_frame(
     that refusal leaves the stored objects inventoried too.
 
     `steps` go to the version's description record, written in the version row's transaction
-    (`version_descriptions.publish_describer`), `None` when the publish carried none. A pair
-    already recorded gets its record when it holds none, and a record holding `steps: null`
+    (`version_descriptions.publish_describer`), `None` when the publish included none. A pair
+    already recorded gets its record when it has none, and a record with `steps: null`
     takes the posted steps once. Posted steps whose facts differ from the recorded ones raise
     `PublishLineageDiverge` at `/steps` before anything is linked, and a publish without steps
-    leaves recorded steps as they are. `enrichment` reads the labels the record names; `None`
+    leaves recorded steps as they are. `enrichment` reads the labels the record names. `None`
     reads none.
     """
     spec_id, content_version = stored.spec_id, stored.content_version
@@ -980,9 +980,9 @@ def record_published_frame(
     def _recorded_frame_matches(
         existing: StoredVersion, locations: Sequence[StoredArtifactLocation] | None = None
     ) -> bool:
-        """Whether `existing` holds this call's frame, by its frame hash, else by the hash of
+        """Whether `existing` has this call's frame, by its frame hash, else by the hash of
         its stored frame (`stored_frame_hash`). A version with no hash to name its frame by
-        does not match. `locations` are the pair's when the caller holds them, else they are
+        does not match. `locations` are the pair's when the caller has them, else they are
         read."""
         if existing.frame_sha256 is not None:
             return existing.frame_sha256 == published_frame_sha256
@@ -1015,7 +1015,7 @@ def record_published_frame(
             if not _recorded_frame_matches(existing_version):
                 raise PublishBytesDiverge(spec_id=spec_id, content_version=content_version)
             _raise_if_diverges(existing_version)
-            # The version row stands; this writes or settles its description record only.
+            # The version row stands. This writes or settles its description record only.
             with phase("record"):
                 _record_described(replace(_described(), artifacts=()))
             # Each link is kept while its file has a servable location.
@@ -1110,7 +1110,7 @@ def _admit_publish_content_encoding(request: Request) -> ProblemSpec | None:
 
 
 # Lead bytes of UTF-8 characters past Latin-1 within the Basic Multilingual Plane (U+0100 to
-# U+FFFF), and of characters past it, with the bytes no UTF-8 holds.
+# U+FFFF), and of characters past it, with the bytes that are invalid in UTF-8.
 _UTF8_PAST_LATIN1 = re.compile(rb"[\xc4-\xef]")
 _UTF8_PAST_BMP = re.compile(rb"[\xf0-\xff]")
 
@@ -1118,9 +1118,9 @@ _UTF8_PAST_BMP = re.compile(rb"[\xf0-\xff]")
 class _TextBytes:
     """The most bytes the text `_BodyReader.decoded` decodes from a body takes a body byte, read
     from the body a piece at a time (`see`). A Python string takes one, two or four bytes a
-    character, as its widest character needs. A UTF-8 body holds at least one byte a character,
+    character, as its widest character needs. A UTF-8 body has at least one byte a character,
     so its text takes 1 a byte within Latin-1, 2 past it within the Basic Multilingual Plane,
-    and 4 past that. A UTF-16 body holds at least two bytes a character, so 2, and a UTF-32 body
+    and 4 past that. A UTF-16 body has at least two bytes a character, so 2, and a UTF-32 body
     four, so 1. The encoding is `json.detect_encoding`'s, which the decode reads."""
 
     def __init__(self) -> None:
@@ -1149,8 +1149,8 @@ class _TextBytes:
 def publish_decoded_cap(ledger: ByteLedger, *, caller: CallerClass) -> int:
     """The most decoded bytes one publish of `caller`'s class may send: `MAX_PUBLISH_BODY_BYTES`,
     or fewer where the cap a price of `caller` is checked against (`pricing.class_cap`) cannot
-    hold the charge of that many (`publish_charge`). A background caller is held to the
-    outside class's cap, and its reservation declines a charge past its own
+    have the charge of that many (`publish_charge`). A background caller is limited to the
+    outside class's cap, and its reservation declines a charge above its caller-class
     (`admission.bounded_materialise_slot`), since a foreground caller could publish it. At the
     defaults that is `MAX_PUBLISH_BODY_BYTES` for every class.
 
@@ -1280,11 +1280,11 @@ def _admit_publish_body_size(
 
 async def _read_sent(request: Request, *, content_length: int) -> bytearray:
     """The body as sent, read from the request's stream into one buffer of `content_length`
-    bytes, so the door holds the body once and no `Request` keeps a copy of it.
+    bytes, so the door has the body once and no `Request` keeps a copy of it.
 
     A stream that runs past `content_length` refuses `PublishBodyEncodingInvalid`. A body still
     arriving after `_PUBLISH_READ_SECONDS` refuses with retryable `PublishBodyReadTimedOut`
-    (503), so a slow sender holds its seat no longer than that. A client disconnect during the
+    (503), so a slow sender can occupy its seat for at most that interval. A client disconnect during the
     read answers the 400 FastAPI gives one.
     """
     buffer = bytearray(content_length)
@@ -1371,7 +1371,7 @@ def _inflate_gzip(
 
 @dataclass(frozen=True)
 class _BodyReader:
-    """How FastAPI's own body handling reads the route's declared body
+    """How FastAPI's body handling reads the route's declared body
     (`fastapi.routing.get_request_handler`): the route's body field and its content-type rule.
     """
 
@@ -1394,7 +1394,7 @@ class _BodyReader:
     def decoded(
         self, holder: list[bytes | bytearray], *, content_type: str | None, ceiling: int
     ) -> DecodedPublish:
-        """Decode and validate the body `holder` holds, which this call takes out of it, as
+        """Decode and validate the body stored in `holder`, which this call takes out of it, as
         FastAPI would for this route, building its frame of at most `ceiling` rows
         (`publish_body.decode_publish_body`). Raises the same `RequestValidationError`
         (`json_invalid`, a missing body, or the schema's errors at `body`), or the same 400
@@ -1405,7 +1405,7 @@ class _BodyReader:
         it is."""
         decoded = holder.pop()
         body: Any = None
-        # The decoding errors hold the body (`UnicodeDecodeError.object`,
+        # The decoding errors have the body (`UnicodeDecodeError.object`,
         # `JSONDecodeError.doc`), so each refusal is raised after its `except` block, where no
         # exception it chains can keep the body alive.
         json_error: tuple[int, str] | None = None
@@ -1478,7 +1478,7 @@ class _PublishDoorState:
 @dataclass(frozen=True)
 class _StoredPublish:
     """What a publish's reservation hands on once it ends: the frame it stored and the decoded
-    request's members other than `rows`, which it holds empty, within
+    request's members other than `rows`, which it leaves empty, within
     `publish_body.MEMBERS_MAX_CHARS` characters of JSON."""
 
     stored: StoredFrame
@@ -1504,15 +1504,15 @@ def _publish_job(
     (`_TextBytes`), and a body whose charge at them passes the cap its price is checked against
     (`pricing.class_cap`) refuses `over_ceiling` there. The job then reserves `publish_charge`
     of that size and text for the request's caller class (`admission.bounded_materialise_slot`),
-    and no more, so a small publish fits beside holders that leave no build charge free. It
+    and no more, so a small publish fits beside holders that do not leave any build charge free. It
     waits up to `DATASETS_MATERIALISE_WAIT_SECONDS`, refuses `PublishBackpressure` after it, a
-    background caller whose charge passes its own class's cap declining
-    `MintBackgroundDeclined` instead, and holds the bytes until the frame is stored
-    (`_publish_stored`). It records the stored frame holding nothing (`record_published_frame`).
+    background caller whose charge passes its class's cap declining
+    `MintBackgroundDeclined` instead, and has the bytes until the frame is stored
+    (`_publish_stored`). It records the stored frame with nothing (`record_published_frame`).
 
-    Nothing the reserved work allocates outlives the reservation. `sent` holds the body as sent
+    Nothing the reserved work allocates outlives the reservation. `sent` has the body as sent
     and the work takes it out. A body that fails decoding or validation leaves as
-    `PublishBodyRejected`, which holds its rendered refusal and no body. Any other failure
+    `PublishBodyRejected`, which has its rendered refusal and no body. Any other failure
     leaves with the locals of its traceback's frames cleared. So no body, rows or frame wait on
     the event loop for the refusal to render after the bytes are given back.
     """
@@ -1526,7 +1526,7 @@ def _publish_job(
             measured = len(sent[0])
             text.see(sent[0])
     except BaseException as exc:
-        # The measuring inflation's frames hold the body, and the seat goes back before the
+        # The measuring inflation's frames have the body, and the seat goes back before the
         # refusal renders.
         _clear_frames(exc)
         raise
@@ -1596,16 +1596,16 @@ def _refuse_posted_reporters_summed(
     request: PublishFrameRequest, *, deps: Deps, model: Any
 ) -> None:
     """Refuse `request` as `request_invalid` (400) at the first posted step flagging
-    `reporters_summed` when the pair's record holds no steps, so the posted steps would be
+    `reporters_summed` when the pair's record has no steps, so the posted steps would be
     written. The flag is a run's verdict: a read states it from the pair's run warning row
     (`description_record.served_record`), which names the overlap policy it was counted under
-    and the reporters it added, and a client's flag holds neither, so no row can store it and
-    a read would drop it. A record holding steps takes none of the posted ones, which are
-    compared as wording, as the steps a description serves carry the flag
+    and the reporters it added, and a client's flag has neither, so no row can store it and
+    a read would drop it. A record with steps takes none of the posted ones, which are
+    compared as wording, as the steps a description serves include the flag
     (`version_descriptions.step_facts`), so a republish of them is accepted.
 
     Raises:
-        PublishBodyRejected: A posted step flags `reporters_summed` and the record holds no
+        PublishBodyRejected: A posted step flags `reporters_summed` and the record has no
             steps.
     """
     flagged = next(
@@ -1656,7 +1656,7 @@ def _publish_stored(
     """Inflate (keeping at most `measured` bytes), decode, validate and store the body `sent`
     holds, inside the job's reservation (`store_published_frame`). The body's bytes go once
     its text is decoded, and its rows a slice at a time once built (`publish_body`), and the
-    frame once stored: what this returns holds none of them."""
+    frame once stored: what this returns has none of them."""
     body: bytes | bytearray = sent.pop()
     if gzip:
         _, body = _inflate_gzip(body, limit=measured)
@@ -1785,7 +1785,7 @@ async def _serve_publish(
 
 
 def _publish_route_class(state: _PublishDoorState) -> type[APIRoute]:
-    """Return the publish route class, whose handler is the door's own (`_serve_publish`), so
+    """Return the publish route class, whose handler is `_serve_publish`, so
     FastAPI neither reads nor parses the body.
 
     The endpoint's declared body parameter documents the request schema and is the model a
@@ -1817,7 +1817,7 @@ def build_publish_door(
 ) -> DoorContribution:
     """Build the publish door over the surface's dependency cell.
 
-    `ceiling` defaults to 250,000 rows. The route admits the `publish` grant alone, held by
+    `ceiling` defaults to 250,000 rows. The route admits only callers with the `publish` grant from
     `allowed_principals`, which defaults to `settings.first_party_principal`. An empty set
     admits nobody. Publishes run on the work executor, and the writer and reader share the
     surface's store, so each publish verifies its version row.

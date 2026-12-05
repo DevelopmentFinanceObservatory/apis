@@ -8,9 +8,9 @@ Routes:
   answers 200 with `created` false. The store keeps the recipe in the canonical form,
   `schema_version` 2: a body stating 1 is brought to it as `maintenance normalise-recipes`
   brings a stored row (`RecipeStore.normalised`), and a body stating 2 must be in it and give
-  its own hashes (`recipe_store.form_faults`); a body stating 2 outside that form answers
+  its hashes (`recipe_store.form_faults`). A body stating 2 outside that form answers
   `request_invalid` (400) naming each fault. A body stating 1 that the rewrite cannot bring to
-  2, as one holding a root that states a scope, is stored as sent at version 1 and logs one
+  2, as one with a root that states a scope, is stored as sent at version 1 and logs one
   `datasets_recipe_stored_unnormalised` warning with its skip reasons, among them
   `periods_moved` for a body whose anchor hoist changes the roots its latest period is taken
   over. With `DATASETS_RECIPE_WRITE_FENCE` on, such a body answers `request_invalid` (400)
@@ -24,8 +24,8 @@ Every route requires the `publish` grant (`datasets_api.principals`), checked be
 validates the path or reads a body, so a caller lacking it gets `publish_not_permitted` (403)
 whatever it sends.
 
-`recipe_not_found` (404) answers a read of a pair holding no recipe and a replay key no recipe
-carries. `snapshot_not_found` (404) answers a recipe write for a pair with no version row.
+`recipe_not_found` (404) answers a read of a pair with no recipe and a replay key no recipe
+includes. `snapshot_not_found` (404) answers a recipe write for a pair with no version row.
 `publish_conflict` (409) answers a write the recipe store refuses, with the `constraint_id`
 values of `datasets_api.recipe_store`. `request_invalid` (400) answers a malformed path id or
 body, and `service_unavailable` (503) a full executor.
@@ -80,7 +80,7 @@ logger = logging.getLogger(__name__)
 
 
 class RecipeNotFound(Refusal):
-    """The pair holds no recipe. Maps to `recipe_not_found` (404)."""
+    """The pair has no recipe. Maps to `recipe_not_found` (404)."""
 
     code = "recipe_not_found"
 
@@ -89,7 +89,7 @@ class RecipeNotFound(Refusal):
 
 
 class ReplayNotFound(Refusal):
-    """No recipe carries the replay key. Maps to `recipe_not_found` (404)."""
+    """No recipe includes the replay key. Maps to `recipe_not_found` (404)."""
 
     code = "recipe_not_found"
 

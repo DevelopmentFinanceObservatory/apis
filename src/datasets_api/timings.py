@@ -1,8 +1,8 @@
 """Render a door call's phase timings as `Server-Timing` and a log line.
 
-The collector lives in `dfo_platform.timings`, so store layers below this
+The collector is in `dfo_platform.timings`, so store layers below this
 surface can record phases. `door_call` measures the call's total and renders
-the `Server-Timing` header and log line. The header carries each phase as
+the `Server-Timing` header and log line. The header includes each phase as
 `name;dur=ms` and each count, such as `db_transactions` or `sdmx_requests`, as
 `name;desc=n`, so a client such as `scripts/bench_datasets.py` reads a
 request's counts from its response. A door that serves data logs its

@@ -1,17 +1,17 @@
 """Read the rendering a stored dataset version was minted as from the files linked under it.
 
-Two options mint a version of their own (`datasets_api.render.DerivedVersion`): a `groupby`
+Two options mint a separate version (`datasets_api.render.DerivedVersion`): a `groupby`
 collapse and a party-totals cut (`without_party_totals`), alone or together. A version record
 states only the raw version a derived version came from (`base_content_version`). The options
 themselves are in the `rendering` of the requested-format file linked under the version, which
 records `without_party_totals` only when true (`render.artifact_rendering`). The stored frame's
 rendering (canonical frame or frame1) is the same for every frame and the statistics file's for
 every version, so neither records them. A file linked as incomplete
-(`render.incomplete_rendering`) holds the same rows as its complete rendering, so it records
+(`render.incomplete_rendering`) has the same rows as its complete rendering, so it records
 the options and counts as a requested-format file.
 
 `rendering_of` resolves the rendering a version is (`StoredRendering`) from its record and the
-files linked under it, and `StoredRendering.to_record` and `from_record` carry it as the JSON
+files linked under it, and `StoredRendering.to_record` and `from_record` include it as the JSON
 object a card revision stores. A version recorded under several renderings, which were one
 frame when their files were linked under it, is all of them. The frame refresh answers it while
 they make one frame from the head, and refreshes it as the plain rendering when that is one of
@@ -53,8 +53,8 @@ _WITHOUT_PARTY_TOTALS_KEY = "without_party_totals"
 
 @dataclass(frozen=True)
 class MintingOptions:
-    """The options of a rendering that mint a version of their own: its `groupby`, and
-    whether it leaves out party totals. A plain rendering holds neither. Equal options hash
+    """The options of a rendering that mint a separate version: its `groupby`, and
+    whether it leaves out party totals. A plain rendering has neither. Equal options hash
     alike, by `_minting_order`, though `GroupbyOptions` does not hash."""
 
     groupby: GroupbyOptions | None = None
@@ -126,7 +126,7 @@ def recorded_minting(renderings: Iterable[Mapping[str, object]]) -> MintingOptio
 def head_mintings(version: HeadVersion, *, head_content_version: str) -> list[MintingOptions]:
     """The minting options the files linked under `version` record as made from
     `head_content_version`, by cases 2 and 3 of the frame refresh's rule
-    (`datasets_api.doors.refresh`): each link naming that head, and every link while `version`'s record names that head as its base and
+    (`datasets_api.doors.refresh`): each link naming that head, and every link while `version`'s record identifies that head as its base and
     every file of minting options linked under it records one minting. A file recording a
     groupby this build's grammar refuses records a minting case 3 cannot read, so it keeps
     case 3 from applying."""
@@ -165,21 +165,21 @@ def refuse_summed_version(
     applied_window: Mapping[str, object] | None,
     renderings: Iterable[Mapping[str, object]],
 ) -> None:
-    """Refuse a read of `version`, a derived version that may hold a groupby's summed rows,
+    """Refuse a read of `version`, a derived version that may have a groupby's summed rows,
     when its stored applied window `applied_window`, its base's, is `latest` and spans several
     years (`groupby.refuse_mixed_latest_sum`), as a render of that groupby refuses
     (`groupby.refuse_stored_mixed_latest_sum`).
 
     A version recording `frame_summed` false is a party-totals cut and passes. One recording
-    no groupby file among the files linked under it, `renderings`, holds no sum and passes.
-    Otherwise a version recording `frame_summed` true holds a sum and refuses. One recorded
+    no groupby file among the files linked under it, `renderings`, has no sum and passes.
+    Otherwise a version recording `frame_summed` true has a sum and refuses. One recorded
     before versions stated it (`frame_summed` null) is told apart by its files: linking its
-    cut's own file, a cut with no groupby, names it the cut, which passes. Otherwise its
+    cut's file, a cut with no groupby, names it the cut, which passes. Otherwise its
     groupby files cannot say whether its frame is a sum or a cut whose files a later groupby
     rendered, and it refuses.
 
     Raises:
-        RollupNotSummableError: `version` may sum the StatVars of such a frame.
+        RollupNotSummableError: `version` may sum the statistical variables of such a frame.
     """
     if (
         version is None
@@ -200,8 +200,8 @@ def refuse_summed_version(
 
 def records_plain_file(renderings: Iterable[Mapping[str, object]]) -> bool:
     """Whether one of `renderings` is a requested-format file with no minting options: any file
-    other than the stored frame and statistics files that records no groupby and leaves no
-    party totals out."""
+    other than the stored frame and statistics files that does not record a groupby and does not omit
+    party totals."""
     return any(
         _GROUPBY_KEY not in rendering
         and rendering.get(_WITHOUT_PARTY_TOTALS_KEY) is not True
@@ -218,7 +218,7 @@ def derived_version_sums(
     """Whether a derived version with `trace`, linking files of `renderings`, is a collapse
     that sums its definition's variables. A version whose trace names no party totals left out
     is a collapse. One that names some is a cut, and a collapse of it when a file linked under
-    it records a groupby; a groupby that left the cut frame unchanged is recorded the same way
+    it records a groupby. A groupby that left the cut frame unchanged is recorded the same way
     and reads as a collapse here."""
     if TRACE_KEY not in trace:
         return True
@@ -240,8 +240,8 @@ def serving_frames(
     """The stored frames that can serve `version`, in the order a reader tries them, of the
     version record and the `renderings` of the files linked under it alone.
 
-    A raw version is served by its own frame (`FrameMode.RAW`). A derived version is served by
-    its own frame when the record says what that frame holds (`own_frame_mode`), then by its
+    A raw version is served by its frame (`FrameMode.RAW`). A derived version is served by
+    its frame when the record indicates what that frame has (`own_frame_mode`), then by its
     base version's frame (`FrameMode.RAW`), from which every derived version renders anew."""
     base = version.base_content_version
     if base is None:
@@ -256,17 +256,17 @@ def serving_frames(
 def own_frame_mode(
     version: StoredVersion, *, renderings: Iterable[Mapping[str, object]]
 ) -> FrameMode | None:
-    """What derived `version`'s own frame holds, or `None` when the record cannot say.
+    """What derived `version`'s frame has, or `None` when the record cannot say.
 
     `StoredVersion.frame_summed` says it when recorded. Without it, a version whose trace names
     no party totals left out is a collapse alone, so its frame is the collapse. A party-totals
     cut linking a file minted with no groupby is the cut frame, since that file's render minted
     the cut frame as this version. A cut whose files all record a groupby, or record no minting
-    options, holds the collapse when the groupby summed and the cut frame when it did not, and
+    options, has the collapse when the groupby summed and the cut frame when it did not, and
     the record does not say which."""
     if version.frame_summed is not None:
         return FrameMode.SUMMED if version.frame_summed else FrameMode.CUT
-    # Only a dataset version names a base.
+    # Only a dataset version identifies a base.
     assert isinstance(version.facts, ManifestFacts)
     if TRACE_KEY not in version.facts.trace:
         return FrameMode.SUMMED
@@ -280,7 +280,7 @@ def recorded_party_cut(version: StoredVersion) -> PartyTotalsCut:
     it from its base version's frame replays (`PartyTotalsCut.of_trace_entries`), so the cut
     frame hashes to the version it minted whatever the code index and the cut's rule now
     decide. A trace naming no totals records a cut that left nothing out."""
-    # Only a dataset version names a base.
+    # Only a dataset version identifies a base.
     assert isinstance(version.facts, ManifestFacts)
     return PartyTotalsCut.of_trace_entries(
         cast("list[Mapping[str, object]]", version.facts.trace.get(TRACE_KEY, []))
@@ -293,15 +293,15 @@ class RenderingNotRecorded(Refusal):
 
     - with neither keyword, a derived frame with no linked file recording its minting options;
     - with `renderings` and `unmade`, a rendering the raw version a rebuild materialised cannot
-      make;
+      make.
     - with `renderings` and `unmade_at_head`, a raw version recorded under that many renderings,
       the plain one among them, whose servable head cannot make one of them, with no rebuild;
     - with `renderings` and `agreed_on`, renderings that make one frame from the current data,
       `agreed_on`, which is not the version the rebuild served;
     - with `renderings` and `plain` alone, a raw version recorded under that many renderings,
-      the plain one among them, that are no longer one frame of the current data;
+      the plain one among them, that are not part of one frame of the current data;
     - with `renderings` alone, a version recorded under that many renderings, which were one
-      frame when recorded and make different frames from the current data;
+      frame when recorded and make different frames from the current data.
     - with `unreadable_record`, a card revision's recorded rendering that names no rendering
       this build reads.
     """
@@ -379,7 +379,7 @@ class StoredRendering:
     files linked under it.
 
     A version is recorded under each rendering a file linked under it records (`renderings`):
-    the plain rendering (a raw version's own frame, recorded by a plain requested-format file or
+    the plain rendering (a raw version's frame, recorded by a plain requested-format file or
     by no file of minting options) when `plain`, and each of `mintings`. Those renderings were
     one frame when their files were linked, since a version is the content its rows hash to. A
     rendering with no `mintings` is the plain one, so each rendering has one value.
@@ -390,7 +390,7 @@ class StoredRendering:
 
     # The raw version the frame is, or was derived from.
     base_content_version: str
-    # The frame's version is a derived version of its own, not a raw version.
+    # The frame's version is a separate derived version, not a raw version.
     collapsed: bool = False
     # Each different set of minting options a file linked under the frame's version records,
     # in the order the files were linked.
@@ -449,7 +449,7 @@ class StoredRendering:
         `ambiguous`, or a `minting` of `None`, says the plain rendering is one of them.
 
         Raises:
-            ValueError: `record` is not an object `to_record` writes, holds a groupby this
+            ValueError: `record` is not an object `to_record` writes, has a groupby this
                 build's grammar refuses, or records no rendering: no minting options and no
                 plain rendering.
         """
@@ -497,7 +497,7 @@ def rendering_of(
 ) -> StoredRendering:
     """The rendering of `version`, stored under `spec_id` and linking files of `renderings`.
 
-    A derived version is recorded under each set of minting options its files record; a raw
+    A derived version is recorded under each set of minting options its files record. A raw
     version under those and the plain rendering, which a plain requested-format file records
     and which a raw version linking no file of minting options is. The frame refreshes as the
     plain rendering when that is recorded, else as the first minting options by

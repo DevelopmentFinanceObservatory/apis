@@ -4,7 +4,7 @@ validates recognised values as body requests. `groupby.by` and `columns` use com
 whose grammars exclude commas from entries. `groupby.levels` is a comma-separated list of
 `<code_system>:<depth>` pairs, such as `crsPurpose:0`. `groupby.codes` is a comma-separated list
 of `<code_system>:<code>|<code>...` entries, such as `crsPurpose:CRSPurposeCode111|CRSPurposeCode112`;
-each entry splits at its first `:`, and a code dcid holds neither `|` nor `,`
+each entry splits at its first `:`, and a code dcid has neither `|` nor `,`
 (`mint_models.GROUPBY_CODE_PATTERN`).
 """
 
@@ -22,9 +22,9 @@ from dfo_platform.validation import pointer_segment
 
 # Each closed-namespace query key's equivalent (top-level field, nested key) in the mint body's
 # `options` object. A top-level scalar field (`format`, `bundle`, `columns`, `layout`,
-# `without_party_totals`, `party_totals`) carries `None` as its nested key.
+# `without_party_totals`, `party_totals`) includes `None` as its nested key.
 # Extending the namespace -- a new option, or a dotted key for a field
-# that gains its own sub-structure -- means adding one row here.
+# that gains its sub-structure -- means adding one row here.
 _NAMESPACE: dict[str, tuple[str, str | None]] = {
     "format": ("format", None),
     "bundle": ("bundle", None),

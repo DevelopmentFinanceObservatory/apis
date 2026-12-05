@@ -1,12 +1,12 @@
 """The export store keeps one row per prepared export in `datasets.export`, keyed by its
 `export_id` (`exports.export_id`).
 
-A row names the version the export renders under the id its record is keyed by. It also holds
+A row identifies the version the export renders under the id its record is keyed by. It also holds
 the pinned copy of the file by digest, bucket and object name, which the export link signs
 without another read, and `body`, the facts the prepare answered (`exports.ExportResponse`),
 sources and licences included, as they stood when the file was prepared.
 
-`write_export` stores a row once. A write under an id that already holds a row changes nothing
+`write_export` stores a row once. A write under an id that already has a row changes nothing
 and returns the stored row, so two concurrent prepares of one request answer one record.
 
 Store errors become `DatasetsStoreUnavailable` after the transaction exits.
@@ -81,7 +81,7 @@ class LiveExportStore:
         try:
             with self._store.transaction() as tx:
                 # `ON CONFLICT DO NOTHING` waits for a concurrent inserter to commit, and the read
-                # after it, its own statement under READ COMMITTED, sees the row that won.
+                # after it, its statement under READ COMMITTED, sees the row that won.
                 tx.execute(
                     f"INSERT INTO datasets.export ({_COLUMNS}, recorded_at) "
                     "VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING",
@@ -105,7 +105,7 @@ class LiveExportStore:
             sqlstate = extract_sqlstate(exc)
         if failure is not None:
             raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
-        # Export rows are never deleted, so the id holds a row after the insert.
+        # Export rows are never deleted, so the id has a row after the insert.
         assert row is not None
         return _record(row)
 

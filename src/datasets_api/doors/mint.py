@@ -6,13 +6,13 @@ is sized by `DATASETS_WORK_MAX_CONCURRENCY`. A full executor returns retryable 5
 an unwind margin, and is bound as the request deadline (`dfo_platform.request_deadline`), so every
 SDMX, graph and metadata read of the work takes it. `asyncio.wait_for` stops waiting at the
 timeout itself and maps it to retryable 504. Cancelling a queued future releases its permit. A
-running thread continues after request cancellation and holds its permit until it returns, and
+running thread continues after request cancellation and has its permit until it returns, and
 each of its reads stops at the deadline.
 
-Every link names its frame in the transaction that writes it (`version_store._insert_artifact`).
-A mint that answers a manifest also records the frame name of each data artifact it lists before
+Every link identifies its frame in the transaction that writes it (`version_store._insert_artifact`).
+A mint that answers a manifest also records the frame name of each data artefact it lists before
 it answers (`datasets_api.rendering_names.named`), on the work executor, whether it rendered the
-artifact, linked it under a version already on record, or served it from the store, so a file
+artefact, linked it under a version already on record, or served it from the store, so a file
 linked before `datasets.rendering_name` existed gains its row. The operations poll makes the
 same repair for a mint answered 202. A failed write refuses the mint as
 a store failure does.
@@ -23,7 +23,7 @@ only while foreground callers keep a place (`datasets_api.background_admission`)
 Any other value, or none, admits it as above.
 
 The door reads its clients and stores from the surface's `Deps` and builds none. Exception
-mapping lives in `datasets_api.doors.mint_errors` and its inventory in
+mapping is in `datasets_api.doors.mint_errors` and its inventory in
 `datasets_api.doors.mint_inventory`.
 """
 

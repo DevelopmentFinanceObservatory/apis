@@ -2,7 +2,7 @@
 
 The worker admits the operation itself, then calls `current.serve_current` with that estimate,
 so the sync budget is not checked again and no `OperationSubmitted` is raised. The head rule is
-the doors': a current head that holds the request's rendering answers with no fetch, and a
+the doors': a current head that has the request's rendering answers with no fetch, and a
 rebuild records the version and advances the head, so the next GET of the dataset is a head
 hit. It reuses the request resolver from `datasets_api.doors.definition`, which resolves the
 operation's subject to its served definition. A definition resolves its members as the door
@@ -11,11 +11,11 @@ operation stored, the graph changed after submission: the row fails retryable wi
 `upstream_version_changed`, and a resubmission resolves the new members under a new operation id.
 
 Every write is fenced on the claim's attempt token. The materialiser's progress calls only update
-the running total (`_FencedProgress`), so a build holding a ledger reservation writes no record. A
+the running total (`_FencedProgress`), so a build with a ledger reservation writes no record. A
 writer thread, started before the build and stopped after it, writes `rows_written` at once after a
 change and then at most every `PROGRESS_WRITE_SECONDS`, and a write the fence refuses cancels the
-run at the next chunk boundary. The head advance carries the claim as a `HeadFence`
-(`DefinitionDeps.head_fence`), checked under a lock on the operation row in the head's own
+run at the next chunk boundary. The head advance includes the claim as a `HeadFence`
+(`DefinitionDeps.head_fence`), checked under a lock on the operation row in the head's
 transaction, so a run that lost the row to another attempt raises `HeadFenceLost`, leaves the head
 and the materialisation table unchanged, and ends as `OperationSuperseded`. The run's work
 deadline, which the worker route sets `RUN_DEADLINE_SECONDS` after the claim time, replaces
@@ -31,7 +31,7 @@ a retryable failure instead, so an identical resubmit can reset the row. Errors 
 stored request or `raw_fetch_guard` take the same failure path.
 
 A row completes only when a snapshot read of its version narrowed to the request's rendering
-keys (`artifact_rendering_keys` under `settings.site`) lists an artifact other than statistics
+keys (`artifact_rendering_keys` under `settings.site`) lists an artefact other than statistics
 (`rendering_servable`), the read the operations poll answers with. A render that links its
 bundle as incomplete, after a failed graph label or documentation read, takes the transient
 path. The completed row records the `trace.confirmed_at` the run served, the instant it
@@ -129,7 +129,7 @@ class OperationSuperseded(Exception):
 
 
 class _RenderingNotServable(RuntimeError):
-    """The completed render left no servable artifact under the request's rendering key.
+    """The completed render did not leave any servable artefact under the request's rendering key.
     It is unclassified, so it takes the transient path."""
 
 
@@ -149,7 +149,7 @@ PROGRESS_WRITE_SECONDS = OPERATION_SUBMIT_RETRY_AFTER_MS / 1000
 class _FencedProgress(RowProgress):
     """The progress of one operation run. `add` updates the running total in memory and stops
     the build once the fence flag is set (`RowProgress.raise_if_cancelled`). It writes nothing,
-    so a build holding a ledger reservation waits on no record.
+    so a build with a ledger reservation waits on no record.
 
     While `writing` runs, one writer thread writes the latest total, fenced on the claim's
     attempt token: at once after a change, then at most every `interval` seconds, the totals
@@ -197,7 +197,7 @@ class _FencedProgress(RowProgress):
     def _write_changes(self) -> None:
         """Write the latest total after each change, at most every `interval` seconds, until
         `writing` ends or the fence refuses a write. A thread starts with an empty context, so
-        it holds no ledger reservation whatever the build holds."""
+        it has no ledger reservation whatever the build holds."""
         while True:
             self._changed.wait()
             self._changed.clear()
@@ -307,7 +307,7 @@ def run_operation(
     )
     if deadline is not None:
         deps = dataclasses.replace(deps, deadline=deadline, work_deadline=deadline)
-    # For log lines only; the run reads the subject again inside its failure classification.
+    # For log lines only. The run reads the subject again inside its failure classification.
     logged_subject_id = logged_subject(operation)
     row_progress = _FencedProgress(
         operation=operation,
@@ -481,7 +481,7 @@ def run_operation(
         basis=basis,
     )
     if completed is None:
-        # The operation row has moved on. Its durable artifact has no operation reference.
+        # The operation row has moved on. Its durable artefact has no operation reference.
         logger.error(
             "Datasets operation %r: materialisation for subject_id=%r "
             "content_version=%r completed successfully, but the operation row was no "
