@@ -647,7 +647,7 @@ jobs:
           -color
 
       # Informational findings (template expansion of trusted or step-produced
-      # values in `run:`) are notes; low and above fail the job.
+      # values in `run:`) are notes. Findings of low severity and above fail the job.
       - name: zizmor
         run: pipx run --spec zizmor==1.33.1 zizmor --offline --min-severity low .github
 
@@ -655,7 +655,7 @@ jobs:
   # skipped required check as satisfied, so `always()` runs this job whatever
   # the jobs it needs reported, and it repeats their draft clause. It reads
   # every needed job's result except `passed-tree`'s, which
-  # `continue-on-error` makes unreliable; of that job it reads only the
+  # `continue-on-error` makes unreliable. Of that job it reads only the
   # `passed` output. It passes when every job it reads succeeded, or when
   # `passed-tree` found a record and every job it reads succeeded or skipped
   # (on a record the suite jobs skip and `test` passes). A failed or

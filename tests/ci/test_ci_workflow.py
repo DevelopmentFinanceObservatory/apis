@@ -62,7 +62,7 @@ def _needs(passed: str, **results: str) -> dict:
         name: {"result": results.get(name, "success"), "outputs": {}}
         for name in _JOBS[_CI]["needs"]
     }
-    # The lookup's result is whatever `continue-on-error` left; the rule must ignore it.
+    # The rule ignores the lookup's result, which is whatever `continue-on-error` left.
     needs[_LOOKUP] = {"result": "failure", "outputs": {"passed": passed}}
     return needs
 

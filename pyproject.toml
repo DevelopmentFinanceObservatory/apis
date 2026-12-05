@@ -179,7 +179,7 @@ default-groups = ["lint", "typecheck", "test"]
 # Release-age gate: resolution ignores any PyPI file uploaded in the last seven
 # days, so a compromised release has a week to be found and yanked before a
 # relock can pick it up. uv.lock records the span (`exclude-newer-span =
-# "P7D"`; its `exclude-newer` timestamp is a placeholder), and uv computes the
+# "P7D"`) and holds a placeholder `exclude-newer` timestamp. uv computes the
 # cutoff from the current time only when it resolves. Locked versions stay put
 # until a resolution moves them (`uv lock --upgrade`, `--upgrade-package`, a
 # new dependency), and `uv lock --check` and `uv sync --frozen` stay stable as

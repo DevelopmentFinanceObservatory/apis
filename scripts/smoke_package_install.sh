@@ -4,15 +4,16 @@
 # environments that share nothing with the project's .venv. Then check what the bare
 # install carries and leaves out, and that the sdmx extra imports on its own.
 #
-# Usage: scripts/smoke_package_install.sh   (or `just smoke`; ci.yml's package-install
-# job runs it)
+# Usage: scripts/smoke_package_install.sh, also run as `just smoke` and by ci.yml's
+# package-install job.
 #
-# It installs the commit at HEAD, so uncommitted changes are not part of the check; the
+# It installs the commit at HEAD, so uncommitted changes are outside the check, and the
 # script warns when the tree has any. The commit is named explicitly because a CI
 # checkout is a detached HEAD, which has no default branch for a bare git+file:// URL to
-# fall back to. The environments live in a temporary directory, removed on exit. `uv
-# run` is not used: at the workspace root it would sync the root project's lockfile into
-# the environment and undo the standalone install.
+# fall back to. The environments live in a temporary directory, removed on exit. The
+# script calls each environment's interpreter directly, since `uv run` at the workspace
+# root would sync the root project's lockfile into the environment and undo the
+# standalone install.
 set -euo pipefail
 
 root="$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)"
@@ -21,7 +22,7 @@ cd "$root"
 commit="$(git rev-parse HEAD)"
 echo "Installing dfo-data-tools from commit $commit"
 if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
-    echo "::warning::the working tree has uncommitted changes; this check installs commit $commit and ignores them"
+    echo "::warning::the working tree has uncommitted changes. This check installs commit $commit and ignores them"
 fi
 
 scratch="$(mktemp -d)"

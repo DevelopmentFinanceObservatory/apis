@@ -221,7 +221,7 @@ _spec-kit-dir:
 # directory that is not a git checkout passes, since it has no commit to
 # compare. DFO_SPEC_KIT_ALLOW_UNPINNED=1 skips the check, for a spec-kit
 # developer testing another commit on purpose. `check` and `count-vectors`
-# call this; `test` and `test-all` do not, so a targeted run against a
+# call this. `test` and `test-all` do not, so a targeted run against a
 # spec-kit branch stays usable.
 [private]
 _spec-kit-pin-check DIR:
@@ -376,8 +376,8 @@ smoke:
     scripts/smoke_package_install.sh
 
 # Runs actionlint and zizmor at the versions ci.yml's workflow-lint job pins,
-# over .github. Needs Docker and uv. zizmor fails on low severity and above;
-# informational template-expansion notes do not fail it.
+# over .github. Needs Docker and uv. zizmor fails on low severity and above, and
+# informational template-expansion notes pass.
 #
 # Lint the GitHub workflows
 workflow-lint:
