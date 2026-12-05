@@ -43,9 +43,9 @@ MAX_GROUPBY_LEVEL_DEPTH = 99
 # A `groupby.codes` entry: a code dcid, whose characters leave `|` and `,` free to separate
 # the entries of the `groupby.codes` query value, which splits each at its first `:`.
 GROUPBY_CODE_PATTERN = r"^[A-Za-z0-9_./:-]+$"
-# The most codes a `groupby.codes` list holds on one axis. The largest summable code system,
-# `crsPurpose`, holds 289 codes across its levels, so a list naming every code fits with room
-# for that system to grow threefold, and a list past it names codes no system holds.
+# The most codes a `groupby.codes` list can name on one axis. The largest summable code system,
+# `crsPurpose`, has 289 codes across its levels, so a list naming every code fits with room
+# for that system to grow threefold, and a longer list names codes no system defines.
 MAX_GROUPBY_CODES_PER_AXIS = 1000
 # The longest `groupby.codes` entry. Code dcids run to about 30 characters
 # (`CRSCooperationModalityCodeA01`), so this bounds the work an entry costs well above any.
@@ -408,7 +408,7 @@ class GroupbyOptions(BaseModel):
         cls, value: dict[str, list[str]] | None, info: ValidationInfo
     ) -> dict[str, list[str]] | None:
         """Refuses a `codes` axis absent from `by`, or a `by` that keeps `stat_var`, where no
-        sum runs to filter before, and holds each list sorted with each code once."""
+        sum runs to filter before, and has each list sorted with each code once."""
         by = info.data.get("by")
         if value is None or by is None:
             return value
@@ -453,10 +453,10 @@ _BOOLEAN = TypeAdapter(bool)
 
 def fold_party_totals(data: Any) -> Any:
     """`data` with a given `party_totals` folded into `without_party_totals`, its inverse, so a
-    model that takes the cut holds one field whatever spelling the request used.
+    model that takes the cut has one field whatever spelling the request used.
 
     `party_totals` stays in `data` when it or a given `without_party_totals` is not a boolean,
-    or when the two disagree, so field validation refuses it at its own pointer
+    or when the two disagree, so field validation refuses it at its pointer
     (`refuse_unfolded_party_totals`)."""
     if not isinstance(data, Mapping) or PARTY_TOTALS not in data:
         return data
@@ -476,8 +476,8 @@ def fold_party_totals(data: Any) -> Any:
 
 def refuse_unfolded_party_totals(value: bool | None, info: ValidationInfo) -> None:
     """Refuses a `party_totals` that `fold_party_totals` left in place: a null one, or one that
-    disagrees with `without_party_totals`. A `without_party_totals` that failed its own
-    validation carries the refusal alone."""
+    disagrees with `without_party_totals`. A `without_party_totals` that failed the
+    validation includes the refusal alone."""
     if value is None:
         raise ValueError("party_totals must be true or false")
     if WITHOUT_PARTY_TOTALS not in info.data:
@@ -513,7 +513,7 @@ def without_party_totals_field() -> Any:
 
 def party_totals_field() -> Any:
     """The input-only `party_totals` field. It is read on input, folded into
-    `without_party_totals` (`fold_party_totals`), held as `None` and left out of every dump, so
+    `without_party_totals` (`fold_party_totals`), stored as `None` and left out of every dump, so
     a model's dump and every key hashed from it are those of the request that spelled the cut
     `without_party_totals`. Its schema is a boolean with no default, and absent keeps totals."""
     return Field(default=None, exclude=True, json_schema_extra=_party_totals_schema)

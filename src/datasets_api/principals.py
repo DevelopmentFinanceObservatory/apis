@@ -3,22 +3,22 @@
 Callers name themselves in one header, `DATASETS_PRINCIPAL_HEADER` (default `x-dfo-principal`),
 whose value is a shared secret the calling service sets itself. Nothing in this service or in
 front of it sets, replaces, or removes the header, so knowing a secret is what admits a caller.
-Each configured secret holds one grant:
+Each configured secret has one grant:
 
-- `DATASETS_FIRST_PARTY_PRINCIPAL` holds `publish`, which opens the publish and recipe routes.
+- `DATASETS_FIRST_PARTY_PRINCIPAL` has `publish`, which opens the publish and recipe routes.
   `ai` sends it.
-- `DATASETS_PIN_FIRST_PARTY_PRINCIPAL` holds `pin`, whose pins spend no caller allowance. The
-  pin route admits every caller and requires no grant. The website sends it.
-- `LIVE_REFRESH_PRINCIPAL` holds `refresh`, which opens the frame refresh and the Presentation
+- `DATASETS_PIN_FIRST_PARTY_PRINCIPAL` has `pin`, whose pins spend no caller limit. The
+  pin route admits every caller and does not require any grant. The website sends it.
+- `LIVE_REFRESH_PRINCIPAL` has `refresh`, which opens the frame refresh and the Presentation
   render routes. The website and `ai` both send it.
-- `PRESENTATION_SHARE_IMPORT_PRINCIPAL` holds `share_import`, which opens the Presentation share
-  import route, whose door refuses a caller lacking it with its own refusal. The website's share
+- `PRESENTATION_SHARE_IMPORT_PRINCIPAL` has `share_import`, which opens the Presentation share
+  import route, whose door refuses a caller lacking it with its refusal. The website's share
   migration job sends it.
-- `VERIFY_PRINCIPAL` holds `verify`, which opens an analysis request with `verify` set and the
+- `VERIFY_PRINCIPAL` has `verify`, which opens an analysis request with `verify` set and the
   Presentation share sample, both refusing a caller lacking it with `verify_not_permitted`.
   The replay probe sends it.
 
-A secret configured under two names holds both grants, and an empty secret holds none.
+A secret configured under two names has both grants, and an empty secret has none.
 `Principals.parse` reads one request's header into a `Principal`, comparing the value with every
 configured secret in constant time, so a response time reveals neither which secret matched nor
 a prefix of one. A missing or repeated header names nobody. `Principals.require` returns the
@@ -129,7 +129,7 @@ class Principal:
 
 @dataclass(frozen=True)
 class Principals:
-    """The principal header and the grant each configured secret holds."""
+    """The principal header and the grant each configured secret grants."""
 
     header: str
     secrets: tuple[tuple[str, Grant], ...]

@@ -3,7 +3,7 @@
 `DatasetsBuildSettings` supplies safe defaults and validates supplied values at door construction.
 Its one required value is the public website origin (`site`, a `PublicSiteSettings` from
 `dfo_platform.config`), which every bundle render links to, fakes included.
-`DatasetsSettings` requires graph, SDMX, and artifact-store values. It is validated once at app
+`DatasetsSettings` requires graph, SDMX, and artefact-store values. It is validated once at app
 startup when live clients are built. Tests can inject fakes without constructing that tier.
 """
 
@@ -46,14 +46,14 @@ _MIB = 2**20
 # seats background mints take then (`DatasetsBuildSettings.work_outside_seats`).
 _STUDIO_WORK_SEATS = 2
 _BACKGROUND_WORK_SEATS = 2
-# Resident bytes a render from a stored frame holds, measured on Linux with the image's
+# Resident bytes a render from a stored frame has, measured on Linux with the image's
 # allocator settings (`pricing.stored_render_charge`): a base and a share per frame row. Head-hit
 # renders of 250,000, 750,000 and 1,000,000-row canonical frames to CSV, Excel and Parquet,
 # bundled or not, peaked at most at 100, 116 and 147 MiB above the idle process, against 134,
 # 210 and 249 MiB at this price.
 STORED_RENDER_BASE_BYTES = 96 * _MIB
 STORED_RENDER_BYTES_PER_ROW = 160
-# Bytes a groupby fold that sums a frame holds above the frame it reads
+# Bytes a groupby fold that sums a frame has above the frame it reads
 # (`render._reshape_groupby_collapse`, `materialise.groupby_codes.collapse_codes`), the fold of
 # a move facts' summed read included (`pricing.facts_fold_bytes`): a share per frame row and a
 # share per group its last sum keeps (`groupby.recorded_fold_groups`). The shares come from 21
@@ -71,14 +71,14 @@ ARROW_FOLD_BYTES_PER_ROW = 600
 # 2,000,000 rows.
 ARROW_FOLD_BYTES_PER_GROUP = 800
 # Bytes a row of a version's frame-layout Parquet file is allowed when the operations worker's
-# one-holder ledger is sized to hold a move facts refill, which holds the file whole beside the
+# one-holder ledger is sized to have a move facts refill, which has the file whole beside the
 # stored frame and the summed read's fold (`refill_bytes_bound`). No render bounds a file's
 # size, so a refill whose recorded file passes it may price past the ledger, which settles the
 # link's facts as none (`operations.move_facts_refill`). The render's frame file of a CRS-like
-# frame of random values over 4,000 StatVars, 60 providers, 200 recipients and 55 years held
+# frame of random values over 4,000 statistical variables, 60 providers, 200 recipients and 55 years used
 # 12.2 to 12.5 bytes a row at 500,000 and 2,000,000 rows; 100 is eight times that.
 REFILL_FILE_BYTES_PER_ROW = 100
-# Peak bytes `materialise.formats.read_frame1` holds per byte of the document it decodes, the
+# Peak bytes `materialise.formats.read_frame1` uses per byte of the document it decodes, the
 # document included: 8.8 to 9.3 measured over 300,000-row documents of 68, 124 and 169 bytes a
 # row, and 9.0 to 10.1 on Linux over 250,000 to 1,000,000-row documents of 116, rounded up.
 FRAME1_DECODE_BYTES_PER_BYTE = 10
@@ -98,7 +98,7 @@ def frame1_decode_fitting(flat_charge: int) -> int:
 def stored_render_bytes(
     rows: int, *, folds: bool, fold_max_rows: int, groups: int | None = None
 ) -> int:
-    """The bytes a render of a stored frame of `rows` rows holds: `STORED_RENDER_BASE_BYTES`
+    """The bytes a render of a stored frame of `rows` rows has: `STORED_RENDER_BASE_BYTES`
     and `STORED_RENDER_BYTES_PER_ROW` a row, and when it `folds`, `ARROW_FOLD_BYTES_PER_ROW` a
     row for at most `fold_max_rows` rows, since a fold refuses a frame past its ceiling before
     it allocates (`render.refuse_past_fold_ceiling`), and `ARROW_FOLD_BYTES_PER_GROUP` for each
@@ -115,7 +115,7 @@ def stored_render_bytes(
 
 def refill_bytes_bound(rows: int, *, fold_max_rows: int, frame1_max_bytes: int) -> int:
     """The most bytes a move facts refill of a version of `rows` recorded rows prices
-    (`pricing.facts_refill`) when its file holds at most `REFILL_FILE_BYTES_PER_ROW` a row: the
+    (`pricing.facts_refill`) when its file has at most `REFILL_FILE_BYTES_PER_ROW` a row: the
     stored frame's read, a render's share of `rows` or a frame1 document's decode within
     `frame1_max_bytes`, whichever is larger, the summed read's fold of at most `fold_max_rows`
     rows kept one group a row, and the file."""
@@ -150,8 +150,7 @@ def stored_render_rows_fitting(
 
 
 def fold_rows_fitting(outside_cap: int) -> int:
-    """The most frame rows a render that folds them may hold within `outside_cap`, the bytes
-    outside callers may hold, when its fold keeps one group: `STORED_RENDER_BASE_BYTES` and
+    """The most frame rows a single-group fold can fit within the `outside_cap` byte budget: `STORED_RENDER_BASE_BYTES` and
     `ARROW_FOLD_BYTES_PER_GROUP`, then `STORED_RENDER_BYTES_PER_ROW` plus
     `ARROW_FOLD_BYTES_PER_ROW` a row (`pricing.stored_render_charge`), at least 1. A fold that
     keeps more groups fits fewer rows, and its price refuses it (`pricing.render`)."""
@@ -163,20 +162,20 @@ def fold_rows_fitting(outside_cap: int) -> int:
 # none: 40,265,318 bytes (38.4 MiB).
 DEFAULT_FRAME1_DECODE_MAX_BYTES = frame1_decode_fitting(DEFAULT_FLAT_CHARGE_BYTES)
 # `DATASETS_GROUPBY_FOLD_MAX_ROWS` where the environment sets none and the ledger's outside cap
-# holds it: the most rows a render whose fold keeps one group fits within the 960 MiB outside
-# callers may hold at the default budget and Studio reserve (`fold_rows_fitting`), 1,192,064.
+# has it: the most rows a render whose fold keeps one group fits within the 960 MiB outside
+# callers may have at the default budget and Studio reserve (`fold_rows_fitting`), 1,192,064.
 # A fold that keeps one group a row fits 580,749 rows there, and its price refuses a larger one.
 DEFAULT_GROUPBY_FOLD_MAX_ROWS = fold_rows_fitting(
     DEFAULT_BUDGET_BYTES - DEFAULT_STUDIO_RESERVE_BYTES
 )
 # `DATASETS_ASYNC_MAX_ROWS` where the environment sets none, and with it the operations worker's
 # fold ceiling (`DatasetsBuildSettings.worker_groupby_fold_max_rows`). The worker and the
-# maintenance job hold one frame at a time (`ByteLedger.single`) on a 6 GiB instance (the `infra`
+# maintenance job have one frame at a time (`ByteLedger.single`) on a 6 GiB instance (the `infra`
 # repository's `infra/stacks/apis/datasets_worker.tf`). Their ledger admits the larger of a
 # render of 2,000,000 rows that folds them all to one group a row and a move facts refill of
 # such a version (`single_holder_bytes`). The render is 96 MiB, plus 2,000,000 rows at 160 bytes
 # and 2,000,000 folded rows at 1,400, 3,071 MiB. The refill is the larger, 3,341 MiB: the stored
-# frame's read at the 480 MiB a frame1 decode within the cap holds, above the render's 401 MiB
+# frame's read at the 480 MiB a frame1 decode within the cap uses, above the render's 401 MiB
 # share, 2,000,000 folded rows at 1,400 and a file of 2,000,000 rows at
 # `REFILL_FILE_BYTES_PER_ROW` (`refill_bytes_bound`). The worker idles at about 1,190 MiB on dev,
 # the median of its hourly fifth-percentile memory over two weeks, so the two come to 4,531 MiB
@@ -277,7 +276,7 @@ class Frame1DecodeSettings(BaseSettings):
     @model_validator(mode="after")
     def _check_frame1_decode_fits_flat_charge(self) -> Self:
         """Require a frame1 decode at `frame1_decode_max_bytes` to fit the flat charge, which
-        every class's cap holds (`DatasetsBuildSettings`), so the decode price of the largest
+        the cap allows for every class (`DatasetsBuildSettings`), so the decode price of the largest
         document a read may decode (`pricing.frame1_decode_bytes`) fits every class."""
         most = frame1_decode_fitting(self.materialise_flat_charge_bytes)
         if self.frame1_decode_max_bytes > most:
@@ -323,11 +322,10 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
     # Work executor threads: mints, rebuilds, publishes, and frame refreshes. Kept apart from the
     # read executor, so a queue of materialisations cannot delay a poll or a download. A
     # same-sized semaphore refuses retryable 503 when full. Seats go by caller class
-    # (`door_executor.ClassSeats`): callers other than Studio hold at most
+    # (`door_executor.ClassSeats`): callers other than Studio have at most
     # `work_outside_seats` of them, background mints at most `work_background_seats`, and Studio
     # may take any. Unset, outside callers get all but `_STUDIO_WORK_SEATS` of the threads
-    # (4 of the default 6, at least 1) and background mints at most 2 of those. Whether a seated
-    # job holds a frame is the ledger's to say (`materialise_budget_bytes`).
+    # (4 of the default 6, at least 1) and background mints at most 2 of those. A seated job still needs a byte reservation to load a frame (`materialise_budget_bytes`).
     work_max_concurrency: int = Field(default=6, ge=1)
     work_outside_max_concurrency: int | None = Field(default=None, ge=1)
     work_background_max_concurrency: int | None = Field(default=None, ge=0)
@@ -359,7 +357,7 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
     groupby_fold_max_rows: int = Field(default=DEFAULT_GROUPBY_FOLD_MAX_ROWS, ge=1)
 
     # The operations worker's and the maintenance job's fold ceiling (`operations.worker_app`).
-    # Each holds one frame at a time, so no ledger class cap bounds it. Unset, it is
+    # Each has one frame at a time, so no ledger class cap bounds it. Unset, it is
     # `async_max_rows` (`_derive_worker_fold_ceiling`), so the worker folds every frame of up to
     # the rows async admission allows an estimate. An estimate does not bound the frame: the
     # raw-fetch guard admits 1.5 times it and uncovered members are unpriced, so a frame that
@@ -383,13 +381,13 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
 
     # The byte ledger (`datasets_api.ledger.ByteLedger`): resident bytes above the idle process
     # that the frames alive at once across mints, rebuilds, head-hit renders, observation
-    # reads, analysis runs and publishes may hold. Every holder reserves a price
+    # reads, analysis runs and publishes may reserve. Every holder reserves a price
     # computed from records before it reads a frame byte (`datasets_api.pricing`): a serve the
-    # build charge from its first SDMX request to its last artifact write, a render from a
+    # build charge from its first SDMX request to its last artefact write, a render from a
     # stored frame a charge priced from the frame's recorded rows, an analysis run its roots'
     # reads and an engine share per root row by its verbs, a publish a base and a charge per
     # decoded body byte, and a graph release swap the whole budget. The service has 4,096 MiB, and the idle
-    # process with the origin catalogue loaded holds about 1,600 MiB of it. An inline build at
+    # process with the origin catalogue loaded uses about 1,600 MiB of it. An inline build at
     # the 250,000-row ceiling peaks at up to 430 MiB, and at about 460 MiB when it keeps 250,000
     # of 1,250,000 fetched rows (`tests/datasets_api/test_build_peak_rss.py`), so the build
     # charge covers both. A build that keeps 250,000 of the 5,000,000 rows the raw-fetch guard
@@ -397,12 +395,12 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
     # beside the built frame once the fetch has freed its bytes: on Linux arm64 with the image's
     # allocator settings it peaked at 438 to 516 MiB, against 316 to 409 MiB unfolded, and at
     # 495 MiB with 5,000,000 rows fetched, so the fold overshoots the charge by less than that
-    # fetch does. Callers other than Studio hold at most the budget less
+    # fetch does. Callers other than Studio have at most the budget less
     # `materialise_studio_reserve_bytes`, so a Studio build always finds its bytes, and
     # background mints at most `materialise_background_cap_bytes`, never waiting. An ask above
-    # its class's cap raises (`ledger.AskAboveCap`). Beside the ledger, each work thread can hold
+    # its class's cap raises (`ledger.AskAboveCap`). Beside the ledger, each work thread can process
     # one publish body as sent, read and not yet reserved for: on the wire, which Cloud Run caps
-    # at 32 MiB for an HTTP/1 request, so six threads hold up to 192 MiB outside it. The 1,600
+    # at 32 MiB for an HTTP/1 request, so six threads have up to 192 MiB outside it. The 1,600
     # MiB idle, the 1,440 MiB budget and those 192 MiB come to 3,232 MiB, which leaves 864 MiB
     # for three builds that overshoot their charge, up to 288 MiB.
     # The flat charge (`Frame1DecodeSettings.materialise_flat_charge_bytes`) is no holder's
@@ -412,7 +410,7 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
     materialise_studio_reserve_bytes: int = Field(default=DEFAULT_STUDIO_RESERVE_BYTES, ge=0)
     materialise_background_cap_bytes: int = Field(default=480 * _MIB, ge=1)
 
-    # The dataset store's connection pool size, read from the store's own variable, so each
+    # The dataset store's connection pool size, read from the store's variable, so each
     # process can refuse a ledger that admits more holders than the pool serves
     # (`check_pool_covers_holders`).
     store_pool_size: int = Field(
@@ -427,8 +425,8 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
 
     # Seconds a derived file's send (`doors.derived._HeldFileResponse`) waits for the server to
     # accept one slice. A send past it is cut off and gives its ledger bytes back, so a client
-    # that stops reading holds the file's bytes for no longer. It must be finite: an endless
-    # wait would let a stalled client hold them for good.
+    # that stops reading keeps the bytes for at most this interval. It must be finite: an endless
+    # wait would let a stalled client have them for good.
     derived_send_stall_seconds: float = Field(default=30, gt=0, allow_inf_nan=False)
 
     # Analysis executor threads (`datasets_api.doors.analysis`): recipe trees the runner
@@ -447,7 +445,7 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
     analysis_key_max_concurrency: int = Field(default=4, ge=1)
 
     # The requests one caller (`dfo_platform.caller.resolve_caller`) may have waiting for or
-    # holding a keying thread, and an analysis thread, on one instance. A request past its
+    # with a keying thread, and an analysis thread, on one instance. A request past its
     # caller's share refuses retryable 429 `caller_over_share` while other callers are admitted.
     # Unset, each is half its stage's in-flight bound, at least 1: the keying bound is
     # `analysis_key_max_concurrency` x 5 (a thread and four waiting), 20 at the defaults, so 10;
@@ -460,8 +458,8 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
 
     # Settle jobs (`analysis_roots.settle_heads`) the analysis door runs at once on one
     # instance, each on a work-executor thread. A request past it waits up to 5 seconds for a
-    # place, then refuses retryable 503. At 2, analysis requests hold at most half of the 4
-    # work threads callers other than Studio hold at the defaults (`work_outside_seats`), so
+    # place, then refuses retryable 503. At 2, analysis requests have at most half of the 4
+    # work threads callers other than Studio have at the defaults (`work_outside_seats`), so
     # mints, definition GETs and publishes keep the other 2 however many requests settle.
     analysis_settle_max_concurrency: int = Field(default=2, ge=1)
 
@@ -469,7 +467,7 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
     # is judged. Every other stale head is submitted as an operation before they start, and
     # the request answers 202 naming them. At 1 a request settling several stale heads does
     # the inline work of one definition GET of a stale head, so the settle jobs at the default
-    # concurrency hold at most 2 inline rebuilds. At 0 every rebuild is submitted.
+    # concurrency have at most 2 inline rebuilds. At 0 every rebuild is submitted.
     analysis_settle_inline_rebuilds: int = Field(default=1, ge=0)
 
     # A run's deadline, from admission to its answer. A run past it answers timeout (504,
@@ -477,13 +475,13 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
     # joins it (202, `Retry-After` 5), and a retry after it ends answers the stored body.
     analysis_timeout_seconds: float = Field(default=120, gt=0)
 
-    # The most nodes one tree holds, steps and roots, after each derived root is expanded into
+    # The maximum nodes in one tree, steps and roots, after each derived root is expanded into
     # its stored recipe.
     analysis_max_nodes: int = Field(default=64, ge=1)
 
-    # The most rows a tree's root frames hold together. Every verb but `join` writes no more
-    # rows than its `data` side holds, and a `join` writes at most `analysis_max_join_rows`, so
-    # the two bound every frame a run holds.
+    # The most rows a tree's root frames have together. Every verb but `join` writes no more
+    # rows than its `data` side has, and a `join` writes at most `analysis_max_join_rows`, so
+    # the two bound every frame a run has.
     analysis_max_root_rows: int = Field(default=2_000_000, ge=1)
     analysis_max_join_rows: int = Field(default=250_000, ge=1)
 
@@ -491,12 +489,12 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
     # its `groupby.codes` selection (`analysis.PlannedRoot.codes`). A release before the one
     # that reads `groupby.codes` refuses a stored root rendering that states it, so this stays
     # off until every serving revision reads it, and goes off again before a rollback below
-    # that release. Off, the root reads the sum of every StatVar, as the filter's answer is the
+    # that release. Off, the root reads the sum of every `StatVar`, as the filter's answer is the
     # same either way.
     analysis_sum_selected_codes: bool = False
 
     # Whether a run that stores its answer refuses a derived root whose stored recipe is not at
-    # the canonical form, schema version 2, and holds no root stating a scope, with retryable
+    # the canonical form, schema version 2, and has no root stating a scope, with retryable
     # `recipe_not_migrated` (`analysis.AnalysisBounds.refuse_unmigrated_recipes`). Off, such a
     # run reads that recipe over its recorded roots, as a computation storing nothing does, and
     # refuses a frozen one, or a scoped root, either way. It turns on only once `maintenance reference-gate` passes after every writer
@@ -519,7 +517,7 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
     member_subject_ceiling: int = Field(default=DEFAULT_SUBJECT_CEILING, ge=1)
 
     # Seconds a member walk's graph reads may run, counted from the start of resolution and
-    # capped by the request's own deadline. A walk past it answers timeout (504, retryable),
+    # capped by the request's deadline. A walk past it answers timeout (504, retryable),
     # since a retry walks again.
     member_read_seconds: float = Field(default=60, gt=0)
 
@@ -531,9 +529,9 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
     head_max_age_seconds: int = Field(default=86_400, ge=1)
 
     # Maximum age of a head keyed on an import (`materialise.dependencies.run_imported_data`),
-    # which serves while the bound graph release carries that import and rebuilds once it
-    # carries another. Bounds a Spanner edit that lands no import and a catalogue change no
-    # import carries.
+    # which serves while the bound graph release includes that import and rebuilds once it
+    # includes another. Bounds a Spanner edit without an import and a catalogue change
+    # outside any import.
     head_imported_data_max_age_seconds: int = Field(default=604_800, ge=1)
 
     # Maximum age of a head `GET /api/datasets/{id}` serves at once past the recheck window,
@@ -564,8 +562,8 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
     renew_margin_seconds: int = Field(default=604_800, ge=0)
 
     # New pinned copies the pin door and the share routes make per UTC day
-    # (`datasets_api.retention_admission`), a budget spent as an allowance is
-    # (`datasets_api.allowance`). A repin of an already pinned artifact and a serving-frame copy
+    # (`datasets_api.retention_admission`), a budget spent as an limit is
+    # (`datasets_api.allowance`). A repin of an already pinned artefact and a serving-frame copy
     # spend none. 0 refuses every new pinned copy.
     pin_daily_max: int = Field(default=2_500, ge=0)
 
@@ -577,14 +575,14 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
 
     # New pinned copies one caller without the pin grant may make per UTC day
     # (`datasets_api.allowance`), through the pin door or a share's pins
-    # (`datasets_api.retention_admission`). A repin of an already pinned artifact spends none.
+    # (`datasets_api.retention_admission`). A repin of an already pinned artefact spends none.
     pin_daily_allowance: int = Field(default=100, ge=0)
 
     # Shares one caller may write per UTC day (`datasets_api.allowance`).
     share_daily_allowance: int = Field(default=250, ge=0)
 
     # Presentation card creates and revisions one caller may write per UTC day
-    # (`datasets_api.allowance`). A caller holding the publish grant spends none.
+    # (`datasets_api.allowance`). A caller with the publish grant spends none.
     card_daily_allowance: int = Field(default=500, ge=0)
 
     # Sent as `x-graph-token` to live graph/SDMX clients to bypass the graph WAF. Empty omits the
@@ -618,14 +616,14 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
     # other route.
     verify_principal: str = Field(default="", validation_alias="verify_principal")
 
-    # The queue's `max_attempts`, which `infra` sets from the queue's own `max_attempts` local
+    # The queue's `max_attempts`, which `infra` sets from the queue's `max_attempts` local
     # (3). The worker marks the operation failed on its final transient attempt. It caps the
-    # runs of one submission across the queue's own retries and the worker's retry tasks.
+    # runs of one submission across the queue's retries and the worker's retry tasks.
     operation_max_attempts: int = Field(default=3, ge=1)
 
     # How long after a submission's first run failed transiently and released its row the
     # worker schedules the operation's next run, as a new task (`operations.worker_app`). A
-    # crashed run releases nothing and waits for the queue's own backoff instead.
+    # crashed run releases nothing and waits for the queue's backoff instead.
     operation_retry_delay_seconds: int = Field(default=60, ge=1)
 
     # The same delay after any later run of the submission fails, so its runs span an outage of
@@ -640,10 +638,10 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
     # or its submission when no dispatch is recorded. A `pending` row, or a `running` row whose
     # lease has ended, that is still unfinished after it fails retryable at the next poll, a
     # delivery that arrives later fails the row without running it, and the backlog stops
-    # counting the row. It says nothing about the queue's state. Cloud Tasks may still hold the
+    # counting the row. It says nothing about the queue's state. Cloud Tasks may still have the
     # task. The default lets every delivery wait behind a full backlog and then run to its
     # dispatch deadline, with the backoff between deliveries and a margin. `infra` computes it
-    # from the queue's own locals as
+    # from the queue's locals as
     #   attempts x (ceil(backlog_max / dispatch_concurrency) x dispatch_deadline
     #     + dispatch_deadline) + (attempts - 1) x backoff + margin
     # = 3 x (ceil(20 / 4) x 1,800 + 1,800) + 2 x 1,680 + 240 = 36,000 s.
@@ -653,7 +651,7 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
     # `DFO_SITE_DATASET_LINKS`, which the presentation surface reads too.
     site: PublicSiteSettings = Field(default_factory=PublicSiteSettings.from_env)
 
-    # How a request's caller is named for its allowances, read from `DFO_CALLER_PRINCIPAL`,
+    # How a request's caller is named for its limits, read from `DFO_CALLER_PRINCIPAL`,
     # `DFO_CALLER_HMAC_KEY` and `DFO_TRUSTED_PROXY_HOPS` (`dfo_platform.config.CallerSettings`).
     caller: CallerSettings = Field(default_factory=CallerSettings.from_env)
 
@@ -681,10 +679,10 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
     @model_validator(mode="after")
     def _check_class_caps_cover_a_build(self) -> DatasetsBuildSettings:
         """Require every ledger class's cap to fit one build and one flat holder: the budget
-        Studio may fill, what outside callers may hold, and the background cap. A class that
-        could not hold one would refuse each such holder (`ledger.AskAboveCap`).
+        Studio may fill, what outside callers may reserve, and the background cap. A class that
+        could not have one would refuse each such holder (`ledger.AskAboveCap`).
         A Studio reserve above 0 must fit one of each too, so a Studio build or read finds its bytes
-        free while outside callers hold all they may."""
+        free while outside callers have all they may."""
         charges = (
             ("DATASETS_MATERIALISE_BUILD_CHARGE_BYTES", self.materialise_build_charge_bytes),
             ("DATASETS_MATERIALISE_FLAT_CHARGE_BYTES", self.materialise_flat_charge_bytes),
@@ -726,7 +724,7 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
     @model_validator(mode="after")
     def _check_fold_fits_outside_cap(self) -> DatasetsBuildSettings:
         """Require the charge of a render that folds a frame at `groupby_fold_max_rows` to one
-        group, the cheapest fold of that many rows, to fit the bytes outside callers may hold.
+        group, the cheapest fold of that many rows, to fit the bytes outside callers may reserve.
         A fold that keeps more groups is priced by them before it reserves, and its price
         refuses past its caller's cap (`pricing.render`), so no fold asks above that class's
         cap (`ledger.AskAboveCap`)."""
@@ -755,7 +753,7 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
     def one_holder_fold_max_rows(self) -> int:
         """`worker_groupby_fold_max_rows`, the rows a process that folds under it, the operations
         worker or the maintenance job, folds. Only those processes call it, so a serving surface
-        loads whatever the two hold.
+        loads either process's configured value.
 
         Raises:
             WorkerFoldBelowAsyncRows: It is set below `async_max_rows`, so an operation admitted
@@ -773,7 +771,7 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
         the operations worker's and a maintenance run's: the largest charge such a process
         prices: a build, the flat charge, a render of a stored frame of `async_max_rows` rows
         that folds up to `one_holder_fold_max_rows` of them, or a move facts refill of such a
-        version whose file holds at most `REFILL_FILE_BYTES_PER_ROW` a row
+        version whose file has at most `REFILL_FILE_BYTES_PER_ROW` a row
         (`refill_bytes_bound`), so every render and every such refill up to `async_max_rows`
         rows fits it.
 
@@ -796,14 +794,14 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
 
     @property
     def work_outside_seats(self) -> int:
-        """The work threads callers other than Studio may hold (`work_max_concurrency`)."""
+        """The work threads callers other than Studio may occupy (`work_max_concurrency`)."""
         if self.work_outside_max_concurrency is not None:
             return self.work_outside_max_concurrency
         return max(1, self.work_max_concurrency - _STUDIO_WORK_SEATS)
 
     @property
     def work_background_seats(self) -> int:
-        """The work threads background mints may hold (`work_max_concurrency`)."""
+        """The work threads background mints may occupy (`work_max_concurrency`)."""
         if self.work_background_max_concurrency is not None:
             return self.work_background_max_concurrency
         return min(_BACKGROUND_WORK_SEATS, self.work_outside_seats)
@@ -867,7 +865,7 @@ def check_pool_covers_holders(*, holders: int, pool_size: int) -> None:
     """Refuse a dataset store pool that cannot serve `holders` ledger holders at once, two
     connections each, and two more for the reads beside them. Each process checks the ledger
     it builds (`deps.build_ledger`, and the worker's and maintenance's single-build ledgers),
-    so a worker that admits one build is not held to the API's count.
+    so a worker that admits one build is not limited to the API's count.
 
     Raises:
         DatasetsConfigError: `DATASET_STORE_POOL_SIZE` is below `holders * 2 + 2`.
@@ -935,7 +933,7 @@ def _meminfo_total(path: Path) -> int | None:
 def container_memory_limit(
     paths: Sequence[Path] | None = None, meminfo: Path | None = None
 ) -> int | None:
-    """The memory a process may hold in bytes: the cgroup limit (`paths`,
+    """The memory limit in bytes: the cgroup limit (`paths`,
     `CGROUP_MEMORY_LIMITS` when `None`: v2 `memory.max`, then v1 `memory.limit_in_bytes`),
     lowered to `MemTotal` (`meminfo`, `MEMINFO` when `None`) where that is smaller. `None` where
     no cgroup limit is readable, a file missing, `max` or at least `_CGROUP_UNLIMITED`, as on
@@ -957,7 +955,7 @@ def refuse_ledger_past_memory(
     paths: Sequence[Path] | None = None,
     meminfo: Path | None = None,
 ) -> int | None:
-    """Refuse to start a process holding one frame at a time, the operations worker or a
+    """Refuse to start a process with one frame at a time, the operations worker or a
     maintenance task, whose one-holder ledger (`single_holder_bytes`) and idle process
     (`process_idle_bytes`) pass the container's memory limit (`container_memory_limit`), where
     it would otherwise run out of memory at its largest render. Return the limit, or `None`
@@ -1038,8 +1036,8 @@ class DatasetsSettings(BaseSettings):
             ) from exc
 
 
-# Lifetime of the signed URL a download link redirects to. The artifact store reuses a signed URL
-# for up to `SIGNED_URL_REUSE_WINDOW`, so a redirect carries at least the difference.
+# Lifetime of the signed URL a download link redirects to. The artefact store reuses a signed URL
+# for up to `SIGNED_URL_REUSE_WINDOW`, so a redirect includes at least the difference.
 DOWNLOAD_SIGNED_URL_TTL: timedelta = timedelta(minutes=5)
 
 # Fail at import if a reused signed URL could reach a client already expired.

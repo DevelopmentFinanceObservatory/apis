@@ -1,11 +1,11 @@
 """Build a decode plan from a frame and caller-supplied `CodeIndex`.
 
 This pure function resolves code-system values from `StatVarRow.constraint_properties`: each
-decoded `stat_var_<code_system>` cell holds the code's dcid (`CodeRow.dcid`), so a relabelled
-code keeps its cell. Labels are read where output names a code: the long layout's
+decoded `stat_var_<code_system>` cell has the code's dcid (`CodeRow.dcid`), so a relabelled
+code keeps its cell. Labels are read where output identifies a code: the long layout's
 `<code_system>_label` (`materialise.projection`) and the presentation frame's labels.
 `materialise.reshape.decode_columns` applies the plan. The index is already in memory, so
-planning needs no I/O or cache.
+planning does not need any I/O or cache.
 """
 
 from __future__ import annotations
@@ -45,7 +45,7 @@ def _bare_dcid(ref: str) -> str:
 def distinct_string_cells(table: TableLike, column: str) -> list[str]:
     """The distinct `str` cells of `table`'s `column` in first-seen order, nulls left out.
 
-    A table carrying its Arrow `table` (the grammar `Frame`, `render._FrameSlice`) answers from a
+    A table with its Arrow `table` (the grammar `Frame`, `render._FrameSlice`) answers from a
     string column's `pyarrow.compute.unique`, which keeps first-seen order across chunks; building
     `Frame.rows` for this costs about 3 s at 2M rows. Any other table or column type reads `rows`.
     """
@@ -66,20 +66,20 @@ def distinct_string_cells(table: TableLike, column: str) -> list[str]:
 def build_decode_plan(
     table: TableLike, *, index: CodeIndex, extra_refs: Iterable[str] = ()
 ) -> DecodePlan | None:
-    """Return the `(requests, lookup)` plan, or `None` when decoding would add no columns.
+    """Return the `(requests, lookup)` plan, or `None` when decoding would do not add any columns.
 
-    `extra_refs` adds `dcid:` StatVars that may have no table rows, keeping zero-row members in
-    the same decode pass as table values. Code systems are the union of StatVar constraint keys
+    `extra_refs` adds `dcid:` statistical variables that may have no table rows, keeping zero-row members in
+    the same decode pass as table values. Code systems are the union of `StatVar` constraint keys
     intersected with `index.declarations`. Requests are sorted for deterministic column order.
 
-    A frame whose rows carry a composite provenance (`CodeIndex.composite`) leaves out the code
-    systems its components' recipes bind (`ComponentRecipe.bind`). Each holds one value per
+    A frame whose rows include a composite provenance (`CodeIndex.composite`) leaves out the code
+    systems its components' recipes bind (`ComponentRecipe.bind`). Each has one value per
     component by declaration, so its column restates which component a row came from, which
     `stat_var` already names, and a sum over the composite would split on it.
 
-    For each `(ref, code_system)`, `lookup` contains the code's dcid when the index holds a code row
+    For each `(ref, code_system)`, `lookup` contains the code's dcid when the index has a code row
     for the declared value. A declared absence stores the system's `absent_reading`. Missing
-    StatVars or unresolved declared codes omit the lookup entry, so `decode_columns` emits an empty
+    statistical variables or unresolved declared codes omit the lookup entry, so `decode_columns` emits an empty
     cell and `enrichment_unavailable` warning instead.
     """
     refs: set[str] = set(extra_refs)
@@ -115,10 +115,10 @@ def build_decode_plan(
 
 def statvar_code_systems(refs: Iterable[str], *, index: CodeIndex) -> frozenset[str] | None:
     """The declared code systems (`index.declarations`) the index rows of `refs`, bare or
-    `dcid:` StatVar refs, carry as constraint properties. These are the systems a frame of
-    those StatVars decodes, before a composite leaves out its marker axes. `None` where
-    `refs` holds StatVars and the index holds a row of none of them, so their systems are
-    unknown; no refs carry no system."""
+    `dcid:` `StatVar` refs, include as constraint properties. These are the systems a frame of
+    those statistical variables decodes, before a composite leaves out its marker axes. `None` where
+    `refs` contains statistical variables and the index has a row of none of them, so their systems are
+    unknown. No refs have no system."""
     refs = list(refs)
     rows = _index_rows(refs, index=index)
     if refs and not rows:
@@ -128,8 +128,8 @@ def statvar_code_systems(refs: Iterable[str], *, index: CodeIndex) -> frozenset[
 
 def _index_rows(refs: Iterable[str], *, index: CodeIndex) -> dict[str, StatVarRow]:
     """Each of `refs` the index enumerates (`CodeIndex.statvars`) mapped to its row, looked up
-    by dcid. A listed StatVar (`CodeIndex.listed_statvars`), which belongs to no family, and a
-    ref the index does not hold are left out."""
+    by dcid. A listed `StatVar` (`CodeIndex.listed_statvars`), which belongs to no family, and a
+    ref the index does not have are left out."""
     rows: dict[str, StatVarRow] = {}
     for ref in refs:
         dcid = _bare_dcid(ref)
@@ -139,7 +139,7 @@ def _index_rows(refs: Iterable[str], *, index: CodeIndex) -> dict[str, StatVarRo
 
 
 def _code_systems(rows: Iterable[StatVarRow], *, index: CodeIndex) -> frozenset[str]:
-    """The declared code systems (`index.declarations`) `rows` carry as constraint
+    """The declared code systems (`index.declarations`) `rows` include as constraint
     properties."""
     return frozenset(
         code_system
@@ -149,7 +149,7 @@ def _code_systems(rows: Iterable[StatVarRow], *, index: CodeIndex) -> frozenset[
 
 
 def _component_marker_axes(table: TableLike, *, index: CodeIndex) -> frozenset[str]:
-    """The code systems the components of each composite `table`'s rows carry as their
+    """The code systems the components of each composite `table`'s rows include as their
     provenance bind (`build_decode_plan`)."""
     if PROVENANCE_COLUMN not in table.columns:
         return frozenset()

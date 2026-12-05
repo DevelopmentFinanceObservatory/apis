@@ -1,30 +1,30 @@
 """Repair the frame names of files linked before `datasets.rendering_name` existed.
 
-Every link names the frame read from its file in the transaction that writes it
+Every link identifies the frame read from its file in the transaction that writes it
 (`version_store._insert_artifact`, `version_store._insert_link_name`, `frame_name.link_name`),
 with the digest that transaction leaves linked and the link's enrichment stamp, so a file is
 never linked without its name. The first link or mint to write a name dates it.
 
 A file linked before migration 0061 created the table has no name. Two doors repair it, each
-recording the name of every data artifact the manifest it answers lists
+recording the name of every data artefact the manifest it answers lists
 (`record_rendering_names`, `VersionRecordWriter.record_rendering_names`) before it answers,
 under the digests and stamps that manifest lists:
 
 - the mint door (`doors.mint`, through `named`), head hits included, for a mint answered at
-  once;
+  once.
 - the operations poll (`doors.meta`), for a mint answered 202.
 
 The definition door's `GET` and the frame refresh door do not repair a file linked before 0061.
 data-mcp reads frames through the mint, the poll and the snapshot door.
 
-A name carries the stamp of the code index the file was linked under. Once the code index moves,
+A name includes the stamp of the code index the file was linked under. Once the code index moves,
 a listing shows that file with no stamp, from which data-mcp derives a different name; the mint
 or poll repair writes that name when it lists the file.
 
 Migration 0061 must be applied before traffic reaches an image that uses the table: a link
 written without it fails, and its door answers 503. `GET
 /api/datasets/{spec_id}/renderings/{frame_version}` (`doors.versions`) reads the row for a frame
-pair. `tests/datasets_api/rendering_name_vectors.json` holds names dfo-ai's rule gave, and
+pair. `tests/datasets_api/rendering_name_vectors.json` lists names dfo-ai's rule gave, and
 `test_rendering_names` pins `frame_name` to them.
 """
 
@@ -53,8 +53,8 @@ def rendering_name(
 
 
 def rendering_names(manifest: Manifest) -> tuple[RenderingName, ...]:
-    """The name of each data artifact `manifest` lists (`rendering_name`), once per name, the
-    first artifact listed under a name naming it."""
+    """The name of each data artefact `manifest` lists (`rendering_name`), once per name, the
+    first artefact listed under a name naming it."""
     spec_id = manifest.definition.spec_id
     named: dict[str, RenderingName] = {}
     for artifact in manifest.artifacts:
@@ -65,8 +65,8 @@ def rendering_names(manifest: Manifest) -> tuple[RenderingName, ...]:
 
 
 def record_rendering_names(manifest: Manifest, *, writer: VersionRecordWriter) -> None:
-    """Record the name of each data artifact `manifest` lists (`rendering_names`), timed under
-    the call's `name_record` phase. A manifest listing no data artifact writes nothing.
+    """Record the name of each data artefact `manifest` lists (`rendering_names`), timed under
+    the call's `name_record` phase. A manifest listing no data artefact writes nothing.
 
     Raises:
         DatasetsStoreUnavailable: The store failed."""
@@ -77,7 +77,7 @@ def record_rendering_names(manifest: Manifest, *, writer: VersionRecordWriter) -
 
 
 def named[T](fn: Callable[..., T], *, writer: VersionRecordWriter) -> Callable[..., T]:
-    """`fn`, whose `Manifest` results have the names of their data artifacts recorded by
+    """`fn`, whose `Manifest` results have the names of their data artefacts recorded by
     `writer` before they are returned (`record_rendering_names`). Other results pass through
     unchanged."""
 

@@ -1,7 +1,7 @@
-"""The time a worker claim owns an operation.
+"""How long a worker claim owns an operation.
 
-`LiveOperationStore` reads `LEASE_SECONDS` to judge a `running` row that carries no lease of its
-own, so the constants sit apart from the worker, which imports the store.
+`LiveOperationStore` reads `LEASE_SECONDS` to judge a `running` row without a lease, so these
+constants sit apart from the worker, which imports the store.
 """
 
 from __future__ import annotations

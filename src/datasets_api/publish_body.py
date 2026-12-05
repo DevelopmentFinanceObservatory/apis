@@ -2,33 +2,33 @@
 Python objects all at once.
 
 `decode_publish_body` walks the top-level object of the body's text with the standard
-library's own scanner (`json.JSONDecoder.scan_once` for each member's value, `scanstring` for
+library's scanner (`json.JSONDecoder.scan_once` for each member's value, `scanstring` for
 each key), following `json.decoder.JSONObject` and `JSONArray` step for step, so a body that
 `json.loads` refuses is refused with the same message at the same position. Every member other
 than `rows` is decoded whole, once the walk has found that it ends within what is left of
 `MEMBERS_MAX_CHARS` (`PublishMembersTooLong` past it), a top-level array's members and a
 top-level value that is no object included. `rows` is decoded one row at a time and handed on in slices of at
 most `ROW_SLICE_CHARS` characters of JSON text or `ROW_SLICE_ROWS` rows, whichever comes first,
-or of one row alone when it spans more: a slice is checked before a row that would carry it past
-`ROW_SLICE_CHARS` is decoded. The row bound keeps a slice of short rows from holding more objects
-than a slice of long ones. A slice's decoded rows hold at most `SLICE_DECODED_MAX_BYTES`, and the
+or of one row alone when it spans more: a slice is checked before a row that would include it past
+`ROW_SLICE_CHARS` is decoded. The row bound keeps a slice of short rows from containing more objects
+than a slice of long ones. A slice's decoded rows have at most `SLICE_DECODED_MAX_BYTES`, and the
 members other than rows at most `MEMBERS_DECODED_MAX_BYTES`, which together fit the 128 MiB base
 of `pricing.publish_charge`.
 
 Each row is bounded before it is decoded (`PublishRowTooLong` past its bound). A row shaped as
 `publish_models.PublishRow` allows, an object of at most `MAX_ROW_WIDTH` members whose values
 are scalars or objects of at most `MAX_UNIT_ENTRIES` members, nested at most two levels below
-the row and holding no array (`_ROW_SHAPE`), decodes when it spans at most `ROW_MAX_CHARS`
-characters, the widest row the schema admits. Its decode holds at most four bytes for each
+the row and with no array (`_ROW_SHAPE`), decodes when it spans at most `ROW_MAX_CHARS`
+characters, the widest row the schema admits. Its decode has at most four bytes for each
 of its characters, a string's widest, beside at most 111 objects and 814 strings. Any other
 row, which the model refuses, decodes only when it ends within `OFF_SHAPE_ROW_MAX_CHARS`
-characters, so its decode holds at most 32 times that (2 MiB), and its slice is checked at once,
-so no slice holds two of them.
+characters, so its decode has at most 32 times that (2 MiB), and its slice is checked at once,
+so no slice has two of them.
 
 Each slice is checked as `PublishFrameRequest` checks its rows: the raw-key bounds
 (`publish_models.check_row_keys`), each row against `publish_models.PublishRow` with its
 index offset by the rows before the slice, then the unit bounds
-(`publish_models.check_row_units`). Every other member is validated by the route's own body
+(`publish_models.check_row_units`). Every other member is validated by the route's body
 field with an empty `rows` in place of the posted one. The first error and any `schema_version`
 error are all `dfo_platform.validation.validation_problem` reads, so the refusal gives the code,
 pointer and detail the whole-body model gives: errors of members before `rows` in the model's
@@ -199,7 +199,7 @@ SLICE_DECODED_MAX_BYTES = max(
 up to `ROW_SLICE_CHARS` characters and one row off the shape closing it, at 32 bytes a
 character, or one row alone, up to `ROW_MAX_CHARS` characters."""
 
-# The standard library's own scanner, string reader and whitespace rule, which `json.loads`
+# The standard library's scanner, string reader and whitespace rule, which `json.loads`
 # uses and the type stubs leave out, so they are read from the module and decoder by name.
 _DECODER = json.JSONDecoder()
 _scan: Callable[[str, int], tuple[object, int]] = vars(_DECODER)["scan_once"]
@@ -224,7 +224,7 @@ _ROW_UNITS = TypeAdapter(Annotated[Any, AfterValidator(_passing(check_row_units)
 class PublishMembersTooLong(Exception):
     """The members of the body other than `rows` span more than `MEMBERS_MAX_CHARS`
     characters of JSON. `chars` is how many they span, or `MEMBERS_MAX_CHARS` + 1 when the walk
-    stopped inside the member that passes it. Holds no part of the body."""
+    stopped inside the member that passes it. Has no part of the body."""
 
     def __init__(self, chars: int) -> None:
         super().__init__(
@@ -237,7 +237,7 @@ class PublishRowTooLong(Exception):
     """Row `row` of the body spans more characters of JSON than it may decode within, `cap`:
     `ROW_MAX_CHARS` for a row shaped as `PublishRow` allows, `OFF_SHAPE_ROW_MAX_CHARS` for any
     other. `chars` is how many it spans, or `cap` + 1 when the bound was found before its end.
-    Found before any of the row is decoded. Holds no part of the body."""
+    Found before any of the row is decoded. Has no part of the body."""
 
     def __init__(self, *, row: int, chars: int, cap: int) -> None:
         super().__init__(f"row {row} spans more than {cap} characters")
@@ -248,7 +248,7 @@ class PublishRowTooLong(Exception):
 
 class PublishBodyUndecodable(Exception):
     """The body's text raised something other than `json.JSONDecodeError` while it was scanned,
-    as a number past Python's integer digit limit does, which `json.loads` raises too. Holds no
+    as a number past Python's integer digit limit does, which `json.loads` raises too. Has no
     part of the body."""
 
 
@@ -261,7 +261,7 @@ Validate = Callable[[object], tuple[Any, list[dict[str, Any]]]]
 class DecodedPublish:
     """A publish body that decoded and validated.
 
-    `request` holds every member but `rows`, which it holds empty. `rows` is how many rows the
+    `request` has every member but `rows`, which it sets to an empty list. `rows` is how many rows the
     body posted. `frame` is the frame they build, `None` past `ceiling` or when the grammar
     refused them, and `frame_error` that refusal."""
 
@@ -272,9 +272,9 @@ class DecodedPublish:
 
 
 def decode_publish_body(texts: list[str], *, validate: Validate, ceiling: int) -> DecodedPublish:
-    """Decode and validate the publish body whose text `texts` holds (module docstring), which
+    """Decode and validate the publish body whose text `texts` contains (module docstring), which
     this call takes out of it, building the frame of at most `ceiling` rows. The text goes
-    before the slices' tables are joined into the frame, so the two are never held together.
+    before the slices' tables are joined into the frame, so both are never in memory together.
 
     Raises:
         json.JSONDecodeError: What `json.loads` raises for the text.
@@ -284,7 +284,7 @@ def decode_publish_body(texts: list[str], *, validate: Validate, ceiling: int) -
             decoded.
         PublishBodyUndecodable: Scanning the text raised another error, a `MemoryError` aside.
         RequestValidationError: The errors the route's body field gives for the body, located
-            from a stand-in body that holds every member but `rows` and, under `rows`, the row
+            from a stand-in body that has every member but `rows` and, under `rows`, the row
             the first error names.
     """
     text = texts.pop()
@@ -352,7 +352,7 @@ def _discard(_row: object, _end: int) -> None:
 def _value(text: str, at: int) -> tuple[object, int]:
     """The JSON value starting at `at` and where it ends, as `json.decoder.JSONObject` and
     `JSONArray` scan each member's value. The refusals are raised outside the `except` blocks,
-    so none chains an error whose frames hold the text."""
+    so none chains an error whose frames have the text."""
     try:
         return _scan(text, at)
     except StopIteration as err:
@@ -417,10 +417,10 @@ def _ends_within(text: str, at: int, *, left: int) -> bool:
 def _walk_object(
     text: str, end: int, *, ceiling: int, members: _Members
 ) -> tuple[dict[str, object], _Rows | None, int, int]:
-    """The object whose `{` is just before `end`, following `json.decoder.JSONObject`. A
-    `rows` member holding an array is walked by a `_Rows` and kept as an empty list, and every
+    """The object whose `{` is immediately before `end`, following `json.decoder.JSONObject`. A
+    `rows` member with an array is walked by a `_Rows` and kept as an empty list, and every
     other member is read within `members`. Returns
-    the object, the `_Rows` of its last `rows` member (`None` when that holds no array), where
+    the object, the `_Rows` of its last `rows` member (`None` when that has no array), where
     that array starts, and where the object ends."""
     found: dict[str, object] = {}
     rows: _Rows | None = None
@@ -496,7 +496,7 @@ def _walk_array(
     *,
     value: Callable[[str, int], tuple[object, int]] = _value,
 ) -> int:
-    """Hand each member of the array whose `[` is just before `end`, read by `value`, to `take`
+    """Hand each member of the array whose `[` is immediately before `end`, read by `value`, to `take`
     with where it ends, keeping none, following `json.decoder.JSONArray`, and return where the
     array ends."""
     nextchar = text[end : end + 1]
@@ -584,8 +584,8 @@ class _Rows:
 
     def take(self, row: object, end: int) -> None:
         """Add `row`, which `value` read and which ends at `end` in the text, and check the
-        slice it fills. A slice holding a row `value` found off the row shape is checked at
-        once, so it holds no other such row."""
+        slice it fills. A slice with a row `value` found off the row shape is checked at
+        once, so it has no other such row."""
         self._pending.append(row)
         assert self._pending_from is not None, "`value` reads every row `take` adds"
         if (
@@ -725,8 +725,8 @@ def _too_many_rows(count: int) -> dict[str, Any]:
 
 def _joined(tables: list[pa.Table], *, role_keys: list[str]) -> Frame:
     """One frame of the slices' tables, sorted and checked by `build_frame_from_arrow`. Every
-    slice takes the `reporting_organisation` column when one has it, null where it held none,
-    and the `unit` layout that holds every slice's cells."""
+    slice takes the `reporting_organisation` column when one has it, null where it included none,
+    and the `unit` layout that has every slice's cells."""
     with_organisation = any(REPORTING_ORGANISATION_COLUMN in table.column_names for table in tables)
     columns = derive_columns(role_keys, reporting_organisation=with_organisation)
     recipe_unit = canonical_frame_schema(columns, recipe=True).field(UNIT_COLUMN).type

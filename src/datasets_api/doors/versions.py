@@ -15,12 +15,12 @@ collapse was summed by, `without_party_totals` for a party-totals cut that sums 
 whose frame leaves party totals out says so in `without_party_totals`. The options are read as
 the frame refresh reads them (`datasets_api.recorded_rendering`). The page's
 `enrichment_stamp` is the serving code index's `enrichment_digest`, the one a current
-party-kind file in a manifest carries as its own `enrichment_stamp`. Each version carries the
-stamp a party-kind file of it rendered now carries: none when its frame holds no party role
+party-kind file in a manifest includes as its `enrichment_stamp`. Each version includes the
+stamp a party-kind file of it rendered includes: none when its frame has no party role
 (`ListedVersion.holds_party_role` is `False`), and that digest otherwise.
 
 `limit` runs from 1 to `VERSIONS_PAGE_MAX` and defaults to `VERSIONS_PAGE_DEFAULT`. The cursor
-holds the last listed version's `recorded_at` and `content_version`, the list's sort key, and
+has the last listed version's `recorded_at` and `content_version`, the list's sort key, and
 the next page starts after it, so a version recorded between two page reads lists on no later
 page of that walk. A cursor is bound to the path id, and one that does not decode or was issued
 for another id refuses `request_invalid` at `/cursor`. `complete` is true on the page that
@@ -29,15 +29,15 @@ reaches the end of the list, and `next_cursor` is null there.
 The door also serves `GET /api/datasets/{id}/renderings/{content_version}`, the row naming the
 frame `{id, content_version}`, written with the link of its file or by a mint
 (`datasets_api.rendering_names`): the dataset version it was read from, the rendering members it
-was named by, the artifact digest and enrichment stamp the name holds, and the whole rendering
+was named by, the artefact digest and enrichment stamp the name records, and the whole rendering
 the version store records for the link of that file (`artifact_rendering`), an incomplete
 twin's `metadata` marker included. It answers only while the name is current: the file is
 linked under the version with a pinned or unexpired working location, as a snapshot read judges
 servability (`select_servable_locations`), whether or not a snapshot lists it. A file that aged
 out, or whose link a later render replaced under a new digest, which happens only once the old
 file aged out (`version_store._insert_artifact`), refuses `artifact_expired` (410), the code the
-snapshot door answers for files no longer servable; the route never answers another file for the
-row. A version's own pair names the version's frame, which no one file holds, so it answers with
+snapshot door answers for files that cannot be served. The route never answers another file for the
+row. A version's pair names the version's frame, which no one file has, so it answers with
 no file while the version is stored and not revoked, whether or not a row names it. Any other
 pair no mint named refuses `snapshot_not_found` (404), as does a row whose dataset version is not
 stored, and a pair whose dataset version, or its base version, is revoked under the id or a
@@ -182,7 +182,7 @@ class DatasetVersion(BaseModel):
     @model_serializer(mode="wrap")
     def _optional_members_when_set(self, handler: SerializerFunctionWrapHandler):
         """Leave a false `without_party_totals` and a null `enrichment_stamp` out, so a version
-        that keeps its party totals or holds no party role lists without the field."""
+        that keeps its party totals or has no party role lists without the field."""
         dumped = handler(self)
         if not self.without_party_totals:
             dumped.pop("without_party_totals", None)
@@ -283,7 +283,7 @@ class RenderingNotNamed(SnapshotNotFound):
 
 
 class RenderingVersionNotStored(SnapshotNotFound):
-    """A row names the frame pair `{id, frame_version}` under a dataset version `id` does not
+    """A row identifies the frame pair `{id, frame_version}` under a dataset version `id` does not
     store. Maps to `snapshot_not_found` (404)."""
 
     def __init__(self, *, id: str, frame_version: str, content_version: str) -> None:
@@ -295,8 +295,8 @@ class RenderingVersionNotStored(SnapshotNotFound):
 
 
 class RenderingFileGone(ArtifactExpired):
-    """The file a frame name holds is no longer the servable file its dataset version links
-    for its rendering: it aged out, or a later render replaced the link under a new digest.
+    """The file named by a frame is not the file its dataset version links for its
+    rendering: it aged out, or a later render replaced the link under a new digest.
     Maps to `artifact_expired` (410)."""
 
     def __init__(self, *, name: RenderingName) -> None:
@@ -319,18 +319,18 @@ def read_rendering_name(
 ) -> RenderingNameModel:
     """The row a mint recorded naming the frame `{id, content_version}`, with the rendering of
     the file it names, while that file is servable at `now` and the dataset version it names is
-    served. A version's own pair answers the version, with no file, whether or not a row names
+    served. A version's pair answers the version, with no file, whether or not a row names
     it. Revocations under `id` and every served id bound to it count
     (`served_subject_ids`), as the snapshot door honours them.
 
     Raises:
         SpecNotFound: `id` is not registered.
         IdentityQuarantined: `id`, or a served id bound to it, is quarantined.
-        RenderingNotNamed: No mint named the pair, and it is no stored version's own pair.
+        RenderingNotNamed: No mint named the pair, and it is no stored version's pair.
         RenderingVersionNotStored: The dataset version the row names is not stored under `id`.
         SnapshotRevoked: The dataset version the row names, or its base version, is revoked
             under `id` or a served id bound to it, as the snapshot door refuses it.
-        RenderingFileGone: The file the row names is no longer linked under its version with
+        RenderingFileGone: The file the row names is not linked under its version with
             a servable location.
     """
     subject_ids = served_subject_ids(id, spec_reader=spec_reader)
@@ -381,7 +381,7 @@ def read_rendering_name(
 def _named_file(
     name: RenderingName, servable: list[StoredArtifactLocation]
 ) -> StoredArtifactLocation | None:
-    """The servable location of the file `name` holds whose link's rendering gives `name`
+    """The servable location of the file named by `name` whose link's rendering gives `name`
     (`frame_name.link_name`), a complete rendering before an incomplete twin of the same bytes,
     else the first in reading order. `None` when no servable link of the file gives it."""
     named = [location for location in servable if _gives(location, name)]
@@ -390,7 +390,7 @@ def _named_file(
 
 
 def _gives(location: StoredArtifactLocation, name: RenderingName) -> bool:
-    """Whether the link of `location` is the file `name` holds and its rendering, read under
+    """Whether the link of `location` is the file named by `name` and its rendering, read under
     `name`'s stamp, gives `name`'s frame version."""
     if location.artifact_digest != name.artifact_digest:
         return False
@@ -427,7 +427,7 @@ def read_versions_page(
     binding = _cursor_binding(id)
     after = _decode_cursor(cursor, binding) if cursor is not None else None
     subject_ids = served_subject_ids(id, spec_reader=spec_reader)
-    # One more row than the page says whether the list continues past it.
+    # One more row than the page indicates whether the list continues past it.
     listed = version_lister.list_servable_versions(subject_ids, after=after, limit=limit + 1)
     page, complete = listed[:limit], len(listed) <= limit
     return DatasetVersionsPage(

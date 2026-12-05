@@ -13,7 +13,7 @@ moved or its head is too old:
 
 The dataset and rendering come from stored records. A version record
 with no `base_content_version` is the dataset's default rendering. A derived version, a groupby
-collapse or a party-totals cut (`without_party_totals`) or both, is stored under its own
+collapse or a party-totals cut (`without_party_totals`) or both, is stored under a separate
 `content_version` and names the raw version in `base_content_version`. Its minting options
 (`recorded_rendering.MintingOptions`) are read from the requested-format file linked under the
 derived version, since the stored frame's rendering is the same for every frame
@@ -23,8 +23,8 @@ refuses `spec_not_found` (404), an unknown version of a registered one `snapshot
 (404), and a derived (`ops_`) frame `frame_not_refreshable` (422). Resolution does not check
 the named version's revocation, so a frame taken down still refreshes to a newer current frame.
 
-A groupby sum that leaves the frame unchanged, as over a dataset with one contributing StatVar,
-and a party-totals cut that leaves nothing out have no version of their own: their file is
+A groupby sum that leaves the frame unchanged, as over a dataset with one contributing `StatVar`,
+and a party-totals cut that leaves nothing out have no separate version: their file is
 linked under the raw version. Renderings that produce the same rows share one version, so a
 version can be recorded under several renderings: a raw version under the plain rendering and
 such files, a derived version under a groupby and a groupby with a cut that left nothing out.
@@ -76,9 +76,9 @@ A stored frame answers only while its stored frame file (`render.servable_frame_
 servable, for the plain rendering and a derived one alike, since Presentation loads the frame
 from that file. When a derived version's frame file has expired the door renders it again from
 the head's stored frame and records it. It replays the party-totals cut the version's trace
-records when the version's record names the head as its base, since that trace holds the cut
+records when the version's record identifies the head as its base, since that trace has the cut
 its base computed, and derives the cut afresh at any other head. When that cannot be done, or
-the head's own frame file has expired, the door rebuilds the dataset.
+the head's frame file has expired, the door rebuilds the dataset.
 
 A rebuild over the inline budget submits the request's operation
 (`operations.submit.submit_over_budget`). The submission resets a done operation, so the door
@@ -88,7 +88,7 @@ retried refuses non-retryable `internal_error` (500).
 
 The door reads the surface's `Deps`, so it shares the definition door's clients, byte
 ledger, and `RebuildFlights`. Refreshes run on the work executor beside mints and rebuilds, so
-they take no thread from the read executor's head hits. A call arriving when every work thread is
+they do not take any thread from the read executor's head hits. A call arriving when every work thread is
 busy refuses retryable `service_unavailable` (503). Only `LIVE_REFRESH_PRINCIPAL` may call it
 (`datasets_api.live_refresh`). The route class checks the caller before FastAPI reads the body.
 The door records no reference and pins nothing.
@@ -254,7 +254,7 @@ def stored_rendering(
     the current data as one frame. The registration of `spec_id` is not checked.
 
     Raises:
-        SnapshotNotFound: The dataset holds no version at `content_version`.
+        SnapshotNotFound: The dataset has no version at `content_version`.
         RenderingNotRecorded: The version is derived and its linked files record no minting
             options.
     """
@@ -347,7 +347,7 @@ class _DerivedVersions:
     def add(
         self, *, base_content_version: str, minting: MintingOptions, content_version: str
     ) -> None:
-        """Note that a render or rebuild of this refresh made `content_version` from
+        """A render or rebuild of this refresh made `content_version` from
         `base_content_version` with `minting`, replacing what it made with `minting` before."""
         self._at(base_content_version)
         self._made[minting] = content_version
@@ -360,7 +360,7 @@ class _DerivedVersions:
 
 @dataclass(frozen=True)
 class _Frame:
-    """A stored frame with a servable stored frame file, read without its artifacts, and the
+    """A stored frame with a servable stored frame file, read without its artefacts, and the
     renderings of the files linked under its version when it was read."""
 
     manifest: Manifest
@@ -401,11 +401,11 @@ def _rendering_frame(
     (`_servable_frame`). The plain frame is the head. A derived rendering is the derived version
     on record under the head (`derived`); with none on record, or with that version's frame file
     expired, the rendering is made from the head's stored frame, as a head-hit groupby read makes
-    it. A version on record whose record names the head as its base replays the party-totals cut
-    its trace records (`recorded_rendering.recorded_party_cut`), so it renders to its own version
-    whatever the code index and the cut's rule now decide. That trace holds the cut its base
+    it. A version on record whose record identifies the head as its base replays the party-totals cut
+    its trace records (`recorded_rendering.recorded_party_cut`), so it renders to its version
+    whatever the code index and the cut's rule now decide. That trace has the cut its base
     computed, so at any other head, and with none on record, the cut is derived afresh. A
-    rendering with a version of its own is recorded under it with its canonical frame, and one
+    rendering with a separate version is recorded under it with its canonical frame, and one
     that leaves the frame unchanged is linked under the head. `None` sends the caller to a
     rebuild: the head's frame file has expired or cannot render it."""
     if minting is None:
@@ -482,12 +482,12 @@ def _agreed_frame(
     materialised.
 
     Every rendering is made from the head with the current code index, the first being the one
-    the frame refreshes as; a frame recorded under one rendering is that rendering's frame. With
+    the frame refreshes as. A frame recorded under one rendering is that rendering's frame. With
     several, each rendering is looked up by the head that made it (`_DerivedVersions`) even when
     its file is already linked under the first one's frame, since that file may have been made
     from another head. A plain file is linked under the head unless one is, and the frame
     answers once every rendering made the same version and that version links a file of each.
-    Each check reads the files the frame's own read listed. When the plain rendering is one of
+    Each check reads the files the frame's read listed. When the plain rendering is one of
     them, the head is servable, so a rendering that cannot be made from it refuses rather than
     rebuilds.
 
@@ -630,7 +630,7 @@ def answer_frame_refresh(
     def _load_head_frame(
         head_content_version: str, coverage_snapshot: CoverageSnapshot
     ) -> Manifest | None:
-        """The stored frame of this rendering under the head, read without its artifacts. The
+        """The stored frame of this rendering under the head, read without its artefacts. The
         named frame answers while the head made it with each rendering (`_DerivedVersions`)."""
         if (
             not rendering.ambiguous
@@ -729,7 +729,7 @@ def build_refresh_door(
     principal: str | None = None,
 ) -> DoorContribution:
     """Build the frame refresh door over the surface's dependency cell. The route admits the
-    `refresh` grant alone, held by `principal`, which defaults to
+    `refresh` grant alone, granted to `principal`, which defaults to
     `settings.live_refresh_principal`. An empty principal refuses every caller.
     """
     require_refresh = Principals.resolve(

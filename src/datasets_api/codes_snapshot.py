@@ -43,10 +43,10 @@ class SpecNotFound(Refusal):
 
 
 class ArtifactExpired(Refusal):
-    """The version's working-tier artifacts are expired and its pinned tier has no copy.
+    """The version's working-tier artefacts are expired and its pinned tier has no copy.
 
     Snapshot retrieval maps this to `artifact_expired`, 410, directing callers to definition
-    retrieval. Pin requests report the named artifact's expiry.
+    retrieval. Pin requests report the named artefact's expiry.
     """
 
     code = "artifact_expired"
@@ -61,8 +61,8 @@ class ArtifactExpired(Refusal):
 
 
 class ObservationsUnavailable(Refusal):
-    """The version is derived (a groupby collapse or a party-totals cut), holds no servable
-    stored frame where its preview reads rows, holds a converted series without its per-series
+    """The version is derived (a groupby collapse or a party-totals cut), has no servable
+    stored frame where its preview reads rows, has a converted observation group without its per-group
     conversion record, or does not say whether its default place scope was plural. It maps to `observations_unavailable`, 404."""
 
     code = "observations_unavailable"
@@ -74,7 +74,7 @@ class ObservationsUnavailable(Refusal):
 
 
 class SnapshotSigningFailed(Exception):
-    """A signed URL for a stored artifact failed.
+    """A signed URL for a stored artefact failed.
 
     The raise site copies safe error fields outside the caught exception so `__context__` stays
     unset. `error_class_name` and `status_code` distinguish permanent causes from outages.
