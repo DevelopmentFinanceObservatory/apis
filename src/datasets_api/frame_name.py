@@ -1,4 +1,4 @@
-"""The frame name of a linked file: the pair dfo-ai has the frame it reads from the file under.
+"""The frame name of a linked file: the pair dfo-ai uses for the frame it reads from the file.
 
 dfo-ai's data-mcp names a frame read from a manifest's artefact by a pair derived from the
 manifest's `content_version` and the artefact (dfo-ai
@@ -7,8 +7,7 @@ manifest's `content_version` and the artefact (dfo-ai
 `{"columns": sorted, "content_version"}`, with `groupby`, its `by` sorted, when set,
 `"without_party_totals": true` for the cut, the artefact's `enrichment_stamp` when the columns ask
 for a party's kind, class or whole cells (`default_enrichment.KIND_COLUMNS`), and the artefact's
-`artifact_digest`. A rendering with no columns, no groupby and no cut is named by the version's
-own pair.
+`artifact_digest`. A rendering with no columns, no groupby and no cut uses the version's pair.
 
 data-mcp selects the artefact whose `rendering` equals its request's options, or an incomplete
 twin whose `complete_rendering` does, and reads `columns`, `groupby` and `without_party_totals`

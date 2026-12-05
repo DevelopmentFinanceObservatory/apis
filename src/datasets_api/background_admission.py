@@ -6,15 +6,15 @@ caller waits on yet, so it is admitted as the background caller class
 the callers that do. Where a foreground mint would wait or be refused, it is refused at once with
 `MintBackgroundDeclined` and nothing queues:
 
-- its work seat (`door_executor.DoorExecutor.run`) is taken only within the background seats of
+- its work seat (`door_executor.DoorExecutor.run`) comes only from the background seats of
   the work executor (`door_executor.ClassSeats`), and its ledger bytes
-  (`admission.bounded_materialise_slot`), held for the whole fetch, only within the background
+  (`admission.bounded_materialise_slot`), reserved for the whole fetch only within the background
   cap and while no ask is queued (`ledger.ByteLedger.try_reserve`). A release replaced under it
   refuses.
-- a rebuild of the subject another caller is running (`admission.RebuildFlights.turn`) refuses
-  it, since that rebuild already warms the subject and waiting would have a work seat, and so
-  does a render of the rendering it asks for another caller is running, the turn of its own
-  rebuild having ended (`current.head_rendering`).
+- a rebuild of the subject another caller is running (`admission.RebuildFlights.turn`) declines
+  it, since that rebuild already warms the subject and waiting would occupy a work seat, and so
+  does another caller rendering the requested options, after its
+  rebuild turn ends (`current.head_rendering`).
 - an over-budget mint records a new operation only while `BACKGROUND_HEADROOM` places of the
   operation backlog stay free after (`OperationStore.create_or_get`). The operation runs on the
   worker as any other, since its id is shared by every caller of the same rendering.

@@ -28,7 +28,7 @@
   refusal body (`dfo_analysis_engine.refusal.Refusal.as_json`) does. `snapshot_not_found` and
   `artifact_expired` name `latest: true` as their fix, except for a root that pins a file
   (`artifact_digest`), whose fix is a `fetch` naming its `advice`: `same_version` when the
-  link of the version the root posts moved, `newest` when the pin held and the read failed or
+  link of the version the root posts moved, `newest` when the pin succeeded and the read failed or
   the root read the version its dataset resolved to (`analysis.FrameUnavailable.pin_advice`);
   `recipe_not_found` and `rendering_not_recorded`, which no version clears, name no fix and
   `do_not_retry` (`analysis.FrameUnavailable.latest_clears`), and `rendering_not_recorded`
@@ -41,7 +41,7 @@
   (422) with `retry_mode` `do_not_retry` and no fix (`analysis.RecipeFrozen`).
 
 `POST /api/datasets/analysis/anchor` takes roots and the populations a rolling step counts over
-(`analysis.AnchorRequest`) and answers the latest period, its rule and the series it leaves out,
+(`analysis.AnchorRequest`) and answers the latest period, its rule and the observation groups it leaves out,
 storing nothing.
 
 A request with `verify` set computes the tree again at the versions its roots name and
@@ -114,7 +114,7 @@ judged as the definition door judges it, and the first
 `DATASETS_ANALYSIS_SETTLE_INLINE_REBUILDS` stale heads rebuilt inline within the sync budget
 once every other stale head's rebuild is submitted as an operation, one 202 naming every
 rebuild past the budget or past that count. At most `DATASETS_ANALYSIS_SETTLE_MAX_CONCURRENCY`
-settle jobs run at once on an instance; a request finding every place held waits up to
+settle jobs run at once on an instance; a request finding every place occupied waits up to
 `_SETTLE_WAIT_SECONDS` for one, then refuses a retryable 503. The request is then keyed once
 more over the versions settled. The caller has one of its keying share across keying and
 settling. A run or anchor that finds the stored frame of a newest root's version linked and
@@ -604,7 +604,7 @@ def _caller_share_key(request: Request, deps: Deps, *, route: str) -> str:
 
 
 def classify_analysis_exception(exc: BaseException) -> ProblemSpec | None:
-    """An analysis refusal raised outside the routes' own handling, at its status, else the
+    """An analysis refusal raised outside the routes' refusal handling, at its status, else the
     Datasets refusals."""
     if isinstance(exc, AnalysisRefused):
         return ProblemSpec(
@@ -844,7 +844,7 @@ def _key_job(
     under its key. Its roots resolve with renders deferred (`LiveRootSource` `defer_renders`),
     and a newest root reads the version `settled` names for its dataset, else the one its
     head's records serve, so keying renders nothing, reads no frame and no graph, does not use a
-    ledger reservation and writes nothing a version state holds (it writes a head read mark and
+    ledger reservation and changes no version state (it writes a head read mark and
     may queue renewals and head checks). A head the records cannot serve is named in
     `_Keyed.unsettled`, every one across the roots, for the settle stage. A `latest:
     "stored"` request's reads share each version's record, state and locations
@@ -1118,7 +1118,7 @@ _SETTLE_POLL_SECONDS = 0.02
 
 
 class _SettlePlaces:
-    """The settle places held on an instance. A request takes one on the event loop, and the
+    """The settle places in use on an instance. A request takes one on the event loop, and the
     executor future's done callback gives it back, on the worker thread or the event loop."""
 
     def __init__(self) -> None:
@@ -1126,7 +1126,7 @@ class _SettlePlaces:
         self._lock = threading.Lock()
 
     def take(self, limit: int) -> bool:
-        """Take a place while fewer than `limit` are held, and return whether it did."""
+        """Take a place if fewer than `limit` are in use. Return whether it was taken."""
         with self._lock:
             if self._held >= limit:
                 return False
@@ -1225,7 +1225,7 @@ class _AnalysisRoutes:
         # event loop alone.
         self._keying = 0
         self._running = 0
-        # The places settle jobs hold on the work executor (`analysis_settle_max_concurrency`).
+        # The places available to settle jobs on the work executor (`analysis_settle_max_concurrency`).
         self._settling = _SettlePlaces()
         # The same requests counted by caller, each caller to its share of the stage.
         self._keying_shares = _CallerShares("keying")
@@ -1619,7 +1619,7 @@ class _AnalysisRoutes:
         body: Annotated[AnchorRequest, Body(openapi_examples=ANCHOR_BODY)],
         request: Request,
     ) -> JSONResponse:
-        """The latest period of the roots over the populations, and the series it leaves
+        """The latest period of the roots over the populations, and the observation groups it leaves
         out. Stores nothing."""
         return await self._run(self._anchored(body), name="analysis_anchor", request=request)
 

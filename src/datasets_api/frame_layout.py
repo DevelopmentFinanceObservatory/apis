@@ -1,4 +1,4 @@
-"""The frame a frame-layout Parquet file of this service's holds (`render.FRAME_LAYOUT`), read
+"""The frame in a frame-layout Parquet file (`render.FRAME_LAYOUT`), read
 as data-mcp's `get_data` and the analysis runner's roots read it: every column outside the
 grammar's reserved set is a role key, and a text `unit` cell has a unit ref or the JCS text
 of a converted unit.
@@ -112,8 +112,7 @@ def _unit_struct(text: object) -> object:
 
 
 def frame_from_frame_layout_table(table: pa.Table) -> Frame:
-    """The frame `table`, the Arrow table of a frame-layout Parquet file or of a run of its
-    rows, holds. See the module docstring."""
+    """Build the frame from an Arrow table of frame-layout Parquet rows. See the module docstring."""
     table = _with_untyped_enrichment(table)
     for index, schema_field in enumerate(table.schema):
         column = table.column(index)
@@ -134,5 +133,5 @@ def frame_from_frame_layout_table(table: pa.Table) -> Frame:
 
 
 def frame_from_frame_layout(data: bytes) -> Frame:
-    """The frame a frame-layout Parquet file of this service's holds. See the module docstring."""
+    """Convert the frame-layout Parquet file's table to a frame. See the module docstring."""
     return frame_from_frame_layout_table(pq.read_table(pa.BufferReader(data)))
