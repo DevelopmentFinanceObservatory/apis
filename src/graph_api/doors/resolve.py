@@ -19,8 +19,9 @@ from __future__ import annotations
 
 import asyncio
 import time
+from typing import Annotated
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Body, Request
 from fastapi.responses import JSONResponse
 
 from dfo_platform import ProblemSpec
@@ -46,6 +47,7 @@ from graph_api.config import GRAPH_RESOLVE_TIMEOUT_SECONDS
 from graph_api.deps import GraphDeps, GraphDepsDep
 from graph_api.doors.node import published_membership
 from graph_api.node_models import LinkRelation, members_link
+from graph_api.openapi_examples import RESOLVE_BODY
 from graph_api.refs import NodeRef
 from graph_api.resolve_models import (
     MAX_INLINE_MEMBERS,
@@ -233,7 +235,11 @@ def classify_resolve_exception(exc: BaseException) -> ProblemSpec | None:
     return None
 
 
-async def resolve(body: ResolveRequest, deps: GraphDepsDep, request: Request) -> JSONResponse:
+async def resolve(
+    body: Annotated[ResolveRequest, Body(openapi_examples=RESOLVE_BODY)],
+    deps: GraphDepsDep,
+    request: Request,
+) -> JSONResponse:
     response = await asyncio.wait_for(
         run_resolve(deps, body, policy=published_membership(request)),
         timeout=GRAPH_RESOLVE_TIMEOUT_SECONDS,

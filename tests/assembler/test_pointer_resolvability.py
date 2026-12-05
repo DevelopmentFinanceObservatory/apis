@@ -3,11 +3,16 @@
 A pointer must resolve, or its parent must resolve and its final segment must name an addable
 field. This catches pointers into normalized selectors such as `/select/0/bindings/0/...`.
 `describe_frame`'s `/dimension` pointer is outside scope because it has no submitted intent.
+A `schema_invalid` raised on a minted component points into the envelope instead
+(`/component/...`), and the last case pins that root.
 """
 
 from __future__ import annotations
 
+import copy
+import dataclasses
 from collections.abc import Mapping, Sequence
+from typing import Any, cast
 
 import pytest
 
@@ -488,3 +493,45 @@ def test_translate_pointer_maps_bar_chart_value_axis_like_y_axis():
 def test_translate_pointer_maps_bar_chart_category_axis():
     """Bar-chart `category_axis` pointers map to intent fields."""
     assert _translate_pointer(component_pointer="/component/category_axis/window") == "/window"
+
+
+# -- schema_invalid on minted output points into the envelope ---------------------------------
+
+
+def test_a_minted_component_fault_points_under_component(frame_store, revision_store, release):
+    """A minted component that fails its catalogue schema is the service's fault, so the
+    pointer names the member's place in the envelope, `/component/...`. The release's
+    component schema caps the title text below what its intent schema admits, so the intent
+    passes and the minted component does not."""
+    line_chart = copy.deepcopy(dict(release.component_schemas["line_chart"]))
+    title = cast("dict[str, Any]", line_chart["properties"])["title"]
+    title["properties"]["text"]["maxLength"] = 5
+    tightened = dataclasses.replace(
+        release, component_schemas={**release.component_schemas, "line_chart": line_chart}
+    )
+    resolved_frame = malaria_ethiopia_resolved_frame()
+    frame_store.put(resolved_frame=resolved_frame)
+
+    with pytest.raises(SchemaInvalid) as excinfo:
+        write_component(
+            intent={
+                "type": "line_chart",
+                "frame_ref": {
+                    "spec_id": resolved_frame.frame_ref.spec_id,
+                    "content_version": resolved_frame.frame_ref.content_version,
+                },
+                "select": {
+                    "stat_var": "dcid:MalariaGrantDisbursements",
+                    "recipient": "country/ETH",
+                },
+                "title": "Malaria grants",
+            },
+            component_id=None,
+            composition_id=None,
+            frame_store=frame_store,
+            revision_store=revision_store,
+            release_registry=FakeReleaseRegistry(release=tightened),
+        )
+
+    assert excinfo.value.pointer == "/component/title/text"
+    assert excinfo.value.minimal_intent is None

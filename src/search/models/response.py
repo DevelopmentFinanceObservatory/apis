@@ -126,9 +126,8 @@ def dataset_options(sources: list[PartSource]) -> list[DatasetOption]:
 
 
 _DATASET_OPTIONS_DESCRIPTION = (
-    "Deprecated: read `sources`. The offered equivalent rows of `sources` that carry a "
-    "request, each in the shape clients read before `sources` (DatasetOption), in list "
-    "order. Kept until clients read `sources`. Left out when empty"
+    "Deprecated and never set, so left out of every response. Clients read `sources`, "
+    "whose offered equivalent rows carry the request this member listed"
 )
 
 

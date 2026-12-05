@@ -58,8 +58,9 @@ import logging
 import time
 from dataclasses import dataclass, field
 from datetime import date
+from typing import Annotated
 
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, Body, Path, Query, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, TypeAdapter
 
@@ -117,6 +118,7 @@ from graph_api.node_models import (
     UnitBlock,
     members_link,
 )
+from graph_api.openapi_examples import AS_OF, NODE_DCID, NODES_BODY
 from graph_api.origin_models import DataCommonsRef
 from graph_api.reader import GraphNodeReader, NodeArcsByDcid
 from graph_api.refs import DOCUMENTATION_PATH, NodeRef, first_value
@@ -810,7 +812,10 @@ def graph_read_problem(exc: GraphReadError) -> ProblemSpec:
 
 
 async def get_node(
-    dcid: str, deps: GraphDepsDep, request: Request, as_of: date | None = None
+    dcid: Annotated[str, Path(openapi_examples=NODE_DCID)],
+    deps: GraphDepsDep,
+    request: Request,
+    as_of: Annotated[date | None, Query(openapi_examples=AS_OF)] = None,
 ) -> Response:
     if len(dcid) > routing.DCID_MAX_LENGTH:
         raise DcidTooLong(len(dcid))
@@ -820,7 +825,11 @@ async def get_node(
     return gapped_public_json(node.model_dump(mode="json"), request, transient_gap=transient_gap)
 
 
-async def get_nodes(body: NodesRequest, deps: GraphDepsDep, request: Request) -> JSONResponse:
+async def get_nodes(
+    body: Annotated[NodesRequest, Body(openapi_examples=NODES_BODY)],
+    deps: GraphDepsDep,
+    request: Request,
+) -> JSONResponse:
     response = await asyncio.wait_for(
         _build_batch_response(request, deps, body.dcids), timeout=GRAPH_NODE_TIMEOUT_SECONDS
     )

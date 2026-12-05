@@ -76,10 +76,10 @@ import functools
 import logging
 import time
 from concurrent.futures import Executor
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Annotated
 
 from dfo_provenance_docs import DocumentErrorReason
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, Path, Request, Response
 
 from dfo_platform import ProblemSpec
 from dfo_platform.doors import DoorContribution, path_registry_endpoints
@@ -90,6 +90,7 @@ from graph_api import routing
 from graph_api.config import GRAPH_NODE_TIMEOUT_SECONDS, GRAPH_PROVENANCE_DOC_CACHE_SIZE
 from graph_api.deps import GraphDeps, GraphDepsDep, log_queue_wait
 from graph_api.doors.node import DcidTooLong
+from graph_api.openapi_examples import DOCUMENTATION_DCID
 from graph_api.origin_models import DataCommonsRef, SourceNodeRef
 from graph_api.source_models import (
     ChangeEntry,
@@ -316,7 +317,11 @@ def classify_sources_exception(exc: BaseException) -> ProblemSpec | None:
     return None
 
 
-async def get_documentation(dcid: str, deps: GraphDepsDep, request: Request) -> Response:
+async def get_documentation(
+    dcid: Annotated[str, Path(openapi_examples=DOCUMENTATION_DCID)],
+    deps: GraphDepsDep,
+    request: Request,
+) -> Response:
     if len(dcid) > routing.DCID_MAX_LENGTH:
         raise DcidTooLong(len(dcid))
     documentation, transient_gap = await asyncio.wait_for(

@@ -87,6 +87,12 @@ from datasets_api.derived import served_run_warnings
 from datasets_api.description_record import graph_named_refs, served_record
 from datasets_api.doors.snapshot import read_under_served_id
 from datasets_api.headers import no_store_headers
+from datasets_api.openapi_examples import (
+    VALUES_LIMIT,
+    VALUES_PROPERTY,
+    DescribedContentVersionPath,
+    DescribedIdPath,
+)
 from datasets_api.publish_models import OcvContentVersion, OpsSpecId
 from datasets_api.refusals import classify_datasets_refusal
 from datasets_api.schema import (
@@ -477,7 +483,9 @@ def build_description_door(*, deps: DepsCell) -> DoorContribution:
             }
         },
     )
-    async def get_description(id: str, content_version: str, request: Request) -> Response:
+    async def get_description(
+        id: DescribedIdPath, content_version: DescribedContentVersionPath, request: Request
+    ) -> Response:
         current = deps.get()
         with door_call("description", logger=logger) as call:
             rendered = await current.read_executor.run(
@@ -499,11 +507,11 @@ def build_description_door(*, deps: DepsCell) -> DoorContribution:
 
     @router.get(_VALUES_PATH, response_model=DescriptionValuesPage)
     async def get_description_values(
-        id: str,
-        content_version: str,
+        id: DescribedIdPath,
+        content_version: DescribedContentVersionPath,
         request: Request,
-        prop: Annotated[str, Query(alias="property")],
-        limit: int = VALUES_PAGE_DEFAULT,
+        prop: Annotated[str, Query(alias="property", openapi_examples=VALUES_PROPERTY)],
+        limit: Annotated[int, Query(openapi_examples=VALUES_LIMIT)] = VALUES_PAGE_DEFAULT,
         cursor: str | None = None,
     ) -> Response:
         current = deps.get()
