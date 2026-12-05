@@ -12,10 +12,8 @@ this: replaying the identical op-spec against the identical `frame_ref`
 always reproduces the identical hash -- identical question, identical
 hash, with no indirection to restore. This is what makes
 `recompute_op_spec_hash` an actual integrity check rather than a
-coincidence. This is a *new* family, distinct from dfo-spec-kit's own
-`spec1` (dataset definitions) and `cv2` (frame-grammar content
-versions): op-spec is neither a dataset-spec nor a component-spec, so it
-gets its separator rather than being squeezed into one of theirs.
+coincidence. Its separator distinguishes it from `spec1` (dataset definitions)
+and `cv2` (frame-grammar content versions).
 
 Toolkit result `content_version` (domain separator `opcv1`, prefix `ocv_`):
 minted over `{op_spec_hash, input content_versions, execution identity}`.
@@ -26,9 +24,8 @@ it, a different thing that happens to share the "content_version" name.
 `ocv_` makes the two families visually distinguishable at a glance, the same
 way `spec_`/`cv_` already are.
 
-Both preimages are a closed, explicit keyword allowlist, as frame-grammar's
-own `cv2` preimage is (never a wholesale `model_dump` of some richer
-object). JCS handles object-member ordering independently, and every array
+Both hashes use an explicit list of fields, as `cv2` does.
+JCS orders object members, and every array
 member gets an explicit sort order plus a refusal -- never a silent
 tie-break -- on any duplicate that sort exposes.
 """
@@ -91,9 +88,8 @@ _DIGEST_HEX_LENGTH = 32
 class OpSpecIdentityError(ValueError):
     """A refusal while building or minting an op-spec/toolkit identity.
 
-    `category` mirrors `dfo_spec_kit.identity.core.IdentityError`'s own
-    discipline: a short, stable string a caller can branch on, never a
-    message a caller would have to parse.
+    `category` is a short, stable string callers can branch on, as in
+    `dfo_spec_kit.identity.core.IdentityError`.
     """
 
     def __init__(self, category: str, message: str) -> None:
@@ -168,10 +164,9 @@ def _normalise_parameters(parameters: Mapping[str, Any]) -> dict[str, Any]:
     generically, the same named-fields-only discipline
     `dfo_frame_grammar`'s preimage builder uses for
     `source_revisions`/`facets`. `numerator_by` names a *set* of grouping
-    columns (like `group_by`/`rank_by`), so sorting it is right; its own
-    pairing with `denominator_by` is carried by column *name*, not by
-    either field's position, so sorting `numerator_by` here changes no
-    pairing (see `ShareOfOpSpec`'s docstring). `CompareOpSpec`'s and
+    columns (like `group_by`/`rank_by`). Sorting preserves the pairing with
+    `denominator_by` because the pair uses column names (see `ShareOfOpSpec`).
+    `CompareOpSpec`'s and
     `SumOfOpSpec`'s `left_entity`/`right_entity`/`on` and `ShareOfOpSpec`'s
     and `QuotientOfOpSpec`'s `numerator_entity`/`denominator_entity`/
     `denominator_by` do not need any entry here: all six are JSON objects, not
@@ -233,11 +228,8 @@ def build_op_spec_preimage(op_spec: OpSpecVariant) -> dict[str, Any]:
 def canonicalize_op_spec(op_spec: OpSpecVariant) -> bytes:
     """The canonical JCS bytes of `op_spec`'s `ops1` preimage.
 
-    This is exactly the byte string a verb trace's execution record
-    includes -- the trace's canonical serialisation of the fully expanded
-    op-spec is this function's output, so a replayer holding only the trace
-    can recompute `op_spec_hash` via `recompute_op_spec_hash` without ever
-    reconstructing an `OpSpec` object.
+    The execution record stores these bytes, so a replayer can pass them to
+    `recompute_op_spec_hash` without reconstructing the `OpSpec` object.
     """
     return canonicalize(build_op_spec_preimage(op_spec))
 
@@ -256,12 +248,9 @@ def op_spec_hash_for(op_spec: OpSpecVariant) -> str:
 def recompute_op_spec_hash(canonical_bytes: bytes) -> str:
     """Recompute `op_spec_hash` from already-canonicalised bytes, as an integrity check.
 
-    Hashes `canonical_bytes` exactly as given -- never re-parsed, never
-    re-derived from a reconstructed `OpSpec` -- so a trace's stored
-    `execution_record.content` is what a replayer checks against, the same
-    "hash the bytes you were actually given" discipline
-    `dfo_frame_grammar.content_version.recompute_content_version` uses for a
-    stored frame's canonical bytes.
+    Hash the stored `execution_record.content` directly. This checks the
+    bytes the trace contains, as `dfo_frame_grammar.content_version.recompute_content_version`
+    does for a stored frame.
     """
     return mint_op_spec_hash(canonical_bytes)
 
