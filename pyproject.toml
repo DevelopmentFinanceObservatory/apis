@@ -17,7 +17,7 @@ dependencies = [
     # LiveGraphClient, EntityResolver, Admission) moves its no-expiry LRU to
     # cachetools.TLRUCache, whose ttu derives an entry's lifetime from the
     # captured GenerationStamp.
-    "cachetools>=7.2",
+    "cachetools>=8.0.3",
 ]
 
 [project.scripts]
