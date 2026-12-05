@@ -66,7 +66,7 @@ last wrote it. `LiveHeadStore.advance_head` inserts the run's `datasets.material
 the same transaction, sets both timestamps, the run's id and its dependencies, updating a head only
 while it names the run the caller observed (`expected_materialisation_id`, `None` for no head).
 Postgres applies the conflict update under the row lock, so concurrent writers with the same
-expectation have one winner, including two that produce the version the head already holds, and a
+expectation have one winner, including two that produce the version already at the head, and a
 head this store writes names the run that produced its version. A losing writer keeps its run's row.
 A worker run passes its claim as a `HeadFence`, and the same transaction first takes a share lock on
 that `datasets.operation` row and checks it is still `running` at the claim's attempt
@@ -331,10 +331,10 @@ def _insert_artifact(
     a link no pin has completed for yet, whose pin then refuses.
 
     `head_content_version` names the raw version `artifact` was rendered from, for a link under
-    a derived version. The link records it beside the heads it holds
+    a derived version. The link records it alongside the stored heads
     (`datasets.version_artifact_head`), whether the upsert kept the old digest or not, since
     either way a rendering from that head made this version. A link written with none keeps the
-    heads it holds. `code_index_stamp` is the stamp of the code index and render format the
+    stored heads. `code_index_stamp` is the stamp of the code index and render format the
     file was rendered under (`versions.rendering_stamp`), which the head's row records, with the
     sum rule for a summing rendering (`versions.link_stamp`), in place of the one an earlier
     write left. A write with none leaves the row's as it is.
@@ -427,7 +427,7 @@ def _insert_link_name(
     link's enrichment digest, the `enrichment_stamp` its manifest entry states, unless that is
     `NO_PARTY_ROLE`. The first link or mint to write a name dates it.
 
-    `_insert_artifact` holds the version's link lock (`lock_version_links`) here, and the mint
+    `_insert_artifact` runs with the version's link lock acquired (`lock_version_links`) here, and the mint
     and poll repair (`LiveVersionRecordWriter.record_rendering_names`) takes the lock of every
     version it names before it inserts, so every writer acquires that version lock
     first and the name rows of one version are written by one transaction at a time."""
@@ -534,7 +534,7 @@ def _refresh_reporter_verdict(tx: Transaction, record: VersionRecord) -> None:
         return
     key = (record.subject_id, record.content_version)
     lock_version_links(tx, subject_id=record.subject_id, content_version=record.content_version)
-    # The row lock holds off every other writer of the warnings between this read and the
+    # The row lock blocks every other writer of the warnings between this read and the
     # write below: the format rewrite and the backfills do not take any link lock.
     row = tx.fetch_one(
         "SELECT reporter_policy_key, warnings, immutable_body -> 'warnings' AS body_warnings "
@@ -781,7 +781,7 @@ def _refresh_labelled_profile(tx: Transaction, record: VersionRecord) -> None:
 def _record_description(
     tx: Transaction, record: VersionRecord, *, created: bool, now: datetime
 ) -> None:
-    """Write the version's description record once, and settle the one it holds.
+    """Write the version's description record once, and settle the stored record.
 
     A version without a record gets the one `record.describer` builds from the version as
     stored, so a write that found the row already there describes the stored facts and frame,
@@ -1316,9 +1316,9 @@ def _listed_versions(
     linked: Sequence[Mapping[str, object]],
     role_columns: Mapping[str, Sequence[str]],
 ) -> list[ListedVersion]:
-    """The versions `rows` have, in their order, each with the renderings `linked` holds for
+    """The versions `rows` have, in their order, each with the renderings in `linked` for
     its content version, in theirs, and whether its frame has a party role, read from the
-    role columns `role_columns` holds for it (`_listed_holds_party_role`)."""
+    its role columns in `role_columns` (`_listed_holds_party_role`)."""
     renderings: dict[str, list[Mapping[str, object]]] = {}
     party_free: set[str] = set()
     for link in linked:

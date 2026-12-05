@@ -157,7 +157,7 @@ class PartyTotalsCut:
     """The totals a cut leaves out of a frame (`_LeftOut`). The provenance is `None` for the
     rows of a frame without a `provenance` column and the rows whose cell is null, and
     `EVERY_PROVENANCE` for the rows of any provenance, which only a cut rebuilt from a trace
-    entry without a `provenance` holds."""
+    entry without a `provenance` contains."""
 
     left_out: _LeftOut
 

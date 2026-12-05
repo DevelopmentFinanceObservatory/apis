@@ -53,7 +53,7 @@ row of it in one transaction.
 
 `replay_key` hashes the recipe's normal form, its root dataset versions, and the execution
 identity. Two instances replaying one card mint the same frame pair, so one key identifies one
-frame. A write naming a key another pair holds raises `ReplayKeyHeld`. `supersede_replay`
+frame. A write naming a key another pair uses raises `ReplayKeyHeld`. `supersede_replay`
 releases a pair's key, so a frame of the same computation stored under another pair can take
 it. The released recipe is still read by its pair.
 
@@ -137,7 +137,7 @@ MAX_RUN_WARNING_BYTES = 16_384
 
 def run_warnings_breach(warnings: Sequence[Mapping[str, object]]) -> str | None:
     """The `datasets.frame_run_warning` CHECK a row of `warnings` breaks, or `None` when it
-    holds 1 to `MAX_RUN_WARNINGS` of them in at most `MAX_RUN_WARNING_BYTES` as stored
+    stores 1 to `MAX_RUN_WARNINGS` of them in at most `MAX_RUN_WARNING_BYTES` as stored
     (`_stored_warnings`)."""
     if not 1 <= len(warnings) <= MAX_RUN_WARNINGS:
         return "frame_run_warning_count"
@@ -172,7 +172,7 @@ def _stored_warnings(
 
 def warnings_digest(stored: Sequence[Mapping[str, object]]) -> str:
     """The sha256 of the canonical JSON of `stored`, a run warning row's `warnings` as stored
-    (`_stored_warnings`), which the row's `reporting_organisation_count_of` holds beside the
+    (`_stored_warnings`), which the row's `reporting_organisation_count_of` stores beside the
     count written with them. JSONB keeps neither key order nor spacing, so the digest sorts
     keys and drops spaces, and gives the same value for the warnings as written and as read."""
     canonical = json.dumps(
@@ -297,7 +297,7 @@ class AnswerRecord:
     """An analysis run's 200 body under its request key, the frame pair it names, and the
     facts basis a hit checks the record of its frame's move facts against
     (`datasets_api.analysis.facts_basis`), `None` for a body whose summary states none. A read
-    also gives `recipe`, the `normal_form_hash` and `replay_key` the pair's stored recipe holds
+    also gives `recipe`, the `normal_form_hash` and `replay_key` of the pair's stored recipe
     now, `None` when the pair has none; a write leaves it unset."""
 
     request_key: str
@@ -500,7 +500,7 @@ class RecipeStore(RecipeReader, Protocol):
         recipe that hashes as the canonical record does once in canonical form
         (`canonical_recipe`, `names_same_recipe`) stands as stored, as an identical one does,
         and so does one with the hashes the recipe was sent with. A recipe sent at schema
-        version 1 whose canonical replay key a row of the same recipe holds under another pair,
+        version 1 whose canonical replay key belongs to a row of the same recipe under another pair,
         at version 2 or at version 1 already in the canonical form, is stored retired
         (`superseded_at`), as the sweep retires such a row.
 

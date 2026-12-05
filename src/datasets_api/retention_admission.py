@@ -47,7 +47,7 @@ cannot. A stale claim with no copy begun refunds as it is taken over, so the nex
 for itself. A stale unit answers `PinUnitHeld` until then or until `sweep_copy_claims`, the
 five-minute backstop, settles it.
 
-Counted from the spend, a crash holds an export's unit for at most the claim's lease plus the
+Counted from the spend, a crash can delay returning an export's unit for at most the claim's lease plus the
 copy lease plus the sweep interval, and a pin's, whose spend writes its copy lease, for the copy
 lease plus the sweep interval. Under the default values (a 120-second definition timeout,
 `CopyBounds()` and the five-minute schedule) that is 150 + 100 + 300 = 550 seconds for an export
@@ -229,8 +229,8 @@ def _landed(artifacts: ArtifactStore, digest: str) -> bool | None:
 
 
 class PreparingCopy:
-    """One pinned copy over `claim`, an export's or a pin's own, as a block that settles the claim
-    as it ends. `lease` is the claim's own, which a settled copy writes again. See the module
+    """One pinned copy over the export's or pin's `claim`, as a block that settles the claim
+    as it ends. `lease` belongs to the claim, which a settled copy writes again. See the module
     docstring."""
 
     def __init__(
@@ -305,7 +305,7 @@ class PreparingCopy:
     def copy(
         self, artifact_digest: str, *, source: tuple[str, str] | None = None
     ) -> StoredArtifact:
-        """Copy `artifact_digest` to the pinned tier on the held units, moving the claim to
+        """Copy `artifact_digest` to the pinned tier using the reserved units, moving the claim to
         `copying` first and settling it by what the copy shows. A claim that paid for another
         digest reopens and spends for this one. `source` is the working copy's bucket and object
         name when the caller has them, else the copy reads them first.
@@ -516,7 +516,7 @@ def _settle_stale_claim(
 ) -> bool:
     """Move one stale claim on, and return whether it moved. A `copying` claim is judged by the
     pinned object, and a `landed` one stays through its UTC day so that a retry finds its paid
-    copy: from the next day a retry has units of its own, which the pinned bytes give back."""
+    copy: from the next day a retry accounts for separate units, which the pinned bytes give back."""
     if claim.state == ClaimState.copying and artifacts.exists(
         cast(str, claim.digest), tier=Tier.pinned, read=ExistsRead.long
     ):

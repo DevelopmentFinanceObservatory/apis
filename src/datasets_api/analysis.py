@@ -2181,7 +2181,7 @@ def resolved_breakdown_values(step: StepNode, codes: CodeIndex | None) -> StepNo
     `stat_var_<axis>` for a code system of `codes`, as the engine matches it
     (`_engine_values`): a code dcid, a publisher code and a label naming one code of the axis
     all become that code's dcid and, while its label names no other code, that label, so a
-    frame holding dcid cells and one holding label cells both match. A value naming
+    frame with dcid cells and one with label cells both match. A value naming
     no code of the axis stays as given, and does not keep any row the column does not have. The planner
     resolves values before the request key is taken, so each spelling of one code keys one
     stored answer, and the engine's filter stays exact.
@@ -3031,7 +3031,7 @@ def _stored_frame_facts(
 class _StoredFrame:
     """The frame a run answers: its pair, its frame file's digest, its frame-grammar `cv_`,
     whether the run published it, and the `normal_form_hash` and `replay_key` the pair's stored
-    recipe holds (`_held_hashes`)."""
+    recipe records (`_held_hashes`)."""
 
     ref: FrameRef
     artifact_digest: str
@@ -3359,7 +3359,7 @@ def _replayed(
     publishes at its pair, whose recipe then takes the key. The output digest compares the
     frames, since their bytes differ where a minting step's rows name its pair. Both facts
     come from one read of the pair's stored frame (`_stored_frame_facts`), under a reservation
-    of its own, taken with nothing. A pair with a frame file gives up its key only after
+    taken separately, with no active reservation. A pair with a frame file gives up its key only after
     that comparison completes. A read refused for capacity compares nothing, raises as it does
     and leaves the key with its pair: a read past the caller's class cap, bytes not free, or a
     pair whose only stored frame copy is a frame1 document past this process's decode bound
@@ -4837,7 +4837,7 @@ def _bounded(staged: Sequence[_Staged], *, cap: int) -> None:
 @dataclass(frozen=True, kw_only=True)
 class VerificationCharge:
     """How a verification prices its reservations (`verify_analysis`). `cap` is the most its
-    caller's class may hold (`pricing.class_cap`), `None` where no ledger bounds it. `reserve`
+    caller's class may reserve (`pricing.class_cap`), `None` where no ledger bounds it. `reserve`
     takes a reservation of the price it is given."""
 
     cap: int | None
@@ -5161,7 +5161,7 @@ def verify_analysis(
        taken down or aged out since it was staged makes the verification `roots_unavailable`,
        and the computed facts are dropped.
     6. With nothing, the records of the pair compared with are read, and the stored frames
-       to compare with are planned: the pair's own, read only for a pair recording no frame
+       to compare with are planned: the pair's stored frame, read only for a pair recording no frame
        hash or when the `cv_`s differ and the output digest decides, and the replayed pair's
        when the computation's pair may serve no frame. They are read one after the other
        under one reservation priced on their links for the larger

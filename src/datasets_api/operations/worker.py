@@ -25,7 +25,7 @@ canonical frame and before the version record, and a run past it takes the trans
 the final writes need, and a head advance after the deadline and inside the lease is safe because
 the fence refuses it once another attempt claims the row. Deterministic failures are terminal.
 Transient failures release the row to `pending`, so the next delivery, the retry task the worker
-route schedules or else Cloud Tasks' own retry, can claim it at once. A release that finds the row
+route schedules or else Cloud Tasks' retry, can claim it at once. A release that finds the row
 moved on ends the run as `OperationSuperseded`, so no retry is scheduled. The final attempt records
 a retryable failure instead, so an identical resubmit can reset the row. Errors from parsing the
 stored request or `raw_fetch_guard` take the same failure path.
@@ -41,7 +41,7 @@ Once the row completes, a run that materialised a raw version renders from it, u
 worker's one-build ledger reservation and the run's work deadline, the groupby sums and
 party-totals cuts analysis roots read within `DATASETS_RENDER_AHEAD_READ_WINDOW_SECONDS`, at most
 `DATASETS_RENDER_AHEAD_PER_HEAD` of them (`render_ahead.render_ahead`), so the first reader of
-the new version reads them stored. The caller polling the row is not held by them, and a render
+the new version reads them stored. The caller polling the row can continue, and a render
 that fails changes nothing the row answers. A render-ahead operation, which a rebuild on a request
 thread queues (`operations.render_ahead_queue`), runs that render ahead from the head it names
 and completes naming that head, with no family; it serves nothing. A renewal operation, which a
@@ -197,7 +197,7 @@ class _FencedProgress(RowProgress):
     def _write_changes(self) -> None:
         """Write the latest total after each change, at most every `interval` seconds, until
         `writing` ends or the fence refuses a write. A thread starts with an empty context, so
-        it has no ledger reservation whatever the build holds."""
+        it has no ledger reservation, regardless of the build reservation."""
         while True:
             self._changed.wait()
             self._changed.clear()

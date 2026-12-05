@@ -176,7 +176,7 @@ class MintFacts(Protocol):
     """What a manifest, a version record and a judged record read of a materialisation: the
     members of `materialise.MaterialisationResult` other than its frame and its statistics
     file's bytes. A `MaterialisationResult` is one, and so is `serve.BuiltVersion`, which a
-    mint holds once its frame is stored and freed."""
+    mint retains once its frame is stored and freed."""
 
     @property
     def content_version(self) -> str: ...
