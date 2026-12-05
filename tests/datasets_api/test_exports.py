@@ -1275,27 +1275,37 @@ def test_a_dead_prepares_unit_refuses_retryably_until_the_sweep_settles_it(
     assert answered.status_code == 200, answered.text
 
 
-def _watch_first_waits(monkeypatch: pytest.MonkeyPatch) -> Callable[[int], bool]:
-    """Returns `wait_for(count)`, true once `count` distinct calls have finished their first
-    claim-poll sleep, the point where `waited_for_claim` marks a call as having waited and its
-    reads start to queue for a permit."""
-    past: set[asyncio.Task[Any] | None] = set()
+def _hold_first_waits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> tuple[Callable[[int], bool], threading.Event]:
+    """Returns `held(count)` and `wake`. Each call stays in its first claim-poll sleep in
+    `waited_for_claim` until `wake` is set, and `held(count)` is true once `count` distinct calls
+    stay there. A call that has not waited sheds at a full read pool, so a call arriving while
+    held calls polled the claim could find both permits taken and answer 503; with every earlier
+    call held, an arriving call's first reads find the pool free. Once woken, a call has waited,
+    and its reads queue for a permit."""
+    held_tasks: set[asyncio.Task[Any] | None] = set()
     changed = threading.Condition()
+    wake = threading.Event()
     sleep = asyncio.sleep
 
-    async def watched_sleep(delay: float) -> None:
+    async def held_sleep(delay: float) -> None:
+        task = asyncio.current_task()
         await sleep(delay)
         with changed:
-            past.add(asyncio.current_task())
+            first = task not in held_tasks
+            held_tasks.add(task)
             changed.notify_all()
+        while first and not wake.is_set():
+            await sleep(0.01)
 
-    monkeypatch.setattr(exports_door, "asyncio", SimpleNamespace(sleep=watched_sleep))
+    monkeypatch.setattr(exports_door, "asyncio", SimpleNamespace(sleep=held_sleep))
 
-    def wait_for(count: int) -> bool:
+    def held(count: int) -> bool:
         with changed:
-            return changed.wait_for(lambda: len(past) >= count, timeout=10)
+            return changed.wait_for(lambda: len(held_tasks) >= count, timeout=10)
 
-    return wait_for
+    return held, wake
 
 
 def test_waiters_past_the_read_pool_all_answer_the_record(monkeypatch: pytest.MonkeyPatch):
@@ -1305,7 +1315,7 @@ def test_waiters_past_the_read_pool_all_answer_the_record(monkeypatch: pytest.Mo
     rig = _Rig("derived", monkeypatch)
     render = _HeldRender("derived", monkeypatch, results=[None])
     read_claim = LiveAllowanceLedger.read_claim
-    waited = _watch_first_waits(monkeypatch)
+    held, wake = _hold_first_waits(monkeypatch)
 
     def slow(ledger: LiveAllowanceLedger, key: str) -> Any:
         time.sleep(0.02)
@@ -1317,8 +1327,9 @@ def test_waiters_past_the_read_pool_all_answer_the_record(monkeypatch: pytest.Mo
         waiters = []
         for count in range(1, 8):
             waiters.append(pool.submit(rig.prepare, "csv"))
-            assert waited(count)
+            assert held(count)
         monkeypatch.setattr(LiveAllowanceLedger, "read_claim", slow)
+        wake.set()
         time.sleep(0.3)
         render.release.set()
         responses = [leader.result(), *(waiter.result() for waiter in waiters)]
