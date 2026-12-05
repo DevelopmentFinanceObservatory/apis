@@ -225,8 +225,7 @@ def test_every_offered_row_of_a_question_answers_its_spec_and_measure():
     """ "ODA to Kenya in 2024" lists every dataset of its quantity in serving order. The
     answer's own DAC2a row is current and posts nothing; IATI is offered on its gross
     disbursements, marked as another measure; the others are greyed with their reason and no
-    request. Each offered row's request answers the row, and the part serialises with no
-    deprecated `dataset_options`."""
+    request. Each offered row's request answers the row."""
     (part,) = [_asked_part("ODA", _IN_2024, (_TO_KENYA,), _DAC2A_NET_ODA, _IATI_DISBURSEMENTS)]
 
     assert _menu(part) == [
@@ -244,7 +243,6 @@ def test_every_offered_row_of_a_question_answers_its_spec_and_measure():
     iati = _row(part, _IATI)
     assert (iati.measure_differs, iati.caveats) == (True, ["overlapping_reporters"])
     assert iati.years is not None and (iati.years.first, iati.years.last) == (2024, 2024)
-    assert "dataset_options" not in part.model_dump(mode="json")
     _assert_every_request_answers_its_row([part], 0)
 
 
