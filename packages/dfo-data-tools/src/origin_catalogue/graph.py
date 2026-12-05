@@ -1216,7 +1216,7 @@ class OriginGraphClient:
         places the table lists for it, when base Data Commons also has it,
         and reads every other place live, since the table lists only base
         data. Both live reads select admitted facets, so a place whose only
-        data from a non-admitted provenance does not count. Under a source
+        data comes from a non-admitted provenance does not count. Under a source
         scope (`Catalogue.scope`) every place is read live, since the variable
         table does not say which provenance has a variable where, and so is
         every place of a variable whose unit the catalogue has
