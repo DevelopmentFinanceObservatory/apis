@@ -5,8 +5,8 @@ retries inputs the builder recorded as failed:
     python -m graph_release.hold clear
     python -m graph_release.hold retry
 
-`set` fixes the pointer at a published release. The builder skips that pointer
-and suppresses stale-release logs. `clear` unfreezes the pointer. The builder's
+`set` fixes the pointer at a published release. The builder skips build ticks while
+the override is set and suppresses stale-release logs. `clear` unfreezes the pointer. The builder's
 next tick republishes the release from its newest inputs. `retry` drops the
 last failed inputs from the builder's state file, so the next tick builds them
 again, as after a transient fault recorded as a finding. All three act on
