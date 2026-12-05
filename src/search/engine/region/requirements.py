@@ -67,7 +67,7 @@ type Outcome = Literal["met", "unmet", "outside"]
 class Judgement:
     """The judgement of a part's final answers on its `requirements` (`judge`).
     `outcomes[i][j]` is how answer `i` stands on requirement `j`. `slot_terms[i][j]`, where
-    set, is the term answer `i` names requirement `j` by in place of its own (`_value_term`).
+    set, is the term answer `i` uses for requirement `j` instead of its original term (`_value_term`).
     `refused` are the terms a `qualifier_not_bound` refusal names, empty when the part does
     not refuse.
 
@@ -125,7 +125,7 @@ class Judgement:
         return tuple(slot_terms.get(j, self.requirements[j].term) for j in terms.values())
 
     def met_exclusions(self) -> frozenset[str]:
-        """The phrases the request asked to leave out that every answer leaves out, as the
+        """The phrases marked for exclusion that every answer leaves out, as the
         request wrote them. An answer leaves a phrase out when it binds the value binding
         repair bound for it (`state.named_exclusion_requirement`), or when it leaves out
         every run of its words that names codes (`excluded_run`): it meets the run's rule on
@@ -161,14 +161,14 @@ class Judgement:
         """The departures that disclose each phrase some answer does not meet and the
         refusal does not name, each such phrase once.
 
-        A departure, a requirement's own or the one disclosing it `alone`, discloses every
+        A requirement's departure or the one disclosing it `alone` discloses every
         phrase whose requirement includes its warning (the values of one property unbinding
         drops together share one), so phrases sharing a departure are decided together
         (`_disclosing`): of the departures that disclose only phrases needing it, a group
         takes one joined departure when it discloses exactly the phrases needing it, else
         each such phrase's departure disclosing it alone. Of two departures disclosing the
         same phrases, the one whose requirement some answer leaves unmet wins, then the
-        most specific (`_specificity`), then a requirement's own over its `alone`. A phrase
+        most specific (`_specificity`), then the requirement's `departure` over its `alone`. A phrase
         every departure of which also discloses a met or refused phrase departs nothing.
         A `generic` departure names no phrase, so it discloses the phrases of its
         requirements that need it and no other departure discloses, whatever the others.
@@ -242,11 +242,9 @@ def _disclosing(
     rank: Callable[[WarningKey], tuple[bool, int, bool]],
 ) -> tuple[WarningKey, ...]:
     """The keys of `group` that disclose its phrases in `needing`, each once, from the keys
-    disclosing only phrases in `needing`: the best ranked disclosing exactly them, else for
-    each of them the best ranked disclosing it alone. For one unbinding, a key its values
-    share plus each value's own, that is the fewest keys. Where joined keys of two
-    properties overlap on a shared value label, it falls back to one key per phrase,
-    which still discloses each phrase once."""
+    disclosing only phrases in `needing`: the best ranked key disclosing exactly the needed
+    phrases, or the best ranked key for each phrase when no such key exists. If joined
+    keys overlap on a shared value label, use one key per phrase."""
     eligible = sorted(key for key in group if covers[key] <= needing)
     wanted = frozenset().union(*(covers[key] for key in group)) & needing
     if whole := [key for key in eligible if covers[key] == wanted]:
@@ -259,7 +257,7 @@ def _disclosing(
 
 
 def excluded_run(rule: RequirementRule) -> str | None:
-    """The run of the request's words naming codes it asked to leave out that `rule` judges
+    """The run of words naming excluded codes that `rule` judges
     (`CodeRule.excluded`, a `MeasureRule`'s on its code), `None` for any other rule."""
     if isinstance(rule, MeasureRule):
         return rule.code.excluded
@@ -335,7 +333,7 @@ def judge(
     a term no answer is judged on (`None`) is outside
     every answer. A requirement that does not refuse (`Requirement.refuses`) is outside an
     answer that leaves it unmet, so it departs and refuses nothing. An answer is outside
-    each requirement of a run the request asked to leave out that names only codes its
+    each requirement of an excluded run that names only codes its
     shape cannot bind (`_unread_exclusions`)."""
     requirements = tuple(requirements)
     answers = tuple(answers)
@@ -499,7 +497,7 @@ def _serves_price_basis(rule: CodeRule, prices: PriceBasis) -> bool:
 def _unread_exclusions(
     requirements: Sequence[Requirement], datasets: Collection[str]
 ) -> frozenset[tuple[str, str]]:
-    """Each phrase the request asked to leave out, with each run of it, that names on code
+    """Each excluded phrase, with each run of it, that names on code
     systems only codes a shape built from the rows of `datasets` cannot bind
     (`qualifier_match.bindable_codes`), codes that only other datasets' rows hold. Such a
     shape reads no code in the run's words, so its answer is outside the run's
@@ -556,7 +554,7 @@ def _in_reading_order(
 
 
 def _reading(state: ResolveState, bindings: Sequence[SlotBindingDraft]) -> list[ResolvedQualifier]:
-    """The elected reading's query records when `bindings` are its own (`state.bindings`),
+    """The elected reading's query records when `bindings` are `state.bindings`,
     since an alternate or a measure sibling binds its values from its representative."""
     return state.query_qualifiers if bindings is state.bindings else []
 

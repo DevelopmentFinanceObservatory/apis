@@ -186,7 +186,7 @@ _ENTITY_TERMINALS: Final = frozenset(
 # The UN pass ends this long before the request deadline. The fan-out cancels a leg still
 # running at the deadline and serves a placeholder in place of its answer, so the leg needs
 # this time to unwind the cancelled pass, run the `withheld_by_registry` re-read (one facet
-# read, which the graph's periodic stall can hold for 2 to 4 s) and queue our pass's
+# read, which the graph's periodic stall can delay for 2 to 4 s) and queue our pass's
 # answer.
 _UN_PASS_RESERVE_S: Final = 3.0
 
@@ -269,7 +269,7 @@ async def resolve_variable(
     variable's operation phrases, which bind treats alike. `operations` are the leg's
     admitted operations. One over `category` opens the slots its phrase names on the
     elected shape whether or not bind claims them. `measure_words` is the cut that took the
-    leg's source, series-code and scope phrase words out of `variable`
+    leg's source, publisher-code and scope phrase words out of `variable`
     (`ResolveState.measure_words`). `open_axes` are the flow axes the leg
     asks every member of (`ResolveState.open_axes`). `exclusions` are the stretches of the
     request that leave something out and qualify this part, with the requirements judging
@@ -298,7 +298,7 @@ async def resolve_variable(
     (`origin_catalogue.Catalogue.scoped`), from the start when it names a source and once
     the pass's menu stands when it only excludes, each answer's identity binds the
     provenances that served it, and a no-data result includes the scope
-    (`RegionResult.source_scope`). `source_code` is the statistical variables the part's series code names
+    (`RegionResult.source_scope`). `source_code` identifies the statistical variables for the part's publisher code
     (`search.engine.source_code`), which recall reads in place of the embedding resolve
     (`ResolveState.source_code`). Such a part does not get any UN pass (`_un_pass_skip`). It reads
     only the dataset that files the code, every member of it, as a part naming that source
@@ -313,7 +313,7 @@ async def resolve_variable(
     `scope_intake` is the part's posted scope entries and total intent, which every
     resolution of the part starts its `ResolveState.scope_selection` from. None posts none.
     `detected` is a detection of the part's recall text the door already made under the
-    part's scope, which recall takes in place of its own (`interpret.recall`).
+    part's scope, which recall reuses (`interpret.recall`).
     `sources_alone` is the request's words for the tables the part covers, set when the
     request's text names sources and nothing else (`ResolveState.sources_alone`). Each
     pass's result records whether those words name a measure it rests on
@@ -321,8 +321,8 @@ async def resolve_variable(
 
     `graph` and `sdmx` are shared, thread-safe clients. Dev-finance role-keyed observation and
     availability reads use `sdmx`. `llm` is stateless per call. `binder` reads the quantity
-    and binds on `llm`. It is the request's own, which `core` routes once per request
-    (`binders.configured_binder`) and every door passes down, or the Gemini binder for a
+    and binds on `llm`. `core` routes it once per request (`binders.configured_binder`)
+    and every door passes it down, or the Gemini binder for a
     direct caller that passes none. `date_request` is the shared window, while `base_timing`
     includes extraction timing.
 
@@ -353,7 +353,7 @@ async def resolve_variable(
     When the pipeline's UN System Data Commons reads named places the UN front door refuses,
     the result includes `un_system_unavailable` naming them. The request's first subject-only
     no-data answer with an elected shape includes `withheld_by_registry` when the catalogue
-    withholds the provenances holding its data (`region.withheld`). The result is `degraded`
+    withholds the provenances publishing its data (`region.withheld`). The result is `degraded`
     when the call swallowed a read (`degraded_reads`).
     """
     _admission = admission if admission is not None else Admission(graph=graph)
@@ -608,7 +608,7 @@ async def resolve_variable(
     # with it first. The answer stands only when every Spec binds the party on the word's
     # axis. Otherwise the part is resolved again without party words, which is the reading
     # of a request that states none, so nothing of the first reading reaches the reply: its
-    # events are held back until it stands. The reply reports the model usage of both
+    # events are buffered until the result stands. The reply reports the model usage of both
     # readings, the first's read from every call it made wherever it ended
     # (`recording_llm_usage`), and includes the first's record: its lost reads always, and the
     # scopes it consulted when its answer was withdrawn for want of data, which those scopes
@@ -652,7 +652,7 @@ async def resolve_variable(
 
 
 def binds_each_party(result: RegionResult, named: Sequence[PartyWord]) -> bool:
-    """Whether `result` answers, and every Spec it holds binds the party of one of `named`
+    """Whether `result` answers and every Spec binds the party of one of `named`
     alone on that word's axis."""
     return bool(result.specs) and all(
         any(spec.definition.identity.entities.get(word.axis) == [word.party] for word in named)
@@ -664,7 +664,7 @@ def _read_scope(
     source_scope: SourceScope | None, source_code: SeriesCodeMembers | None
 ) -> frozenset[str] | None:
     """The provenances every read of a part admits from its start (`scoped_reads`): the
-    members of the dataset that files the part's series code (`SeriesCodeMembers.provenance`,
+    members of the dataset that files the part's publisher code (`SeriesCodeMembers.provenance`,
     `source_scope.read_provenances`), which its source mentions allow
     (`source_code.compile_part_code`). Else the ones a part naming a source allows
     (`SourceScope.provenances`); else none, for a part that names no source or only excludes
@@ -681,7 +681,7 @@ def _pin_scope(
 ) -> SourceScope | None:
     """The scope under which each answer's identity binds the datasets that served it
     (`ResolveState.pin_scope`): the pass's source scope where the part names or excludes a
-    source; else, for a part naming a series code, the one dataset that files the code
+    source. For a part naming only a publisher code, use the dataset that files it
     (`SeriesCodeMembers.provenance`), so the identity binds it as a part naming that source
     does. Else none."""
     if scope is not None:
@@ -692,11 +692,10 @@ def _pin_scope(
 
 
 def _unit_hold(source_code: SeriesCodeMembers | None) -> UnitHold | None:
-    """The have every read of a part admits facets under from its start (`unit_held_reads`):
-    the unit its series code pins (`SeriesCodeMembers.unit`) over the code's statistical variables
-    (`SeriesCodeMembers.dcids`), held as the identity binding it mints contains it
-    (`facets.identity_unit_hold`, `source_code.pin_binding`), so a related measure read
-    under it keeps every unit. None for a part naming no pinning code, and for a
+    """Apply the publisher code's unit pin to every read (`unit_held_reads`). Use the
+    same unit binding as the minted identity (`facets.identity_unit_hold`,
+    `source_code.pin_binding`) for the code's variables (`SeriesCodeMembers.dcids`).
+    Reads of other variables keep all units. Return `None` for a part without a pin or for a
     national-currency pin on a role other than `observationAbout`, which the shape phase
     refuses (`_phase_unit_hold_shape`). Raises a retryable `EngineInfraError` for a
     national-currency pin with no conversion catalogue loaded."""
@@ -712,9 +711,9 @@ _SUBJECT_ROLE: Final = "observationAbout"
 
 
 async def _phase_unit_hold_shape(state: ResolveState) -> RegionResult | None:
-    """Refuse `facet_binding_unsupported` for a part whose series code pins a unit
+    """Refuse `facet_binding_unsupported` for a part whose publisher code pins a unit
     (`_unit_hold`) when the elected shape is role-bearing or a national-currency pin names
-    a role other than the subject's: a hold admits facets by place, which a role-bearing
+    a role other than the subject's. The unit filter admits facets by place, which a role-bearing
     read does not reach through. Every declared pin is subject-only."""
     code = state.source_code
     if code is None or code.unit is None:
@@ -737,13 +736,13 @@ async def _phase_unit_hold_shape(state: ResolveState) -> RegionResult | None:
 
 
 def _within_source_code(result: RegionResult, state: ResolveState) -> RegionResult:
-    """`result`, or the refusal of a part whose series code named its statistical variables
+    """`result`, or the refusal of a part whose publisher code named its statistical variables
     (`ResolveState.source_code`) and one of whose Specs mints an identity whose Datasets
     mint serves statistical variables outside them, or ones the code index does not resolve in memory
     (`bound_values.elects_within`), or that binds a provenance outside the dataset that files
     the code and its members (`source_choice.answer_provenances`,
     `CodeIndex.provenances_of`). The orchestrator fetches the Spec by its spec_id,
-    so such an answer would serve another series than the code's. A code that shares its
+    so such an answer would serve data outside the code's scope. A code that shares its
     statistical variables answers only when it pins a unit (`source_code.compile_part_code`), and every
     Spec of such a part binds its unit facet to the pin (`ResolveState.code_unit`), so the
     unit does not need any check here."""
@@ -797,7 +796,7 @@ def _excluded_from_the_place(result: RegionResult, state: ResolveState) -> Regio
 
 
 def _stating_unpublished_wholes(result: RegionResult, state: ResolveState) -> RegionResult:
-    """`result` holding, for each of its Specs, each whole population a text names whose
+    """`result` with, for each of its Specs, each named whole population whose
     side the Spec's dataset publishes no total of and reads as unnamed
     (`whole_totals.whole_total_unpublished_facts`), by `spec_id`
     (`RegionResult.unpublished_whole_facts`), and so for the alternate a no-data answer
@@ -868,10 +867,10 @@ async def _with_composite_preview(result: RegionResult, state: ResolveState) -> 
     the plan resolves alone, and reads inline where the request embeds them. Any other result
     returns unchanged.
 
-    The inline reads do not take any permit of the request semaphore, since the part's leg holds
-    one while it resolves (`fanout`), and a request whose legs held every permit would wait
-    on itself. The plan resolves have a permit of the request's bound for them
-    (`concurrency.continuation_semaphore`), which nothing holding one waits on."""
+    Inline reads use the part's existing leg permit (`fanout`). Acquiring another permit
+    when every leg permit is occupied would deadlock. Plan resolution uses the separate
+    `concurrency.continuation_semaphore`. Callers never wait for it with one of its
+    permits already acquired."""
     relaunch = result.observations_relaunch
     if not isinstance(relaunch, CompositeRelaunch) or result.observations_task is not None:
         return result
@@ -970,11 +969,11 @@ def _default_after_others_plan(
 ) -> _DefaultAfterOthers | str:
     """The pass `_default_after_others` runs after our pass's `result`, or why it runs none.
 
-    It runs when all of these hold:
+    It runs under these conditions:
 
     - `result` is `no_data` with `no_observations` on an elected shape whose datasets
       (`ShapeDraft.datasets`) are known.
-    - the part names no source and no series code: its scope only excludes, or it has
+    - the part names no source and no publisher code: its scope only excludes, or it has
       none, and `ResolveState.source_code` is `None`;
     - the part's window (`coverage_series.requested_window`) has a start year, which a
       request for the latest year lacks.
@@ -1283,7 +1282,7 @@ def _log_default_after_others(
     """One line per part: the status of the answer standing before the
     default-after-others pass and what the pass did (why it was skipped, or the status it
     reached, or that its answer stood) and its time. A skip logs at DEBUG while the part's
-    window may start within the years the elected shape's datasets hold
+    window may start within the years the elected shape's datasets cover
     (`_SKIPPED_BEFORE_LATE_WINDOW`), and at INFO once it starts after their last year."""
     logger.log(
         logging.DEBUG if outcome in _SKIPPED_BEFORE_LATE_WINDOW else logging.INFO,
@@ -1319,7 +1318,7 @@ async def _fill_gap(
     1 has a nominee ride on a refusal, and so does a UN refusal on a shape it elected with a
     measured score that is not weak (`_representative_score_is_weak`) over ours
     `variable_not_resolved`:
-    "no data for Japan" says more than "could not match". Otherwise `result` stands with its reason. A `result` holding an
+    "no data for Japan" says more than "could not match". Otherwise `result` stands with its reason. A `result` with an
     `alternate_match`, a reading the model nominated from our pool with data at the place,
     also stands when the UN pass's elected shape matches the phrase only weakly
     (`_representative_score_is_weak`): such an answer has no better claim to the question
@@ -1379,7 +1378,7 @@ async def _fill_gap(
         return _with_un_search_warning(result, _UN_PASS_INCOMPLETE)
 
     # The leg's reads bear on the answer only now the UN pass runs over its shapes, unless
-    # our pass's menu already held them.
+    # our pass's menu already included them.
     if merged is None:
         note_un_unserved(pool.unserved)
         carry(pool.lost)
@@ -1484,7 +1483,7 @@ def _un_pass_skip(result: RegionResult, first: ResolveState) -> str | None:
     binder rated "none" above those shapes too, and a UN pass would only elect again among
     them. A refusal about the request's entities or a
     `source_ambiguous` one stands, since the UN pool resolves neither. So does the answer of
-    a part whose series code named its statistical variables (`ResolveState.source_code`), which answers
+    a part with variables identified by a publisher code (`ResolveState.source_code`), which answers
     from those alone, and that of a part whose
     scope allows no UN System Data Commons provenance (`source_choice.allows_un_system`),
     since a UN answer would serve a source the part left out, or a part that only excludes
@@ -1542,7 +1541,7 @@ def _log_gap_fill(
     (`ShapeDraft.pool`, `-` when it elected none), what the UN pass did (why it was
     skipped, or the status it reached and its time), whether our pass's bind asked
     (`_UniversalBindOutput.ask`), which its status alone does not show once a declined
-    reading or a source-named term refuses in its place, whether our pass's menu held
+    reading or a source-named term refuses in its place, whether our pass's menu included
     the UN pool (`ResolveState.un_pool`), and whether its binder doubted its answer
     (`_doubted`), which runs the UN pass on an answered part."""
     elected = first.shape_draft
@@ -1643,7 +1642,7 @@ async def _run_phases(state: ResolveState) -> RegionResult:
                 try:
                     result = await phase(state)
                 except _REQUEST_REFUSALS:
-                    # A refusal of the whole request comes only from a series the part
+                    # A refusal of the whole request comes only from the reading the part
                     # answers on. Once the bindings are final, an elected answer leaving
                     # terms unmet answers nothing, so the part refuses on them instead
                     # (`refuse_unread_answer`).
@@ -1679,7 +1678,7 @@ async def _run_phases(state: ResolveState) -> RegionResult:
                     settled = settled or phase is _phase_settle
                 else:
                     # Only a vetted election can report qualifier matches: earlier terminals
-                    # may hold pre-bind candidates without a forced binding or elected shape.
+                    # may include pre-bind candidates without a forced binding or elected shape.
                     every_member = (
                         every_member_phrases(
                             result, state.dropped_qualifier_phrases, query=state.role_query
@@ -1741,7 +1740,7 @@ async def _run_phases(state: ResolveState) -> RegionResult:
 
 def _stated_direction(state: ResolveState) -> StatedDirection | None:
     """The `direction_inferred` departure the pass `state` resolved states, with the places
-    its binding holds for the words it names (`place_roles.bound_entity_refs`) and, for a
+    its binding assigns to the words it names (`place_roles.bound_entity_refs`) and, for a
     `declaration` reading, the datasets that declare them a provider, which a rebuilt part
     restates it from (`asked.restated_direction`). None where it states none."""
     fact = next((f for f in state.inferred_facts if f.code == "direction_inferred"), None)
@@ -1773,7 +1772,7 @@ def _admitted_phrases(
 ) -> frozenset[str]:
     """The phrases the part's `result` admits, which no dropped-qualifier warning names
     (`assemble._surviving_qualifier_warnings`). Only a vetted election can report qualifier
-    matches: earlier terminals may hold pre-bind candidates without a forced binding or
+    matches: earlier terminals may include pre-bind candidates without a forced binding or
     elected shape, and admit only what their refusal names. A measure value is admitted
     when the elected shape includes it or every final answer meets it
     (`met_measure_phrases`), and a phrase of `every_member`, which asks for every member of
@@ -1829,8 +1828,8 @@ async def _end_related_reads(state: ResolveState) -> None:
 # `_PHASES` follows `NO_DATA_RESOLUTION_ORDER`. Each phase mints reasons ranked after those
 # available earlier, so the first terminal is the earliest applicable reason, with one
 # exception, `entity_set_too_large` for an elected shape, below.
-# `source_not_resolved` and `source_ambiguous` come first, then the part's series code refusals.
-# A part's source mentions and series code compile at its door, and a refusal answers the leg
+# `source_not_resolved` and `source_ambiguous` come first, then the part's publisher-code refusals.
+# The door compiles each part's source mentions and publisher code. A refusal answers the leg
 # before any phase runs (`fanout._stream_one_variable`). A stored code's part mints
 # `source_code_not_held` at every phase that would mint `variable_not_resolved`
 # (`ResolveState.no_data`), so it ranks at the variable position there.
@@ -1839,8 +1838,7 @@ async def _end_related_reads(state: ResolveState) -> None:
 # (an Ambiguous resolution) or `entity_set_too_large` (a Group with more members than a
 # Spec binds), and `elect_no_data_reason` picks the part's reason from them. Where every name
 # resolved, it mints `role_incompatible` for a whole population the request directs to the
-# other side, ahead of the variable reasons: the conflict is the request's own and holds on
-# every shape.
+# opposite side, ahead of variable reasons, because the conflict applies to every shape.
 # `_phase_place_bindings` mints `entity_set_too_large` too, for an
 # elected shape whose places exceed that bound. The count depends on the elected shape's
 # roles, so it is known only once a shape is elected. A request whose variable does not
@@ -1859,9 +1857,9 @@ async def _end_related_reads(state: ResolveState) -> None:
 # rejects inexpressible units as unsupported.
 # `qualifier_not_bound` comes from prune/rank for a source scope that does not leave any recalled
 # shape; from `_phase_bind` for pinned codes no reading can bind (`_refusal_before_bind`),
-# code terms no offered shape holds (`_unelected_qualifiers`) and sources whose readings
+# code terms that no offered shape matches (`_unelected_qualifiers`) and sources whose readings
 # none inside the scope accepts (`_declined_terminal`). From `_phase_settle` for codes or
-# a row the part's tables do not hold, which judges no answer and names the ledger's
+# a row absent from the part's tables, which judges no answer and names the ledger's
 # requirements only an answer can meet (`requirements.settle_unanswered`); from
 # `_phase_materialise` for a declined reading's pinned codes (`_declined_refusal`), and
 # from definite assembly after identity confirmation or candidates' single-survivor

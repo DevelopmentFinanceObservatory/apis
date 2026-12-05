@@ -274,7 +274,7 @@ class EngineOptions:
     # Probe slot coverage in the background. The caller awaits the task after yielding the response.
     # Independent of include_option_coverage and leaves returned slot options unchanged.
     stream_slot_options: bool = False
-    # Embed observations for definite Specs, using full small series or a bounded latest-points preview.
+    # Embed observations for definite Specs, using full small groups or a bounded latest-points preview.
     include_observations: bool = False
     # Fetch observations in the background, independently of include_observations.
     stream_observations: bool = False
@@ -383,7 +383,7 @@ def taker_stat_vars(
     shape: ShapeDraft, bindings: Sequence[SlotBindingDraft], role_keys: RoleKeys
 ) -> TakerStatVars:
     """`shape`'s served and covered statistical variables under `bindings` and `role_keys`, electing its
-    served members once for both. For a shape standing for a held family's members that
+    served members once for both. For a shape representing a catalogue family, that
     election reads the whole population, so the phases make it off the event loop."""
     served = tuple(served_stat_vars(shape, bindings, role_keys))
     return TakerStatVars(served, tuple(_covered(shape, served)))
@@ -462,8 +462,8 @@ def identity_served_stat_vars(identity: BaseIdentity, shape: ShapeDraft) -> list
     """The statistical variables a Datasets mint serves for a resubmitted `identity`, in member order.
 
     `shape` has its members exactly (`ShapeDraft.sv_arc_facts_complete`): the family the
-    mint's walk resolves for the identity (`elected_role_class_shape`), a walk that takes
-    no recalled members as seeds (`ResubmitWalk`). The mint resolves an identity the code
+    mint's walk resolves for the identity (`elected_role_class_shape`). `ResubmitWalk`
+    runs without recalled seeds. The mint resolves an identity the code
     index decides through the index (`index_decides_membership`), so for that identity the
     index's family answers."""
     if index_decides_membership(identity):
@@ -518,8 +518,8 @@ class CodeRule:
     whose shape lacks the property is outside it: the code is the model's judgement of the
     measure.
 
-    A rule with `excluded` set lists codes the request asked to leave out, and reads the
-    other way: an answer meets it when it binds `property_dcid` and no value it binds holds
+    A rule with `excluded` set lists codes the request text says to leave out, and reads the
+    other way: an answer meets it when it binds `property_dcid` and none of its values matches
     one of `codes` or lies under one, and leaves it unmet when it binds one or leaves the
     property open. `excluded` is the run of the request's words that names the codes
     ("grants" in "excluding grants and humanitarian aid"), `None` on every other rule."""
@@ -562,7 +562,7 @@ class MeasureRule:
 # naming a value by its graph label ("value"), a value the bind drafted on a slot the
 # elected reading lacks ("stray"), each value of such a set of two or more ("set_value"), a
 # request-named value unbinding drops ("unbinding"), a value a resubmit posts and cannot
-# apply ("posted"), a phrase the request asked to leave out ("exclusion"), or a value the
+# apply ("posted"), a phrase the request text says to leave out ("exclusion"), or a value the
 # phrase names that the elected reading binds and a candidate's shape cannot include
 # ("unheld").
 type RequirementOrigin = Literal[
@@ -913,8 +913,8 @@ _SHARED_ON_FORK = frozenset(
 _EMPTIED_ON_FORK = frozenset({"alternate_judges"})
 
 # The fields of `ResolveState` a part keeps when it adopts a fork's reading
-# (`ResolveState.adopt`): the pass's step timings, since the fork's phases ran inside the
-# pass's own, and its `replayed_index`, which pins only the fork's election, so a later
+# (`ResolveState.adopt`): the pass's step timings, which already include the fork's phases,
+# and its `replayed_index`, which pins only the fork's election, so a later
 # election of the part ranks its menu as usual.
 _KEPT_ON_ADOPT = frozenset({"timing", "replayed_index"})
 
@@ -1024,7 +1024,7 @@ class ResolveState:
     # Door-supplied roles per entity name, in mention order. A self-flow can
     # list both axes. An absent name has no role and uses the default handling.
     entity_roles: dict[str, list[DoorRole]] = field(default_factory=dict)
-    # The entity names the door asks for as their members, each member its series.
+    # Entity names requested as a breakdown by member.
     # Place resolution gives each one's set the members reading (`PlaceSet.reading`).
     member_entities: frozenset[str] = frozenset()
     # Extracted dropped phrases shared across every variable leg, followed on the
@@ -1034,9 +1034,9 @@ class ResolveState:
     # This leg's admitted operations. One over `category` opens the slots it names on
     # the elected shape (`phase_rank_bind._open_operation_slots`).
     operations: tuple[Operation, ...] = ()
-    # The cut that took the words of the leg's sources, series code and scope phrases out
-    # of `variable` (`fanout.measure_text`). A `share_of` phrase quotes the part's own
-    # words, so `share_spans_variable` reads it through the same cut.
+    # The filter that removed sources, publisher code and scope phrases from `variable`
+    # (`fanout.measure_text`). Apply the same filter to the `share_of` phrase
+    # (`share_spans_variable`) because it quotes the part's words.
     measure_words: Callable[[str], str] = str
     # The flow axes this leg asks every member of. `bind_place_roles` leaves open those no
     # place binds (`PlaceRoles.open_axes`).
@@ -1065,8 +1065,8 @@ class ResolveState:
     # The query words naming an entity, which recall resolves it through
     # (`surface_resolution.resolve_names`). The raw-text door alone supplies them.
     entity_surfaces: dict[str, str] = field(default_factory=dict)
-    # The request's words for each entity name (`RegionResult.entity_words`), which own
-    # their tokens in the variable phrase as the name does (`entity_texts`).
+    # The request's words for each entity name (`RegionResult.entity_words`), which supply
+    # that name's tokens in the variable phrase (`entity_texts`).
     entity_words: dict[str, str] = field(default_factory=dict)
     # The character ranges of the variable phrase that name a party the part binds by a name
     # Search reads it by ("US" in "total US ODA" beside the provider United States), set once at
@@ -1146,7 +1146,7 @@ class ResolveState:
     # Shared warning list. Mutations here affect every stage that uses it.
     warnings: list[Warning]
     # The departure facts raised beside warnings, each under its warning's key
-    # (`departures.warning_key`). A part keeps those its final warnings still hold.
+    # (`departures.warning_key`). Keep a fact only if its warning appears in the final part.
     departure_facts: dict[WarningKey, DepartureFact] = field(default_factory=dict)
     # By `spec_id`, each grounded Spec whose single `StatVar` is not its family's total.
     # A terminal raises the warning for the Specs attached to its part.
@@ -1166,7 +1166,7 @@ class ResolveState:
     unit_facet_filter: dict[str, FacetAxisFilter] | None = None
     # Parsed unit identity, used only when `bound_unit_outcome` is set.
     unit_request: IdentityUnitRequest | None = None
-    # The unit binding the part's series code pins (`source_code.pin_binding`), which the
+    # The unit binding the part's publisher code pins (`source_code.pin_binding`), which the
     # answer's identity includes and every read of the part preserves (`pipeline._unit_hold`),
     # served unconverted (`phase_place_materialise._bind_code_unit`). None when the code
     # pins none.
@@ -1206,7 +1206,7 @@ class ResolveState:
     # read it whole (`place_roles.whole_total_candidates`), and a named one binds as a party
     # on its side (`place_roles.bind_place_roles`).
     whole_sets: dict[str, PlaceSet] = field(default_factory=dict)
-    # Each text of the part naming a whole population ("all donors"), with the dcids it
+    # Each text of the part naming a whole population (`"all donors"`), with the dcids it
     # names, in query order. Such a text has no place set: its parties bind as named
     # parties on its side, read whole where the shape's datasets mark them, and its side
     # stays unnamed only on a shape that publishes no total of a population covering it
@@ -1239,7 +1239,7 @@ class ResolveState:
     # Whether a `share_of` has the whole variable as its phrase, each read through
     # `measure_words` (`quantity.share_spans_variable`). The variable then names the share
     # and its whole, so the leg reads as the share's numerator measure:
-    # `quantity_requirement` drops the forms a share computes from the variable's own
+    # `quantity_requirement` drops the forms computed by the share from the variable's requirements
     # (`quantity.share_numerator_requirement`), and the quantity read's share, rate and base
     # are ignored (`phase_rank_bind._read_quantity_answer`).
     share_spans_variable: bool = field(init=False)
@@ -1340,11 +1340,11 @@ class ResolveState:
     # (`composite_answer.ComponentReads.catalogue`). `resolve_variable` captures it. A state
     # built elsewhere contains None, and its reads use the catalogue bound when they run.
     request_catalogue: Catalogue | None = None
-    # The statistical variables the part's series code names (`search.engine.source_code`), which recall
+    # The statistical variables the part's publisher code names (`search.engine.source_code`), which recall
     # reads in place of the embedding resolve (`interpret.recall`), or `None` when the part
     # names no code.
     source_code: SeriesCodeMembers | None = None
-    # Whether the part reads no stated quantity and may bind on its series code alone,
+    # Whether the part skips the stated quantity read and may bind on its publisher code alone,
     # decided once before the quantity read (`phase_rank_bind._pins_on_code`): its variable
     # text writes only the code, one shape is admissible and it drops no qualifier phrase.
     # The bind then calls no model when its request leaves the model nothing to decide
@@ -1407,7 +1407,7 @@ class ResolveState:
     # What the default-reading collapse did before bind, which every Spec's trace states.
     default_reading: TraceDefaultReading | None = None
     # Ties with multiple rows after declared-property narrowing, admitted against the capped
-    # shapes and then narrowed to the elected shape's own. Bind shows each shape its own as
+    # shapes and then narrowed to the elected shape's rows. Bind shows each shape its
     # alternatives, and qualifier guards treat them as attempted matches. A single surviving
     # row becomes an admitted qualifier instead.
     admitted_ties: tuple[QualifierTie, ...] = ()
@@ -1516,7 +1516,7 @@ class ResolveState:
     would_refuse: tuple[ResolvedQualifier, ...] = ()
     word_verdicts: tuple[tuple[str, str], ...] = ()
     # The binder's rating of each casefolded word the coverage rule leaves unrated on the
-    # elected shape over the final bindings: the probability that the shape's series states
+    # elected shape over the final bindings: the probability that the elected reading states
     # what the word names (`phase_election._rate_unread_words`). The rule reads a word
     # rated below `SearchSettings.stated_word_bar` as unread. Empty until the pass judges
     # coverage, and for a read that failed.
@@ -1562,7 +1562,7 @@ class ResolveState:
     default_presence: ConsultedPresence | None = None
     # The elected shape's assignment of the query's place sets, or its refusal, taken once
     # by binding repair (`phase_election._settle_query_places`): with a whole total only where
-    # the bindings settled under its role keys have the total's series, and those are the
+    # the bindings settled under its role keys have data for the total, and those are the
     # bindings installed. Place binding (`phase_place_materialise._phase_place_bindings`)
     # reads it. `None` before repair.
     query_place_roles: PlaceAssignment | PlaceRoleRefusal | None = None
@@ -1859,7 +1859,7 @@ class ResolveState:
         the fork leaves the part as it was.
 
         The rule is per field, over `dataclasses.fields`: a field in `_SHARED_ON_FORK` (the
-        request's clients, caches, pools and memos, and the pre-election snapshot) is held
+        request's clients, caches, pools and memos, and the pre-election snapshot) is shared
         by reference. Every other field is forked by its value's type (`_forked`):
         immutable values and pending reads are shared, lists, dicts and sets are copied with
         their items forked, and mutable dataclasses and pydantic models, `bind_result` and
@@ -1883,7 +1883,7 @@ class ResolveState:
 
         The rule mirrors `fork`'s, over `dataclasses.fields`: a field in `_SHARED_ON_FORK`
         is the one shared object and stays. Two shared fields are taken from the fork
-        (`_TAKEN_ON_ADOPT`): the pre-election snapshot, which the fork took when its own
+        (`_TAKEN_ON_ADOPT`): the pre-election snapshot, which the fork took when its
         election began, and the entry its settle memo is keyed to. A field in `_EMPTIED_ON_FORK`
         starts empty again, since the fork's entries close over the fork. A field in
         `_KEPT_ON_ADOPT` stays. Every other field is the fork's.
@@ -2064,7 +2064,7 @@ class ResolveState:
 
     def require_named_exclusion(self, phrase: str, *, property_dcid: str, value: str) -> None:
         """Record that binding repair bound `value` on `property_dcid` because a stretch the
-        request asked to leave out, `phrase` as written, is its label
+        request text says to leave out, `phrase` as written, is its label
         (`bind_repair.apply_named_exclusions`). Each final answer is judged on it, and one that binds the
         value leaves the phrase out (`requirements.Judgement.met_exclusions`). It departs and
         refuses nothing, and `forget_bound` drops it with the binding."""
@@ -2153,7 +2153,7 @@ class ResolveState:
         self, reason: str, *, llm_usage: dict | None = None, candidate: _Candidate | None = None
     ) -> RegionResult | None:
         """The ``source_code_not_held`` refusal a no-data result of `reason` becomes for a part
-        whose series code named its statistical variables (`source_code`), or `None` for any other part and
+        whose publisher code named its statistical variables (`source_code`), or `None` for any other part and
         reason. Every no-data exit builds its result through this or `no_data`.
 
         A part whose code pins a unit answers ``no_observations`` as ``facet_not_available``
@@ -2180,7 +2180,7 @@ class ResolveState:
         )
 
     def emptied_by_unit_pin(self, candidate: _Candidate | None = None) -> bool:
-        """Whether the series code's unit pin (`pipeline._unit_hold`) left every place the
+        """Whether the publisher code's unit pin (`pipeline._unit_hold`) left every place the
         part reads, or `candidate` reads, without the facets present for the code's statistical variables there
         (`origin_catalogue.unit_emptied_record`). False for a part reading no place or
         under no pin."""
@@ -2225,7 +2225,7 @@ class ResolveState:
         dcids) describe `candidate` when the candidates door answers with its refusal, else
         the elected shape.
 
-        A part whose series code named its statistical variables (`source_code`) refuses
+        A part whose publisher code named its statistical variables (`source_code`) refuses
         ``source_code_not_held`` in place of ``variable_not_resolved``, since the variable is
         the code's. The cause is `not_served` when no shape derived
         from the statistical variables (the catalogue admits none, or the graph confirms none) and

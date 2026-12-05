@@ -329,8 +329,8 @@ _held_codes_memo = _new_held_codes_memo()
 
 def _members_held_codes(index: CodeIndex, members: tuple[str, ...]) -> frozenset[tuple[str, str]]:
     """The codes inferred from constraints shared across `members`
-    (`code_index.labels.rows_held_codes`) when `index` includes every member; otherwise
-    none. Read once per member set and index."""
+    (`code_index.labels.rows_held_codes`). If `index` lacks any member, return an empty set.
+    Cache by member set and index."""
     memo = _held_codes_memo(index)
     if (found := memo.get(members)) is not None:
         return found
@@ -501,7 +501,7 @@ def _most_named(
     return [partition for partition, score in zip(partitions, scores, strict=True) if score == best]
 
 
-# The axes whose value says which basis a measure is counted on: its shape's, its netting
+# The axes that identify a measure's basis: its shape's, its netting
 # slot and each basis's flow type property.
 _BASIS_AXES = frozenset(
     {
@@ -1377,10 +1377,8 @@ class SiblingIdentity:
 def family_asserted_measure_axes(
     axes: Sequence[MeasureAxis], partition: MeasurePartition
 ) -> frozenset[str]:
-    """The `kind="constraint"` axis names `partition`'s members actually
-    include a non-`None` value for -- a per-partition fact, read straight off
-    `partition.values` (grouping's per-axis fold over exactly that
-    partition's members; see `MeasurePartition`), never off a sibling's.
+    """The `kind="constraint"` axes with non-`None` entries in `partition.values`.
+    These values come from the members of that partition (`MeasurePartition`).
     `mint_sibling_identity` uses this set to decide which axes belong on
     `partition`'s minted identity at all.
 
@@ -1434,12 +1432,9 @@ def mint_sibling_identity(
     one, unbound where it does not. An axis `axes` declares but `partition`
     itself never asserts does not get any slot at all, bound or unbound: no member of
     `partition`'s five-tuple family includes a value for it, so a slot
-    naming it would only be consistent with `partition` by construction,
-    without support from anything the sibling's members actually
-    assert. This is true whether `partition` leaves the axis open or
-    the axis belongs to a different `populationType` entirely, since
-    neither reading is available from `partition`'s values alone, and
-    both read the same way here.
+    naming it would have no support from the sibling's members. The omitted value
+    can signify an open axis or an axis of a different `populationType`. Both yield
+    the same identity here because `partition.values` cannot distinguish them.
 
     `partition`'s slot key set can still differ from `elected`'s -- an
     axis `elected` left bound may be open (or absent) on `partition`, or the
@@ -1644,15 +1639,15 @@ joined by "|" (`read_plan.PlanSeries.key`). An answer's download counts these
 
 @dataclass(frozen=True, slots=True)
 class SeriesRows:
-    """The rows one served series writes to a pick's file, one per year it has a point
-    in, and whether that count is exact or an upper bound (`DownloadFacts.rows_exact`).
+    """The rows one served observation group writes to a pick's file, one for each year
+    with a point. The count is exact or an upper bound (`DownloadFacts.rows_exact`).
 
-    `years` has the series' year mask from the coverage index
+    `years` has the group's year mask from the coverage index
     (`CoverageIndex.series_years`), bit `i` for the horizon's epoch year plus `i`, or None
     for an observation group counted from a read plan's facet metadata. `bulk_facets` records, for an
     answer read in bulk, the facet ids its `StatVar`'s rows sit in: a bulk read elects one
-    facet for every member, so a pick whose series sit in more than one is an upper bound
-    (`served_rows`). Empty for a per-series read.
+    facet for every member, so a pick whose groups span multiple facets gives an upper
+    bound (`served_rows`). Empty for a pair read.
     """
 
     rows: int
@@ -1661,9 +1656,8 @@ class SeriesRows:
     bulk_facets: frozenset[str] = frozenset()
 
     def union(self, other: SeriesRows) -> SeriesRows:
-        """This series as two reads of it together. With year masks on both, the masks are
-        ORed. Without, the count is the larger one, exact only when both are exact and
-        equal."""
+        """Combine two reads of the same group. Union the masks if both have them.
+        Otherwise take the larger count, exact only if both counts are exact and equal."""
         exact = self.exact and other.exact
         bulk_facets = self.bulk_facets | other.bulk_facets
         if self.years is not None and other.years is not None:
@@ -1683,8 +1677,7 @@ type ServedSeriesRows = Mapping[ServedSeries, SeriesRows]
 
 
 def union_served(left: ServedSeriesRows, right: ServedSeriesRows) -> dict[ServedSeries, SeriesRows]:
-    """The series of `left` and `right` read together, an observation group both serve counted once
-    (`SeriesRows.union`)."""
+    """Combine the groups served by `left` and `right` using `SeriesRows.union` for overlaps."""
     merged = dict(left)
     for key, rows in right.items():
         merged[key] = merged[key].union(rows) if key in merged else rows
@@ -1700,8 +1693,8 @@ class ServedRows(NamedTuple):
 
 
 def served_rows(served: ServedSeriesRows) -> ServedRows:
-    """The rows `served` writes: each observation group's rows, summed. Exact when every observation group's count
-    is and, read in bulk, the series sit in one facet (`SeriesRows.bulk_facets`)."""
+    """Sum `served` row counts. The total is exact if every group count is exact and the
+    bulk groups span at most one facet (`SeriesRows.bulk_facets`)."""
     bulk_facets = frozenset[str]().union(*(s.bulk_facets for s in served.values()))
     return ServedRows(
         rows=sum(s.rows for s in served.values()),
@@ -1711,10 +1704,10 @@ def served_rows(served: ServedSeriesRows) -> ServedRows:
 
 @dataclass(frozen=True)
 class OptionServedFact:
-    """The series a pick of each option of one slot menu would serve.
+    """The observation groups served by each option of one slot menu.
 
-    `served` maps an option's value dcid to those observation groups and their rows. Keying by series
-    makes a union over overlapping answers count each observation group once.
+    `served` maps an option's value dcid to its groups and row counts. Keying rows by group
+    means overlapping answers count each group once.
     """
 
     property: str
@@ -1805,9 +1798,8 @@ def slot_expansions(bindings: Sequence[SlotBindingDraft]) -> dict[str, Expansion
 
     Reads the same process-wide code index ``bound_values_from_bindings``
     itself reads (``code_index.shared.get_index``), so the two can never
-    disagree about what was added. A property_dcid is absent from the
-    returned mapping entirely -- never present with an empty
-    ``Expansion.added`` -- when its expansion added nothing: a flat code
+    disagree about what was added. Omit a property from the result when
+    ``Expansion.added`` would be empty, as with a flat code
     system (crsTypeOfFlow), a property this index has no code row for at
     all, or a bound value already at a leaf.
     """
@@ -1996,7 +1988,7 @@ def shape_query(
     `role_keys` has the role keys the caller binds entities under, the keys the minted
     identity's `entities` will include, and `open_role_keys` the open axes
     (`entity_role_keys` over the shape's place binding and open axes). Before election
-    these are the axes the request asks for. After it, they are the axes the elected members
+    these are the requested axes. After it, they are the axes the elected members
     serve (`PlaceContext.settled`), which the minted identity's `open_roles` names.
     Every caller states them, since they elect the dataset on a five-tuple several datasets
     publish. A caller reading only the five-tuple, or a shape bound to no place, passes
@@ -2047,7 +2039,7 @@ def entity_role_keys(
     `spec_id.entity_role_key` mints, and keeps its name when the axis vocabulary does
     not place it. A role with no entity binds nothing. The open keys are the axes of
     `open_axes` that no bound key binds, whatever roles the shape declares. Before election
-    the caller passes the axes the request asks for, and the members' election decides
+    the caller passes the requested axes, and the members' election decides
     which of them it serves. After election it passes the served axes
     (`PlaceContext.settled`)."""
     bound = frozenset(axis_for_role(role) or role for role, dcids in entities.items() if dcids)
@@ -2215,7 +2207,7 @@ def shape_slot_properties(shape: ShapeDraft) -> frozenset[str]:
 
 def shape_family(shape: ShapeDraft, index: CodeIndex | None = None) -> IndexFamily | None:
     """The index family `shape` is built from, or None for a shape the index does not
-    include (`index_carries_shape`), a debt series beside CRS flows.
+    include (`index_carries_shape`), such as a debt measure beside CRS flows.
 
     A shape with recalled members reads the one family they belong to (`member_family`):
     the family the index records for a member that is an index row of the shape's
@@ -2262,7 +2254,7 @@ def other_families_properties(shape: ShapeDraft, index: CodeIndex | None = None)
 def shape_datasets(shape: ShapeDraft, index: CodeIndex | None = None) -> tuple[str, ...]:
     """The provenances of the datasets publishing `shape`'s family (`shape_family`), in
     serving order. Empty for a shape the index does not include (`index_carries_shape`), a
-    debt series beside CRS flows, whose family no declared dataset publishes."""
+    debt measure beside CRS flows, whose family no declared dataset publishes."""
     family = shape_family(shape, index)
     return family.datasets if family is not None else ()
 
@@ -2618,7 +2610,7 @@ def apply_slot_summability(
     bound: BoundRoles | None = None,
 ) -> list[Slot]:
     """Set each slot's ``summable``: whether a Datasets ``groupby`` sum over the slot
-    yields one complete series for the family `identity` denotes.
+    yields a complete aggregate for the family `identity` denotes.
 
     True for a slot whose property is a declared-summable code system
     (``code_index.types.summable_axes``, the axes the datasets door's ``groupby``
@@ -2626,8 +2618,8 @@ def apply_slot_summability(
     absent observation as zero over the answer's `years`
     (``code_index.members.absence_reads_zero_over``, the reading the mint's sum applies to a
     member with no rows). A dataset declaring ``members_report_overlapping_accounts`` reads
-    zero there only when each member filing the answer's series has an observation in
-    every one of `years` (``CoverageIndex.provenance_years``). The members judged are those
+    zero there only when each admitted member provenance has an observation in every one
+    of `years` (``CoverageIndex.provenance_years``). The members judged are those
     the bound source scope admits among the filers of the read plan's member statistical variables
     `stat_vars` under its bound roles `bound` in `coverage` (`_plan_filers`), every filer
     the Datasets collapse of the same frame can judge (``datasets_api.groupby.ReporterCheck``).
@@ -3023,7 +3015,7 @@ def shape_constraint_values(shape: ShapeDraft) -> list[tuple[str, str]]:
     `shape.sv_arc_facts` in member order (the recalled-member portion of
     `shape_population_arcs`), then, when a family is assigned, from its
     catalogue summary (`FamilySummary.values`). The catalogue job read those values with
-    the same reader. Pair order follows `shape`'s member order; read no other member arcs."""
+    the same reader. Keep `shape`'s member order and skip arcs of other members."""
     pairs = dict.fromkeys(
         (prop, value)
         for arcs in (shape.sv_arc_facts or {}).values()
@@ -3045,8 +3037,9 @@ def held_family_exact(shape: ShapeDraft) -> bool:
     member a walk of it can elect, so its population is exact rather than a floor.
 
     True for a family of UN variables alone (`FamilySummary.un_only`): the UN tables include
-    every admitted variable in each series, and the origin graph client reads a variable of an
-    excluded series as absent, so a walk confirms none outside them. False for a family with
+    every admitted variable for each UN indicator. A variable from an excluded indicator
+    reads as absent in the origin graph client, so a walk finds none
+    outside the catalogue family. False for a family with
     a DFO or base member. The arc tables have every DFO variable but only the base variables
     a resolver index or a topic names, and the mint's walk enumerates the five-tuple over the
     whole graph, where base Data Commons can list further members: on the recorded dev
@@ -3176,8 +3169,8 @@ def index_open_role_keys(query: FamilyQuery) -> frozenset[str] | None:
     resolves none.
 
     Asked again with these open keys alone, the index elects the same dataset, rows, keys
-    and tie (`code_index.members.elect_dataset`), which no other subset of the open keys
-    asked guarantees: among three datasets, a subset between the two can elect another."""
+    and tie (`code_index.members.elect_dataset`). A different subset of the requested open
+    keys can elect another dataset, for example when three datasets compete."""
     family = _resolved_family(get_index(), query)
     if family is None:
         return None
@@ -3271,7 +3264,7 @@ def role_classes_tie(shape: ShapeDraft, query: FamilyQuery) -> bool:
 
     The election is `_recall_election`'s. A shape the index decides, an exact shape and a
     shape spanning ratio twins never tie. World Bank IDS disbursements to a recipient tie:
-    its series by creditor and recipient are keyed on the financing resource, and its
+    its variables by creditor and recipient key on the financing resource, and its
     recipient totals on the creditor type, so neither role set's keys have the other's."""
     if (
         not shape.sv_arc_facts
@@ -3390,8 +3383,8 @@ class RoleClassWalks:
     members an identity the code index does not decide resolves to, which recalled
     members cannot settle. A family including a row the index lists outside its code systems
     (`code_index.members.listed_group`) is elected from the index, as the mint elects it,
-    and reads no graph. A request asks the same query for its elected shape, on each
-    pass, and for alternates, so each distinct query walks once.
+    and reads no graph. Reuse the walk for the same query across a request's elected
+    shape, passes and alternates.
 
     A first answer's walk is seeded with its recalled members and bound by
     `_ROLE_CLASS_WALK_BUDGET_S`. A read failure or a crossed bound settles nothing and
@@ -3447,8 +3440,8 @@ class RoleClassWalks:
         property and a walk whose reads leave a candidate undismissed raise
         `FamilyNotResolvableError`, as the mint refuses them, except that a walk leaving one
         a later walk can settle (`MemberGroup.undismissed_rereadable`) raises
-        `GraphInfraError`, as a failed read does, since the mint answers it retryable. A walk that settles and finds
-        no member is the one `FAILED` resolution a resubmit returns.
+        `GraphInfraError`, as a failed read does, since the mint answers it retryable. A
+        completed walk with zero matches is the only `FAILED` resolution a resubmit returns.
 
         Raises `RoleSignatureError` when the walk's members declare role sets the election
         cannot order, which the mint refuses `RoleSignatureIncompatible`, and
@@ -3726,7 +3719,7 @@ def elected_role_class_shape(
     (`_recalled_role_class_shape`). Recalled members can miss the members the
     mint resolves, whichever roles the query binds: a by-creditor sample with only the
     recipient bound, where the mint elects the recipient-only total; a recipient-only
-    sample whose role is bound, where the mint elects a by-creditor series that asserts
+    sample whose role is bound, where the mint elects a by-creditor variable that asserts
     fewer constraints. A guaranteed part of a recipient-only total with the guarantee left
     open, where the mint elects the total; and, with no flow role, a female population
     with gender left open, where the mint serves the total population. So for any shape
@@ -4042,7 +4035,7 @@ def _elected_ratio_class(shape: ShapeDraft, query: FamilyQuery) -> RatioClass:
 
 def _unelected_ratio_class(shape: ShapeDraft, ratio: RatioTwins, query: FamilyQuery) -> RatioClass:
     """The class a shape spanning `ratio`'s classes leaves on when the role-class election
-    over their rows decides nothing: the one class with the rows that match `query`'s
+    over their rows yields no choice: the one class with the rows that match `query`'s
     slots, the base when no row matches, so the bound values a member lacks refuse on the
     aggregate as they would on a stock.
 
@@ -4216,9 +4209,9 @@ def bind_shared_values(
     its identity, and with every slot open the walk reads the exported family's rows too and
     runs past its candidate window. Only a property the index's rows of the five-tuple also
     include (`financialFlowType`) is bound: on it the two families include different values, so
-    the shared value tells this family apart and filters the walk. A property of this
+    the shared value distinguishes this family and filters the walk. A property of this
     family alone (a guarantee status) stays open, since the recalled members can share a
-    value there absent from the family's total. A slot the query asked to see in full
+    value there absent from the family's total. A slot requested in full
     (`requested_all`) stays open.
 
     Returns the bindings with each such slot bound as a `sole_option` value, and the
@@ -4234,7 +4227,7 @@ def bind_member_values(
     place of what `bindings` drafted there, and the drafts of `bindings` that ask to see
     such a slot in full (`requested_all`).
 
-    A part's series code identifies its statistical variables (`ResolveState.source_code`), so the identity
+    A part's publisher code identifies its statistical variables (`ResolveState.source_code`), so the identity
     minted from the result elects those statistical variables and no broader family: DT.TDS.DEGG.CD binds
     `idsDebtorType` to `IDSDebtorTypeGG`, where an open slot would elect total debt service
     over every debtor. The code's value replaces a value drafted from the part's words, since
@@ -4338,7 +4331,7 @@ def member_family(
     `constraint_properties` select (`CodeIndex.family_of`) when they have every constraint
     property of one of its rows (`IndexFamily.covers`). That is the condition under which
     the Datasets mint resolves an identity with those slot keys through the index
-    (`code_index.members.index_covers_slot_keys`). A debt series beside CRS flows lists
+    (`code_index.members.index_covers_slot_keys`). A debt variable beside CRS flows lists
     none of the `crs*` properties every CRS row includes, so the graph walk decides its
     family."""
     index = index or get_index()
@@ -4511,7 +4504,7 @@ def elect_five_tuple_family(
     """Keep the family of a five-tuple and role class that reads the most of the query, and
     return the shapes that remain, in order.
 
-    CRS flows and debt series share a five-tuple, and so do DAC2a, DAC2b, ONE's imputed
+    CRS flows and debt variables share a five-tuple, and so do DAC2a, DAC2b, ONE's imputed
     sectors and CRS. Each family is its shape (`derive_shapes`), and they are rival
     readings of one structural question:
 
@@ -4521,7 +4514,7 @@ def elect_five_tuple_family(
        education" reads the sector only on the sectors table, so DAC2a's imputed multilateral
        total leaves, and
        "net disbursements" reads a netting basis found only in CRS rows, so the debt
-       series leaves. The rule applies for every pair, indexed or not. `stated_words` gives
+       family leaves. The rule applies for every pair, indexed or not. `stated_words` gives
        the query words a family's datasets state of every row it would read. The family
        reads such a word as a phrase beside a rival the index includes whose phrases match
        the word nowhere. "Bilateral ODA from Germany by recipient" reads "ODA" on DAC2a
@@ -4529,19 +4522,18 @@ def elect_five_tuple_family(
        so DAC2a, which includes core contributions to multilateral organisations, leaves. A
        stated word adds nothing beside a rival that codes it, as DAC1 reads "bilateral
        ODA" as one aid type, and nothing beside a rival the index does not include, whose
-       series can name in words what no phrase explicitly records: a debt series by bilateral
+       variables can name in words what no phrase explicitly records: a debt variable by bilateral
        creditors compares with the CRS as it does without the word. `noted_words` gives
        the query words a family's datasets note (`phase_rank_bind.dataset_noted_words`).
        The family reads them beside a rival only where it reads a phrase of its codes
        that the rival does not read. "Climate ODA from Germany to Kenya" reads "climate"
        on the climate table and not on the CRS, so the table's noted "ODA" reads there
-       too and the CRS, reading "ODA" alone, leaves. "Aid attributed to donors" reads only
+       too and the CRS, reading "ODA" alone, leaves. `"Aid attributed to donors"` reads only
        the measure on the climate table and DAC2a's imputed line alike, so the noted "aid"
        reads nothing and both stay.
-    2. Between families reading the same phrases, as rule 1 reads them, one without
-       series at the places the
-       part names leaves when another has one. `series_at_places` says whether a family
-       has a series there on the roles the places bind, or `None` when it cannot tell:
+    2. Between families reading the same phrases under rule 1, drop a family confirmed
+       to lack data at the named places when another has data there. `series_at_places`
+       checks the bound roles, returning `None` when availability is unknown:
        the part names no place, or the coverage index contains none of the family's members.
        "Other official flows from Germany to Brazil" reads alike on the CRS and DAC2b, and
        DAC2b, whose bilateral providers report only against aggregate recipients, leaves for
@@ -4550,7 +4542,7 @@ def elect_five_tuple_family(
        leaves when another's does not. `ties` says whether it does
        (`role_classes_tie`): no family of those members answers, and the walk refuses.
        "Disbursements to Kenya" reads alike on World Bank IDS and DAC2a, and IDS, whose
-       series by creditor and recipient and whose recipient totals differ
+       variables by creditor and recipient and whose recipient totals differ in their
        constraint keys, leaves for DAC2a. Without `ties` no family leaves on it.
     3. Between a family the index includes and one it does not, neither reading fewer, the
        family with the stronger recall score stays. An unscored family loses to a scored
@@ -4558,10 +4550,9 @@ def elect_five_tuple_family(
 
     Each rule runs among the families the rules before it keep. Reading fewer is a strict
     partial order, with a stated word too, since it counts only beside a rival that reads
-    it in no phrase. Rule 2 drops a family only beside one that has a series, or does not
-    tie, and stays, and
-    recall score is a total order, so each leaves a family standing, and families no rule
-    separates all stay, for bind to choose among.
+    it in no phrase. Rule 2 compares all rivals that made it through rule 1, so a rival
+    with data can still drop out if its role-class election ties. Recall score is a total
+    order. Families that no rule separates stay for bind to choose among.
     """
     index = get_index()
 
@@ -4750,8 +4741,8 @@ def bound_value_filter(
     standard_resolve's filter, over a raw arcs dict. Silence on a bound
     property counts as a partial record (see derive_shapes). Only an EXPLICIT
     contradiction excludes a member here. Fails OPEN to the original, unfiltered
-    sv_arc_facts when the filter would empty the set entirely, and the second
-    return value says so. No-ops (returns sv_arc_facts unchanged, False) when
+    sv_arc_facts when the filter would empty the set, and reports that fallback in the
+    second return value. Returns (sv_arc_facts unchanged, False) when
     bound_values is empty. engine.bind_repair's realizability check reads it, so
     a repair keeps a binding the filter empties on. standard_resolve refuses such
     a binding (`retrieve.BoundValuesUnrealisable`) and the region unbinds it and

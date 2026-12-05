@@ -181,8 +181,8 @@ class RegionResult:
     # refusal's sentence counts places. Empty for every other outcome.
     untold_groups: tuple[tuple[str, ...], ...] = ()
     # The graph's label for each place of `untold_groups`, parallel to it
-    # (`place_roles.untold_direction_labels`), so the refusal tells apart two places written
-    # alike. `None` for a text that resolved to no place. Empty for every other outcome.
+    # (`place_roles.untold_direction_labels`), to distinguish places written alike. `None`
+    # for a text that resolved to no place. Empty for every other outcome.
     untold_labels: tuple[str | None, ...] = ()
     # Query qualifiers without a final binding, including terms absent from the
     # index vocabulary. Populated only for `qualifier_not_bound`. Full records
@@ -201,11 +201,11 @@ class RegionResult:
     # whatever reason it elects. The wire includes them only for `entity_ambiguous`.
     ambiguous_entities: tuple[AmbiguousEntity, ...] = ()
     # The source wordings a `source_not_resolved` or `source_ambiguous` outcome rests on, in
-    # mention order (`source_scope.SourceRefusal.terms`), and the series code a
+    # mention order (`source_scope.SourceRefusal.terms`), and the publisher code a
     # `source_code_*` outcome rests on. Empty for every other outcome.
     source_terms: tuple[str, ...] = ()
     # Each ambiguous source wording with the sources it could name, populated only for
-    # `source_ambiguous`, and the series code with the sources holding it for
+    # `source_ambiguous`, and the publisher code with the sources that list it for
     # `source_code_ambiguous`.
     ambiguous_sources: tuple[AmbiguousSource, ...] = ()
     # The refusal a `source_code_*` outcome rests on, whose cause, sources and shared codes
@@ -214,8 +214,8 @@ class RegionResult:
     # Entity names that resolved to exactly one graph node, with that node's dcid,
     # populated only for `entity_ambiguous`. Each of the part's options pins them.
     resolved_entity_dcids: Mapping[str, str] = field(default_factory=dict)
-    # Whether a no-data outcome did not find any measure in the part's words: shape derivation found
-    # no shape (`phase_intake`), or the bind, or the source scope before it, declined every
+    # Whether no measure matched the part's words: shape derivation came back empty
+    # (`phase_intake`), or the binder or source scope declined every
     # shape recall offered (`phase_rank_bind._declined_terminal`, `_refusal_before_bind`).
     # `_refusal_before_bind` sets it on a `variable_not_resolved` refusal alone. Entity checks,
     # the admission prune, readings refused on their roles, form or codes, a binder fault, a
@@ -225,7 +225,7 @@ class RegionResult:
     # Whether the part, on a text naming sources alone (`ResolveState.sources_alone`), rests
     # only on measures the request's words for its tables do not name
     # (`phase_election.elected_measure_unnamed`), whatever its outcome: "Kenya census"
-    # elects the population count as the closest measure the data hold. A result with specs
+    # elects the population count as the closest available measure. A result with specs
     # rests on them, so one reading the words name clears it; a refusal rests on the
     # election its pass settled or the stand-in it adopted. The entry door reads it with
     # `no_measure_matched` to answer such a text as a catalogue question
@@ -261,17 +261,17 @@ class RegionResult:
     # The entry door uses them to retain or drop `QUERY_QUALIFIER_DROPPED` warnings
     # across the request.
     admitted_qualifier_phrases: frozenset[str] = frozenset()
-    # The phrases the request asked to leave out that every answer of this region leaves out
+    # Requested exclusions that every answer of this region applies
     # (`requirements.Judgement.met_exclusions`), as the request wrote them. The entry door
     # drops a phrase's warning on the parts whose regions contain it.
     met_exclusions: frozenset[str] = frozenset()
     # The raw-text door's request-wide `QUERY_QUALIFIER_DROPPED` warnings whose phrase this
     # region leaves unapplied (`raw_text._ExtractionPrep.onto`). The envelope states such a
     # warning only while no region admits its phrase. The part's departures read these
-    # beside its own and the envelope's warnings, so a phrase a sibling part applied still
+    # alongside region and envelope warnings, so a phrase a sibling part applied still
     # departs on this one. No part states them.
     unapplied_qualifier_warnings: tuple[Warning, ...] = ()
-    # The flow axes those every-member phrases ask for ("all donors" asks the origin),
+    # The flow axes those every-member phrases name (`"all donors"` names the origin),
     # which the part's assumptions read as asked (`render.assumptions.assumptions_for`).
     # Outside the identity and its hash. Same-shape merges union the sets.
     every_member_axes: frozenset[RoleAxis] = frozenset()
@@ -295,9 +295,9 @@ class RegionResult:
     # The denominator the question named and the one the flagged match divides by, set on a
     # `denominator_not_available` refusal after election. `None` on every other outcome.
     denominator: NoDataDenominator | None = None
-    # The `year_unavailable` fact of an answer holding data at the place but none in the
-    # years asked (`departures.window_gap_fact`). It has the years asked and the span the
-    # series runs. No warning discloses it, so it rides outside `departure_facts`.
+    # The `year_unavailable` fact for data available at the place outside the requested
+    # years (`departures.window_gap_fact`). It records the requested and available spans.
+    # It sits outside `departure_facts` because it has no associated warning.
     window_gap_fact: DepartureFact | None = None
     # The departures of a definite answer that no warning discloses: the direction it reads
     # a place named without one on, the one direction that contains data
@@ -319,14 +319,14 @@ class RegionResult:
     # first, then its rivals in menu order. Assembly keeps the specs' order either way.
     candidate_ordering_override: Ordering | None = None
     # The assumptions a dataset resubmit identity entry echoed back
-    # (`ResubmitIdentityEntry.assumptions`). Its definite part states those that still hold
+    # (`ResubmitIdentityEntry.assumptions`). A definite part restates assumptions that still apply
     # (`render.assumptions.assumptions_for`). None when the entry echoes none and on every
     # other door.
     assumption_echo: tuple[Assumption, ...] | None = None
     # The measure-axis values the request named, as (axis, value dcid) pairs: those the
     # question's words name (`ResolveState.measure_query_matches`) and those the stated or
     # included measure-basis entry binds (`engine.asked.basis_values`). The part's `asked`
-    # reads each value its identity holds as named or elected against them
+    # classifies each identity value against them as named or elected
     # (`engine.asked.part_asked`), each part from its region's set, a part a same-shape
     # merge serves included. Outside the identity and its hash. Empty on the
     # dataset_resubmit door, whose part reads every posted value as named
@@ -387,7 +387,7 @@ class RegionResult:
     # Empty on a refusal, which states no note.
     noted_words: tuple[str, ...] = ()
     noted_warnings: tuple[Warning, ...] = ()
-    # The parties each whole population a text of the part names ("all donors"), by the
+    # The parties in each whole population the part names (`"all donors"`), by the
     # text (`ResolveState.whole_named`), which its `asked.question` records. Empty on the
     # dataset_resubmit door.
     whole_named: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
@@ -462,7 +462,7 @@ class RegionResult:
     # placeholders, and on resubmit identity, candidate and placeholder regions.
     parsed_form: ParsedPart | None = None
     # Whether the pass that produced this result may have waited on the binder's answer:
-    # False only where the terminal came from the door's source and series-code refusals
+    # False only where the terminal came from the door's source and publisher-code refusals
     # (`source_refusal_result`, `source_code_refusal_result`, `empty_scope_result`) or from a
     # phase that runs before the first binder call (`pipeline._BINDER_FREE_PHASES`). Such a
     # refusal is decided by reads, so its parsed form resolves to it again with no model call
@@ -503,7 +503,7 @@ class RegionResult:
     # merges combine all members' values and undeclared counts. Empty when no
     # definite member declares an open constraint.
     open_axis_facts: tuple[OpenAxisFact, ...] = ()
-    # What this region's slot menus were counted from: per counted slot, the series a
+    # For each counted slot menu, the observation groups a
     # binding of each option would serve (`option_coverage.option_axis_facts`).
     # A same-shape merge counts the merged menus from the union of these. Empty when no
     # menu was counted.
@@ -553,11 +553,11 @@ class RegionResult:
     # was built without a deadline.
     reads_deadline: float | None = None
     # The departure facts raised beside this region's warnings, each under its warning's
-    # key (`departures.FactsByWarning`). Part assembly keeps those whose warning the part
-    # still holds, so a fact here whose warning was dropped reaches no part.
+    # key (`departures.FactsByWarning`). Part assembly keeps a fact only if it keeps
+    # the warning.
     departure_facts: FactsByWarning = field(default_factory=dict)
     # The request's words for each name the answer states. They cover each entity name
-    # extraction gave ("EU institutions" for "European Union"), where the raw-text door holds
+    # extraction gave ("EU institutions" for "European Union") when the raw-text door supplies
     # them (`with_entity_words`), and each group the answer labels as the graph does, under
     # the name the request gave it (`place_roles.group_request_names`). The part's departures
     # and no-data frame quote a name in these words. A name absent here is quoted as given.
@@ -684,7 +684,7 @@ def source_code_refusal_result(
     warnings: tuple[Warning, ...] = (),
     llm_usage: dict | None = None,
 ) -> RegionResult:
-    """The no-data result of a part whose series code names no `StatVar` it can answer from
+    """The no-data result of a part whose publisher code names no `StatVar` it can answer from
     (`source_code.SourceCodeRefusal`): the code is the outcome's source term, and an
     ambiguous code's sources are its candidates."""
     ambiguous = (
@@ -740,7 +740,7 @@ def with_runnable_operations(region: RegionResult, operations: Sequence[Operatio
     twin elects the twin, whose answer declares the role and keeps the operation, and its
     identity states the axis in `open_roles`. The operation is unrunnable on a role-bearing
     answer that declares no role on that axis (`RegionResult.answered_roles`): a
-    recipient-only family has one series per recipient, so a rank over creditors has
+    recipient-only family breaks down by recipient, so a rank over creditors has
     nothing to rank. The operation leaves the part, and the part warns
     `query_qualifier_dropped`, recording a `breakdown_not_applied` departure under that
     warning. A subject-only answer, and a result that answers nothing,
@@ -775,19 +775,18 @@ def with_runnable_operations(region: RegionResult, operations: Sequence[Operatio
 
 def with_dropped_open_roles(region: RegionResult, open_axes: Collection[RoleAxis]) -> RegionResult:
     """Return `region` warning `query_qualifier_dropped` for each of `open_axes`, the part's
-    own open roles and the sides a whole population it asks member by member opens
+    open roles and the sides opened by a whole population requested member by member
     (`RegionResult.listed_axes`), that its answer drops.
 
     A place the part names without `role_text` takes the axis place binding gives it, and a
     bound axis wins over an open one (`place_roles.PlaceRoles.open_axes`), so the answer
-    has that place's series where every member was asked for. A role-bearing answer that
+    has data for that place in place of the requested breakdown. A role-bearing answer that
     declares no role on an open axis (`RegionResult.answered_roles`) is the total over it,
     as for an operation over that axis (`with_runnable_operations`): the part warns and
     records a `breakdown_not_applied` departure, once per axis, so an axis a dropped
     operation already departs on raises nothing more. A subject-only answer, and a result
     that answers nothing, warn only for a bound axis. An axis every Spec binding it reads as
-    a group's members (`_reads_members`) drops nothing, since the answer has each member's
-    series, so it warns nothing.
+    a group's members (`_reads_members`) delivers the requested breakdown without a warning.
     """
     bound = {key for spec in region.specs for key in spec.definition.identity.entities}
     bound_alone = {
@@ -818,8 +817,8 @@ def with_dropped_open_roles(region: RegionResult, open_axes: Collection[RoleAxis
 
 
 def _reads_members(spec: Spec, role: str) -> bool:
-    """Whether `spec` binds `role` as a named group's members (`EntityGroup`), one series per
-    member. A group read as its published total or its whole population answers one series."""
+    """Whether `spec` binds `role` as a named group's members (`EntityGroup`) and serves
+    each member separately. A published total or whole population serves an aggregate."""
     group = (spec.resolved.entity_groups or {}).get(role)
     return group is not None and group.total is None and not group.whole_of
 
@@ -832,7 +831,7 @@ def every_member_phrases(
     answer meets, each mapped to that axis.
 
     A role-bearing answer (`RegionResult.answered_roles`) that binds no entity on the axis
-    has every member on it: one series per member where it declares a role there, and
+    covers every member on it: a breakdown where it declares a role there, and
     the total over them where it declares none. An "all" phrase is met by either. An
     "each" or "every" phrase asks for the breakdown (`role_text.every_member_breakdown`),
     so only an answer declaring a role on the axis meets it, as for an open role
@@ -887,7 +886,7 @@ def _undeclared_open_role_warning(axis: RoleAxis) -> Warning:
 
 
 def with_departure_facts(region: RegionResult, facts: FactsByWarning) -> RegionResult:
-    """Return `region` also holding `facts`, the departures raised beside warnings that
+    """Return `region` with `facts`, the departures raised beside warnings that
     reach its part from outside it, such as the envelope's. Where both raised a fact beside
     one warning, the region's fact wins, since it was raised beside the binding it names."""
     if not facts:
@@ -914,7 +913,7 @@ def with_entity_words(
     *,
     surfaces: Mapping[str, str] = NO_ENTITY_WORDS,
 ) -> RegionResult:
-    """Return `region` holding `words`, the request's words for each entity name
+    """Return `region` with `words`, the request's words for each entity name
     (`RegionResult.entity_words`), and `surfaces`, the words resolution read beside each name
     (`RegionResult.entity_surfaces`). A group label `region` already maps to the request's
     name for the group maps on to that name's words."""

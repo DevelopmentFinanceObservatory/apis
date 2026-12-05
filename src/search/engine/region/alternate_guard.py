@@ -12,12 +12,12 @@ stands:
   elected reading serves the rule or is of another class.
 - specialisation: the alternate has a value on an axis the elected reading leaves open,
   and the query named nothing the alternate honours.
-- concept: both hold values on a concept axis and the alternate's lies outside the
+- concept: both have values on a concept axis and the alternate's lies outside the
   elected reading's.
 - default: the alternate's price basis ranks below the elected one's in the declared
   order, the query named none, and the elected shape has data.
 
-`inadmissible_reason` applies them in that order, after the equivalent-series twin
+`inadmissible_reason` applies them in that order, after the registry twin
 exemption, which a twin failing the normalisation pin does not get, and before the
 cross-population check, behind every entry point: nominated alternates
 (`inadmissible_alternates`), availability substitutes, re-election siblings and candidate
@@ -28,8 +28,6 @@ registry twin is offered through its twin members (`offered_alternates`), and an
 alternate whole. An `AlternateJudge` has one elected reading under one leg's pins, and
 every caller judging several sets of alternates under them reuses one.
 
-This module depends on ``ShapeDraft``, the equivalent-series registry, the measure index
-and the retrieval layer's bound-value and member-fact readers.
 """
 
 from __future__ import annotations
@@ -99,7 +97,7 @@ _MEASURED_PROPERTY_AXIS = "measuredProperty"
 _CAMEL_BOUNDARY_RE = re.compile(r"(?<=[a-z])(?=[A-Z])")
 
 # The constraint properties that state a place of residence, in the SDG and Data Commons
-# vocabularies, and the residence words a query, a label or a value name holds.
+# vocabularies, and residence words found in queries, labels and value names.
 _RESIDENCE_PROPERTIES = ("sdg_urbanisation", "placeOfResidenceClassification")
 _RESIDENCE_TOKEN_RE = re.compile(r"\b(?:rural|urban)\b")
 
@@ -178,8 +176,8 @@ def _price_basis_words(text: str) -> set[str]:
     return kept
 
 
-# Keyed on the qualifier rows' text, so the cache has no index object. A release swap that changes the labels adds an entry, and two entries hold
-# the served vocabulary and the one it replaced.
+# Key by qualifier text so the cache retains no index object. If a release changes the
+# labels, the two entries can cache both vocabularies.
 @functools.lru_cache(maxsize=2)
 def _price_basis_vocabulary_of(
     qualifier_texts: tuple[tuple[str, tuple[str, ...]], ...],
@@ -253,14 +251,14 @@ class QueryPins:
     reading's members have the property at a fixed value. The request names them, so a
     member with a value that applies one of those drafted on a property
     (`bound_values.applies_one_of`, the rule the ledger judges it by) is admitted on that
-    property, and one holding any other value there or none is pinned out, whatever the elected reading holds and whichever family
-    the alternate measures. `unread_price_basis` and
+    property. Refuse a member with a different value or no value there, regardless of
+    the elected reading's value or the alternate's family. `unread_price_basis` and
     `elected_has_data` gate the default operation. `denominator_kinds` classifies the
     `StatVar` denominators of the shapes judged (`normalisation_class`), and
     `named_denominator` is the denominator the question names, as the quantity read chose
     it, `None` when it names none or no bind has run. `open_axes` are the measure axes the
-    question leaves open for the elected reading (`status_rule.open_axes`), the status
-    rule's own: a stat-type difference, or a price basis ranked below the elected one, is
+    question leaves open for the elected reading (`status_rule.open_axes`): a stat-type
+    difference, or a price basis ranked below the elected one, is
     refused only on a closed axis. Every axis is closed by default.
     """
 
@@ -368,7 +366,7 @@ def _registry_twins(
     elected reading, each with that cluster.
 
     Members are compared one each, because a shape may include members outside the
-    cluster. Nominal GDP's shape holds sector value added beside GDP. Both member sets are
+    cluster. Nominal GDP's shape includes sector value added beside GDP. Both member sets are
     intersected with the registry first, so a reading outside it, such as any CRS flow,
     does not cost any lookup. The downstream diversion applies its corroboration gate.
     """
@@ -426,7 +424,7 @@ def _label_residence(label: str) -> frozenset[str]:
 def _read_member(
     dcid: str, facts: MemberFacts, label: str, value_labels: Mapping[str, str]
 ) -> _Member:
-    """Read a member. A member with no constraint arcs, such as a World Bank code series
+    """Read a member. A member with no constraint arcs, such as a World Bank variable
     whose code includes the slice, takes its residence from `label`. Any other takes it from
     the labels `value_labels` gives its residence values, or from the values' dcids."""
     constraints = facts.read_constraints()
@@ -485,9 +483,8 @@ class DerivedReading:
 
 
 def _selects_no_member(reading: DerivedReading) -> str:
-    """The reason an alternate whose own bindings select no member of its shape is refused
-    (`AlternateJudge.selected_members`). A question electing it would bind nothing the
-    shape's members hold together, so it does not offer any series."""
+    """Explain why no member of the alternate satisfies its bindings together
+    (`AlternateJudge.selected_members`)."""
     bound = sorted(bound_values_from_bindings(reading.bindings))
     axis = bound[0] if bound else "members"
     return f"pin:{axis}: the alternate's own bindings select no member of its shape"
@@ -518,8 +515,8 @@ class AlternateJudge:
     judge lives.
 
     `derive` gives an alternate's reading (`DerivedReading`), the reason a question
-    electing it would refuse or drop it, which refuses it, or `None` for a shape its caller
-    holds off the menu. The per-member axes of an alternate with a reading are judged on the
+    electing it would refuse or drop it, which refuses it, or `None` for a shape the caller
+    excludes from the menu. The per-member axes of an alternate with a reading are judged on the
     members its bindings select, and a property counts as named where its bindings name it.
     Without one, they are judged on the members `_serving_query` selects, and a property
     counts as named where the leg's bindings name it (`named`). Either way the alternate
@@ -567,7 +564,7 @@ class AlternateJudge:
         )
         self.normalisation = normalisation_class(elected, kinds=pins.denominator_kinds)
         # Whether the elected shape serves the query's quantity by the materialise gate's
-        # rule. When it does, an alternate is held to the request alone; when not, an
+        # rule. When it does, judge an alternate against the request alone. Otherwise an
         # alternate of the elected class is no further from the request than the election,
         # and the gate refuses any answer that rests on such readings alone.
         self.elected_serves = serves_quantity(
@@ -668,9 +665,9 @@ class AlternateJudge:
         claim resting on a recall sample reads open, as the walk reads it until it confirms
         the claim (`phase_election.without_sampled_claims`, `candidates.walk_alternate`).
 
-        On a population short of the whole family a bound value no member read holds reads
-        open too (`bind.missing_value_reads_open`), since a member the read missed may hold
-        it, and a population none of whose members has the bound values together selects
+        On an incomplete family, treat a bound value as open if none of the known
+        members includes it (`bind.missing_value_reads_open`). If none of the known members
+        has every bound value together, select
         every member read: the walk settles which members the bindings select. A shape with
         no member facts reads as one stand-in, which no per-member axis refuses, as in
         `members`. A whole population none of whose members has the bound values together
@@ -750,7 +747,7 @@ class AlternateJudge:
         members decide."""
         quantity = self._quantity_refusal(alternate)
         # A twin that serves the quantity passes for diversion through its twin members
-        # alone, so its representative and its offered series are the registered encoding of
+        # alone, so the representative and offered members use the registered encoding of
         # the elected reading.
         twins = _registry_twins(self.served_dcids, alternate)
         if twins and quantity is None:
@@ -965,8 +962,8 @@ class AlternateJudge:
         self, member: _Member, prop: str, *, named: frozenset[str]
     ) -> _Refusal | None:
         """Refuse a member's value on `prop`: outside the values the query names on a reading
-        property, outside the elected reading's values on a property it holds (`concept`),
-        and on a property it leaves open that `named` does not hold (`specialisation`)."""
+        property, outside the elected reading's values on a property it binds (`concept`),
+        or on an open property absent from `named` (`specialisation`)."""
         value = member.constraints.get(prop)
         elected_values = self.values.get(prop, frozenset())
         if prop in self._reading_properties:
@@ -999,7 +996,7 @@ class AlternateJudge:
     def offered(self, alternate: ShapeDraft) -> ShapeDraft:
         """The members a registry twin of the elected reading is offered through: its twin
         members among every member it stands for (`shape_population_arcs`), those whose
-        constraint map equals one a member of the elected reading holds first, then member
+        constraint map matches one from the elected reading first, then member
         order, standing for them alone (`narrowed_to`). A twin the index includes is offered
         whole, as is one with no member facts and one spanning a ratio family's classes
         (`spans_ratio_twins`), whose walk elects its class
@@ -1075,7 +1072,7 @@ def inadmissible_reason(pins: QueryPins, elected: ShapeDraft, alternate: ShapeDr
     `concept:<axis>`, `default:qualifier` or `cross_population`, where `<axis>` is
     `normalisation`, `qualifier`, `statType`, `residence` (read from a label), a
     constraint property dcid, or `members` where an alternate's bindings bind no value
-    and select no member. A registered equivalent-series twin passes for diversion.
+    and select no member. A registered twin passes for diversion.
     """
     return AlternateJudge(pins, elected).verdict(alternate).reason
 
@@ -1107,7 +1104,7 @@ def offered_alternates(
     pins: QueryPins, elected: ShapeDraft, alternates: Mapping[int, ShapeDraft]
 ) -> dict[int, ShapeDraft]:
     """Return each alternate as it is offered, by index (`AlternateJudge.offered`): a
-    registry twin narrowed to its twin members, those whose constraint map equals one the
-    elected reading holds first, and any other alternate whole."""
+    registry twin narrowed to its twin members, with constraint maps matching the elected
+    reading first. Return other alternates whole."""
     judge = AlternateJudge(pins, elected)
     return {index: judge.offered(alternate) for index, alternate in alternates.items()}
