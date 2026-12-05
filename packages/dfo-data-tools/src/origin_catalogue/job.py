@@ -2,7 +2,7 @@
 
 A run:
 
-1. skips while `IngestionLock` is held, after checking that the identity
+1. skips while `IngestionLock` is active, after checking that the identity
    the last unlocked run saw is published.
 2. computes the build identity from the registry file's hash, the import
    key's stamp (`artifact_publication.jobs.ImportKey`, over the newest
@@ -27,8 +27,8 @@ A run:
    enumeration code hash, registry hash, admitted base provenance set, DFO
    provenance set, ISO week) is unchanged, and builds them with
    `origin_catalogue.enumerate.build_base_tables` otherwise. The base arc
-   table, and the subjects of our resolver index the published build holds
-   absent, are read again when `BASE_ARC_MODULES`' code hash differs from
+   table, and the subjects of our resolver index the published build records
+   as absent, are read again when `BASE_ARC_MODULES`' code hash differs from
    the published build's, while the other tables are reused;
 7. reads the arc tables (`origin_catalogue.arc_reads`): every DFO
    variable's arcs from Spanner's `Edge` and `Node` through BigQuery, the
@@ -63,15 +63,14 @@ A run:
    code hash, registry hash, ISO week) is unchanged and that build read them
    from the UN, and enumerated otherwise. When a UN read fails or the
    enumeration is incomplete (a read that stops advancing, a variable count
-   that differs from the UN deployment's own, a variable naming no indicator,
-   a topic answering no arcs, a topic tree yielding no topic, tables that do
-   not hold together),
+   that differs from the UN deployment's count, a variable naming no indicator,
+   a topic answering no arcs, a topic tree yielding no topic, inconsistent tables),
    the build reuses the published build's UN rows and their facts,
    refused places and UN tables as a single stage and records it in the
-   manifest, so a UN outage delays no DFO or base update and no build holds
+   manifest, so a UN outage delays no DFO or base update and no build includes
    a partial UN table. With
    no published build to reuse, it fails. A UN row the checks reject,
-   an excluded indicator the agency does not hold and a reused table that
+   an excluded indicator absent from the agency and a reused table that
    disagrees with the registry on excluded indicator or agencies refuse the
    build, as any refusal does;
 10. derives the superseded variable table (`origin_catalogue.successors`)
@@ -108,7 +107,7 @@ to `UN_GRAPH_BASE_URL` without its `/core/api`. `DATASETS_GRAPH_TOKEN` is option
 `ORIGIN_CATALOGUE_CYCLE_SECONDS` to 900 and `ORIGIN_CATALOGUE_MAX_RESIDENT_BYTES`, the
 serving loader's budget, to `artifact.DEFAULT_MAX_RESIDENT_BYTES`. `--local-dir PATH` publishes
 under a local directory in place of `ORIGIN_CATALOGUE_URI`. `--carry-un-from
-DIR` carries the UN stage of the build directory `DIR`, of any format and
+DIR` reuses the UN stage of the build directory `DIR`, of any format and
 any ISO week, into the build in place of reading the UN deployment, and is
 refused unless the build publishes under a `file://` URI.
 """
@@ -603,7 +602,7 @@ def base_tables_key(
     tables are reused from one build to the next: every input the base-table build reads
     besides the graph, which the weekly rebuild refreshes. DFO's provenance
     ids are among them, since pass 2 withholds no variable on a DFO facet;
-    DFO's variables and rows are not, so an ingestion that adds no provenance
+    DFO's variables and rows are not, so an ingestion with no new provenance
     reuses the tables. The code of `ENUMERATION_MODULES` is among
     them, so a fix to enumeration rebuilds them."""
     return identity_key(
@@ -665,7 +664,7 @@ def _published_base_tables_key(manifest: CatalogueManifest, tables: CatalogueTab
 
 @dataclass(frozen=True, slots=True)
 class DfoHoldings:
-    """What our Spanner holds: every provenance with observations, every
+    """The data available in our Spanner instance: every provenance with observations, every
     variable with observations, and the count of distinct (variable,
     provenance) pairs."""
 
@@ -805,7 +804,7 @@ def _title(
     provenance: str, arcs: Arcs | None, dataset: DatasetRef | None, parents: _ArcsByDcid
 ) -> str:
     """A provenance's display name, by the chain datasets citations use: its
-    parent Dataset's name, else its own, else its dcid. A Provenance's own
+    parent Dataset's name, else the provenance's name, else its dcid. A Provenance's
     `name` is usually an import slug (`GeoBoundaries_Jordan`)."""
     return (
         (node_label(parents.get(dataset.ref), dataset.ref) if dataset is not None else None)
@@ -1397,7 +1396,7 @@ def _read_published(root: str) -> tuple[CataloguePointer | None, str | None]:
 @dataclass(frozen=True, slots=True)
 class _CarriedUn:
     """The published build's UN rows, the card facts and documentation facts
-    it holds for their entries, its refused places, a reader of its UN
+    for their entries, its refused places, a reader of its UN
     tables, their `un_mirror_key` (`None` when that build reused them from an earlier build), and the build that last read them from the UN deployment."""
 
     rows: Mapping[str, ProvenanceRow]
@@ -1508,7 +1507,7 @@ class _CarriedUn:
 class _CarriedArcs:
     """What a build takes from the published arc tables: the base arc table
     (`base`), the subjects of our resolver index the `dfo` table has
-    empty (`absent`), which `held_by_mixer` found the mixer does not hold,
+    empty (`absent`), which `held_by_mixer` found absent from the mixer,
     and the `walk` table with the labels of the nodes only it names
     (`walk_labels`)."""
 
@@ -1663,9 +1662,9 @@ def _track_stale(
 
 
 def _track_stale_under_lock(settings: JobSettings, *, clock: Callable[[], float]) -> None:
-    """`_track_stale` for a run that finds `IngestionLock` held. The
+    """`_track_stale` for a run that finds an active `IngestionLock`. The
     import key moves during a load, so the run checks the identity the
-    last unlocked run saw in place of its own, and a lock held past a cycle
+    last unlocked run saw, and a lock active past a cycle
     with that identity unpublished still logs `origin_catalogue_publish_stale`."""
     root = format_root(settings.artifact_uri)
     pending = tracked_stamp(root, state_file=_STATE_FILE)
@@ -1762,7 +1761,7 @@ def _un_stage_or_carried(
 
 def _carried_from_build(build_uri: str) -> tuple[_CarriedUn, str]:
     """The UN stage of the build directory at `build_uri`, of any format,
-    with the UN facts it holds (`read_build_un_tables`), to reuse as a single stage, and the reason the manifest records for it: the build id and
+    with its UN facts (`read_build_un_tables`), to reuse as a single stage, and the reason the manifest records for it: the build id and
     format, without the local path, which means nothing beside
     the published build. Neither the build's format nor its ISO week is
     checked, so a local build can reuse UN tables without reading the UN

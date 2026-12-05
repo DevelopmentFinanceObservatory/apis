@@ -12,8 +12,8 @@ the release id and read time from the manifest when it opens the index.
 
 The parties block needs each provider's and recipient's type, name and OECD provider codes
 (`dacCode`). DFO's Spanner has the type and name for organisations but not for the countries
-of the base Data Commons graph, which it holds as placeholder `Node` rows (types `Thing` or
-`Country`, the dcid as name) or not at all. A party is release-had only when `edges` includes
+of the base Data Commons graph, which it represents as placeholder `Node` rows (types `Thing` or
+`Country`, the dcid as name) or not at all. A party is present in the release only when `edges` includes
 its `typeOf` and `name` arcs, and its provider codes are then the `dacCode` edges it has, if any.
 The builder reads every other party (`base_party_ids`) from the mixer once, with its `typeOf`,
 `name`, `dacCode` and `parentEntity` arcs and every `parentEntity` ancestor's
@@ -341,7 +341,7 @@ def _without_withheld(platform: PlatformParts, withheld: Withheld) -> PlatformPa
 
 
 def base_party_ids(inputs: DfoInputs) -> tuple[str, ...]:
-    """The parties of the declared and listed datasets the release does not hold, sorted. These
+    """The parties of the declared and listed datasets absent from the release, sorted. These
     are the ids `read_base_parties` reads."""
     parties = _parties(inputs, _party_datasets(inputs.declarations))
     return tuple(party for party in sorted(parties) if not _release_held(inputs.reader, party))
@@ -550,7 +550,7 @@ def _party_datasets(declarations: Declarations) -> set[str]:
 def _release_held(reader: ReleaseGraphReader, party: str) -> bool:
     """Whether `edges` includes the `typeOf` and `name` arcs of `party`. A placeholder `Node`
     row's types and name are not the party's. The mixer answers those parties from the base
-    graph. A release-held party does not need any `dacCode` edge: `export_parties` reads one where the
+    graph. A party in the release does not need any `dacCode` edge: `export_parties` reads one where the
     release has it and no provider code where it has none."""
     return all(reader.asserts(party, prop) for prop in _PARTY_PROPERTIES)
 
@@ -646,7 +646,7 @@ def _member_series(
 
 
 def _dictionary(column: pa.ChunkedArray) -> pa.DictionaryArray:
-    """`column` as one dictionary array, its chunks on one dictionary, whose dictionary holds
+    """`column` as one dictionary array, its chunks on one dictionary, whose dictionary contains
     each value once and no null, and whose indices are signed. A column that arrives otherwise
     is decoded and encoded again, so a code identifies one string for any indicator table. A conformed
     part already has this form and is not decoded."""
@@ -694,7 +694,7 @@ def _variable_facets(
 ]:
     """Each variable of `series` with its sorted provenances, with the units of its facets
     under each provenance (a facet with no unit gives `None`), from its indicator's facets
-    (`facets`, whose provenances `facet_provenances` holds by facet), grouping `series` once,
+    (`facets`, whose provenances `facet_provenances` maps by facet), grouping `series` once,
     and the `(place, unit)` pairs of each variable's indicator (`PlaceUnits`), grouped for a
     variable when it is first asked for.
 
@@ -826,14 +826,14 @@ class ReleaseGraphReader:
     """`code_index.export.ExportReader` over the `edges` and `nodes` parts, answering as the
     mixer's `/v2/node` reads do after `dc_graph.visible_arcs.visible_mask`.
 
-    A node is held when it has an edge or its `Node` row includes a name, value or types. A
+    A node counts as present when it has an edge or its `Node` row includes a name, value or types. A
     target answers as `visible_arcs.mixer_target` names it. A node whose `typeOf` or `name` has
     no edge answers from its `Node` row's types or name, as the mixer does for the nodes DFO
     authors. Values come distinct and sorted. Raises `PlatformRefusal` with code
     `dangling_edge` for an edge whose subject or object has no `nodes` row.
 
     It is also the `statvar_members.types.MemberArcReader` a member walk reads for a family the
-    release holds (`graph_release.origin.ReleaseOrigin.reader`). Reads are in memory, so the
+    release contains (`graph_release.origin.ReleaseOrigin.reader`). Reads are in memory, so the
     walk's `deadline` and `individual_probe_budget` are accepted and ignored.
     """
 
@@ -982,7 +982,7 @@ class ReleaseGraphReader:
 
 
 class _PartyReader:
-    """The reader `export_parties` reads: the release for a party it holds (`_release_held`),
+    """The reader `export_parties` reads: the release for a party marked present (`_release_held`),
     the stored `base_parties` answer for any other."""
 
     def __init__(self, release: ReleaseGraphReader, *, base: Mapping[str, dict | None]) -> None:

@@ -4,18 +4,18 @@ A build has three tables of arcs, each mapping a node to its arcs as shared
 `UnArc` rows, the shape the UN tables use:
 
 - `dfo`: every DFO variable the build lists in `dfo_variables` whose node
-  is DFO's, and, held empty, every other subject of our resolver index the
+  is DFO's, and an empty entry for every other subject of our resolver index the
   graph has no node for.
 - `base`: every base variable it lists in `base_variables`, every DFO
   variable whose node is base Data Commons', such as `Count_Person`, and
   every base node a resolver index names that admission can admit.
 - `schema`: the nodes outside both lists that a stored node's arcs depend on:
-  a `measurementDenominator` `StatVar` neither list holds, each role property
+  a `measurementDenominator` `StatVar` absent from both lists, each role property
   with its `rangeIncludes`, and each type they range over with its
   `subClassOf` chain.
 
 A fourth table, `walk`, has the subjects of the member walk's largest base
-families that none of the three holds, withheld variables included, with the
+families absent from all three, withheld variables included, with the
 `measurementDenominator` statistical variables their arcs name
 (`origin_catalogue.walk_table`). It stays apart from the three: `ArcTables.arcs`
 reads only them, so the family summaries, `Catalogue.held_arcs` and every
@@ -23,7 +23,7 @@ reader of a listed variable see the same tables with or without it.
 `WalkPages` has the ordered first page of each of those families' reverse
 reads.
 
-A stored node with no arcs is held and empty: the graph has no node for it, a
+A node with no arcs has an empty entry: the graph has no node for it, a
 confirmed absence. A node none of the tables has is out of their scope and
 reads from the graph.
 
@@ -86,7 +86,7 @@ class ArcTables:
     Both are derived on construction and counted in the tables' resident
     size.
 
-    Construction refuses a node held by two tables, a `DENOMINATOR_PROPERTY`
+    Construction refuses a node listed in two tables, a `DENOMINATOR_PROPERTY`
     target no table has, a `SCHEMA_CLOSED_PROPERTIES` target of a schema
     node no table has, and `labels` that leave out a node an arc names or
     label one no arc names. A `DENOMINATOR_PROPERTY` target of a `dfo`,
@@ -162,8 +162,8 @@ class ArcTables:
         object.__setattr__(self, "walk_targets", walk_targets)
 
     def arcs(self, dcid: str) -> tuple[UnArc, ...] | None:
-        """`dcid`'s arcs, empty for a node held and empty, `None` for one
-        `dfo`, `base` and `schema` do not hold. The `walk` table is read by
+        """The arcs for `dcid`, empty when a table records the node as absent. Return
+        `None` when the node has no entry in `dfo`, `base` or `schema`. The `walk` table is read by
         `walk_arcs` alone."""
         for table in (self.dfo, self.base, self.schema):
             arcs = table.get(dcid)
@@ -172,8 +172,8 @@ class ArcTables:
         return None
 
     def walk_arcs(self, dcid: str) -> tuple[UnArc, ...] | None:
-        """`dcid`'s arcs from the `walk` table, empty for a node held and
-        empty, `None` for one it does not hold."""
+        """The arcs for `dcid` from `walk`, empty for an empty entry and `None`
+        for a node without an entry."""
         return self.walk.get(dcid)
 
 
@@ -226,7 +226,7 @@ class ArcTablesBuilder:
         self._tables[table][self.string(node)] = tuple(rows)
 
     def add_rows(self, table: ArcTableName, node: str, rows: Iterable[UnArc]) -> None:
-        """Has `node` in `table` with `rows`, rows an earlier build holds,
+        """Has `node` in `table` with `rows`, rows from an earlier build,
         taken as they are and shared with equal rows."""
         self._tables[table][self.string(node)] = tuple(
             self._arcs.setdefault(arc, arc) for arc in rows
@@ -242,7 +242,7 @@ class ArcTablesBuilder:
         return self._tables[table]
 
     def targets(self) -> list[str]:
-        """Every node an arc held so far names, sorted."""
+        """Every node named by the arcs stored so far, sorted."""
         return sorted(
             {
                 arc.dcid

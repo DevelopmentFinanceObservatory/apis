@@ -1,16 +1,16 @@
-"""Reads the `->*` arcs a build's arc tables (`origin_catalogue.arc_tables`) hold.
+"""Reads `->*` arcs for the build (`origin_catalogue.arc_tables`).
 
 - DFO arcs come from Spanner's `Edge` and `Node` tables through BigQuery
-  `EXTERNAL_QUERY` (`read_dfo_arcs`), for each variable Spanner holds
+  `EXTERNAL_QUERY` (`read_dfo_arcs`), for each variable in Spanner
   observations of and declares `typeOf StatisticalVariable`. A variable
-  Spanner holds observations of and declares no node for, such as
+  Spanner has observations for without declaring a node, such as
   `Count_Person`, is a DFO variable whose node is base Data Commons', and
   its arcs come from the base read. An `Edge` target with no `Node` row is
   a node of base Data Commons too, and takes its name and types from our
   mixer.
 - Base arcs come from our mixer's `/v2/node` `->*` read
   (`node_reads.iter_node_arcs`). A base variable the mixer answers with no
-  arcs in a read naming it alone is held empty. One a read naming several
+  arcs in a single-node read is recorded as empty. One a read naming several
   leaves out or answers empty is read again alone, and one left out of
   that read fails the build.
 - Schema arcs come from the same read, over the nodes a stored node's arcs
@@ -24,14 +24,14 @@
   dropped it, and the `dfo` table has it empty, a confirmed absence. A
   subject Spanner has `Edge` rows of reads absent only from a read naming
   it alone. One Spanner has no `Edge` row of reads absent from a read
-  naming 500, since Spanner and the batch agree. One our mixer holds is read
+  naming 500, since Spanner and the batch agree. A node present in our mixer is read
   as a base variable. A subject the
-  published build holds absent stays absent without the read when the
+  published build records as absent stays absent without the read when the
   caller includes that build's absences forward (`carried_absent`). The base side
   searches the public base Data Commons embeddings index
   (`iter_base_index`); every dcid of it, with the leaves of each topic it
   names, is read as a base variable (`resolver_base_variables`). A subject
-  of either index that admission refuses, a withheld variable Spanner holds
+  of either index that admission refuses, a withheld variable in Spanner
   no observations of, is left out of every table, since admission refuses
   it before its arcs are read and its arcs would otherwise reach the family
   summaries (`origin_catalogue.families`).
@@ -141,8 +141,8 @@ def dfo_edges_sql(connection: str) -> str:
 
 @dataclass(frozen=True, slots=True)
 class DfoArcs:
-    """The DFO variables whose arcs `read_dfo_arcs` held, and `without_node`,
-    the variables Spanner holds observations of and declares no DFO variable
+    """The DFO variables whose arcs `read_dfo_arcs` stored, and `without_node`,
+    the variables Spanner has observations for without declaring a DFO variable
     node for, whose node, and so whose arcs, are base Data Commons'.
     `base_targets` lists the targets the mixer named."""
 
@@ -159,8 +159,8 @@ def read_dfo_arcs(
     graph: ArcGraph,
     into: ArcTablesBuilder,
 ) -> DfoArcs:
-    """Holds in `into`'s `dfo` table the arcs of each variable in
-    `observed`, the variables Spanner holds observations of, that Spanner
+    """Write to `into`'s `dfo` table the arcs of each variable in
+    `observed`, the variables with observations in Spanner, that Spanner
     declares a DFO variable, from one BigQuery read (`dfo_edges_sql`) and
     one mixer read naming the targets with no `Node` row. Each target is an entity, a
     literal or a base Data Commons node by `arc_tables.spanner_wire_target`,
@@ -242,7 +242,7 @@ def schema_closure(
     read: Callable[[Sequence[str]], Mapping[str, WireArcs]],
 ) -> dict[str, WireArcs]:
     """The `->*` arcs of the nodes outside `held` that the arc tables must
-    hold for the variables whose rows are `variables`: each
+    contain for the variables whose rows are `variables`: each
     `DENOMINATOR_PROPERTY` target, each `ROLE_LIST_PROPERTY` target and
     `SUBJECT_ROLE_PROPERTY`, and, of every node so found, each
     `DENOMINATOR_PROPERTY` and `SCHEMA_CLOSED_PROPERTIES` target, until none
@@ -385,7 +385,7 @@ def held_by_mixer(
     reread_empty: bool = True,
     deadline: float | None = None,
 ) -> frozenset[str]:
-    """The nodes of `nodes` our mixer holds, those its `->typeOf` read answers
+    """The entries of `nodes` present in our mixer, those its `->typeOf` read answers
     with a type, since every node has one. Reads `_TYPE_NODES_PER_REQUEST`
     nodes a request by `iter_node_arcs`' rules: a batch can leave out or empty
     a node depending on which others share it, so a node a read naming
@@ -411,10 +411,10 @@ def held_by_mixer(
 
 @dataclass(frozen=True, slots=True)
 class CatalogueArcs:
-    """A build's arc tables, the DFO variables they hold (`dfo`), how many
+    """A build's arc tables, their DFO variables (`dfo`), how many
     base variables the build read from the mixer and how many it took from
     an earlier build, how many arc targets it read labels for, and what the
-    resolver indexes added: `index_absent`, the subjects of our index held
+    resolver indexes added: `index_absent`, the subjects of our index recorded
     empty, `index_held_by_mixer`, those read as base nodes, `index_base`,
     the base nodes drawn from the base index that the build does not list
     as variables, and `index_presence`, how many subjects of our index the
@@ -448,16 +448,15 @@ def read_catalogue_arcs(
     """The arc tables of the variables of `observed` (`read_dfo_arcs`), each
     one Spanner declares no node for in the `base` table, every variable of
     `base_variables` and every base node
-    of `resolver_index` they do not hold, and the schema nodes their arcs
+    of `resolver_index` absent from them, and the schema nodes their arcs
     depend on (`schema_closure`), with the label of every node their arcs
     name (`iter_node_labels`). A subject of our index that neither list
-    holds is read as a base node when our mixer has it (`held_by_mixer`)
-    and held empty in the `dfo` table when it does not, and one of
-    `carried_absent`, which an earlier build held empty, is held empty
+    has is read as a base node when our mixer has it (`held_by_mixer`)
+    and recorded as empty in the `dfo` table when it does not, and one of
+    `carried_absent`, which an earlier build recorded as empty, stays empty
     without the read. A subject of either index that admission refuses, one
-    of `withheld` outside `observed`, is in no table. A base node
-    `carried_base` holds keeps the rows an earlier build read, and the mixer
-    is read for the rest. Labels are read afresh each build. `deadline` is
+    of `withheld` outside `observed`, is in no table. Reuse earlier rows for base nodes in `carried_base`. Read the other base
+    nodes from the mixer. Labels are read afresh each build. `deadline` is
     an absolute `time.monotonic()` value bounding every mixer read. Raises
     `GraphReadError` when a read fails and `ArcTablesError` for tables
     breaking `ArcTables`' invariants."""

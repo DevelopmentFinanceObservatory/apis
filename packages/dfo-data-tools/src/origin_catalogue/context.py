@@ -59,7 +59,7 @@ def pinned_reads(allowed: frozenset[str] | None) -> AbstractContextManager[objec
     """Binds the bound catalogue with its source scope replaced by `allowed`, or with no
     scope when `allowed` is `None` (`Catalogue.unscoped`, `Catalogue.scoped`), for the body
     of the `with` block, whatever an outer `scoped_reads` narrowed it to, and with no unit
-    hold (`unit_held_reads`). A read under it admits what a Datasets mint pinning `allowed`
+    filter (`unit_held_reads`). A read under it admits what a Datasets mint pinning `allowed`
     admits. With `allowed` None and no catalogue bound it binds nothing, as there is no
     scope to clear. With `allowed` set and none bound it raises `CatalogueNotBound`."""
     if allowed is None and _BOUND.get() is None:
@@ -70,10 +70,10 @@ def pinned_reads(allowed: frozenset[str] | None) -> AbstractContextManager[objec
 
 @contextmanager
 def unit_held_reads(hold: UnitHold | None) -> Iterator[UnitEmptied | None]:
-    """Binds the bound catalogue holding facet admission to `hold`
+    """Bind a catalogue whose facet admission uses `hold`
     (`Catalogue.holding_unit`) for the body of the `with` block, and records there each
-    (`StatVar`, entity) pair the hold empties (`UnitEmptied`, `note_unit_emptied`), yielding
-    the record. A `scoped_reads` inside keeps the hold. A `pinned_reads` or
+    (`StatVar`, entity) pair the unit filter empties (`UnitEmptied`, `note_unit_emptied`), yielding
+    the record. A `scoped_reads` inside keeps the unit filter. A `pinned_reads` or
     `unit_lifted_reads` inside drops it. Binds nothing and yields `None` when `hold` is
     `None`."""
     if hold is None:
@@ -89,7 +89,7 @@ def unit_held_reads(hold: UnitHold | None) -> Iterator[UnitEmptied | None]:
 
 
 def unit_lifted_reads() -> AbstractContextManager[object]:
-    """Binds the bound catalogue with no unit hold (`Catalogue.holding_unit`) for the body of
+    """Binds the bound catalogue with no unit filter (`Catalogue.holding_unit`) for the body of
     the `with` block, keeping its source scope, so a read under it sees every unit the scope
     admits, as the unit menu lists them. Binds nothing when no catalogue is bound or the
     bound one has no unit."""
@@ -133,21 +133,21 @@ def current_source_scope() -> frozenset[str] | None:
 
 
 def current_unit_hold() -> UnitHold | None:
-    """The bound catalogue's unit hold (`Catalogue.unit_hold`), or `None` where it has none
+    """The bound catalogue's unit filter (`Catalogue.unit_hold`), or `None` where it has none
     or none is bound."""
     catalogue = _BOUND.get()
     return None if catalogue is None else catalogue.unit_hold
 
 
 def current_unit_hold_key() -> str | None:
-    """The bound catalogue's unit hold key (`UnitHold.key`), or `None` where it has none or
+    """The bound catalogue's unit filter key (`UnitHold.key`), or `None` where it has none or
     none is bound. A memo keyed on the source scope keys on it too."""
     hold = current_unit_hold()
     return None if hold is None else hold.key
 
 
 class UnitEmptied:
-    """The (`StatVar`, entity) pairs whose facets provenance admission kept and a unit hold
+    """The (`StatVar`, entity) pairs whose facets provenance admission kept and the unit filter
     then left with none, over one `unit_held_reads` block, in first-seen order. Reads on
     worker threads under a copied context add to the same record."""
 
@@ -164,7 +164,7 @@ class UnitEmptied:
             return tuple(self._pairs)
 
     def entities(self, stat_vars: Iterable[str]) -> frozenset[str]:
-        """The entities the hold emptied for any of `stat_vars`."""
+        """The entities the unit filter emptied for any of `stat_vars`."""
         wanted = set(stat_vars)
         with self._lock:
             return frozenset(entity for stat_var, entity in self._pairs if stat_var in wanted)
@@ -239,7 +239,7 @@ class UnBlockedPlaces:
             return UnUnserved(places=tuple(self._places), failures=tuple(self._failures))
 
     def merge(self, unserved: UnUnserved) -> None:
-        """Adds what `unserved` holds. A failure this record already has is added once."""
+        """Add the failures in `unserved`. A failure this record already has is added once."""
         with self._lock:
             self._places.update(dict.fromkeys(unserved.places))
             self._failures.extend(

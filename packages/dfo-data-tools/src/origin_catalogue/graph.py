@@ -1,6 +1,6 @@
 """A graph client over two Data Commons: our mixer and the UN System Data Commons.
 
-`OriginGraphClient` holds our `dc_graph.GraphClient`, which serves DFO and
+`OriginGraphClient` uses our `dc_graph.GraphClient`, which serves DFO and
 base Data Commons, and a UN one. It routes each read by dcid: a dcid goes to
 the UN when it starts with `undata/`, or is a UN property (`undataAge`).
 Everything else goes to our mixer. Batch methods split their dcids, read
@@ -19,7 +19,7 @@ such an indicator has no subjects. The arc tables have every DFO and base
 variable the catalogue lists and the schema nodes their arcs depend on: a
 denominator, a role property's `rangeIncludes`, and the `subClassOf` chain
 of each type in that range (`origin_catalogue.arc_tables`). A node they
-hold empty reads as absent. The topic table has our Topics' leaves.
+record empty reads as absent. The topic table has our Topics' leaves.
 
 The walk table answers the two reads a member walk of one of the largest base families
 sends (`statvar_members.enumerate`): its reverse read, by the first page stored for that
@@ -43,7 +43,7 @@ request's catalogue does not admit is dropped (`admit_facets`), and DFO's and
 base facets for one variable and place are kept alike, so the election
 (`materialise.facets.dfo_precedence`) chooses between them. A catalogue under
 a source scope (`Catalogue.scope`) drops every provenance outside it first, so
-the election runs among the provenances the request allows. A catalogue holding
+the election runs among the provenances the request allows. A catalogue with
 an indicator code's unit pin (`Catalogue.unit_hold`) then keeps only the facets the
 pin keeps at each place, and records each pair it leaves empty. Facet reads to
 our mixer send the catalogue's admitted hostnames as `filter.domains`, which
@@ -135,9 +135,9 @@ UN_DUPLICATE_LONE_NODE_READS_ENV: Final[str] = "UN_GRAPH_DUPLICATE_LONE_NODE_REA
 
 
 def duplicate_lone_node_reads_from_env(name: str) -> bool:
-    """The `GraphClient` setting `duplicate_lone_node_reads` that the environment variable
-    `name` (`DUPLICATE_LONE_NODE_READS_ENV` or `UN_DUPLICATE_LONE_NODE_READS_ENV`) holds:
-    unset, empty or `false` is off, `true` is on, and any other value raises. Every builder of
+    """Read `GraphClient.duplicate_lone_node_reads` from environment variable `name`
+    (`DUPLICATE_LONE_NODE_READS_ENV` or `UN_DUPLICATE_LONE_NODE_READS_ENV`).
+    Missing, empty or `false` disables it. `true` enables it. Other values raise. Every builder of
     a client to that backend reads it here."""
     value = os.environ.get(name, "").strip().lower()
     if value in ("", "false"):
@@ -319,7 +319,7 @@ def _table_entry(
 ) -> _HeldRows | Callable[[], dict] | None | _Unmirrored:
     """What the catalogue's tables have for a dcid's `->*` arcs, read without building its
     answer: the rows that answer it, a topic's answer to build, `None` for a dcid the tables
-    hold absent, or `_LIVE` for one they do not hold (`_table_arcs`)."""
+    record as absent, or `_LIVE` for a node without an entry (`_table_arcs`)."""
     if is_un_dcid(dcid):
         variable = catalogue.un_variable(dcid)
         if variable is not None:
@@ -350,16 +350,15 @@ def _table_arcs(catalogue: Catalogue, dcid: str) -> dict | None | _Unmirrored:
     """A dcid's `->*` arcs from the catalogue's tables, as `GraphClient.node_arcs_batch`
     returns them, read-only.
 
-    A UN variable's arcs are the ones the catalogue job copied, and a variable of an
-    excluded indicator is absent, `None`. A node the arc tables have has the arcs they hold, and
-    one held empty is absent: every DFO variable, base variable and schema node, and every node
-    a resolver index names, among them our index's subjects the graph dropped. Those answers
-    are built once per catalogue build (`Catalogue.arc_answer`). A node only the walk table
-    holds has its walk rows (`Catalogue.walk_arcs`), built on each read and kept out of that
-    memo: a member walk reads each subject once and the member caches
+    Return the copied arcs of a UN variable, or `None` for a variable of an excluded
+    indicator. The arc tables cover DFO and base variables, schema nodes, and resolver
+    index nodes, including subjects the graph dropped. An empty entry returns `None`.
+    `Catalogue.arc_answer` builds these answers once per catalogue build. For a node
+    present only in the walk table, `Catalogue.walk_arcs` builds an answer on each
+    read outside that memo: a member walk reads each subject once and the member caches
     (`statvar_members.cache`) keep the walk's page and arcs, while the `Count_Person` walk
     alone adds about 3,800 answers, enough to evict from the memo's 8,192
-    (`frozen_arcs.ARC_ANSWERS_HELD`) the held family members a bind decodes next. A topic, UN
+    (`frozen_arcs.ARC_ANSWERS_HELD`) the cached family members a bind decodes next. A topic, UN
     or ours, has its type and its leaves as `relevantVariable` targets, and nothing else: a UN
     topic its admitted leaves, ours every leaf of the topic table. `_LIVE` for a dcid the
     tables do not have."""
@@ -416,7 +415,7 @@ def _table_observation_properties(catalogue: Catalogue, dcid: str) -> tuple[str,
 
 def _node_arcs(catalogue: Catalogue, dcid: str) -> tuple[UnArc, ...] | None:
     """The arc rows the tables have for `dcid` as a node: a UN variable's or an arc
-    table's. `None` for a dcid neither holds."""
+    table's. `None` for a dcid with no entry in either."""
     if is_un_dcid(dcid):
         variable = catalogue.un_variable(dcid)
         return None if variable is None else variable.arcs
@@ -488,7 +487,7 @@ def _table_type(catalogue: Catalogue, dcid: str) -> str | _Unmirrored:
 def _table_subjects(
     catalogue: Catalogue, arcs: Sequence[tuple[str, str]], *, max_results: int
 ) -> SubjectPage | _Unmirrored:
-    """The variables holding every arc in `arcs`, pairs of property and target dcid, from
+    """The variables with every arc in `arcs`, pairs of property and target dcid, from
     the catalogue's UN tables, as `GraphClient.node_subjects` pages them.
 
     A `populationType` arc naming an indicator the tables have decides the read: every
@@ -1014,7 +1013,7 @@ class OriginGraphClient:
         """The default `stat_var` declares for `axis` on its `DEFAULT_FACET_ARCS` arc
         (`dc_graph.declared_facet_policy`), read through `node_arc_values`. A variable the
         catalogue's tables have answers with no graph request, and any other reads its
-        backend. Every DFO, base and UN variable the catalogue lists is held."""
+        backend. Every DFO, base and UN variable listed by the catalogue is known present."""
         arc = DEFAULT_FACET_ARCS.get(axis)
         if arc is None:
             return None
@@ -1135,7 +1134,7 @@ class OriginGraphClient:
         deadline: float | None = None,
         max_bytes: int | None = None,
     ) -> dict[str, tuple[str, ...]]:
-        """Per entity, in input order, the provenances holding data for a pair of one of
+        """Per entity, in input order, the provenances with data for a pair of one of
         `variables` and that entity where the catalogue admits none of the pair's facets, in
         first-occurrence order over variables. An entity where every pair with data has an
         admitted facet is absent: its data serves, so nothing is withheld there.
@@ -1143,7 +1142,7 @@ class OriginGraphClient:
         One read per backend with no domain filter, bounded by `deadline` and `max_bytes`
         (each backend's read separately). UN variables read the UN deployment, and read
         nothing with the UN origin off. A UN variable of an indicator the registry excludes is
-        admitted under no provenance, so every provenance holding data for it is named. A UN
+        admitted under no provenance, so every provenance with data for it is named. A UN
         variable the catalogue's UN tables do not have is not read. Under a source scope
         (`Catalogue.scope`) a provenance outside it is not named, since the request left it
         out and it withholds nothing."""
@@ -1217,7 +1216,7 @@ class OriginGraphClient:
         places the table lists for it, when base Data Commons also has it,
         and reads every other place live, since the table lists only base
         data. Both live reads select admitted facets, so a place whose only
-        data a non-admitted provenance holds does not count. Under a source
+        data from a non-admitted provenance does not count. Under a source
         scope (`Catalogue.scope`) every place is read live, since the variable
         table does not say which provenance has a variable where, and so is
         every place of a variable whose unit the catalogue has
@@ -1361,7 +1360,7 @@ class OriginGraphClient:
     ) -> dict[str, V]:
         """Route a batched reverse read. A UN `property` sends every distinct lead to the UN
         deployment, or answers each `disabled()` with the UN off. Any other property routes the
-        leads by dcid through `_route_many`, with `tables` answering the leads they hold."""
+        leads by dcid through `_route_many`, with `tables` answering the leads they contain."""
         if is_un_dcid(property):
             unique = list(dict.fromkeys(dcids))
             if not catalogue.un_system_enabled:
@@ -1457,7 +1456,7 @@ class OriginGraphClient:
         order. A dcid `tables` answers is read from neither backend, and one
         they answer `_OMITTED` is left out. With the UN off, UN dcids map to
         `disabled()`, or are left out when `disabled` is `None`, as the
-        backend leaves out a dcid it does not hold."""
+        backend leaves out a dcid absent from it."""
         ours, un = self._split(catalogue, dcids)
         mirrored: dict[str, V] = {}
         if tables is not None:
@@ -1578,7 +1577,7 @@ class OriginGraphClient:
         catalogue: Catalogue, variables: Sequence[str]
     ) -> tuple[list[str], list[str], list[str]]:
         """Distinct variables split into DFO, base and UN, in input order.
-        A variable the DFO variable set holds is DFO. A UN variable the
+        A variable in the DFO variable set is DFO. A UN variable the
         catalogue does not admit is left out, as every one is with the UN
         origin off."""
         dfo: list[str] = []
@@ -1597,7 +1596,7 @@ class OriginGraphClient:
 
 
 def _reads_live(catalogue: Catalogue, variable: str) -> bool:
-    """Whether `variable` is read live at every place: the variable table knows no
+    """Whether `variable` is read live at every place: the variable table lists no
     provenance and no unit, so a catalogue under a source scope, or with `variable`'s unit
     (`UnitHold.stat_vars`), cannot read its presence from it."""
     hold = catalogue.unit_hold
@@ -1621,8 +1620,8 @@ def admit_facets(
     catalogue: Catalogue, facets: Sequence[Facet], *, stat_var: str, entity: str
 ) -> list[Facet]:
     """The facets of `stat_var` at `entity` that `catalogue` admits, in input order, DFO's
-    and base's alike. A facet with no provenance is dropped. Under a unit hold
-    (`Catalogue.unit_hold`) only the admitted facets the hold keeps are, and a pair the hold
+    and base's alike. A facet with no provenance is dropped. With a unit filter
+    (`Catalogue.unit_hold`) only the facets that pass admission and the unit filter are, and a pair the unit filter
     leaves with none of the admitted ones is recorded (`context.note_unit_emptied`)."""
     admitted = set(
         catalogue.admit_series(
@@ -1637,8 +1636,8 @@ def held_facets(
     hold: UnitHold | None, facets: Sequence[Facet], *, stat_var: str, entity: str
 ) -> list[Facet]:
     """The facets of `stat_var` at `entity` that `hold` keeps, in input order, all of them
-    with no hold or for a `StatVar` the hold does not scope (`UnitHold.stat_vars`). A pair
-    holding facets of which the hold keeps none is recorded (`context.note_unit_emptied`)."""
+    with no unit filter or for a `StatVar` it does not restrict (`UnitHold.stat_vars`). A pair
+    with facets all excluded by the unit filter is recorded (`context.note_unit_emptied`)."""
     if hold is None or not facets or stat_var not in hold.stat_vars:
         return list(facets)
     held = hold.admit(stat_var, entity, facets)

@@ -24,14 +24,14 @@ moves only when the index does.
 
 Each `release_*` view of a published release builds from the `ViewBuild` its `*_view_build`
 gives. That has the function that builds the view, the arguments it takes, and `ViewBuild.key`,
-which names what those arguments hold (`view_build`). Two releases whose view has one key build that view from
+which names the argument contents (`view_build`). Two releases whose view has one key build that view from
 the same arguments, so the release service hands a release the served release's view when
 their keys match (`graph_release.service.ViewReuse`). What a view reads of the bound release at
 request time stays outside its key, and the view reads it from the release each request binds.
 The coverage index's exclusion filter, for one, maps each provenance to its dataset in the bound
 code index (`series_coverage.index.CoverageIndex._held_facets`). The code index's key names
 the `code_index_blocks` part alone, so a swap that leaves the blocks equal keeps the served
-index object and every memo held per index (`code_index.shared.per_index`).
+index object and every memo keyed by index (`code_index.shared.per_index`).
 """
 
 from __future__ import annotations
@@ -72,7 +72,7 @@ class ViewRefused(Exception):
 @dataclass(frozen=True, eq=False)
 class ViewBuild[T]:
     """One view of a published release: `build`, the function that builds it, the `arguments`
-    it takes, and `key`, the digest of what those arguments hold (`view_build`), or `None` when
+    it takes, and `key`, the digest of the argument contents (`view_build`), or `None` when
     one of them has no digest."""
 
     build: Callable[..., T]
@@ -87,7 +87,7 @@ class ViewBuild[T]:
 def view_build[T](
     loaded: LoadedRelease, build: Callable[..., T], /, **arguments: object
 ) -> ViewBuild[T]:
-    """`build` over `arguments`, keyed on the SHA-256 of what each argument holds.
+    """`build` over `arguments`, keyed on the SHA-256 of each argument.
 
     An argument that is one of `loaded`'s tables or blobs, the object itself, is named by its
     part's name and the SHA-256 of each file the manifest lists for it, in manifest order, which
@@ -201,7 +201,7 @@ def read_document(data: bytes) -> dict[str, object]:
 
 
 def declared_role_axes(data: bytes) -> Mapping[str, RoleAxis]:
-    """The `role_axes` of a `declarations` part. Raises `ViewRefused` for a part that holds
+    """The `role_axes` of a `declarations` part. Raises `ViewRefused` for a part that contains
     none."""
     try:
         role_axes = json.loads(data)["role_axes"]

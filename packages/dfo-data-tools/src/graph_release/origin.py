@@ -2,9 +2,9 @@
 family summaries of the DFO variables.
 
 The catalogue job reads both from Spanner (`origin_catalogue.arc_reads.read_dfo_arcs`): a DFO
-variable is one Spanner holds observations of and declares `typeOf StatisticalVariable`, and
-its arcs are its `Edge` rows with each target as its `Node` row gives it
-(`origin_catalogue.arc_tables.spanner_wire_arcs`). A release copies those rows. `series` holds
+variable has observations in Spanner and a `typeOf StatisticalVariable` declaration.
+Its arcs are its `Edge` rows with each target as its `Node` row gives it
+(`origin_catalogue.arc_tables.spanner_wire_arcs`). A release copies those rows. `series` stores
 the variables with observations, `edges` every edge of each (less the predicates the mixer
 never returns, which no served read shows), and `nodes` the row of every target. A target
 DFO's Spanner has no row for is a base Data Commons node, which the job names from our mixer
@@ -19,7 +19,7 @@ both releases have the same `series`, `edges` and `nodes` parts
 variables' arcs and joins its summaries to the catalogue's base ones.
 
 The view also has the release's `ReleaseGraphReader`, built once as the release opens, which
-`statvar_members.MemberEnumerator` walks in place of the graph for a family the release holds
+`statvar_members.MemberEnumerator` walks in place of the graph for a family in the release
 (`ReleaseOrigin.holds_family`).
 """
 
@@ -78,7 +78,7 @@ class ReleaseOrigin:
         families: Mapping[FamilyKey, FamilySummary],
     ) -> Mapping[FamilyKey, FamilySummary | None]:
         """Catalogue build `build_id`'s base summaries, `families` over its `base` arc table,
-        again for each family a base variable this release holds as DFO belongs to, without
+        again for each family a base variable this release lists as DFO belongs to, without
         those variables (`origin_catalogue.families.base_without`). Computed once per build while
         the build is among the last `_BASE_WITHOUT_DFO_BUILDS` read."""
         found = self._base_without_dfo.get(build_id)
@@ -103,7 +103,7 @@ class ReleaseOrigin:
         StatisticalVariable without observations, which the release leaves out and the mixer
         serves, belongs to the family. Serving checks neither. The builder's gate
         (`graph_release.gate.check_blind_spots`) counts both: it fails a release with such a DFO
-        variable in a family it holds, and, since it does not read the catalogue, publishes a
+        variable in a family it lists, and, since it does not read the catalogue, publishes a
         release whose five-tuple a variable outside it shares with a notice."""
         held = False
         for role_bearing in (False, True):
@@ -128,7 +128,7 @@ def origin_view(*, series: pa.Table, edges: pa.Table, nodes: pa.Table) -> Releas
     """The `ReleaseOrigin` of the `series`, `edges` and `nodes` parts. Raises `ViewRefused`
     for a target whose `Node` row is neither an entity nor a literal
     (`origin_catalogue.arc_tables.spanner_wire_target`)."""
-    # Unique before decoding: the series column has a row per series, millions of them.
+    # Unique before decoding: the `series` column has millions of observation-group rows.
     observed = set(cast("list[str]", series["variable_measured"].unique().to_pylist()))
     subjects, predicates, objects = (
         _Column.of(edges[name]) for name in ("subject_id", "predicate", "object_id")
@@ -161,7 +161,7 @@ def origin_view(*, series: pa.Table, edges: pa.Table, nodes: pa.Table) -> Releas
     except ValueError as exc:
         raise ViewRefused(f"the origin view does not build: {exc}") from exc
     table = builder.table("dfo")
-    # The walk reads only families whose every member is a DFO variable, so the reader holds
+    # The walk reads only families whose every member is a DFO variable, so the reader has
     # their edges and the nodes those edges join.
     ends = pa.concat_arrays(
         [pa.array([subjects.values[code] for code in variables], pa.string()), named]

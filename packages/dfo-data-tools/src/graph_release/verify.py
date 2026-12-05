@@ -13,18 +13,18 @@ records them (`graph_release.job.last_built_inputs`). It logs one `graph_release
 with its outcome:
 
 - `opened`, exit 0: the release opens, its views build, and it matches this image's inputs, or
-  the pointer is held. The builder builds nothing while the pointer is held, so a held release
-  opens whatever the input check finds: one that does not match, or whose check fails, logs at
+  the pointer has an operator override. The builder skips a pointer with an override,
+  so verification opens that release regardless of the input check: one that does not match, or whose check fails, logs at
   `WARNING` with `inputs_match` false and the check's error, if any.
 - `refused`, exit 1: the pointer is unreadable, or the release does not download, map or build
-  its views. With the pointer not held, also a refused withhold setting or, when the manifest
+  its views. Without an operator override, also a refused withhold setting or, when the manifest
   does not match, a state file that is not a JSON object or whose `last_built` is not one. The
-  line names the exception, and an input-check refusal, which a hold clears, includes the same
+  line names the exception, and an input-check refusal, which an operator override clears, includes the same
   `override` as `stale_inputs`.
 - `no_uri`, exit 2: `GRAPH_RELEASE_URI` is unset or blank.
 - `no_pointer`, exit 3: no release is published for this image's format.
 - `stale_inputs`, exit 4: the release opens but was built from another builder code hash or
-  declarations hash, and the pointer is not held. The line gives the release's hashes, this
+  declarations hash, and the pointer has no operator override. The line gives the release's hashes, this
   image's, and the override: the `graph_release.hold set` command that has the pointer at the
   release, so the next verify opens it (deploy/graph-release.md).
 
@@ -153,13 +153,13 @@ def _matches(uri: str, release: Release, expected: Mapping[str, str]) -> bool:
 
 
 def _override(release: Release) -> str:
-    """The command that has the pointer at `release`, which a held pointer's verify opens
+    """The command that has the pointer at `release`, which verification opens when the pointer has an override
     whatever the input check finds."""
     return f"python -m graph_release.hold set {release.release_id}"
 
 
 def _refused(uri: str, exc: Exception, *, override: str | None = None) -> None:
-    """Logs `refused`. Only an input-check refusal passes `override`, since a hold clears it and
+    """Logs `refused`. Only an input-check refusal passes `override`, since a pointer override clears it and
     clears nothing that stops the release opening."""
     emit(
         "graph_release_verify",

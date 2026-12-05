@@ -10,12 +10,12 @@ the thread downloads and maps the new release beside the old one, then
 enters every registered swap guard to build its views and flip the served
 release. The download does not need any guard, since the local directory is an
 in-memory filesystem on Cloud Run and the files are resident whether or not a
-guard is held. The views live on the heap, where they would otherwise sit
+guard is active. The views live on the heap, where they would otherwise sit
 beside the old release's views and every frame being built. On the Datasets
 surface and its worker the guard is `ByteLedger.exclusive`, so the
 build and the flip wait for those frames to finish, and no frame starts until
 the flip ends. A failed recheck keeps the served release, leaves the guards
-and logs `graph_release_recheck_failed`. A release refused for what its bytes hold
+and logs `graph_release_recheck_failed`. A release refused because of its contents
 (`ReleaseFormatError`, which covers a part or manifest whose hash does not match, or
 `ViewRefused`) is remembered by id and logged once at ERROR (`graph_release_refused`), and
 later rechecks skip it while the pointer names it, so they download nothing and enter no
@@ -31,10 +31,10 @@ same build times and memory. A guard that takes longer than
 Parts live in one `local_dir` by content hash, so consecutive releases share
 the files they have in common. A release has the files its loader read
 (`LoadedRelease.file_names`) and, once its last holder drops it
-(`weakref.finalize`), unlinks those no other live release holds. A drop that
+(`weakref.finalize`), unlinks files no live release uses. A drop that
 lands while a load is running defers its unlinks to the end of that load,
 since the load may have found the file present and be about to map it. A load
-that fails unlinks every file no live release holds, so its downloads do not
+that fails unlinks every file no live release uses, so its downloads do not
 stay resident.
 
 Opening a release builds its serving views (`graph_release.views`): the code index, the
@@ -43,7 +43,7 @@ built in the thread that opens the release, so at construction or in the recheck
 swap guards, and live on the `Release`, so they die with the last release with them. A
 release whose views do not build is refused as an unreadable one is, and its files are
 unlinked. Construction raises, and a recheck keeps the served release. A swap gives the new
-release each view of the served release whose inputs it holds unchanged (`ViewReuse`): the
+release each view of the served release whose inputs match (`ViewReuse`): the
 coverage view when its `series`, `edges` and `facets` parts, role axes and build year match,
 the origin view when its `series`, `edges` and `nodes` parts match, and the entity records
 when its `entities` part matches, and the code and measure indexes when the code index's
@@ -259,11 +259,11 @@ class ViewReuse:
     build would give. A view that reads the bound release when a request reaches it reads the
     release the request binds. The coverage index, for one, keeps the exclusion filter's dataset
     mapping per code index (`series_coverage.index.CoverageIndex._held_facets`). Each view the service
-    takes over holds Python objects and Arrow and numpy buffers of its own, none mapped from a
+    takes over uses Python objects and Arrow and numpy buffers, none mapped from a
     part file, so it keeps nothing of the served release alive. The views keep their memos
     (the coverage index's admitted facet sets, the origin view's base summaries of the last few
-    catalogue builds), and the memos held per code index object (`code_index.shared.per_index`)
-    keep theirs, so a view taken over keeps what they hold. The lineage a code index reports
+    catalogue builds), and the memos keyed by code index object (`code_index.shared.per_index`)
+    keep theirs, so a reused view retains those memo entries. The lineage a code index reports
     is its serving release's (`Release.exported_at`)."""
 
     def __init__(self, served: Release | None = None) -> None:
@@ -375,7 +375,7 @@ class Release:
     def exported_at(self) -> str:
         """The read time of this release, as its code index's lineage reports it
         (`graph_release.views.release_exported_at`). One code index serves every release whose
-        blocks are equal, so the index has no lineage of its own. `release_id` names the
+        blocks are equal, so the index has no separate lineage. `release_id` names the
         coverage its export joined."""
         return release_exported_at(self.loaded.manifest)
 

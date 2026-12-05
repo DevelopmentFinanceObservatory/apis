@@ -4,11 +4,11 @@ Each tick:
 
 1. Reads the import key in a multi-use read-only snapshot and exits unless it is buildable.
 2. Reads the DC service's serving revisions and exits unless each was created after the import
-   completed, since the mixer reads Spanner as of the last ingestion it saw at start.
+   completed, since the mixer reads the Spanner snapshot from the last ingestion it saw at startup.
 3. Forms the inputs (the success row's execution id, the serving revision, `FORMAT`, the
    builder code hash and the declarations hash) and exits when they match the last built inputs
    while the pointer names the release they built, when they match the last failed inputs, when
-   the pointer is held, or when they ended unavailable less than `UNAVAILABLE_BACKOFF_SECONDS` ago,
+   the pointer has an operator override, or when they ended unavailable less than `UNAVAILABLE_BACKOFF_SECONDS` ago,
    in which case it logs the recorded `graph_release_unavailable` line again with `backoff`.
 4. Takes the build lease, or exits. A tick that exits here with inputs that ended unavailable
    logs their recorded `graph_release_unavailable` line again with `backoff`, since the lease
@@ -21,7 +21,7 @@ Each tick:
    the last failed build, and an unavailable dependency records them as the last unavailable
    inputs, which only the backoff reads.
 7. Publishes, unless the release id is the serving one, in which case it records the inputs
-   and publishes nothing. Prunes while still holding the lease, then releases it. A failed
+   and publishes nothing. Prunes before releasing the lease. A failed
    prune or lease release, or a failed write of the built inputs after the pointer moved, is
    logged and leaves the outcome alone.
 8. After a publish, starts an execution of the search catalogue job `SEARCH_CATALOGUE_JOB_NAME`
@@ -29,7 +29,7 @@ Each tick:
    `graph_release_catalogue_trigger_failed` and leaves the outcome alone.
 
 The build reads `DECLARATIONS` less the opt-in datasets `GRAPH_RELEASE_WITHHOLD_DATASETS` names
-(`release_declarations`), so a graph whose import does not yet hold such a dataset builds a
+(`release_declarations`), so a graph whose import does not yet include such a dataset builds a
 release. The declarations hash, and so the release id, moves with the datasets withheld. A name
 `withhold_datasets` refuses, such as one that is not a declared opt-in dataset, fails the run
 before any read.
@@ -43,7 +43,7 @@ killed by the task timeout or out of memory logs no heartbeat and keeps the leas
 that overlap it end `lease_held`, so builds killed on every run raise the alert.
 
 It logs `graph_release_stale` while the newest import of any status has waited more than
-`STALE_SECONDS` for a release, unless the pointer is held.
+`STALE_SECONDS` for a release, unless the pointer has an operator override.
 
 `--wait-for-lease`, which the deploy passes, runs the tick again every `_LEASE_POLL_SECONDS` while
 it ends `lease_held`, for up to `LEASE_WAIT_SECONDS`, and logs `graph_release_waiting` before the
@@ -516,8 +516,8 @@ def _tick(
     with _needs(Dependency.BUCKET, *_BUCKET_ERRORS):
         state = _read_state(root)
         pointer, generation = _read_pointer(root)
-    # The pointer must still name what these inputs built: after a hold is cleared it names the
-    # held release, and the tick republishes the newer one.
+    # The pointer must still name what these inputs built: after the override is cleared it names the
+    # frozen release, and the tick republishes the newer one.
     built = state.get("last_built") or {}
     if (
         built.get("inputs") == inputs.to_json()
@@ -763,7 +763,7 @@ def _serving_moved(
     admin: AdminApi, inputs: BuildInputs, *, pending: _Unavailable | None = None
 ) -> _Exit | None:
     """Re-reads the serving revision and discards the build, logging
-    `graph_release_discarded`, when it no longer equals the inputs'. With an unavailable
+    `graph_release_discarded`, when it differs from the inputs' revision. With an unavailable
     dependency `pending`, an Admin API that cannot answer adds its entry to `pending`'s."""
     try:
         with _needs(Dependency.ADMIN_API, ServingRevisionError):
@@ -985,7 +985,7 @@ def _track_stale(root: str, key: ImportKey, *, now: float) -> None:
     """Logs `graph_release_stale` while the newest import, of any status, has completed more
     than `STALE_SECONDS` ago, and the serving release is not built from
     it. A failed import never gets a release, so it raises the line until the next success. A
-    held pointer is a deliberate rollback and raises nothing."""
+    pointer with an operator override is a deliberate rollback and raises nothing."""
     newest = key.newest
     if newest.completed_at is None:
         return
