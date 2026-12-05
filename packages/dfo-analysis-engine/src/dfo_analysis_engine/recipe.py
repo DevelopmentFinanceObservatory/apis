@@ -1,13 +1,13 @@
 """A derived frame's recipe: the tree of op-specs that computed it, down to the
 root datasets, and the two hashes apis indexes it by.
 
-This module holds the part of a recipe that needs no store: the normal form and
+This module has the part of a recipe that does not need any store: the normal form and
 the two hashes. The walk of the materialisation store from a
 derived frame's pair, which builds the recipe, is outside this package. Each
-derived frame's stored trace carries the canonical op-spec that produced it
+derived frame's stored trace includes the canonical op-spec that produced it
 (`execution_record.content`, the RFC 8785 text `identity.canonicalize_op_spec`
-wrote), and the op-spec names its input frames. An input with an `ops_` id is
-derived and is followed to its own trace. An input with a `spec_` id is a root,
+wrote), and the op-spec identifies its input frames. An input with an `ops_` id is
+derived and is followed to its trace. An input with a `spec_` id is a root,
 described by its mint record. An op-spec is read as the parsed JSON object.
 
 The recipe is the JSON object the apis service's publish door stores:
@@ -41,9 +41,9 @@ form of `{"identity_version": "rnf1", "recipe": <normal form>}`.
 
 `replay_key` is `rpk_` and 32 hex digits of the SHA-256 of the RFC 8785 form of
 `{"identity_version": "rpk1", "normal_form_hash", "roots", "execution_identities"}`.
-`roots` holds each root's identity (`root_identity`) in `roots` order: its apis
+`roots` has each root's identity (`root_identity`) in `roots` order: its apis
 pair, and the enrichment stamp its frame was named under when it has one. A root
-with no stamp is identified by its pair alone. `execution_identities` holds every
+with no stamp is identified by its pair alone. `execution_identities` has every
 distinct `ExecutionIdentity.canonical_string()` in the tree, sorted. A replay
 computes the key before it runs: the hash from the stored recipe, the roots'
 current identities, and the one identity of the engine replaying. A frame whose
@@ -55,18 +55,18 @@ each of them, so its key is not the key of a replay under any single build.
 `anchor` is null for a tree with no rolling op-spec. For a tree with one it is
 `{"period", "rule", "left_out"}`, read from the anchor record
 the rolling calls were checked against:
-the latest period, the rule that chose it, and each series that holds no value
+the latest period, the rule that chose it, and each observation group that has no value
 at it as `{"root", "coordinates"}`, `root` indexing the populations the rolling
-op-specs carry. The record is filed under the key
+op-specs include. The record is filed under the key
 `dfo_analysis_engine.rolling.anchor_key` gives for those populations and the
 root frames the tree's rolling periods are taken over
 (`dfo_analysis_engine.rolling.rolling_roots`), which are the roots under its
 rolling op-specs. A dataset joined beside a rolling step is no part of the key.
 
-A frame can be part of a wider plan than its own tree: its rolling op-specs then
-carry populations naming a dataset none of its rolling periods reads, and the
-period was taken over that dataset too. Such a frame has no anchor of its own.
-A replay over the populations of its own tree
+A frame can be part of a wider plan than its tree: its rolling op-specs then
+include populations naming a dataset none of its rolling periods reads, and the
+period was taken over that dataset too. Such a frame has no separate anchor.
+A replay over the populations of its tree
 (`dfo_analysis_engine.rolling.anchor_populations`) gives a frame with an anchor.
 """
 
@@ -115,7 +115,7 @@ def _digest(preimage: Mapping[str, Any], *, prefix: str) -> str:
 
 
 def pair(ref: FrameRef) -> dict[str, str]:
-    """`ref` as the `{spec_id, content_version}` object a tree node holds."""
+    """`ref` as the `{spec_id, content_version}` object a tree node has."""
     return {"spec_id": ref.spec_id, "content_version": ref.content_version}
 
 
@@ -240,9 +240,9 @@ def rolling_places[P: Mapping[str, Any]](
     parameters: P,
 ) -> Iterator[tuple[P, str, Mapping[str, Any]]]:
     """Where each literal period of `parameters` a rolling reference governs sits,
-    as the object holding it, its key there, and the reference: a window bound
-    named in `rolling`, held by `parameters`, and a rolling predicate's `value`,
-    held by the predicate, which is an object of the same kind as `parameters`."""
+    as the object containing it, its key there, and the reference: a window bound
+    named in `rolling`, contained in `parameters`, and a rolling predicate's `value`,
+    contained in the predicate, which is an object of the same kind as `parameters`."""
     overlay = parameters.get(_ROLLING)
     if isinstance(overlay, Mapping):
         for name, ref in overlay.items():

@@ -5,7 +5,7 @@ The published limits use the same constants as their guards. The `resolve`, `nod
 `source_document_gaps` publish the member paths each door always gaps: on the node route, the
 measure's definition of every variable with a measure
 (`graph_api.card_definition.MEASURE_DEFINITION_GAP`). Every other source-document member is
-filled where the graph carries it and is not listed as a permanent gap.
+filled where the graph includes it and is not listed as a permanent gap.
 
 `source_catalogue_curated` is true because `GET /api/graph/sources` serves the
 origin registry (`origin_catalogue.registry`), the reviewed list of sources
@@ -181,8 +181,8 @@ def build_capabilities(
 ) -> Capabilities:
     """Assemble the capabilities document. `capability_version` and `build`
     are always caller-supplied (never read from `graph_api.version`/
-    `graph_api.config` directly here) -- see this module's own docstring
-    for why. The served document passes `data_builds`; the token's exemplar
+    `graph_api.config` directly here) -- see this module's docstring
+    for why. The served document passes `data_builds`. The token's exemplar
     omits it, so every build serves null there.
     """
     return Capabilities(

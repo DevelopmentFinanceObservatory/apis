@@ -2,41 +2,41 @@
 its stored resolution is filed under.
 
 A rolling call states its period relative to the latest period of the data.
-That period is the newest one at least half of the series hold
+That period is the newest one present in at least half of the observation groups
 (`dfo_frame_grammar.latest_anchor`), counted over populations: one for each root
-dataset a rolling period of the recipe reads, narrowed to the series that count.
+dataset a rolling period of the recipe reads, narrowed to the eligible observation groups.
 
 Which roots those are is decided by path. A path from the top of a recipe's tree
 down to a root counts when it passes through a rolling op-spec, one whose
 `rolling` parameter is an object. `rolling_roots` gives the roots such paths end
 at and `anchor_populations` the populations along them, both from the one walk
 of the tree, so a dataset joined beside or above a rolling step, with no rolling
-step on its own path, is in neither: its coverage does not move the period.
+step on its path, is in neither: its coverage does not move the period.
 
 A population is `{"spec_id": <dataset id>, "bindings": {column: [values]}}`,
-with `"levels": {column: level}` beside them when a place-type column is held to
-one level of place. `bindings` keeps the series whose column holds one of the
-values. `levels` keeps the series whose place-type column, such as
+with `"levels": {column: level}` beside them when a place-type column is limited to
+one level of place. `bindings` keeps the observation groups whose column has one of the
+values. `levels` keeps the observation groups whose place-type column, such as
 `observationAbout_type`, describes a place at the level, such as `Country`
 (`dfo_analysis_engine.place_type.levels_of`): a rule over the cell, so it names no cell and
-holds however the data spells a place's types. A population carries no
-`content_version`, so it holds on newer data. `canonical_populations` gives a
+applies however the data spells a place's types. A population includes no
+`content_version`, so it applies to newer data. `canonical_populations` gives a
 list of them its one spelling, the one `dfo_analysis_engine.op_spec.Populations` hashes
 into a rolling op-spec:
 
 - every column and value NFC-normalised, each column's values in code point
   order with repeats dropped, and the columns in name order;
 - `levels` with its columns NFC-normalised and in name order, and absent when no
-  column is held to a level, so a population without one is `{spec_id,
+  column is limited to a level, so a population without one is `{spec_id,
   bindings}` alone;
 - the entries ordered by `spec_id`, then by each entry's RFC 8785 bytes, with an
   entry stated twice kept once.
 
 A pairing population, `{"pair": [left, right], "keys": {left column: right
-column}}`, stands for the series a verb pairs key by key: `left` and `right` are
+column}}`, stands for the observation groups a verb pairs key by key: `left` and `right` are
 each a list of populations, flat or pairing, for the verb's two sides, and
 `keys` maps each key column of the left side's frame to the right side's column
-holding the same entities. Its canonical form has both sides canonical, the
+with the same entities. Its canonical form has both sides canonical, the
 keys NFC-normalised in left-name order, and at least one key. Pairing entries
 sort after every flat one, by their RFC 8785 bytes, so the flat rules alone
 spell and order a list without one.
@@ -52,33 +52,33 @@ path gives one population over its root's dataset, bound by:
   `denominator_frame_ref`. A node's sides are the slots its verb takes, its
   `inputs` fill and its parameters name. A verb whose second frame slot is null
   or left out reads `frame_ref` twice, so the paths under it are walked once for
-  each side;
+  each side.
 - the card's selection.
 
 What a step above a two-sided verb keeps is stated on the verb's output, which
 takes its columns from one side: `right_frame_ref` for a `compare`, whose `data`
 is its right side, and `frame_ref` for any other verb. On the other side it
-holds only through the verb's key map: a binding on a key column takes the name
+applies through the verb's key map alone: a binding on a key column takes the name
 that side gives it, and so does a level on an enrichment column of a key
-(`dfo_analysis_engine.place_type.enrichment_role`), held only where that side's
-root carries the column. Anything else stays on the output's side, since a
-column of one name on the other side need not hold the same thing. A `join` with
+(`dfo_analysis_engine.place_type.enrichment_role`). The binding applies only
+when that side's root includes the column. Anything else stays on the output's side, since a
+column of one name on the other side need not have the same thing. A `join` with
 no `join_keys` differs: the engine pairs the role columns both frames declare,
 so its keys are same-name columns no tree records, and all it keeps crosses
-under its own names, levels only where that side's root carries the column.
+under its names, levels only where that side's root includes the column.
 
-A binding counts only where the root carries its column, and never on
-`time_period`, `value` or `status`, which are no part of a series. Two bindings
+A binding counts only where the root includes its column, and never on
+`time_period`, `value` or `status`, which are no part of an observation group. Two bindings
 on one column keep the values both allow. A level differs. A `place_level`
 predicate on a path whose root lacks the place-type column raises
 `PopulationLevelColumnMissingError`, since the population would otherwise count
 places the filter drops. A level that reached the path from above a two-sided
 verb, on the side that verb's output does not take its columns from, does not
-raise: the filter reads the output, which holds the column.
+raise: the filter reads the output, which has the column.
 
-A keyed pairing verb whose two sides both hold a counted path gives one pairing
+A keyed pairing verb whose two sides both have a counted path gives one pairing
 population in place of its sides' populations, with the key map read from its
-own arguments: `denominator_by` for a `share_of` or `quotient_of`,
+arguments: `denominator_by` for a `share_of` or `quotient_of`,
 `join_keys`, each paired through `right_keys` or else with itself, for a
 `join`, and `on` for a `compare` or `sum_of`, turned to run from the
 `frame_ref` side for a `compare`, whose `data` is its right side. An `on` on an
@@ -86,7 +86,7 @@ op-spec that names no verb leaves its direction open, so it raises
 `PairingKeysUnstatedError`. A verb that states no keys (`compare` and `sum_of`
 with no `on`, a `share_of` or `quotient_of` with no `denominator_by`, whose keys
 share one pooled denominator, and a `join` with no `join_keys`, whose keys the
-engine detects from the frames it joins, which no tree holds), and a keyed verb
+engine detects from the frames it joins, which the trees omit), and a keyed verb
 with one side counted, pass each side's populations through flat. A side that is itself a keyed pairing nests.
 
 `anchor_key` is `rak_` and 32 hex digits of the SHA-256 of the RFC 8785 form of
@@ -143,12 +143,12 @@ _ROLLING = "rolling"
 _PAIR = "pair"
 _PRIMARY_SLOT = "frame_ref"
 _SLOT_SUFFIX = "_frame_ref"
-# The columns no population binds: a filter keeps no value of them.
+# The columns no population binds: a filter does not keep any value of them.
 UNBOUND_COLUMNS = frozenset({"time_period", "value", "status"})
-# The columns that are no part of a series: `apis`' assembler groups rows
-# into series by every other column. `reporting_organisation` names the member
+# The columns that are no part of an observation group: `apis`' assembler groups rows
+# by every other column. `reporting_organisation` names the member
 # that reported a declared dataset's row, an attribute of the row, so one
-# series can hold rows of several members; a population can still bind it.
+# group can contain rows from several members. A population can still bind it.
 NON_SERIES_COLUMNS = UNBOUND_COLUMNS | {"reporting_organisation"}
 # The second frame slot of each two-sided verb. `compare`, `sum_of`, `share_of`
 # and `quotient_of` read `frame_ref` again when it is null or left out.
@@ -169,8 +169,8 @@ _ENTITY_SLOTS = {
 
 
 class PopulationEmptyError(ValueError):
-    """The bindings on one path to a root share no value for `column`, or hold
-    that place-type column to two levels, so no series of that root counts."""
+    """The bindings on one path to a root do not share any value for `column` or constrain that place-type column
+    to two levels. In either case, none of the root's observation groups count."""
 
     def __init__(self, *, spec_id: str, column: str) -> None:
         self.spec_id = spec_id
@@ -181,7 +181,7 @@ class PopulationEmptyError(ValueError):
 
 
 class PairingKeysUnstatedError(ValueError):
-    """An op-spec whose two sides both hold a counted path sets `on` and names no
+    """An op-spec whose two sides both have a counted path sets `on` and names no
     verb, which leaves open whether `on` runs from the `frame_ref` side (`sum_of`)
     or to it (`compare`). No population can say which keys pair."""
 
@@ -194,7 +194,7 @@ class PairingKeysUnstatedError(ValueError):
 
 class PopulationLevelColumnMissingError(ValueError):
     """A `place_level` predicate on a path to a root tests `column`, which that
-    root's frame does not carry, so the population cannot be held to the level."""
+    root's frame does not include, so the population cannot be limited to the level."""
 
     def __init__(self, *, spec_id: str, column: str) -> None:
         self.spec_id = spec_id
@@ -328,13 +328,13 @@ def anchor_key(
     Args:
         populations: The populations, in any spelling.
         roots: The `{spec_id, content_version}` pair of each root frame, as the
-            materialisation store holds it. Order and repeats do not matter.
+            materialisation store has it. Order and repeats do not matter.
         rule: The name of the rule choosing the period, `dfo_frame_grammar.ANCHOR_RULE`.
             The name versions the computation: a change to how the latest period
-            is chosen, or to which rows make one series, takes a new rule name,
+            is chosen, or to which rows make one observation group, takes a new rule name,
             so a record stored under the old one is never read as the new. A
             form of population added to the preimage leaves the key of every
-            list without it unchanged, so it takes no new rule name.
+            list without it unchanged, so it does not take any new rule name.
     """
     preimage = {
         "populations": canonical_populations(populations),
@@ -346,10 +346,10 @@ def anchor_key(
 
 
 class _Narrowing:
-    """What the verbs on one path keep of a root's series: `bindings`, each
+    """What the verbs on one path keep of a root's observation groups: `bindings`, each
     column to the values kept, and `levels`, each place-type column to the
-    levels it is held to. `optional_levels` are the columns of `levels` held
-    only if the root carries them."""
+    levels it is limited to. `optional_levels` are the columns of `levels` included
+    only if the root includes them."""
 
     def __init__(self, above: _Narrowing | None = None) -> None:
         self.bindings: dict[str, set[str]] = (
@@ -367,7 +367,7 @@ class _Narrowing:
         self.bindings[column] = self.bindings[column] & kept if column in self.bindings else kept
 
     def hold(self, column: str, level: str, *, strict: bool = False) -> None:
-        """Hold the place-type `column` to `level`, beside any level it is already held to."""
+        """Restrict the place-type `column` to `level`, beside any level it is already limited to."""
         self.levels.setdefault(column, set()).add(level)
         self.optional_levels.discard(column)
         if strict:
@@ -381,7 +381,7 @@ class _Narrowing:
         return crossed
 
     def across(self, keys: Mapping[str, str]) -> _Narrowing:
-        """What holds of this narrowing on the side of a two-sided verb its output does not
+        """What applies from this narrowing on the side of a two-sided verb its output does not
         take its columns from, `keys` mapping each output column to that side's. See the module
         docstring."""
         crossed = _Narrowing()
@@ -456,8 +456,8 @@ def _pairing(op_spec: Mapping[str, Any]) -> tuple[str, dict[str, str]] | None:
     parameters = op_spec.get("parameters", {})
     if denominator_by := parameters.get("denominator_by"):
         return "denominator_frame_ref", dict(denominator_by)
-    # A stored recipe's op-spec names its verb. A tree the compiler writes from
-    # a plan carries parameters alone, and writes `join_keys` on every join.
+    # A stored recipe's op-spec identifies its verb. A tree the compiler writes from
+    # a plan includes parameters alone, and writes `join_keys` on every join.
     verb = op_spec.get("verb")
     if on := parameters.get("on"):
         # Only `compare` and `sum_of` take `on`, and they read it in opposite
@@ -504,7 +504,7 @@ type _Counted = tuple[Mapping[str, Any], _Narrowing] | _Pair
 def _counted(node: Mapping[str, Any], above: _Narrowing, *, rolled: bool = False) -> list[_Counted]:
     """The paths from `node` down to a root that pass through a rolling
     op-spec, `above` applied, with the paths below a keyed pairing whose sides
-    both hold one gathered into a `_Pair`. `rolled` says a rolling op-spec is
+    both have one gathered into a `_Pair`. `rolled` says a rolling op-spec is
     already above `node`."""
     if "root" in node:
         return [(node, _Narrowing(above))] if rolled else []
@@ -546,7 +546,7 @@ def anchor_roots_of(tree: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     names in a stored recipe. A top node naming `anchor_roots` keeps them. Otherwise each root
     some path through a rolling op-spec ends at, once, in `root` index order, where a path
     passing a node below the top that names `anchor_roots` ends at that nearest node's anchor
-    roots in place of its own root. With no node naming any this is `rolling_roots(tree)`.
+    roots in place of its root. With no node naming any this is `rolling_roots(tree)`.
     Empty for a tree with no rolling op-spec.
 
     A node below the top names anchor roots when the tree expands a derived root whose recipe
@@ -601,7 +601,7 @@ def _anchoring(node: Mapping[str, Any], *, top: bool, rolled: bool) -> Iterator[
 
 
 def _holds_rolling(node: Mapping[str, Any]) -> bool:
-    """Whether the derived `node` or a derived node below it holds a rolling op-spec."""
+    """Whether the derived `node` or a derived node below it has a rolling op-spec."""
     return _is_rolling(node) or any(_is_rolling(child) for child in _derived_below(node))
 
 
@@ -618,8 +618,8 @@ def anchor_populations(
         tree: The recipe's tree (`dfo_analysis_engine.recipe`). A
             derived node is read for `op_spec.parameters` and `inputs`, a root
             node for `root`, so a tree written from a plan before any frame
-            exists serves as well: a node needs no `frame`, and a rolling
-            node's `rolling` parameter needs no `population` yet.
+            exists serves as well: a node does not need any `frame`, and a rolling
+            node's `rolling` parameter does not need any `population` yet.
         roots: The recipe's `roots`. Each is read for `dataset.spec_id`.
         root_columns: The column names of each root's frame, in `roots` order.
         selection: The card's selection, each dimension to the values it keeps.
@@ -631,12 +631,12 @@ def anchor_populations(
         Empty for a tree with no rolling op-spec.
 
     Raises:
-        PopulationEmptyError: The bindings on one path share no value for a
-            column, or hold one place-type column to two levels.
+        PopulationEmptyError: The bindings on one path do not share any value for a
+            column, or constrain one place-type column to two levels.
         PopulationLevelColumnMissingError: A `place_level` predicate on a path
-            tests a column that path's root does not carry, on any side but the
+            tests a column that path's root does not include, on any side but the
             one a two-sided verb's output does not take its columns from.
-        PairingKeysUnstatedError: An op-spec whose sides both hold a counted
+        PairingKeysUnstatedError: An op-spec whose sides both have a counted
             path sets `on` and names no verb.
         AnalysisRefused: `op_spec_invalid`, for a predicate that is no object.
     """

@@ -147,7 +147,7 @@ def test_two_units_are_deflated_apart_when_only_their_stated_bases_differ(
     left: UnitRequest, right: UnitRequest, apart: bool
 ) -> None:
     """The recipe a cell names plays no part, as in dfo-ai's analysis-mcp, so a DAC2a
-    donor-priced side and an IDS recipient-priced side get the current-prices retry."""
+    provider-priced side and an IDS recipient-priced side get the current-prices retry."""
     assert _deflated_apart(left, right) is apart
 
 

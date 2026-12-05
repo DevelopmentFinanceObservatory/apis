@@ -1,6 +1,6 @@
 """Graph settings with safe defaults read at import and live-reader settings checked at startup.
 
-Pool sizes and timeouts need no credentials, so tests can build an injected
+Pool sizes and timeouts do not need any credentials, so tests can build an injected
 surface offline. `GraphSettings.from_env` validates `GRAPH_DCP_BASE_URL`
 when the lifespan creates a live reader. An empty URL fails startup. The mixer
 serves SDMX under the same API root, so `GRAPH_DCP_BASE_URL` and
@@ -31,7 +31,7 @@ class _GraphDefaults(BaseSettings):
     node_timeout_seconds: int = Field(default=10, ge=1)
 
     # Deadline of `POST /api/graph/schema/check`: its wait for the schema build and its
-    # reads of up to `CHECK_MAX_READ_IDS` ids, each id the graph does not hold read alone, at
+    # reads of up to `CHECK_MAX_READ_IDS` ids, each id the graph does not have read alone, at
     # most 596 POSTs.
     schema_check_timeout_seconds: int = Field(default=30, ge=1)
 
@@ -67,7 +67,7 @@ DCP_QUEUE_WAIT_WARN_SECONDS: float = 1.0
 GRAPH_SCHEMA_CHECK_CONCURRENCY: int = 2
 
 # The schema build's flight deadline. The build reads nodes in chunks of 12, lists each
-# class's instances in a request of its own and lists subclasses in batches; on the dev graph
+# class's instances in a separate request and lists subclasses in batches. On the dev graph
 # a cold build takes about 3.8 s over about 260 graph requests. Requests wait `GRAPH_NODE_TIMEOUT_SECONDS` each and retry while it
 # runs.
 SCHEMA_FLIGHT_TIMEOUT_SECONDS: float = 60.0

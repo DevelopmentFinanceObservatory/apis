@@ -43,7 +43,7 @@ class ResourcePathTooLong(Exception):
 
 
 class SkillResourceNotFound(Exception):
-    """Known skill whose manifest lists no such path.
+    """Known skill whose manifest does not list any such path.
 
     Wire error is `skill_resource_not_found` (404).
     """

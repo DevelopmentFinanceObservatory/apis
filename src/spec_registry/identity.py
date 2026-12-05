@@ -46,7 +46,7 @@ class RecomputedIdentity:
         """The canonical identity document, parsed from `identity_bytes`.
 
         The registry stores this document and a reader returns it as
-        `StoredDefinition.identity`, so a caller holding an unregistered identity reads the
+        `StoredDefinition.identity`, so a caller with an unregistered identity reads the
         same document a registration of it would serve.
         """
         return json.loads(self.identity_bytes)

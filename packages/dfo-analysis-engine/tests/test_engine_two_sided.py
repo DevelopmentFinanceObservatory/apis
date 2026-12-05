@@ -1,5 +1,5 @@
-"""`two_sided.sum_side` and `two_sided.pair_periods` hold one side's cells a column
-at a time. These tests compare them, on random frames and series, with the
+"""`two_sided.sum_side` and `two_sided.pair_periods` have one side's cells a column
+at a time. These tests compare them, on random frames and observation groups, with the
 per-cell rules they implement: a dict of each (key, period)'s values summed by
 `sums.summed_total`, keys in order of their first row and each key's periods in
 order of theirs, and a per-key walk of the periods two sides share. They also
@@ -189,7 +189,7 @@ def _per_key_pairing(
     paired_keys: Sequence[Key],
     pooled: bool,
 ) -> dict[str, object]:
-    """The pairing walked key by key over each side's `{period: value}` series."""
+    """The pairing walked key by key over each side's `{period: value}` observations."""
     groups: list[Key] = [()] if pooled else list(paired_keys)
     shared: dict[Key, tuple[str, ...]] = {}
     denominator_shared: set[tuple[Key, str]] = set()
@@ -286,8 +286,8 @@ def test_column_pairing_matches_the_per_key_walk(
         CellCodes.from_mapping(numerator),
         CellCodes.from_mapping(denominator),
     )
-    # `share_of` adds the pooled key `()` to a denominator holding no row;
-    # `quotient_of` pairs against one holding no key at all.
+    # `share_of` adds the pooled key `()` to a denominator with no row.
+    # `quotient_of` pairs against one with no key at all.
     if denominator_shape == "pooled_empty" and rng.random() < 0.5:
         denominator_cells = denominator_cells.with_key(())
 
@@ -339,10 +339,10 @@ class _CountingKeys(tuple[tuple[str, ...], ...]):
 
 
 def test_split_keys_reads_a_tuple_of_keys_once() -> None:
-    """100,000 keys a side, half shared, the denominator's held as the tuple
+    """100,000 keys a side, half shared, the denominator is a tuple
     `Cells.keys` is. A test of each numerator key against the tuple scans it,
-    some 9e9 comparisons; one pass into a set takes about 0.05 s. The tuple
-    counts its membership tests and passes, so the check holds on a slow
+    some 9e9 comparisons. One pass into a set takes about 0.05 s. The tuple
+    counts its membership tests and passes, so the check passes on a slow
     runner."""
     numerator = [(f"dcid:D{index % 1000}", f"dcid:R{index}") for index in range(100_000)]
     denominator = _CountingKeys(
@@ -359,7 +359,7 @@ def test_split_keys_reads_a_tuple_of_keys_once() -> None:
 
 # Values whose sums and ratios reach every refusal and edge of division: a
 # denominator of exactly zero (alone, or as 1.0 beside -1.0), a near-zero one
-# whose quotient overflows, a numerator whose percent overflows where its
+# whose quotient overflows, a numerator whose per cent overflows where its
 # quotient does not, and a zero numerator over a negative denominator.
 _DIVISION_VALUES = (1.0, -1.0, 2.5, 0.1, 0.2, 0.3, 7.0, -3.0)
 _DIVISION_HAZARDS = (0.0, 5e-324, 1e-300, 1e307, 1.5e306)
@@ -402,7 +402,7 @@ def _division_frame(rng: random.Random, *, hazard: float) -> Frame:
 
 @dataclass(frozen=True, kw_only=True)
 class _OldSide:
-    """One side's cells as `SideSums` held them before the sums moved to
+    """One side's cells as `SideSums` had them before the sums moved to
     columns: per key, each period's sum, row count and entity count in order
     of first row, and the narrowed rows behind each (key, period)."""
 
@@ -792,7 +792,7 @@ def test_two_sided_verbs_match_the_per_cell_walk(seed: int, verb: str) -> None:
     numerator_by = tuple(rng.sample(_FLOW_ROLES[:2], rng.randint(0, 2)))
     pooled = not numerator_by or rng.random() < 0.4
     numerator_entity = {"sector": "dcid:S0"} if rng.random() < 0.3 else {}
-    # A pooled denominator bound to a sector no row holds has no cell.
+    # A pooled denominator bound to a sector no row has has no cell.
     denominator_entity = {"sector": "dcid:S9"} if pooled and rng.random() < 0.15 else {}
     arguments = {
         "numerator_entity": numerator_entity,

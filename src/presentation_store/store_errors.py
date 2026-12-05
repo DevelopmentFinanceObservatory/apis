@@ -35,7 +35,7 @@ class PresentationStoreUnavailable(Exception):
     A missing SQLSTATE includes failures with no underlying driver exception. Permanent failures
     map to non-retryable 500. Transient failures map to retryable 503. `connection_broken`
     records whether `dataset_store.connection.default_is_broken` judged the driver failure a
-    dead connection; `is_broken` reads it so the pool discards that connection.
+    dead connection. `is_broken` reads it so the pool discards that connection.
     """
 
     def __init__(
@@ -50,7 +50,7 @@ class PresentationStoreUnavailable(Exception):
         cls, action_detail: str, exc: Exception
     ) -> PresentationStoreUnavailable:
         """Build the scrubbed error for `exc`. Build it inside `except` and raise it after
-        leaving, so the raised error carries no `__context__`.
+        leaving, so the raised error has no `__context__`.
         """
         return cls(
             f"{action_detail}: {safe_diagnostics(exc)}",

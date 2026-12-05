@@ -7,17 +7,17 @@ reads the unscoped catalogue, so a request's source scope changes none of its an
 Admission follows the catalogue's rules:
 
 - base: every variable of `CatalogueTables.base_variables`, under each of its provenances
-  `Catalogue.is_admitted` admits. The table holds only the provenance rows the registry leaves
+  `Catalogue.is_admitted` admits. The table has only the provenance rows the registry leaves
   in, so an excluded provenance has no entry, and no superseded or withheld variable, which
   `CatalogueTables` keeps in `withheld_variables`.
 - UN System: every variable of the UN tables, under its agency's provenance rows
-  (`Catalogue.variable_provenances`), read once per agency id segment. The tables hold no
-  variable of a series the registry excludes.
+  (`Catalogue.variable_provenances`), read once per agency id segment. The tables have no
+  variable of an observation group the registry excludes.
 
 A base variable's arcs are `Catalogue.held_arcs`: the bound graph release's for a variable the
-release holds as DFO, else the arc tables', less the build's own DFO rows, which give way to the
+release lists as DFO, else the arc tables', less the build's DFO rows, which give way to the
 release (`origin_catalogue.catalogue.release_held_arcs`). A UN variable's are
-`UnVariable.arcs`. A StatVar row reads them through `origin_catalogue.families.VariableArcs`, as
+`UnVariable.arcs`. A `StatVar` row reads them through `origin_catalogue.families.VariableArcs`, as
 a family key does. A property reads as its first literal, else its first node. A
 `measurementQualifier` whose every target is a `ProvisionalNode` reads as none, and a missing
 `measuredProperty` as the empty string. A `measurementDenominator` with targets but no value,
@@ -25,18 +25,18 @@ or whose every target is a `ProvisionalNode`, is unresolved. The pattern keeps t
 sets `measurement_denominator_unresolved`, so it stays apart from a pattern with no
 denominator. The constraint properties are the `constraintProperties` targets less the
 `import_added` ones. A declared constraint whose value the arcs do not resolve counts in its
-pattern's `constraint_properties` and adds no row to `constraint_values`. A base variable
-neither the release nor the arc tables hold has no row.
+pattern's `constraint_properties` and does not add any row to `constraint_values`. A base variable
+neither the release nor the arc tables have has no row.
 
 `label` is the provenance row's name and `description` the `CardFacts.description` of the row's
 source-index entry (`entry_ref`), null where the entry's graph states none.
-`facets` is empty for every provenance, since the coverage index covers DFO series alone.
+`facets` is empty for every provenance, since the coverage index covers DFO observation groups alone.
 
 `terms` lists every node the patterns and constraint values name, with the types the
-variables' arcs to it carry and the label `GET /api/graph/node/{dcid}` gives it, the
-`dc_graph.display_name` of its names (`_term_label`): a node the catalogue holds reads its own
+variables' arcs to it include and the label `GET /api/graph/node/{dcid}` gives it, the
+`dc_graph.display_name` of its names (`_term_label`): a node in the catalogue uses its
 `name` arcs, a node an arc of the arc tables names reads `Catalogue.arc_label`, and any other
-node, such as a UN series, reads the names the variables' arcs carry. A name equal to the dcid
+node, such as a UN observation group, uses the names the variables' arcs include. A name equal to the dcid
 is no label.
 
 The body depends on the catalogue build and, through `held_arcs`, on the bound release, so the
@@ -113,7 +113,7 @@ class CatalogueGeneration:
 
 @dataclass(frozen=True, slots=True)
 class _Read:
-    """One variable as the document counts it: `pattern` is its StatVar row, `values` the
+    """One variable as the document counts it: `pattern` is its `StatVar` row, `values` the
     same row with only the constraints whose value the arcs resolve, which is the row the
     constraint values count, and `targets` the arcs naming its pattern's nodes."""
 
@@ -216,9 +216,9 @@ def _named_refs(usage: ProvenanceUsage) -> Iterable[str | None]:
 
 
 def _term_label(catalogue: CatalogueSnapshot, ref: str, arc_names: Iterable[str]) -> str | None:
-    """`ref`'s `display_name`, as `GET /api/graph/node/{dcid}` labels it: from its own `name`
-    arcs where the catalogue holds the node, from `arc_label` where an arc of the arc tables
-    names it, and from `arc_names`, the names the variables' arcs to it carry, otherwise.
+    """`ref`'s `display_name`, as `GET /api/graph/node/{dcid}` labels it: from its `name`
+    arcs where the catalogue has the node, from `arc_label` where an arc of the arc tables
+    names it, and from `arc_names`, the names the variables' arcs to it include, otherwise.
     `arc_label` is `GraphClient.node_label`'s answer, `label_or_self_name`, so its self-name
     reads as none."""
     variable = catalogue.un_variable(ref)
@@ -235,7 +235,7 @@ def _terms(
     catalogue: CatalogueSnapshot, provenances: list[ProvenanceUsage], reads: Iterable[_Read]
 ) -> list[UsageTerm]:
     """Each node `provenances` name that an arc of `reads` targets, with the types those arcs
-    carry and its `_term_label`."""
+    include and its `_term_label`."""
     named = {ref for usage in provenances for ref in _named_refs(usage) if ref}
     found: dict[str, _Term] = defaultdict(_Term)
     for read in reads:
@@ -253,7 +253,7 @@ def _terms(
 
 def build_origin_usage(catalogue: CatalogueSnapshot, origin: UsageOrigin) -> DatasetUsage:
     """How each admitted provenance of `origin` in `catalogue` uses the model, one entry per
-    provenance holding at least one admitted variable, sorted by ref, and the terms they name.
+    provenance with at least one admitted variable, sorted by ref, and the terms they name.
     Reads the bound graph release, and raises `graph_release.context.ReleaseNotBound` with none
     bound."""
     grouped = _group_base(catalogue) if origin == "base" else _group_un(catalogue)

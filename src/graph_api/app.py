@@ -17,7 +17,7 @@ construction loads the origin catalogue, so a missing or unloadable
 snapshot. Resolve confirmation and region reads, node reads, and
 source-document reads share them. Each request also binds the release service's served
 release, so an unset `GRAPH_RELEASE_URI` or an unreadable release fails startup. Resolvekit
-matching uses its own single-worker executor. The sources door reads currency and granularity
+matching uses its single-worker executor. The sources door reads currency and granularity
 from the bound release's coverage.
 
 Routes: `GET /healthz`, `GET /capabilities`, `GET /json-schema`, `POST /resolve`,
@@ -28,7 +28,7 @@ Routes: `GET /healthz`, `GET /capabilities`, `GET /json-schema`, `POST /resolve`
 `POST /schema/check`, `GET /variables` and `GET /variables/table`, all under `/api/graph`.
 `GET /variables` and `GET /variables/table` are public paths any origin may read.
 `GET /schema`, `GET /schema/terms` and `POST /schema/check` share one build per graph
-generation and code index, held in a cache the lifespan registers beside the source-document
+generation and code index, stored in a cache the lifespan registers beside the source-document
 and node-envelope caches. `GET /schema/usage` reads each Provenance node's name and
 description in one batch and keeps its body per code index and coverage build in a cache
 registered the same way. `GET /schema/usage/base` and `GET /schema/usage/un_system` read the
@@ -48,8 +48,8 @@ injected graph builds on the first request.
 
 Door classifiers return `ProblemSpec`. The door whose route raised classifies
 first (`dfo_platform.doors.classify_by_door`), so a graph read failure is logged
-by its own door, and the platform renders RFC 9457 responses. Callers reach the API through the
-website's proxy, which answers `429` once an IP passes its allowance, 120 calls a minute on
+by its door, and the platform renders RFC 9457 responses. Callers reach the API through the
+website's proxy, which answers `429` once an IP passes its limit, 120 calls a minute on
 `/api/*` by default, counted in a fixed window that every proxy instance shares in Postgres. A
 call whose count fails goes through. The proxy passes `Authorization` upstream unread.
 """
@@ -175,7 +175,7 @@ _CARD_FACTS_CACHE_SIZE = 20_000
 # stops at 30 s, twice the slowest read seen, which covers a 5,000-place scope.
 _CARD_FACTS_CHUNK_SIZE = 500
 _CARD_DETACHED_TIMEOUT_SECONDS = 30.0
-# Each facts driver holds one DCP-read worker at a time, so two leave the rest for requests.
+# Each facts driver has one DCP-read worker at a time, so two leave the rest for requests.
 _CARD_DRIVERS = 2
 
 
@@ -236,23 +236,23 @@ def graph_surface(
     """Build the Graph surface.
 
     Inject `graph` or `resolver` to bypass their live startup resources.
-    `node_pool_size` sets the bounded DCP executor's worker count; `None` uses
+    `node_pool_size` sets the bounded DCP executor's worker count. `None` uses
     `GRAPH_NODE_POOL_SIZE`. `coverage`
     feeds the sources door's currency and granularity, and defaults to the bound release's
     coverage (`series_coverage.shared.ReleaseCoverage`). `profile_graph` and `availability`
-    feed a facet profile cache of the surface's own, on an executor of its own, for an
+    populate a separate facet profile cache on a dedicated executor, for an
     injected graph. A live surface ignores them and acquires the process's shared cache, and
     an injected graph runs without a profile cache unless both are given. An injected
     resolver leaves the membership policy for its caller to publish. `un_graph` feeds the UN
     terms route for an injected graph. A live surface ignores it and reads the UN deployment's
-    own client, and an injected graph without it serves no UN terms. `un_generation` stamps the
+    client, and an injected graph without it serves no UN terms. `un_generation` stamps the
     UN terms cache, `origin_catalogue.graph.UnGeneration` when `None`, the UN node view
     cache and the search answers that read the UN deployment. `view_graph` and `un_view_graph` feed the node view route's mixer and UN reads for an
     injected graph. A live surface ignores them and reads the mixer's and the UN deployment's
-    own clients. An injected graph without `view_graph` answers the route 503, and one without
+    clients. An injected graph without `view_graph` answers the route 503, and one without
     `un_view_graph` reads no node view from the UN deployment. `indicators` feeds the search
     route's indicator resolves for an injected graph. A live surface ignores it and resolves
-    through its own graph client, and an injected graph without it reports its indicator legs
+    through its graph client, and an injected graph without it reports its indicator legs
     unavailable.
     """
     catalogue = get_catalogue_service()
@@ -279,7 +279,7 @@ def graph_surface(
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
-        # Read live settings only for a live reader. Injected graphs need no environment.
+        # Read live settings only for a live reader. Injected graphs do not need any environment.
         # Fresh locals make repeated lifespan entries independent.
         live_reader: OriginGraphClient | None = None
         shared_profiles: SharedProfiles | None = None
@@ -430,7 +430,7 @@ def graph_surface(
             # confirmation reads use this surface's bounded DCP executor.
             if resolver is None:
                 assert shared_generation is not None
-                # The resolver's entity pack holds the served release's records, and follows
+                # The resolver's entity pack has the served release's records, and follows
                 # each swap that brings other records.
                 with bound_served_release(release):
                     shared_resolver = acquire_shared()
@@ -480,7 +480,7 @@ def graph_surface(
             )
             un_reader = live_reader.un_graph() if live_reader is not None else un_graph
             if un_reader is not None:
-                # Keyed by the UN deployment's own generation, so a mixer generation change
+                # Keyed by the UN deployment's generation, so a mixer generation change
                 # leaves it in place.
                 un_terms_executor = ThreadPoolExecutor(
                     max_workers=1, thread_name_prefix="graph-un-terms"
@@ -622,7 +622,7 @@ def graph_surface(
                 # schema. A schema request joins the running build's flight, or answers a
                 # retryable 503 `schema_building` past its deadline. Cloud Run throttles the
                 # CPU of an instance with no request in flight, so with no traffic the build
-                # can run past its own deadline, and the first request then builds again.
+                # can run past its deadline, and the first request then builds again.
                 with bound_catalogue(catalogue.snapshot()), bound_served_release(release):
                     warming = asyncio.create_task(
                         _warm(deps, timeout_s=SCHEMA_WARM_TIMEOUT_SECONDS),

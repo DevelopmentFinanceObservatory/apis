@@ -51,10 +51,10 @@ _TRUTHY_VALUES = frozenset({"1", "true"})
 
 
 class _SurfaceFlags(BaseSettings):
-    """Read mount flags on each call. Only `1` and `true` are truthy, ignoring case and
-    surrounding whitespace. Unset and unrecognised values are false. The worker flag
-    selects a separate ASGI app because its route lives under `/internal/`, outside
-    the platform `Surface` prefix.
+    """Read mount flags on each call. Only `1` and `true` enable a flag, ignoring case
+    and surrounding whitespace. Unset and unrecognised values are false. The worker flag
+    selects a separate ASGI app for its `/internal/` route, outside the platform
+    `Surface` prefix.
     """
 
     model_config = SettingsConfigDict(env_prefix="DFO_")
@@ -100,7 +100,7 @@ def datasets_link() -> DatasetsLink:
 class _Shared:
     """What the gated surfaces of one app share: Search's rate cache, and the `DatasetsLink`
     when the Datasets surface mounts. `datasets_settings` is the Datasets surface's settings
-    when the app reads them first, `None` to have the surface read its own."""
+    when the app reads them first, `None` to have the surface read them."""
 
     rate_cache: RateTableCache
     datasets: DatasetsLink | None
@@ -133,7 +133,7 @@ def build_presentation_surface(
     with its render routes admitting the Datasets live-refresh principal and its share import
     route the share import principal, both from the environment.
     `datasets` is the mounted Datasets surface's link, which live share slots check for newer
-    data through; without one they serve their cards' own frames as stale.
+    data through. Without one they serve their cards' frames as stale.
     Presentation reads no rate tables, so `rate_cache` is taken only to fit the gated-surface
     factory signature."""
     from datasets_api.config import DatasetsBuildSettings

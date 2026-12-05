@@ -1,9 +1,9 @@
 """The verb calls analysis-mcp's bounded-summary fixtures were recorded from, and the
-paired calls its runner replies hold.
+paired calls its runner replies contain.
 
 `CASES` is `runner_record/bounded_summaries.py` of DevelopmentFinanceObservatory/ai at
 f9b151e7, which records `fixtures/bounded_summaries.json` there: each case builds its
-frames and the op-spec parameters of one call, and every case holds more than
+frames and the op-spec parameters of one call, and every case has more than
 `LIST_CAP` entries in each list its verb's summary bounds. `PAIRED_CASES` pair two
 frames member by member with `on` as that repository's `paired_frames` does: `WIDE`, 40
 members over 12 years, and `MANY`, 30 members with 7 of each side left without a
@@ -109,8 +109,8 @@ def _share_of_keyed() -> tuple[dict[str, Frame], dict[str, Any]]:
     for i in range(40):
         key = {"reporter": _reporter(i)}
         if i < 22:
-            # 22 keys matched in 2018 to 2020; keys 0 to 7 also hold 2021 on the
-            # numerator side alone, and keys 8 to 14 hold 2017 on the denominator side.
+            # 22 keys matched in 2018 to 2020. Keys 0 to 7 also have 2021 on the
+            # numerator side alone, and keys 8 to 14 have 2017 on the denominator side.
             for year in ("2018", "2019", "2020"):
                 numerator.append(_row(key=key, year=year, value=abs(_tied(i)) + 1))
                 denominator.append(_row(key=key, year=year, value=1000.0, stat_var=GNI))
@@ -133,7 +133,7 @@ def _share_of_keyed() -> tuple[dict[str, Frame], dict[str, Any]]:
 
 
 def _share_of_unkeyed() -> tuple[dict[str, Frame], dict[str, Any]]:
-    # The first and the latest period hold the smallest shares, so neither is among
+    # The first and the latest period have the smallest shares, so neither is among
     # the 20 largest.
     numerator = {_year(i): 1.0 if i in (0, 39) else 10.0 + abs(_tied(i % 30)) for i in range(40)}
     numerator_frame = _series(numerator)
@@ -252,7 +252,7 @@ _WHOLE = f"{PROVIDER}_party_whole"
 
 
 def _provider_rows(providers: int, recipients: int) -> list[Row]:
-    """ODA from `providers` donors, every third one private, to `recipients` recipients."""
+    """ODA from `providers` providers, every third one private, to `recipients` recipients."""
     return [
         {
             "stat_var": ODA,

@@ -64,7 +64,7 @@ def _render_body_exemplars(catalogue: CodeCatalogue) -> dict[str, dict[str, obje
 
 
 def served_wire_schemas() -> dict[str, dict[str, object]]:
-    """The JSON Schema of each response body, keyed by name, in serialization mode, which
+    """The JSON Schema of each response body, keyed by name, in serialisation mode, which
     describes the body the server emits and lists every field as required."""
     return {
         "health_response": HealthResponse.model_json_schema(mode="serialization"),
@@ -100,6 +100,6 @@ def _compute_skills_capability_version(
     return f"skills_{digest}"
 
 
-# This surface's own `capability_version`, stamped on every skills_api
+# This surface's `capability_version`, stamped on every skills_api
 # response (see `dfo_platform.app.create_app`'s per-surface envelope).
 SKILLS_CAPABILITY_VERSION: str = _compute_skills_capability_version()

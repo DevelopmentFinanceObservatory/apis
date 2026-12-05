@@ -1,16 +1,16 @@
-"""Content-addressed GCS storage for artifacts.
+"""Content-addressed GCS storage for artefacts.
 
 The digest is the identity, and the inventory location names the object. An
 object's name is its digest until the working tier renews it as
 `<digest>#r<renewal>`. Writes use `if_generation_match=0`, so a 412 means the
-name already holds the same bytes. A write tries the bare digest first and
+name already has the same bytes. A write tries the bare digest first and
 reads the inventory location only when that name is taken, so storing new
 bytes reads no inventory. `get()` rehashes bytes before returning them. Async
 callers use `asyncio.to_thread()`.
 
-A store records each write's inventory row in its own transaction. A view from
+A store records each write's inventory row in its transaction. A view from
 `deferred(batch)` adds the row to an `InventoryBatch` instead, for the caller to
-write in a transaction of its own before it links the artifact. A signing that misses the URL
+write in a separate transaction before it links the artefact. A signing that misses the URL
 cache adds one to the call's `sign_blob_calls` count (`dfo_platform.timings`).
 """
 
@@ -87,11 +87,10 @@ executes under holds a delete grant on either bucket."""
 
 
 class Tier(StrEnum):
-    """The two buckets this deployment writes artifacts to.
-    `dev-fin-observatory-datasets-working` (`working`) carries a 30-day
-    age-based delete rule; `dev-fin-observatory-datasets-pinned` (`pinned`)
-    carries a 90-day soft delete and no expiry. Both have uniform bucket-level
-    access -- no per-object ACL is ever set here.
+    """The two buckets this deployment writes artefacts to.
+    `dev-fin-observatory-datasets-working` (`working`) has a 30-day age-based deletion rule.
+    `dev-fin-observatory-datasets-pinned` (`pinned`) has 90-day soft-delete retention
+    and no expiry rule. Both use uniform bucket-level access without per-object ACLs.
     """
 
     working = "working"
@@ -144,8 +143,8 @@ class ArtifactSink(Protocol):
 
 
 class ExistsRead(StrEnum):
-    """How patiently `ArtifactStore.exists` reads: `short` for a caller holding a work permit,
-    `long` for the sweep, which holds none."""
+    """Budgets for `ArtifactStore.exists`. Use `short` while a work permit is active and
+    `long` for the sweep, which runs without a permit."""
 
     short = "short"
     long = "long"
@@ -162,7 +161,7 @@ _EXISTS_READS: Mapping[ExistsRead, tuple[float, float]] = {
     # 5 s attempts retried within 5 s, so one 503 does not leave a copy unsettled and a bucket
     # that is down answers in about 10 s.
     ExistsRead.short: (5.0, 5.0),
-    # The library's own 60 s attempts, retried within 60 s, so one read, 120 s at most, fits a
+    # The library's 60 s attempts, retried within 60 s, so one read, 120 s at most, fits a
     # sweep run beside its ledger writes.
     ExistsRead.long: (60.0, 60.0),
 }
@@ -262,7 +261,7 @@ class ArtifactStore(Protocol):
         ...
 
     def exists(self, digest: str, *, tier: Tier, read: ExistsRead = ExistsRead.short) -> bool:
-        """Whether the tier's bucket holds the object of `digest`, whatever the inventory says,
+        """Whether the tier's bucket has the object of `digest`, whatever the inventory says,
         read as `read` says."""
         ...
 
@@ -275,7 +274,7 @@ class ArtifactStore(Protocol):
         source: tuple[str, str] | None = None,
     ) -> StoredArtifact:
         """Copy to the destination bucket. An existing digest is a deduplication. `source` is
-        the bucket and object name of the source a caller holds, else the copy reads them from
+        the bucket and object name of the source a caller has, else the copy reads them from
         the inventory.
 
         Raises `ArtifactNotFoundError` if the source location or its object is absent, or
@@ -293,8 +292,8 @@ class ArtifactStore(Protocol):
     def deferred(self, batch: InventoryBatch) -> ArtifactStore:
         """A view of this store whose `put`, `open_put` and `copy` add the inventory row each
         write owes to `batch` in place of recording it. Reads, signing and the URL cache are
-        this store's. The caller writes `batch.entries` in its own transaction
-        (`inventory.write_entry`); until then the bytes are stored but not inventoried.
+        this store's. The caller writes `batch.entries` in its transaction
+        (`inventory.write_entry`). Until then the bytes are stored but not inventoried.
         """
         ...
 
@@ -314,8 +313,8 @@ class RenewingArtifactStore(Protocol):
         the next renewal name `<digest>#r<n>` with a fresh `stored_at` when the location ends
         retention within that time, else as a deduplication that moves nothing.
 
-        `size_bytes` is the object's recorded size. The source object must hold that many
-        bytes, and the copy must carry the source's GCS checksums, or the renewal refuses with
+        `size_bytes` is the object's recorded size. The source object must have that many
+        bytes, and the copy must include the source's GCS checksums, or the renewal refuses with
         the location unmoved.
 
         Raises:
@@ -410,7 +409,7 @@ class _HashingSink(io.RawIOBase):
     def _spill(self) -> None:
         self._staging_object_name = _STAGING_PREFIX + str(uuid.uuid4())
         blob = self._client.bucket(self._staging_bucket_name).blob(self._staging_object_name)
-        # Set before open(). The copy carries staging metadata to the final object.
+        # Set before open(). The copy transfers staging metadata to the final object.
         blob.cache_control = _CACHE_CONTROL
         self._staging_writer = blob.open(
             "wb",
@@ -518,10 +517,10 @@ class _Landing:
         pinned bytes never expire. Bytes past retention upload again under the next renewal
         name, and the location moves to it only after that upload returns. A renewal name that
         is already taken is adopted by the same creation-time rule: within retention, the
-        location moves to it with that time as `stored_at` and the write deduplicates; past
+        location moves to it with that time as `stored_at` and the write deduplicates. Past
         retention, the write tries the next name. Only this store writes `<digest>#r<n>`, after
         hashing the bytes or as a server-side copy of a staged copy of an object of the digest
-        whose checksums matched it (`LiveArtifactStore.renew`), so a taken renewal name holds
+        whose checksums matched it (`LiveArtifactStore.renew`), so an existing renewal name refers to
         this digest's bytes, and `get()` rehashes them on read. A deduplication against expired bytes is never recorded, so it
         never becomes servable.
         """
@@ -568,7 +567,7 @@ class _Landing:
 
     @staticmethod
     def _write(write: Callable[[str], None], object_name: str, *, digest: str) -> bool:
-        """Whether `write` landed the bytes. False when the name already holds an object."""
+        """Whether `write` landed the bytes. False when the name already has an object."""
         landed = False
         write_failed = False
         try:
@@ -717,7 +716,7 @@ class LiveArtifactStore:
         ends retention within `within` uploads them again under the next renewal name
         (`<digest>#r<n>`), a new object whose lifecycle age starts now, and moves the location
         there with a fresh `stored_at`. Bytes further from the end of retention deduplicate as
-        on this store. The inventory stamps `stored_at` by its own clock."""
+        on this store. The inventory stamps `stored_at` by its clock."""
         view = copy.copy(self)
         now = self._now
         view._now = lambda: now() + within
@@ -738,7 +737,7 @@ class LiveArtifactStore:
 
         The copy lands under a staging name first (`_STAGING_PREFIX`), and only a staged copy
         whose checksums match the source's is copied to the names `land` tries. GCS creates an
-        object whole or not at all, so a renewal name only ever holds bytes checked against
+        object whole or not at all, so a renewal name only ever has bytes checked against
         the source, and `land` never adopts a copy that failed its check. A copy that fails
         stays under its staging name, which `list` never shows and the working bucket's
         lifecycle rule deletes. One staged copy serves every name `land` tries.
@@ -746,8 +745,8 @@ class LiveArtifactStore:
         `get` rehashes the bytes it reads, and a renewal reads none. It trusts the source as a
         signed link to it does, which serves the object unread: only this store writes a
         digest's names, each once under `if_generation_match=0`, after hashing the bytes or as
-        a copy checked here, so the object a name holds is the digest's bytes, and the recorded
-        size and the checksums GCS keeps check that it is whole. Equal checksums hold the copy
+        a copy checked here, so the named object contains the bytes for the digest, and the recorded
+        size and the checksums GCS keeps check that it is whole. Equal checksums have the copy
         to that source."""
         if within:
             return self.renewing(within=within).renew(digest, size_bytes=size_bytes)
@@ -802,7 +801,7 @@ class LiveArtifactStore:
     def _rewrite(
         self, source: storage.Blob, target: storage.Blob, *, digest: str, object_name: str
     ) -> None:
-        """Rewrite `source` into the new object `target`, named `object_name`, carrying its
+        """Rewrite `source` into the new object `target`, named `object_name`, with its
         content type, cache control and custom metadata, and check that `target` has its
         checksums.
 
@@ -1078,7 +1077,7 @@ type _UrlCacheKey = tuple[Tier, str, str, str, float, str, str]
 
 
 def _same_checksums(source: storage.Blob, copy: storage.Blob) -> bool:
-    """Whether `copy` carries `source`'s CRC32C, and its MD5 where both have one. A composite
+    """Whether `copy` includes `source`'s CRC32C, and its MD5 where both have one. A composite
     object has no MD5, so CRC32C alone decides for it."""
     if source.crc32c is None or copy.crc32c != source.crc32c:
         return False

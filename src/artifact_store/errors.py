@@ -1,4 +1,4 @@
-"""Artifact errors carry only the object name and digest, never driver messages, URLs, or query
+"""Artifact errors include only the object name and digest, never driver messages, URLs, or query
 strings.
 
 Driver errors can include signed URLs and credentials, and the platform logs
@@ -195,7 +195,7 @@ class ArtifactIntegrityError(ArtifactStoreError):
 
 class ArtifactCopyMismatchError(ArtifactStoreError):
     """A server-side renewal (`RenewingArtifactStore.renew`) found the source object's size
-    unlike its recorded size, or the object it wrote carries other GCS checksums (CRC32C, and
+    unlike its recorded size, or the object it wrote includes other GCS checksums (CRC32C, and
     MD5 where both have one) than its source. `object_name` is the object that disagrees."""
 
     def __init__(self, *, digest: str, tier: Tier, object_name: str) -> None:
