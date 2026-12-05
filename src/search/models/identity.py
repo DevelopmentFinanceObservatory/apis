@@ -21,11 +21,8 @@ from .base import StrictModel
 from .grammar import HeldKind
 from .vocab import _FACET_AXIS_SCHEMA_VERSION, SCHEMA_VERSION, RoleAxis
 
-# ---------------------------------------------------------------------------
-# BaseIdentity mirrors the identity core's wire schema. It is the document
-# ``build_spec_identity`` hashes and returns verbatim, separate from the richer
-# engine response models.
-# ---------------------------------------------------------------------------
+# `BaseIdentity` follows the identity core wire schema. `build_spec_identity`
+# hashes it and returns it verbatim, alongside the richer engine response models.
 
 # Mirror the identity core's role and facet-axis sets so unsupported names
 # fail Pydantic validation. Keep every known axis here. BaseIdentity's

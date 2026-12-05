@@ -328,7 +328,7 @@ COMMENT_CAP = 60_000
 _Z_95 = 1.96
 # The exact McNemar test's significance level: below it the rate change is measurable.
 _ALPHA = 0.05
-# Base probes failing on infrastructure for more than this share of the cases base holds
+# Base probes failing on infrastructure for more than this share of cases present in base
 # leave the overall rate unjudged.
 _PROBE_FAILURE_SHARE = 0.10
 # p-values below this show as ``p < 0.001``.
@@ -726,7 +726,7 @@ def _structural_failure(case: Mapping[str, Any]) -> bool:
 
 
 def _held(report: Report) -> int:
-    """How many cases base also holds: those that are not new."""
+    """How many cases base also contains: those that are not new."""
     return sum(1 for case in report["cases"].values() if not case.get("new_case"))
 
 
@@ -742,7 +742,7 @@ def _only_new(report: Report) -> str:
 
 def _rate_problem(report: Report, delta: Delta, reasons: Mapping[int, str]) -> str:
     """Why the overall rate is not judged, or "": a shard could not judge, the base corpus
-    does not load, cases base holds but none comparable, or base probes failing on
+    does not load, cases base contains but none comparable, or base probes failing on
     infrastructure for more than a tenth of those cases."""
     if reasons:
         shards = sorted(reasons)
@@ -1062,7 +1062,7 @@ def read_shards(directory: Path, shards: int) -> tuple[dict[int, dict[str, Any]]
     judge.
 
     A shard dir ``eval-gate-<K>`` without ``report.json`` counts as ``crash`` unless its
-    ``reason`` file says otherwise. An unrecognised reason reads as ``crash``.
+    ``reason`` names another cause. An unrecognised reason means ``crash``.
 
     Raises:
         ReportError: a ``report.json`` that is not valid JSON or not a report object.

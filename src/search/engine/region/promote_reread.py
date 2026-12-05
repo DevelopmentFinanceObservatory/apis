@@ -63,11 +63,11 @@ def _index_family_members(state: _PromoteState, query: FamilyQuery) -> list[str]
 
 def _elected_members(state: _PromoteState) -> list[str] | RegionResult:
     """The members of the family the posted identity resolves, as the Datasets mint elects
-    them: the code index's family when it decides the identity, with each measure axis the
-    identity holds unbound bound to the value its measure-family election chooses, else the
+    them: the code index's family when it decides the identity, binding each open measure axis to the value the measure-family
+    election chooses, else the
     antichain-minimal members of the mint's graph walk (`RoleClassWalks.family` in its
     resubmit mode), which reads the whole filtered set up to the subject ceiling when its
-    first page truncates without proof. A family holding a row the index lists outside its
+    first page truncates without proof. A family containing a row the index lists outside its
     code systems, as IDS families do, is elected from the index with no graph read
     (`code_index.members.listed_group`).
 
@@ -121,7 +121,7 @@ def _elected_members(state: _PromoteState) -> list[str] | RegionResult:
     group = walked.value.group
     if group.full_read and walked.value.bound is not None:
         state.deadline = walked.value.bound
-    # The walk's antichain-minimal members are what the mint serves. The shape phase holds
+    # The walk's antichain-minimal members are what the mint serves. The shape phase records
     # the whole family (`elected_role_class_shape`).
     return [member.stat_var for member in group.members]
 
@@ -143,7 +143,7 @@ def _phase_reread_arcs(state: _PromoteState) -> RegionResult | None:
     regenerate the shape.
 
     Members come from `_elected_members`, and an election that settles none returns its
-    refusal. Members whose arcs the graph does not hold drop under a
+    refusal. Members whose arcs the graph does not contain drop under a
     `members_absent_from_graph` warning naming them, and `no_data` returns if none
     remain. Mixed five-tuples raise `request_invalid`. A regenerated shape mismatch
     raises `shape_mismatch` (422). The shape slug supplies `variable_text`, and errors

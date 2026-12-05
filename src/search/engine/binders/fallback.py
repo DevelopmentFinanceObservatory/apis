@@ -118,7 +118,7 @@ def _log_early(
     """Log the ``early_quantity`` line: what became of the early read of `request`'s part,
     with the tokens of `call`, the Jev request when it answered. ``served`` answered the
     part's read, ``differs`` met a different request, ``failed`` raised `error` and the
-    part sent its own, and ``unused`` met no read, or one an earlier fallback of the part
+    part sent a read, and ``unused`` met no read, or one an earlier fallback of the part
     sent to the fallback."""
     logger.info(
         "early_quantity part=%s pool=%s outcome=%s error=%s jev_input_tokens=%s "
@@ -142,7 +142,7 @@ async def _settle(early: _EarlyQuantity, outcome: _EarlyOutcome) -> dict | None:
         task.cancel()
         # The callback reads a failure that lands after a cancellation of this caller
         # interrupts the wait. `asyncio.wait` propagates that cancellation and never
-        # raises the task's own.
+        # raises the task's exception.
         task.add_done_callback(_drop_result)
         await asyncio.wait({task})
     if task.cancelled():
@@ -193,7 +193,7 @@ class FallbackBinder:
         return self.primary.reads_query_text
 
     def start_quantity(self, request: QuantityRequest) -> None:
-        """Send `request`'s Jev quantity read now, ahead of its part's own
+        """Send `request`'s Jev quantity read now, ahead of its part's
         (`read_quantity`), which takes its answer when it asks an equal request. A part with
         no index, one whose Jev call fell back, or one with an early read not yet taken
         sends none."""
@@ -356,8 +356,7 @@ class FallbackBinder:
         """The fallback's rating when the fallback answered the bind call
         (`BindResult.binder`) or no bind decision stands, else the primary's
         (`JevBinder.restated`). That covers a bind no model answered
-        (`code_pinned.CODE_PINNED_BINDER`). A primary request logs a ``binder_part`` line of
-        its own. A failed one falls back on nothing: it raises `LLMInfraError`, so each word
+        (`code_pinned.CODE_PINNED_BINDER`). A primary request logs a `binder_part` line for that request. A failed one falls back on nothing: it raises `LLMInfraError`, so each word
         it was asked counts as stated and the read is noted as lost, since the bind's
         rating described the shape before any value was bound."""
         decision = request.decision

@@ -105,7 +105,7 @@ def parser_replay(request: Request) -> ParserReplay | None:
 
 @dataclass(frozen=True)
 class ProviderCall:
-    """One extraction call a replay client made, holding no query, answer or key.
+    """Metadata for one extraction call during replay, with query, answer and key omitted.
 
     `phase` is `original` for a parse of the query as sent and `blanked` for a parse of
     the text the exclusion read left. `attempt` is `second` for the reseeded sample that

@@ -258,8 +258,7 @@ class DefaultScopeIndexSourcedError(Exception):
     place scope.
 
     The default-scope presence read covers a shape's `sv_arc_facts`, and an index-sourced
-    shape is probed over its index population, which can hold members the read never
-    covered. Raised where the read's statistical variables are chosen
+    shape is probed over its index population, which can include members outside that read. Raised where the read's statistical variables are chosen
     (`region.place_context.default_scope_stat_vars`) for the shape being answered, the
     elected shape or the shape a resubmit posts, which refuses the request as the unhandled
     default (500 `internal_error`) before any member meets an unread `StatVar`, unless the
@@ -291,7 +290,7 @@ class GraphCapExceededError(dc_graph.GraphCapExceededError):
 class GroundingMiss(Exception):
     """Graph returned 200 but the proposed dcid has no node.
 
-    Grounding callers drop the dcid or return no-data. This is a semantic outcome.
+    Grounding callers drop the dcid or return a no-data result.
     """
 
     def __init__(self, dcid: str, message: str = ""):

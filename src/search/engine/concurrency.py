@@ -110,7 +110,7 @@ def bounded_semaphore() -> asyncio.Semaphore:
 def continuation_semaphore() -> asyncio.Semaphore:
     """Return the current request's limit on the composite continuation resolves its part
     legs run at once (`RequestScope.continuation_permits`). A part resolved outside any
-    request scope, as a direct pipeline call is, gets a bound of its own at the same limit,
+    request scope, as a direct pipeline call is, gets a separate semaphore with the same limit,
     so its resolves stay bounded and the call never raises."""
     scope = _scope.get()
     if scope is None:

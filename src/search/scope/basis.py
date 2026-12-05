@@ -646,8 +646,8 @@ def basis_label(
     per-head quotient is money per person and keeps its currency and prices. A unit request
     (`identity.facets["unit"]`) states both, so a part converted to constant prices reads
     `"net disbursements, constant 2024 USD, donor prices"`, naming whose prices deflate it
-    (`deflated_by`, `deflation_phrase`), and one converted to a role's currency "net
-    disbursements, current provider currency". Without one, the prices are the shape's price
+    (`deflated_by`, `deflation_phrase`), and one converted to a role's currency
+    `"net disbursements, current donor currency"`. Without one, the prices are the shape's price
     basis (`PRICES_BY_QUALIFIER`) in the conventions' currency (`CONVENTION_CURRENCY`), or
     the bound role's currency for a national-currency unit ("current national
     currency"), and the words stand alone when the shape states no price basis."""

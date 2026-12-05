@@ -199,7 +199,7 @@ def _phase_build_shape(state: _PromoteState) -> RegionResult | None:
 
         constraint_props = list(prop_observed_values.keys())
 
-        # The family the catalogue's tables hold, keyed as derive keys the representative's
+        # The family the catalogue's tables contain, keyed as derive keys the representative's
         # group, names a shape the index does not decide (`walked_family_label`).
         held = None
         if state.index_family is None:
@@ -210,7 +210,7 @@ def _phase_build_shape(state: _PromoteState) -> RegionResult | None:
 
         # Read slot-property labels from the graph, with the population type's when the
         # index family labels the shape, and with the population type's and the shared
-        # values' when a held family without a total may read as them.
+        # values' when a family without a total may read as them.
         label_dcids = constraint_props.copy()
         if state.index_family is not None:
             label_dcids.append(state.ft.pop_type_dcid)

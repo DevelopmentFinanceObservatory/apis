@@ -41,7 +41,7 @@ from series_coverage.index import CoverageIndex
 # A candidate refused for one of these reasons cannot serve the unit, so the
 # fan-out omits its members and keeps the refusal for the no-survivor answer. Every other
 # `MaterialisationError` (an upstream version change, a ceiling that stops the member count,
-# members the deployment does not hold, a dataset disagreement) propagates, as it does on the
+# members the deployment does not contain, a dataset disagreement) propagates, as it does on the
 # elected shape's `decide_spec_unit`. The caller drops an alternate whose election raises a
 # dataset disagreement (`candidate_grounding._prepare_candidate_context`).
 _DEFINITE_UNIT_REFUSALS = (
@@ -52,7 +52,7 @@ _DEFINITE_UNIT_REFUSALS = (
 
 # Key by what one candidate's election reads: its members, their role/DCID bindings, declared
 # roles, the window its years read (`plan_window`), unit request, each member's elected
-# dataset, and each member's probe with the probe's series counts under that window
+# dataset, and each member's probe with the probe's observation group counts under that window
 # (`_probe_key`). The value is the election or the refusal that ended it. Role/DCID pairs
 # distinguish candidates that share entities on different axes. The probes distinguish
 # candidates whose read plans give a member different facets.
@@ -154,7 +154,7 @@ def _candidate_unit_elections(
 
 
 def _probe_key(probe: MemberProbe | None, window: RequestedWindow) -> _ProbeKey | None:
-    """`probe` as the election reads it, hashable: its candidates, admission, places, series
+    """`probe` as the election reads it, hashable: its candidates, admission, places, observation group
     counts under `window`, and places across the whole variable, or the `PendingBreadth` that
     reads them, which keys without reading and is one object per variable per request."""
     if probe is None:

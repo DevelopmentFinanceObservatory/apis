@@ -147,7 +147,7 @@ def read_coverage(
     read: str,
 ) -> dict[str, ReadingCoverage] | None:
     """The places among `places` at which each of `stat_vars` has observations, each with
-    the years its facets there hold (`reading_coverage.observed_years`), from batched facet
+    the years its facets contain (`reading_coverage.observed_years`), from batched facet
     reads in the chunks standard retrieval reads (`standard._facet_reads`), each bounded by
     `deadline`, the fail-open budget from the first read on, shared by every chunk
     (`degraded_reads.fail_open_reads`), and the response byte
@@ -184,7 +184,7 @@ def read_coverage(
 
 
 class SeriesReader(Protocol):
-    """Reads whether a role-bearing shape has a series at the part's places
+    """Reads whether a role-bearing shape has observations at the part's places
     (`series_at_places`)."""
 
     def __call__(
@@ -199,7 +199,7 @@ class SeriesReader(Protocol):
 
 def series_at_places(state: ResolveState) -> SeriesReader:
     """Whether each role-bearing shape's family, less the members asserting a value
-    `bindings` does not bind, has a series at the places the part names, on the roles an
+    `bindings` does not bind, has observations at the places the part names, on the roles an
     assignment binds them to, else on those `bind_place_roles` gives
     (`coverage_series.holds_series`). `None` when the shape is subject-only, refuses the
     places, binds none, or has no member in the coverage index."""
@@ -245,7 +245,7 @@ def undirected_series(
     """What the coverage read finds on each flow axis with the place the part names without
     a direction on it, the read `undirected.settle_undirected_axis` settles the axis from.
     A shape reads each axis it can place the place on (`place_roles.undirected_readings`):
-    `True` where that reading has a series at the places, `False` where it contains none,
+    `True` where that reading has observations at the places, `False` where it has none,
     `None` where the read cannot tell (`series_at_places`). An axis no shape can place the
     place on is absent. The read uses the in-process coverage snapshot alone."""
     series = series_at_places(state)
@@ -274,7 +274,7 @@ def _subject_has_data(
     shape's recalled members and state each facet's first and last years. A read that found
     nothing, or nothing inside the requested years, settles D as absent only where it
     covered every asked place (`ShapeDraft.availability_places`). Else D stays unknown. So
-    does a read that found nothing for a shape the code index includes, whose family holds
+    does a read that found nothing for a shape the code index includes, whose family contains
     members recall did not return."""
     if shape.named_place_coverage is not None:
         coverage: Mapping[str, ReadingCoverage] | None = shape.named_place_coverage

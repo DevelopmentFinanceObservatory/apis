@@ -58,7 +58,7 @@ def build_part_scope(
     compile applies over the option's window (`_compiles_over_window`). An entry posted with no concept on an axis whose table was asked for
     one takes the table's concept, so the entry the scope echoes attaches only to parts of
     that concept. `read` are the entries a fresh search read for the part
-    (`ScopeState.attached`): none of them compiles of its own, so the choices state only
+    (`ScopeState.attached`): none of them compiles alone, so the choices state only
     what the answer serves, and each no record applied is reported in `dropped_entries`
     (a stated entry as `stated_choice_not_applied`, a included one as
     `carried_choice_not_applied`) with the cause `_not_served` gives. With
@@ -207,16 +207,16 @@ def _with_recorded_composites(
     records: Mapping[ScopeAxis, AxisRecord],
     tables: Mapping[ScopeAxis, AxisTable],
 ) -> tuple[BaseIdentity, dict[ScopeAxis, AxisRecord]]:
-    """`base` with the source each option a binder settled over it and `base` does not
-    hold yet sets (`edits.applies_in_pass`): the inclusive or bilateral provider scope
+    """`base` with the source set by each option the binder settled that has yet
+    to be applied (`edits.applies_in_pass`): the inclusive or bilateral provider scope
     (`provider.settle_provider`), or the OECD headline per year
-    (`phase_election._record_basis`), with the records it then holds. The base keeps its
-    own window: an option's window is applied when the scope compiles
+    (`phase_election._record_basis`), with the records it then contains. The base keeps its
+    window: an option's window is applied when the scope compiles
     (`provider.elect_latest_window`). A partial option an explicit entry asked for is left
     to compile, which applies it over its window (`_compiles_over_window`), so the base
     keeps the years the part asked for. Any other option the part cannot serve
     (`OptionAvailability.status` not `available`) is not applied. Its axis keeps the option
-    the base holds, settled by default, under that option's rule (`AxisTable.rule_of`),
+    selected by `base`, settled by default, under that option's rule (`AxisTable.rule_of`),
     or `SERVED_DIFFERS_RULE` on the measure basis, since the served basis is then not the
     convention's. The scope's base is then the identity whose options the answer serves, so
     a resubmit of it keeps them."""

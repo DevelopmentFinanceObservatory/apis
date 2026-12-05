@@ -353,7 +353,7 @@ def choose_provider(
     identity: BaseIdentity, selection: ScopeState, facts: ScopeFacts
 ) -> ProviderChoice:
     """The provider choice of a fresh reading of `identity` under the axis records and
-    entries the pass's binders hold (`selection`), read in `facts` (`ProviderChoice`).
+    entries the pass's binders select (`selection`), read in `facts` (`ProviderChoice`).
 
     DAC2a's total ODA is read at its bilateral destinations alone where the part names none
     or only bilateral ones (`provider.with_bilateral_default`), before any axis is read. A
@@ -400,13 +400,13 @@ def build_part_scope(
     composite `choice.bilateral` names is bound to `identity` as the bilateral default binds
     it, and `choice.provider` is written as the provider record.
 
-    The scope is built from the axis records the pass's binders hold
+    The scope is built from the axis records the pass's binders select
     (`choice.selection`) and the provider record. Only the entries a binder applied compile
     (`AxisRecord.entry`). The other entries that attach to the part (`ScopeState.attached`)
     are reported in `PartScope.dropped_entries`. An answer the recorded axes do not reach, as
     a region read at its published total, states none. A part whose binders settled no axis,
     such as one naming no place, states the scope of its identity where the measure-basis
-    axis applies to it, with the stated or included basis that identity holds applied
+    axis applies to it, with the stated or included basis that identity applies
     (`basis.unbound_basis_record`). A fresh search does not refuse its scope
     (`search.scope.build.build_part_scope` with `refuse` false).
 

@@ -572,7 +572,7 @@ def _with_confirmed_sets(
 
 def _placeholder_region(entry: ResubmitPlaceholderEntry, index: int) -> RegionResult:
     """Build a no-data or unsupported region from the entry's warnings and restatement.
-    Use no graph or LLM calls and leave entity refs unread (`RegionResult.refs_unread`)."""
+    Build this without graph or LLM calls, leaving entity refs unread (`RegionResult.refs_unread`)."""
     warnings = tuple(entry.warnings)
     if entry.status == "no_data":
         assert entry.reason is not None, (

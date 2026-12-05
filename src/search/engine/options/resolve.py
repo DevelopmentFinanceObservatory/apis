@@ -7,7 +7,7 @@ surface.py's job, over the ResolvedOptionsTarget this module returns).
 
 Before any of that, `resolve_options_target` runs the posted identity
 through the authoritative identity core (`identity_edit.
-validate_edited_identity`), the same gate `region.resubmit_promote`'s own
+validate_edited_identity`), the same gate that `region.resubmit_promote`
 `_phase_validate` runs first -- `BaseIdentity`'s pydantic schema mirrors most
 of the core's shape but not every cross-member invariant (two slots naming
 the same property collapse silently in a naive dict build rather than
@@ -37,7 +37,7 @@ itself, since this door builds no `ShapeDraft` to hand that function.
   pair app.py already threads through every door, required here rather
   than optional: `app.py`'s route refuses `EngineInfraError` ahead of
   calling this module at all when it is unconfigured, since deriving a
-  population is this door's one genuinely load-bearing use of it.
+  population is the main reason this door uses it.
 - **Typed anchors**: every dcid `identity.entities` binds (observationAbout,
   origin, destination alike), typed in one batched `graph.node_types_batch`
   call (`_typed_anchors`). A posted dcid the graph does not include -- absent,
@@ -297,7 +297,7 @@ def resolve_options_target(
             authoritative identity core (`validate_edited_identity`) --
             duplicate slot properties chief among what this catches that
             `BaseIdentity`'s schema does not, or an identity binding more
-            places than a Spec holds (`refuse_over_place_bound`), at the role's path
+            places than a Spec allows (`refuse_over_place_bound`), at the role's path
             or at `/identity/entities`. `facet_not_available` (422) at
             `/identity/facets/provenance` for an identity naming a dataset that does
             not publish its five-tuple (`refuse_source_outside_family`), before any
@@ -323,8 +323,8 @@ def resolve_options_target(
         options.population_memo.PopulationInFlight: only when
             `join_inflight=False` and `population_memo` is not `None` --
             the population key is already owned by another caller's
-            in-flight derivation (see `OptionsPopulationMemo.get_or_derive`'s
-            own docstring). Never raised at the default `join_inflight=True`.
+            in-flight derivation (see the docstring for
+            `OptionsPopulationMemo.get_or_derive`). Never raised at the default `join_inflight=True`.
     """
     identity = req.identity
     # This door's field for a pinned-ask shape is /identity/shape, not
@@ -332,7 +332,7 @@ def resolve_options_target(
     # wrapper to remove a pointer prefix from, so the pointer is passed
     # directly rather than rewritten after the fact. Likewise
     # validate_edited_identity's pointer, /identity, not
-    # /input/identity -- the same door-own-field reasoning.
+    # /input/identity -- the same door field path reasoning.
     check_described_arm(identity.shape, pointer="/identity/shape")
     validate_edited_identity(identity, pointer="/identity")
     # A composite's options are those of the identity its option was set on, whose one
@@ -374,7 +374,7 @@ def resolve_options_target(
     # Through the caller's memo (options.population_memo), not
     # options_population directly, whenever one is supplied: a repeat ask
     # for the same shape+slots -- across requests on the same surface, not
-    # just within one -- is a hit rather than another enumeration. See that
+    # within one -- is a hit rather than another enumeration. See that
     # module's docstring for the staleness trade-off this accepts.
     population = (
         population_memo.get_or_derive(

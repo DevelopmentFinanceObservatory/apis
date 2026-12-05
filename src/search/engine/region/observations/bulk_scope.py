@@ -347,7 +347,7 @@ def _bulk_scope_series(
         target_currency_ref=conversion.target_unit_ref if conversion is not None else None,
     )
     delivered_entities = {entity for _sv, ((_role, entity),) in reads}
-    # A place whose series the conversion left out contains data. The conversion warning names it.
+    # A place with observations omitted by conversion still has data. The conversion warning names it.
     uncovered = set(entity_dcids) - delivered_entities - left_out_places
 
     warn: Warning | None = None

@@ -4,7 +4,7 @@ Each run submits the template filled with a place's name, with the
 observations preview on, and passes when the answer is a resolution of one
 definite part whose resolved statistical variables include the example's `StatVar`, whose
 resolved entities in the place's role are that place alone, and whose
-preview has points, every series with points observing that place in that
+preview has points, every observation group with points reporting on that place in that
 role, and whose answer departs from the sentence in no way that changes what
 it shows. The pin catches a wrong variable with real data. The scope checks
 catch data for another place or the reverse direction. The points check
@@ -221,8 +221,7 @@ def judge(
     An example's sentence asks for one variable at one place, so an answer
     split into several parts fails, as does one resolving another place in
     `role` (`scope_mismatch`), one departing from the sentence in any way in
-    `REFUSING_DEPARTURES` (`departed`), or one previewing a series that does
-    not observe `place` in `role` (`preview_scope_mismatch`)."""
+    `REFUSING_DEPARTURES` (`departed`), or a preview group with points outside `place` in `role` (`preview_scope_mismatch`)."""
     if not isinstance(response, Resolution):
         return "not_a_resolution", (), None
     definite = [part for part in response.parts if isinstance(part, DefinitePart)]

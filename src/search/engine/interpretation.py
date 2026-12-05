@@ -2,9 +2,9 @@
 refused under the part's frame.
 
 An `Interpretation` is one shape as derive groups it: its five-tuple, role class,
-membership authority, family, datasets and origin all ride on `ShapeDraft`, and a menu
-shape includes its slot menu (`ShapeDraft.slot_taxonomy`). Code decides whether it is
-admissible (`region.admissibility`). A refused one names its reason from the refusal
+membership authority, family, datasets and origin are fields of `ShapeDraft`. The bind menu
+uses `ShapeDraft.slot_taxonomy` for the slots. Check admission with
+`region.admissibility`. A refused one names its reason from the refusal
 vocabulary, and, when a pinned part of the question refused it, which part
 (`PinnedPart`). The bind model elects among the admissible interpretations only. It also
 sees, as a list it cannot elect, the interpretations refused only on a pinned part, so that
@@ -57,7 +57,7 @@ class InterpretationSet:
 
     `interpretations` has every shape candidacy and the score floor leave, admitted or
     refused. Family election, the measure-family collapse and the menu cap narrow the
-    admissible ones without refusing any, so `admissible` can hold fewer than every
+    admissible ones without refusing any, so `admissible` can include fewer than every
     admissible interpretation.
     """
 

@@ -46,7 +46,7 @@ def asserted_constraint_properties(facts: MemberFacts) -> frozenset[str] | None:
 
 
 def member_name(dcid: str, facts: MemberFacts) -> str | None:
-    """The graph name of member `dcid` whose fetched arcs `facts` holds (`ArcsMemberFacts`).
+    """The graph name of member `dcid` whose fetched arcs are in `facts` (`ArcsMemberFacts`).
     None for a member with no name arc and for a code index row, which includes none."""
     return read_name(facts.arcs, dcid) if isinstance(facts, ArcsMemberFacts) else None
 

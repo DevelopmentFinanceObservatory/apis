@@ -1,7 +1,7 @@
 """Related measures: the other members of the smallest StatVarGroup a definite answer's one
 `StatVar` belongs to, each with data at the answer's places (`ResolvedSpec.related_measures`).
 
-The rule reads the graph alone. A group qualifies when it holds 2 to 40 members. The
+The rule reads the graph alone. A group qualifies when it has 2 to 40 members. The
 smallest qualifies first, ties broken by group dcid. Its other members are kept when the
 origin catalogue admits them as search candidates, their arcs resolve every constraint and
 the denominator. Members sharing a five-tuple and constraint values share an identity, and
@@ -137,7 +137,7 @@ def read_related(
             [*candidates, group, *([stat_var] if arcs is None else [])],
             deadline=deadline,
         )
-        # Summary facets include each series' first and last date, all the filter reads.
+        # Summary facets provide the first and last dates the filter uses.
         facets_read = submit_with_context(
             pool,
             graph.observation_facets_batch,
@@ -237,7 +237,7 @@ def _identity_key(arcs: Mapping) -> _IdentityKey | None:
 
 
 def _spans(by_place: Mapping[str, Sequence[Facet]], places: Sequence[str]) -> list[_Span] | None:
-    """Each place's first and last year any dated facet holds there, or None when a place
+    """The earliest and latest dated facet years at each place, or None when a place
     contains none."""
     spans: list[_Span] = []
     for place in places:

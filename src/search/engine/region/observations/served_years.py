@@ -1,5 +1,5 @@
 """The omission of a preview read in the years a composite's component serves
-(`read_plan.read_in_years`) that has no point in them, shared by the per-series
+(`read_plan.read_in_years`) that has no point in them, shared by the per-pair
 (`fetch`) and bulk (`bulk_role_series`) reads."""
 
 from __future__ import annotations
@@ -21,9 +21,9 @@ def no_points_in_served_years(
     hard_failed: int | None = None,
     facet_rejected: int | None = None,
 ) -> SpecObservations:
-    """The `observations_no_points` omission of a preview none of whose series has a point
+    """The `observations_no_points` omission of a preview none of whose indicators have a point
     in `years`, the years its narrowed plan serves (`ServedYears.years`), having dispatched
-    `dispatched` series of which `empty` came back empty, `hard_failed` failed and
+    `dispatched` pairs of which `empty` came back empty, `hard_failed` failed and
     `facet_rejected` the facet filter rejected."""
     return omitted_observations(
         OBSERVATIONS_NO_POINTS,

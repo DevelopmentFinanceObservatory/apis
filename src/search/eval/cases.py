@@ -12,7 +12,7 @@ Under ``expect``, the status keys (``definite``, ``candidates``, ``no_data``,
 when that status returns. Fields beside them (``measure``, ``entities``, ``provenance``,
 ``window``, ``unit``, ``operations``, ``warnings``) apply to every accepted status, and
 ``Expect.for_status`` merges the two. ``{gl: "..."}`` marks a value the grounding pass has
-yet to read from the graph, and a case holding one is ineligible.
+yet to read from the graph, and a case with one is ineligible.
 """
 
 from __future__ import annotations

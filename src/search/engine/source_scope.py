@@ -22,8 +22,7 @@ publishes nothing else. A collection expands to the union of its members' expans
 The part's scope admits the members of its included expansions, or every member of every
 admitted provenance's dataset when it includes none, less the members of its excluded
 expansions. It allows the datasets of the members it admits, and a read under it admits
-exactly those members (`SourceScope.provenances`), so "Ledger North" reads North's series
-alone and excluding Ledger South keeps North. A dataset the part reaches only through
+exactly those members (`SourceScope.provenances`), so "Ledger North" reads only North's observations and excluding Ledger South keeps North. A dataset the part reaches only through
 mentions of its members is pinned by those members even when they are every member it has
 (`SourceScope.member_named`), so its identity keeps the selection when a member joins.
 `named` records whether it includes any. An
@@ -73,7 +72,7 @@ class SourceReference:
 @dataclass(frozen=True, slots=True)
 class SourceCollection:
     """The admitted references an alias of several refs names together, labelled with
-    the alias's first name. It has no ref of its own, so a client cannot post one back,
+    the alias's first name. The collection has no ref to resubmit,
     and it is not an ambiguous candidate, since an alias name replaces the catalogue's keys."""
 
     label: str
@@ -276,7 +275,7 @@ def _initials(text: str) -> list[str]:
 def _name_keys(name: str) -> list[str]:
     """The keys a catalogue name yields: the name, the name without its parenthesised
     parts, and each parenthesised abbreviation whose letters are the initials of the
-    capitalised words just before it."""
+    capitalised words immediately before it."""
     keys = [name, _PARENTHESISED.sub(" ", name)]
     for match in _PARENTHESISED.finditer(name):
         letters = [char.upper() for char in match.group(1) if char.isalnum()]

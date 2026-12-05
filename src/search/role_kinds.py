@@ -13,8 +13,8 @@ its entities unread and unjudged: the rule refuses only what the catalogue's par
 A posted entity takes the kind resolve and the Graph API's node route serve
 (`entity_resolution.kinds.classify`), over its graph types. Search's role routes and the
 Datasets mint both run `check_role_kinds` on the entities a role-bearing request binds, before
-anything is built, and both refuse a `RoleKindRefused` as `invalid_role_ref`. An entity neither
-the graph nor the membership policy holds refuses too. A first answer binds a place's node
+anything is built, and both refuse a `RoleKindRefused` as `invalid_role_ref`. An entity unlisted
+by both the graph and membership policy is refused too. A first answer binds a place's node
 on a flow role only where `role_takes` says the role takes it, the same rule, so it never binds
 a node its resubmit refuses (`place_roles.set_choices`).
 
@@ -89,9 +89,8 @@ def types_of(node: Mapping[str, tuple[str, ...]] | None) -> Sequence[str] | None
 
 class RoleKindRefused(Exception):
     """An entity posted under the flow role `role` whose kind the role does not take
-    (`role_kinds`). `kind` is `None` for an entity neither the graph nor the membership policy
-    holds. `allowed` are the kinds the role takes, in the order the message lists them. The
-    message identifies the role by the wording of the series' flow `family`
+    (`role_kinds`). `kind` is `None` for an entity unlisted by both the graph and membership policy. `allowed` are the kinds the role takes, in the order the message lists them. The
+    message identifies the role by the wording of the indicator's flow `family`
     (`dfo_platform.roles.role_wording`): a creditor in a debt family, a provider in aid."""
 
     def __init__(
@@ -160,12 +159,12 @@ def check_role_kinds(
 ) -> None:
     """Refuse the first entity in `entities`, by role key, whose kind its flow role does not
     take (`role_kinds`), raising `RoleKindRefused`, which names the role in the wording of
-    the series' flow `family` (`None` for the generic wording). A key naming no flow axis, as the subject
+    the indicator's flow `family` (`None` for the generic wording). A key naming no flow axis, as the subject
     role `observationAbout`, is not checked, nor is a role whose axis has no entry in `role_kinds`, so a refusal always lists at least one
     kind.
 
     A party the index lists on the role's axis takes one of the axis's kinds, since they are
-    derived from it, and a group or region the membership policy holds takes the policy's kind
+    derived from it, and a group or region recognised by the membership policy takes the policy's kind
     whatever its types (`classify`), so neither is read. One call of `read_types` types the
     rest, and none runs when nothing is left."""
     from entity_resolution.shared import shared_membership_policy
@@ -204,8 +203,7 @@ def check_role_kinds(
 
 def role_takes(dcid: str, kind: Kind | None, axis: RoleAxis, *, code_index: CodeIndex) -> bool:
     """Whether the flow role on `axis` takes the entity `dcid` of kind `kind`
-    (`entity_kind_of`, `None` for an entity neither the graph nor the membership policy
-    holds): the index lists it as a party on `axis`, the axis has no kinds to judge by, or
+    (`entity_kind_of`, `None` for an entity unlisted by both the graph and the membership policy): the index lists it as a party on `axis`, the axis has no kinds to judge by, or
     `kind` is one the axis takes. `check_role_kinds` refuses by it, and a first answer binds
     a place's node by it (`place_roles.set_choices`)."""
     allowed = role_kinds(code_index)[axis]

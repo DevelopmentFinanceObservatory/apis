@@ -36,7 +36,7 @@ RESTRICTING_PREPOSITIONS = frozenset(
     }
 )  # fmt: skip
 
-# Words a phrase can hold without naming anything a query restricts: the joining words,
+# Joining words that do not restrict the query,
 # joining prepositions, pronouns, auxiliaries and the possessive "s".
 FUNCTION_WORDS = (
     JOINING_WORDS

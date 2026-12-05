@@ -128,7 +128,7 @@ def reelect(
     The reply drafted its bindings and judged its `unplaced` phrases on the shape it
     elected. On a move, drop a `sole_option` draft if the new shape lacks the slot or reads
     the value differently (`bind.reads_bound_values_alike`). The original slot offered
-    just one value. The rest are
+    one value. The rest are
     grounded on the new shape (`bind.grounded_drafts`) as the reply wrote them
     (`_UniversalBindOutput.drafted`), so a set the old shape narrowed is narrowed on the new
     shape's values alone. The pool admitted the new shape only if it

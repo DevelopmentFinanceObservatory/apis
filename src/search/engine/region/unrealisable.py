@@ -1,4 +1,4 @@
-"""Unbind bound values that match no member together, so the answer reads what holds.
+"""Unbind bound values that match no member together, so the answer reads what applies.
 
 A resolve refuses bound values that together exclude every member of the shape
 (`retrieve.BoundValuesUnrealisable`), naming each member's conflicting properties. The
@@ -10,7 +10,7 @@ value its population forces, unless it released that value
 (`_with_forced_values`). The engine-chosen and sole-option values go
 silently, with what the engine derived from them (`ResolveState.forget_bound`). Each
 request-named one a recorded term supports is recorded as a code requirement
-(`region.state.Requirement`) on a property the shape holds, so the answer read without it
+(`region.state.Requirement`) on a property the shape has, so the answer read without it
 refuses `qualifier_not_bound` with that answer as its flagged match, and a candidate set
 departs it `measure_not_applied` unless every answer applies it
 (`region.requirements.judge`). One no recorded term supports, which only the bind model
@@ -68,7 +68,7 @@ def unbind_unrealisable(state: ResolveState, unrealisable: BoundValuesUnrealisab
     departing `measure_not_applied` (`binding_ref` `how:<property>`, `asked` the term's
     text) if the final answer leaves it unapplied. The values the words name by their names
     alone share one departure under their joined names. Each such value, and each value of
-    a term naming no code, becomes a requirement of its own (`_value_requirements`), so binding one
+    a term naming no code, becomes a separate requirement (`_value_requirements`), so binding one
     does not meet another. A value with no name departs under its slot's name
     (`_unnamed_departure`), so no dcid reaches prose. The caller reads the qualifier
     records again over the remaining bindings (`requirements.record_reading`), where a
@@ -264,7 +264,7 @@ def drop_posted_values(state: _PromoteState, prop: str, values: Sequence[str]) -
 def disclose_posted_values(state: _PromoteState, prop: str, values: Sequence[str]) -> None:
     """Record that no member the resubmit reads includes the `values` posted on `prop`, as
     a requirement no answer is judged on (`unjudged_requirement`) for each, so the answer
-    reads what its members hold and departs `measure_not_applied` under each value's name. A value with no name departs under its slot's name
+    reads what its members contain and departs `measure_not_applied` under each value's name. A value with no name departs under its slot's name
     (`_unnamed_departure`)."""
     labels = _value_labels(values, graph=state.graph)
     for value in values:

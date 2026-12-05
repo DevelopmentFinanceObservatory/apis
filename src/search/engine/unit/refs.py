@@ -83,7 +83,7 @@ PRICES_UNREAD: Final = "unread"
 
 
 class UnitPrices(NamedTuple):
-    """The price basis a series' unit is served in, and whether the data states it
+    """The price basis of an observation group's unit, and whether the data states it
     (`stated`) or the rule infers it (an unpriced currency read as current prices)."""
 
     prices: PricesKind
@@ -97,9 +97,9 @@ def unit_prices(
     *,
     deadline: float | None,
 ) -> UnitPrices | Literal["unread"] | None:
-    """The price basis a series in `unit_dcid` is served in, under the `measurementQualifier`
+    """The price basis of observations served in `unit_dcid`, under the `measurementQualifier`
     `qualifier` of its `StatVar`, by the rule `satisfies` reads, with whether the data states
-    it. A unit the registry prices (`Money`) states its own, a chained one constant prices.
+    it. A unit the registry prices (`Money`) gives its price basis. A chained unit uses constant prices.
     Any other currency unit (`_graph_currency`) is in the prices a priced qualifier states
     (`PRICES_BY_QUALIFIER`: `Nominal` current, `RealValue` constant), else in current prices
     the rule infers. A PPP or international-dollar unit is money in the prices a priced
@@ -135,7 +135,7 @@ def satisfies(
     deadline: float | None,
 ) -> bool:
     """True when the unit is in the request's currency at its prices and base year. A unit
-    the registry prices (`Money`) states its own, and a chained one satisfies no request. Any other unit covers current prices with no base year. The graph
+    the registry prices (`Money`) states its currency and basis. A chained unit never satisfies a request. Any other unit covers current prices with no base year. The graph
     read honours the absolute monotonic `deadline`, and expiry raises."""
     value = parse_unit(unit_dcid)
     if isinstance(value, Money):

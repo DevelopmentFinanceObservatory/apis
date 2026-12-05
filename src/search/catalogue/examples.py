@@ -33,7 +33,7 @@ class ExamplesError(ValueError):
 class Example:
     """One line of `examples.toml`. `id` is its position in the file. `role`
     is the coverage role its place fills, set only for a `StatVar` the
-    coverage index holds."""
+    coverage index lists."""
 
     id: int
     template: str

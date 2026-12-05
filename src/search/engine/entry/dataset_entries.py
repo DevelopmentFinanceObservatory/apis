@@ -100,7 +100,7 @@ def _merge_timing_by_step(regions: list[RegionResult]) -> dict[str, int]:
 def _candidates_collapsed_warning(*, posted: int, resolved: int, survivors: int) -> Warning:
     """Report a collapsed candidate set with posted and surviving counts.
 
-    One survivor yields `candidates_collapsed_definite`. Its message says how many posted
+    One survivor yields `candidates_collapsed_definite`. The message reports how many posted
     candidates still resolve and, when more than one does, that they rebuild to one
     reading. Zero yields `candidates_collapsed_no_data`.
     """
@@ -148,8 +148,8 @@ def _build_candidates_region(
     Each survivor includes its candidate's assumptions echo and what it keeps of its
     candidate's echoed `asked` (`asked.carried_asked`), and warns again for the exclusions
     that `asked` records, with no model call (`asked.restated_warnings`). A
-    set reads each reading with its own, and a lone survivor's definite part states its
-    own. In a set, the dataset notes a survivor states again are those of the datasets its
+    set reads each reading with its `asked` record, and a lone survivor's definite part states
+    the survivor's `asked` record and warnings. In a set, the dataset notes a survivor states again are those of the datasets its
     reading is served from, under its spec_id, as a first-pass set states them
     (`pipeline._stating_noted_words`), so a note reaches only the reading it is true of.
     Candidates that rebuild

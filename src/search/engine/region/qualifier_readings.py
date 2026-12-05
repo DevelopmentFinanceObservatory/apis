@@ -32,10 +32,10 @@ def shape_carries_measure_match(shape: ShapeDraft, match: QualifierMatch) -> boo
     """Whether `shape` includes the measure value `match` names, in any spelling of its reading.
 
     Index rows decide for a shape the index includes. Otherwise the shape's five-tuple
-    field decides, and a constraint axis, which only index rows state, is not included. A UN
-    series asserts no measurementQualifier, so the price basis the origin registry declares
-    for it stands as its own (`declared_measurement_qualifier`): UNIDO's constant-2015
-    series includes RealValue, which "constant US dollars" names.
+    field controls the decision, and a constraint axis, which only index rows state, is not included. A UN
+    indicator asserts no measurementQualifier, so the price basis the origin registry declares
+    for it stands alone (`declared_measurement_qualifier`): UNIDO's constant-2015
+    indicator includes RealValue, which "constant US dollars" names.
     """
     index = get_index()
     measure_index = get_measure_index()
@@ -50,7 +50,7 @@ def shape_carries_measure_match(shape: ShapeDraft, match: QualifierMatch) -> boo
 
 def _carried_measure_value(shape: ShapeDraft, axis: str) -> str | None:
     """The value `shape`'s five-tuple states on the measure axis `axis`, the origin
-    registry's declared price basis standing for a UN series' measurementQualifier
+    registry's declared price basis standing for a UN indicator' measurementQualifier
     (`declared_measurement_qualifier`), `None` when it states none."""
     carried = getattr(shape, _MEASURE_AXIS_DRAFT_FIELDS[axis])
     if carried is None and axis == "measurementQualifier":
@@ -71,7 +71,7 @@ def bound_value_reads_measure(
 
     A constraint outside the measure axes can state a measure reading: IMF WEO's
     `currencyConversionBasis = PurchasingPowerParityRate` ("purchasing power parity rate")
-    is the PPP reading of a series whose measurementQualifier is `Nominal`. A bound value
+    is the PPP reading of an indicator whose measurementQualifier is `Nominal`. A bound value
     reads `match` when its graph label names, as whole words, the label of a value in
     `match`'s reading. Synonyms stay out because short ones such as "real" name other
     things inside a label ("real estate").

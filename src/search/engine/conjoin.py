@@ -431,10 +431,10 @@ def _entity_options(
 ) -> list[NoDataOption | None]:
     """One option per ambiguous group and candidate: the part with every entity that
     resolved to one node pinned, and every row of the group's wording on the group's flow
-    end pinned to the candidate. A pinned row posts its words and uses the dcid as its identity, omitting the name. A row
-    asked for its members takes a group's node by the group's registered name, with no
-    dcid, since a pin cannot ask for a group's members; a group node with no registered
-    name that resolves to it alone has no option. Every other ambiguous row posts as the
+    end pinned to the candidate. For a pin, keep the query words and use the dcid
+    as the identity. For a member-by-member request, use a registered name that
+    resolves to the group alone, without a dcid. Skip the option if no such name
+    exists. Every other ambiguous row posts as the
     parsed door reads it back to the same outcome (`_asked_row`, from `asked`, the region's
     `_asked_words`), so it asks its choice again and "aid from Congo to Congo" settles one
     end per option, whether its ends include one name or two. The option's mentions quote the asked words. Each option names its

@@ -129,7 +129,7 @@ class Materialised:
     # Standard path: the single member in ``sv_dcids`` is not its family's
     # total. The region pipeline surfaces this as a warning.
     family_total_absent: FamilyTotalAbsent | None = None
-    # Data held at the place with no point in the years read (`read_plan.window_gap`): the
+    # Data at the place outside the requested years (`read_plan.window_gap`): the
     # region answers `no_observations` for the window, departing as `year_unavailable`.
     window_gap: WindowGap | None = None
     # Role path: live role refresh failed or exceeded its member cap. The

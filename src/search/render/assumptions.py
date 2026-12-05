@@ -31,8 +31,8 @@ its entity on the echoed role, worded from the Spec with the typed words the ech
 (`Assumption.asked`), since the resubmit posts them nowhere else. An entry with no echo states the open roles and
 place scope the answer reads and no declared default, since it binds every slot.
 
-The sentence closes with the items as one clause (`clause_tokens`), for example "Assumed:
-official development assistance. Every provider."
+The sentence closes with the items as one clause (`clause_tokens`), for example `"Assumed:
+official development assistance; every provider."`
 """
 
 from __future__ import annotations

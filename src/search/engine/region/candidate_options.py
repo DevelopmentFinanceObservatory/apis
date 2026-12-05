@@ -52,7 +52,7 @@ def _make_slot_options_task(
 ) -> asyncio.Task[_OptionProbeResult] | None:
     """Launch slot-option events for surviving specs with captured probe inputs.
 
-    Per-spec entities and windows preserve buffered/SSE parity. `entity_options_raw` holds
+    Per-spec entities and windows preserve buffered/SSE parity. `entity_options_raw` contains
     the raw entity options `_attach_candidate_entity_options` built, by `spec_id`, present
     only for the single-survivor definite path.
     """

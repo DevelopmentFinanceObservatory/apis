@@ -6,7 +6,7 @@ awaits Gemini: to Jev, or on the control share of sampled calls
 (`Settings.jev_shadow_control`) to Gemini again, so the comparison has Gemini's
 disagreement with itself to read Jev's against. The control call skips the LLM memo, so it
 reaches the model, and takes the detached Gemini client (`clients.llm.detached`), whose
-connections are its own, so it never takes a served call's connection. At most
+connections are separate, so it never takes a served call's connection. At most
 `Settings.jev_shadow_max_inflight` shadow calls run per event loop. A sampled call made
 while that many run goes unshadowed. A shadow call's tokens stay out of the answer's usage, and a read it
 swallows stays out of the served part's degraded reads (`degraded_reads`).
@@ -64,7 +64,7 @@ logger = logging.getLogger(__name__)
 
 type Mode = Literal["jev", "control"]
 
-# Each event loop's shadow tasks still running, held so the loop does not collect them
+# Each event loop's shadow tasks still running, retained so the loop does not collect them
 # mid-flight and counted against `Settings.jev_shadow_max_inflight`.
 _RUNNING: LoopLocal[set[asyncio.Task[Any]]] = LoopLocal()
 

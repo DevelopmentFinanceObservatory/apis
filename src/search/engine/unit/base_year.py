@@ -1,7 +1,7 @@
 """Read the deflator base year the live conversion tables declare.
 
 A constant-price ask that names no year completes to the year in which every
-conversion table's deflator series equals 100. Each table provenance named by
+conversion table's deflator value is 100. Each table provenance named by
 `RECIPE_BODIES[*].table_provenance` declares it in `deflatorBaseYear`, and one
 `node_arcs_many` read fetches it from all of them with their
 `lastDataRefreshDate`.

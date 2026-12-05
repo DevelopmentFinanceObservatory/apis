@@ -41,7 +41,7 @@ EVAL_HEADERS = {"User-Agent": "dfo-search-eval"}
 # Retries one sample gets after an infrastructure failure or a degraded answer.
 _RETRIES = 2
 
-# Statuses a retry can change and the app does not own: the app maps its upstream failures
+# Statuses a retry can change and the app does not control: the app maps its upstream failures
 # to 502 and 503, and 504 is a gateway timeout.
 _INFRA_STATUSES = frozenset({502, 503, 504})
 
@@ -119,8 +119,8 @@ def build_request(case: Case) -> dict:
     """Build the minimal resolve request body for a case.
 
     The body has only the fields the case sets, so an app built from an older revision
-    of the request models accepts it. Every request asks for skills, and a case that opts
-    into observations asks for them. Raises ``ValueError`` when a resubmit case's slots
+    of the request models accepts it. Every request includes skills, and a case that opts
+    into observations requests them. Raises ``ValueError`` when a resubmit case's slots
     have a value no identity includes.
     """
     match case.door:

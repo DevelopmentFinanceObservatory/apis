@@ -25,7 +25,7 @@ class FacetPins:
 
     `bindings` maps each pinned axis to its binding, the identity's facets. `elected_units` maps each `StatVar` to the unit refs
     it elected for a request-form unit, or is `None` when no election ran, in which case the
-    request is tested literally (`facet_refusals._unit_request_admits`).
+    request is tested as written (`facet_refusals._unit_request_admits`).
     """
 
     bindings: Mapping[str, IdentityFacetBinding] = field(

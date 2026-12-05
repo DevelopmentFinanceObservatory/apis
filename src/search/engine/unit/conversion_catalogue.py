@@ -80,7 +80,7 @@ or the provenances of one Dataset. A truncated read fails the load."""
 
 @dataclass(frozen=True, slots=True)
 class RecipeTables:
-    """What one recipe's tables hold: the years its exchange-rate table has a rate the
+    """Year coverage for one recipe's tables. Its exchange-rate years have a rate the
     recipe converts with for each ISO code a unit request accepts, the years its deflator
     table has a value the recipe converts with for each entity it has any row for (none
     for an entity whose every row is under a facet the recipe refuses), and the first and
@@ -104,8 +104,7 @@ class RecipeTables:
 
     def deflator_years_of(self, entity: str, *, fallback: str | None) -> frozenset[int]:
         """The years a conversion deflates `entity`'s rows in: those of the key a conversion
-        reads for it (`materialise.convert.deflator_key`), its own or `fallback`'s when the
-        table has no row for it."""
+        reads for it (`materialise.convert.deflator_key`), the entity's key, or the `fallback` key when the table lacks the entity."""
         key = deflator_key(entity, fallback_entity=fallback, held=self.deflator_years)
         return self.deflator_years.get(key, frozenset())
 
@@ -114,7 +113,7 @@ class RecipeTables:
 class ConversionCatalogue:
     """The recipe of each provenance that names one, each recipe's `RecipeTables`, the ISO
     code of each place's one national currency, the tables' declared base year, and the
-    graph name of each entity a deflator table holds and of each place with a national
+    graph name of each entity listed in a deflator table and of each place with a national
     currency, by which an answer names the entities whose rows a missing deflator leaves
     out. A served entity outside both, such as a multilateral provider or a regional
     aggregate, has no name here, and the answer counts it among the others.
@@ -185,7 +184,7 @@ def load_conversion_catalogue(
     context: each distinct table through `cache`, one reverse read per recipe (and per
     Dataset naming one) with up to three node reads for the recipe election, one reverse and one node read for the currency units, and the
     declared base year (`declared_base_year`, read through `graph`), then one name read for
-    every entity a deflator table holds and every place with a national currency. Every
+    every entity listed in a deflator table and every place with a national currency. Every
     other read goes through `reader`. Raises the first failed read's error,
     `RateTableInvalidError` for a deflator table with no actual value, and
     `UpstreamResponseError` for a truncated listing."""

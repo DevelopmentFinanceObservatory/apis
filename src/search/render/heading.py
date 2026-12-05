@@ -1049,8 +1049,8 @@ def _byline_unit(
     (`ResolvedFacet.stated_prices`), with the base year and chaining of a unit the
     registry prices (`price_basis`). A currency unit no fact prices reads as its currency
     alone ("US dollars"). A unit request's constant prices also name
-    ``deflated_by``, whose prices deflated the conversion: "constant 2024 Nigerian naira,
-    provider prices".
+    ``deflated_by``, whose prices deflated the conversion: `"constant 2024 Nigerian naira,
+    donor prices"`.
 
     ``graph_measure_name`` is the graph name the heading states for the measure, None
     when an authored noun or measure label states it. Only a graph name is read as text.

@@ -112,7 +112,7 @@ class PlaceOptionsPool:
 
 
 async def _submit_admitted[T](pool: PlaceOptionsPool, fn: Callable[[], T | None]) -> T | None:
-    """Submit a job whose admission permit is already held.
+    """Submit a job whose admission permit is already granted.
 
     The job's completion callback releases the permit, including on failure or
     cancellation before start. A shutdown race releases the permit and returns
@@ -143,8 +143,7 @@ async def _run_scope_stage[T](
     """Run `scopes`, using a permit each in parallel or one permit for all in sequence.
 
     Acquire every permit before submitting anything: two independent acquires would race,
-    and at `SEARCH_PLACE_OPTIONS_WORKERS=1` drop the second scope. Skip the stage when all
-    permits are held. Scopes whose result is `None` are left out.
+    and at `SEARCH_PLACE_OPTIONS_WORKERS=1` drop the second scope. Skip the stage when no permit is available. Scopes whose result is `None` are left out.
     """
     if not pool.admission.acquire(blocking=False):
         logger.info("place_options: scope stage skipped, no admission permit free")
@@ -395,7 +394,7 @@ def replayed_place_options(
     A fresh run launches one task per definite Spec (`place_options_task`), which the
     response's part includes, and none for a Spec that answers a composite, whose place
     options would read its table under the composite's spec_id. Parts folded into one Spec
-    share its task. The tasks read `coverage`, the hit's snapshot, which the bundle's key holds."""
+    share its task. The tasks read `coverage`, the hit's snapshot, which the bundle's key stores."""
     if not stream or materialise_graph is None or pool is None:
         return None
     # Bound once narrowed, so the closure reads them as present.

@@ -462,8 +462,8 @@ def without_unasked_axes(
     recall a table of another one. "ODA from Japan" leaves CRS commitments, which publish
     recipients and read only "ODA", for DAC1's provider disbursements. A measure word reads
     only on the five-tuple or constraint value it names (`bound_values.held_codes`), so
-    "ODA commitments from Japan" keeps commitments over DAC1's disbursements, and "aid
-    attributed to providers via multilaterals" keeps the imputed tables, whose measure reads
+    "ODA commitments from Japan" keeps commitments over DAC1's disbursements, and
+    `"aid attributed to donors via multilaterals"` keeps the imputed tables, whose measure reads
     `"attributed to donors"`.
     "Grant equivalent ODA from France" elects DAC1's grant-equivalent total over the CRS
     grant equivalents: recall adds a row of that DAC1 family beside the CRS hits
@@ -819,8 +819,8 @@ def stated_party_words(state: ResolveState) -> tuple[PartyWord, ...]:
     Recall searches the part's text without these words as it does without a stated word
     (`interpret.recall`), and intake reads the place set of each one's party
     (`ResolveState.party_sets`). "Multilateral ODA to Kenya" states "multilateral" on the
-    unnamed provider axis. "multilateral ODA from France" and "multilateral ODA to Kenya by
-    provider" name or open it, and "multilateral ODA" names no recipient for the word's `where`
+    unnamed provider axis. "multilateral ODA from France" and `"multilateral ODA to Kenya by
+    donor"` name or open it, and "multilateral ODA" names no recipient for the word's `where`
     to read. A part read without party words (`ResolveState.party_words_off`) states
     none."""
     if state.party_words_off:
@@ -1141,8 +1141,8 @@ def _named_wholes(
     """`assignment` with the sets of each whole population a text names
     (`ResolveState.whole_named`) on its side, after any place named there, on a role-bearing
     `shape` that declares that side. Such a text names its parties as any named party does:
-    `"official donors to Ethiopia"` binds `"Official Donors, Total"`, and "France and official
-    providers to Ethiopia" binds France beside it. If there are no data for the total, the answer
+    `"official donors to Ethiopia"` binds `"Official Donors, Total"`, and `"France and official
+    donors to Ethiopia"` binds France beside it. If there are no data for the total, the answer
     departs `entity_unavailable` for it or refuses, as for any party. A text the request's
     words direct to the side other than its population's is refused before any shape binds
     (`phase_intake._phase_check_entities`).
@@ -2018,8 +2018,7 @@ def group_request_names(state: ResolveState) -> dict[str, str]:
     (`whole_reading.total_label`: "DAC countries" for "DAC"). Every label maps to the set's
     name (`part_sets`), the words of its first text that is no pin, whichever text gave the
     set its reading. Skip labels already posted as separate query texts. A whole population
-    the query names ("all
-    providers", `ResolveState.whole_named`) is keyed by the label the side reading it includes
+    the query names (`"all donors"`, `ResolveState.whole_named`) is keyed by the label the side reading it includes
     (`whole_totals.named_whole_label`)."""
     groups = {
         label: named.name

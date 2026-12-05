@@ -32,7 +32,7 @@ class EquivalentCluster:
 
     `preferred` is an authority choice between members that cover a question equally: the
     member an answer serves first when it is shown to contain data in every requested year the
-    elected twin holds, at every place (`candidate_collapse._preferred_twin`). A question
+    elected twin is present, at every place (`candidate_collapse._preferred_twin`). A question
     that names no dates compares twins by place only, so the preferred member serves
     whenever it has data at the question's places, whatever its history. Where it covers
     less, the elected twin answers and lists it. `None` leaves the elected twin first. Membership alone states semantic equivalence. `currency` is the ISO 4217

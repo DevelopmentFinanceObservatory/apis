@@ -116,7 +116,7 @@ def resolve_spec_resubmit(
     Pinned `StatVar` identities and composite identities (`identity_edit.check_not_composite`)
     raise `request_invalid` (400). Missing graph
     nodes produce `no_data`, except absent observationAbout role refs, which
-    raise `invalid_role_ref` (422). An identity binding more places than a Spec holds
+    raise `invalid_role_ref` (422). An identity binding more places than a Spec permits
     raises `request_invalid` (400) in validation. Origin refs require a role-bearing shape.
     `coverage` and `options` include request-scoped enrichment inputs. `options=None` uses
     the un-enriched baseline. The result is `degraded` when the promote swallowed a read

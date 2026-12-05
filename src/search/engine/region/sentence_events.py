@@ -1,7 +1,7 @@
 """Build a part's shape and sentence events for streaming resolves.
 
 The shape event goes out while bind runs and includes the top admissible reading, marked
-provisional. A resolution that runs sends each part's one sentence event just ahead of its
+provisional. A resolution that runs sends each part's one sentence event ahead of its
 response, built from the response's part (`answer_events`), so it includes the
 `spec_id` the response states. A response served from the response cache describes a
 resolution that did not run and goes out without them. Neither changes the returned
@@ -52,7 +52,7 @@ _SHAPE_EVENT_TAXONOMY_CAP = 15
 
 async def _member_count(shape_draft: ShapeDraft) -> int:
     """The number of members `shape_draft` stands for (`shape_population_arcs`), the
-    population the answer reads from. A held family's members are read off the event loop."""
+    population the answer reads from. Read a catalogue family's members off the event loop."""
     if shape_draft.held_family is None:
         return len(shape_draft.sv_arc_facts or {})
     return len(await asyncio.to_thread(shape_population_arcs, shape_draft))

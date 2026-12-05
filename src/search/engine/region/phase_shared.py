@@ -191,10 +191,10 @@ def _unsupported(
 def code_unit_unservable(
     state: ResolveState, plan: ReadPlan | None
 ) -> FacetBindingUnsupportedError | None:
-    """The refusal of a part whose series code pins each place's currency
+    """The refusal of a part whose publisher code pins each place's currency
     (`ResolveState.code_unit`) and whose read plan that binding cannot serve
     (`facets.national_currency_unservable`). None for any other part or plan. The reads
-    already hold each place to its currency (`pipeline._unit_hold`)."""
+    already bind each place to its currency (`pipeline._unit_hold`)."""
     if not isinstance(state.code_unit, IdentityFacetValueNationalCurrency):
         return None
     return national_currency_unservable(plan)
@@ -321,8 +321,8 @@ def _answer_states_unit_text(state: ResolveState) -> bool:
     """Whether the elected answer already has every member its typed unit phrase names
     (`ResolveState.unit_request_basis`), so the conversion it was refused is not needed: a
     price basis its shape includes (`qualifier_readings.shape_carries_measure_match`, which
-    reads a UN series' declared basis, so UNIDO's GDP at constant 2015 prices in US dollars
-    holds "in constant US dollars"), and a currency every facet it serves is denominated
+    reads a UN indicator's declared basis, so UNIDO's GDP at constant 2015 prices in US dollars
+    is "in constant US dollars"), and a currency every facet it serves is denominated
     in. A named base year is not checked against the shape, so a phrase naming one always
     reports dropped."""
     basis, request, shape = state.unit_request_basis, state.unit_request, state.shape_draft
@@ -354,7 +354,7 @@ def _unit_currency(unit: str | None) -> str | None:
 
 @dataclasses.dataclass(frozen=True)
 class FlaggedMatch:
-    """A flagged match built by `_elected_flagged_match`, holding its Spec and the composite
+    """A flagged match built by `_elected_flagged_match`, with its Spec and the composite
     it is minted as (`MintedComposite`), None where it is minted as none. A refusal passes that
     composite to `ResolveState.no_data` as `matched`, so `ResolveState.minted` has the
     part's answer's composite alone."""
@@ -409,7 +409,7 @@ async def _elected_flagged_match(
         state.shape_draft = on_ratio_class(state.shape_draft, ratio.base)
     await read_held_families((state.shape_draft,))
     await judge_coverage(state)
-    # Everything the match raises from here is its own (`ResolveState.mark_answer`).
+    # Everything the match raises from here belongs to it (`ResolveState.mark_answer`).
     mark = state.mark_answer()
     sv_dcids = list(members) if members else list(state.shape_draft.sv_arc_facts or ())
     (
@@ -437,7 +437,7 @@ async def _elected_flagged_match(
     state.warnings.extend(grounding_warnings)
 
     # A ShapeDraft's members were confirmed before bind. Preserve every one
-    # even if its display label is missing, matching _elected_stat_vars' own
+    # even if its display label is missing, matching the _elected_stat_vars result
     # dcid-label fallback for no-data outcomes.
     labels_by_dcid = {ref.ref: ref for ref in labelled_sv_refs}
     sv_refs = [labels_by_dcid.get(dcid, GraphRef(ref=dcid, label=dcid)) for dcid in sv_dcids]

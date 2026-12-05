@@ -339,7 +339,7 @@ def role_class(shape: ShapeDraft) -> frozenset[str]:
 def measures_count(shape: ShapeDraft) -> bool:
     """True when the group's values are counts: its measured property is ``count``, or
     every facet reporting its data at the queried place includes a count unit
-        (`unit.count.is_count_unit`). An SDG or UN System series measures ``value`` and says it
+        (`unit.count.is_count_unit`). An SDG or UN System variable measures ``value`` and says it
         counts only through its unit."""
     if shape.meas_prop_dcid == "count":
         return True
@@ -351,7 +351,7 @@ def counts_persons(shape: ShapeDraft) -> bool:
     """True when the group's values count persons: its population type is ``Person`` and
     it measures a count (`measures_count`), or every facet reporting its data at the queried
         place includes a unit counting persons (`unit.count.is_person_count_unit`), as a UN
-        System series says it does."""
+        System variable says it does."""
     if shape.pop_type_dcid == "Person" and measures_count(shape):
         return True
     units = shape.place_units

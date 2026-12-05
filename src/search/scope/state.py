@@ -16,7 +16,7 @@ class AxisRecord:
     """What a binder settled on one axis.
 
     `rule` names the declared rule it applied, `active` the option id the part's identity
-    now holds and `provenance` what settled it. `entry` is the explicit or included entry the
+    now selects and `provenance` what settled it. `entry` is the explicit or included entry the
     binder applied, None for a default, and `concept` the concept the axis was asked for
     ('health'), None when the axis has none."""
 
@@ -119,7 +119,7 @@ class ScopeState:
         not have, or for another concept ("health" on an education part, or on a recipient's
         total with no sector axis), is not the part's, so it neither applies nor is reported
         as dropped. A stated word with no concept on an axis the part lacks ("net" on a part
-        no basis rule reads) is the part's own, which serves no option for it, so it is
+        no basis rule reads) belongs to that part, which serves no option for it, so it is
         reported."""
         return tuple(
             entry

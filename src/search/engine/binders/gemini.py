@@ -86,7 +86,7 @@ class GeminiBinder:
     async def rate_words_stated(
         self, request: StatedWordsRequest, *, llm: SupportsLLM
     ) -> tuple[Mapping[str, float], dict | None]:
-        """The rating of each word from one call of its own (`read_stated_words`), whose
+        """The rating of each word from one call (`read_stated_words`), whose
         fixed schema leaves the bind schema as it is. Raises `LLMInfraError` for a read
         that failed."""
         return await read_stated_words(

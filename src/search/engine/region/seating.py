@@ -1,13 +1,13 @@
 """Seat the bind menu by retrieval evidence.
 
 Recall returns hits: a scored shape, or a topic root that stands for its leaves. A root's
-leaves are expansions, shapes with no recall score of their own. They share one rank and
+leaves are expansions, shapes with no recall score. They share one rank and
 have no order among themselves beyond the order the topic walk reached them in, so a menu
 that has some of a root's leaves has an arbitrary sample of it, and in rank order alone
 the leaves of one large root fill the menu ahead of every scored shape below them ("aid to
 Bangladesh": 26 leaves of one root).
 
-The menu never holds part of a root. The hits are walked in rank order under the seat
+The menu never includes part of a root. The hits are walked in rank order under the seat
 count:
 
 - a scored shape takes one seat while a seat is left.
@@ -26,7 +26,7 @@ reaches the menu, so a lower count removes whole roots, not a sample of them.
 
 Each resolver scores on its scale (`shape.Pool`), so the walk seats our pool's hits
 first and the UN System Data Commons' take the seats left, each pool ranked and capped by
-its scores. Only a pass that merged the UN pool (`phase_intake._merge_un_pool`) holds
+its scores. Only a pass that merged the UN pool (`phase_intake._merge_un_pool`) includes
 both.
 
 The bind menu and the not-electable list beside it are both seated this way

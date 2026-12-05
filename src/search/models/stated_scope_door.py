@@ -28,7 +28,7 @@ class StatedScopeRequest(StrictModel):
     @field_validator("texts")
     @classmethod
     def _encode(cls, texts: list[str]) -> list[str]:
-        """A text holding a lone surrogate does not encode as UTF-8, so it is refused here."""
+        """Text containing a lone surrogate does not encode as UTF-8, so it is refused here."""
         for text in texts:
             try:
                 text.encode("utf-8")

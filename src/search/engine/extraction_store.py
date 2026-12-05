@@ -32,7 +32,7 @@ logger = logging.getLogger(__name__)
 AGREEMENT_SAMPLES = 2
 
 # The in-process store's byte budget. An extraction is under 1 KiB of JSON, so it
-# holds over 16,000 queries.
+# can cache over 16,000 queries.
 MEMORY_STORE_MAX_BYTES = 16 * 1024 * 1024
 
 
@@ -63,7 +63,7 @@ class ExtractionStore(Protocol):
 
 
 class MemoryExtractionStore:
-    """An LRU of extractions bounded in bytes, held for the life of the process.
+    """A byte-bounded LRU cache for extractions, scoped to the process.
 
     An entry weighs its key and value in UTF-8. A value larger than the whole budget
     is not kept.

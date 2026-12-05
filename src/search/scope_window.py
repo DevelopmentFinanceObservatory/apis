@@ -35,7 +35,7 @@ class ScopeWindowSettings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="SEARCH_", extra="forbid")
 
     # The earliest year a role-bearing read reaches: an open or earlier start floors here.
-    # Coverage paths also floor at the artefact's epoch_year, the first year its bitmask holds.
+    # Coverage paths also floor at the artefact's epoch_year, the first year its bitmask records.
     scope_min_year: int = 1960
 
     # The most years a role-bearing read lists before they become one SDMX year filter. A

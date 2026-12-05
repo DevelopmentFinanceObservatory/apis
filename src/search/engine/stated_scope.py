@@ -9,8 +9,7 @@ Two axes are read:
   negation or exclusion ("excluding multilateral", "not multilateral institutions",
   `bind_repair.occurrence_negated`). "including multilateral" (also "incl.", "inclusive of",
   "plus", and "bilateral plus imputed multilateral") states `provider:inclusive`. Where
-  "bilateral plus multilateral" names no imputed share, the part's dataset reads it as its
-  own option summing the two lines (`provider.with_summed_provider`): the inclusive
+  "bilateral plus multilateral" names no imputed share, the part's dataset reads it as the dataset's option that sums the two lines (`provider.with_summed_provider`): the inclusive
   composite on the CRS and DAC2a, total ODA (`provider:contributions`) on DAC1. Words
   naming a provider's core contributions to the multilaterals, "multilateral ODA" (not
   "imputed multilateral ODA") or "to multilaterals" ("what share of US ODA goes to
@@ -31,7 +30,7 @@ gross disbursements") is left unstated, since the text asks for both and neither
 scope. "total" ("total health aid", `"totalled across donors"`) states the total intent the
 provider default reads. It is a fact about the request and sits outside the entries.
 
-A phrase that states the provider scope and names nothing else a table holds ("including
+A phrase naming only the provider scope ("including
 imputed multilateral", "not including multilateral") leaves the text a part's binders and
 qualifier matching read, and the raw-text door's dropped phrases (`without_scope_phrases`),
 so its words bind the scope alone. It stays where the part's words state no provider entry,
@@ -285,10 +284,9 @@ def without_scope_phrases(text: str, intake: ScopeIntake | None) -> str:
     is not this part's, so each stays, reaches the binders and the dropped-qualifier warning,
     and the part says what it did not apply.
 
-    Such a phrase states the provider scope and names nothing else a table holds, so the
-    scope entry it states is its whole reading. Left in the text, its words would read
+    Such a phrase contributes only its provider-scope entry. Left in the text, its words would read
     again as code terms ("imputed" names DAC2a's imputed multilateral aid type), which the
-    part's tables do not hold. The other scope words stay: "bilateral", "net", "gross" and
+    part's tables do not publish. The other scope words stay: "bilateral", "net", "gross" and
     "commitments" also name measures and parties outside the scope axes ("net FDI
     inflows", "bilateral creditors")."""
     spans = scope_phrase_spans(text, intake)

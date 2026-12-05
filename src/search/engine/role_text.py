@@ -256,8 +256,8 @@ def every_member_axis(phrase: str, *, query: str) -> RoleAxis | None:
     optional ``the``, and nouns that each name a role (``all donors``, ``every provider``,
     ``to all creditors``) or a place on either side (``all countries``, ``all donor
     countries``). A role noun names the axis, so ``to all creditors`` asks for every
-    origin. Place nouns alone take the axis of the preposition that governs them: the
-    phrase's own, else the one before the phrase in ``query``, which must name a single
+    origin. Place nouns alone take the axis of the preposition that governs them: the one in
+    the phrase, or the one immediately before it in ``query``, which must name a single
     axis. Any other word, two role nouns on opposite axes, or no axis gives None, so ``in
     all sectors`` and ``all bilateral donors`` ask for no role.
     """
@@ -328,7 +328,7 @@ def breakdown_axis(phrase: str, *, query: str) -> RoleAxis | None:
 def every_member_breakdown_axis(phrase: str, *, query: str) -> RoleAxis | None:
     """The flow axis whose members an each or every ``phrase`` asks one value each for, or
     None: the every-member half of `breakdown_axis` (``each donor``, ``for each donor``, ``by
-    every recipient``), which asks for the breakdown whatever operation carries it. ``by``
+    every recipient``), which asks for the breakdown regardless of the operation. ``by``
     or ``across`` and role nouns alone (``by donor``) give None."""
     tokens = _tokenize(phrase)
     if tokens and (tokens[0] in _BREAKDOWN_CONNECTIVES or tokens[0] == "for"):
@@ -345,8 +345,7 @@ class DoorRole:
     preserved in its role query. A name can occur on both axes, so each
     occurrence has its entry. ``stated`` is whether the request's words give
     the place its direction. A parsed part's role text always does. On raw text a direction
-    is stated when the extractor's cue (`ExtractedEntity.cue`) reaches beyond the place's
-    own words (`raw_text._states_direction`). A possessive, "of" or a national adjective
+    is stated when the extractor's cue (`ExtractedEntity.cue`) reaches beyond the place name (`raw_text._states_direction`). A possessive, "of" or a national adjective
     reads the direction off the measure, so it states none. ``members`` is
     whether the occurrence asks for the members of the set the name names
     (`ExtractedEntity.members`, `ParsedEntity.members`), on its end alone

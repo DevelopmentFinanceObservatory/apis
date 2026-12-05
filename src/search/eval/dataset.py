@@ -52,7 +52,7 @@ def resubmit_identity(resubmit: Resubmit) -> BaseIdentity:
     Subject entities key under `observationAbout`. A case naming origins keys its
     entities under `destination` and its origins under `origin`. A bound ``when`` slot's
     window becomes the identity's ``requested_window``. A case opens no role. Raises ``ValueError`` when a
-    what or how slot includes a literal or time-window value no identity holds.
+    what or how slot includes a literal or time-window value absent from the identity.
     """
     slots, explicit_facets = _legacy_slots_with_provenance(resubmit.slots, resubmit.facets)
     entities: list[Entity] = []

@@ -20,15 +20,15 @@ An axis goes live by adding values to these extension points:
 - `rules.AXIS_RULES`: the axis's rule, which reads the base identity, the binder's record (or
   none, on a dataset_resubmit) and `tables.ScopeFacts` and returns the axis's
   `tables.AxisTable` (options with their bindings and intrinsic availability, default
-  preference, the option the base holds), or None when the axis is absent from the part.
-- `rules.CONFLICTS`: pairs of options of different axes that cannot hold together.
+  preference, the option selected by the base), or None when the axis is absent from the part.
+- `rules.CONFLICTS`: pairs of options of different axes that cannot be active together.
 - `edits.EDITS`: the identity edit of each binding kind, `edits.AXIS_BINDING`, the binding
   kind each axis's options include, and `edits.PUBLISHED_BINDING`, the one they may also include
   on a part counting a published total.
 - `tables.ScopeFacts`: the in-memory indexes a rule reads, passed explicitly, so compile
   reads no global and does no I/O.
 - `models.vocab.ScopeReasonCode`: why an option is partial or unavailable.
-- `models.scope.Component` roles: the series a compiled identity is served from.
+- `models.scope.Component` roles: the indicators a compiled identity is served from.
 
 The declared tables the rules read live in `code_index.scope_conventions`, which the
 declarations hash and `rules.rule_version` cover.

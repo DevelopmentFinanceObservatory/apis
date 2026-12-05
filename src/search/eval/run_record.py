@@ -3,7 +3,7 @@
 A run evaluates the corpus dataset (``search.eval.corpus_dataset``) with a task that returns
 each case's modal sample as a ``ScoredAnswer``. Its record has one trial per case, tagged
 with the case file, scored by the ``answer`` check, and including the trace id the sample's
-response holds. A sample that failed on infrastructure, or whose ``answer`` is not a definite
+response contains. A sample that failed on infrastructure, or whose ``answer`` is not a definite
 failure and lost a read of the graph or coverage (``evaluator.answer_is_infra``), records an
 infra fault, which the results page leaves out of its scores.
 """

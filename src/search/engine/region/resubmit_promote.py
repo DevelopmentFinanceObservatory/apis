@@ -74,7 +74,7 @@ def _resolve_standard_promote(
     """Resolve a resubmit from the identity alone, its Spec minted as `composite` where one
     is given (`spec_build.build_spec`), its preview reading rows in `preview_years` where set
     (`fetch._build_observations`) and every phase before it electing under the identity's
-    own window.
+    window.
 
     The identity's members are elected as the Datasets mint elects them
     (`promote_reread._elected_members`): the release's code index for a named measure family or
@@ -133,7 +133,7 @@ def _resolve_standard_promote(
     emptied: UnitEmptied | None = None
     try:
         for phase in _PROMOTE_PHASES:
-            # Every phase after the member election reads under the identity's unit hold
+            # Every phase after the member election reads under the identity's unit constraint
             # over the members it elected (`identity_unit_held_reads`).
             if state.stat_var_dcids and not holding:
                 holding = True

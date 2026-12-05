@@ -146,7 +146,7 @@ def bind_relaunches(
 
 
 def without_relaunches(region: RegionResult) -> RegionResult:
-    """`region` holding no relaunch closure and no task, as the memo stores it."""
+    """`region` with no relaunch closure and no task, as the memo stores it."""
     assert (
         region.slot_options_task is None
         and region.place_options_task is None

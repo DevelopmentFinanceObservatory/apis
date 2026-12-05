@@ -65,7 +65,7 @@ def replays_form(entry: ResubmitPlaceholderEntry) -> bool:
 def within_budget(
     entries: list[tuple[int, ResubmitPlaceholderEntry]],
 ) -> list[tuple[int, ResubmitPlaceholderEntry]]:
-    """The first of `entries` whose forms the replay budget holds, in entry order: at most
+    """The first of `entries` whose forms fit the replay budget, in entry order: at most
     `SEARCH_MAX_PARTS` forms (`caps.max_parts`) naming at most `max_entities` distinct
     entities together (`caps.max_entities`, counted as `entity_checks.entity_count` counts
     them). A form past the budget is restated as its stub, so a click never refuses for it."""
@@ -155,7 +155,7 @@ async def replayed_regions(
     coverage: CoverageSnapshot,
 ) -> Replayed:
     """The regions `entries`' forms resolve to again, by posted index, each including its
-    entry's facts (`_restated`). Each form replays in its fan-out under its own
+    entry's facts (`_restated`). Each form replays in its fan-out under a separate
     `_WithheldModel`, concurrently, its legs under the request semaphore and `deadline`.
     An entry missing from the result is restated as its stub: its replay reached a model
     call, refused for a reason other than its entry's, stood on a degraded read, failed or
@@ -225,7 +225,7 @@ async def replayed_regions(
 def _restated(region: RegionResult, entry: ResubmitPlaceholderEntry) -> RegionResult:
     """`region`, a replayed form's refusal, including what its entry posts: its variable
     text, separation, origin, excluded sources and restatement, and the warnings it
-    includes, the part's own. A warning the form raises on the parsed door alone, such as
+    includes, the part's warnings. A warning the form raises on the parsed door alone, such as
     `time_window_defaulted` on a raw-text part, stays off."""
     return dataclasses.replace(
         region,

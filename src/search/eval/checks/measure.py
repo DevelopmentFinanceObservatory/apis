@@ -3,7 +3,7 @@
 A measure matches when one of its forms (one per family, or the inline shape) matches on
 every shape key it gives, every bound slot (a value, or a list for a set binding), every
 open slot, and the exact `StatVar` set when it pins one. On a candidates part, one candidate
-must match the shape and slots, and each pinned `StatVar` must be served by its own
+must match the shape and slots, and each pinned `StatVar` must be served by a distinct
 candidate. Extra candidates pass and their count is not asserted. Slots read
 ``definition.identity.slots``, whose bindings are dense: a slot the identity omits is not
 bound. Slots the form does not name are not asserted.

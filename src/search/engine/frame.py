@@ -408,7 +408,7 @@ def _unresolved(
     readings: Iterable[QualifierReadings],
 ) -> tuple[Unresolved, ...]:
     """A place named with no axis on a question a recalled shape gives roles, words
-    matching two or more codes or a code and a measure value, and a set holding a node
+    matching two or more codes or a code and a measure value, and a set containing a node
     and members read by default."""
     unresolved: list[Unresolved] = []
     if role_bearing:

@@ -19,7 +19,7 @@ outcome:
   `release_uri_missing`), or no release is published at this image's graph release format
   (`no_release`).
 
-It checks which release a build read, not which run built it, so a deploy whose own run is
+It checks which release a build read, not which run built it, so a deploy with a run that is
 refused or fails passes on an earlier build of the same release. The deploy runs it as an
 execution of the search catalogue job after the job's run, whatever that run's exit status,
 before the services move (deploy/search-catalogue.md). On exit 4 the deploy runs the job

@@ -145,8 +145,8 @@ def index_drift_warning(
     response: ResolveResponse, *, catalogue: Catalogue, index: CodeIndex, warn: bool
 ) -> Warning | None:
     """The `catalogue_index_drift` warning when, for a `StatVar` `response` serves that both
-    `index` lists and `catalogue`'s arc tables hold, the two disagree (`index_drift`), else
-    `None`. A `StatVar` the arc tables do not hold is out of their scope and proves nothing.
+    `index` lists and the catalogue mirrors in its arc tables, the two disagree
+    (`index_drift`). Return None if the mirror lacks the variable or agrees with the index.
 
     Drift logs one WARNING line whatever `warn` says. `warn=False` returns `None`.
     """

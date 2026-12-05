@@ -373,8 +373,8 @@ def _conversion_years(fact: DepartureFact) -> str:
 def _whole_total_years(fact: DepartureFact, *, shows_data: bool) -> str:
     """The sentence saying where the years of the total the side would read stop, on the
     side of the years asked, and that the answer reads the side's members in its place:
-    "The source's total for every official provider ends in 2024, so this covers each provider
-    with data." The total has its span's first and last years and none of the years
+    `"The source's total for every official donor ends in 2024, so this covers each donor
+    with data."` The total has its span's first and last years and none of the years
     asked, so those fall after its span, before it, or inside it where the total skips
     years: `"... holds no figure for that year, so ..."`. Where the members' data misses
     some of the years asked too (`departures.merged_year_facts`), it adds the years the
@@ -586,8 +586,7 @@ def whole_residual_text(whole_of: Collection[PartyClass]) -> str:
 
 def _whole_total_read(fact: DepartureFact, _family: FlowFamily | None, shows_data: bool) -> str:
     """Name the whole population (`DepartureFact.group`), its members, and the
-    way back to the side's members. A request that named nothing on the side reads "No provider
-    was named, so this shows ..."; one that named it ("all providers") is asked in its words,
+    way back to the side's members. A request that named nothing on the side reads `"No donor was named, so this shows ..."`; one that named it (`"all donors"`) is asked in its words,
     and its way back replaces those words. A union of totals names each
     (`DepartureFact.entities`). A provider total that has no private provider says they are
     outside it if the dataset reports private providers on that side

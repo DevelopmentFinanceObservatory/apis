@@ -24,7 +24,7 @@ new text, so the trace would not say what was asked. Tracing is off unless `SEAR
 is `1` or `true` and `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` are both set. The keys alone
 leave it off, since they also configure the eval dataset sync. `LANGFUSE_BASE_URL` (else
 `LANGFUSE_HOST`, else Langfuse Cloud) names the host. The client exports through a tracer
-provider of its own, so no other span in the process reaches Langfuse, and through an OTLP
+provider dedicated to these traces, so no other span in the process reaches Langfuse, and through an OTLP
 exporter this module builds (`_client`): it posts to the host's `/api/public/otel/v1/traces`
 with the keys as Basic auth, gives up after `EXPORT_TIMEOUT_S` retries included, and is wrapped
 in `_ExportResults`, which keeps each trace's `SpanExportResult` so the worker can tell an export
@@ -99,7 +99,7 @@ DEFINITION_CHARS: Final = 500
 KEY_ENV_VARS: Final = ("LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY")
 ENABLED_ENV_VAR: Final = "SEARCH_TRACE_ENABLED"
 TRACED_SURFACES: Final = frozenset({"website", "mcp"})
-# Traces waiting for the worker, past which a trace is dropped, so a stalled export cannot hold
+# Cap on traces waiting for the worker, so a stalled export cannot retain
 # an unbounded number of payloads in memory.
 PENDING_CAP: Final = 100
 # How long a request waits for its trace to export while it still has CPU.
@@ -285,7 +285,7 @@ class _ExportResults(SpanExporter):
     """An exporter that delegates to `exporter` and keeps each exported trace's result, keyed by
     its trace id, until `pop` reads it. An exporter that raises reads as a failure. A result no
     `pop` reads, from an export that outlasted its flush, is dropped once more than
-    `PENDING_CAP` results are held, oldest first, so the map stays bounded."""
+    `PENDING_CAP` results accumulate, oldest first, so the map stays bounded."""
 
     def __init__(self, exporter: SpanExporter) -> None:
         self._exporter = exporter
@@ -325,7 +325,7 @@ class _Tracing(NamedTuple):
 
 @functools.cache
 def _client() -> _Tracing:
-    """The process's Langfuse client, on a tracer provider of its own, exporting through an OTLP
+    """The process's Langfuse client, on a dedicated tracer provider, exporting through an OTLP
     exporter wrapped in `_ExportResults`. Langfuse wires neither host, auth nor timeout into an
     exporter it is given, so this builds the endpoint (`LANGFUSE_OTEL_TRACES_EXPORT_PATH` included),
     headers (including `x-langfuse-ingestion-version: 4`), compression and request size limit its

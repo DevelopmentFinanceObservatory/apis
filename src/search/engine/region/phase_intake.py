@@ -144,11 +144,9 @@ async def _phase_resolve_places(state: ResolveState) -> None:
     asks for the name's members (`ResolveState.member_entities`) or the resolver read the name
     as its members (`reading`). Recall's country dcids are snapshotted for the availability
     floor. The party each word of the part names on an unnamed axis gets a set of its node
-    (`ResolveState.party_sets`, `_party_word_sets`). A text naming a whole population ("all
-    providers") does not get any place set: it and each whole total the part can bind on a side it
+    (`ResolveState.party_sets`, `_party_word_sets`). A text naming a whole population (`"all donors"`) does not get any place set: it and each whole total the part can bind on a side it
     totals get a set of their node (`ResolveState.whole_sets`, `_whole_total_sets`). Such a
-    text asked for its members, or under an operation over its side ("official providers
-    giving more than 100 million"), is listed (`ResolveState.whole_listed`): it opens its side
+    text asked for its members, or under an operation over its side (`"official donors giving more than 100 million"`), is listed (`ResolveState.whole_listed`): it opens its side
     (`ResolveState.open_axes`) in place of naming a total there, on the shapes that list
     exactly its parties there (`_prune_shapes_by_listing`). Whether the request directs such
     a text to the other side is recorded too (`ResolveState.whole_misdirected`). The variable

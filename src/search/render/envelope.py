@@ -8,8 +8,8 @@ sentence per part, each followed by its departures. A sentence two parts state a
 (a heading, a byline) is stated once, with no part index, and so is a departure two parts
 state after the same sentence.
 
-The parts' assumptions close the sentence as one clause ("Assumed: official development
-assistance. Every provider."). A joined sentence has one clause naming every part's items
+The parts' assumptions close the sentence as one clause (`"Assumed: official development
+assistance; every provider."`). A joined sentence has one clause naming every part's items
 in part order, each item under its part and an item two parts share under none. A sentence
 written part by part closes each part's sentence with its clause after its departures.
 A mixed answer with a definite part opens "Answered N of M parts." as `coverage` tokens
@@ -198,7 +198,7 @@ def _compose_joined(
     the one byline stated for every part states refs that are right for each.
 
     The headings join into one (`join_headings`) or, when they cannot, follow one another
-    as sentences of their own, a heading two parts state alike stated once. Then comes the
+    as separate sentences when two parts state a heading alike. Then comes the
     byline once, unowned. An empty source placeholder every part shares is written once,
     unowned, and otherwise each stays with its part. Each part's departures follow
     under its part, a text two parts include stated once, unowned. An assumption two
@@ -293,8 +293,8 @@ def _compose_per_part(
 def _statements_stated_once(chunks: list[list[Owned]]) -> list[list[Owned]]:
     """`chunks` in order as statements, each a sentence followed by its departures, then
     its clauses. A sentence equal to an earlier statement's, with the same clauses, is
-    dropped, and the earlier statement loses its owners and takes the dropped one's
-    departures after its own. A sentence whose clauses differ keeps its statement, so each clause
+    dropped, and the earlier statement loses its owners and takes the dropped statement's
+    departures afterwards. A sentence whose clauses differ keeps its statement, so each clause
     follows the sentence of its part. A departure or clause equal to one already in its
     statement is dropped and that one loses its owner. A departure stated after another
     part's sentence is kept, so the reader sees which part each limit belongs to."""
@@ -499,7 +499,7 @@ def _is_trailing(chunk: list[Owned]) -> bool:
 
 
 def _same_text(a: list[Owned], b: list[Owned]) -> bool:
-    """Whether two chunks have the same tokens, whichever parts own them."""
+    """Whether two chunks have the same tokens, whichever parts contain them."""
     return _tokens(a) == _tokens(b)
 
 

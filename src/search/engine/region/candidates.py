@@ -123,7 +123,7 @@ class _Candidate:
     candidate's Spec is minted as that composite (`candidate_grounding._candidate_answer`).
 
     `text_recognized` and `grouped` are the properties an alternate binds as the query's
-    text reads them (`_Alternate`) that still hold values, which its Spec marks as the
+    text reads them (`_Alternate`) that still contain values, which its Spec marks as the
     elected Spec marks `ResolveState.text_recognized_properties` and
     `ResolveState.grouped_properties`. `measure_elected` and `defaulted` are the properties
     its settling's measure election forced and its declared and slot defaults bound
@@ -403,7 +403,7 @@ def _materialise_alt_shapes(
     reads nothing, so the alternate is dropped as one without data.
 
     ``places`` has each alternate's places, in ``alternates`` order, for the shape the
-    alternate holds. An alternate whose place sets are unsettled settles them on its
+    alternate contains. An alternate whose place sets are unsettled settles them on its
     read (`place_context.settle_sets`): its where slot, role entities and probe places come
     from the context it settles to, and each result includes that context settled on it. An
     alternate whose places exceed the bound on the places a Spec binds
@@ -415,7 +415,7 @@ def _materialise_alt_shapes(
     without data are dropped, and so is one whose member the mint refuses because only a
     dataset the code index does not record for it publishes its observations
     (`DatasetDisagreementError`). An ``UnsupportedDraft`` blocks candidate collapse because
-    the alternate is unevaluated. An alternate whose bindings no member holds together
+    the alternate is unevaluated. An alternate whose bindings no member contains together
     (`BoundValuesUnrealisable`) is dropped. Its bindings are those a question electing it
     binds (`phase_election.settle_shape`), and it has no way to state the departure an
     unbinding would make.
@@ -430,12 +430,12 @@ def _materialise_alt_shapes(
     those of the family the alternate's query elects (its bindings and role keys,
     `shape_query`), so its resolve hits the cache keyed by `StatVar`, entity, and date need.
     Each batch is capped at ``region_max_members``: index
-    populations may span the full CRS vocabulary, while a recall-sourced shape holds
+    populations may span the full CRS vocabulary, while a recall-sourced shape contains
     only the members recall found. Materialisation is uncapped.
     """
     # Prewarm key: one for every default-scoped shape, else the probe places themselves.
     # Each batch maps its members to the places they are read at, the first shape's first.
-    # What each alternate's reading consulted and lost, in a record of its own.
+    # What each alternate's reading consulted and lost, in its record.
     consulted = tuple(DegradedReads() for _ in alternates)
     readable: list[tuple[_Alternate, PlaceContext | UnsettledPlace, DegradedReads]] = []
     prewarms: dict[tuple[str, ...] | None, dict[str, tuple[str, ...]]] = {}

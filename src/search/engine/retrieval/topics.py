@@ -51,8 +51,8 @@ def topic_leaves(
     """Expand roots into their leaf statistical variables with `walk_topics`, which the origin catalogue
     job also runs to build its topic table, each leaf under its dcid.
 
-    The walk reads arcs through `graph`, whose origin client answers a Topic the bound
-    catalogue's topic tables hold, ours or the UN's, with its leaves in one level and no graph
+    The walk reads arcs through `graph`, whose origin client expands a Topic listed in the bound
+    catalogue's DFO or UN topic tables to its leaves in one level and no graph
     read (`origin_catalogue.graph`). Any other root reads the graph: SDG indicator topics
     reach leaves through three container hops, and batched arc reads keep graph round trips
     at ``max_depth`` regardless of root count. A leaf the bound catalogue

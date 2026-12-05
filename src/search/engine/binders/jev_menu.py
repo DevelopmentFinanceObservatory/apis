@@ -38,7 +38,7 @@ from search.models import Axis
 type Prop = tuple[Axis, str]
 """A constraint slot: its axis and property dcid."""
 
-# Slot values asked about per property, from the start of the union.
+# Slot values requested per property, from the start of the union.
 VALUE_CAP = 60
 
 # The ShapeDraft field each shape-kind measure axis reads.

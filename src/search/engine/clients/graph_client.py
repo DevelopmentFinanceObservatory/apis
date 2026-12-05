@@ -445,7 +445,7 @@ class LiveGraphClient:
     def withheld_provenances(
         self, variables: Sequence[str], entities: Sequence[str], *, deadline: float | None = None
     ) -> tuple[str, ...]:
-        """Provenances holding data for `variables` at `entities` that the request's
+        """Provenances that have data for `variables` at `entities` that the request's
         catalogue does not admit, from one read per backend bounded by `deadline`
         (`OriginGraphClient.withheld_provenances`)."""
         return self._client.withheld_provenances(variables, entities, deadline=deadline)
@@ -636,7 +636,7 @@ class LiveGraphClient:
         return {**cached, **read}
 
     # -- stats/clear: this instance's detect cache, merged with
-    # dc_graph.GraphClient's own (label, type, arcs, observations, observation
+    # dc_graph.GraphClient's (label, type, arcs, observations, observation
     # properties, single-value memos). --
 
     def stats(self) -> Mapping[str, int]:

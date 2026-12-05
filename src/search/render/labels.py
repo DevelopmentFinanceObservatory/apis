@@ -192,7 +192,7 @@ def _slot_token(
 
     ``binding_ref`` joins the token to SlotOptions. ``role`` marks a where
     fallback resolved from a directional scope. Place defaults leave it unset.
-    ``states`` are the refs the token states besides its own (`token_states`).
+    ``states`` are the refs the token states besides its primary refs (`token_states`).
     """
     if slot is None:
         return SentenceToken(
@@ -273,7 +273,7 @@ def _is_region(dcid: str | None) -> bool:
 
 
 def group_members_text(dcid: str | None) -> str:
-    """Refer back to the members of a group just named, whose node is `dcid`: "its members",
+    """Refer back to the members of a group named immediately before, whose node is `dcid`: "its members",
     and for a region (`_is_region`) "the countries in it"."""
     if _is_region(dcid):
         return "the countries in it"
@@ -287,8 +287,7 @@ def group_text(count: int, group: EntityGroup) -> str:
     A group whose node is a region (`EntityGroup.ref`, `_is_region`) reads as the countries
     the membership policy applies for it: "the 54 countries in Africa".
 
-    A label whose last word already names the members keeps its noun ("the 32 DAC
-    providers", "the 27 EU member states"). That word is one of `_MEMBER_NOUNS`, compared as
+    A label whose last word already names the members keeps its noun (`"the 32 DAC donors"`, "the 27 EU member states"). That word is one of `_MEMBER_NOUNS`, compared as
     text. The heading and the `entity_unavailable` and `group_read_as_members` departures
     all read this.
 

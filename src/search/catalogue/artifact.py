@@ -279,7 +279,7 @@ def read_refusal(base_uri: str) -> CatalogueRefusal | None:
 
 def record_refusal(base_uri: str, refusal: CatalogueRefusal) -> None:
     """Writes `refused.json` over any earlier refusal. The run writing it
-    holds the lease."""
+    has the lease."""
     write_uri_bytes(
         join_uri(format_root(base_uri), REFUSAL_FILE), refusal.model_dump_json().encode("utf-8")
     )

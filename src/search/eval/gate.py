@@ -10,7 +10,7 @@ decide what the PR comment reports, and the exit code, not whether the PR merges
 rows, in the order they apply:
 
 - a head sample whose run or graph or coverage read failed (``Observation.infra``): infra,
-  except that a failed run (``"run"``) on a case whose ``known_failure.checks`` holds
+  except that a failed run (``"run"``) on a case whose ``known_failure.checks`` includes
   ``task_outcome`` is a known failure, so a case that times out on every run does not stop
   every change. A failed graph or coverage read (``"read"``) stays infra.
 - the check is in the case's ``known_failure.checks``: known failure, reported fixed when
@@ -63,16 +63,16 @@ confirm round finds a regression only when the confirm base passes a part the co
 head failed.
 
 A base sample's pass on ``disposition`` or ``answer`` (``WRONG_ANSWER_CHECKS``) is a pass on a
-wrong answer when the same sample fails a check that says which series or places answer
+wrong answer when the same sample fails a check that says which indicator or places answer
 (``CONTENT_CHECKS``: ``measure``, ``entities``, ``provenance``) on the whole answer, or on
 a case with ``expect.parts`` when some content check fails on each part the head failed.
 A head failure that concerns the whole answer, as every ``disposition`` failure does,
 failed every expected part (``Observation.part_count``), so a base right on one part is no
 wrong answer. The driver hands those observations in as ``Observation.content``.
-A head that refuses, or answers in another status, where base answered the wrong series
+A head that refuses, or answers in another status, where base answered the wrong indicator
 then has no right answer to regress from. The sample's content verdicts decide, so a
 content check in the case's ``known_failure.checks`` counts as it scored on that sample:
-``answer`` leaves known failures out, and a base sample passes it on a series the case
+``answer`` leaves known failures out, and a base sample passes it on an indicator the case
 already knows is wrong.
 
 A base sample the app refused as a malformed request (``request_rejected``) is
@@ -200,7 +200,7 @@ def judge(
 
     ``base`` is None until the base side ran, and ``confirm`` is the (head, base) pair of
     the confirm round, None until it ran. ``known_failure`` says the check is in the case's
-    ``known_failure.checks``, ``known_task_failure`` that those checks hold
+    ``known_failure.checks``, ``known_task_failure`` that those checks include
     ``task_outcome``, and ``new_case`` that the case is new or changed against base.
     """
     read: list[Observation] = list(head)

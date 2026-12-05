@@ -2562,7 +2562,7 @@ def _measure_named_ranges(
     support `some` but cannot establish `holds`. Treat these spans as measure or
     denominator terms. For example, "GNI" names `CRSTypeOfFinance1` and
     `CRSTypeOfFlow40`, which no gross national income row reads as a code. It also names the
-    declared measure gross national income, which the corresponding shape represents.
+    declared measure gross national income, represented by the `"Gross national income"` shape.
 
     `named` has every declared name of the variable, partition labels and the quoted
     base included, where rule 4's `ResolveState.named_measures` contains measure nouns
@@ -2747,7 +2747,7 @@ def _unavailable_qualifiers(state: ResolveState) -> list[ResolvedQualifier]:
     rows contains (`_undeclared_qualifiers`). On a part naming no source they join under
     ``SearchSettings.qualifier_coverage="refuse"`` only, and in log mode
     `_withheld_qualifiers` contains them. A term two checks record keeps the first record,
-    in that order. For a term found only in a rival's rows, the record names the datasets
+    in that order. For a term found only in a rival's rows, the record lists the datasets
     that contain it.
     """
     if not _names_source(state):
@@ -3687,8 +3687,7 @@ def dataset_noted_words(
     (`place_roles.part_states`), such as "aid" in "adaptation aid from Germany" on ONE Data
     Climate Finance.
 
-    The family election reads one beside a rival only on a family that reads a phrase of codes in its vocabulary that the rival does not read (`bound_values.elect_five_tuple_family`), so "aid
-    attributed to providers" keeps DAC2a's imputed line beside the climate table, which reads
+    The family election reads one beside a rival only on a family that reads a phrase of codes in its vocabulary that the rival does not read (`bound_values.elect_five_tuple_family`), so `"aid attributed to donors"` keeps DAC2a's imputed line beside the climate table, which reads
     only the measure DAC2a reads too. Recall reads none, so "aid to Kenya" draws no climate
     finance table into its pool."""
     datasets = declared_datasets(shape, index)

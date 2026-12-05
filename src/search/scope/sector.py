@@ -6,7 +6,7 @@ A sector concept the text names binds the codes its declared grouping reads it a
 analytical grouping, where the code row the word matches is CRS 120 alone. A qualifier match
 reads a concept when its phrase is one of the grouping's declared words on the grouping's
 code system, and nothing else does: "basic health" (122) and "reproductive health" (130)
-match codes of their own. `read_sector` is the binder's reading: it applies an explicit or
+match codes independently. `read_sector` is the binder's reading: it applies an explicit or
 included entry made for the concept over the default grouping, and records the axis. Every
 other text-recognised sector binding is an explicit code the text typed or named, recorded
 with its words.
@@ -14,7 +14,7 @@ with its words.
 `sector_rule` is the axis rule. It reads the base identity alone, so a dataset_resubmit,
 where no binder runs, offers what the parsed door offered: a part binding a grouping, or one
 code of it, offers the grouping and each of its codes alone; any other bound sector offers
-its codes and nothing else. The held option comes first in the preference, so a part's
+its codes and nothing else. The selected option comes first in the preference, so a part's
 derived default is the codes it resolved, and a switch is the only thing that moves them.
 """
 
@@ -210,7 +210,7 @@ def sector_rule(
     Read from `base` alone, whether a binder recorded the axis (`record`) or not, so a
     resubmit of a served identity offers what its search offered. An option whose codes
     no covered member of the part's family declares is unavailable (`option_not_covered`).
-    the option `base` holds is the one the part resolved, so it is available."""
+    the option selected in `base` is the one the part resolved, so it is available."""
     bound = _sector_binding(base)
     if bound is None:
         return None
@@ -288,7 +288,7 @@ def _grouping_holding(prop: str, codes: tuple[str, ...]) -> SectorGrouping | Non
 
 def _covered_values(base: BaseIdentity, prop: str, facts: ScopeFacts) -> frozenset[str]:
     """The `prop` values of the members of `base`'s family that have every other binding of
-    `base` and a series in the coverage index. A composite base reads the family of the
+    `base` and an indicator in the coverage index. A composite base reads the family of the
     identity its option was set on (`composite.table_document`)."""
     document = table_document(base, facts.index)
     if document is None:

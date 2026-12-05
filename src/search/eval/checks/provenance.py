@@ -5,10 +5,10 @@ and for ``bound`` the state of ``definition.identity.facets.provenance``: a valu
 bound, and an omitted facet is unbound. Each family names its provenance, which a status
 block's ``provenance`` replaces when it names an origin or dataset. A block naming only
 ``bound`` adds it to the family's. A family passes when its measure, scored as the ``measure`` check scores
-it (``measure.match_measure``), holds on the answers that include its provenance. Measure and
+it (``measure.match_measure``), passes on the answers that include its provenance. Measure and
 provenance therefore pass on one family and, on a candidates part, on the same candidates.
 A family whose slots or dataset are unconfirmed reads unverifiable. When the measure check
-fails every family, each answer is held to any family's provenance. A part with no spec,
+fails every family, each answer is compared with every family's provenance. A part with no spec,
 such as an unsupported part, has no resolved facets, so the check is n/a there. A block
 with a ``provenance`` and no ``measure`` needs one answer including it.
 """

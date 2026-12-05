@@ -1,4 +1,4 @@
-"""Expand the continents and subregions the membership policy holds to member countries.
+"""Expand the continents and subregions in the membership policy into member countries.
 
 A region's members are the present-day countries the membership policy applies for it
 (`entity_resolution.membership`, `countries` projection), the answer the Graph API's resolve
@@ -57,7 +57,7 @@ def expand_places(
     reads as its node alone. Graph containment is not read in its place.
 
     Raises:
-        UnknownMembership: a dcid the policy neither holds nor omits.
+        UnknownMembership: a dcid the policy neither lists nor excludes.
     """
     results: dict[str, PlaceExpansion | None] = {}
     for dcid in dcids:
@@ -162,7 +162,7 @@ class ConsultedPresence:
 
     def consulted_any_places(self, stat_vars: Iterable[str]) -> bool:
         """Whether the default scope of any of `stat_vars` has a place. A settled scope
-        holding one answers alone; otherwise the answer rests on every unsettled scope, each
+        with a place is sufficient; otherwise the answer rests on every unsettled scope, each
         consulted. Neither the answer nor the note depends on the order of `stat_vars`."""
         scopes = {sv: self._presence.current_scope(sv) for sv in stat_vars}
         if any(scope.places for scope in scopes.values() if scope.settled):

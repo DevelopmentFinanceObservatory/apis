@@ -1507,10 +1507,10 @@ def _exclusion_warning(phrase: str) -> Warning:
 
 def _breakdown_under(phrase: str, *, verbs: Collection[str], query: str) -> RoleAxis | None:
     """The flow axis `phrase` asks one value per member of, under a part's operation
-    `verbs`. An each or every phrase ("for each donor") asks it under any verb
-    (`role_text.every_member_breakdown_axis`). "By" or "across" a role ("by donor") asks it
+    `verbs`. An each or every phrase (`"for each donor"`) asks it under any verb
+    (`role_text.every_member_breakdown_axis`). "By" or "across" a role (`"by donor"`) asks it
     only where no verb but a rank claims the phrase (`role_text.breakdown_axis`), since
-    "across donors" on a sum asks for the total."""
+    `"across donors"` on a sum asks for the total."""
     if all(verb == "rank" for verb in verbs):
         return breakdown_axis(phrase, query=query)
     return every_member_breakdown_axis(phrase, query=query)
@@ -1594,8 +1594,8 @@ def _prepare_extraction(
     ]
     # Publisher codes come from the query tokens, independent of extraction.
     per_variable_source_codes = scan_source_codes(query, measures=unique, index=get_index())
-    # An entity that only asks for one value per member of a flow role ("every donor",
-    # "across donors") names no place (`role_text.breakdown_axis`): it is a breakdown
+    # An entity that only asks for one value per member of a flow role (`"every donor"`,
+    # `"across donors"`) names no place (`role_text.breakdown_axis`): it is a breakdown
     # phrase, which opens that role as a dropped one does (`_breakdown_under`), on the
     # parts it scopes.
     extracted_entities, entity_breakdowns = _split_entities(extraction, scan, query=query)
@@ -2095,7 +2095,7 @@ def _split_entities(
     extraction: Extraction, scan: SourceScan, *, query: str
 ) -> tuple[list[ExtractedEntity], list[tuple[str, frozenset[str]]]]:
     """`extraction`'s entities that name places or parties, and those that only ask for one
-    value per member of a flow role ("every donor", "across donors"), each with the measures
+    value per member of a flow role (`"every donor"`, `"across donors"`), each with the measures
     it scopes. An entity whose every occurrence a source covers is that source
     (`SourceScan.source_entities`), and neither."""
     extracted: list[ExtractedEntity] = []

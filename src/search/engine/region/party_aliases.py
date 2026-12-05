@@ -58,11 +58,11 @@ def bound_party_spans(text: str, resolutions: Iterable[Resolution]) -> tuple[Cha
     provider United States, "G7" in "G7 ODA" beside the Group of Seven. The readers that count
     them as read (`ResolveState.party_alias_spans`) count exactly these ranges, so another
     copy of the same words ("Africa" in "Africa Finance Corporation") stays the phrase's
-    own.
+    alone.
 
     A stretch is a whole-word occurrence, casing aside (`extract._span_occurrences`), that
     starts and ends where a token of `text` does (`code_index.tokens.tokenize`), so "US" in
-    "US-funded" is no stretch, and that may end before a possessive ending its token holds
+    "US-funded" is no stretch, and that may end before a possessive ending its token contains
     ("UK's"), which the range then takes. It writes as the name does each word the name
     writes in capitals, and writes a name of two letters or fewer, a code, in capitals
     (`_written_as`), so the pronoun "us" or the words "eu" and "au" never read as the United
@@ -182,8 +182,7 @@ def _inside_another_name(text: str, words: Sequence[re.Match[str]], start: int, 
     """Whether the stretch `start:end` of `text` lies inside a longer stretch of its words
     that the entity pack stores as a name (`pack.stored_name_forms`) or that names a country,
     region or group (`pack.geo_name_forms`), written as that name is: the name's words, casing
-    aside (`_same_words`), with its capitals kept (`_written_as`). "Africa finance flows" holds
-    no stored name, though the pack's normal form of "Africa Finance Corporation" drops its
+    aside (`_same_words`), with its capitals kept (`_written_as`). "Africa finance flows" does not contain a stored name, though the pack's normal form of "Africa Finance Corporation" drops its
     last word."""
     inside = [index for index, word in enumerate(words) if start <= word.start() < end]
     if not inside:

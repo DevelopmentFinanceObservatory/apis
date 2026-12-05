@@ -76,7 +76,7 @@ def _phase_build_bindings(state: _PromoteState) -> None:
 
         # Multi-value edits use requested order, filtered to values final survivors assert
         # themselves or below (a posted rollup's members include its leaves, as the narrow
-        # admits them). Other constraints are reconstructed from those survivors' own arcs.
+        # admits them). Other constraints are reconstructed from those survivors' arcs.
         index = get_index()
         resolved_constraints_by_sv = {
             sv: read_constraints(state.resolved_arcs[sv]) for sv in state.resolved_stat_var_dcids
@@ -105,9 +105,9 @@ def _phase_build_bindings(state: _PromoteState) -> None:
                         b.kind = "value" if filtered_vals else "unbound"
                         b.value_dcids = filtered_vals
 
-        # A single edited value is bound from the representative's arcs, which hold
+        # A single edited value is bound from the representative's arcs, which contain
         # the posted value, a value below it, or another value when the elected members
-        # stood without a narrow (`promote_survivors._narrowed_members`). A draft holding
+        # stood without a narrow (`promote_survivors._narrowed_members`). A draft containing
         # anything else goes unbound, and the resubmit refuses on the posted value with
         # this relaxed read flagged (`unrealisable.drop_posted_values`).
         for prop, vals in state.edits.items():

@@ -82,7 +82,7 @@ class PartyReadingWithdrawn(Exception):
     shapes binding it do not (`phase_rank_bind.with_party_reading`), or a read failed. The
     part is resolved again without the party reading (`pipeline.resolve_variable`), which
     includes `lost`, the withdrawn reading's record, without the scopes it consulted, which
-    decided nothing the reply holds."""
+    decided nothing the reply contains."""
 
     def __init__(self, *, lost: DegradedReads | None = None) -> None:
         super().__init__("party reading withdrawn")
@@ -90,8 +90,8 @@ class PartyReadingWithdrawn(Exception):
 
 
 class PlaceSetNotAdmittedError(PlaceSetRefusedError):
-    """Sets of a shape that no reading serves: the request asks for the members of each and
-    a role it fills does not admit their type, or no reading's type is admitted on every
+    """Sets that no reading can serve. Either a member-by-member request uses a role
+    that excludes the member type or every reading's type is excluded on some
     role it fills. ``place_sets`` are those sets, in query order."""
 
     def __init__(self, place_sets: tuple[PlaceSet, ...]) -> None:

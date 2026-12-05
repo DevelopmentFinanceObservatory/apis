@@ -2,7 +2,7 @@
 
 A posted identity passes the identity core before any door reads it, and Search doors
 refuse the `exact` binding, the pinned-`StatVar` arm and an identity binding more places than
-a Spec holds. A composite provenance is read as the identity its option was set on
+the Spec limit allows. A composite provenance is read as the identity its option was set on
 (`composite_table_identity`). The resubmit and options doors share these checks.
 """
 
@@ -153,7 +153,7 @@ def open_within(
 def refuse_over_place_bound(
     entities: Mapping[str, Sequence[str]], *, pointer: str = "/input/identity/entities"
 ) -> None:
-    """Refuse with `request_invalid` an identity that binds more places than a Spec holds
+    """Refuse with `request_invalid` an identity that binds more places than the Spec limit allows
     (`SearchSettings.max_child_places`). Places count as distinct dcids per role, summed
     over the roles.
 
@@ -298,8 +298,7 @@ def _multilateral_destination(
 ) -> EngineInputError | None:
     """The refusal of composite `document` naming destinations off the side its population
     reads (`RolePopulation.named`): agencies, or the total spanning both sides. Its message
-    and alternative name the dataset whose total ODA reads them, the population's own
-    (`BilateralSource.dataset`), which the identity can bind in place of the composite.
+    and alternative name the dataset whose total ODA reads them, as named by `BilateralSource.dataset`, which the identity can bind in place of the composite.
     `None` when `exc` refuses anything else."""
     key = exc.key
     if key is None:

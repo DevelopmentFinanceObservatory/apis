@@ -450,14 +450,13 @@ def late_departures(
     observations read is known, the `events` and `warnings` its representative's task
     returned, or `None` when they equal the list the part shipped.
 
-    The list is built as the part built its own (`assemble.definite_departures`), from its
-    own heading words, warnings and operations, the facts raised beside the warnings the
-    part, its envelope or its region's unapplied qualifiers hold, and the facts no warning
-    discloses (`RegionResult.inferred_facts`, `unpublished_whole_facts`), so a folded part
-    keeps the list of a folded part. The read's observations join the Spec, so `modelled_values` reads
-    modelled and projected series, and places the UN front door refused during the read join
-    as raised `entity_unavailable` facts (`un_system.refused_places_fact`), merged into one
-    per role with those the part states. A client replaces the part's list with it."""
+    Rebuild the part's list with `assemble.definite_departures`, using its heading,
+    operations and warnings, facts raised with part, envelope or unapplied qualifier
+    warnings, and facts without warnings (`RegionResult.inferred_facts`,
+    `unpublished_whole_facts`). Folded parts retain their folded context.
+    Add the streamed observations to the Spec so `modelled_values` can see projections
+    and modelled data. Merge UN-refused places into the part's `entity_unavailable` facts,
+    one per role (`un_system.refused_places_fact`). The client replaces the list."""
     part = source.part
     spec = part.spec
     observed = next(

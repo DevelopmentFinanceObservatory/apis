@@ -1,7 +1,7 @@
-"""Measure nouns for IDS and WEO series, and nouns for the denominators their ratios use.
+"""Measure nouns for IDS and WEO indicators, and nouns for the denominators their ratios use.
 
 OECD CRS and ONE imputed partitions take their partition label
-(`measure_label_for_partition`). Other series take the code index's measure nouns
+(`measure_label_for_partition`). Other indicators take the code index's measure nouns
 (`MeasureIndex.nouns`), authored beside the partition labels in
 `code_index/declarations.py`. Without one a heading would read the graph name, which
 includes the unit inside it: "Debt service on external debt (current US$)", "Gross

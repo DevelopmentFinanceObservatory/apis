@@ -1,6 +1,6 @@
 """Cloud Run ID tokens for the eval and the scripts that call a deployed apis service.
 
-A deployed apis service admits only callers holding ``roles/run.invoker``. Cloud Run reads
+A deployed apis service admits only callers with ``roles/run.invoker``. Cloud Run reads
 the caller's ID token from ``X-Serverless-Authorization``, and the token's audience must be
 the service's origin. ``apis_auth()`` returns the one ``httpx.Auth`` every eval client and
 script shares. It sends a token on every ``https`` request and none on plain ``http``, so a

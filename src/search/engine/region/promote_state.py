@@ -78,7 +78,7 @@ if TYPE_CHECKING:
 
 @dataclasses.dataclass(slots=True, kw_only=True)
 class _PromoteState:
-    """Request context is fixed at construction. Later fields hold phase outputs."""
+    """Request context is fixed at construction. Later fields store phase outputs."""
 
     # --- (a) request context -------------------------------------------------
     inp: ResubmitIdentityPayload
@@ -152,7 +152,7 @@ class _PromoteState:
     judgement: Judgement | None = None
     # Final `StatVar` set served by this resubmit after any narrowing.
     resolved_stat_var_dcids: list[str] = dataclasses.field(default_factory=list)
-    # resolved_stat_var_dcids' own confirmed arcs, and from _phase_build_shape on those of
+    # resolved_stat_var_dcids' confirmed arcs, and from _phase_build_shape on those of
     # every member of the family the mint resolves.
     resolved_arcs: dict[str, dict] = dataclasses.field(default_factory=dict)
     # The mint's member walks for this request, in their resubmit mode, shared by the member

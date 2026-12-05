@@ -25,7 +25,7 @@ process's queue or the caller's deadline spent the ceiling.
 
 The breaker and the concurrency slots belong to a `JevLane`. The binder's calls take the
 process's default lane. A caller whose failures must not open the binder's breaker or take
-its slots, such as the Studio router (`search.engine.studio_router`), passes its own.
+its slots, such as the Studio router (`search.engine.studio_router`), passes a separate lane.
 """
 
 from __future__ import annotations
@@ -275,7 +275,7 @@ class JevLane:
 
     @classmethod
     def fresh(cls, *, slots: Callable[[SearchSettings], int] = _binder_slots) -> JevLane:
-        """A lane with a closed breaker and no slots taken, each loop holding `slots`."""
+        """A lane with a closed breaker and no slots taken, each loop using `slots`."""
         return cls(breaker=CircuitBreaker(), semaphores=LoopLocal(), slots=slots)
 
 
@@ -288,7 +288,7 @@ def _client(settings: SearchSettings) -> AsyncTypeSafeClient:
 
 
 def _jev_error(exc: TypeSafeError) -> JevError:
-    """`exc` as a `JevError`. 402 and 408 have no SDK class of their own and are read off
+    """`exc` as a `JevError`. 402 and 408 have no SDK class and are read off
     `.status`."""
     if isinstance(exc, TypeSafeAPITimeoutError):
         return JevError(None, "timeout")

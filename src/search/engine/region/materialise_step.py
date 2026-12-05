@@ -153,7 +153,7 @@ def lone_breakdown_absent(
     """The `family_total_absent` fact of an answer over `shape` that shows a family with no
     total by a breakdown the request did not name: its one breakdown signature
     (`standard.Narrow.lone_signature`), or the unopened properties of a family whose opened
-    slots no signature holds together (`standard.Keep.unopened`) that a `served` member
+    slots no signature matches together (`standard.Keep.unopened`) that a `served` member
     asserts, read over every member `shape` stands for (`shape_population_arcs`). The fact
     names the labels of those slots that `bindings` bind to no value (`slot_label`), in
     slot order, shown by `served[0]`, the answer's first member. `None` for any other
@@ -191,9 +191,9 @@ def family_total_absent_departure(
     """The `family_total_absent` warning for `fact` and its `closest_match` departure
     (`substituted_measure_fact`), which sets the request's words `variable_text` against the
     member shown. `spec` is the Spec the part has that shows the member; the warning includes its
-    `spec_id`, so a candidates part, which states only what holds for every reading, leaves
+    `spec_id`, so a candidates part, which states only what applies to every reading, leaves
     the departure out, and the departure names the measure noun of its heading. An answer
-    holding no Spec, one for data outside the years asked, names the member by its label."""
+    with no Spec, one for data outside the years asked, names the member by its label."""
     warning, departure = _family_total_absent(
         fact, spec=spec, variable_text=variable_text, label_of=label_of
     )

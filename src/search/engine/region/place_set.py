@@ -1,8 +1,8 @@
-"""The place set: the one value Search holds for each place a request names.
+"""The place set: the one value Search stores for each place a request names.
 
 A request identifies a place by a text: a country, a continent or UN subregion, or a group the
 resolver knows ("G7"). Each is one `PlaceSet`. A continent, subregion or group is a set with
-members, and may also be a graph node of its that holds observations, or a group a flow
+members, and may also be a graph node that contains observations, or a group a flow
 dataset publishes a total party for. A country is a set
 of one: a node with no members. `ResolveState.place_sets` has the sets from place
 resolution onward, keyed by the request's text.
@@ -57,7 +57,7 @@ class PlaceSet:
     """One place a request names: its graph node, its members, and the reading asked of it.
 
     A set has a node, members, or both. A place and a region always have a node. A group
-    holds members, and a node only when the resolver confirmed one for it.
+    contains members, and a node only when the resolver confirmed one for it.
     """
 
     # The request's text for the set, and its key in `ResolveState.place_sets`.
@@ -77,8 +77,8 @@ class PlaceSet:
     member_names: Mapping[str, str] = field(default_factory=dict)
     reading: PlaceReading = "default"
     # The party a flow dataset publishes as the set's total ("Africa (DAC)" for Africa), as
-    # the code index declares it (`CodeIndex.totals_by_group`). `None` for a do not set any total
-    # holds. A flow role can bind it in place of the members (`place_roles.set_choices`).
+    # the code index declares it (`CodeIndex.totals_by_group`). `None` when the set has
+    # no published total. A flow role can bind it in place of the members (`place_roles.set_choices`).
     total: str | None = None
     # A group's id in the membership registry (`entity_resolution.Group.dcid`), such as
     # `groups/OECD.DAC.Region.Asia`. `None` for a place and a region.
@@ -94,7 +94,7 @@ class PlaceSet:
     # (`place_roles.request_named_groups`).
     oecd_read: bool = False
     # The one flow end the set is read on, where a part names its place as its members on
-    # one end and whole on the other (`place_roles.assign_named_places`), so each end holds
+    # one end and whole on the other (`place_roles.assign_named_places`), so each end contains
     # its reading. `None` for a set read alike wherever it is placed.
     end: RoleAxis | None = None
     # Whether the set is a party read with its `parentEntity` descendants on the origin axis

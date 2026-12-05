@@ -38,8 +38,8 @@ def read_declared_policies(
 ) -> DeclaredPolicies:
     """The default each of `stat_vars` declares on each facet axis, the declaration a mint of
     each reads (`GraphReader.default_facet_policy`), in one read
-    (`EngineGraphClient.default_facet_policies`). The origin client answers a variable the
-    catalogue holds from its arc rows and reads the rest in one batch, by `deadline` and the
+    (`EngineGraphClient.default_facet_policies`). The origin client uses catalogue arc rows for mirrored variables
+    and reads the rest in one batch, by `deadline` and the
     request deadline bound to the context. A provenance default naming a member provenance
     reads as its dataset (`materialise.member_folds.dataset_policy`), as a mint reads it.
 

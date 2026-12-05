@@ -3,7 +3,7 @@
 The raw-text door keys every entity by its canonical English `text` and may know the
 query words that name it (`ExtractedEntity.span`). A surface is such a span, recorded
 only when it occurs in the query. `resolve_names` resolves each name through its surface
-and settles between the surface's answer and the name's own:
+and chooses between the results for the surface and canonical name:
 
 - a qualified surface ("Asia (DAC)" for the name "Asia") is the only text resolved, so a
   named aggregate never widens to the bare place.
@@ -46,8 +46,7 @@ from search.engine.qualifier_match import _normalize
 
 
 def is_surface(words: str, name: str) -> bool:
-    """Whether `words` name `name` in other words than its own, which resolution then
-    reads beside it: they differ once normalised (`qualifier_match._normalize`)."""
+    """Whether the normalised `words` differ from the normalised `name` (`qualifier_match._normalize`)."""
     return _normalize(words) != _normalize(name)
 
 
@@ -74,7 +73,7 @@ def _texts(name: str, surface: str | None) -> list[str]:
 
 
 def _settle(name: str, surface: str | None, by_text: Mapping[str, Resolution]) -> Resolution:
-    """The resolution `name` takes from its surface's answer and its own."""
+    """Choose the resolution for `name` using its surface and canonical results."""
     if surface is None:
         return by_text[name]
     through_surface = by_text[surface]

@@ -1786,7 +1786,7 @@ def _date_words(extraction: Extraction) -> frozenset[str]:
 
 def _positions_inside(phrases: Iterable[tuple[str, ...]], words: Sequence[str]) -> set[int]:
     """The positions of `words` that lie in a run of consecutive words equal to one of
-    `phrases`. With the entity "United States", `"top 5 donors in fragile states"` contains
+    `phrases`. With the entity "United States", `"top 5 donors in fragile states"` includes
     no such run."""
     inside: set[int] = set()
     for phrase in phrases:
@@ -1841,8 +1841,9 @@ def _trim_qualifiers_to_what_operations_leave(
     entity's text or span, a grounded role's cue written with its place, or an applied
     relative date's wording (`_applied_phrases`). What is left
     stays in `dropped_qualifiers` for
-    the region, which reports it unless the answer applied it: "top 5 providers of standard
-    grants" leaves "standard grants", unapplied when bind asks instead of electing. The
+    the region, which reports it unless the answer applied it. For example,
+    `"top 5 donors of standard grants"` leaves "standard grants" unapplied when bind asks
+    instead of electing. The
     qualifier leaves when nothing is left, or when only a variable's words remain: the part names that variable, and its status reports whether the answer gave
     it (`"Top 5 donors for education aid"` beside the variable "education aid"). A slot
     noun among those words ("top 5 aid flows" beside "aid flows") leaves with them, and

@@ -296,7 +296,7 @@ def _phase_finalize(state: _PromoteState) -> RegionResult:
     # A resubmit whose narrowed plan serves no point in its years, under its window or its
     # facet pins, answers `no_observations` (`read_plan.serves_nothing`) before any preview
     # is fetched. Under a range its `year_unavailable` fact names the years asked and the span
-    # the series the plan holds runs, as an unpinned window answer's does.
+    # the observation group the plan serves runs, as an unpinned window answer's does.
     if state.narrowed_plan is not None and serves_nothing(state.narrowed_plan):
         return _no_data_region(
             state.variable_text,

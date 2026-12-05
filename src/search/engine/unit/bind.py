@@ -482,7 +482,7 @@ def _assemble(
     currency: str | IdentityCurrencyRole | None = (
         distinct_currencies[0] if distinct_currencies else role_currency
     )
-    # distinct_price_bases only ever holds PRICE_BASIS_PHRASES values, which
+    # distinct_price_bases uses only PRICE_BASIS_PHRASES values, which
     # test_unit_lexicon.py pins to {"current", "constant"} -- cast rather
     # than widen the annotation, since every OTHER member is meant to stay
     # narrowed to PricesKind.

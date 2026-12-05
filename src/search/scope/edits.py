@@ -100,7 +100,7 @@ def _edit_entities(
     identity: BaseIdentity, binding: OptionBinding, siblings: Sequence[OptionBinding]
 ) -> BaseIdentity:
     """Remove from the option's role every entity a sibling option adds, then add the
-    option's own. Raises `ScopeTableError` when the role would contain none."""
+    option's entities. Raises `ScopeTableError` when the role would contain none."""
     assert isinstance(binding, EntitiesBinding)
     sibling_adds = {
         dcid
@@ -145,7 +145,7 @@ def _edit_provider(
     a destination total of both sides as the total of the bilateral side
     (`rebound_destinations`). An option naming no composite removes a stacked composite,
     leaving the window as it is: the bilateral scope on a part the CRS serves, and the
-    contributions and multilateral scopes, held by the published provider totals that count
+    contributions and multilateral scopes, represented by the published provider totals that count
     them. Removing a composite that reads the bilateral destinations from an identity that
     names and does not list any destination names the total of both sides (`spanning_destinations`), the total
     ODA to all recipients, which a read over the open side would count beside its regional
@@ -285,7 +285,7 @@ def _with_source(
     """`identity` binding `provenance` as its source, or, when it is None, without a source
     that binds a declared composite of `kind`. A source binding the one table every component
     of `provenance` reads, or the table a stacked composite's bilateral component reads, gives
-    way to it, as DAC1 gives way to the OECD headline that splices DAC1's series
+    way to it, as DAC1 gives way to the OECD headline that splices DAC1's indicators
     (`provenance_datasets`) and the CRS to the inclusive composite stacked on it. Raises
     `ScopeTableError` where the identity's source binds anything else, which no option
     replaces."""

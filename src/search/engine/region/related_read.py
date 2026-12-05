@@ -1,4 +1,4 @@
-"""Start a definite answer's related-measures reads (`related.read_related`) beside its own
+"""Start a definite answer's related-measures reads (`related.read_related`) beside its
 reads, and state their result on its Spec.
 
 A read starts once materialisation names the elected shape's members. On the single-shape
@@ -73,7 +73,7 @@ class ReadRunner:
         return asyncio.to_thread(read)
 
     def submit[R](self, read: Callable[[], R]) -> Future[R]:
-        """Start `read` on a one-worker pool of its own, under a copy of the caller's context.
+        """Start `read` on a one-worker dedicated one-worker pool, under a copy of the caller's context.
         The thread ends with the read, which its deadline bounds, and the pass that started
         it waits for the future (`settle_pending_related`), so nothing waits for the pool."""
         pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix=RELATED_THREAD_PREFIX)
@@ -123,7 +123,7 @@ def start_answer_related_read(state: ResolveState, mat_result: Materialised) -> 
     members exhibit into `state.measure_family`. A read the pass already started for the
     answer's one `StatVar`, outside a measure family, over those years stands
     (`candidate_collapse`, or before the unit decision in `_ground_elected_answer`); any
-    other read it holds is cancelled and one for the answer starts (`related_read_for`)."""
+    other read it contains is cancelled and one for the answer starts (`related_read_for`)."""
     family = _elected_measure_family(state, mat_result)
     state.measure_family = family
     related_read_for(

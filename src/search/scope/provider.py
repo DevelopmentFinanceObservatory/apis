@@ -1544,7 +1544,7 @@ def settle_provider(
     with the request's total intent) settles its scope where the pass can serve it, else the
     scope in `identity`, else the bilateral scope, else the first available option
     (`_settled`). Conventions apply only to CRS reads. A published total uses its declared
-    scope. The record names the matched convention's rule when that scope applies, and
+    scope. The matched convention supplies its rule when that scope applies, and
     otherwise the selected option's rule (`AxisTable.rule_of`)."""
     table = provider_rule(identity, None, facts)
     if table is None:

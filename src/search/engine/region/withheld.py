@@ -1,12 +1,12 @@
 """The `withheld_by_registry` warning on a no-data answer.
 
-A series can come back empty because every facet with its data sits under a provenance
+An observation group can come back empty because every facet with data comes from a provenance
 the origin catalogue does not admit. Telling that apart from no data at all costs one facet read
 with no domain filter, so each request runs it at most once. It runs for the first part that
 ends `no_observations` because no member of its elected subject-only shape has admitted data
 at the places it names (`NO_MEMBER_HAS_DATA_AT_PLACE`), and it covers that shape's elected
 statistical variables at those places. Every other no-data reason leaves the answer as it is, since admitted data may exist
-there. Role-bearing shapes are skipped because their series are DFO's and always admitted. A
+there. Role-bearing shapes are skipped because their indicators are DFO's and always admitted. A
 failed read, or one that cannot finish by the request deadline, leaves the answer as it is
 and notes the lost read (`degraded_reads.note_degraded_read`), so no cache stores it.
 
@@ -99,9 +99,8 @@ def elected_series(result: RegionResult) -> tuple[list[str], list[str]] | None:
 async def with_withheld_warning(
     result: RegionResult, graph: object, *, deadline: float | None
 ) -> RegionResult:
-    """`result` with `withheld_by_registry` naming the provenances the catalogue withholds at
-    its elected series, when it is the request's first eligible no-data answer and there are
-    any. A `graph` without the re-read reads nothing. The re-read ends `_HANDOFF_RESERVE_S`
+    """Add `withheld_by_registry` to the first eligible no-data answer when the
+    catalogue withholds provenances for its elected variables at the named places. A `graph` without the re-read reads nothing. The re-read ends `_HANDOFF_RESERVE_S`
     before `deadline`, the request's, or the fail-open budget after it starts
     (`degraded_reads.fail_open_reads`), whichever comes first, and `result` stands unwarned
     when it cannot finish by then."""

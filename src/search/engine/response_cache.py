@@ -53,7 +53,7 @@ class _Entry:
 
 class LeaderAnswer(NamedTuple):
     """What a follower receives from its leader: the published value and the verdicts the
-    bytes cannot show. `storable` holds even when this store rejects an oversized value."""
+    bytes cannot show. An oversized result can still have `storable=True`."""
 
     value: bytes
     timed_out: bool
@@ -111,7 +111,7 @@ class ResponseCache:
         self._lock = Lock()
         self._store: OrderedDict[str, _Entry] = OrderedDict()
         self._inflight: dict[str, _Waiter] = {}
-        # Count of keys holding each stored bytes object, by identity. A value stored under
+        # Count of cache keys referencing each stored bytes object, by identity. A value stored under
         # several keys is charged once, and its bytes are freed when the last of them goes.
         self._holders: dict[int, int] = {}
         self._bytes = 0
@@ -282,7 +282,7 @@ class ResponseCache:
 
     def stats(self) -> ResponseCacheStats:
         """Counters and current size. `follower_waits` counts the misses that joined
-        another caller's in-flight computation rather than leading their own."""
+        another caller's in-flight computation."""
         return ResponseCacheStats(
             hits=self._hits,
             misses=self._misses,
@@ -309,7 +309,7 @@ class ResponseCache:
         self._release_bytes_locked(entry)
 
     def _release_bytes_locked(self, entry: _Entry) -> None:
-        """Forget one key's hold on `entry.value`. The last holder frees its bytes."""
+        """Release one key's reference to `entry.value`. The final release frees its byte budget."""
         holders = self._holders[id(entry.value)] - 1
         if holders:
             self._holders[id(entry.value)] = holders

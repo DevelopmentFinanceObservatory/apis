@@ -55,7 +55,7 @@ def _raise_candidate_facet_refusal(state: _PromoteState, draft: NoDataDraft) -> 
     post-materialisation facet gate runs. A posted pin must still be judged
     against globally admitted candidate facets at the same role tuples, so
     an unavailable pin remains a client-correctable ``facet_not_available``.
-    The judgement reads with the identity's unit hold lifted
+    The judgement reads with the identity's unit constraint lifted
     (`origin_catalogue.unit_lifted_reads`), as a first answer reads it.
     """
     if (
@@ -326,7 +326,7 @@ def _phase_materialise(state: _PromoteState) -> RegionResult | None:
 def _refuse_unserved_open_roles(state: _PromoteState, mat_result: Materialised) -> None:
     """Refuse `open_role_unavailable` when the answer drops an open role the identity names.
 
-    An open role in an identity is a promise of one series per member on that axis, and a
+    An open role in an identity is a promise of one observation group per member on that axis, and a
     posted identity is the whole definition, so one the elected members declare no role on
     (`Materialised.open_axes`) refuses the resubmit. An answer without the role would include
     another `spec_id` than the identity posted. The parsed door's `open_roles` are a request,

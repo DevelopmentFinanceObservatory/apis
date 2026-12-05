@@ -3,7 +3,7 @@
 The single-shape path, the candidate path and the resubmit path share this gate. The
 answer's read plan, narrowed to the elected units, is the record of what its preview reads
 (`retrieval.read_plan`), so every route decides from the plan alone and does not make any fetch to
-decide. A per-series read (`PairPlan`) confirms the statistical variables of the series it serves, and a
+decide. A pair plan (`PairPlan`) confirms the variables of the observation groups it serves, and a
 bulk read (`BulkPlan`) the members whose elected facet has a pair with data in their
 years (`BulkPlan.member_years`).
 The preview, when one is read, reports its omission and warning beside the verdict.
@@ -46,13 +46,13 @@ def _bulk_served(plan: BulkPlan) -> frozenset[str]:
 def plan_unit_evidence(plan: ReadPlan | None) -> UnitEvidence:
     """The bound-unit evidence `plan`, narrowed to the elected units, gives.
 
-    A bulk read confirms the members it serves (`_bulk_served`). A per-series read confirms
-    the statistical variables of the series it serves (`PairPlan.served`), those whose group has a
+    A bulk read confirms the members it serves (`_bulk_served`). A pair plan confirms
+    the variables of the observation groups it serves (`PairPlan.served`), those whose group has a
     point in its years, the same predicate the bulk read applies per pair, and under
     `latest` those at their `StatVar`'s latest period, which every `StatVar` with data has.
-    Either also confirms the statistical variables whose rows in its years a conversion left out: their unit holds
-    data there, and the omission warning names the rows they lose. A per-series plan omits
-    only rows of the series it serves (`ReadPlan.omitted`). A bulk plan records the members
+    Either also confirms the statistical variables whose rows in its years a conversion left out: their unit contains
+    data there, and the omission warning names the rows they lose. A pair plan omits
+    only rows of the groups it serves (`ReadPlan.omitted`). A bulk plan records the members
     whose omitted rows fall in their years (`BulkPlan.omitted_served`). An answer
     without a plan confirms nothing.
     """

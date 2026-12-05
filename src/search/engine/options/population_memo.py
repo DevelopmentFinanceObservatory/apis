@@ -166,8 +166,7 @@ class OptionsPopulationMemo:
         return self._cache.stats()
 
     def clear(self) -> None:
-        """Drops every stored entry and every in-flight slot's own
-        bookkeeping (never the owner's derivation itself, which always runs
+        """Drops every stored entry and the bookkeeping for every in-flight slot (never the owner's derivation itself, which always runs
         to completion). Called by the `graph_generation` provider on a token
         change once this memo is registered (elsewhere)."""
         self._cache.clear()

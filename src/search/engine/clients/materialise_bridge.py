@@ -44,7 +44,7 @@ def build_materialise_sdmx_client(
 ) -> CachingMaterialiseSdmxClient:
     """Build a ``CachingMaterialiseSdmxClient`` pointed at ``{base}/core/api``.
 
-    It caches observation reads under ``generation``, holding at most
+    It caches observation reads under ``generation``, storing at most
     ``SEARCH_MATERIALISE_SDMX_CACHE_MAX_BYTES`` in total and
     ``SEARCH_MATERIALISE_SDMX_CACHE_MAX_ENTRY_BYTES`` per read. It shares ``SDMX_TOTAL_SEMAPHORE`` with ``LiveSdmxClient``. The
     ``transport`` argument is for tests.

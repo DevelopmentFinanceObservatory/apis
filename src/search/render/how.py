@@ -23,7 +23,7 @@ from .labels import (
 )
 
 # A public-sector debtor's debt is public, so "public or publicly guaranteed" says nothing
-# beside one. The graph says which debtor types are public-sector: `IDSDebtorTypePS` and the
+# beside one. The graph identifies which debtor types are public-sector: `IDSDebtorTypePS` and the
 # values whose `specializationOf` chain reaches it (`CodeIndex.value_ancestors`).
 _DEBTOR_TYPE = "idsDebtorType"
 _PUBLIC_SECTOR_DEBTOR = "IDSDebtorTypePS"

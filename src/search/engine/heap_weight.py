@@ -12,7 +12,7 @@ def heap_bytes(
     root: object, *, shared: tuple[type, ...] = (type,), limit: int | None = None
 ) -> int:
     """`sys.getsizeof` summed over every object reachable from `root` once, through
-    `gc.get_referents`, apart from instances of `shared`, which the process holds without
+    `gc.get_referents`, apart from instances of `shared`, which already exist without
     it. A record batch counts its Python object and its Arrow buffers (`nbytes`), and the
     walk does not descend into it. The walk stops once the total passes `limit`, returning
     a total over it, so weighing a graph a cache refuses does not cost any more than weighing one it

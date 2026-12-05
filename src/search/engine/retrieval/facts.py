@@ -147,7 +147,7 @@ def read_constraints(sv_arcs: dict) -> dict[str, str]:
     """Map declared constraint properties to values, omitting unresolved arcs.
 
     A dcid-bearing ProvisionalNode remains a filterable value. Grounding checks
-    the elected shape's taxonomy before echoing it. Each call returns a dict of its own.
+    the elected shape's taxonomy before echoing it. Each call returns a fresh dict.
     """
     return dict(_constraint_pairs(sv_arcs))
 

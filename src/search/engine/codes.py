@@ -3,7 +3,7 @@
 Codes minted by both DFO APIs and routing refusals live in
 ``dfo_platform.codes.PLATFORM_CODE_CATALOGUE``. ``merge_catalogues`` rejects
 all duplicate keys, including identical entries, so shared codes have one
-source. ``SEARCH_REFUSAL_CODES`` holds contract codes and Search-specific
+source. `SEARCH_REFUSAL_CODES` lists contract codes and Search-specific
 refusals, including:
 
 - ``door_not_implemented`` marks an unserved defined door. ``facet_binding_unsupported``
@@ -79,7 +79,7 @@ SEARCH_REFUSAL_CODES: frozenset[str] = frozenset(
         # Flow axes lack a containment hierarchy for children scope.
         "directional_children_unsupported",
         # A posted scope entry names an option its part cannot serve, or two entries
-        # cannot hold together (`search.scope.compile`).
+        # cannot apply together (`search.scope.compile`).
         "requested_option_unavailable",
         "conflicting_requested_options",
     }
@@ -290,7 +290,7 @@ WARNING_CODES: frozenset[str] = frozenset(
         # A role-bearing answer reads recalled members the mint's walk did not settle
         # (region/codes.py).
         "membership_unverified",
-        # A resubmit's elected members the graph does not hold, left out of the answer
+        # A resubmit's elected members missing from the graph, left out of the answer
         # (region/codes.py).
         "members_absent_from_graph",
         # Denominator, artefact-pair and catalogue-index checks (region/codes.py).
@@ -339,7 +339,7 @@ WARNING_CODES: frozenset[str] = frozenset(
         "organisation_read_as_party",
         # Failed role-declaration reads leave candidates on the roles already read.
         "role_declaration_unverified",
-        # Origin catalogue outcomes: a series withheld by the registry, a UN
+        # Origin catalogue outcomes: a variable withheld by the registry, a UN
         # resolve or place the UN System Data Commons did not serve, and a
         # loaded catalogue past its staleness limit.
         "withheld_by_registry",

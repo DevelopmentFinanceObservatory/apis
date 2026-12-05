@@ -15,7 +15,7 @@ def request_words(text: str) -> list[str]:
 
 
 def written_phrase(variable: str, query_text: str | None) -> str | None:
-    """The words of `query_text` from the first to the last that `variable` holds, joined by
+    """The words of `query_text` from the first to the last that matches a word in `variable`, joined by
     spaces: the request's spelling of a phrase extraction may reorder. "net flows on
     external debt for Kenya", read as "external debt net flows", writes "net flows on
     external debt". `None` without a request text, or where it has no word of the phrase.
