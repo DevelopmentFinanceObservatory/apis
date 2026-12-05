@@ -2,16 +2,16 @@
 
 A miss requires a sidecar. Member resolution may refuse `member_not_resolvable`,
 `spec_not_exportable`, `over_ceiling`, or `role_signature_incompatible`. Scope roles and
-reproducibility are checked before the sidecar hash and registry write, so refusals leave no
-row. Hash mismatches raise `SpecIdMismatch`. A registry hit serves stored data. The kind checks
+reproducibility are checked before the sidecar hash and registry write, so refusals do not write a
+    row. Hash mismatches raise `SpecIdMismatch`. A registry hit serves stored data. The kind checks
 supplied sidecars for hash consistency. Missing definitions raise `SpecNotFound`.
 
 Members are a function of the identity, the graph and the code index. No request field adds or
 names one. A described arm's walk reads the whole filtered reverse set, up to
 `DatasetsBuildSettings.member_subject_ceiling` subjects, when its first page truncates without a
 confirmed root (`adapter.member_read_bounds`). The mint serves the antichain-minimal members.
-Every mint resolves through `_resolve_members` before a registry write, so a refusal leaves no
-row. Scope surgery replaces supplied members, preserves the rest, and rehashes the document.
+Every mint resolves through `_resolve_members` before a registry write, so a refusal does not write a
+    row. Scope surgery replaces supplied members, preserves the rest, and rehashes the document.
 `scope.facets` can bind the provenance that names a family's dataset, so members resolve under
 the facets the scope installs. Invalid roles refuse as `InvalidRoleRef` or `RoleIncompatible`
 before a write. A role-bearing window longer than a role read lists refuses `WindowOverCap`
@@ -25,7 +25,7 @@ report one `spec_id`. An identity that names no dataset keeps the bindings it wa
 
 `resolve_served_definition` is the one place a definition becomes its served definition, and
 every door that reads or writes subject state calls it. The mint serves the served
-definition's current version through `current.serve_current`: a current head holding the
+definition's current version through `current.serve_current`: a current head with the
 requested rendering answers with no SDMX call.
 """
 
@@ -100,7 +100,7 @@ _STAT_VAR_PREFIX = "dcid:"
 class MemberResolutionDeps(Protocol):
     """The graph reads sidecar admission makes, the settings that bound its member walk, the
     request's deadline, and the coverage whose horizon bounds a role-bearing window
-    (`check_served_window`). `MintDeps` and the definition door's `DefinitionDeps` both carry
+    (`check_served_window`). `MintDeps` and the definition door's `DefinitionDeps` both include
     them."""
 
     graph: GraphReader
@@ -139,7 +139,7 @@ def _resolve_members(
     off-side `FacetNotAvailableError` of `adapter.composite_components`).
 
     Accepts a registered identity or an unregistered sidecar. A `scope` that supplies `facets`
-    replaces the identity's own before resolution, as scope surgery does, and one that supplies
+    replaces the identity's before resolution, as scope surgery does, and one that supplies
     `entities` supplies the role keys the role class is elected under, and the open roles
     the scope leaves open (`open_roles_left_open`), so the family is the one the surgered
     identity resolves. A composite identity takes the whole scope before resolution, since
@@ -179,7 +179,7 @@ def _resolve_members(
         exc.pointer = _POINTER
         raise
     except FacetNotAvailableError as exc:
-        # Only the composite's off-side refusal carries issues; `adapter._resolve_index_members`'s
+        # Only the composite's off-side refusal includes issues. `adapter._resolve_index_members`'s
         # refusal of a provenance outside the five-tuple's publishers keeps its facet pointer.
         if exc.issues is not None:
             exc.pointer = _POINTER
@@ -196,13 +196,13 @@ def _check_own_roles(
     deps: MemberResolutionDeps,
     bounds: MemberReadBounds,
 ) -> None:
-    """Checks `identity`'s own bound and open roles against the shape `identity` resolves to
+    """Checks `identity`'s bound and open roles against the shape `identity` resolves to
     (`check_reproducible`).
 
     `shapes` are the request's, resolved under `scope`. A scope that elects under other bound
     or open role keys (`_resolve_members`) can elect another role class, so when the
     identity's roles fail against `shapes` under such a scope, the identity resolves again
-    under its own role keys and the scope's facets, and is checked against that shape. An
+    under its role keys and the scope's facets, and is checked against that shape. An
     identity whose roles hold against `shapes` resolves once. The second resolution runs
     under the same `bounds`."""
     try:
@@ -241,7 +241,7 @@ def _check_own_roles(
 
 
 class WindowOverCap(Refusal):
-    """A role-bearing mint's window lists more years than a role read carries
+    """A role-bearing mint's window lists more years than a role read includes
     (`search.scope_window.role_read_years`), which Search's resubmit of the minted identity
     would refuse as `scope_too_broad`. Wire mapping: `request_invalid`, 400, `pointer` naming
     the window's body path. The message states the cap and the years the window reads, and
@@ -327,7 +327,7 @@ class EntityKindRefused(Refusal):
     """A role-bearing mint binds an entity under a flow role whose kind the role does not take
     (`search.role_kinds.check_role_kinds`), which Search's role routes refuse by the same rule.
     Wire mapping: `invalid_role_ref`, 422, `pointer` naming the role's entities in the body.
-    The message names the entity's kind and the kinds the role takes."""
+    The message identifies the entity's kind and the kinds the role takes."""
 
     code = "invalid_role_ref"
 
@@ -347,9 +347,9 @@ def check_entity_kinds(
     """Refuse an entity a mint of `identity` under `scope` binds under a flow role of a
     role-bearing shape when its kind the role does not take (`check_role_kinds`), before any
     write: `scope.entities` when given, which replaces the identity's whole and is refused at
-    `/input/scope/entities/<role>`, otherwise the identity's own `entities`, refused at
+    `/input/scope/entities/<role>`, otherwise the identity's `entities`, refused at
     `entities_pointer`'s `<role>`, or at `/input/spec_id` for a registered identity
-    (`entities_pointer` `None`). The refusal names the role in the wording of the shapes' flow
+    (`entities_pointer` `None`). The refusal identifies the role in the wording of the shapes' flow
     family (`code_index.flow_family.flow_family`). Raises `EntityKindRefused`."""
     if all(shape.declared_roles == ("observationAbout",) for shape in shapes):
         return
@@ -400,7 +400,7 @@ def admit_sidecar(
     when the identity does not hash to `spec_id`, `DefinitionNotReproducible`,
     and `WindowOverCap` for a role-bearing window a role read cannot list
     (`check_served_window`, at `definition_pointer`'s `/identity/requested_window` when the
-    sidecar's own window is at fault), in that order.
+    sidecar's window is at fault), in that order.
     """
     bounds = _walk_bounds(deps)
     try:
@@ -448,7 +448,7 @@ def register_sidecar(
     it, and read it back. Returns the stored definition and the shapes admission resolved.
 
     Admission and the kind check of its flow-role entities (`check_entity_kinds`) run before
-    the registry write, so their refusals leave no registry row; `definition_pointer` is the
+    the registry write, so their refusals do not leave any registry row; `definition_pointer` is the
     body path of the posted definition their refusals name. The
     registry write is read back before the caller serves anything.
     """
@@ -509,7 +509,7 @@ def resolve_served_definition(
 
     One registry transaction reads the served definition, registers it when absent and, with
     no `scope`, binds its id to `stored`'s (`SpecRegistry.register_served_definition`).
-    `stored`'s own id stays registered and resolves to the served one through this function,
+    `stored`'s id stays registered and resolves to the served one through this function,
     so every door keys heads, versions, operations and references on the served `spec_id`.
     Canonical form is a function of the code index, so the served id of one posted id can
     change with an index export. Each call resolves the served id under the index it is
@@ -517,8 +517,8 @@ def resolve_served_definition(
     version-addressed read under the posted id reads (`subject_ids.served_subject_ids`). A
     scoped served id stays unbound: a mint with a scope hands out links naming the served id.
     Raises `IdentityQuarantined` when the served id, `stored`'s id or a served id already
-    bound to it is quarantined, and `IdentityCollision` when the registry holds other
-    identity bytes under the served id. A `stored` that is its own served definition is
+    bound to it is quarantined, and `IdentityCollision` when the registry has other
+    identity bytes under the served id. A `stored` that is its served definition is
     returned with no registry call: the read that produced it (`SpecReader.read_definition`)
     refuses a quarantined id and a quarantined served id bound to it.
     """

@@ -8,46 +8,46 @@ the analysis runner reads for a Spec root of that id (`resolve_export_frame`), t
 default enrichment, as the Presentation frames door reads a bare id. The request then runs, and
 is keyed and answered, as one naming that pair. A dataset version's file is the one its file
 selector serves (`doors.files`) in the long layout with the version's default enrichment columns
-(`default_enrichment`, from the roles the version holds), the columns a Spec root of
-it reads: each typed role's `_type` cells beside the layout's own `_label` and `_kind` cells.
+(`default_enrichment`, from the roles the version has), the columns a Spec root of
+it reads: each typed role's `_type` cells beside the layout's `_label` and `_kind` cells.
 It is the file the version lists under that rendering, else one rendered from its stored frame.
 A derived frame's file is the one its file route renders (`doors.derived.derived_file`). Its
 render and its store run inside one ledger reservation, so its bytes stay inside it, as a
 dataset file's do. The file is then copied to the pinned tier
-(`retention_admission.PreparingCopy`), which spends the caller's `pin` allowance and the day's
-pin budgets as a pin does. A file with a pinned copy needs no copy and spends nothing, whichever
+(`retention_admission.PreparingCopy`), which spends the caller's `pin` limit and the day's
+pin budgets as a pin does. A file with a pinned copy does not need any copy and spends nothing, whichever
 version or export pinned it.
 
 A prepare runs under a claim of its export id, across instances (`allowance`'s state table). A
-file its version lists names its digest, so its units are spent at its copy, and only if it has
+file its version lists identifies its digest, so its units are spent at its copy, and only if it has
 no pinned copy. A file that must render first, a derived frame's or a dataset file its version
 does not list, has no digest until it renders, so its units are spent onto the claim ahead of the
 render and refuse there what the copy would refuse. Every unit, the caller's and both budgets,
-takes this one path, so a spent day costs no render. A failed render, a refusal below, or a
+takes this one path, so a spent day does not cost any render. A failed render, a refusal below, or a
 render that finds its bytes pinned gives the units back. The claim stays until the record is
 written, so a retry after a failure past the copy takes it over, finds the copy those units paid
 for and spends nothing more. The lease outlasts the definition deadline, so a client's timeout
 leaves the prepare running and its retry answers its record, and a render that outlives the lease
-copies nothing, since `begin_copy` refuses past it, which bounds how long a crash holds a unit. A process that dies leaves a stale claim: a claim with
+copies nothing, since `begin_copy` refuses past it, which bounds how long a crash has a unit. A process that dies leaves a stale claim: a claim with
 no copy begun refunds as the next prepare takes it over or the sweep finds it, and the next caller
 spends for itself. The bytes a render gives are known
 only by rendering, so a caller with no unit left and no claim refuses even when another export or
-a pin holds the same bytes.
+a pin has the same bytes.
 
 An `artifact_reference` row of kind `export`
 (`reference_store.EXPORT_REFERENCE_KIND`) then keeps the copy from any deletion keyed on references, under the transactional revocation
 recheck a pin's reference takes. The record keeps the pinned copy's location and the facts the
 prepare answered.
 
-A request whose id holds a record answers that record, rendering and spending nothing.
+A request whose id has a record answers that record, rendering and spending nothing.
 Concurrent prepares of one id share one prepare, on any instance. The first takes the claim on a
 work thread (`prepare_export`), and each other reads the claim from the door with no work
 permit, at most `materialise_wait_seconds` and refusing `ExportPrepareRunning` (code
 `service_unavailable`) after that, then answers the record as a repeat prepare does. After a
 prepare that refused or failed, a waiter takes the claim in turn and runs every guard
-itself, and a spent unit refuses each waiter at its own spend, for no render. Two prepares can run
+itself, and a spent unit refuses each waiter at its spend, for no render. Two prepares can run
 together only when one is past a lease and the other took the claim. Every render is deterministic (bundle
-members carry fixed timestamps), so they give one file, which the content-addressed store holds
+members include fixed timestamps), so they give one file, which the content-addressed store has
 once, and the second record write returns the first's row.
 
 The first prepare, a repeat prepare and the export link (`sign_export`) answer a record through
@@ -55,7 +55,7 @@ one guard (`_servable_facts`), so they cannot disagree. A version's revocation, 
 version's, under the id it is recorded under, the id the request named or any served id bound
 to that id refuses `snapshot_revoked`, a quarantine of the named id or a served id bound to it
 refuses `identity_quarantined`, and the recorded version and file stay the ones served. A
-derived frame holds its roots' data, so the same guard covers every root of its recipe. The link
+derived frame has its roots' data, so the same guard covers every root of its recipe. The link
 then signs a URL to the pinned copy. It never renders. The pinned tier never expires its
 objects, so a link keeps working until its version is taken down.
 
@@ -311,7 +311,7 @@ def _licences(citation: CitationModel) -> list[ExportLicence]:
 def file_shape(data: bytes, *, format: ExportFormat, bundle: bool) -> tuple[int, int]:
     """The rows, header excluded, and columns of the data table of the file `data`: a bundle's
     first data resource, and an xlsx workbook's `data` sheet. A CSV is read as a stream, so the
-    count holds neither a decoded copy of it nor an unzipped copy of a bundle's member. A bundle's
+    count has neither a decoded copy of it nor an unzipped copy of a bundle's member. A bundle's
     Parquet or xlsx member is unzipped whole, since a member re-inflates from its start on each
     backward seek and their readers seek."""
     if not bundle:
@@ -437,7 +437,7 @@ def _stored_file_shape(
 ) -> tuple[int, int]:
     """`file_shape` of the pinned copy of the file at `location`, whose bytes stay inside one
     ledger reservation priced from its recorded size and format (`pricing.export_shape`). Only
-    the file states its table's shape, and the artifact store reads a whole object, so the
+    the file states its table's shape, and the artefact store reads a whole object, so the
     whole file is read.
 
     Raises:
@@ -508,7 +508,7 @@ def _dataset_record(
     deps: DefinitionDeps,
 ) -> ExportRecord:
     frame = request.frame
-    # The file holds the enrichment a client's frame of the version holds: the columns a Spec
+    # The file has the enrichment a client's frame of the version has: the columns a Spec
     # root reads it with, added to the long layout's own.
     requested = resolve_enrichment(
         MintOptions(format=request.format, bundle=request.bundle, enrichment="default"),
@@ -577,7 +577,7 @@ def _stored_derived_file(
     ends.
 
     Raises:
-        ExportOverCeiling: The file holds more rows than a CSV or xlsx export may.
+        ExportOverCeiling: The file has more rows than a CSV or xlsx export may.
     """
     _check_rows(request, rendered.rows)
     with phase("store"):
@@ -791,7 +791,7 @@ def resolve_endpoint(exc: BaseException) -> str | None:
 def _unservable(spec_id: str, exc: Exception) -> NewestVersionUnservable:
     """The `NewestVersionUnservable` of the registered code that stands for `exc`, a failure
     resolving `spec_id` that does not pass through, read from the status its `resolve_endpoint`
-    gives its code. A code no endpoint registers is the server's own rendering failing, an
+    gives its code. A code no endpoint registers is the server's rendering failing, an
     `internal_error`. Nothing is classified here, so the door classifies the failure once."""
     assert isinstance(exc, Refusal)
     detail = f"the newest version of {spec_id} cannot be served: {exc.code}: {exc.detail or exc}"
@@ -813,7 +813,7 @@ def _unservable(spec_id: str, exc: Exception) -> NewestVersionUnservable:
 
 def _served_ids(id: str, *, current: Deps) -> tuple[str, ...]:
     """`id` and each served id bound to it, whose revocations withdraw a version named `id`
-    (`served_subject_ids`). An `ops_` id, or an id the registry does not hold, binds none.
+    (`served_subject_ids`). An `ops_` id, or an id the registry does not have, binds none.
 
     Raises:
         IdentityQuarantined: `id` or a served id bound to it is quarantined.
@@ -888,7 +888,7 @@ def _servable_facts(record: ExportRecord, *, current: Deps) -> Mapping[str, Any]
     Raises:
         IdentityQuarantined: The named id, or a root of a derived frame, is quarantined.
         SnapshotRevoked: The version, its base version, or a root of a derived frame is revoked.
-        LicenceNotRedistributable: The deny-list names a source of the export.
+        LicenceNotRedistributable: The deny-list identifies a source of the export.
         RuntimeError: The version record or the recipe the export rests on is gone
             (`_check_version`, `_check_roots`), which answers `internal_error`.
     """
@@ -932,9 +932,9 @@ def prepare_export(
     deps: DefinitionDeps,
 ) -> Mapping[str, Any] | None:
     """Prepare the file `request` names, pin it, record it, and return its facts, or answer the
-    record a concurrent prepare left. Return `None`, at once, while another prepare holds the
+    record a concurrent prepare left. Return `None`, at once, while another prepare has the
     request's claim, so this work thread is free while the door waits for it. See the module docstring. `caller` names an open caller, whose
-    `pin` allowance a new pinned copy spends, and `None` a caller holding the pin grant. `deps`
+    `pin` limit a new pinned copy spends, and `None` a caller with the pin grant. `deps`
     is the request's retrieval view of `current`, under its deadline. A call that `waited` on
     another prepare reads the claim first and returns `None` while a live one stands, before any
     check, so a prepare that refused wakes no waiter's checks. A first call checks the request
@@ -942,14 +942,14 @@ def prepare_export(
 
     Raises:
         SpecNotFound, IdentityQuarantined, SnapshotNotFound, SnapshotRevoked, ArtifactExpired:
-            The version cannot be read, or its file can no longer be rendered.
+            The version cannot be read, or its file cannot be rendered.
         ProvenanceUnavailable: A source of a derived frame cannot be named.
         ExportFileIncomplete: The file rendered without its sources' documentation.
-        LicenceNotRedistributable: The deny-list names a source of the frame.
+        LicenceNotRedistributable: The deny-list identifies a source of the frame.
         ExportOverCeiling: A CSV or xlsx export of more than `EXPORT_MAX_ROWS` rows.
         PinBudgetExhausted, OpenPinBudgetExhausted, AllowanceExhausted: The copy's units are
             spent.
-        PinUnitHeld: A pin claim holds the last unit.
+        PinUnitHeld: A pin claim has the last unit.
         CopyClaimUnsettled: This prepare lost its claim, or an earlier copy cannot be settled.
         MintBackpressure: The ledger granted no bytes in time.
     """

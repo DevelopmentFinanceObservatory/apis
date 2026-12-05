@@ -1,26 +1,26 @@
 """Admission checks run before materialisation or network calls.
 
-`bounded_materialise_slot` reserves the bytes a whole frame holds on the process's
+`bounded_materialise_slot` reserves the bytes a whole frame has on the process's
 `ledger.ByteLedger` before a mint, a rebuild, a head render, an observations read or an analysis
 run touches frame bytes, and caps waiting at both the configured wait and client deadline. Every
 ask is a `pricing.Price`, computed from records before the holder reads a frame byte. A request
 reads the code index and coverage of the graph release it bound at entry. `ByteLedger.exclusive`
-holds the whole ledger, and a release swap runs under it, so a swap never overlaps a frame holder.
-A holder never grows: a slot entered while the context holds a reservation on the same ledger
+has the whole ledger, and a release swap runs under it, so a swap never overlaps a frame holder.
+A holder never grows: a slot entered while the context has a reservation on the same ledger
 raises `RuntimeError`. A request confirms that the service still serves its bound release
 (`graph_release.service.Release.served`) before it waits for bytes, while it waits and once it
-holds them, and is refused with retryable `MintBackpressure` when a swap replaced it, so a request
-that holds bytes builds its frame beside the one release the service serves. A request waiting for
+has them, and is refused with retryable `MintBackpressure` when a swap replaced it, so a request
+that has bytes builds its frame beside the one release the service serves. A request waiting for
 bytes or for its turn at a shared rebuild or render (`RebuildFlights.turn`) refuses within
-`STALE_CHECK_SECONDS` of the swap. Before it waits, a request can hold a replaced release for as
+`STALE_CHECK_SECONDS` of the swap. Before it waits, a request can have a replaced release for as
 long as its head checks, its graph reads, member resolution, the estimate and the budget decision
-take, beside the frames of the requests that hold bytes. It cannot start again on the served
+take, beside the frames of the requests that have bytes. It cannot start again on the served
 release, since its doors resolve members, read heads and capture the code index before they wait,
 and a restart would mix those with the new release's coverage. A retry binds the served release at
-entry. A mint holds bytes only while it builds (`serve.build_version`), so a swap can also run once
+entry. A mint has bytes only while it builds (`serve.build_version`), so a swap can also run once
 its build has ended, while it describes and records the version and advances the head under the
 release it bound. That head states the release, code index and dependencies its build ran under, as
-a head written just before the swap does, and the head check judges both by their fingerprints. The
+a head written immediately before the swap does, and the head check judges both by their fingerprints. The
 rendering the mint then makes reserves again, and its slot refuses a replaced release.
 
 A background mint (`datasets_api.background_admission`) is the ledger's background class: it
@@ -35,9 +35,9 @@ frame until the door has answered the error, after the bytes are given back.
 waits on a rebuild an outside caller leads, the leader's ask for bytes is charged to the Studio
 class, so the Studio reserve builds it. `sync_estimate`
 models dispatch from one coverage snapshot: it groups by request-batch key and window years,
-then applies the same lane and StatVar chunk rules as materialisation.
+then applies the same lane and `StatVar` chunk rules as materialisation.
 
-Uncovered StatVars contribute zero priced rows or requests. The estimate counts them separately
+Uncovered statistical variables contribute zero priced rows or requests. The estimate counts them separately
 and refuses more than 700 with a 422 member-cardinality error. Sync budgets assess covered costs,
 so an uncovered request always runs inline by design. A subject-only request that binds no entity
 is uncovered and is priced as the same request naming each country would be: zero, with the
@@ -46,8 +46,8 @@ ceilings. `ContainedIn` bindings are unbound to avoid a graph read. A range wind
 estimate only: requests are priced across all years, as the fetch sends them. `latest` uses all
 years for row estimates and preserves `c[TIME_PERIOD]=LATEST` for SDMX request-size estimates. It
 also prices one more read at one year of each covered member that can make it, the read a
-member makes when a series of it ends after the year it elects
-(`materialise.elected_latest_year`). A member whose series all end in one year, at or before
+member makes when an observation group of it ends after the year it elects
+(`materialise.elected_latest_year`). A member whose observation groups all end in one year, at or before
 the index's build year, makes one read and is priced one (`_members_read_twice`). A
 member that binds no role prices `CoverageIndex.exhaustive_single_axis_filter`, the entity list
 its fetch sends.
@@ -155,7 +155,7 @@ class SlotWhileKeying(Exception):
 def keying_holds_no_bytes() -> Iterator[None]:
     """Make every `bounded_materialise_slot` entered in the block raise `SlotWhileKeying` at
     once, for keying on the analysis key executor (`doors.analysis._key_job`), whose few
-    threads also answer stored answers, so a full ledger never holds one."""
+    threads also answer stored answers, so a full ledger never has one."""
     token = _keying.set(True)
     try:
         yield
@@ -193,7 +193,7 @@ def bounded_materialise_slot(
     ledger skips the limit. Failure to reserve raises retryable `MintBackpressure`
     (503). The wait records as the `materialise_wait` phase and adds its whole milliseconds to the
     `permit_wait_ms` count. The grant labels the request's `datasets.timings` line with the
-    price's kind (`ledger_kind`) and bytes (`ledger_ask_bytes`), the bytes each class holds after
+    price's kind (`ledger_kind`) and bytes (`ledger_ask_bytes`), the bytes reserved by each class after
     it (`ledger_held_studio_bytes`, `ledger_held_outside_bytes`,
     `ledger_held_background_bytes`) and the resident bytes then (`rss_bytes`), and the release
     labels the resident bytes when the work ends (`rss_release_bytes`). A resident read that
@@ -202,7 +202,7 @@ def bounded_materialise_slot(
     Whether the service still serves the request's bound release is asked before the wait and
     every `STALE_CHECK_SECONDS` of it, outside the ledger's lock, and a false answer raises
     `MintBackpressure` with nothing reserved, so a waiting caller drops a replaced release within
-    one such slice. It is asked again once the bytes are held, when no swap can run, and a false
+    one such slice. It is asked again once the bytes are stored, when no swap can run, and a false
     answer there gives them back and raises the same. Every check runs inside the
     `materialise_wait` phase.
 
@@ -215,20 +215,20 @@ def bounded_materialise_slot(
     An outside caller leading a shared rebuild (`RebuildFlights.turn`) reserves as Studio
     while a Studio caller waits on that rebuild (`ByteLedger.reserve`'s `lift`): it asks as
     Studio when one waits as it asks, moves to the Studio class in its place in the queue
-    within one `STALE_CHECK_SECONDS` slice of one starting to wait, and moves back to its own
+    within one `STALE_CHECK_SECONDS` slice of one starting to wait, and returns to its
     class within one slice of the last one leaving. Once granted as Studio, its bytes move
-    back to its own class when the last Studio caller leaves, or at once when none waits by
+    back to its class when the last Studio caller leaves, or at once when none waits by
     the grant, if they fit there then (`ledger.Reservation.unlift`). Bytes that do not fit
     stay Studio's until the slot ends, with one `datasets_ledger_lift_kept` line, since a
     running build keeps what it holds. So the Studio caller's wait on the rebuild is a wait
-    on the Studio reserve, and a rebuild no Studio caller waits on any longer holds no Studio
-    bytes that its own class has room for.
+    on the Studio reserve, and a rebuild no Studio caller waits on any longer has no Studio
+    bytes that its class has room for.
 
-    A slot entered while the context holds a reservation on `ledger` raises `RuntimeError`
+    A slot entered while the context has a reservation on `ledger` raises `RuntimeError`
     before it asks for anything, since a holder never grows (`pricing`, rule 3).
 
     The reservation covers a frame for as long as the work inside the slot runs. The function
-    that enters the slot binds no frame in its own locals, so a slot that ends without an error
+    that enters the slot binds no frame in its locals, so a slot that ends without an error
     gives its bytes back with the frame freed. An error's traceback can keep the frame until the
     door has answered the error, after the bytes are given back.
     """
@@ -291,7 +291,7 @@ def bounded_materialise_slot(
 
 def _label_grant(ledger: ByteLedger, reservation: Reservation) -> None:
     """Label the request's timings line with the kind and bytes of `reservation`, what each
-    class holds and the resident bytes."""
+    class has reserved and the resident bytes."""
     label("ledger_kind", reservation.kind)
     label("ledger_ask_bytes", str(reservation.ask))
     for caller, held in ledger.held_by_class().items():
@@ -355,9 +355,9 @@ class _Flight:
                 self._granted = None
 
     def _lapse(self) -> None:
-        """Move the leader's Studio grant back to its own class (`ledger.Reservation.unlift`),
+        """Move the leader's Studio grant back to its class (`ledger.Reservation.unlift`),
         or log one `datasets_ledger_lift_kept` line when it does not fit there and keeps it.
-        Called holding `_lock`. It runs once for a grant: a Studio caller who arrives later
+        Called with `_lock`. It runs once for a grant: a Studio caller who arrives later
         does not lift the grant again."""
         granted, self._granted = self._granted, None
         if granted is None or granted.unlift():
@@ -391,7 +391,7 @@ class RebuildFlights:
     caller asking that version for it, so `current.head_rendering` takes a turn here, keyed by
     the subject, the version and the rendering's keys, before it renders. The two kinds of key
     never meet, so a rebuild's turn ends when its head advances and the render its caller asks
-    for then takes a turn of its own. Two instances can still rebuild one subject together:
+    for then takes a separate turn. Two instances can still rebuild one subject together:
     version inserts are `ON CONFLICT DO NOTHING` and `HeadWriter.advance_head` is a
     compare-and-swap on the observed run, so the second records its run and moves no head.
     """
@@ -418,17 +418,17 @@ class RebuildFlights:
         wait_seconds: float,
     ) -> Iterator[bool]:
         """Enter once no rebuild or render of `key` the caller could share is running,
-        yielding whether the caller waited for one. The text below says rebuild, and holds for
+        yielding whether the caller waited for one. The text below says rebuild, and applies to
         a render alike.
 
         A caller arriving while a rebuild runs waits for it to end, whether it advanced the
         head, raised, or was abandoned by its request. The caller then checks the head and
         rebuilds only if it is still the one it read. A caller that did not wait rebuilds from
         the head it read. After a rebuild that failed, each waiter
-        runs its own, as it would have alone. The first of them is the rebuild later arrivals
+        runs independently. The first of them is the rebuild later arrivals
         wait on, so no caller waits on more than one.
 
-        The wait lasts until `deadline`, the caller's own absolute monotonic deadline, since it
+        The wait lasts until `deadline`, the caller's absolute monotonic deadline, since it
         stands in for work the caller would otherwise do itself. `wait_seconds` bounds it only
         for a caller with no deadline. A rebuild still running at the bound raises retryable
         `MintBackpressure` (503). The wait records as the `rebuild_wait` phase.
@@ -488,7 +488,7 @@ def _bare_dcid(stat_var: str) -> str:
 
 
 def bound_roles(request: MaterialisationRequest, *, index: CoverageIndex) -> BoundRoles:
-    """Map `request`'s bound declared roles to coverage's donor/recipient labels.
+    """Map the request's declared roles to the coverage keys `donor` and `recipient`.
 
     Omit unbound roles and `ContainedIn` filters. An `Among` binds its members.
     """
@@ -515,15 +515,15 @@ def _members_read_twice(
     variables: Sequence[str], *, bound: BoundRoles, index: CoverageIndex
 ) -> frozenset[str]:
     """The `variables` a `latest` read under `bound` can read a second time, at the year
-    the member elected (`materialise.generation._with_elected_year`): those the index holds
-    a series of under `bound` and the source scope in context, unless every such series
+    the member elected (`materialise.generation._with_elected_year`): those the index has
+    an observation group of under `bound` and the source scope in context, unless every such observation group
     ends in one year at or before `CoverageIndex.build_year`.
 
-    A member whose series all end in one year elects that year over any of its facets and
-    less any entity a conversion leaves out, since every series it keeps holds the year and
-    none holds a later one. Its `LATEST` rows then hold no row after the year, so it reads
+    A member whose observation groups all end in one year elects that year over any of its facets and
+    less any entity a conversion leaves out, since every observation group it keeps has the year and
+    none has a later one. Its `LATEST` rows then have no row after the year, so it reads
     once. A member that elects no year reads once as well, and is still counted here when
-    its series end in different years, as which facets it dispatches is known only to the
+    its observation groups end in different years, as which facets it dispatches is known only to the
     mint.
     """
     ends: dict[str, tuple[int, int]] = {}
@@ -550,25 +550,25 @@ def sync_estimate(
     `uncovered_requests` counts uncovered materialisation requests separately from SDMX calls.
     More than 700 raises `OverCeilingError` (`member_cardinality`, 422)
     before covered costs are computed. `index` must come from the caller's
-    coverage snapshot so its estimate and any coverage stamp share one artifact.
+    coverage snapshot so its estimate and any coverage stamp share one artefact.
 
     Group by component, dispatch key and window years, then use the same lanes and
-    StatVar chunks as materialisation. A composite's components materialise apart
+    `StatVar` chunks as materialisation. A composite's components materialise apart
     (`serve.build_version`), so each component's requests are priced as reads of their
-    own, under their own windows and lanes, and the estimate is their sum. Only members with
+    own, under their windows and lanes, and the estimate is their sum. Only members with
     a coverage row under their bound roles in any year (`CoverageIndex.variables_with_rows`)
-    are chunked and counted toward the lanes, in dcid order, since materialisation fetches no
+    are chunked and counted towards the lanes, in dcid order, since materialisation fetches no
     member without a dispatch facet (`generation._plan_collection_chunks`). Estimate each
     chunk with `lanes=1`, using the first member's roles and window. The `latest` window keeps
     `LATEST` in request-size estimates while coverage prices all years, and
     adds the requests of one read alone at one year of each member that can
-    make it (`_members_read_twice`): a member with a series ending after the
+    make it (`_members_read_twice`): a member with an observation group ending after the
     year it elects is read again at that year.
 
     `composite` is the declaration `requests` compose under, or `None`. Its composed frame
     adds a zero row for each member of a zero-filling component (`ComponentRecipe.zero_absent`)
-    in each covered cell that member holds no row in (`materialise.composite`), so the rows
-    count each such member once per cell any of `requests` can hold
+    in each covered cell that member has no row in (`materialise.composite`), so the rows
+    count each such member once per cell any of `requests` can contain
     (`CoverageIndex.cell_count`), a bound no composed frame exceeds.
     """
     groups: dict[
@@ -648,8 +648,8 @@ def _zero_row_bound(
     composite: CompositeDeclaration,
     index: CoverageIndex,
 ) -> int:
-    """The most zero rows `composite`'s composed frame of `requests` can hold: each member of a
-    zero-filling component times the cells any request's series holds in the window
+    """The most zero rows `composite`'s composed frame of `requests` can contain: each member of a
+    zero-filling component times the cells any request's observation group has in the window
     (`sync_estimate`)."""
     zero_filling = {recipe.role for recipe in composite.components if recipe.zero_absent}
     members = sum(1 for request in requests if request.component in zero_filling)
@@ -725,9 +725,9 @@ def elected_provenances(requests: Sequence[MaterialisationRequest]) -> tuple[str
 
 
 def _excel_data_row_limit(*, splits_totals: bool) -> int:
-    """The data rows an `xlsx` file holds beside its headers: one sheet's, or two when
+    """The data rows an `xlsx` file has beside its headers: one sheet's, or two when
     totals can take a second sheet. How the rows divide between the sheets is known only to
-    the writer, so this is the most any division could hold."""
+    the writer, so this is the maximum for any division."""
     return (2 if splits_totals else 1) * (EXCEL_MAX_ROWS - 1)
 
 
@@ -744,7 +744,7 @@ def refuse_excel_over_estimate(
 ) -> None:
     """For `xlsx`, raise `ExcelLimitError` (`excel_limit`, 422) before fetch when the
     estimated rows plus a header exceed `EXCEL_MAX_ROWS`, or, with `splits_totals`
-    (`xlsx_splits_totals`), when they exceed what two sheets hold.
+    (`xlsx_splits_totals`), when they exceed the capacity of two sheets.
 
     The estimate counts total rows with the rest, so a split render can fit where one sheet
     would not. The writer judges each sheet exactly after fetch, along with columns and cell
@@ -764,7 +764,7 @@ def refuse_excel_over_estimate(
 
 def refuse_excel_over_stored_rows(rows: int, *, splits_totals: bool) -> None:
     """Raise `ExcelLimitError` when `rows`, a stored version's data rows total rows
-    included, cannot fit an `xlsx` file: the writer's own check for one sheet, or the
+    included, cannot fit an `xlsx` file: the writer's check for one sheet, or the
     two-sheet bound with `splits_totals` (`xlsx_splits_totals`)."""
     if not splits_totals:
         check_excel_rows(min(rows + 1, EXCEL_MAX_ROWS + 1))

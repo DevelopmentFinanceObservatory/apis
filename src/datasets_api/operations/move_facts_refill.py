@@ -7,7 +7,7 @@ were read under and the digest of the version's judged inputs they read
 under it. The refill operation row is the only work state.
 
 A render that leaves a frame-layout file's move facts unread, for want of time, of a price that
-holds their summed read (`pricing.render_with_facts`), of a fold within the process's ceiling or
+has their summed read (`pricing.render_with_facts`), of a fold within the process's ceiling or
 of a graph read (`move_facts.MoveFactsTap.deferred`), stores nothing for them, and its caller
 queues the refill once the link is recorded (`queue_move_facts_refill`) when the link as written
 links the file and no row of its key is stored. A read of an analysis root that lists a bare
@@ -24,7 +24,7 @@ estimate, as a renewal's is (`operations.renewal`), so no request can name it an
 Its id hashes the identity with the origin catalogue build the queue ran under
 (`operation_store.compute_operation_id`). `ensure_refill` creates a missing row, resets a retryable
 failed or abandoned one (`create_or_join`), and claims a `pending` row whose task create was lost
-once it has waited `ENQUEUE_RECOVERY_SECONDS`; a live row or a `done` one queues nothing. A `done`
+once it has waited `ENQUEUE_RECOVERY_SECONDS`. A live row or a `done` one queues nothing. A `done`
 row is terminal for its id, so a refill that completed with nothing stored is tried once more under
 the next catalogue build, whose id is another. A new row leaves half of
 `DATASETS_OPERATION_BACKLOG_MAX` free, and the task create waits at most
@@ -36,20 +36,20 @@ background class (`ledger.admitting_as`) with no wait, and priced before it read
 the records it reads first (`pricing.facts_refill`): the file, the stored frame at the rows its
 version records and the summed read's fold. A reservation the ledger declines raises
 `MintBackgroundDeclined`, which releases the operation for a later delivery. The worker's
-one-holder ledger holds `DatasetsBuildSettings.single_holder_bytes`, sized to hold a refill of
-`DATASETS_ASYNC_MAX_ROWS` rows whose file holds at most `config.REFILL_FILE_BYTES_PER_ROW` a
+one-holder ledger has `DatasetsBuildSettings.single_holder_bytes`, sized to have a refill of
+`DATASETS_ASYNC_MAX_ROWS` rows whose file has at most `config.REFILL_FILE_BYTES_PER_ROW` a
 row. The graph is never read under the reservation: a first pass answers no name and ends at
-the first ref the facts ask for, the names are read holding nothing, and a second pass under a
+the first ref the facts ask for, the names are read with nothing, and a second pass under a
 new reservation reads the facts with them (`_ReadNames`). Whether the facts read the graph at
 all comes from the link's rendering (`render.reads_graph_names`), as it does for the render. It
-reads within `REFILL_BUDGET_S` of its first reservation: the first stored frame a tier holds of
-those that serve the version (`recorded_rendering.serving_frames`), a derived version's own and
+reads within `REFILL_BUDGET_S` of its first reservation: the first stored frame a tier has of
+those that serve the version (`recorded_rendering.serving_frames`), a derived version's and
 then its base version's (`render.linked_stored_frame`), each priced and reserved alone just
 before it is read, so a frame it never reads refuses nothing, and the linked file's bytes from
-any tier that holds them intact, whose row groups go through the tap the render's writer feeds
+any tier that has them intact, whose row groups go through the tap the render's writer feeds
 (`render.file_move_facts`), with the version's trace, coverage and judged record as it stands.
 The key of the row it inserts is the serving stamp and the judged digest of that record, so the
-row names every input its facts read.
+row identifies every input its facts read.
 
 A read of facts or of none inserts its row (`VersionRecordWriter.record_move_facts`) and the
 operation completes. Three reads end for good and raise `FactsUnreadable`, which the worker logs
@@ -63,8 +63,8 @@ index than the one whose stamp the operation names, as during a deploy, reads no
 the row retryable, so the next analysis root read that lists the file unread queues it again.
 
 A derived version's links (an `ops_` subject) are never refilled: the record of its frame file
-was written by the run that computed the frame, from facts its roots carried, which no read of
-the file can state. Every queue and the worker leave such a link as it is; its record moves
+was written by the run that computed the frame, from facts its roots included, which no read of
+the file can state. Every queue and the worker leave such a link as it is. Its record moves
 only through an analysis run of the pair (`analysis._recorded_facts`).
 """
 
@@ -137,7 +137,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# The `request_identity` key that marks an operation as a move facts refill, holding the
+# The `request_identity` key that marks an operation as a move facts refill, with the
 # rendering key of the link it refills.
 REFILL_MARKER = "refill_move_facts"
 
@@ -178,7 +178,7 @@ def refill_identity(
 class RefillTarget:
     """The link, the file and the facts stamp a refill operation names (`refill_identity`).
     The worker reads under the judged digest of the version record as it stands, so the
-    target holds none."""
+    target has none."""
 
     rendering_key: str
     artifact_digest: str
@@ -447,7 +447,7 @@ def _refill_link(
     if location is None or location.artifact_digest != target.artifact_digest:
         return None
     # A link rendered under the serving index is keyed under its digest, or under
-    # `NO_PARTY_ROLE` for a frame with no party role; either salts only a rendering that carries
+    # `NO_PARTY_ROLE` for a frame with no party role; either salts only a rendering that includes
     # a party kind (`current_rendering_keys`).
     if target.rendering_key not in current_rendering_keys(
         location.rendering, deps.code_index.enrichment_digest
@@ -472,7 +472,7 @@ def refill_move_facts(
 
     Raises:
         FactsUnreadable: No later delivery reads the facts.
-        FactsUnread: The read ended without facts; a later delivery may read them.
+        FactsUnread: The read ended without facts. A later delivery may read them.
         DatasetsStoreUnavailable: A store read or write failed.
         MintBackpressure: No ledger reservation of the refill's price came free at once
             (`MintBackgroundDeclined`), so the operation is released for a later delivery.
@@ -535,7 +535,7 @@ def refill_move_facts(
                     groups=groups,
                 )
             except CapacityOverCeiling as over:
-                # A later frame, as a cut version's own frame's base, may fit.
+                # A later frame, as a cut version's frame's base, may fit.
                 past = over
                 continue
             with bounded_materialise_slot(
@@ -598,8 +598,8 @@ def refill_move_facts(
             return read
         if past is not None:
             # The worker's settings decide it (`CapacityOverCeiling`): its one-holder ledger
-            # holds `single_holder_bytes`, so no worker of these settings reads these bytes.
-            # A reservation the ledger declines while another holds it raises
+            # has `single_holder_bytes`, so no worker of these settings reads these bytes.
+            # A reservation the ledger declines while another has it raises
             # `MintBackgroundDeclined` instead.
             logger.warning(
                 "Datasets move facts refill of %r %r: %s (over_ledger)",
@@ -612,8 +612,8 @@ def refill_move_facts(
 
     with admitting_as(CallerClass.background):
         # The graph is never read under the reservation (`pricing`, rule 3). A first pass
-        # answers no name and ends at the first ref the facts ask for; the names are read
-        # holding nothing, and a second pass reads the facts with them.
+        # answers no name and ends at the first ref the facts ask for. The names are read
+        # with nothing, and a second pass reads the facts with them.
         names = _ReadNames({})
         read = read_with(names)
         if names.unread:
@@ -674,7 +674,7 @@ class _ReadNames:
 def _read_names(
     deps: DefinitionDeps, refs: Collection[str], *, subject_id: str, deadline: float
 ) -> Mapping[str, Mapping[str, str]] | None:
-    """The names of `refs`, read holding no reservation, or `None` when the read fails, which
+    """The names of `refs`, read with no reservation, or `None` when the read fails, which
     is logged and leaves the facts unread."""
     try:
         return deps.enrichment.lookup(sorted(refs), deadline=deadline)
@@ -706,7 +706,7 @@ def _serving_links(
 ) -> list[tuple[list[StoredArtifactLocation], FrameMode, int]]:
     """The links of each stored frame that serves `version`, whose own links are `locations`,
     with what it holds of the version and its recorded rows, in the order a render tries them
-    (`recorded_rendering.serving_frames`): a derived version's own frame, then its base
+    (`recorded_rendering.serving_frames`): a derived version's frame, then its base
     version's, whose rows a cut leaves more of. It reads the records the refill needs before
     it reserves."""
     serving = []
@@ -761,7 +761,7 @@ def _file_bytes(
     deps: DefinitionDeps, locations: Iterable[StoredArtifactLocation], *, artifact_digest: str
 ) -> bytes | None:
     """The bytes of `artifact_digest` from the first tier of its `locations`, the version's
-    links, that holds them intact, its servable locations first, or `None` when none does."""
+    links, that has them intact, its servable locations first, or `None` when none does."""
     held = [location for location in locations if location.artifact_digest == artifact_digest]
     servable = select_servable_locations(held, now=deps.now())
     tiers = dict.fromkeys(

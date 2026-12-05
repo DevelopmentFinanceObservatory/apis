@@ -1,10 +1,10 @@
 """The request examples the Datasets routes publish in the OpenAPI document.
 
-Most read or mint net bilateral ODA disbursements from DAC donors to Kenya, the spec
+Most read or mint net bilateral ODA disbursements from DAC providers to Kenya, the spec
 `POST /api/search/resolve` answers for "ODA to Kenya" (`dfo_platform.sample_data`).
 `KENYA_ODA_CONTENT_VERSION` and `KENYA_ODA_FRAME_DIGEST` name a version stored in the dev
-and production environments. A content version and its artifacts' digests depend on the data an
-environment read, so an environment that minted the spec later holds it under other versions,
+and production environments. A content version and its artefacts' digests depend on the data an
+environment read, so an environment that minted the spec later has it under other versions,
 which `GET /api/datasets/{id}/versions` lists. The description routes read gross ODA
 disbursements to Kenya from each provider, a version both environments hold whose providers,
 cooperation modalities, purposes and types of finance each take more than one value.

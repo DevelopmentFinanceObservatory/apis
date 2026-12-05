@@ -380,8 +380,8 @@ class CitationSource(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def _older_spelling(cls, data: Any) -> Any:
-        """A served body's `licence*` members as the `license*` fields that hold them, so a
-        served citation validates. A body carrying both spellings of a member must give them
+        """A served body's `licence*` members as the `license*` fields that have them, so a
+        served citation validates. A body with both spellings of a member must give them
         the same value, null included. Differing values refuse `licence_spellings_differ`,
         naming the `licence*` member."""
         if not isinstance(data, Mapping) or not LICENCE_SPELLINGS.keys() & data.keys():
@@ -665,7 +665,7 @@ class DiagnosticModel(BaseModel):
 
 # The move facts models. A null states a fact, so every member is sent and the published
 # schema requires each one: a member that admits null defaults to None, as the datasets
-# response rule asks of a field that admits None, and the serialization schema still lists it
+# response rule asks of a field that admits None, and the serialisation schema still lists it
 # as required.
 _MOVE_FACTS_CONFIG = ConfigDict(extra="forbid", json_schema_serialization_defaults_required=True)
 
@@ -884,7 +884,7 @@ class ArtifactEntryModel(BaseModel):
     # stamp of the code index they were read under (`move_facts.facts_stamp`), and
     # `move_facts_judged`, the digest of the version's judged inputs they read
     # (`move_facts.judged_digest`). The manifest states them (`Manifest.move_facts`). A stamp
-    # beside no facts says the file states none under that key; no stamp says they are unread
+    # beside no facts says the file states none under that key. No stamp says they are unread
     # under it. `move_facts_judged` is set on every file that states move facts whose version's
     # judged record is known, read or not, so an unread file's refill reads under it
     # (`operations.move_facts_refill`).
@@ -1042,7 +1042,7 @@ def derived_frame_facts(
     artifact_digest: str,
     written: bool = False,
 ) -> RecordRead | None:
-    """The record a derived frame's file holds under the serving stamp
+    """The record a derived frame's file has under the serving stamp
     (`VersionRecordWriter.read_derived_facts`), which the run that computed the frame wrote
     (`analysis.derived_facts_stamp`): a read of the facts, a read of none, or `None` for no
     record. A record whose facts this build cannot read (`stored_move_facts`) reads as one of
@@ -1358,7 +1358,7 @@ class Manifest(BaseModel):
     instant.
     """
 
-    # `move_facts` is computed and left out when None, so the serialization schema keeps it
+    # `move_facts` is computed and left out when None, so the serialisation schema keeps it
     # out of `required`.
     model_config = ConfigDict(extra="forbid", json_schema_extra=optional_in_schema("move_facts"))
     schema_version: int = 1

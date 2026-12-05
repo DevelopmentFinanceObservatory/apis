@@ -1,4 +1,4 @@
-"""The analysis runner's roots, read from this service's own stores (`LiveRootSource`).
+"""The analysis runner's roots, read from this service's stores (`LiveRootSource`).
 
 A root is read as data-mcp's `get_data` reads a frame, so a recipe the runner stores names its
 roots as the analysis tools name theirs. A mint record's `options` are the bare frame-layout
@@ -8,7 +8,7 @@ root asks for enrichment, `without_party_totals: true` when it leaves party tota
 
 - A root read with any of those three is rendered as a definition read renders that mint from
   the version's stored frame (`current.head_rendering`). A `groupby` sum or a party-totals cut
-  that changes the frame is a version of its own (`render.DerivedVersion`), and that version is
+  that changes the frame is a separate version (`render.DerivedVersion`), and that version is
   the root's dataset, as it is the `dataset` of data-mcp's mint record.
   Once a read has recorded that version, a later read of the same dataset version with the
   same minting options under the same code index and render format reads it with no render
@@ -21,7 +21,7 @@ root asks for enrichment, `without_party_totals: true` when it leaves party tota
   frame1 document).
 - With `columns` the frame is the dataset version's frame-layout file of those columns, decoded
   as data-mcp decodes it: every column outside the grammar's reserved set is a role key, an
-  empty enrichment cell reads `untyped`, and a text `unit` cell holds a unit ref or the JCS text
+  empty enrichment cell reads `untyped`, and a text `unit` cell has a unit ref or the JCS text
   of a converted unit.
 
 The frame is named by the pair `frame_ref_for` derives from the columns, the groupby and the
@@ -31,12 +31,12 @@ under (`versions.RENDER_FORMAT`), and for a sum from the rule that added it
 
 A root that leaves `columns` to the default is read with the version's default enrichment
 (`default_enrichment`): the root asks the mint for `enrichment: "default"`, which resolves the
-columns from the roles the version's frame holds, and its record keeps the resolved `columns`
+columns from the roles the version's frame has, and its record keeps the resolved `columns`
 (`record_options`). The verbs read them to keep group totals out of a sum or rank and to rank
 places at one level.
 
 A request root that states no `groupby`, under a step other than `filter`, and whose
-version's frame holds more than one StatVar with data (`description_record.summed_refs`) is
+version's frame has more than one `StatVar` with data (`description_record.summed_refs`) is
 read summed (`implied_groupby`), unless a step over it names `stat_var`: its options gain
 `groupby` `{by: <"time_period" and the summable axes its steps name, sorted>, op: "sum"}`, and
 `codes`, the code dcids the filters over it keep on each axis `by` keeps, when they keep some
@@ -45,14 +45,14 @@ sum. When the sum refuses
 `rollup_not_summable` the root is read unsummed and records the refusal
 (`ResolvedRoot.sum_refused`), and a source that renders logs one
 `datasets_analysis_root_sum_refused` line when it locates the root. A root whose groupby summed
-StatVars names them (`ResolvedRoot.stat_vars_summed`). The first read that folds a refused sum
+statistical variables names them (`ResolvedRoot.stat_vars_summed`). The first read that folds a refused sum
 records it on the version's records (`VersionLister.record_sum_refused`), keyed by the root's
 mint options, the code index and render format it was folded under, the version of the fold
 (`materialise.reshape.SUM_FOLD_VERSION`) and the measurement-method classification the fold
 reads (`materialise.method_status.method_status_classes_digest`), and the first read that
-counts the StatVars of a version whose trace counts no observations from its stored frame
+counts the statistical variables of a version whose trace counts no observations from its stored frame
 records them (`VersionLister.record_frame_stat_vars`). Every later read, in every mode, takes
-those StatVars from the records, reading no frame, and reads a recorded refusal before any
+those statistical variables from the records, reading no frame, and reads a recorded refusal before any
 rendering is made or sum folded, so the root is read unsummed with no fold. A version read
 before either was recorded has it recorded by its first read on an analysis thread.
 
@@ -67,7 +67,7 @@ answers `AnalysisPending` naming its operation and one that failed and will not 
 refuses as the refresh door refuses it (`RefreshRebuildFailed`). A source given
 `settled` versions settles no head: a dataset neither names nor its records serve raises
 `HeadsUnsettled`, so the door settles every such head in one job and keys the request again.
-Any other source settles a head on its own thread. `newest_spec_version` names the dataset
+Any other source settles a head on its thread. `newest_spec_version` names the dataset
 version a Spec root reads. A newest root whose version links a servable stored frame whose
 bytes are gone cannot be read or rendered until the head rebuilds. A source that settles heads
 settles that head once more itself, the frame named unusable, when a render meets the gone
@@ -84,8 +84,8 @@ key alike. Every root of one dataset reads that one version, and the head's chec
 once.
 
 Every root is planned from records (`LiveRootSource._planned`), whatever the source's mode,
-to the version it reads, the options it is read with and its StatVars (`RootPlan`), or to the
-fact the records leave open (`Needs`): a head only a settle names, StatVars only the version's
+to the version it reads, the options it is read with and its statistical variables (`RootPlan`), or to the
+fact the records leave open (`Needs`): a head only a settle names, statistical variables only the version's
 stored frame names, or a sum or cut whose version its render makes. The source acquires that
 fact as its mode says (`LiveRootSource._acquire`) and plans the root again, at most
 `_MOST_PLANS` times. The writes a plan's reads make (`_Effect`) are applied once its planning
@@ -94,7 +94,7 @@ since its pin is checked first (`_pin_verdict`). A rendering of a version the
 records name, an unminted rendering whose file is not served, its party-kind file named by the
 stamp a render now writes, or under `latest: "stored"` a recorded sum or cut whose file is not
 served, renders when the root is located (`_Deferred`). With `defer_renders` a sum or cut whose
-version its render makes raises `RenderNeeded` and StatVars only the frame names raise
+version its render makes raises `RenderNeeded` and statistical variables only the frame names raise
 `StatVarsNeeded`, so the root is keyed where it may render or read a frame. A verification
 plans every rendering it makes in memory from records, and makes it from that plan where it
 resolves the `RenderNeeded`, under its reservation (`analysis._made_in_memory`).
@@ -267,7 +267,7 @@ def frame_ref_for(
     enrichment_stamp: str | None,
 ) -> FrameRef:
     """The pair a frame of `columns`, `groupby` and the party-totals cut read from the version
-    `{spec_id, content_version}` is named by: the version's own pair with none of them, else
+    `{spec_id, content_version}` is named by: the version's pair with none of them, else
     `cv_` and 32 hex digits of the SHA-256 of the RFC 8785 form of `{"columns": sorted,
     "content_version"}`, with `groupby` when set, its `by` sorted, `"without_party_totals":
     true` when the cut is asked for, the `enrichment_stamp` of its file when the columns ask
@@ -278,13 +278,13 @@ def frame_ref_for(
     groupby, the cut, the enrichment stamp and the digest of the file it read, with no render
     format or sum rule (dfo-ai `common.materialisation.frame_name.frame_ref_for`). The two
     keys differ by design: data-mcp reads neither of this build's constants, and this build
-    holds no file digest for a deferred root (`LiveRootSource._deferred`). A join across the
+    has no file digest for a deferred root (`LiveRootSource._deferred`). A join across the
     services keys on a root's identity (`dfo_analysis_engine.recipe.root_identity`) and
     options, never on a frame pair.
 
     The pair names what a recipe replays: a cut that leaves nothing out serves its base
     version, and the frame read with it is still named apart from the frame read without it,
-    since the two replay differently once the data holds party totals. A root with `columns`
+    since the two replay differently once the data has party totals. A root with `columns`
     reads its frame-layout file, whose decoded `stat_var_<code_system>` and party-kind cells
     are the render format's, so a frame rendered under another format is another frame. The
     other roots read a stored frame, which a format change gives a new `content_version`
@@ -318,7 +318,7 @@ def frame_ref_under(
 ) -> FrameRef:
     """The pair `frame_ref_for` names a frame by when frame-layout files are written in
     `render_format` and sums are added by `sum_rule`. `None` for either names it as a root was
-    named before its name carried one, with no `render_format` or `sum_rule` member, so a
+    named before its name included one, with no `render_format` or `sum_rule` member, so a
     stored recipe's root names the format and sum rule of the file it read
     (`recipe_replay.StoredRootSource`)."""
     if not columns and groupby is None and not without_party_totals:
@@ -358,10 +358,10 @@ def implied_groupby(
     code_index: CodeIndex,
     codes: Mapping[str, Sequence[str]] | None = None,
 ) -> dict[str, Any] | None:
-    """The `groupby` a root read with no stated one is read with, from the StatVars with data
+    """The `groupby` a root read with no stated one is read with, from the statistical variables with data
     in its version, `stat_vars` as bare dcids (`LiveRootSource._contributing`), and the words
     the steps over it name: none when the words name `stat_var` or there are fewer than two
-    StatVars, else `{by, op: "sum"}`, `by` `time_period` and the summable axes those StatVars
+    statistical variables, else `{by, op: "sum"}`, `by` `time_period` and the summable axes those statistical variables
     decode (`code_index` declarations) that the words name, as the axis or as its
     `stat_var_<axis>` column, sorted as `mint_options` sorts a stated `by`: the groupby a
     caller following the refusal's summed read states. The datasets door sums every other
@@ -369,10 +369,10 @@ def implied_groupby(
 
     `codes`, the code dcids the filters over the root keep on each axis
     (`analysis.PlannedRoot`), becomes the groupby's `codes` on each axis `by` keeps, sorted and
-    each once as `GroupbyOptions` holds them, so the sum reads only the StatVars whose rows
+    each once as `GroupbyOptions` has them, so the sum reads only the statistical variables whose rows
     those filters keep (conformance C120b); a groupby keeping none of their axes has none, and
     neither has one selecting none of `stat_vars` (`selected_contributors`), whose sum would be
-    empty where the filter over the unselected sum lists the values its column holds
+    empty where the filter over the unselected sum lists the values its column has
     (`unmatched_breakdown_values`)."""
     if STAT_VAR_WORD in path_words:
         return None
@@ -453,14 +453,14 @@ def _log_rendered_anew(root: ResolvedRoot, rendered: ResolvedRoot) -> None:
 def summed_count(
     version: StoredVersion | None, *, rendered: int | None, contributors: int, adds: bool = True
 ) -> int:
-    """How many StatVars a groupby rendering summed into its version, whose record is
+    """How many statistical variables a groupby rendering summed into its version, whose record is
     `version`: the count a stored `stat_vars_summed` warning states (`rendered`), else
-    `contributors`, the StatVars with rows in the dataset version it renders that its
+    `contributors`, the statistical variables with rows in the dataset version it renders that its
     `groupby.codes` selection keeps, the ones the renderer sums
-    (`GroupbyCollapseRendering.contributing_member_count`); 0 under two. 0 too
-    when the record says the frame summed nothing, as for a version with no base version or a
+    (`GroupbyCollapseRendering.contributing_member_count`). 0 under two. 0 too
+    when the record indicates the frame summed nothing, as for a version with no base version or a
     derived one whose `frame_summed` is false, and when the groupby `adds` nothing, a re-key
-    keeping each StatVar in a tuple of its own (`groupby.adds_stat_vars`). A missing record or
+    keeping each `StatVar` in a separate tuple (`groupby.adds_stat_vars`). A missing record or
     an unrecorded `frame_summed` is unknown and reads as summed."""
     if not adds or (
         version is not None
@@ -485,7 +485,7 @@ def _trace_composite(index: CodeIndex, trace: Mapping[str, Any]) -> CompositeDec
 
 def _listed_base(options: Mapping[str, Any], base: str) -> str | None:
     """The dataset version a root read with `options` names as its rendering's base: `base`,
-    the version a groupby sums, for a sum of every StatVar, which keeps the dataset's periods
+    the version a groupby sums, for a sum of every `StatVar`, which keeps the dataset's periods
     and entities. A party-totals cut, and a sum whose groupby selects `codes`, can each leave a
     period or an entity out, so a rendering that cuts or selects names no base and is matched
     to no dataset version (conformance C121f)."""
@@ -496,7 +496,7 @@ def _listed_base(options: Mapping[str, Any], base: str) -> str | None:
 
 
 def _with_summed(root: ResolvedRoot, count: int, named: Sequence[str]) -> ResolvedRoot:
-    """`root` with the `count` StatVars its groupby summed, `named` as far as its trace names
+    """`root` with the `count` statistical variables its groupby summed, `named` as far as its trace names
     them."""
     if not count:
         return root
@@ -504,9 +504,9 @@ def _with_summed(root: ResolvedRoot, count: int, named: Sequence[str]) -> Resolv
 
 
 def _rendered_count(manifest: Manifest) -> int | None:
-    """The count of StatVars with rows the renderer summed into a groupby rendering, as the
-    `stat_vars_summed` warning a version stored while collapses raised one carries, `None`
-    when it carries none."""
+    """The count of statistical variables with rows the renderer summed into a groupby rendering, as the
+    `stat_vars_summed` warning a version stored while collapses raised one includes, `None`
+    when it includes none."""
     return next(
         (
             warning.contributing_member_count
@@ -521,9 +521,9 @@ _SUMMED_WARNING = "stat_vars_summed"
 
 
 def root_reporters_summed(warnings: Sequence[WarningModel]) -> bool:
-    """Whether a root version's `warnings` hold `reporters_summed`: its groupby sum added the
+    """Whether a root version's `warnings` have `reporters_summed`: its groupby sum added the
     rows of two or more reporting organisations of a dataset declaring
-    `members_report_overlapping_accounts` (`groupby.ReporterCheck`). The code decides, so a
+    `members_report_overlapping_accounts` (`groupby.ReporterCheck`). The code determines, so a
     warning stored under any wording of its message reads alike."""
     return any(warning.code == REPORTERS_SUMMED for warning in warnings)
 
@@ -532,14 +532,14 @@ _DCID = "dcid:"
 
 
 def _counts_recorded(trace: Mapping[str, Any]) -> bool:
-    """Whether every StatVar `trace` resolved records its observation count."""
+    """Whether every `StatVar` `trace` resolved records its observation count."""
     entries = trace.get("resolved_stat_vars") or ()
     return all(isinstance(entry.get("observation_count"), int) for entry in entries)
 
 
 def recorded_contributors(trace: Mapping[str, Any]) -> list[str] | None:
-    """The StatVars with data in a dataset version whose trace is `trace`, as bare dcids, when
-    the trace counts the observations of every StatVar it resolved (`summed_refs`), else
+    """The statistical variables with data in a dataset version whose trace is `trace`, as bare dcids, when
+    the trace counts the observations of every `StatVar` it resolved (`summed_refs`), else
     `None`: a version minted before traces counted them names its contributors only in its
     stored frame."""
     return summed_refs(trace) if _counts_recorded(trace) else None
@@ -580,7 +580,7 @@ class _UnstoredFrame:
 class _Deferred:
     """A root resolved from records whose rendering of the dataset version `root` names is not
     served: `locate` renders it (`LiveRootSource._rendered`) with the record `options`, under
-    `revoked_under`, counting `stat_vars` as the version's StatVars."""
+    `revoked_under`, counting `stat_vars` as the version's statistical variables."""
 
     root: DatasetRoot
     options: Mapping[str, Any]
@@ -603,7 +603,7 @@ class _RefusalKey:
 class RequestFacts:
     """What one request's sources learned besides records, shared by every source the request
     makes (`CarriedReads.facts`), each true of a dataset version whatever the request's fate:
-    `stat_vars`, the StatVars each old-trace dataset version has rows for, by (spec id,
+    `stat_vars`, the statistical variables each old-trace dataset version has rows for, by (spec id,
     version), as a source read them from records or its stored frame, so a later source, the
     run prepared again after its keying among them, reads none again; and `sum_refused`, each
     refused sum a source met or read, by (spec id, version, and what
@@ -619,7 +619,7 @@ class RootPlan:
     version it reads, whose manifest is `stored`, judged for revocation under
     `revoked_under`; `options`, the mint options it is read with, summed as the planner
     implies (`implied`), unsummed when that sum's refusal is recorded (`sum_refused`);
-    `stat_vars`, the version's StatVars with data, known whenever the options hold a groupby
+    `stat_vars`, the version's statistical variables with data, known whenever the options have a groupby
     or path words may imply one; and `head`, the stored head under `latest: "stored"`.
 
     `render` says what the records leave open:
@@ -627,10 +627,10 @@ class RootPlan:
     - `none`: `served`, the stored frame or a stored rendering, serves the read.
     - `same_version`: the record is known, `version` the version it names, and its rendering
       is made before it is read; `rendering_keys` are the keys of that rendering's links,
-      whose stored move facts the root carries (`LiveRootSource._linked_facts`).
+      whose stored move facts the root includes (`LiveRootSource._linked_facts`).
     - `new_version`: a sum or party-totals cut no servable record names, whose version is known
       once it is rendered.
-    - `count`: the version's StatVars, and so its options, are known once its stored frame's
+    - `count`: the version's statistical variables, and so its options, are known once its stored frame's
       `stat_var` column is read.
 
     `pinned` is the file the request root pins, and its verdict, decided from the link of the
@@ -639,11 +639,11 @@ class RootPlan:
     (`LiveRootSource._read_of`), with `pin_effects`, the writes that read makes, or
     `pin_refused`, the refusal (`_pin_verdict`). `pin_linked` is set only for a root that
     reads the pinned file. A sum the planner implies, a cut read from its base and a root that
-    reads a stored frame carry the pin with neither: the pin vouches for the version at
-    resolution, and the read is carried out as the unpinned root's is. A plan holding
+    reads a stored frame include the pin with neither: the pin vouches for the version at
+    resolution, and the read is performed as the unpinned root's is. A plan holding
     `pin_refused` reads nothing more and waits on no fact, and `LiveRootSource._final` raises
-    it; over a party-totals cut it is held until the plan is known to read the cut's rows
-    unsummed, and dropped when it sums them from the base. A pin-refused root makes no read,
+    it. Over a party-totals cut it is held until the plan is known to read the cut's rows
+    unsummed, and dropped when it sums them from the base. A pin-refused root does not make any read,
     mark or renewal, and may still have written the facts an earlier plan of it learned,
     which hold whatever the request's fate: a head settled (`settle_head`) and a sum the fold
     refused (`record_sum_refused`).
@@ -673,7 +673,7 @@ class RootPlan:
 class Needs:
     """A fact a root's plan waits on (`LiveRootSource._planned`), acquired
     (`LiveRootSource._acquire`) before the root is planned again: `head`, the settle of the
-    newest dataset `served` names; `stat_vars`, the StatVars of the version `plan` reads, from
+    newest dataset `served` names; `stat_vars`, the statistical variables of the version `plan` reads, from
     its stored frame's `stat_var` column; `render`, the rendering `plan` names, made and stored,
     or made in memory by a verification."""
 
@@ -691,7 +691,7 @@ class _SettleNeeded(Exception):
 
 
 # The most plans one root's resolution makes: one for each fact it may acquire, then the final
-# plan. A root acquires at most five: a newest root's head settled, the StatVars of the version
+# plan. A root acquires at most five: a newest root's head settled, the statistical variables of the version
 # it names, and of that version's base where a party-totals cut minted it (`_cut_base`), which
 # a newest root's version passes through as any other, a sum rendered, and the root rendered
 # unsummed once the sum is refused. A render that settles the head again renders once more
@@ -749,7 +749,7 @@ class CarriedReads:
     it. Sources of one request run one after another, and a lock keeps a write single where
     roots resolve on several threads.
 
-    `facts` holds what the request's sources learned besides records (`RequestFacts`)."""
+    `facts` has what the request's sources learned besides records (`RequestFacts`)."""
 
     def __init__(self) -> None:
         self._marked: set[_MarkKey] = set()
@@ -791,7 +791,7 @@ def _holds_earlier_format(
 ) -> bool:
     """Whether a frame-layout file among `locations` is linked under a key an earlier render
     format wrote (`versions.EARLIER_RENDER_FORMATS`), salted with no digest, with
-    `NO_PARTY_ROLE` or with `enrichment_digest`. A version holding one was rendered in that
+    `NO_PARTY_ROLE` or with `enrichment_digest`. A version with one was rendered in that
     format, so its rendering made now is another version. A file linked under another
     enrichment digest in the serving format is stale enrichment of a version the serving
     format made, and its render remakes the same version, so it is not an earlier format."""
@@ -817,7 +817,7 @@ def _holds_earlier_format(
 
 
 def _resolved_stat_vars(trace: Mapping[str, Any]) -> list[str]:
-    """Every StatVar `trace` resolved, as bare dcids."""
+    """Every `StatVar` `trace` resolved, as bare dcids."""
     return [
         str(entry["ref"]).removeprefix(_DCID) for entry in trace.get("resolved_stat_vars") or ()
     ]
@@ -894,11 +894,11 @@ def _root(
     """The root read at `{spec_id, content_version}` with `options`, its frame named by
     `frame_ref_for` and `artifact`'s enrichment stamp, else `stamp` for a file not yet read
     (`LiveRootSource._deferred`), read through `source`, rendered from the dataset version
-    `base_content_version`. It carries the move facts of `artifact`, else `move_facts`, the
-    version's (`carried_facts`). Carrying none, its facts are unread when `artifact`'s link may
+    `base_content_version`. It includes the move facts of `artifact`, else `move_facts`, the
+    version's (`carried_facts`). Including none, its facts are unread when `artifact`'s link may
     yet be refilled (`refill_due`), else as `facts_unread` says of the links `move_facts` came
     from (`ResolvedRoot.facts_unread`). It bounds `groups` groups (`_recorded_groups`). It
-    carries `reporters_summed` when its version warns that its sum added the rows of several
+    includes `reporters_summed` when its version warns that its sum added the rows of several
     reporting organisations (`root_reporters_summed`), and its rows come from the datasets the
     version's `trace` names (`trace_datasets`)."""
     carried = carried_facts(
@@ -944,9 +944,9 @@ def _root(
 
 def _recorded_groups(manifest: Manifest, *, profile: OutputProfile | None) -> int | None:
     """The most groups `manifest`'s version records (`pricing.recorded_groups`): its coverage
-    dimensions and the StatVars its frame holds as its stored output `profile` and trace bound
+    dimensions and the statistical variables its frame has as its stored output `profile` and trace bound
     them (`groupby.recorded_stat_var_bound`), the trace's count only where the profile records
-    every StatVar of the frame among them."""
+    every `StatVar` of the frame among them."""
     resolved = manifest.trace.get("resolved_stat_vars")
     return pricing.recorded_groups(
         ((dimension.label, dimension.count) for dimension in manifest.coverage.dimensions),
@@ -961,7 +961,7 @@ def _distinct_stat_vars(
 ) -> list[object] | None:
     """The distinct `stat_var` cells of the stored frame at `location`, or `None` when its
     bytes are gone. A canonical frame of more rows than `fold_max_rows` refuses on its Parquet
-    row count before any cell is decoded. The bytes live only in this call, so a caller holding
+    row count before any cell is decoded. The bytes live only in this call, so a caller with
     a ledger reservation around it gives the bytes back with the frame freed.
 
     Raises:
@@ -987,15 +987,15 @@ def _distinct_stat_vars(
 
 
 def _bare_stat_vars(cells: Sequence[object]) -> list[str]:
-    """The distinct StatVars of `stat_var` cells, as sorted bare dcids, the form a version's
-    StatVars are recorded in (`VersionLister.record_frame_stat_vars`)."""
+    """The distinct statistical variables of `stat_var` cells, as sorted bare dcids, the form a version's
+    statistical variables are recorded in (`VersionLister.record_frame_stat_vars`)."""
     return sorted({str(cell).removeprefix(_DCID) for cell in cells if cell is not None})
 
 
 def stat_vars_frame(
     trace: Mapping[str, Any], locations: Sequence[StoredArtifactLocation], *, now: datetime
 ) -> StoredArtifactLocation | None:
-    """The stored frame an analysis read counts a version's StatVars from when no read has
+    """The stored frame an analysis read counts a version's statistical variables from when no read has
     recorded them (`LiveRootSource._contributing`): its servable stored frame
     (`render.servable_frame_location` of its `locations`) when its `trace` counts no
     observations, else `None`, as it then counts nothing from a frame."""
@@ -1007,7 +1007,7 @@ def stat_vars_frame(
 def frame_stat_vars(
     location: StoredArtifactLocation, *, artifact_store: ArtifactStore, max_rows: int
 ) -> list[str] | None:
-    """The StatVars with rows in the stored frame at `location`, as an analysis read records
+    """The statistical variables with rows in the stored frame at `location`, as an analysis read records
     them (`LiveRootSource._stored_stat_vars`): its distinct `stat_var` cells as sorted bare
     dcids, a canonical frame read for that column alone. `None` when its bytes are gone.
 
@@ -1027,7 +1027,7 @@ class _HeadSettledAgain(Exception):
 
 
 def trace_datasets(trace: Mapping[str, Any]) -> tuple[str, ...]:
-    """The datasets a version with `trace` reads rows from: the provenance refs its rows carry
+    """The datasets a version with `trace` reads rows from: the provenance refs its rows include
     (`manifest.provenance_refs_of`) and those of its components (`manifest.source_refs_of`),
     each once, in first-seen order."""
     facets = cast("Sequence[Mapping[str, object]]", trace.get("facets") or ())
@@ -1041,36 +1041,36 @@ class LiveRootSource:
     `render` false reads a dataset root's rendering where its file is stored, and renders one
     whose file has aged out in memory from the version's stored frame (`current.render_unstored`),
     storing nothing, so a verification (`analysis.verify_analysis`) writes nothing and still
-    reads a version whose stored frame is held. The root-row bound is the caller's
+    reads a version whose stored frame is stored. The root-row bound is the caller's
     (`analysis._bounded`).
 
     Every root is planned from records first (`_planned`), the same in every mode, and a fact
     its plan waits on is acquired as the mode says (`_acquire`). A source
     that renders resolves a rendering of a version the records name from them and renders it
     at `locate` (`_Deferred`). `defer_renders` renders nothing and reads no frame on
-    `resolve`, so a key and a stored answer read no frame and make no rendering: a sum or cut
+    `resolve`, so a key and a stored answer read no frame and do not make any rendering: a sum or cut
     whose version only its render names raises `RenderNeeded`, and a version whose trace
-    counts no observations and whose StatVars no read recorded raises `StatVarsNeeded`, each
-    after the refusals its records decide, and each carrying how to resolve it reading what it
+    counts no observations and whose statistical variables no read recorded raises `StatVarsNeeded`, each
+    after the refusals its records decide, and each including how to resolve it reading what it
     needs. A verification's source (`render` false) raises `RenderNeeded` for every rendering
     it would make, and makes it in memory when that is resolved. Without `defer_renders` a
-    sum or cut renders on `resolve`, and StatVars are read there. Under `latest: "stored"` a
+    sum or cut renders on `resolve`, and statistical variables are read there. Under `latest: "stored"` a
     recorded version that is not served is read as the records name it and renders at
     `locate`, unless an earlier render format linked a file of it, served or aged out.
 
     `settled` names the dataset version each newest dataset reads, by its served id
     (`settle_heads`). A source given it settles no head: a newest root of a dataset it does not
     name reads the version its head's records serve (`current.fresh_head_version`), else
-    raises `HeadsUnsettled`. A source given none settles each newest dataset's head on its own
+    raises `HeadsUnsettled`. A source given none settles each newest dataset's head on its
     thread (`settle_head`), and settles it once more when a render finds the head version's
     stored frame gone (`_settle_unreadable_head`). Either way a request reads one version of a
     dataset, recorded in `versions`.
 
-    `carried` holds the reads the request marked for render ahead, and what its sources
+    `carried` has the reads the request marked for render ahead, and what its sources
     learned besides records (`RequestFacts`), shared by every source the request makes, so it
     marks each read once and learns each fact once.
 
-    The read of a stored frame for its StatVars takes a reservation of its own
+    The read of a stored frame for its statistical variables takes a separate reservation
     (`_stored_stat_vars`). An in-memory rendering (`current.render_unstored`) takes none, so
     it is made only under the reservation of the verification that priced it
     (`analysis.verify_analysis`)."""
@@ -1140,7 +1140,7 @@ class LiveRootSource:
         Raises:
             QueryOptionsInvalid: As `check_options_supported` refuses `root`'s rendering.
             StatVarsNeeded: With `defer_renders`, the root's options wait on its version's
-                StatVars; its `read` reads them and resolves the root again, renders still
+                statistical variables; its `read` reads them and resolves the root again, renders still
                 deferred.
             RenderNeeded: With `defer_renders`, the root's rendering must be made to name its
                 version, or by a verification to read it; its `read` resolves the root again
@@ -1168,9 +1168,9 @@ class LiveRootSource:
         count: bool = False,
     ) -> ResolvedRoot:
         """`resolve`, rendering nothing and reading no frame with `defer`, except a version's
-        `stat_var` column with `count`. The root is planned from records (`_planned`); a plan
+        `stat_var` column with `count`. The root is planned from records (`_planned`). A plan
         that waits on a fact (`Needs`) acquires it (`_acquire`) and the root is planned again,
-        so each plan holds more than the last, and at most `_MOST_PLANS` are made. Every plan,
+        so each plan has more than the last, and at most `_MOST_PLANS` are made. Every plan,
         the deferred reads included, decides the pin's verdict from the link again
         (`_pinned_link`)."""
         again = partial(
@@ -1219,7 +1219,7 @@ class LiveRootSource:
         codes: Mapping[str, Sequence[str]] | None,
     ) -> RootPlan | Needs:
         """The plan of `root` from its records (`_resolution`), or the fact it waits on: a head
-        only a settle names (`head`), StatVars only the version's stored frame names
+        only a settle names (`head`), statistical variables only the version's stored frame names
         (`stat_vars`), or a rendering to make (`render`), every rendering a verification reads
         that no stored file serves among them. The writes the plan's reads make are applied
         once planning ends, as a refusal or failure ends it too, each once a request
@@ -1259,7 +1259,7 @@ class LiveRootSource:
         """What the records say of `root` read under `latest`, in every mode alike: the
         dataset version it reads (`_stored_head`, `_newest_version`, else the version it pins),
         then that version read as a dataset root naming it is (`_at_version`). It renders
-        nothing and branches on no mode; a verification (`render` false) writes nothing
+        nothing and branches on no mode. A verification (`render` false) writes nothing
         while it reads.
 
         Raises:
@@ -1388,29 +1388,29 @@ class LiveRootSource:
         effects: list[_Effect],
     ) -> RootPlan:
         """The version `named` names, read in the rendering it names, from records: its
-        manifest (`load_stored`, revocations judged under `revoked_under`), its StatVars where
+        manifest (`load_stored`, revocations judged under `revoked_under`), its statistical variables where
         the root's version or record depends on them (`_contributing`), the groupby the
         planner implies from them (`implied_groupby`), and the rendering looked up
-        (`_read_of`). `path_words` may imply a sum, so they always need the StatVars. A stated
+        (`_read_of`). `path_words` may imply a sum, so they always need the statistical variables. A stated
         groupby needs them only to count what it summed (`_resolved`), so one whose stored
         rendering states that count in its `stat_vars_summed` warning reads none. An implied
         sum no record serves is checked for a refusal an earlier read recorded
         (`_recorded_refusal`), which leaves the read unsummed, before anything renders or
-        folds; a recorded sum never refused, so it costs no such read. A version whose StatVars
+        folds; a recorded sum never refused, so it does not cost any such read. A version whose statistical variables
         only its stored frame names resolves `count`.
 
         A sum, implied or stated, over a version a party-totals cut minted reads the cut's
         base version with the cut and the sum in one rendering (`_cut_base`), the rendering
-        that version's own frame would give, so the sum does not need the cut version's
+        that version's frame would give, so the sum does not need the cut version's
         file. That read is planned here again at the base, from the plan of the cut version
-        (`cut`), whose pin and verdict it carries. A version a StatVar sum recorded from a
+        (`cut`), whose pin and verdict it includes. A version a `StatVar` sum recorded from a
         stored `latest` frame whose window spans several years refuses in any rendering
         (`_refuse_summed_version`).
 
         A root that pins a file (`DatasetRoot.artifact_digest`) has its verdict
         (`RootPlan.pin_refused`) decided from the link of the rendering it names before
         anything else is read or written, on every plan (`_pinned_link`). A refused plan reads
-        nothing more and asks for no fact, so a refused root reads no StatVars, decodes no
+        nothing more and asks for no fact, so a refused root reads no statistical variables, decodes no
         frame, marks and renews nothing, and `_final` raises its refusal. The facts an earlier
         plan of it learned stay written: a head settled (`settle_head`) and a sum the fold
         refused (`record_sum_refused`). `posted` is whether `named`
@@ -1424,7 +1424,7 @@ class LiveRootSource:
         is decided first like any other and held on the plan: it stands once the plan reads
         the cut's rows unsummed, at the cut version or at its base, where no sum is implied or
         a recorded refusal leaves the sum unsummed, and it is dropped when the plan sums from
-        the base. Where only the stored frame names the StatVars that decide this, a refusal
+        the base. Where only the stored frame names the statistical variables that decide this, a refusal
         held stands before that frame is read. The writes its reads make join `effects`.
 
         Raises:
@@ -1468,13 +1468,13 @@ class LiveRootSource:
                 if refused is not None
                 else self._read_of(plan, unserved=unserved, effects=effects)
             )
-        # A stated groupby sums, so its verdict, held only over a cut, is dropped.
+        # A stated groupby sums, so its verdict, had only over a cut, is dropped.
         plan = replace(plan, pin_refused=None)
         if path_words is None:
             return self._stated(plan, unserved=unserved, effects=effects)
         stat_vars = self._contributing(spec_id, content_version, stored.trace)
         if stat_vars is None and refused is not None:
-            # Only the stored frame names the StatVars that decide whether the root sums from
+            # Only the stored frame names the statistical variables that decide whether the root sums from
             # the base, and the frame is read for no root that may yet refuse for its pin.
             return replace(plan, pin_refused=refused)
         if stat_vars is None:
@@ -1501,7 +1501,7 @@ class LiveRootSource:
         if groupby is None:
             return self._read_of(plan, unserved=unserved, effects=effects)
         plan = replace(plan, implied=groupby)
-        # The sum's reads are dropped only where the plan holds a pin's refusal.
+        # The sum's reads are dropped only where the plan has a pin's refusal.
         summing: list[_Effect] = []
         summed = self._read_of(
             replace(plan, options={**options, "groupby": groupby}, pin_linked=None, pin_effects=()),
@@ -1532,8 +1532,8 @@ class LiveRootSource:
         refuses on the next plan.
 
         A root that reads the file (`_reads_file`) needs it served: the recorded version's
-        file (`_recorded_read` holding the file), which with `unserved` refuses when the
-        version serves none, else the version's own link (`current.head_rendering` rendering
+        file (`_recorded_read` with the file), which with `unserved` refuses when the
+        version serves none, else the version's link (`current.head_rendering` rendering
         nothing).
 
         A root that reads its version's stored frame and no file, a sum or cut naming no
@@ -1583,7 +1583,7 @@ class LiveRootSource:
     def _stated(self, resolution: RootPlan, *, unserved: bool, effects: list[_Effect]) -> RootPlan:
         """`resolution`, a root stated with a groupby and no path words, read as `_at_version`
         reads it: over the base of a party-totals cut (`_cut_base`), then the rendering looked
-        up (`_read_of`), with the version's StatVars (`_contributing`) unless a stored
+        up (`_read_of`), with the version's statistical variables (`_contributing`) unless a stored
         rendering serves it whose `stat_vars_summed` warning counts what it summed."""
         named = resolution.named
         spec_id, content_version = named.spec_id, named.content_version
@@ -1612,21 +1612,21 @@ class LiveRootSource:
 
     def _read_of(self, resolution: RootPlan, *, unserved: bool, effects: list[_Effect]) -> RootPlan:
         """`resolution` with what its records serve for its options: the stored frame for the
-        bare options; else a version a minting of them records as made from the version
+        bare options. Else a version a minting of them records as made from the version
         (`_recorded_rendering`), which with `unserved` resolves `same_version` when its frame
-        or file is not served; else the rendering the version links
+        or file is not served. Else the rendering the version links
         (`current.head_rendering` rendering nothing). A minting none of them serves resolves
         `new_version`, and any other rendering `same_version`, at the version named. Each
         lookup answers only a rendering that lists its file.
 
         A root that reads the file its pin names (`RootPlan.pin_linked`) reads the rendering
         its verdict found, which lists the pinned file, looks up no link again, and makes the
-        writes that read holds (`RootPlan.pin_effects`). Any other root, pinned or not, is
+        writes that read has (`RootPlan.pin_effects`). Any other root, pinned or not, is
         read from its records here. The writes its reads make join `effects`.
 
         Raises:
-            RootExpired: The rendering the version links lists no file of it.
-            RollupNotSummableError: The root sums the StatVars of a stored `latest` frame
+            RootExpired: The rendering the version links does not list any file of it.
+            RollupNotSummableError: The root sums the statistical variables of a stored `latest` frame
                 whose window spans several years through a groupby
                 (`groupby.refuse_stored_mixed_latest_sum`).
         """
@@ -1688,7 +1688,7 @@ class LiveRootSource:
         (`_deferred`).
 
         Raises:
-            PinnedFileReplaced: The plan holds its pin's refusal (`RootPlan.pin_refused`).
+            PinnedFileReplaced: The plan has its pin's refusal (`RootPlan.pin_refused`).
         """
         if plan.pin_refused is not None:
             raise plan.pin_refused
@@ -1844,13 +1844,13 @@ class LiveRootSource:
     def _in_memory(self, resolution: RootPlan, planned: UnstoredPlan) -> ResolvedRoot | None:
         """The root `resolution` reads with its rendering made in memory by the plan `planned`
         from the version's stored frame (`current.render_unstored`), storing nothing and reading
-        no record, for a verification, which holds the reservation that prices it. A fold
+        no record, for a verification, which has the reservation that prices it. A fold
         refusing the implied sum is kept for the request (`_record_refusal`) and answers
         `None`, so the next plan reads the root unsummed.
 
         Raises:
             RootExpired: The version's stored frame cannot make the rendering.
-            RuntimeError: The process has a ledger and the context holds no reservation of it
+            RuntimeError: The process has a ledger and the context has no reservation of it
                 (`current.render_unstored`).
         """
         named, stored = resolution.named, resolution.stored
@@ -1955,7 +1955,7 @@ class LiveRootSource:
                 reason="its stored frame has expired, so its rendering cannot be made",
                 pin=pinned,
             )
-        # A groupby sum or a party-totals cut that changed the frame answers its own version,
+        # A groupby sum or a party-totals cut that changed the frame answers its version,
         # made from the version the root names.
         return self._resolved(
             spec_id=spec_id,
@@ -1986,7 +1986,7 @@ class LiveRootSource:
     ) -> dict[str, str] | None:
         """The `rollup_not_summable` an earlier read of the version `content_version` with
         `options` met under the serving stamp and fold: the one a source of this request met
-        (`RequestFacts.sum_refused`), else the one the version's records hold, else `None`. It
+        (`RequestFacts.sum_refused`), else the one the version's records have, else `None`. It
         is read before any rendering is looked up, so a refused sum is never folded again under
         the same fold."""
         refusal = self._refusal_key(options)
@@ -2018,7 +2018,7 @@ class LiveRootSource:
         """Keep for the request (`RequestFacts.sum_refused`), and record on the version's
         records, that its read with `options` met `refused`, so the next plan, a later root and
         the request's other sources read it unsummed with no fold. A verification (`render`
-        false) and a failed write record nothing; the request still keeps it."""
+        false) and a failed write record nothing. The request still keeps it."""
         refusal = self._refusal_key(options)
         self._facts.sum_refused[(spec_id, content_version, refusal)] = dict(refused)
         lister = self._deps.version_lister
@@ -2044,7 +2044,7 @@ class LiveRootSource:
             )
 
     def _fewest_rows(self, resolution: RootPlan) -> int:
-        """The fewest rows the root `resolution`, waiting on its version's StatVars (`count`),
+        """The fewest rows the root `resolution`, waiting on its version's statistical variables (`count`),
         can be read with once they are known, from records: the fewest any version records
         that a recorded minting with a groupby made from its version, under the serving code
         index and render format, leaving party totals out as the root does, or from the base
@@ -2079,7 +2079,7 @@ class LiveRootSource:
         return rows
 
     def _refuse_summed_version(self, spec_id: str, content_version: str, stored: Manifest) -> None:
-        """Refuse a root naming a version a StatVar sum recorded from a stored `latest` frame
+        """Refuse a root naming a version a `StatVar` sum recorded from a stored `latest` frame
         whose window spans several years, whatever rendering the root names
         (`recorded_rendering.refuse_summed_version`). A derived version's coverage is its
         base's, so only a version storing such a window reads its record and links.
@@ -2102,7 +2102,7 @@ class LiveRootSource:
 
     def _cut_base(self, spec_id: str, content_version: str) -> str | None:
         """The base version of `content_version` when a party-totals cut minted it (its record
-        names a base and `frame_summed` false), else `None`."""
+        has a base and `frame_summed` false), else `None`."""
         version = self._deps.snapshot_reader.read_version(spec_id, content_version)
         if version is None or version.base_content_version is None:
             return None
@@ -2111,11 +2111,11 @@ class LiveRootSource:
     def _contributing(
         self, spec_id: str, content_version: str, trace: Mapping[str, Any]
     ) -> list[str] | None:
-        """The StatVars with data in the dataset version `content_version`, as bare dcids,
+        """The statistical variables with data in the dataset version `content_version`, as bare dcids,
         from records: those its `trace` counts observations for (`summed_refs`), or, for a
         trace that counts none, as a version minted before traces counted them records, those
         a source of this request (`RequestFacts.stat_vars`) or an earlier read recorded, else,
-        with no servable stored frame, every StatVar the trace resolved. `None` when only the
+        with no servable stored frame, every `StatVar` the trace resolved. `None` when only the
         stored frame names them, after the refusal the frame's records decide
         (`_stat_vars_frame`): the caller reads them (`_stored_stat_vars`) where it may read a
         frame.
@@ -2133,14 +2133,14 @@ class LiveRootSource:
         if recorded is None:
             if self._stat_vars_frame(spec_id, content_version) is not None:
                 return None
-            # No stored frame to read, so no read records any: the trace's StatVars are all
+            # No stored frame to read, so no read records any: the trace's statistical variables are all
             # there is, as `_stored_stat_vars` answers.
             recorded = _resolved_stat_vars(trace)
         self._facts.stat_vars[key] = recorded
         return recorded
 
     def _stat_vars_frame(self, spec_id: str, content_version: str) -> StoredArtifactLocation | None:
-        """The servable stored frame of `content_version` its StatVars are read from, `None`
+        """The servable stored frame of `content_version` its statistical variables are read from, `None`
         when it has none, with a frame1 document past its decode bound refused on its recorded
         size (`refuse_frame1_past_decode_bound`), as the sum's fold would refuse it.
 
@@ -2163,12 +2163,12 @@ class LiveRootSource:
         refuses on its recorded size (`_stat_vars_frame`), and a canonical frame of more rows
         than `groupby_fold_max_rows` refuses on its Parquet row count
         (`refuse_past_fold_ceiling`), before any cell is decoded, as the sum's fold would. The
-        frame is fetched and read inside a ledger reservation of its own, priced from its
-        `rows` recorded rows (`pricing.stat_var_read`) and taken holding nothing, and a
+        frame is fetched and read inside a separate ledger reservation, priced from its
+        `rows` recorded rows (`pricing.stat_var_read`) and taken with nothing, and a
         canonical frame is read for its `stat_var` column alone (`_distinct_stat_vars`). The
         cells read are recorded on the version's records (`VersionLister.record_frame_stat_vars`),
         except by a verification (`render` false).
-        A version with no servable stored frame, or whose file is gone, names every StatVar its
+        A version with no servable stored frame, or whose file is gone, names every `StatVar` its
         trace resolved, recording nothing: the read that needs the frame then refuses as
         `RootExpired`.
 
@@ -2245,9 +2245,9 @@ class LiveRootSource:
     ) -> UnstoredPlan:
         """The plan of an in-memory rendering of `options` from the version
         `content_version`, whose manifest is `stored` (`current.plan_unstored`), read from
-        records holding nothing, with the refusals they decide made: the render plan's, the
+        records with nothing, with the refusals they decide made: the render plan's, the
         decode bound, a charge past the caller's class cap and an expired stored frame. The
-        plan holds the stored frame the rendering reads and the ledger bytes it holds. The
+        plan has the stored frame the rendering reads and the ledger bytes it holds. The
         root-row bound is the caller's (`analysis._bounded`).
 
         Raises:
@@ -2284,12 +2284,12 @@ class LiveRootSource:
         """The root `root` reads with `options`, the version `content_version` its records
         name (the version `root` names, or the version a minting recorded from it), resolved
         from that version's record with no file read and rendered at `locate`, its sum counted
-        over `stat_vars`, the StatVars of the version `root` names. A file of
+        over `stat_vars`, the statistical variables of the version `root` names. A file of
         party-kind cells is named by the stamp a render under the serving code index writes
         (`versions.enrichment_stamp` over the version's roles), the stamp a read of the
-        rendered file names. The root carries the facts the version's link of
+        rendered file names. The root includes the facts the version's link of
         `rendering_keys` stores (`_linked_facts`), as a read of the file does, so keying checks a
-        stored answer's record against the facts a run reading the file carries
+        stored answer's record against the facts a run reading the file includes
         (`analysis.stored_answer`)."""
         spec_id = root.spec_id
         manifest = (
@@ -2457,7 +2457,7 @@ class LiveRootSource:
 
         Raises:
             SnapshotRevoked: `base` found the dataset version revoked.
-            RollupNotSummableError: `options` sums the StatVars of such a frame.
+            RollupNotSummableError: `options` sums the statistical variables of such a frame.
         """
         found = self._recorded_lookup(
             spec_id, content_version, options, base=base, revoked_under=revoked_under
@@ -2688,7 +2688,7 @@ class LiveRootSource:
     ) -> tuple[_Effect, ...]:
         """The record of a read of the rendering `manifest` lists as made from the dataset
         version `content_version`, which a render ahead reads (`render_ahead.mark_root_read`).
-        A rendering that minted no version of its own, and none at all, record nothing, and a
+        A rendering that minted no separate version, and none at all, record nothing, and a
         verification (`render` false) writes nothing."""
         lister = self._deps.version_lister
         if lister is None or manifest is None or not self._render:
@@ -2716,7 +2716,7 @@ class LiveRootSource:
 
     def _stored_profile(self, spec_id: str, content_version: str) -> OutputProfile | None:
         """The stored output profile of the version `content_version`, from its record, `None`
-        for a version stored without one or holding no manifest facts."""
+        for a version stored without one or with no manifest facts."""
         version = self._deps.snapshot_reader.read_version(spec_id, content_version)
         if version is None or not isinstance(version.facts, ManifestFacts):
             return None
@@ -2736,15 +2736,15 @@ class LiveRootSource:
     ) -> ResolvedRoot:
         """The root `manifest`, the version `content_version`, read with `options`. A groupby's
         version names `base`, the dataset version it was made from, else its record's base,
-        and counts what it summed over `stat_vars`, the StatVars with data in the dataset
+        and counts what it summed over `stat_vars`, the statistical variables with data in the dataset
         version it renders (`RootPlan.stat_vars`). `stamp` names a file `manifest` does not
-        list (`_root`), whose file holds `linked`, its facts and whether they are unread
-        (`_linked_facts`), else the root carries the facts `manifest` states, unread when a
+        list (`_root`), whose file has `linked`, its facts and whether they are unread
+        (`_linked_facts`), else the root includes the facts `manifest` states, unread when a
         listed file may yet be refilled. A file `manifest` lists with no move facts row under
         the serving key queues their refill
         (`operations.move_facts_refill.queue_served_refills`), so a render that left them
         unread, a refill whose first queue failed, and a file read under another code index or
-        judged record are queued by the next read of the root; a verification (`render` false)
+        judged record are queued by the next read of the root. A verification (`render` false)
         queues nothing. The queue runs off the request (`_offer_refills`)."""
         self._carried.apply(self._refills(spec_id, content_version, manifest.artifacts))
         artifact = _data_artifact(manifest) if _reads_file(options) else None
@@ -2770,7 +2770,7 @@ class LiveRootSource:
         )
         if "groupby" not in options:
             return root
-        # A groupby answers a version of its own, which names the dataset version it sums
+        # A groupby answers a separate version, which names the dataset version it sums
         # (`_listed_base`).
         version = self._deps.snapshot_reader.read_version(spec_id, content_version)
         base = (
@@ -2841,7 +2841,7 @@ class LiveRootSource:
         `stored`, renders: read from its frame-layout bytes when the root names `columns`, else
         from the derived version's canonical frame it made, else, when the rendering answers
         the version read, from that version's stored frame at `location`, the one the
-        rendering's plan located, so `locate` reads no record. A groupby names the StatVars it
+        rendering's plan located, so `locate` reads no record. A groupby names the statistical variables it
         summed as a stored rendering does (`stat_vars_summed`)."""
         columns = bool(options.get("columns"))
         answers_read = "groupby" not in options or unstored.content_version == content_version
@@ -2860,12 +2860,12 @@ class LiveRootSource:
             rows=unstored.rows,
             source=source,
             base_content_version=_listed_base(options, content_version),
-            # The rendering's facts, as a stored root carries its rendering's.
+            # The rendering's facts, as a stored root includes its rendering's.
             move_facts=unstored.artifact.move_facts if unstored.artifact is not None else None,
             facts_unread=unstored.artifact is not None and refill_due(unstored.artifact),
             # A root rendered in memory is priced by its plan with no groups before it renders
             # (`analysis._verification_ask`), so it bounds none. A rendering answering the
-            # version read keeps the version's own `reporters_summed`, as its servable file's
+            # version read keeps the version's `reporters_summed`, as its servable file's
             # root does (`_resolved`).
             reporters_summed=root_reporters_summed(unstored.warnings)
             or (answers_read and root_reporters_summed(stored.warnings)),
@@ -3008,12 +3008,12 @@ class LiveRootSource:
         (`_rendered`), since roots resolved before may have read the earlier version and a
         request reads one version of a dataset: a retry keys it on the new one. A source given
         `settled`, or one that settled the head again already, refuses as
-        `_refuse_unreadable_head`. Any other version returns, for the caller's own refusal.
+        `_refuse_unreadable_head`. Any other version returns, for the caller's refusal.
 
         Raises:
             _HeadSettledAgain: The head was settled again at the same version.
             AnalysisPending: The head settled again names another version, with no operation
-                and `_RENDERED_ANEW_RETRY_AFTER_S`; or as `_settled`.
+                and `_RENDERED_ANEW_RETRY_AFTER_S`, or as `_settled`.
             HeadFrameUnreadable: As `_refuse_unreadable_head`.
             RefreshRebuildFailed: As `_settled`.
         """
@@ -3047,7 +3047,7 @@ class LiveRootSource:
         """Refuse `HeadFrameUnreadable` naming `location`, and the file a pinned root pins
         (`pinned`), when `content_version` is the version
         this source read for `spec_id`'s newest roots, whose head a settle can rebuild. Any
-        other version returns, for the caller's own refusal.
+        other version returns, for the caller's refusal.
 
         Raises:
             HeadFrameUnreadable: As above.
@@ -3199,7 +3199,7 @@ def settle_heads(
     (`doors.definition.judge_head`). The first `analysis_settle_inline_rebuilds` heads that
     need a rebuild then rebuild inline, and every other one submits its rebuild as an
     operation before they start, so one request's settle does a bounded share of inline work
-    while its operations run; at 0 every rebuild is submitted. Every head is settled before a
+    while its operations run. At 0 every rebuild is submitted. Every head is settled before a
     pending one answers, so one pending answer names every rebuild the request waits on.
 
     Raises:

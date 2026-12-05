@@ -1,12 +1,12 @@
 """The default enrichment of a dataset version: the enrichment columns a client's frame of it
-holds, chosen from the roles the version's frame holds.
+holds, chosen from the roles the version's frame has.
 
 A version's roles are its coverage dimensions less the years (`coverage_roles`), since
 `materialise.columnar.coverage` counts one dimension per role the frame declares.
 `enrichment_columns` gives the type column of each typed role among them (`observationAbout`,
 `financingProvider`, `financingRecipient`), and the party kind, class and whole columns when one
 is a flow party role. The identity is not read: a flow identity that binds and opens no role, a
-total over a role's members, holds its flow roles all the same.
+total over a role's members, has its flow roles all the same.
 
 `MintOptions.enrichment = "default"` asks a mint for those columns once the version is known
 (`resolve_enrichment`): they are added to the requested `columns`, or are the `columns` when it
@@ -45,7 +45,7 @@ def coverage_roles(coverage: CoverageModel) -> tuple[str, ...]:
 
 
 def enrichment_columns(roles: Collection[str]) -> tuple[str, ...]:
-    """The enrichment columns a frame holding `roles` is read with by default, sorted: the type
+    """The enrichment columns a frame with `roles` is read with by default, sorted: the type
     column of each typed role among them, and the party kind, class and whole columns when one
     is a flow party role."""
     typed = {type_column(role) for role in roles if role in TYPED_ROLES}
@@ -57,7 +57,7 @@ def with_default_enrichment(
     columns: Sequence[str] | None, *, roles: Collection[str]
 ) -> list[str] | None:
     """`columns` with the default enrichment of `roles` it does not name added after them, or
-    that enrichment alone when `columns` is `None`; `None` when both are empty."""
+    that enrichment alone when `columns` is `None`. `None` when both are empty."""
     added = [column for column in enrichment_columns(roles) if column not in (columns or ())]
     if columns is None:
         return added or None

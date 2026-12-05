@@ -7,7 +7,7 @@ renderings get separate operations and isolate rendering-specific failures such 
 `excel_limit`. The coverage stamp the estimate ran against is stored for lineage and stays out
 of the id, so a new graph release never orphans a done operation.
 
-`request_identity` also holds `member_dcids`, the StatVars the submitting door resolved. The
+`request_identity` also has `member_dcids`, the statistical variables the submitting door resolved. The
 members are part of the operation id: two submissions share an operation only when their doors
 resolved the same members, and a failure recorded for one member set is never returned to a
 submission that resolved another. The worker resolves the members again and fails the operation
@@ -67,10 +67,10 @@ def submit_over_budget(
 ) -> None:
     """Returns when the caller's sync-budget decision allows inline work.
 
-    `members` are the StatVar refs a door resolved, `dcid:`-prefixed or bare. The operation
+    `members` are the `StatVar` refs a door resolved, `dcid:`-prefixed or bare. The operation
     stores them as `member_dcids`. A done operation restarts (`OperationStore.create_or_get`),
     so the row the submission records reads pending or running, or failed for a deterministic
-    failure. `OperationSubmitted` carries that row. The task create can run the operation to
+    failure. `OperationSubmitted` includes that row. The task create can run the operation to
     completion before it returns, so the row `dispatch_if_due` returns may read done, and the
     202 never reads it.
 
@@ -120,7 +120,7 @@ def _request_identity(subject_id: str, members: Sequence[str]) -> dict[str, obje
 
 
 def member_dcids(members: Sequence[str]) -> tuple[str, ...]:
-    """`members`, StatVar refs `dcid:`-prefixed or bare, as sorted distinct bare dcids, the form
+    """`members`, `StatVar` refs `dcid:`-prefixed or bare, as sorted distinct bare dcids, the form
     `member_dcids` stores them in."""
     return tuple(sorted({ref.removeprefix(_STAT_VAR_REF_PREFIX) for ref in members}))
 
@@ -157,7 +157,7 @@ def poll_interval_ms(operation: Operation, *, now: datetime) -> int:
 
 def retry_after_headers(envelope: OperationEnvelope) -> dict[str, str]:
     """The `Retry-After` header for `envelope`: its `retry_after_ms` in whole seconds, rounded
-    up. A done envelope carries no `retry_after_ms` and gets no header."""
+    up. A done envelope has no `retry_after_ms` and does not get any header."""
     if envelope.retry_after_ms is None:
         return {}
     return {"Retry-After": str(math.ceil(envelope.retry_after_ms / 1000))}

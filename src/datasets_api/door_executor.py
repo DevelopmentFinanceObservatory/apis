@@ -1,7 +1,7 @@
 """An executor, its admission semaphore, and its shutdown drain.
 
 The Datasets surface owns two (`datasets_api.deps`), one for reads and one for materialising
-work, and every Datasets door submits to one of them. Presentation's doors own one each. The
+work, and every Datasets door submits to one of them. Presentation's doors one each. The
 module imports only the standard library, `dfo_platform`, `datasets_api.background_admission`,
 `datasets_api.ledger` and `datasets_api.shutdown`, so any surface's doors can use it.
 
@@ -36,7 +36,7 @@ _ADMISSION_POLL_SECONDS = 0.02
 
 @dataclass
 class ClassSeats:
-    """Seats of an executor by caller class: outside and background callers together hold at
+    """Seats of an executor by caller class: outside and background callers together have at
     most `outside`, and background callers at most `background`. Studio is bound only by the
     executor's size."""
 
@@ -80,7 +80,7 @@ class Seat:
 
     def release(self) -> None:
         """Give back the class seat and the semaphore unit. The unit goes back even when giving
-        the class seat raises, so an accounting error costs no thread."""
+        the class seat raises, so an accounting error does not cost any thread."""
         try:
             if self.executor.seats is not None:
                 self.executor.seats.give(self.caller)
@@ -139,7 +139,7 @@ class DoorExecutor:
         `refuse` builds the door's backpressure exception, raised when no permit it may take
         comes free within `wait_seconds` and when the executor has shut down. The wait polls
         the semaphore every `_ADMISSION_POLL_SECONDS` on the event loop, so no thread blocks on
-        it and a cancelled wait holds no permit. The default `0` takes a free permit or refuses.
+        it and a cancelled wait has no permit. The default `0` takes a free permit or refuses.
         A done callback on the executor future releases the permit, so cancelling a queued
         future frees it and a running job keeps it until the job returns. On `BrokenExecutor`,
         which signals a permanently failed pool, the permit is released, the failure is logged,

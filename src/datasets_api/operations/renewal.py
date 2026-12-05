@@ -10,7 +10,7 @@ ends within `DATASETS_RENEW_MARGIN_SECONDS` (seven days). It records one renewal
 the location and creates its task, so the read renews nothing itself:
 
 - an analysis root reading a recorded rendering (`analysis_roots.LiveRootSource`), for the
-  derived version's stored frame and the file the root reads;
+  derived version's stored frame and the file the root reads.
 - a stored analysis answer's hit, for the frame file its body names (`analysis.stored_answer`'s
   `on_hit`, `renew_on_hit`), at the analysis door and the presentation's newest-frame check;
 - the files door's servable link (`doors.files.resolve_link`).
@@ -31,12 +31,12 @@ a store with no operation store queue nothing. A full backlog, a store error or 
 logged and never fails the read.
 
 The worker renews the location (`renew_location`, `operations.worker.run_operation`) by a
-server-side copy of its object (`artifact_store.RenewingArtifactStore.renew`), judged just past
-the end of the location's retention, so it renews whatever the worker's own margin or clock. The
+server-side copy of its object (`artifact_store.RenewingArtifactStore.renew`), judged only past
+the end of the location's retention, so it renews whatever the worker's margin or clock. The
 copy lands under the next renewal name (`<digest>#r<n>`), a new object whose lifecycle age starts
 then, and moves the location there with a fresh `stored_at`, so its `held_until` moves 30 days
-on. No byte of the object enters the worker, so the renewal holds no ledger reservation. A
-location whose `stored_at` is no longer the one the read saw (renewed since), bytes already gone
+on. No byte of the object enters the worker, so the renewal has no ledger reservation. A
+location whose ``stored_at` differs from the value the read saw (renewed since), bytes already gone
 or disagreeing with their record, and a store that cannot copy server-side renew nothing, and the
 row completes.
 The inventory row is the digest's, so every version linking the bytes keeps them.
@@ -74,7 +74,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# The `request_identity` key that marks an operation as a renewal, holding the digest it renews.
+# The `request_identity` key that marks an operation as a renewal, with the digest it renews.
 RENEW_MARKER = "renew_artifact"
 
 _ZERO_ESTIMATE = Estimate(rows=0, requests=0)
@@ -213,11 +213,11 @@ def renew_location(
     content_version}` while its `stored_at` is still the `queued_stored_at` its read saw, and
     return whether the renewal copied the object.
 
-    The object is copied server-side (`RenewingArtifactStore.renew`), judged just past the end
-    of that location's retention, so the copy renews it whatever this worker's own margin or
-    clock: it lands under the next renewal name, or adopts one a concurrent renewer just wrote
-    (no copy). No byte of the object enters the worker, so no ledger reservation is held. A
-    location whose `stored_at` has moved (renewed since), one no longer linked, bytes already
+    The object is copied server-side (`RenewingArtifactStore.renew`), judged only past the end
+    of that location's retention, so the copy renews it whatever this worker's margin or
+    clock: it lands under the next renewal name, or adopts one a concurrent renewer only wrote
+    (no copy). No byte of the object enters the worker, so no ledger reservation is active. A
+    location whose `stored_at` has moved (renewed since), one that is not linked, bytes already
     gone or disagreeing with their record, and a store that cannot copy server-side renew
     nothing.
 

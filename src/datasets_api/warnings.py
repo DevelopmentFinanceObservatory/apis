@@ -16,7 +16,7 @@ four stay catalogued because stored manifests serve them: a snapshot read replay
 a version was minted with. `reporters_summed` stays a warning, and the description of the
 version also states it as a caveat on the step that summed (`Step.reporters_summed`).
 `reporters_combined` stays a warning too, and a read of the description states it as a caveat
-naming the whole frame, with the count the stored warning holds
+naming the whole frame, with the count the stored warning has
 (`datasets_api.description_record.served_record`). A version minted before versions counted
 their reporters gets the warning from `datasets-maintenance backfill-reporters-combined`.
 
@@ -39,7 +39,7 @@ organisations of a dataset declaring `members_report_overlapping_accounts` filed
 def reporters_summed_message() -> str:
     """The `REPORTERS_SUMMED` message, which a reader of the message alone can act on. It
     states that a figure adds the rows of several reporting organisations, the fact a reader
-    acts on, and gives no count: the warning carries it in `reporting_organisation_count`
+    acts on, and does not give any count: the warning includes it in `reporting_organisation_count`
     where it is known, and an Analysis run reads only the warning's presence on a root
     version (`analysis_roots.root_reporters_summed`)."""
     return (
@@ -66,8 +66,8 @@ the frame holds the rows of several reporting organisations."""
 def with_verdict_in_place(
     warnings: Sequence[Mapping[str, object]], verdict: Sequence[Mapping[str, object]]
 ) -> list[Mapping[str, object]]:
-    """Stored `warnings` with their reporter warning, of which a version holds at most one,
-    replaced by `verdict` in its place, or `verdict` last where they hold none: the write of a
+    """Stored `warnings` with their reporter warning, of which a version has at most one,
+    replaced by `verdict` in its place, or `verdict` last where they have none: the write of a
     verdict counted again over a stored version (`maintenance`, `version_store`)."""
     held = [warning.get("code") in REPORTER_CODES for warning in warnings]
     if not any(held):
@@ -80,19 +80,19 @@ def with_verdict_in_place(
 def served_reporter_verdict(
     warnings: Sequence[Mapping[str, object]],
 ) -> list[Mapping[str, object]]:
-    """Stored `warnings` as a read serves them, holding at most one reporter warning: a
+    """Stored `warnings` as a read serves them, with at most one reporter warning: a
     `REPORTERS_COMBINED` beside a `REPORTERS_SUMMED` is left out, wherever either sits.
     `REPORTERS_SUMMED` says a value of the frame adds several reporting organisations, which
     `REPORTERS_COMBINED` says no value does, so the sum's verdict holds. An older revision's
     collapse stores both when it copies its base version's `REPORTERS_COMBINED` beside the
-    `REPORTERS_SUMMED` its own sum raises (`manifest.collapsed_head_manifest`)."""
+    `REPORTERS_SUMMED` its sum raises (`manifest.collapsed_head_manifest`)."""
     if not any(warning.get("code") == REPORTERS_SUMMED for warning in warnings):
         return list(warnings)
     return [warning for warning in warnings if warning.get("code") != REPORTERS_COMBINED]
 
 
 def reporters_combined_message(count: int) -> str:
-    """The `REPORTERS_COMBINED` message for a frame holding the rows of `count` reporting
+    """The `REPORTERS_COMBINED` message for a frame with the rows of `count` reporting
     organisations, the figure its `reporting_organisation_count` states."""
     return (
         f"This frame sets figures from {count} reporting organisations side by side; their "

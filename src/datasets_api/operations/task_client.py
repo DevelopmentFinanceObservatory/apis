@@ -11,7 +11,7 @@ The worker re-enqueues an operation whose run failed transiently (`RetryTaskClie
 the delay the worker route picks ahead (`datasets_api.operations.worker_app`), under the name `{operation_id}-{submission_count}`
 plus `-retry{generation}`, where the generation is the failed claim's place in the submission
 (`Operation.submission_attempts`). Each generation names a new task, so a retry never collides
-with the submission's own task or an earlier retry, and a repeated create of the same retry is
+with the submission's task or an earlier retry, and a repeated create of the same retry is
 an `AlreadyExists` no-op.
 """
 
