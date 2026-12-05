@@ -306,7 +306,7 @@ def decide_spec_unit(
     deadline: float | None = None,
 ) -> Mapping[str, tuple[Mapping[str, FacetSelection], ...]]:
     """Decide unit conversion for the members of one Spec under every bound-facet
-    combination, as a mint of the Spec decides it: one election per combination across
+    combination. As in a mint, run one shared election per combination across
     every member (`materialise.pipeline.decide_group_unit`, the election
     `generation._plan_group_members` runs), then each served member's conversion under it.
 
@@ -502,7 +502,7 @@ def option_pins(
 ) -> FacetPins:
     """The pins a spec's facet options are judged against: its identity's facets, with a
     request-form unit admitted per `StatVar` by the units `decide_spec_unit` elected, the same
-    units its pin refusal admits. With no election the request is tested literally. A first
+    units its pin refusal admits. With no election, test the requested unit binding as written. A first
     resolve, a candidate and a resubmit all build their option pins here."""
     return facet_pins(
         facets, elected_units=elected_unit_refs(elected) if elected is not None else None
@@ -552,9 +552,8 @@ def _facet_years(facet: Facet, years: PlanYears) -> set[int]:
 
 
 def _pair_rows(served: Sequence[tuple[PlanSeries, Facet, PlanYears]]) -> _ServedRows:
-    """The rows each `(series, facet, years)` serves: one per year the facet serves under the
-    series' read years, binding the series' role tuple, so each block is one row and an
-    entity is paired only with the entities its series names."""
+    """Build one block per served facet year and observation group's role tuple.
+    Pair only the entities the group binds."""
     rows: _ServedRows = set()
     for series, facet, years in served:
         entities = {role: (dcid,) for role, dcid in series.role_tuple}
@@ -566,7 +565,7 @@ def _bulk_member_rows(candidates: Sequence[RoleFacetCandidate], years: YearBound
     """A member's rows in a bulk read of `candidates`, its candidates under the elected facet
     and the facets continuing it (`BulkPlan.served_candidates`): for each candidate and each
     year of `years`, the years the read serves the member in (`BulkPlan.member_years`), that
-    its pairs contain data in, one block of the members of each role with a tuple holding data
+    its pairs contain data in, one block of the members of each role with a tuple containing data
     in that year (`RolePairs.members_with_data`), so a member is checked in exactly the years
     its tuples reach. A continuing facet's tuples are checked in every such year, which
     includes the years the read leaves to the elected facet (`BulkPlan.continued_pairs`),
@@ -600,9 +599,8 @@ def _served_keys(plan: ReadPlan) -> dict[str, dict[_FacetKey, Callable[[], _Serv
     """Each `StatVar`'s facet keys `plan` serves rows under, in plan order, each with the
     expansion of those rows (`_ServedRows`), which runs only for a key whose rows convert.
 
-    A per-series read keys each served series' group facets, and under `latest` reads each
-    series in the year of the read's one period alone (`PairPlan.series_dates`), the
-    period a latest read serves and every served series holds (`PairPlan.served`). A bulk
+    A pair read keys each observation group's served facets. Under `latest`, check only
+    the year of each group's served period (`PairPlan.series_dates`). A bulk
     read keys its served members under the lead's unit and provenance, which every facet
     its group's selection serves (`BulkPlan.selected`) and every facet continuing the lead
     share."""
@@ -642,7 +640,7 @@ def facet_selections(
     combos: Sequence[Mapping[str, FacetSelection]], key: _FacetKey
 ) -> Mapping[str, FacetSelection] | None:
     """The conversion input for rows a facet keyed `key` (its unit and provenance) serves:
-    the elected selections whose native unit is the facet's, with the facet's own
+    the elected selections whose native unit matches the facet, under the facet's
     provenance, the provenance the read converts them under. None when no elected unit is
     the facet's. A ref-form unit converts nothing, so its selections come as elected and
     their decision (`coverage_decision`) is None. The answer's gate (`unit_coverage`) and a
@@ -695,8 +693,8 @@ class UnitCoverage:
 
 
 class DatedFacetReader(Protocol):
-    """The Search graph's facet read (`EngineGraphClient.observation_facets_batch`), through
-    which the gate reads the dates of a series whose facets state only their span."""
+    """The Search graph read that supplies dates for facets with only a span
+    (`EngineGraphClient.observation_facets_batch`)."""
 
     def observation_facets_batch(
         self,
@@ -712,11 +710,11 @@ class DatedFacetReader(Protocol):
 def _dated_plan(
     plan: PairPlan, reader: DatedFacetReader, *, deadline: float | None
 ) -> PairPlan | None:
-    """`plan` with the group facets of each served place series that lacks its dates
-    (`read_plan.dated_without_complete_dates`) replaced by the same facets read with every
-    date, where that read returns them all. The read runs under `deadline`. None when no
-    such series is served, the deadline has passed, or the read fails, and the gate then
-    keeps the span's result. The last two log why and note a degraded read
+    """Re-read facets for served place groups whose dates are incomplete
+    (`read_plan.dated_without_complete_dates`). Replace each facet for which the reader
+    returns complete dates. Return `None` when no group needs dates, the deadline has
+    passed, or the read fails. The gate then keeps the span's result. On a timeout or
+    failure, log why and note a degraded read
     (`degraded_reads.note_lost_read`), so no cache stores an answer a later request
     with time to read the dates could decide otherwise."""
     sparse = [
@@ -883,22 +881,20 @@ def unit_coverage(
 
     A facet including all its dates serves those years. One stating only its span is first
     checked over every year of the span, which reads no observation. When that check finds
-    a rate gap or omits an entity in a windowed or dateless per-series plan, the served place
-    series lacking their dates are read with every date through `dated_facets` and the whole
-    check runs again over the years they hold, which decides the refusal, the omitted
-    entities and whether any row survives. A series whose span covers a year it has no
-    point in serves no row there, so that year does not need any rate, and a series with no point in
-    the window does not keep any row to survive or omit. Without `dated_facets`, past `deadline`, or when that read
-    fails, the span's result stands. An answer therefore refuses, and names the entities it
-    omits, exactly as its preview or mint would, short of a dated read it could not make.
+    a rate gap or omits an entity in a range or dateless pair plan, use `dated_facets`
+    to retry with complete dates for served place groups. Recheck the years with
+    points to decide the refusal, omissions and row survival. Skip rate checks for
+    years without points. A group without points in the window contributes no rows.
+    If `dated_facets` is unavailable or the read fails or exceeds `deadline`, use the
+    span's result.
 
-    A bulk plan, and a per-series plan under `latest`, omit first, as a read does. The read
+    A bulk plan and a pair plan under `latest` omit first, as a read does. The read
     leaves out the rows of every entity no currency names among the rows it fetched, and
     only then converts them and, under `latest`, takes each `StatVar`'s latest period
-    (`materialise.generation._servable_rows`), so an omitted series cannot set it. Their
+    (`materialise.generation._servable_rows`), so an omitted group cannot set it. Their
     omissions are therefore found over the rows the read fetches (`_plan_omissions`), the
     plan drops them (`ReadPlan.omitting`, which moves a `latest` period to the newest one a
-    remaining series or pair holds), and the check runs over that plan (`_omit_then_check`),
+    remaining observation group or pair reaches), and the check runs over that plan (`_omit_then_check`),
     so a member whose rows all bound an omitted entity is never checked. One pass suffices:
     the remaining rows bind no entity left to omit.
     """
@@ -968,9 +964,9 @@ def _fetched_entities(
     the lead (`BulkPlan.served_candidates`), keyed by the unit and provenance they share,
     over every year under `latest`, the pairs each
     member's year is elected or dated from before the read reduces it to that year, and
-    the member's years (`BulkPlan.member_years`) otherwise. A per-series read fetches its
-    held series (`PairPlan.held`), every series with data under `latest`, under their group
-    facets."""
+    the member's years (`BulkPlan.member_years`) otherwise. A pair read fetches the groups
+    in `PairPlan.held` under their elected facets, including all groups with data before
+    the `latest` reduction."""
     if isinstance(plan, BulkPlan):
         best = plan.elected
         if best is None:
@@ -1090,7 +1086,7 @@ def unit_gate(
     periods are the ones the read serves. A windowed or dateless plan keeps its years
     whatever it omits, so the gate reads it as it is. A currency read that refuses
     leaves the plan as it is, for the conversion to refuse. The final gate reads the
-    returned plan until the conversion narrows the answer's own."""
+    returned plan until the conversion narrows the answer plan."""
     gate_plan = plan
     if plan is not None and plan.years == "latest" and elected and graph is not None:
         _first, omitted = _plan_omissions(

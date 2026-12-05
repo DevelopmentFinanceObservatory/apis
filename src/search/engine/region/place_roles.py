@@ -15,9 +15,9 @@ set, on every role and in every reading.
 A shape also binds a whole total (`whole_totals`) on at most one side. A text of the part
 naming a whole population ("official donors") binds its parties on its side as named parties
 (`_named_wholes`). Where no text names one, binding repair offers the first side the part
-totals (`totalled_axes`), origin first, where every dataset the shape answers from reads the
-total whole (`whole_total_candidates`), and keeps it where the bindings settled under the
-total's role keys have its series (`holds_whole_total`).
+totals (`totalled_axes`), origin first, if every dataset the shape answers from serves the
+total as a whole (`whole_total_candidates`). Keep it if the coverage snapshot confirms data
+under the bindings settled for the total's role keys (`holds_whole_total`).
 """
 
 from __future__ import annotations
@@ -116,7 +116,7 @@ class PlaceAssignment:
     # place read as its members on one end and whole on the other is one set per end
     # (`PlaceSet.end`).
     sets: Mapping[EntityRoleKey, tuple[PlaceSet, ...]] = field(default_factory=dict)
-    # The place keys of the sets whose members the request asks for: a set named for its
+    # The place keys of the sets whose members the request specifies: a set named for its
     # members, one a rank runs over (`_members_asked`), and a party closure two or more
     # reporting organisations file (`_closures_reported_apart`).
     members_asked: frozenset[str] = frozenset()
@@ -132,8 +132,8 @@ class PlaceAssignment:
     # The texts in `discarded_directions` whose direction the request's words did not state
     # (`DoorRole.stated`), so the extractor inferred it.
     inferred_directions: frozenset[str] = frozenset()
-    # The request's words for each text in `discarded_directions` they differ from
-    # (`ResolveState.words_of`), which its warning and departure quote.
+    # Original query words for texts in `discarded_directions` whose resolved wording
+    # differs (`ResolveState.words_of`). The warning and departure quote these words.
     direction_words: Mapping[str, str] = field(default_factory=dict)
     # The side the shape reads as its whole population, whose parties' sets fill its role in
     # `sets` (`whole_total_candidates`), `None` when it reads none.
@@ -1311,11 +1311,9 @@ def holds_whole_total(
     candidate: PlaceAssignment,
     bindings: Sequence[SlotBindingDraft],
 ) -> bool:
-    """Whether the request's coverage snapshot has a series of `shape`'s family under
-    `bindings` at the whole total `candidate` binds beside its other places
-    (`coverage_series.holds_series`), the bindings settled under `candidate`'s role keys. A
-    total the source publishes no figure of there for the variables the bindings elect, or
-    one the snapshot cannot tell of, leaves its side to its parties."""
+    """Check the coverage snapshot for data in `shape`'s family at `candidate`'s whole total
+    and other places (`coverage_series.holds_series`). Use `bindings` as settled under
+    `candidate`'s role keys. Absent or unknown coverage leaves that side to its parties."""
     return bool(holds_series(state, shape, candidate.sets, bindings=bindings))
 
 

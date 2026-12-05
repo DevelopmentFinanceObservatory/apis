@@ -1,26 +1,24 @@
 """Fetch and shape observation previews for standard and role-bearing queries.
 
-A per-series preview reads the series its read plan serves (`read_plan.PairPlan.served`)
-through materialise with the plan's candidates and a filter admitting only the plan's
-group, so materialise elects nothing the plan did not. It makes one read per member and
-bound role tuple (`_Dispatch`): a role the answer leaves open is read open, and the rows
-are split into the plan's series by that role's dcid. Under `latest` each read uses SDMX
-`LATEST`, reads the year the plan elected when an observation group ends after it, as a mint does
-(`materialise.prepare_materialise_preview`), and prepares retained rows without arithmetic.
-Once every read has returned, the read's one period is selected across them, the newest in
-the elected year when a read has a row there and else the newest period in any read, then
-each prepared read finalises that period and converts it. A read that elected no year
-serves a period newer than the coverage index states, as a mint's `LATEST` read serves it. A read whose dispatched facets fall outside its planned
-group is a plan mismatch: it is logged and its series count as failed. A unit request
-converts the same reads. Reads run in a bounded thread pool under a process-wide semaphore
-and stop at `observation_settings().obs_preview_max_pairs` series. A role-bearing preview
-with more reads than the pool has workers streams their SDMX rows from one bulk request per
-time period (`bulk_pair_reads.BulkPairSdmx`), each read taking the rows its request
-would return. Scope-defaulted queries
-read the scope plan's one facet (`PairPlan.scope_facet_id`), and role-bearing queries over
-the pair cap read the bulk plan's elected candidate over its year list (`read_plan.BulkPlan`).
-A native unit request narrows the plan before either read, and a converting one converts
-the points either read returns (`bulk_conversion`). Neither bulk branch elects a facet itself.
+A pair preview reads the groups served by `read_plan.PairPlan.served`, each keyed by
+variable and role tuple. Materialise can elect only from the plan's candidates for each
+group. Group reads by member and bound role tuple (`_Dispatch`). Read open roles unfiltered
+and split the rows by role dcid. Under `latest`, use SDMX `LATEST` and read the elected year
+if a group extends past it (`materialise.prepare_materialise_preview`). Prepare rows without
+arithmetic. Choose the newest period returned in any member's elected year. If no read
+returns such a period, use the newest overall. Finalise and convert each read for it. With
+no elected year this can serve a period newer than the coverage index. A read that returns
+facets outside its planned group is a plan mismatch. Log it and count its groups as failed.
+
+Run pair reads in a bounded thread pool under a process-wide semaphore. Enforce
+`observation_settings().obs_preview_max_pairs` over role products, served groups and
+dispatched reads. When a role-bearing preview has more reads than workers, stream SDMX
+rows from one bulk request per time period (`bulk_pair_reads.BulkPairSdmx`). Each read takes
+the rows its request would return. Scope-defaulted queries read the scope plan's one facet
+(`PairPlan.scope_facet_id`). Role-bearing queries over the pair cap use the bulk plan's
+elected candidate and year list (`read_plan.BulkPlan`). A native unit request narrows the
+plan before either read. A converting request converts the returned points
+(`bulk_conversion`). Neither bulk branch elects a facet.
 
 `_build_observations` stays synchronous because resubmit calls it from a worker thread with
 no event loop. Its per-pair fan-out uses `ThreadPoolExecutor`.
@@ -192,9 +190,9 @@ def _elected_requires_conversion(
     """Whether any elected combination requires conversion, which a bulk read performs on
     its points (`bulk_conversion`).
 
-    Missing elections conservatively require conversion. statistical variables absent from `elected` add
-    no series. A member with any combination converting by arithmetic
-    (`bulk_conversion.any_combination_converts`) requires it.
+    Assume conversion if `elected` is `None`. Otherwise skip variables missing from the
+    mapping and check each present variable's combinations for arithmetic conversion
+    (`bulk_conversion.any_combination_converts`).
     """
     if elected is None:
         return True
@@ -256,13 +254,13 @@ def _preview_permit(deadline: float | None) -> Iterator[None]:
         _OBS_PREVIEW_TOTAL_SEMAPHORE.release()
 
 
-# `obs_preview_max_pairs` caps role products, the series a plan serves, and actual dispatch
-# items. Overflow skips the whole preview. Partial series would misstate coverage.
+# `obs_preview_max_pairs` caps role products, served groups, and dispatched reads. Overflow
+# skips the preview because partial groups would misstate coverage.
 #
 # Reads run in a pool of at most `obs_preview_concurrency` workers (about 0.2 s per
 # `materialise_preview` call) under the process-wide semaphore. Permit waits end after
 # `graph_timeout_s` or at the deadline (`_preview_permit`). Bulk reads and label lookups
-# are outside this gate, except the bulk SDMX request of a role-bearing per-series preview
+# are outside this gate, except the bulk SDMX request of a role-bearing pair preview
 # (`_bulk_pair_sdmx`), which the first read needing it makes under its permit.
 
 
@@ -318,7 +316,7 @@ def _every_failing_read_message(
 
 def _preview_too_large(count: int) -> tuple[SpecObservations, Warning]:
     """The too-large omission (`search.observations.observations_too_large`) of a preview
-    including `count` series or pairs, and its warning."""
+    including `count` groups or pairs, and its warning."""
     observations = observations_too_large(count)
     message = _omission_message(observations, OBSERVATIONS_PREVIEW_TOO_LARGE)
     return observations, Warning(
@@ -329,7 +327,7 @@ def _preview_too_large(count: int) -> tuple[SpecObservations, Warning]:
 def _series_too_large(
     count: int, sv_dcids: list[str], obs_entities: Mapping[str, Sequence[str]]
 ) -> tuple[SpecObservations, Warning]:
-    """`_preview_too_large` for a per-series read with `count` series, logged."""
+    """`_preview_too_large` for a per-group read with `count` groups, logged."""
     logger.warning(
         "observations preview skipped for sv_dcids=%r entities=%r: %d "
         "(stat_var, entity) pairs with data exceeds the %d-pair ceiling",
@@ -552,11 +550,11 @@ _SeriesKey = tuple[str, _RoleTuple]
 
 @dataclass(frozen=True)
 class _Dispatch:
-    """One preview read: a member at one bound role tuple, and every planned series the
-    read serves. `bound` has the roles the answer's entities name. A role an observation group binds
-    beyond them is open on the read, so the series of one bound tuple share the read and
-    each takes the rows including its dcid on that role (`_split_series`). A fully bound
-    tuple is one observation group, read alone. `years` is the window the read elects and takes its
+    """One preview read serves a member at one bound role tuple and its planned groups. `bound`
+    has the roles named by the answer's entities. Any other role bound by a group stays
+    open on the read. Groups with one bound tuple share the read, each taking rows matching
+    its dcid on the open role (`_split_series`). A fully bound tuple takes one read.
+    `years` is the window the read elects and takes its
     rows in, and `elected_year` the year the member elected under `latest`, None when it
     elected none. `span`, set for a plan `read_in_years` narrowed, reads the span of the
     years it serves (`_span_read`). The read elects under `years`, the window the plan
@@ -571,13 +569,12 @@ class _Dispatch:
 
     @property
     def group_ids(self) -> frozenset[str]:
-        """The facet ids the read may dispatch: the member's group, which its series share."""
+        """Facet IDs from every planned group of this dispatch."""
         return frozenset(facet_id for s in self.series for facet_id in s.group_ids)
 
     @property
     def open_roles(self) -> tuple[str, ...]:
-        """The roles the read leaves open: those its series bind beyond `bound`. A member's
-        series bind the same roles, so the first speaks for all."""
+        """The roles a group binds beyond `bound`. All groups of a member bind the same roles."""
         bound = {role for role, _dcid in self.bound}
         return tuple(role for role, _dcid in self.series[0].role_tuple if role not in bound)
 
@@ -598,8 +595,8 @@ def _dispatches(
     served: TimeWindow | None = None,
     selections: Mapping[str, frozenset[str]] | None = None,
 ) -> list[_Dispatch]:
-    """Group the planned series into reads: one per member and tuple of the roles
-    `obs_entities` names, in series order, each over `years`, reading the span `served`
+    """Group planned observation groups into reads: one per member and tuple of the roles
+    `obs_entities` names, in group order, each over `years`, reading the span `served`
     where set (`_Dispatch.span`, `_span_read`) under each member's selected facet ids
     (`PairPlan.selections`).
 
@@ -644,9 +641,9 @@ def _span_read(dispatch: _Dispatch, *, served: TimeWindow, selected: frozenset[s
 
     Rows before the span never change one inside it. The member's selected facets
     (`selected`) keep every row, and a facet continuing them keeps its rows after the last
-    selected one at the series (`materialise.columnar.continuation_mask`), so only the
+    selected one in the observation group (`materialise.columnar.continuation_mask`), so only the
     selected rows from the span's first year on decide which continuing rows the span keeps.
-    A collapse ranks the facets two contest over the window
+    A collapse ranks competing facets over the window
     (`materialise.facet_collapse.facet_rank`).
 
     A read is bounded only where it provably keeps the rows a read of the whole window
@@ -759,10 +756,10 @@ def _window_ranks(
 
 @dataclass(frozen=True)
 class _SeriesRead:
-    """One planned series' share of a read: its points in date order, the rows it contains
-    before the read's row limit or any display truncation, the read's selections and its
-    series-specific conversion record, the dates of its rows that include an estimated method
-    (`_estimated_dates`), and each date's reporting organisation cell (`_reporters`)."""
+    """A group's points in date order and its row count before read or display limits.
+
+    Include its selected facets, conversion record, dates with estimated rows
+    (`_estimated_dates`), and reporting organisation by date (`_reporters`)."""
 
     points: list[tuple[str, float | None]]
     total_rows: int
@@ -787,11 +784,10 @@ class _SeriesRead:
 
 
 def _split_series(dispatch: _Dispatch, result: PreviewResult) -> dict[_SeriesKey, _SeriesRead]:
-    """Split a read's rows into its planned series. A read with no open role serves one
-    series, which takes every row. Otherwise each observation group takes the rows including its dcids
-    on the open roles, with the latest period, the row count before the read's limit and the
-    conversion record materialise kept for that series (`materialise_preview`'s
-    `series_roles`). Rows of a role tuple the plan does not serve are dropped."""
+    """Split rows into planned observation groups. If no role is open, one group takes all
+    rows. Otherwise match each group's dcids on the open roles and keep its latest period,
+    row count before limits, and conversion record (`materialise_preview`'s `series_roles`).
+    Drop rows for role tuples outside the plan."""
     open_roles = dispatch.open_roles
     if not open_roles:
         (series,) = dispatch.series
@@ -860,9 +856,9 @@ def _at_latest_periods(
     (`materialise.window.latest_period` over their points' dates), as a mint of the answer's
     Spec keeps every member's rows at that period alone
     (`materialise.generation._GroupRowStreamer`). The reads arrive finalised at one period
-    (`_collect_pair_results`), the one in the elected year when a read contains it. Each read
-    keeps its point at that period; a read with none, because its series has no row
-    there, is dropped. Returns the kept reads and the dropped keys."""
+    (`_collect_pair_results`), the one in the elected year when a read contains it. Keep
+    points at that period and return the resulting reads and the keys dropped for having
+    no point there."""
     latest = latest_period(date for read in reads.values() for date, _v in read.points)
     kept: dict[_SeriesKey, _SeriesRead] = {}
     dropped: list[_SeriesKey] = []
@@ -980,8 +976,7 @@ def _finish_preview_one(prepared: PreparedPreview, *, time_period: str | None) -
 def _declared_roles(
     dispatch: _Dispatch, member_facts: Mapping[str, MemberFacts] | None
 ) -> tuple[str, ...]:
-    """The roles `dispatch`'s member declares: its member facts', else those its series
-    bind."""
+    """Return the roles from the member facts or, if absent, the dispatch's first group."""
     mf = (member_facts or {}).get(dispatch.stat_var)
     if mf is not None:
         return mf.read_declared_roles()
@@ -1131,15 +1126,15 @@ def _preview_one(
 ) -> PreviewResult | PreparedPreview:
     """Build and dispatch one materialisation request on a pool worker.
 
-    Materialise reads the plan's candidates for the read's series instead of probing,
+    Materialise reads the plan's candidates for the requested groups instead of probing,
     merged by facet id and narrowed to the member's planned group, so it elects nothing the
     plan did not. The request binds the read's bound roles and leaves any other role open,
     naming it in `series_roles` so that materialise keeps each observation group's separate conversion record.
-    It reads the dispatch's `years`; under `latest` it prepares SDMX `LATEST` rows, and the
+    It reads the dispatch's `years`. Under `latest` it prepares SDMX `LATEST` rows, and the
     rows in the dispatch's `elected_year` when an observation group ends after it, which the caller
     finalises at the read's one period before converting. Each observation group the read
     returns keeps its most recent `obs_preview_max_rows` rows (`series_limit`), and the read's
-    `limit` and `ceiling`, which sizes its raw fetch, are that many per planned series. Shared
+    `limit` and `ceiling`, which sizes its raw fetch, are that many per planned group. Shared
     inputs are passed explicitly. Only the permit wait reads the bound request deadline. Resolve
     `materialise_preview` at call time so tests can patch this module global. The process-wide
     permit covers only the upstream call (`_preview_permit`), and a wait that runs out fails
@@ -1206,7 +1201,7 @@ def _preview_one(
 
 @dataclass(frozen=True)
 class _PairFetchOutcome:
-    """Series reads and rejection counts from one dispatch round, counted per series."""
+    """Reads and rejection counts from one dispatch round, counted per group."""
 
     pair_results: dict[_SeriesKey, _SeriesRead]
     hard_failed_pairs: int
@@ -1217,10 +1212,10 @@ class _PairFetchOutcome:
     conversion_rejected_cause: str | None
     unfiltered_empty_pairs: int
     plan_mismatched_pairs: int = 0
-    # Planned series for which a `latest` read returned zero points at their `StatVar`'s latest period
+    # Planned groups for which a `latest` read returned zero points at their `StatVar`'s latest period
     # (`_at_latest_periods`): coverage and SDMX disagree, so they are not served.
     short_of_latest_pairs: int = 0
-    # The series of every dispatch that read and succeeded, served or not. A series outside
+    # The groups of every dispatch that read and succeeded, served or not. A group outside
     # it was not read: its dispatch failed, timed out, was refused or mismatched its plan.
     read_series: frozenset[_SeriesKey] = frozenset()
 
@@ -1238,10 +1233,10 @@ def _collect_pair_results(
     member_facts: Mapping[str, MemberFacts] | None,
     facet_filter: Mapping[str, FacetAxisFilter] | None,
 ) -> _PairFetchOutcome:
-    """Run every read and return its series and the per-series failure counts.
+    """Run every read and return the observation groups and their failure counts.
 
     Futures are read in dispatch order for deterministic results. One failure does not stop
-    other reads, and a failed read counts each series it would have served.
+    other reads. Count a failed dispatch once per group it would have served.
 
     - `FacetNotAvailableError` is a facet rejection with a filter or a unit request.
       Otherwise it is an unfiltered empty read. `DefaultFacetUndefinedError` means no
@@ -1258,7 +1253,7 @@ def _collect_pair_results(
 
     Materialise elects among the member's planned group alone, with or without a unit
     request. A result whose selections dispatched a facet outside that group is a plan
-    mismatch: logged at WARNING, counted as failed series (`plan_mismatched_pairs`), and
+    mismatch: logged at WARNING, counted as failed groups (`plan_mismatched_pairs`), and
     never served. An observation group whose rows a conversion into each entity's currency all
     omitted is left out uncounted, since the answer's `currency_unmapped_omitted` warning
     already names its entities, and so is one whose rows a missing deflator all omitted,
@@ -1266,9 +1261,9 @@ def _collect_pair_results(
 
     Under `latest` every read is prepared first, then every read is finalised at the read's
     one period, as a mint of the answer's Spec serves it
-    (`materialise.generation._GroupRowStreamer`): the newest in the year the plan elected
-    when any read has a row there (`PreparedPreview.elected_period`), else the newest any
-    read contains (`PreparedPreview.latest_period`), which a read that elected no year includes.
+    (`materialise.generation._GroupRowStreamer`): the newest period returned in any member's
+    elected year (`PreparedPreview.elected_period`) or, if none match, the newest overall
+    (`PreparedPreview.latest_period`).
     The second case, for a read that elected, means coverage states a year SDMX has no
     row in, and is logged.
     """
@@ -1482,11 +1477,11 @@ def _run_pair_fetch_pool(
     member_facts: Mapping[str, MemberFacts] | None,
     facet_filter: Mapping[str, FacetAxisFilter] | None,
 ) -> _PairFetchOutcome | tuple[SpecObservations, Warning]:
-    """Dispatch the planned series' reads and manage their worker-pool lifecycle.
+    """Dispatch reads for the planned groups and manage the worker pool.
 
-    The pool has at most `obs_preview_concurrency` workers. Check the after-plan series
+    The pool has at most `obs_preview_concurrency` workers. Check the planned group
     count against `obs_preview_max_pairs` before grouping them into reads (`_dispatches`).
-    This is the actual planned read count, including groups retained in `plan.held` for a
+    This count includes groups retained in `plan.held` for a
     `latest` read. Overflow omits the whole preview and returns
     `OBSERVATIONS_PREVIEW_TOO_LARGE` without partial results. A role-bearing preview with more reads than
     `obs_preview_concurrency` reads their SDMX rows through `_bulk_pair_sdmx`. Shutdown
@@ -1542,12 +1537,12 @@ def _no_pairs_succeeded_omission(
 ) -> tuple[SpecObservations, Warning | None]:
     """Classify a round with no successful pair, prioritising hard failures over timeouts.
 
-    No requested series returns `OBSERVATIONS_NOTHING_TO_PROBE` without a warning. Hard
+    No requested group returns `OBSERVATIONS_NOTHING_TO_PROBE` without a warning. Hard
     failures return `OBSERVATIONS_PROBE_FAILED` and name failed reads. Otherwise timeouts
     return `OBSERVATIONS_TIMED_OUT`. Active filters or elected conversions with rejected
     pairs return `OBSERVATIONS_NO_MATCHING_SOURCE`, including any conversion cause.
     Remaining empty fetches return `OBSERVATIONS_NO_POINTS` without a warning, stating
-    the series have no point in `served_years`, the years a narrowed plan serves, when set
+    the groups have no point in `served_years`, the years a narrowed plan serves, when set
     (`served_years.no_points_in_served_years`): every read of such a plan keeps its points
     in them alone (`_in_years`), so an observation group SDMX returned empty and one whose rows the
     years cut alike contain none there.
@@ -1636,7 +1631,7 @@ def _no_pairs_succeeded_omission(
 
 def _series_read(read: _SeriesRead) -> SeriesRead:
     """`read` as the assembly's `SeriesRead`: its selections' refs per axis and its
-    conversion record narrowed to the series (`SeriesConversion.from_record`)."""
+    conversion record narrowed to the group (`SeriesConversion.from_record`)."""
     return SeriesRead(
         points=read.points,
         total_rows=read.total_rows,
@@ -1667,7 +1662,7 @@ def _assemble_pair_series(
     facet_filter: Mapping[str, FacetAxisFilter] | None,
     elected_mode: bool,
 ) -> tuple[SpecObservations, Warning | None]:
-    """Build series from successful pairs (`search.observations.assemble_per_series`) and
+    """Build observation groups from successful pairs (`search.observations.assemble_per_series`) and
     add any partial-result warning.
 
     A `GraphInfraError` from the label batch returns `OBSERVATIONS_PROBE_FAILED` rather than
@@ -1698,7 +1693,7 @@ def _assemble_pair_series(
         )
 
     if unserved := outcome.hard_failed_pairs + outcome.short_of_latest_pairs:
-        # Covers upstream failures, pairs with no dispatchable facet and series a
+        # Covers upstream failures, pairs with no dispatchable facet and groups a
         # `latest` read found short of their `StatVar`'s latest period.
         warn = Warning(
             code=OBSERVATIONS_PROBE_FAILED,
@@ -1743,11 +1738,9 @@ def _assemble_pair_series(
 
 
 def _dispatched_series(plan: PairPlan, sv_dcids: Sequence[str]) -> list[PlanSeries]:
-    """Return the requested series for `sv_dcids` from `plan`'s dispatch set:
-    `plan.held` for `latest`,
-    otherwise `plan.served`. The latest plan keeps groups for dispatch because the coverage
-    index's predicted year or winner can be stale; preparation finds the period SDMX reports
-    before conversion."""
+    """Return dispatchable groups for `sv_dcids` from `plan.held` for `latest` and
+    `plan.served` otherwise. For `latest`, use the larger set because the coverage index's
+    predicted year or winner can be stale. Determine the period SDMX reports before converting."""
     members = set(sv_dcids)
     return [
         s for s in (plan.held if plan.years == "latest" else plan.served) if s.stat_var in members
@@ -1772,11 +1765,11 @@ def _preview_mode(
     """The mode `_build_observations` previews `plan` in (`search.observations.preview_mode`).
 
     A role-bearing plan includes its mode. `read_plan.plan_role_read` decided it through
-    `preview_mode` over the coverage index's series count, which this read does not include, and
+    `preview_mode` over the coverage index's observation group count, which this read does not include, and
     recorded `ROLE_BULK` as a `BulkPlan` and `PER_SERIES` as a `PairPlan`. Any other answer
     decides here. Its places are defaulted when its plan reads a plural default scope
-    (`PairPlan.scope`) and the answer has a bulk scope read (`bulk_scope_for`), and its
-    series are those a per-series read dispatches (`_dispatched_series`).
+    (`PairPlan.scope`) and the answer has a bulk scope read (`bulk_scope_for`). Count the
+    groups a pair read dispatches (`_dispatched_series`).
     """
     if role_bearing and plan is not None:
         return PreviewMode.ROLE_BULK if isinstance(plan, BulkPlan) else PreviewMode.PER_SERIES
@@ -1808,11 +1801,10 @@ def _fetch_pair_observations(
     member_constraints: Mapping[str, Mapping[str, str]],
 ) -> tuple[SpecObservations, Warning | None]:
     """Fetch each observation group `plan` serves over the plan's years, one read per member and bound
-    role tuple (`_dispatches`), reduce a `latest` read's series to its one period
+    role tuple (`_dispatches`), reduce a `latest` read's groups to its one period
     (`_at_latest_periods`), keep only the points in the years a plan
     `read_in_years` narrowed serves (`_in_years`), then assemble the result. A planned
-    series that reduction drops is logged and counted among the series the partial-result
-    warning says could not be served.
+    group that reduction drops is logged and counted in the partial-result warning.
 
     A narrowed plan's reads elect, mask and collapse under the window it elected under
     (`PairPlan.election_years`) and keep their rows in the span of the years it serves
@@ -1821,18 +1813,17 @@ def _fetch_pair_observations(
     left with no point in the served years counts as fetched and empty, as one whose read
     has no row.
 
-    Each `materialise_preview` call reads its series' planned candidates and elects among
-    the member's group alone, over `obs_preview_max_rows` rows per series, separate from the
-    bulk `role_series` row cap and the response's `obs_inline_max` display limit. An observation group whose candidates a
-    facet filter removed entirely counts as a rejected series without a read, and an observation group
-    with data but no dispatchable group (`PlanSeries.unservable`) as a failed series without
-    a read, so the warning says no pair had a dispatchable facet. When the planned groups
+    Each `materialise_preview` call elects from the planned candidates, keeping at most
+    `obs_preview_max_rows` rows per group. The bulk `role_series` row cap and `obs_inline_max`
+    display limit apply separately. If a facet filter removes all candidates, count the group
+    as rejected without reading it. Count a group with data but no dispatchable facet
+    (`PlanSeries.unservable`) as failed without reading it. When the planned groups
     have no point in the plan's years the preview is complete and empty.
 
     With both `unit_request` and `elected`, every read binds `unit` in `state="request"`
     and converts the planned group's rows. The caller narrows `plan` to the elected units
     first (`region.facets.FacetAdmission`), so a `StatVar` with no election does not keep any
-    candidate and counts as rejected series.
+    candidate and its groups count as rejected.
     """
     elected_mode = unit_request is not None and elected is not None
     translated_unit_request = None
@@ -1848,9 +1839,9 @@ def _fetch_pair_observations(
     members = set(sv_dcids)
     planned = [s for s in plan.series if s.stat_var in members]
     series = _dispatched_series(plan, sv_dcids)
-    # A narrowed plan keeps a series whose every candidate the filter removed.
+    # A narrowed plan still lists groups whose candidates the filter removed.
     filter_rejected = sum(1 for s in planned if not s.candidates)
-    # A series with data and no dispatchable group fails without a read, as coverage counts it.
+    # Coverage counts a group with data but no dispatchable facet as failed without a read.
     undispatchable = sum(1 for s in plan.unservable if s.stat_var in members)
     if not series and not undispatchable and any(s.group for s in planned):
         # The planned groups have no point in the plan's years: a complete, empty preview.
@@ -1879,7 +1870,7 @@ def _fetch_pair_observations(
     expected = {(s.stat_var, s.role_tuple) for s in plan.served if s.stat_var in members}
     if plan.years == "latest":
         pair_results, short_of_latest = _at_latest_periods(pair_results)
-        # Series that coverage already knew were older are intentionally
+        # Groups that coverage already knew were older are intentionally
         # fetched to find the actual winner, but are not partial failures.
         short_of_latest = tuple(key for key in short_of_latest if key in expected)
         if short_of_latest:
@@ -1933,8 +1924,7 @@ def _fetch_pair_observations(
         facet_filter=facet_filter,
         elected_mode=elected_mode,
     )
-    # A read that fell back, or found a series it read absent from the year, serves other
-    # series than the ones its headline states.
+    # Restate the headline if the read falls back or finds that a group has no data in the year.
     read_series = outcome.read_series
     counted = served_latest(
         plan,
@@ -2001,18 +1991,18 @@ def _restated_headline(
 ) -> Headline | None:
     """The headline of a `latest` read of `plan` restated for what it served, `served`, or
     None where the headline its plan counted (`retrieval.coverage.answer_headline`) already
-    describes it. Its `missing_year` counts the series the plan reads against what the read
+    describes it. Its `missing_year` counts the groups the plan reads against what the read
     observed (`ServedLatest.served`, `ServedLatest.read`), dated by the index
-    (`retrieval.coverage.latest_missing_year`), as a mint of the Spec states it. A series
+    (`retrieval.coverage.latest_missing_year`), as a mint of the Spec states it. A group
     the read did not read keeps the index's dating.
 
     A read serving its plan's year states the coverage index's headline of that year
-    (`retrieval.coverage.headline_from_coverage_index`) without the series it read and did
+    (`retrieval.coverage.headline_from_coverage_index`) without the groups it read and did
     not serve there, which the year's counts leave out.
 
     A read that served another year, the newest period across the read in place of the
-    year its plan elected, states that year and its served series and role counts, as a
-    mint of the Spec serves them, with each series it did not read that the index dates in
+    year its plan elected, states that year and its served groups and role counts, as a
+    mint of the Spec serves them, with each unread group that the index dates in
     that year (`retrieval.coverage.latest_unread_at`). Its `recent_years` are the coverage index's counts of that
     year and the two before it."""
     assert plan.roles is not None
@@ -2107,11 +2097,11 @@ def _read_observations(
     warning.
 
     `plan` is resolve's read plan (`retrieval.read_plan`): the antichain-minimal members the
-    preview reads, the years it reads, and per series or in bulk the facets it serves. The
+    preview reads, the years it reads, and the facets it serves per group or in bulk. The
     preview reads `plan.members` among `sv_dcids`, and elects nothing the plan did not. The
     preview mode rule picks the read (`_preview_mode`). A scope-defaulted plan with `scope`
     reads one facet across every place (`_bulk_scope_dispatch`). A bulk role plan reads its facet across every pair
-    (`_role_bearing_bulk_dispatch`, which needs `sdmx`); a per-series plan reads each observation group
+    (`_role_bearing_bulk_dispatch`, which needs `sdmx`). A pair plan reads each observation group
     it serves (`_fetch_pair_observations`, which needs the materialise clients and returns
     `OBSERVATIONS_CLIENTS_UNAVAILABLE` without a warning when they are missing). An answer
     without a plan read no facets: its preview returns `OBSERVATIONS_NOTHING_TO_PROBE`, or for
@@ -2124,7 +2114,7 @@ def _read_observations(
     read past it raises `TimeoutError`. `member_facts` supplies row labels and declared
     roles. `rate_cache` shares conversion tables across pair reads.
 
-    `unit_request` and `elected` convert the plan's groups on the per-series path, whose
+    `unit_request` and `elected` convert the plan's groups on the pair path, whose
     plan the caller narrows to the elected units, and the read's points on both bulk paths
     (`_bulk_unit`), which narrow the plan to the elected native units when nothing needs
     converting.
@@ -2133,16 +2123,16 @@ def _read_observations(
     `years`, where set, are the years the preview reads rows in, a composite component's
     served years (`scope.composite.component_preview`). The plan reads a range or every
     date, and `read_plan.read_in_years` narrows it to the span of those years while every
-    election keeps the window it elected under (`read_plan.ServedYears`). A per-series read
+    election keeps the window it elected under (`read_plan.ServedYears`). A pair read
     elects and collapses each observation group under that window, keeps its rows in the span, and
     keeps its points in the years (`_fetch_pair_observations`). A bulk role read narrows
     its plan once `_bulk_unit` has elected under the plan's years, lists the years
     alone to SDMX, and ranks and cuts its facets over coverage in the window
     (`bulk_role_series._served_pairs`). The counts follow the span of the served years and
     are exact when the served years are contiguous: a bulk read's population and unread row
-    counts and its fixed-order pair choice, and a per-series read's `total_rows`, also count
+    counts and its fixed-order pair choice, and a pair read's `total_rows`, also count
     rows of the span's other years. After the nothing-to-probe checks, a plan whose years
-    contain none of them, or a per-series plan none of whose series has a point in them,
+    contain none of them, or a pair plan with no group that has a point in them,
     returns `OBSERVATIONS_NO_POINTS` with no read. A scope-defaulted read serves one latest
     point per place, which served years cannot narrow, so it refuses
     `OBSERVATIONS_PROBE_FAILED` with a warning and an error log (`_scope_read_in_years`).

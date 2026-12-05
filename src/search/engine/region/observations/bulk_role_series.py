@@ -12,7 +12,7 @@ under a conversion into each entity's currency, the call reads only
 `role_bulk_series_max` pairs chosen from coverage, statistical variables newest year first and taken
 round-robin (`fixed`), since the full population can reach 1.6M pairs. A range reads the
 plan's year list. A `latest` read serves one period for the whole read, in the year the
-plan dates it (`BulkPlan.member_year`): the year it elected over the pooled series of every
+plan dates it (`BulkPlan.member_year`): the year it elected over the pooled observation groups of every
 member, or with none the year of the newest period across the read. It reads each pair's
 latest point with SDMX `LATEST`, then reads again, in one read naming that year alone, the
 members one of whose pairs ends after it (`_ending_after`), as a mint reads every chunk at
@@ -170,7 +170,7 @@ def _pair_rows(
     (`BulkPlan.selected`) and those continuing the lead (`BulkPlan.continuing`). A returned
     facet in neither, such as another member's selection, serves nothing here.
 
-    With `include` set, each facet's points lose those a read opting in to it holds back
+    With `include` set, each facet's points exclude those a read opting in to it leaves out
     (`read_plan.kept_points`), judged by the source and method its rows include, as a mint
     masks its rows before it continues or collapses them (`materialise.columnar.
     selected_mask`). None keeps every point, for a `latest` read, whose plan elects a year
@@ -189,7 +189,7 @@ def _pair_rows(
 
 
 class _Served(NamedTuple):
-    """The points each pair serves, the refs its series states, and the pairs holding a
+    """The points each pair serves, the refs its observation group states, and the pairs with a
     point of an estimated method (`_served_pairs`)."""
 
     points: dict[tuple[str, RoleTuple], list[tuple[str, float | None]]]
@@ -247,7 +247,7 @@ def _served_pairs(
     `ranked_by_series` ranks each facet over its coverage at the pair (`_series_ranks`).
 
     An observation group states the refs its pair's served facets share (`_series_refs`): the selected
-    facets holding a served point, else the continuing ones. A pair holds estimates when a
+    facets with a served point, else the continuing ones. A pair has estimates when a
     served point comes from one of the `estimated` facet ids. Refs and the flag read only
     the points served, so a point the period cut or the collapse drops shapes neither."""
     kept_by_sv: dict[str, list[tuple[RoleTuple, _Point]]] = {}
@@ -377,7 +377,7 @@ def _member_ranks(
     """Each of `facet_ids`' collapse rank (`materialise.facet_collapse.facet_rank`) over the
     rows a mint of `sv` keeps of it across all `sv`'s pairs, counted from coverage in
     `years`: its rows the observations counted and its span the years between the first and
-    last of them. A facet the selection serves `sv` counts every pair the plan holds there.
+    last of them. A facet the selection serves `sv` counts every pair the plan includes there.
     A facet continuing the lead counts only what the continuation keeps after the selected
     facets' last year at each pair (`BulkPlan.continued_years`), as a mint ranks rows its
     continuation mask has already cut. Coverage counts one observation per year. Coverage
@@ -450,8 +450,8 @@ def _collapse_cell(
 
 
 def _series_refs(stating: Sequence[RoleBulkCandidate]) -> dict[str, str]:
-    """The axis refs every facet of `stating` declares alike (`candidate_facet_refs`), so a
-    series served under two methods states its source and unit and no method."""
+    """The axis refs every facet of `stating` declares alike (`candidate_facet_refs`), so an
+    observation group served under two methods states its source and unit and no method."""
     refs = [candidate_facet_refs(c) for c in stating]
     if not refs:
         return {}
@@ -465,7 +465,7 @@ def _preview_pairs(
     `StatVar`'s years (`BulkPlan.member_years`), in `search.observations.fixed_selection`
     order, each with its coverage observation count there.
 
-    statistical variables go newest `member_year` first (`member_year_order`), each holding its role
+    statistical variables go newest `member_year` first (`member_year_order`), each with its role
     tuples in sorted order, and are taken round-robin. Only the first `limit` statistical variables can
     contribute, and each reads at most `limit` of its role tuples (RolePairs.head), so
     the population beyond the preview is never turned into Python objects. A plan whose
@@ -529,7 +529,7 @@ class _RoleBulkFetchPlan:
     coverage-confirmed population, `fixed` at most
     `observation_settings().role_bulk_series_max` of it, since the population can run to
     1.6M pairs on an open query. Also includes the population accounting
-    assembly uses without a second read: `total_population` counts the series eligible for
+    assembly uses without a second read: `total_population` counts the observation groups eligible for
     the answer, one per full role tuple with data in its member's years (under `latest` the
     member's latest year), and the observation counts cover the same years.
     `population_n_obs` is also the row count `order` was gated on.
@@ -553,7 +553,7 @@ def _plan_role_bulk_fetch(
     (`BulkPlan.observation_count`), the count the Datasets observations door gates its
     frame's rows on.
 
-    `ranked` takes every series of the population (`_population_pairs`) and filters the
+    `ranked` takes every observation group of the population (`_population_pairs`) and filters the
     read on the bound roles alone (`PlanRoles.bound`), leaving the open role unfiltered.
     When that filter comes out empty, as with every role open, the read filters on the
     narrowest role every pair includes (`_narrowest_common_role`), since SDMX refuses a read
@@ -644,14 +644,14 @@ def _assemble_role_bulk_series(
     estimated: frozenset[tuple[str, RoleTuple]] = frozenset(),
     served_years: frozenset[int] | None = None,
 ) -> tuple[SpecObservations, Warning | None]:
-    """Build series from the dispatched pairs and return any warning. The pairs in
+    """Build observation groups from the dispatched pairs and return any warning. The pairs in
     `estimated` serve a point of an estimated method (`SeriesRead.holds_estimates`).
     `served_years` are the years a narrowed plan serves (`ServedYears.years`), which every
     pair is read in alone.
 
-    `converted` has each converted pair's conversion: its series states the conversion
-    and is in `target_unit_ref`, or states no unit for a conversion into each entity's own
-    currency, as the per-series path's do.
+    `converted` gives each pair's conversion. Its observation group reports the conversion
+    and uses `target_unit_ref`. Omit the unit for conversion into each entity's currency,
+    as a pair read does.
 
     No returned pairs yields `OBSERVATIONS_NO_POINTS` without a warning, stating no point in
     `served_years` where set (`served_years.no_points_in_served_years`), whether SDMX
@@ -661,7 +661,7 @@ def _assemble_role_bulk_series(
     is an observation group stating the refs its pair's serving facets share (`stated`, `_series_refs`),
     assembled by `search.observations.assemble_role_bulk`,
     which shows at most `role_bulk_series_max` of them under `plan.order`. A population
-    larger than the shown series warns, its `params.order` naming the order, and statistical variables
+    larger than the shown observation groups warns, its `params.order` naming the order, and statistical variables
     and pairs the conversion left out warn under
     `OBSERVATIONS_CONVERTED_SCOPE_UNSUPPORTED`, which includes the truncation's message when
     both apply. `total_obs` adds the population's unread in-window coverage
@@ -759,9 +759,9 @@ def _bulk_role_series(
     a pair contains it. Only when none does it falls back: it reads every member's `LATEST`
     rows over the same roles and serves the newest period among them, as a mint of the
     group falls back. A read serving pairs beyond the population the plan counted states
-    the series it serves after conversion as its population, so its truncation warning and
+    the observation groups it serves after conversion as its population, so its truncation warning and
     headline count what it serves. Under `fixed`, which reads only some of
-    its pairs, it serves no series, and returns `OBSERVATIONS_NO_POINTS`. A dateless read
+    its pairs, it serves no observation groups, and returns `OBSERVATIONS_NO_POINTS`. A dateless read
     takes every year.
 
     A plan that dispatches no pair reads nothing and returns `OBSERVATIONS_NO_POINTS`.
@@ -772,7 +772,7 @@ def _bulk_role_series(
     or crosses the deadline omits the preview the same way
     (`bulk_conversion.conversion_failed_omission`). Every path returns a payload.
 
-    `member_constraints` labels each series, falling back to the resolved `StatVar` label.
+    `member_constraints` labels each observation group, falling back to the resolved `StatVar` label.
     A variable the origin catalogue places upstream raises `UpstreamVariableRoutedToSdmx`
     before the read.
     """
@@ -877,7 +877,7 @@ def _read_and_assemble(
 
     def pair_rows(rows: _RoleRows, *, every_pair_of: Collection[str] = ()) -> _PairRows:
         """Each dispatched pair's points in `rows` under the facets that can serve it
-        (`_pair_rows`). A member in `every_pair_of` reads every pair `rows` holds for it
+        (`_pair_rows`). A member in `every_pair_of` reads every pair `rows` contains for it
         that the plan does not omit (`_omitted`)."""
         found: _PairRows = {}
         for sv in dict.fromkeys([*fetch_plan.facet_svs, *every_pair_of]):
@@ -972,7 +972,7 @@ def _read_and_assemble(
         )
     except TimeoutError:
         # Apply the same over-deadline degrade as the index read above. This
-        # narrowed series read crossed this call's shared deadline.
+        # narrowed data read crossed this call's shared deadline.
         return _bulk_fetch_timed_out(sv_dcids, "series", facet_id=best.facet_id)
 
     short: list[tuple[str, RoleTuple]] = []
@@ -1015,7 +1015,7 @@ def _read_and_assemble(
     kept = converted.points if converted is not None else served.points
     if fell_back or widened:
         # The read served pairs beyond the population the plan counted in the elected year,
-        # so the series it serves after conversion are the population it states.
+        # so report the groups served after conversion as the population.
         fetch_plan = replace(
             fetch_plan,
             total_population=len(kept),
@@ -1035,7 +1035,7 @@ def _read_and_assemble(
     )
     # The read covers the pairs it dispatched. A widened or fallen-back read, which only a
     # `ranked` read makes, read every member again over the plan's whole bound roles, so it
-    # covers every series. A `fixed` read dispatches part of the population, and the pairs
+    # covers every observation group. A `fixed` read dispatches part of the population, and the pairs
     # it did not dispatch keep the coverage index's dating. Otherwise the kept pairs are
     # dispatched ones, so equal counts mean the read served every pair it dispatched.
     everything = bool(fell_back or widened)
@@ -1079,7 +1079,7 @@ def _bound_entities(plan: BulkPlan, fetch_plan: _RoleBulkFetchPlan) -> Mapping[s
     dispatched pairs' filter (`_RoleBulkFetchPlan.entities_for_series`) names only the
     entities of pairs dated in the elected year. With every role open, the narrowest role
     every pair of the plan includes in any year (`_narrowest_common_role` over
-    `_every_pair`), since the newest period can sit at a pair holding no point in that year."""
+    `_every_pair`), since the newest period can sit at a pair with no point in that year."""
     if plan.roles is not None and plan.roles.bound:
         return {
             plan.roles.role_names[role]: sorted(dcids)
@@ -1117,7 +1117,7 @@ def _at_member_latest(
     """`pair_points` at the read's one period, as a mint of the group keeps every member's
     rows (`materialise.generation._GroupRowStreamer`): the plan fixes the read's year
     (`BulkPlan.member_year`, the year it elected or else the year coverage dates the newest
-    period across the read in), and the newest period the points hold inside that year
+    period across the read in), and the newest period with points inside that year
     (`materialise.window.latest_period`) is the one served. A member in `undated` offers
     its points of any year. A pair left with no point is dropped, and so is every other
     pair of a member coverage dates no year for."""

@@ -369,10 +369,10 @@ async def _read_denominators(state: ResolveState, shapes: list[ShapeDraft]) -> N
     ``state.denominator_kinds`` when the leg names a form.
 
     The quantity read lists the denominators by name, so the model can say which one a
-    question names ("debt to GDP"). Materialise and the alternate guard read the kinds: a series divided
-    by `Count_Person_15OrMoreYears` is per person, one divided by GNI is not. A menu with
-    no `StatVar` denominator reads nothing. The menu keeps every shape: an off-topic
-    per-capita series must not displace the shape the query names ("teacher count per
+    question names ("debt to GDP"). Materialise and the alternate guard read the kinds.
+    Dividing by `Count_Person_15OrMoreYears` gives a per-person measure. Dividing by GNI
+    gives a different kind. Skip the read if no shape has a `StatVar` denominator. Keep
+    every shape so an off-topic per-capita measure cannot displace the requested one ("teacher count per
     capita" keeps the teacher count, which refuses ``denominator_not_available`` at
     materialise).
 
@@ -437,7 +437,7 @@ def start_quantity_read(state: ResolveState) -> None:
     """Send the part's Jev quantity read before recall (`FallbackBinder.start_quantity`),
     over no denominators, as the part reads its quantity when its admissible shapes divide
     by none. Every field the request reads is fixed before recall, save the denominators
-    and, for a part whose text is only its series code (`_only_code`), the phrase the bind
+    and, for a part whose text is only its publisher code (`_only_code`), the phrase the bind
     reads, so such a part sends none. The part's read takes the answer only when its
     request is equal (`_read_stated_quantity`). A binder with no Jev path sends none."""
     binder = state.binder
@@ -841,9 +841,9 @@ def _narrowed(
     the election runs it over the elected shape and the house rule's dataset's
     (`_kept_beside`). Raises `PartyReadingWithdrawn` as `with_party_reading` does."""
     # Families of one five-tuple and role class are rival readings, and the one reading the
-    # most of the query reaches the election; of families reading alike, one with no series
-    # at the named places leaves for one with a series there, and one whose members' role
-    # classes tie for the places' roles leaves for one whose do not. On a part read with a word
+    # most of the query reaches the election. Among families that read the same words,
+    # prefer data at the named places and members whose role classes do not tie for the
+    # places' roles. On a part read with a word
     # naming a party, the shapes binding it are the pool first, or the reading is withdrawn
     # (`with_party_reading`). Then a role-bearing shape publishing on an axis the query
     # does not ask for leaves for one reading as much without it (`without_unasked_axes`).
@@ -1487,7 +1487,7 @@ async def _house_shapes_without_election(
 
     Nothing joins when the first recalled shape for the part's leading reading does not come
     from a house default dataset (`CodeIndex.house_defaults`): "what share of Kenya's debt is
-    owed to China" leads with a debt series, so the DAC1 flows at the tail of its recall
+    owed to China" leads with a debt measure, so the DAC1 flows at the tail of its recall
     seat nothing and the phase runs once. Otherwise each recalled
     five-tuple a house default dataset answers is read in recall order through its first
     recalled shape, and the house rule reads the part over that shape
@@ -1615,7 +1615,7 @@ async def _prune_and_rank(
     # root's, against its pool's floor (`_meets_score_floor`). A role-bearing
     # shape the index includes is exempt: its recall score describes the flow's direction,
     # and the index vouches for its members and offers the family's full option sets to
-    # bind from. A role-bearing shape the index does not include, a debt series, has only
+    # bind from. A role-bearing shape outside the index, such as a debt measure, has only
     # its recalled members, so a weak score is the whole of its claim to the question and
     # the floor applies.
     floored = [s for s in candidates if _clears_floor(s)]
@@ -1693,9 +1693,8 @@ async def _prune_and_rank(
         return await _refuse_without_a_menu(
             state, _refused_on_pinned(judged, excluding), pinned_part_read
         )
-    # An axis the query asks every member of is a preference among those shapes: a shape
-    # the index includes that declares no role on it leaves once a role-bearing shape that
-    # does survives (`without_open_axis_gaps`).
+    # If a role-bearing shape covers the requested open axis and every required axis,
+    # drop indexed role-bearing shapes that miss any of those axes (`without_open_axis_gaps`).
     gapless = without_open_axis_gaps(state, admitted)
     eligible_shapes = _without_unasked_opt_in(state, gapless)
     if not eligible_shapes:
@@ -2350,9 +2349,9 @@ def _unread_qualifier_runs(
     "ODA" alone, so "multilateral" is unread there. Every span of the shape's reading
     counts as read, a measure value's included. A term the shape reads none of names no
     code the answer applies in part: "gross national income" is a CRS type of finance and
-    the name of the series a GNI shape measures. A run overlapping a term in `recorded`,
-    such as a phrase the bind model listed as unplaced, is left to that record. A word the
-    series states counts as read (`_series_words`, `_holds_word`): "grant" in "ODA grant
+    the name of the measure on a GNI shape. A run overlapping a term in `recorded`,
+    such as a phrase the bind model listed as unplaced, is left to that record. A word
+    from the measure counts as read (`_series_words`, `_holds_word`): "grant" in "ODA grant
     equivalents", DAC2a aid type 201 "ODA grant" in every system together, is read on the
     grant-equivalent shape and is a run on an amount shape. So does a word the shape's
     datasets state of the rows the part reads (`_dataset_stated_words`): "bilateral" in
@@ -2439,7 +2438,7 @@ def _undeclared_qualifiers(
     five-tuple reports. A shape the index does not include has any code of a code system it
     declares a slot for. A span with a measure value is the measure's to read and is
     left alone, and so is a span inside one of `named`, the names of declared measures the
-    variable names, and that the shape's reading recognizes (`_measure_named_ranges`).
+    variable names, and that the shape's reading recognises (`_measure_named_ranges`).
 
     `own_spans` contains `variable` as read in each shape's vocabulary
     (`qualifier_match.read_by_vocabulary`). A shape also has a term when spans of its
@@ -2653,7 +2652,7 @@ def _rival_held_qualifiers(state: ResolveState) -> tuple[ResolvedQualifier, ...]
     roles or neither does, as election pairs them.
 
     A word counts as read where a span of the shape's reading covers it, a menu choice
-    reads it (`_chosen_ranges`), the series or its datasets state it, as
+    reads it (`_chosen_ranges`), the measure or dataset wording includes it as
     `_unread_qualifier_runs` reads them, or one of those datasets notes it (`_noted_words_read`).
     "bilateral" in "bilateral ODA", DAC1 aid type 1015, is read on a CRS shape, and "ODA" in
     "climate ODA" on ONE Data Climate Finance, which notes that its numbers count other
@@ -2748,7 +2747,8 @@ def _unavailable_qualifiers(state: ResolveState) -> list[ResolvedQualifier]:
     rows contains (`_undeclared_qualifiers`). On a part naming no source they join under
     ``SearchSettings.qualifier_coverage="refuse"`` only, and in log mode
     `_withheld_qualifiers` contains them. A term two checks record keeps the first record,
-    in that order, so a term found only in a rival's rows names the datasets that record it.
+    in that order. For a term found only in a rival's rows, the record names the datasets
+    that contain it.
     """
     if not _names_source(state):
         if settings().qualifier_coverage != "refuse":
@@ -3492,7 +3492,7 @@ def _force_qualifier_bindings(
     value for one code and a set for several, and return the bindings with the properties
     so replaced.
 
-    "refugee costs in donor countries ODA" binds DAC1's in-provider refugee costs, which nest
+    `"refugee costs in donor countries ODA"` binds DAC1's in-provider refugee costs, which nest
     under ODA, in either word order. A property whose matches leave each other unresolved
     keeps the model's binding, which the qualifier dispositions then judge. A menu choice
     combines as a match at its phrase, so "population policies and reproductive health"
@@ -3817,7 +3817,7 @@ def _ratio_words(shape: ShapeDraft) -> frozenset[str]:
 
 
 def _series_words(shape: ShapeDraft) -> frozenset[str]:
-    """The casefolded words the series `shape` measures states: its population type name,
+    """The casefolded words of `shape`'s measure: its population type name,
     each camelCase word of one of its five dcids ("grant" and "equivalent" of the measured
     property `grantEquivalent`), and its ratio words (`_ratio_words`)."""
     words = set(_casefolded_words(shape.pop_type_name or "")) | _ratio_words(shape)
@@ -3845,7 +3845,7 @@ def _conversational_words(
     elected shape by default, already states: a function word (`FUNCTION_WORDS`), an
     amount word (`AMOUNT_WORDS`: "spending", "flows"), a word naming data itself
     (`DATA_WORDS`: "data" in "health data"), a flow verb (`FLOW_VERBS`:
-    "received" in "net ODA received by Kenya"), a word the series states
+    "received" in "net ODA received by Kenya"), a word from the measure
     (`_series_words`: "financial", "flow", "amount", and on a shape with a denominator a
     ratio word or a word of the denominator's noun), a word present in every label of the
     datasets the part answers from, a word those datasets state of the rows the part reads
@@ -4074,8 +4074,8 @@ def _candidate_menus(state: ResolveState, shape: ShapeDraft) -> tuple[CandidateM
     cannot answer from it (`_binding_elsewhere`): "culture" in "culture ODA" is purpose
     16066, which appears only in IATI rows, and with IATI left unasked a CRS shape keeps its
     menu for "culture". "imputed" in "imputed education aid" is DAC2a aid type 106, which
-    the imputed multilateral shape binds, so the menu offers no "imputed student
-    cost" for a CRS shape, and "multilateral" in "multilateral ODA", DAC1 aid type 2000, stays an
+    the imputed multilateral shape binds. This excludes "imputed student
+    cost" from the CRS menu. "multilateral" in "multilateral ODA", DAC1 aid type 2000, stays an
     unavailable term on a part naming the CRS. "ODA loans" is DAC2a aid type 218, and
     with no recalled shape matching it, "loans" retains its menu, which offers type of
     finance 420. "population", type of finance 4, binds on no shape and keeps its menu.
@@ -4097,10 +4097,10 @@ def _candidate_menus(state: ResolveState, shape: ShapeDraft) -> tuple[CandidateM
 
     A shape the query's places do not bind to (`placed_roles` refuses) has no menu. It
     refuses whatever the model binds on it, and a menu would lift it in the model's
-    election: on "how much do African countries spend on their own health care?" the CRS
+    election: on `"how much do African countries spend on their own health care?"` the CRS
     flow shape, which takes "African countries" in no role, would offer "general
     government and civil society support" for "domestic general government health", and
-    the model would elect it over the expenditure series that answers.
+    the model would elect it over the expenditure measure that answers.
     """
     if isinstance(placed_roles(state, shape).assignment, str):
         return ()
@@ -4366,11 +4366,11 @@ def _coverage_records(
     (`_uncarried_measure_words`), is unread, and its record identifies the value too:
     "mobilised" in "private sector investment mobilised" on an amount shape names the
     amount mobilised, and so does "mobilised" beside ODA in "health ODA mobilised". The
-    readers only nominate the run's other words, and the binder
-    rates how likely the shape's series states each (`ResolveState.stated_word_ratings`).
+    readers only nominate the run's other words. The binder rates how likely each word
+    is to describe the shape's measure (`ResolveState.stated_word_ratings`).
     Each stretch of unread words is a record, ``unbound`` naming the measure values its
     words name, else ``no_vocabulary`` naming none: "refugee" in "refugee population" on
-    the count of all persons, "tax" in "tax revenue as a percent of GDP" on total revenue,
+    the count of all persons, "tax" in `"tax revenue as a percent of GDP"` on total revenue,
     each rated below `SearchSettings.stated_word_bar`. A word it rates at the bar or
     above, or does not rate, is read. Either way a record refuses the part, and the
     reading it found is its flagged match. A shape none of whose members has a name states
@@ -4381,21 +4381,22 @@ def _coverage_records(
     values), the terms in `recorded`, a phrase a menu choice reads among them
     (`_model_records`), the words naming a value represented by a shape on the menu, which each
     answer is judged on instead (`value_requirements`), the part's entity texts and the
-    spans of their door roles ("German" for Germany as origin), its operation phrases, its unit text, the series code it names (`ResolveState.source_code`),
+    spans of their door roles ("German" for Germany as origin), its operation phrases,
+    its unit text, the publisher code it names (`ResolveState.source_code`),
     a date phrase (`time_bind.parse_time_text`), the words `_conversational_words`
     accepts ("total" among them), the words of the label and synonyms of each code the
     final bindings apply that no span of the reading and no menu choice names
     (`_unnamed_bound_code_words`), so "private" in "private grants" is read when the
     answer binds flow type 30, "private development finance", the words naming the
     shape's measure in the names of the members the read served (`_member_measure_words`),
-    so "refugees" is read on a series named "Refugee population", on a shape measuring a
+    so "refugees" is read on a variable named "Refugee population", on a shape measuring a
     count (`shape.measures_count`) the nouns for what it counts (`COUNT_WORDS`), so
     "number" is read on "Refugees, by host country", on one counting persons
     (`shape.counts_persons`) the nouns for people (`PERSON_WORDS`), so "population" is read
     on "Number of refugees, by host country" and "people" is left for the binder on a
     count of households, and a noun naming a role on an axis the shape declares
     (`role_text.role_axis_for_text`), so "creditors" is read on debt by creditor. The form
-    wording (`_form_ranges`: "rate", "share", "percent", "per capita") and the question's
+    wording (`_form_ranges`: "rate", "share", `"percent"`, "per capita") and the question's
     words for the denominator the quantity read names (`NamedDenominator.base_words`) are
     read, since the materialise gate requires the elected shape to meet both
     (`quantity.serves_quantity`) and states a denominator it cannot verify
@@ -4434,7 +4435,7 @@ def _coverage_reading(
     the name of the reader that reads it (`_Reading.verdicts`), else, in a run beside no
     code span on a shape with a named member, for a word naming no measure value the
     answer lacks (`_uncarried_measure_words`), ``"stated"`` when the binder rates the
-    shape's series stating it at `SearchSettings.stated_word_bar` or above
+    word's fit with the measure at `SearchSettings.stated_word_bar` or above
     (`ResolveState.stated_word_ratings`), ``"unrated"`` when it gives the word no rating,
     which counts as stated, and ``"unread"`` when it rates it below, else ``"unread"``."""
     index = get_index()
@@ -4653,7 +4654,7 @@ def _resolved_name_words(state: ResolveState, index: CodeIndex) -> tuple[str, ..
     resolved (`ResolveState.place_sets`) and of the request's words for it, that no
     qualifier or measure vocabulary reads (`_vocabulary_reads`). The variable can name the
     entity by one of them ("Gates funding" beside "Bill & Melinda Gates Foundation"), which
-    then reads as the entity, and no rating asks whether the series states it. A word a
+    then reads as the entity without a rating for its fit with the measure. A word a
     vocabulary reads can state a separate restriction wherever it appears ("women" beside
     "UN Women", "malaria" beside the Global Fund, "climate" beside the Green Climate Fund),
     so it stays rated outside the entity's text."""
@@ -4732,7 +4733,7 @@ def _free_readers(
     bind's reply, on `shape`: the spans `spans` of its reading, the part's entity
     texts, the spans of their door roles and the ranges naming a party the part binds
     (`ResolveState.party_alias_spans`), its operation phrases, its unit text, the
-    series code it names, the form wording (`_form_ranges`), the question's words for the
+    publisher code it names, the form wording (`_form_ranges`), the question's words for the
     denominator the quantity read names, the words `_conversational_words` accepts for
     `shape`, on a shape measuring a count (`shape.measures_count`) the nouns for what it
     counts (`COUNT_WORDS`) and, on one counting persons (`shape.counts_persons`), the nouns
@@ -4799,10 +4800,9 @@ def _measure_reader(words: AbstractSet[str]) -> Callable[[str], bool]:
     """Whether a casefolded word is one of the folded name words `words`
     (`_member_measure_words`), folded as the code index folds words (`fold_word`), or a
     hyphenated word each of whose parts is. Only equal folded words read each other, so
-    "literacy" stays unread on a series named "Population: Literate", and "coefficient" on
-    one named "Gini index", and the binder rates each (`_coverage_reading`):
-    a reader that reads too much hides a restriction the series drops, and one that reads
-    too little costs a rating."""
+    "literacy" stays unread on a variable named "Population: Literate", and "coefficient" on
+    one named "Gini index". The binder rates both (`_coverage_reading`). This avoids
+    treating a restriction as satisfied by a variable whose name is only similar."""
 
     def measure(word: str) -> bool:
         return fold_word(word) in words or (
@@ -4896,7 +4896,7 @@ def _coverage_terms(state: ResolveState) -> tuple[ResolvedQualifier, ...]:
 def _form_ranges(variable: str, tokens: Sequence[Token]) -> list[tuple[int, int]]:
     """The character ranges of the form wording in `variable`, whose tokens are `tokens`:
     each word that names only a form (`quantity.names_only_form`: "rate", "share",
-    "percent", "capita", "density"), and each numbered per-head base
+    `"percent"`, "capita", "density"), and each numbered per-head base
     (`PER_HEAD_RATE_BASE_RE`: "per 100,000 people")."""
     ranges = [
         (token.start, token.end)
@@ -4990,12 +4990,12 @@ def value_requirements(
     whatever the bind model lists as unplaced. Its term is the ``no_vocabulary`` record a
     refusal names on an answer whose shape has no slot for the value
     (`requirements._value_term`), and it departs `measure_not_applied` under the request's
-    words. A value whose label appears among the series words for the shape (`_series_words`), and
+    words. A value whose label is part of the shape's measure wording (`_series_words`), and
     which every member of that shape's whole family contains (`_family_constraints`), names
     the shape's measure and restricts nothing: Skill Literacy, the one skill of the UN
-    "Youth/adult literacy rate", names no value of "literacy rate", which a series
+    "Youth/adult literacy rate", names no value of "literacy rate", which a variable
     measuring the literate share answers. A value the family splits on restricts it even
-    where its series states the label, as "In extreme poverty" on the ECLAC "Population
+    when the measure wording includes the label, as "In extreme poverty" on the ECLAC "Population
     living in extreme poverty and poverty", whose members also include In poverty, and so does
     a value of a shape whose whole family no source lists, since its recalled sample can
     show one value of a split.
@@ -5122,7 +5122,7 @@ def _family_constraints(shape: ShapeDraft) -> list[dict[str, str]] | None:
     may answer from, or the full family the catalogue provides for the shape
     (`held_family_exact`), both read by `five_tuple_member_facts`, else the origin
     catalogue's UN tables,
-    which have every admitted member of a UN series (`Catalogue.un_series_members`) with
+    which have every admitted variable for a UN population type (`Catalogue.un_series_members`) with
     all its arcs, narrowed to the shape's five-tuple. A recalled sample is no source."""
     if shape.sv_arc_facts_complete:
         return [read_constraints(arcs) for arcs in (shape.sv_arc_facts or {}).values()]
@@ -5165,17 +5165,17 @@ def judge_value_requirements(
     answer applies that set by membership, or where a broad reading applies it as below. Members
     including health alone apply health of "health and education" and not education. These are judged
     by values alone: a word of a member's name states none of them. Any other requirement is also
-    met by a run every word of which its series states (`_series_words`), as a Student population
+    met when every word in the run comes from the measure (`_series_words`), as a Student population
     states "student", or each selected member's name includes, as in "Infant Mortality Rate", the name of
     `Count_Death_0Years_AsFractionOf_Count_BirthEvent_LiveBirth`, includes "infant" though the member
     binds age 0 and not the age group Infant. A run overlapping a code term of a system `shape`
     the `shape_vocabulary` of `shape` assigns to code readers. Any other run is unmet: "female" when the
     answering literacy rate has no gender slot. A word the answer's datasets state of the rows the
     part reads (`_dataset_stated_words`) is stated too: "bilateral", the creditor type of a debt
-    series on the menu, is met by a CRS answer. A broad reading that fired on the part
+    measure on the menu, is met by a CRS answer. A broad reading that fired on the part
     (`SlotDefaultDisclosure.reading`) applies its narrow value wherever the bindings have its
-    broader one: "publicly guaranteed" is applied by public and publicly guaranteed debt, which the
-    part's note says it read. A resubmit does not give any `state` and reads none.
+    broader one: "publicly guaranteed" is applied by public and publicly guaranteed debt,
+    which the part names in its note. Resubmit has no `state` and skips these readings.
     """
     if not requirements:
         return ()
@@ -5223,7 +5223,7 @@ def judge_value_requirements(
 
     @functools.cache
     def stated_words() -> tuple[frozenset[str], list[frozenset[str]]]:
-        # The words the series and its datasets state, and each selected member's name.
+        # Words from the measure and its datasets, and words from each selected member's name.
         return (
             _series_words(shape) | _dataset_stated_words(shape, get_index(), state),
             [_casefolded_words(read_name(arcs, dcid) or "") for dcid, arcs in selected.items()],
@@ -5863,13 +5863,13 @@ def _asks_unplaced_split(
     """Whether the part asks a breakdown the house move's ``split|P`` questions judge
     (`_judge_move`): a breakdown phrase of the part (`_asked_breakdown_words`) whose words
     name no flow role and no slot `added`, the house rule's table, keys by. A phrase whose
-    nouns all name a role or a place ("by donor", "for each donor", "by recipient
+    nouns all name a role or a place (`"by donor"`, `"for each donor"`, "by recipient
     country", `role_text.names_flow_parties`) asks one value per party, which no slot
     represents. A phrase naming a slot of `added` more than any other slot of `pick` and `added`
     (`_breakdown_property`) asks a split that table gives, so "which sectors got the most
     aid" asks none of a move to the CRS, whose purpose slot it names, and asks one of a
     move from the CRS to DAC2a. A phrase naming no slot, or two alike, is unplaced and
-    asks. "ODA to Kenya by donor in 2022" and "Korea's top donors" ask none, so the move
+    asks. `"ODA to Kenya by donor in 2022"` and `"Korea's top donors"` ask none, so the move
     asks only the ``narrow|P`` questions and no wording of the tables' descriptions
     reaches a split."""
     held = _slot_properties(added)
@@ -6009,7 +6009,7 @@ def _has_word(word: str, words: AbstractSet[str]) -> bool:
 
 
 def _only_code(state: ResolveState) -> SeriesCodeMembers | None:
-    """The part's series code (`ResolveState.source_code`) when its variable text writes
+    """The part's publisher code (`ResolveState.source_code`) when its variable text writes
     nothing beside the code (`source_code.names_only_code`), else None."""
     code = state.source_code
     if code is None or not names_only_code(state.variable, code.code):
@@ -6019,7 +6019,7 @@ def _only_code(state: ResolveState) -> SeriesCodeMembers | None:
 
 def _pins_on_code(state: ResolveState, admissible: Sequence[ShapeDraft]) -> bool:
     """Whether the part is code-pinned (`ResolveState.code_pinned`): its variable text writes
-    only its series code (`_only_code`), `admissible`, the shapes the measure and role
+    only its publisher code (`_only_code`), `admissible`, the shapes the measure and role
     rules admit before the quantity read, is one shape, the part drops no qualifier
     phrase (`BindRequest.dropped_qualifier_phrases`), which Jev reads in the bind, and the
     raw-text query does not leave any stretch unclaimed (`ResolveState.unclaimed`), since Jev reads
@@ -6039,7 +6039,7 @@ def _pins_on_code(state: ResolveState, admissible: Sequence[ShapeDraft]) -> bool
 
 def _bind_variable(state: ResolveState, shapes: Sequence[ShapeDraft]) -> str:
     """The variable phrase the bind model reads: the part's phrase, or the graph name of its
-    series code's statistical variables when the code is all the part's variable text writes
+    publisher code's statistical variables when the code is all the part's variable text writes
     (`ResolveState.source_code`), so the model reads the measure in place of an opaque code.
     The name is that of the code member declaring the fewest roles among `shapes`, the
     code's aggregate: the admissible shapes for the quantity read, which runs before the
@@ -6448,7 +6448,7 @@ def _logged_verdicts(state: ResolveState) -> list[dict[str, str]]:
 async def _bind_on_code(
     state: ResolveState, request: BindRequest, *, policies: _HousePolicyStep
 ) -> tuple[BindResult, dict | None]:
-    """`request` bound on its series code alone (`code_pinned.code_pinned_bind`), with no
+    """`request` bound on its publisher code alone (`code_pinned.code_pinned_bind`), with no
     model call and so no usage. A code-pinned bind that raises before the house policies run
     (`policies`) is logged at ERROR and the part's binder answers `request`
     (`ResolveState.binder`), as `FallbackBinder.bind` answers a raising Jev call from its
@@ -6958,9 +6958,9 @@ async def _house_dataset_step(
 
     Every candidate passes one chain, the first that does standing (`_standing`): the
     prune keeps it beside S (`_kept_beside`), with data at the part's places; it has the
-    values drafted on S on the slots it keys by (`election.holds_values_on_its_slots`).
-    and it has a series at the part's places once the bindings it would answer with
-    apply (`_serves_moved_reading`). So "other official flows from Germany to Brazil",
+    values drafted on S on the slots it keys by (`election.holds_values_on_its_slots`),
+    and it has data at the part's places under the bindings it would use
+    (`_serves_moved_reading`). So "other official flows from Germany to Brazil",
     whose words DAC2a's codes do not read, keeps the CRS, and so does "ODA from France to
     Kenya" where DAC2a has that pair only on an aid type other than the total ODA "ODA"
     reads. The part's texts are read in D's vocabulary as the prune reads a menu shape's
@@ -7094,14 +7094,14 @@ def _standing(
     beside `seat`'s shape, read in its vocabulary (`_HouseCandidate`): one the prune
     keeps beside it (`_kept_beside`) that has what `bindings`, drafted on the election,
     take from the phrase on the slots it keys by (`election.holds_values_on_its_slots`),
-    and that has a series at the part's places once the bindings it would answer with
-    apply (`_serves_moved_reading`), and the part's texts read in the
+    and that has data at the part's places under the bindings it would use
+    (`_serves_moved_reading`), and the part's texts read in the
     candidates' vocabularies (`_menu_reading`). None for both when there are no
     candidates, and no candidate when none stands (`_house_dataset_step`).
 
-    A series missing at the part's places and years sets a candidate below the seat only
-    where the seat has one there (`_beside_the_seat`): "ODA to Kenya in 2026", which
-    neither the CRS nor DAC2a has published, moves to DAC2a as "aid to Kenya in 2026"
+    When the seat is known to lack data at the part's places and years, treat a negative
+    result for a candidate as unknown (`_beside_the_seat`). So "ODA to Kenya in 2026",
+    which neither the CRS nor DAC2a has published, moves to DAC2a as "aid to Kenya in 2026"
     elects it, and refuses on its year."""
     if not candidates:
         return None, None
@@ -7129,13 +7129,10 @@ def _serves_moved_reading(
     candidate: _HouseCandidate,
     bindings: Sequence[SlotBindingDraft],
 ) -> bool:
-    """Whether `candidate`'s shape can answer the part at its places once the move from
-    `pick` takes it, read on the bindings it would answer with (`_moved_bindings`): False
-    where the coverage has no series there on the members those bindings keep, and where
-    it has the family's series there only on members they exclude and none of those
-    they keep. "ODA from France to Kenya" keeps the CRS where DAC2a has that pair only
-    on an aid type other than the total ODA "ODA" binds. True where the coverage cannot
-    tell, as for a shape that names no place."""
+    """Read coverage with the candidate's move bindings (`_moved_bindings`). If that
+    coverage is unknown, reject the candidate only when its broader shape has data at the
+    requested places. "ODA from France to Kenya" keeps the CRS where DAC2a has that pair
+    only on an aid type other than the total ODA "ODA" binds."""
     bound = at_places(candidate.shape, bindings=_moved_bindings(pick, candidate, bindings))
     if bound is None:
         return at_places(candidate.shape) is not True
@@ -7390,9 +7387,8 @@ async def _derive_held_house_shapes(
 
 
 def _beside_the_seat(at_places: SeriesReader, pick: ShapeDraft) -> SeriesReader:
-    """`at_places`, which finds no series for `pick`, the seat's shape,
-    and no series at the part's places and years either: there the coverage cannot tell the
-    seat's table from the house rule's."""
+    """Return `at_places`. If it confirms `pick` lacks data at the part's places and
+    years, treat a negative result for a candidate there as unknown too."""
     if at_places(pick) is not False:
         return at_places
 
@@ -7416,8 +7412,8 @@ def _kept_beside(
     at_places: SeriesReader,
 ) -> tuple[ShapeDraft, ...]:
     """The shapes of `beside`, the house rule's dataset's, in the menu's rank, that the
-    prune's per-shape chain keeps beside `pick` and that have a series at the part's places
-    where `at_places` reads one (`_beside_the_seat`). The chain is the prune's: the
+    prune's per-shape chain keeps beside `pick`. Keep shapes with data at the part's places
+    where `at_places` can tell (`_beside_the_seat`). The chain is the prune's: the
     measure and role rules (`judge_measure_and_roles`), the codes the part pins in each
     shape's vocabulary (`judge_pinned_parts`, read from `query` where the prune read none),
     the open and undirected axes (`without_open_axis_gaps`, `on_undirected_axis`), then the
@@ -7918,11 +7914,11 @@ def _named_value_bindings(shape: ShapeDraft, variable: str) -> list[SlotBindingD
     which "greenhouse gas" names. The members are the shape's population
     (`shape_population_arcs`), its family when represented. A label a member includes in
     its name (`_member_names`) without containing the value identifies the measure there, and no
-    value: "infant" in "infant mortality rate" is the name of the series of deaths under
+    value: "infant" in "infant mortality rate" names a measure of deaths under
     one year, which no ``ageGroupClassification`` of Infant selects. Skip values shared by
     every member because they do not narrow the population. The measure election binds slots
-    on measure axes (`MeasureIndex.axes`). Return no bindings when no member matches them together,
-    since a binding absent from every member selects nothing."""
+    on measure axes (`MeasureIndex.axes`). Return an empty list if no member matches all
+    bindings together."""
     labels = shape.value_labels or {}
     population = shape_population_arcs(shape)
     names = _member_names(shape)

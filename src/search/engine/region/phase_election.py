@@ -172,9 +172,9 @@ async def _phase_settle(state: ResolveState) -> RegionResult | None:
     The election's binding pipeline settles the drafts on that shape, writing nothing
     (`settle_shape`): vetting settles the reply and names the dataset the part is served
     from, and binding repair applies the domain rules and settles the bindings under the
-    query's places. `_install` then puts what they settled on the state, in the order the
-    stages run. Place binding reads the result. The held families of the bind menu, the
-    elected shape's among them, are read first, off the event loop (`read_held_families`).
+    query's places. `_install` records the results in stage order for place binding.
+    Before vetting, read the bind menu's catalogue families off the event loop
+    (`read_held_families`).
 
     The part as it stands on entry is kept (`ResolveState.pre_election`), and the elected
     shape settles on it, as every alternate does, so no install reaches what a settling
@@ -184,10 +184,10 @@ async def _phase_settle(state: ResolveState) -> RegionResult | None:
     whether the request's words for the part's tables name the settled shape, once it is
     installed and whether or not the install refuses the part
     (`ResolveState.settled_measure_unnamed`), and the part goes on answering either way.
-    "Kenya census" names no population count, which the binder elected as the closest
-    measure it holds, and the entry door decides whether the request answers as the Kenya
-    Census catalogue or the part's answer stands (`raw_text._answers_as_catalogue`).
-    The leg's held `frame` and `shape` events wait for the part's final result
+    "Kenya census" names no population count. The binder can elect that count as the closest
+    measure, and the entry door chooses between the Kenya Census catalogue and the part's
+    answer (`raw_text._answers_as_catalogue`).
+    Buffered `frame` and `shape` events wait for the part's final result
     (`fanout._stream_one_variable`), which records whether the words name a measure it
     rests on (`elected_measure_unnamed`).
     """
@@ -278,7 +278,7 @@ class SettledShape:
     # The reply's bindings with the dataset `served` names bound on the source
     # (`with_named_source`): the bindings binding repair starts from.
     bindings: list[SlotBindingDraft]
-    # The codes the reply's bindings bind that no table of a source-scoped part holds
+    # The codes the reply's bindings bind that no table of a source-scoped part includes
     # (`_unheld_bound_codes`). The part refuses ``qualifier_not_bound`` on them, and binding
     # repair does not run.
     unheld: tuple[ResolvedQualifier, ...] = ()
@@ -290,10 +290,12 @@ class SettledShape:
 
     @property
     def refusal(self) -> Literal["unheld_codes", "asked_in_full", "not_served"] | None:
-        """Why the part refuses under these bindings: a code no table of its scope holds
-        (`unheld`), a slot asked for in full that a series code's statistical variables have one value on
-        (`_RepairedBindings.asked_in_full`), or no table serving the settled bindings
-        (`_SettledBindings.served`). None for bindings a table serves."""
+        """Return the reason for refusal, if any.
+
+        A code may be absent from every table in scope (`unheld`), the variables for the
+        publisher code may fix a slot requested in full to one value
+        (`_RepairedBindings.asked_in_full`), or no table may serve the settled bindings
+        (`_SettledBindings.served`)."""
         if self.unheld:
             return "unheld_codes"
         assert self.repair is not None  # `settle_shape` repairs every shape vetting admits
@@ -361,8 +363,8 @@ def binding_provenance(
     declared default, which replaces a broader value the question does not name, and the
     query's codes, which replace the reply's. So the first rule that bound a slot, read from
     the last stage back, names it: the role-key stage (`_SettledBindings.authored`), a
-    declared default, a left-out stretch, a family's or series code's shared values, the
-    query's codes, a sole option, a stray draft, else the reply."""
+    declared default, a left-out stretch, values shared by the family or the variables
+    for the publisher code, the query's codes, a sole option, a stray draft, or the reply."""
     repair = settled.repair
     if repair is None or repair.settled is None:
         return {}
@@ -416,8 +418,9 @@ def settle_shape(
     refusal they give, read from `state` with nothing written to it.
 
     Vetting settles the drafts on the shape and names the dataset the part is served from
-    under them (`_settle_vetted`). Binding repair then binds the shared and series-code
-    values, applies the query rules and settles the bindings under the query's places
+    under them (`_settle_vetted`). Binding repair binds values shared by the family or
+    the variables for the publisher code, applies the query rules and settles the
+    bindings under the query's places
     (`_settle_repair`). `assign_places` assigns the query's places to a shape without
     writing to it (`place_roles.placed_roles`). It runs on `shape` for the role keys the
     served dataset is named under, and on the served shape for the places binding repair
@@ -429,8 +432,8 @@ def settle_shape(
 
     `engine_authored_properties` are the properties an engine rule bound, which trigger no
     declared default (`QueryRuleFacts.engine_authored_properties`): the part's measure
-    election (`ResolveState.measure_elected_properties`) when not given. The one read is
-    the held codes of a shape, read once and kept (`ResolveState.held_codes_of`).
+    election (`ResolveState.measure_elected_properties`) when not given. The state caches
+    the code matcher for each shape (`ResolveState.held_codes_of`).
     """
     vetted = _settle_vetted(state, shape, drafts, assign_places)
     if vetted.unheld:
@@ -1584,12 +1587,12 @@ class _RepairedBindings:
     """What binding repair settles on the vetted bindings of the elected shape
     (`_settle_repair`), for `_install_repaired` to put on the state."""
 
-    # The bindings once the shared and series-code values bind, with the claims a recall
-    # sample alone backs back on their slots, which a series-code refusal flags.
+    # Bindings after applying values shared by the family or publisher code's variables.
+    # Restore claims backed only by the recall sample so a code refusal can flag them.
     member_bindings: list[SlotBindingDraft]
-    # Whether a slot the query asked to see in full has one value across the series
-    # code's statistical variables. The part then refuses ``variable_not_resolved``, and nothing below
-    # is settled.
+    # True if the variables for the publisher code share one value for a slot requested
+    # in full. The part then refuses with ``variable_not_resolved`` before settling the
+    # remaining fields.
     asked_in_full: bool = False
     # Each left-out stretch that bound a value as its phrase, property and value
     # (`apply_named_exclusions`).

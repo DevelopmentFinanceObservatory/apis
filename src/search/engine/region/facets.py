@@ -146,18 +146,18 @@ def _resolved_facets(
     currency_of: Callable[[str], str | None] | None = None,
     unit_prices: FacetPrices = (None, None),
 ) -> dict[str, ResolvedFacet]:
-    """Aggregate per-series facets into `Spec.resolved.facets`.
+    """Aggregate the served observation groups' facets into `Spec.resolved.facets`.
 
-    An axis is omitted when no series includes it. A shared ref on every series yields
-    `ref` with the first-seen series' label, source, and Data Commons, and on the provenance
-    axis the account its datasets declare (`code_index.composites.provenance_account`).
-    Differing refs or a missing value on any series yield `selection="per_series"` without a
-    ref or label, with `refs` on the unit axis listing the distinct units in series order. `bound_axes` supplies each axis's
-    basis. Unbound axes use `fallback`. `request_basis` is copied to the unit axis only, and
-    a shared unit takes its ISO 4217 code from `currency_of` (`unit.refs.unit_currency`).
-    The unit axis states `unit_prices`, the price bases its series are in
-    (`ResolvedFacet.prices`) and those the data states (`ResolvedFacet.stated_prices`),
-    read per served series by `_facet_prices`. Keys follow `FacetAxis` order.
+    Omit an axis absent from every group. If every group has the same ref, report it with
+    the first group's label, source and Data Commons metadata. A shared provenance also
+    reports the datasets' account (`code_index.composites.provenance_account`). Different
+    refs or a group missing the axis give `selection="per_series"`, with neither ref nor
+    label. On the unit axis, `refs` then lists distinct units in first-seen order.
+
+    Use `bound_axes` for each axis's basis, defaulting to `fallback`. Copy `request_basis`
+    only to the unit axis, and use `currency_of` for a shared unit's ISO 4217 code. On
+    that axis, `unit_prices` supplies `prices` and `stated_prices` from `_facet_prices`.
+    Return keys in `FacetAxis` order.
     """
     result: dict[str, ResolvedFacet] = {}
     for axis in get_args(FacetAxis):
@@ -174,9 +174,7 @@ def _resolved_facets(
         axis_request_basis = dict(request_basis) if axis == "unit" and request_basis else None
         every_series = n_with_axis == len(series_facet_maps)
         prices, stated_prices = unit_prices if axis == "unit" else (None, None)
-        # A included series lacking this axis entirely (n_with_axis short of
-        # every series) forces the heterogeneous per_series branch below,
-        # the same way a genuine second distinct ref would.
+        # A group missing this axis forces the same `per_series` selection as distinct refs.
         if len(distinct) == 1 and every_series:
             shared = next(iter(distinct.values()))
             result[axis] = ResolvedFacet(
@@ -220,15 +218,12 @@ def _facet_prices(
     prices_of: Callable[[str, str | None], UnitPrices | Literal["unread"] | None] | None,
     requested: PricesKind | None,
 ) -> FacetPrices:
-    """The price bases a unit axis states (`ResolvedFacet.prices`) and the ones among them
-    the data states (`ResolvedFacet.stated_prices`), current before constant, over
-    `served`, each served series' unit and its `StatVar`'s `measurementQualifier`:
-    `requested`, a converting unit request's prices, which the request states, else each
-    series' `prices_of` read of its unit under its qualifier, so one unit under statistical variables
-    in both bases states both. A basis is stated where every series in it states it. Both
-    None where `prices_of` is missing or, with no request, some series has no unit or
-    a unit's currency read failed (`unit.refs.PRICES_UNREAD`), since whether it is money
-    is then unknown."""
+    """Return `prices` and `stated_prices`, current before constant. A converting request
+    supplies both directly. Otherwise call `prices_of` for each served unit and its
+    variable's `measurementQualifier`, so the same unit can contribute both bases.
+    Include a basis in `stated_prices` only if none of its groups inferred it.
+    Without a request, return `None` for both if `prices_of` is unavailable, a group has
+    no unit, or a currency lookup failed (`unit.refs.PRICES_UNREAD`)."""
     if requested is not None:
         return [requested], [requested]
     if prices_of is None or any(unit is None for unit, _ in served):
@@ -253,9 +248,9 @@ def _served_units(
     qualifier: str | None,
     member_facts: Mapping[str, MemberFacts] | None,
 ) -> list[tuple[str | None, str | None]]:
-    """Each series `plan` serves as its unit and its `StatVar`'s `measurementQualifier`
-    (`_member_qualifier`): in bulk each `StatVar` under each facet the group's selection
-    serves it (`BulkPlan.served_facets`), else each served series' lead facet."""
+    """Return units and their variables' `measurementQualifier` (`_member_qualifier`).
+    For bulk reads use each served variable and selected facet (`BulkPlan.served_facets`).
+    For pair reads use the lead facet of each served observation group."""
     if plan is None:
         return []
     if isinstance(plan, BulkPlan):
@@ -310,8 +305,7 @@ def _requested_unit_ref(unit_request: IdentityUnitRequest) -> str | None:
 
 def answer_facet_dcids(plan: ReadPlan | None, unit_request: IdentityUnitRequest | None) -> set[str]:
     """The method and unit refs `answer_facets` labels: those of the facets `plan` serves,
-    and with `unit_request` the currency it converts to. Grounding adds them to its one label
-    batch, so `answer_facets` does not make any request of its own."""
+    and with `unit_request` the target currency. Grounding fetches the labels in one batch."""
     dcids = {
         ref
         for facet in series_facets(plan)
@@ -349,26 +343,20 @@ def answer_facets(
     qualifier: str | None = None,
     member_facts: Mapping[str, MemberFacts] | None = None,
 ) -> dict[str, ResolvedFacet]:
-    """`Spec.resolved.facets` for an answer: the facets its read plan serves, aggregated
-    across its series (`_resolved_facets`). Every answer builds them here at grounding, on a
-    first answer and on a resubmit, whether or not its preview is read, so the preview
-    setting never changes them.
+    """Build `Spec.resolved.facets` from the served plan (`_resolved_facets`) on first
+    answers and resubmits, independently of preview dispatch.
 
-    `unit_request` is the request a preview converts per elected unit
-    (`observations.fetch._fetch_pair_observations`'s elected mode), None otherwise. Its
-    series report the currency it converts to (`currency_unit_ref`), which a natively
-    served series already includes, and no unit for a role currency. Labels come from
-    `labels`, the grounding batch `answer_facet_dcids` fills, and provenance from the origin
-    catalogue first (`_bulk_candidate_facet_map`). A converted currency the batch did not
-    label takes its display name (`_currency_label`). A unit served by every series takes
-    the ISO 4217 code `currency_of` (`unit.refs.unit_currency`) names for it. An axis whose
-    declared default every series serves (`ReadPlan.declared_defaults`) and that
-    `bound_axes` leaves out takes the basis `declared_default`. The unit axis states its
-    price bases and those the data states (`_facet_prices`): `unit_request`'s prices, else
-    each served series' unit read by `prices_of` (`unit.refs.unit_prices`) under its own
-    `StatVar`'s `measurementQualifier` (`_member_qualifier`: the member's arcs or code index
-    row in `member_facts`, else the code index, else the shape's `qualifier`), unstated
-    with no `prices_of`."""
+    For a converting `unit_request`, report the target `currency_unit_ref`, or omit the
+    unit for a role currency. Use the grounding batch `labels` (`answer_facet_dcids`),
+    preferring origin catalogue metadata for provenance (`_bulk_candidate_facet_map`).
+    If the batch lacks the target currency's label, use its display name (`_currency_label`).
+    Use `currency_of` for a shared unit's ISO 4217 code. If all groups serve an axis's
+    declared default and `bound_axes` omits it, use `declared_default` as its basis.
+
+    `_facet_prices` uses the request's prices for conversions, or `prices_of` for each
+    served unit and variable's `measurementQualifier`. Read the qualifier from member
+    facts, then the code index, then the shape (`_member_qualifier`). Without `prices_of`
+    and without a conversion request, leave price bases unstated."""
     converted = _requested_unit_ref(unit_request) if unit_request is not None else None
     facets = series_facets(plan)
     bound_axes = {**_declared_bases(plan, facets), **bound_axes}
@@ -458,7 +446,7 @@ def cluster_currency(
     stat_vars: Iterable[str], facets_by_sv: Mapping[str, Sequence[Facet]] | None
 ) -> str | None:
     """The currency an answer over `stat_vars` narrows to: that of the one twin cluster
-    holding them all and naming a currency (`equivalent_series.CLUSTER_BY_MEMBER`), when
+    containing them all and naming a currency (`equivalent_series.CLUSTER_BY_MEMBER`), when
     `facets_by_sv` report it beside others. IMF WEO GDP reports national currency beside US
     dollars and is World Bank GDP's twin in US dollars alone, so either serves US dollars
     whatever else is on the menu. None for every other answer."""
@@ -484,10 +472,8 @@ def in_currency(facet: _AxisFacetCandidate, currency: str) -> bool:
 
 @dataclass(frozen=True, slots=True)
 class CurrencyHold:
-    """A unit hold (`origin_catalogue.unit_hold.UnitHold`) keeping the facets of `stat_vars`
-    that report `currency` (`in_currency`): a twin cluster's currency (`cluster_currency`)
-    over the cluster's members, held while the part's answer is read
-    (`phase_place_materialise._cluster_hold`)."""
+    """A `UnitHold` implementation that limits `stat_vars` to facets reporting a twin
+    cluster's `currency` while reading the part (`phase_place_materialise._cluster_hold`)."""
 
     currency: str
     stat_vars: frozenset[str]
@@ -501,12 +487,10 @@ class CurrencyHold:
 
 
 def cluster_currency_filter(mat: Materialised) -> dict[str, FacetAxisFilter] | None:
-    """The unit filter of an answer read with no cluster hold whose statistical variables all belong to
-    one twin cluster naming a currency, when its facets report that currency beside others
-    (`cluster_currency`): it keeps the facets in that currency alone, so the answer serves
-    what its resubmit serves. None for every other answer, and for one read under the
-    cluster's hold, whose facets all report it. A request that binds a unit decides the
-    facets instead, so callers apply this only when none does."""
+    """Limit an answer to its shared twin cluster's currency when its facets report that
+    currency alongside others (`cluster_currency`). This gives the same facets on
+    resubmit. Return `None` if the conditions are absent, including when a read already
+    uses only the cluster currency. Callers apply this if the request has no unit binding."""
     currency = cluster_currency(mat.sv_dcids, mat.facets_by_sv)
     if currency is None:
         return None
@@ -515,7 +499,7 @@ def cluster_currency_filter(mat: Materialised) -> dict[str, FacetAxisFilter] | N
 
 def held_cluster_filter(mat: Materialised, held: str | None) -> dict[str, FacetAxisFilter] | None:
     """The unit filter of an answer whose statistical variables all belong to one twin cluster naming the
-    currency `held`, the one the part's elected read held (`ResolveState.cluster_currency`):
+    currency `held`, the one used by the elected read (`ResolveState.cluster_currency`):
     its facets already report only that currency, so the filter narrows nothing and marks
     the answer as one whose identity binds it (`cluster_currency_binding`). Otherwise the
     answer's cluster filter (`cluster_currency_filter`)."""
@@ -542,13 +526,11 @@ def cluster_currency_binding(facets: Sequence[Facet]) -> IdentityFacetBinding:
 def identity_unit_hold(
     binding: IdentityFacetBinding | None, *, stat_vars: Iterable[str]
 ) -> UnitHold | None:
-    """The unit have every read of an answer over `stat_vars` whose identity binds `binding`
-    as its unit admits their facets under (`origin_catalogue.unit_held_reads`): a literal
-    unit ref, or a set of them, keeps those units (`UnitRefHold`), and the national-currency
-    form keeps each place's facets in the one currency the loaded conversion catalogue
-    names for it (`NationalCurrencyHold`, `ConversionCatalogue.national_currencies`), as a
-    Datasets mint of the binding keeps them. Any other `StatVar` read under the hold keeps
-    every facet. None for any other binding (a null ref, a conversion request) or none.
+    """Build the `UnitHold` for reads of `stat_vars` under an identity's unit `binding`.
+    A literal ref or set of refs limits the units to that selection (`UnitRefHold`). A
+    national-currency binding uses each place's currency from the loaded conversion
+    catalogue (`NationalCurrencyHold`), as a Datasets mint does. Reads of other variables
+    keep every facet. Return `None` for other bindings, including conversion requests.
 
     Raises `FacetBindingUnsupportedError` for the national-currency form on a role other
     than `observationAbout` (`unit_binding_unheld`), and a retryable `EngineInfraError` for
@@ -577,7 +559,7 @@ def unit_binding_unheld(
     binding: IdentityFacetBinding | None,
 ) -> FacetBindingUnsupportedError | None:
     """The refusal of a national-currency unit binding on a role other than
-    `observationAbout`: a hold keeps each place's facets in that place's currency, and a
+    `observationAbout`: the filter keeps each place's facets in that place's currency, and a
     Datasets mint serves the binding at its subject places alone
     (`materialise.national_currency.narrow_to_currencies`). None for any other binding."""
     if (
@@ -599,7 +581,7 @@ def national_currency_unservable(plan: ReadPlan | None) -> FacetBindingUnsupport
     (`materialise.pipeline`): a role-bearing read, one over a default place scope, or one
     resolving to several variables. A mint counts the definition's resolved members before
     any facet narrows them, so a plan reads every member it was built over (`members`),
-    held facets or not. None for a plan the binding serves, or no plan."""
+    even if facet filtering left fewer members. None for a plan the binding serves, or no plan."""
     if plan is None:
         return None
     members = plan.members
@@ -687,7 +669,7 @@ def cited_facets(plan: ReadPlan | None) -> list[Facet]:
 
     Grounding names the sentence's source and `trace.resolved_sources` from them
     (`grounding._ground_answer`), and coverage counts its sources from the same list. A
-    provenance holding data only outside the years read, or one the plan did not elect, is
+    provenance with data only outside the years read, or one the plan did not elect, is
     absent from all three, on a first answer and on a resubmit alike. An answer with no
     plan reads no facet and cites none."""
     return facets_served(plan) if plan is not None else []
@@ -707,8 +689,8 @@ def filter_answer(
     narrowed plan. A unit decision elects a unit only for the members its group serves
     (`elected_units`), so the members with data that it elects none for are left out, and
     the narrowed plan names them (`ReadPlan.leaving_out`). With no filter, or an answer that
-    read no facets, the answer is unchanged. A place the filter leaves without a
-    series serves nothing, and the answer names it (`read_plan.unserved_entities`).
+    read no facets, the answer is unchanged. List any place that loses all observations
+    under the filter (`read_plan.unserved_entities`).
 
     The narrowed plan is marked `ReadPlan.request_filtered` when the axis predicates
     (`FacetAdmission.axes`) leave out a candidate the unit elections admit. A twin cluster's
@@ -750,7 +732,7 @@ def plan_answer(
     """The answer `plan` serves: its coverage stated in `mat`'s form and its headline, built
     from the plan as resolve built them (`coverage.answer_coverage`,
     `coverage.answer_headline`), under the request with its opt-in settled
-    (`settled_opt_in`). The plan has the runs of excluded years its sources hold, read
+    (`settled_opt_in`). The plan lists its sources' excluded year runs, read
     here once for the answer (`with_held_runs`), which every later reader of the plan
     takes (`held_back.plan_runs`). A carrier with no coverage form keeps its coverage
     and headline."""
@@ -767,8 +749,7 @@ def plan_answer(
 
 
 def with_held_runs(plan: ReadPlan, *, coverage_index: CoverageIndex) -> ReadPlan:
-    """`plan` holding the runs of excluded years its sources hold (`ReadPlan.held_runs`),
-    read for it (`held_back.held_runs`)."""
+    """Return `plan` with its sources' excluded year runs (`held_back.held_runs`)."""
     return replace(plan, held_runs=held_runs(plan, coverage_index=coverage_index))
 
 
@@ -781,8 +762,7 @@ def settled_opt_in(
     as its `include`, so its identity includes them, and the plan states them as its range's
     (`read_plan.opted_in`). The plan was read under every kind the request may serve
     (`DateRequest.read`), and a kind the window has no year of serves nothing in it, so
-    its reads stand. Runs are stated whatever the window, so this holds for any window the
-    plan is read over, a narrowed one included. A request that may serve no excluded year,
+    this preserves the read, including for a narrowed window. A request that may serve no excluded year,
     such as a trailing span or `latest`, keeps both as they are. A resubmitted range's
     posted opt-in stands as posted (`DateRequest.posted_opt_in`), which the plan states.
     `plan` has its runs (`with_held_runs`)."""
