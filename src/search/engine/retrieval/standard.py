@@ -118,7 +118,7 @@ class _Family:
         self, shown: str, places: Sequence[str], *, years: PlanYears = None
     ) -> FamilyTotalAbsent | None:
         """Return the fact a result includes when ``shown`` is not the family's total.
-        ``years`` are the years the read plan reads, under which the total held no point."""
+        ``years`` is the read plan's window, in which the total has no point."""
         from search.engine.retrieval.retrieve import FamilyTotalAbsent
 
         if shown in self.totals:
@@ -190,7 +190,7 @@ def holds_broader_reading(
     member whose constraints are unknown or unresolved is no witness. A family that splits
     on a slot the part leaves open has no total (`family_totals`), and each side's
     broadest member is the reading an open `prop` serves there: "net transfers on external
-    debt" beside the series for long-term debt without IMF credit."""
+    debt" beside the variable for long-term debt without IMF credit."""
     readings = absent_readings(get_index())
     part: list[Mapping[str, str]] = []
     for facts in member_facts.values():
@@ -249,8 +249,8 @@ def _elect_family(
 
     Two narrowed answers pass as totals. A family with a single member has that member
     as its total unless its constraints are not known, an unbound one is not resolved, or
-    it narrows a bound property, so a recall sample holding one member narrow only on
-    unbound properties raises nothing. An
+    it narrows a bound property. A recall sample with one member narrow only on unbound
+    properties raises nothing. An
     alternate or re-elected shape binds what the election's pipeline settles the bind reply
     to on its shape, as a fresh election of it does, and leaves every slot that reads
     nothing open (`phase_election.settle_shape`). Beside "education aid" it binds education
@@ -260,7 +260,7 @@ def _elect_family(
     sort first: members with known constraints before unknown ones, then fewer asserted
     unbound properties first, so a recall score never puts a narrower slice ahead of a
     broader member. Recall breaks the remaining ties, by the position of the first member
-    whose unbound assertions include the member's own. A slot that partitions the family,
+    whose unbound assertions include those of the member being ranked. A slot that partitions the family,
     one every member states with two or more values among them, is bound before the part
     resolves when every member recall scored states one value on it
     (`bind_partition_values`).
@@ -356,7 +356,7 @@ def _answering(admitted: _AdmittedStandardMembers, bindings: list[SlotBindingDra
 
 def _serving(family: _Family, member_facts: Mapping[str, MemberFacts]) -> tuple[list[str], bool]:
     """The kept members of `family` an answer can serve, in election order, and whether it
-    serves every one of them holding a point. A family with no total is served as a mint of
+    serves every member with a point. A family with no total is served as a mint of
     its definition serves it: every kept member whose constraints are known, since the mint
     drops the rest. A family with a total, or one whose kept constraints are all unknown,
     answers by its first kept member with data."""
@@ -422,8 +422,8 @@ def _admit_standard_members(
     together exclude every member return ``BoundValuesUnrealisable``, naming each
     member's conflicting bound properties, so the caller can unbind a minimal set
     and resolve again. ``exact`` marks a complete population: the index's family, an
-    exact member set, or a family the catalogue's tables hold whole (`held_family_exact`);
-    capped recall and a held family the graph may extend are floors. Members keep
+    exact member set, or a complete catalogue family (`held_family_exact`). Capped recall
+    and catalogue families the graph could extend give lower bounds. Members keep
     recall order, then index order for members recall did not return. The
     representative, which a result names when no member confirms, is the first
     member in election order among those asserting every bound property
@@ -532,7 +532,7 @@ def _partition_properties(
     member states a value, with two or more values among them. Such members have no total
     over the slot. A slot `bindings` bind to a value, or leave open as `requested_all` (a
     phrase asking for every value), is not open, and neither is one of `operation_slots`,
-    the slots an operation reads, whatever binding it holds."""
+    the slots used by an operation, regardless of binding."""
     closed = (
         bound_values_from_bindings(bindings).keys()
         | {b.property_dcid for b in bindings if b.evidence == "requested_all"}
@@ -553,7 +553,7 @@ def _served_under(
     shape: ShapeDraft, bindings: list[SlotBindingDraft], role_keys: RoleKeys
 ) -> dict[str, MemberFacts]:
     """The members a part over `shape` would serve under `bindings` and `role_keys`, read
-    from the population it holds before any walk settles one. A role-bearing shape serves
+    from the population available before a graph walk. A role-bearing shape serves
     the members a role-bearing answer lists (`role_resolve.role_members_served`) of the
     population `shape_member_facts` gives, the read `_admit_population` makes. Any other
     serves from the family `_admit_standard_members` admits. Empty for a role-bearing
@@ -617,7 +617,7 @@ def bind_named_member_values(
     the one served member the variable phrase names.
 
     Served members that all state a value on an open slot, with two or more values among
-    them, have no total over it (`_partition_properties`), so the answer lists one series
+    them, have no total over it (`_partition_properties`), so the answer lists one observation group
     for each value. A phrase equal to the graph name of exactly one of those members asks
     for that member: "net transfers on external debt" is the name of the member netting
     servicing payments, beside one netting principal repayments. Every such slot then
@@ -637,8 +637,8 @@ def bind_named_member_values(
     (`response_cache_flow.compute_layer2_signals`).
 
     A phrase and a written stretch equal to no served member's name, or to the names of
-    two, bind nothing, and so does a population holding a served member with no name, where
-    one match cannot be told from two. A recalled or held member includes its name in its arcs
+    two, bind nothing. A population with an unnamed served member also binds nothing,
+    since the name could match that member. Recalled and catalogue members include names in their arcs
     (`ArcsMemberFacts`). A code index row includes none. The members are the ones
     `_served_under` reads, and binding a slot can leave a further slot partitioning the
     members still served, so slots bind until none does.
@@ -701,7 +701,7 @@ def bind_partition_values(
     total, and any stand-in answers with one of the slot's values, changing the measure.
     The nominal GDP family's members all state `activitySource` (gross domestic
     production, gross or net value added, net domestic production), and the least narrow
-    of them is a gross value added series. So the part binds such a slot from recall when
+    of them measures gross value added. So the part binds such a slot from recall when
     the evidence is unanimous: every member recall scored (`ShapeDraft.scored_members`)
     that the family admits states the same value on it. For "GDP" the one scored member is
     nominal GDP. The gross value added members are Topic expansions. When the scored
@@ -711,7 +711,7 @@ def bind_partition_values(
     evidence. A slot `bindings` bind, by the model's `mentioned` value among others, or
     leave open as `requested_all` is not open. The family is the one
     `_admit_standard_members` admits under `bindings` and `role_keys`, for a shape whose
-    family the graph walk decides and the catalogue holds (`ShapeDraft.held_family`), so
+    family the graph walk decides and the catalogue lists (`ShapeDraft.held_family`), so
     its members are the family read whole. A recall sample is left alone, since the
     family's total may be a member recall did not return. So are a family the index
     decides, whose declarations read a row's missing property as its aggregate and bind
@@ -748,9 +748,9 @@ def bind_partition_values(
 @dataclass(frozen=True)
 class Keep:
     """The family has a total, or the decision has nothing to read: the identity includes
-    every slot of the shape. `unopened` is set when the slots the request opened do not leave any
-    signature holding them all: the unbound properties outside them that members assert,
-    by which the answer shows the family beside the slots it opened, narrower than asked."""
+    every slot of the shape. If no signature includes all requested open slots, `unopened`
+    lists the other unbound properties asserted by members. The resulting breakdown is narrower
+    than requested."""
 
     unopened: frozenset[str] = frozenset()
 
@@ -760,7 +760,7 @@ class Narrow:
     """The identity includes `properties` and leaves every other what or how slot out, so a
     mint of it serves only the members asserting nothing else. `lone_signature` marks a
     family no bound or opened slot narrowed, whose members break down by one signature
-    and by signatures it holds: the answer is narrower than asked."""
+    and by its subsets. The resulting breakdown is narrower than requested."""
 
     properties: frozenset[str]
     lone_signature: bool = False
@@ -802,12 +802,12 @@ def breakdown_decision(
     member sets beside it. Otherwise, with slots opened as ``requested_all`` (an
     operation's slot, or a breakdown the phrase names), the identity includes the bound and
     opened properties when a member asserts no other (`Narrow`). When none does, the
-    signatures holding every opened slot are `Candidates`, and with no such signature the
+    signatures that include every opened slot are `Candidates`, and with no such signature the
     family keeps every slot, naming the unopened properties its members assert
     (`Keep.unopened`). With nothing opened, members asserting only bound properties
     narrow to those, one signature narrows to it beside them, and several are `Candidates`.
-    A signature another strictly holds is no separate breakdown, with nothing opened or
-    among the signatures holding the opened slots (`_widest`). A member whose
+    Drop a signature strictly contained in another, whether comparing all signatures or
+    only those that include the opened slots (`_widest`). A member whose
     constraints are unknown has no signature, since the mint drops it."""
     if is_role_bearing(shape):
         return Keep()
@@ -851,10 +851,8 @@ def breakdown_decision(
 
 
 def _widest(signatures: Sequence[frozenset[str]]) -> tuple[frozenset[str], ...]:
-    """The `signatures` no other strictly holds, in order. A copy including a signature
-    serves every member asserting no slot outside it, so the copy of a signature another
-    holds serves only members the larger copy serves too. The larger copy alone serves
-    both signatures' members and duplicates none."""
+    """Keep signatures in input order unless another is a strict superset. The larger
+    signature's answer already serves every member the smaller one would serve."""
     return tuple(s for s in signatures if not any(s < other for other in signatures))
 
 
@@ -1151,9 +1149,9 @@ class _Probe(NamedTuple):
 
     # Each member read, to its facets at its places that its elected dataset publishes.
     facets_by_sv: dict[str, dict[str, list[Facet]]]
-    # The members read holding a point in the years read, in probe order.
+    # Members with a point in the years read, in probe order.
     confirmed: list[_ConfirmedMember]
-    # The members read holding data at their places in other years only.
+    # Members with data at their places only in other years.
     outside_years: list[_ConfirmedMember]
     # The confirmed members with a point in the years the request judges by
     # (`extract.DateRequest.judged`), all of them unless the request trails.
@@ -1186,21 +1184,19 @@ def _probe_and_scan(
     scan the members read for points in `years`, each at its places. With `facet_batch`
     the probe is one of the reads a settling Spec shares (`FacetBatch.facets`).
 
-    `elects` is the election order of an answer that names one member: the first of them holding
-    a point in `judged_years`, the years the request judges by, answers. A request that trails
-    confirms members over its wider `years`, so the span its answer settles on was confirmed in
-    full, and judges over the years its newest year may lie in. Its reads stop once they settle
-    that member, the first holding a point with every member before it read, or once they have
-    read every one of them, so a family the tables hold whole is read only as far as its answer.
+    `elects` gives the order for an answer that serves one member. Choose the first member
+    with a point in `judged_years`. A trailing request confirms members over the wider
+    `years` window and judges them over the years that could contain its newest point.
+    Stop once a member has a point in `judged_years` and every higher-ranked member has
+    been read, or once every member has been read.
     "Latest life expectancy data" at the default scope elects the family's total from its first
-    read, where reading all 351 members of the held family takes 27 reads of 2 to 3 s each.
+    read, where reading all 351 members of the catalogue family takes 27 reads of 2 to 3 s each.
     Without `elects`, as for a set binding, a family keeping several members, which the
     answer serves together, or a family whose `minted` members include an elected dataset,
     every member is read, and so is every member of a `facet_batch` read.
 
-    A member's facets union across its places, and it is confirmed at a place holding a
-    point in `years` by the point rule every plan and election reads
-    (`read_plan.has_points`); only its places count, and election happens later.
+    Combine a member's facets across its places. Confirm the member where it has a point
+    in `years` (`read_plan.has_points`). Election happens after confirmation.
 
     A member of an index-resolved family keeps only the facets its elected dataset
     publishes (`datasets`), the ones a mint serves it from. Each member a mint of the answer
@@ -1344,7 +1340,7 @@ def _standard_plan(
 ) -> PairPlan:
     """The read plan of an answer serving `svs` under `years`, each at its places
     (`places_of`). `svs` are members the family election keeps (`_elect_family`, the mint's
-    antichain), so the plan reads each of them at each of its places holding facets, a
+    antichain), so the plan reads each of them at each of its places with facets, a
     member of an index-resolved family from its elected dataset's facets alone
     (`read_plan.in_elected_datasets`), every election under the defaults `declared` names.
     A scope-defaulted place set previews one facet across every place (`BulkScope`)."""
@@ -1378,11 +1374,11 @@ def _no_data_in_years(
     population: MemberPopulation,
     family_total_absent: FamilyTotalAbsent | None,
 ) -> Materialised:
-    """The carrier for a population holding data at the place but no point in the years
+    """The carrier for a population with data at the place outside the years
     read: has_data=False and available_at_place=True, with `member`'s facets and the gap the
     years asked leave in `dateless_plan`, the plan the answer builds with its window removed
     (`read_plan.window_gap`). The region answers `no_observations` for the window, its
-    `year_unavailable` departure naming the years asked and the span the series runs. Only
+    `year_unavailable` departure naming the requested years and the span with data. Only
     a range leaves data outside the years read: under a latest or every-date read it is the
     flagged-unavailable carrier (`_no_data_at_place`).
     ``family_total_absent`` is set when `member` is not its family's total."""
@@ -1422,12 +1418,12 @@ def _newest_year_ahead(
     before: int,
 ) -> int | None:
     """The newest year before `before`, the first judged year, that any member ahead of
-    `winner` in election order (`served`) has at its places, None when none of them holds
-    one (`Materialised.passed_over_newest_year`). Years from `before` on are left out: such
+    `winner` in election order (`served`) has at its places, or `None` if no earlier year is found
+    (`Materialised.passed_over_newest_year`). Years from `before` on are left out: such
     a member has no point in the judged years, so any later year lies past them, and a
     floor taken from it could pass the winner's newest year. A member whose read does not list any
     complete years (`ObservedYears.years` None) counts its last year where that lies before
-    `before`, and otherwise `before - 1`, the newest year before `before` it may hold,
+    `before`, and otherwise `before - 1`, the latest possible year before `before`,
     unless its first year lies at `before` or later."""
     years: list[int] = []
     for sv in served[: served.index(winner)]:
@@ -1545,11 +1541,10 @@ def standard_resolve(
     which drops the rest. A family with a total, or one whose kept members' constraints are
     all unknown, elects the first of them in election order that has one, and a
     ``kind="set"`` binding returns each of them, in probe order. With none, a kept member
-    holding data at the place in other years answers for the window
+    with data at the place in other years answers for the window
     (``_no_data_in_years``), and with no kept member with data the first in election
     order is flagged as unavailable. A result naming one member, served or flagged, that
-    is not the family's total records it in ``family_total_absent``, so an answer whose
-    total has no data says which member it shows. A place-set probe unions facets across
+    is not the family's total records it in ``family_total_absent``. A place-set probe unions facets across
     its entities. An empty default scope can return before a probe because its presence
     read already established the result.
 
@@ -1603,8 +1598,7 @@ def standard_resolve(
 
     def scoped(result: Materialised) -> Materialised:
         """`result` settled on the default scope of the statistical variables it serves. A scope naming a
-        place the facet reads did not cover raises: its rows were never read, and taking
-        them as empty would answer a place with no data it may hold."""
+        place the facet reads did not cover raises. An unread place can still have data."""
         if default_presence is None:
             return result
         scope = default_presence.consulted_union(result.sv_dcids)
@@ -1688,7 +1682,7 @@ def standard_resolve(
         confirmed_exact=probe.read_all,
     )
     # The answer serves the `served` members with a point in the years read, every one
-    # of them, or the first in election order holding one in the years the request judges
+    # of them, or the first in election order with a point in the years the request judges
     # by. An answer none of whose members has a point in those judged years is one for the
     # window, naming a member with data at the place in other years. Both lists keep
     # only the members the datasets mint keeps, a set binding's in probe order and any
@@ -1718,7 +1712,7 @@ def standard_resolve(
                 )
     if not any(member[0] in judged for member in collected):
         collected = []
-    # A window answer with no point names its first held member alone.
+    # A window answer without a point names only its first member with data outside the window.
     named_members = collected or held[:1]
     family_total_absent: FamilyTotalAbsent | None = None
     if family.order and len(named_members) <= 1:
@@ -1937,7 +1931,7 @@ def standard_option_coverage(
                 # The option's election serves its family alone.
                 svs = [sv for sv in svs if sv in option_datasets]
             if not svs:
-                # Preserve fields this wrapper does not own. A pick reading no member
+                # Preserve fields this wrapper does not set. A pick reading no member
                 # serves nothing. A pick whose members are unknown stays uncounted.
                 counted = (
                     {"served_rows": 0, "served_rows_exact": True}

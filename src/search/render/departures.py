@@ -7,7 +7,7 @@ which states a fact about the values, and `entity_unavailable` on a group, whose
 does not show any data (a no-data answer) gets text that claims nothing is shown: "This checked
 ..." or "This check left it out." in place of "This shows ...".
 
-What the request asked appears in its wording (`DepartureFact.asked`), with these
+Use the query's wording (`DepartureFact.asked`), with these
 exceptions. An operation is named by its verb ("a share") and a breakdown by the role noun
 of the answer's flow family ("a breakdown by creditor"), since their recorded wording is a
 fragment of the question ("share of ODA going to Kenya out of"). A price basis is stated
@@ -109,8 +109,8 @@ def departure_tokens(texts: Sequence[str], *, after_text: bool) -> list[Sentence
 
 def _closest_match(fact: DepartureFact, _family: FlowFamily | None, shows_data: bool) -> str:
     """The closest measure shown or checked. A part offering several readings in place of
-    the measure asked (`DepartureFact.readings`) says each is one the data holds. A door
-    holding no words for the measure (a resubmit, `asked` is `None`) states only the
+    the measure asked (`DepartureFact.readings`) says each is available in the data. A door
+    without query words for the measure (a resubmit, `asked` is `None`) states only the
     measure shown, or that the readings are the closest measures."""
     verb = "shows" if shows_data else "checked"
     if fact.asked is None:
@@ -159,10 +159,10 @@ def _measure_not_applied(fact: DepartureFact, _family: FlowFamily | None, shows_
 
 def _codes_summed(fact: DepartureFact, _family: FlowFamily | None, shows_data: bool) -> str:
     """The children of a bound parent code the numbers add, by short name with their
-    codes: "These figures add type 3 disbursements and expenditure (transaction types 3
-    and 4)." One child is said to stand alone, and beside it the child the parent's name
-    means when the data contains none (`DepartureFact.absent`): "These figures are
-    expenditure (transaction type 4) alone, with no type 3 disbursements." A check that
+    codes: `"These figures add type 3 disbursements and expenditure (transaction types 3
+    and 4)."` For one child, name it as the sole child with values and name the absent child
+    the parent would normally imply (`DepartureFact.absent`): `"These figures are
+    expenditure (transaction type 4) alone, with no type 3 disbursements."` A check that
     does not show any data names what it covered."""
     if not fact.summed:
         raise ValueError("codes_summed needs the codes the figures add")
@@ -217,7 +217,7 @@ def _entity_unavailable(fact: DepartureFact, _family: FlowFamily | None, _shows_
     sets the request named beside other places (`DepartureFact.sets`), the places named
     one by one are named and each set's members are counted. When no place is named, the
     sentence opens with the sets asked for. On a `latest` request it names the latest
-    period the answer serves (`_latest_period`). Sources that hold values for the entities
+    period the answer serves (`_latest_period`). Sources that report values for the entities
     but that Search does not read (`DepartureFact.sources`) close it."""
     # The closing sentence's pronoun counts places, and a place named one by one can also
     # be counted under its set.
@@ -259,8 +259,8 @@ def _entity_unavailable(fact: DepartureFact, _family: FlowFamily | None, _shows_
 def _member_unavailable(fact: DepartureFact, _family: FlowFamily | None, _shows_data: bool) -> str:
     """The variables a reading's one group leaves out, by name. A group is one source, unit
     and method, so the text says the source read (`shown`) has no values for them under
-    the unit and method read, naming the unit (`DepartureFact.unit`) where the fact holds
-    it. Naming the source ties the text to its reading on a part showing several. It names
+    the unit and method read, naming the unit if present (`DepartureFact.unit`). Naming
+    the source ties the text to its reading on a part showing several. It names
     what the reading reads and does not give any reason for the choice."""
     if not fact.members:
         raise ValueError("member_unavailable needs the variables the answer leaves out")
@@ -277,7 +277,7 @@ def _member_unavailable(fact: DepartureFact, _family: FlowFamily | None, _shows_
 
 def _latest_period(years: tuple[int, int] | None) -> str:
     """The phrase naming a latest period, with its leading space: "in 2024" for one year,
-    "in the latest period" for one spanning several (series whose latest points fall in
+    "in the latest period" for a span (observation groups whose latest points fall in
     different years), and nothing without one."""
     if years is None:
         return ""
@@ -287,14 +287,14 @@ def _latest_period(years: tuple[int, int] | None) -> str:
 
 def _year_unavailable(fact: DepartureFact, _family: FlowFamily | None, shows_data: bool) -> str:
     """The years asked against the years with data. An answer that does not show any years
-    (a no-data part, or `shown` is `None`) says only what the data holds. A door that
-    has no words for the years (a resubmit, `asked` is `None`) states only what the data
-    holds and shows. An answer a unit request converts over fewer years than the data holds
-    names the table that leaves the rest out (`_conversion_years`). A span counted back
-    from now that shows fewer years than it counts says an earlier start would read another
-    series (`_passed_over_years`). One whose deflators leave out some entities' rows names
-    them (`_omitted_years`). One that lists a side's members because the side's total holds
-    none of the years names where the total's years stop (`_whole_total_years`)."""
+    (a no-data part, or `shown` is `None`) states the available years. With no query words
+    for the years (a resubmit, `asked` is `None`), state only the available and served years.
+    For a unit conversion that covers fewer years than the source data, name the table
+    that leaves the rest out (`_conversion_years`). A span counted back
+    from now that shows fewer years than requested explains that an earlier start would
+    choose a different reading (`_passed_over_years`). Name entities whose rows lack
+    deflators (`_omitted_years`). If the answer lists members because their total has no
+    data in the requested years, explain the total's available years (`_whole_total_years`)."""
     if fact.omitted_years or fact.omitted_unnamed or fact.omission_undecided:
         return _omitted_years(fact)
     lead = f"You asked for {_asked(fact)}. " if fact.asked is not None else ""
@@ -331,7 +331,7 @@ def _year_unavailable(fact: DepartureFact, _family: FlowFamily | None, shows_dat
 
 def _passed_over_years(fact: DepartureFact) -> str:
     """The years a span counted back from now shows where an earlier start would read
-    another series (`DepartureFact.limited_by` `passed_over`), naming the year the data
+    a different reading (`DepartureFact.limited_by` `passed_over`), naming the year the data
     ends in when it is stale (`data_years`)."""
     if fact.shown is None:
         raise ValueError("year_unavailable on a shortened span needs the years shown")
@@ -496,9 +496,9 @@ def _group_read_as_members(
     """The group asked for, read as its members, which a region group names as the places
     in it (`labels.group_members_text`), the residuals the answer counts beside them
     (`DepartureFact.included`), and the residuals its total counts that the members leave
-    out (`DepartureFact.excluded`), each list separated by semicolons since each label holds
-    a comma, or that the source publishes its figure for the group, which can differ from
-    one built from its members (`DepartureFact.sum_differs`). A door holding no words for the
+    out (`DepartureFact.excluded`). Separate labels with semicolons because labels contain
+    commas. A source may publish a total that differs from one built from its members
+    (`DepartureFact.sum_differs`). A door without query words for the
     group (a resubmit, `asked` is `None`) states only the members shown, as the heading names
     them (`labels.group_text`)."""
     verb = "shows" if shows_data else "checked"
@@ -540,7 +540,7 @@ def _closure_read(fact: DepartureFact, verb: str) -> str:
     datasets record the country's aid by agency, so the answer shows its agencies. "You
     asked for the UK. IATI records its aid by agency, so this shows its agency: Foreign,
     Commonwealth and Development Office." Up to `CLOSURE_PARTIES_NAMED` parties are named
-    after a colon, so no name needs an article; more are counted. A door holding no words for
+    after a colon without articles. For larger groups, give the count. A door without query words for
     the group names it by its label."""
     noun = fact.party_noun or UNKNOWN_ROLE_NOUN
     asked = _asked(fact) if fact.asked is not None else fact.group
@@ -564,13 +564,13 @@ WHOLE_MEMBER_NOUNS: Final[Mapping[RoleAxis, str]] = MappingProxyType(
 def private_outside(
     axis: RoleAxis, whole_of: Collection[PartyClass], side_classes: Collection[PartyClass]
 ) -> bool:
-    """Whether the private providers a dataset holds on a provider side (`side_classes`) are
+    """Whether private providers in a dataset's provider side (`side_classes`) are
     outside a whole population covering the `whole_of` classes there."""
     return axis == "origin" and "private" in side_classes and "private" not in whole_of
 
 
 def whole_population_text(axis: RoleAxis, whole_of: Collection[PartyClass]) -> str:
-    """The members a whole population covering the `whole_of` classes on `axis` holds:
+    """Name the members of a whole population covering `whole_of` classes on `axis`:
     `"every official donor"` for a provider side covering no private provider, else `"every donor"`
     or "every recipient"."""
     noun = WHOLE_MEMBER_NOUNS.get(axis, "member")
@@ -579,20 +579,20 @@ def whole_population_text(axis: RoleAxis, whole_of: Collection[PartyClass]) -> s
 
 
 def whole_residual_text(whole_of: Collection[PartyClass]) -> str:
-    """The clause saying a whole population covering the `whole_of` classes holds aid
+    """The clause saying a whole population covering `whole_of` classes includes aid
     allocated to no country, empty when it covers no residual."""
     return ", which includes aid not allocated to a country" if "residual" in whole_of else ""
 
 
 def _whole_total_read(fact: DepartureFact, _family: FlowFamily | None, shows_data: bool) -> str:
-    """The whole population the side shows (`DepartureFact.group`), what it holds, and the
+    """Name the whole population (`DepartureFact.group`), its members, and the
     way back to the side's members. A request that named nothing on the side reads "No provider
     was named, so this shows ..."; one that named it ("all providers") is asked in its words,
     and its way back replaces those words. A union of totals names each
     (`DepartureFact.entities`). A provider total that has no private provider says they are
-    outside it where the answer's dataset holds private providers on the side
-    (`DepartureFact.side_classes`), and a total holding residuals says it holds aid allocated
-    to no country. The way back takes the door's form (`_members_way_back`)."""
+    outside it if the dataset reports private providers on that side
+    (`DepartureFact.side_classes`). For a total with residuals, state that it includes aid
+    allocated to no country. The way back takes the door's form (`_members_way_back`)."""
     if fact.over is None or fact.group is None:
         raise ValueError("whole_total_read needs the side and the population it shows")
     noun = WHOLE_MEMBER_NOUNS.get(fact.over, "member")
@@ -640,9 +640,9 @@ def _whole_total_unpublished(
 ) -> str:
     """The whole population asked for, on a side the dataset (`DepartureFact.shown`)
     publishes no total of, which the answer leaves unnamed: it covers every party the
-    dataset holds there with data, the private providers and the aid allocated to no country
-    among them where the dataset has those (`DepartureFact.whole_of`). A part that shows
-    no data states it for the closest match it shows, which contains data
+    dataset reports there, including private providers and aid allocated to no country if
+    applicable (`DepartureFact.whole_of`). A no-data part states this for its closest match
+    with data
     (`only_alternate_has_data`)."""
     if fact.over is None or fact.shown is None:
         raise ValueError("whole_total_unpublished needs the side and the dataset")

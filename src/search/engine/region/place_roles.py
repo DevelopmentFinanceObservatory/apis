@@ -13,7 +13,7 @@ A set is one place key (`place_key`): two texts of one request that name one nod
 set, on every role and in every reading.
 
 A shape also binds a whole total (`whole_totals`) on at most one side. A text of the part
-naming a whole population ("official donors") binds its parties on its side as named parties
+naming a whole population (`"official donors"`) binds its parties on its side as named parties
 (`_named_wholes`). Where no text names one, binding repair offers the first side the part
 totals (`totalled_axes`), origin first, if every dataset the shape answers from serves the
 total as a whole (`whole_total_candidates`). Keep it if the coverage snapshot confirms data
@@ -123,8 +123,7 @@ class PlaceAssignment:
     # The residual buckets each recipient set read as one sum binds beside its members,
     # by place key (`_with_region_residuals`). A set absent here binds its members alone.
     residuals: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
-    # The flow axes the request asks every member of that no set fills. A subject-only
-    # shape leaves it empty.
+    # Unfilled flow axes requested in full. Empty for a subject-only shape.
     open_axes: frozenset[RoleAxis] = frozenset()
     # Each directed text a subject-only shape reads as its subject, in query order: the
     # text, the axis it drops, and the place key of the set the text names.
@@ -188,14 +187,13 @@ class PlaceRoles:
     # The names in `discarded_directions` whose direction the request's words did not state
     # (`DoorRole.stated`), so the extractor inferred it.
     inferred_directions: frozenset[str] = frozenset()
-    # The request's words for each name in `discarded_directions` they differ from
-    # (`PlaceAssignment.direction_words`), which its warning and departure quote.
+    # Original query words for names in `discarded_directions` whose wording differs
+    # (`PlaceAssignment.direction_words`), quoted in the warning and departure.
     direction_words: Mapping[str, str] = field(default_factory=dict)
-    # The flow axes the request asks every member of that no place binds, until the
-    # members are elected, and then those of them the elected members declare
-    # (`PlaceContext.settled`). The role keys read them (`bound_values.entity_role_keys`),
-    # and a family whose members declare no role on one elects as if it were unnamed. A
-    # subject-only shape leaves it empty.
+    # Unfilled flow axes requested in full. After election, keep only axes the elected
+    # members declare (`PlaceContext.settled`). Role keys use these axes
+    # (`bound_values.entity_role_keys`). A family that declares no role on one elects
+    # as if the query omitted it. Empty for a subject-only shape.
     open_axes: frozenset[RoleAxis] = frozenset()
     # Each place the request named independently, as the role key it fills and its dcid. A
     # member of a set bound on that role is then named as the request named it
@@ -236,8 +234,8 @@ _QUERY_RULES: frozenset[UndirectedRule] = frozenset({"operation", "complement"})
 def _undirected_place_axis(
     state: ResolveState, shape: ShapeDraft, place_set: PlaceSet
 ) -> RoleAxis | None:
-    """Return the flow axis `place_set`, named without a direction, fills on `shape`. A set
-    that holds members is a group here: a resolver group, continent or subregion.
+    """Return the flow axis an undirected `place_set` fills on `shape`. Resolver groups,
+    continents and subregions count as groups when the set includes members.
 
     A rule the query's structure settles comes first (`ResolveState.undirected`, rule
     `operation` or `complement`, `undirected.settle_undirected_axis`) where `shape`
@@ -246,25 +244,24 @@ def _undirected_place_axis(
     countries" reads Germany on the side the group leaves free.
 
     Next comes the axis of the shape's one required role, the one role every recalled
-    member declares (`required_role_names`), while no place named with a direction holds
-    that axis (`directed_axes`). Recalled members are a sample of the family, so a debt
+    member declares (`required_role_names`), if no directed place fills it (`directed_axes`).
+    Recalled members are a sample of the family, so a debt
     shape requires the debtor alone when recall returns a total beside its by-creditor
     members, and both roles when it returns by-creditor members only. On the first,
     "Germany external debt stocks" reads Germany as the debtor though coverage settles
-    Germany as a creditor, the side a currency share by creditor holds. Where a directed
+    Germany as a creditor for a currency share by creditor. Where a directed
     place has the required axis, the place stays open on the other: "Kenya as debtor"
     beside an undirected "China" leaves China's axis to `undirected.settle_undirected_axis`,
-    whose `complement` rule seats China as the creditor where the coverage read finds a
-    series with China there.
+    whose `complement` rule seats China as the creditor if coverage confirms data in that role.
 
     On a shape that leaves the direction open, the axis a rule read from data settles
     (rule `coverage` or `declaration`) comes next where `shape` declares a role on it.
-    "ODA as a share of GNI for Norway" settles Norway as the provider, the one side its
-    data holds, so DAC2a's share of the recipient's GNI reads Norway on its provider side, the
+    "ODA as a share of GNI for Norway" settles Norway as the provider, the only side with
+    data for Norway, so DAC2a's share of the recipient's GNI reads Norway on its provider side, the
     ratio's base is not Norway's, and DAC1's share of the provider's GNI answers. While the
     axis stays open, a ratio whose datasets declare the axis whose party's total it
     divides by (`bound_values.ratio_base_axis`) reads the place, a group too, as that
-    party. These hold for the elected shape and every alternate alike. Otherwise an
+    party. Apply these rules to the elected shape and every alternate. Otherwise an
     alternate takes the axis the elected shape (`state.shape_draft`) assigned the place
     to, when it declares a role on that axis: an alternate reads the variable another way,
     not the place, so a debt total's recipient stays the recipient of a by-creditor
@@ -310,7 +307,7 @@ def direction_assignments(
     """The readings of a direction the question leaves unstated: when `shape` refuses the
     query's places only because one set is named without a direction that no rule places
     (`_undirected_place_axis`), the assignment placing that set on each axis the shape
-    declares and no directed set holds, origin first, each with its axis. Empty when the
+    declares that a directed set has not filled, origin first, each with its axis. Empty when the
     places bind without one, or refuse for another reason."""
     if not is_role_bearing(shape) or bind_place_roles(state, shape) != "role_not_resolved":
         return ()
@@ -397,7 +394,7 @@ def query_role_axes(state: ResolveState) -> frozenset[RoleAxis]:
     a resolved place is directed to ("to Kenya" needs the destination), the side of each
     whole population a text names ("to all recipients" needs the destination,
     `named_whole_axes`), and each flow axis an operation runs across ("top recipients" needs
-    the destination). An axis the query asks every member of (`state.open_axes`) is a
+    the destination). An axis requested in full (`state.open_axes`) is a
     preference among the shapes that have these (`without_open_axis_gaps`)."""
     return directed_axes(state) | named_whole_axes(state) | operation_axes(state)
 
@@ -410,7 +407,7 @@ def _declares_axes(shape: ShapeDraft, axes: frozenset[RoleAxis]) -> bool:
     `code_index.members.family_declares_roles`), the test the dataset election applies,
     whichever members recall confirmed: a shape of a part naming a provider-only table lacks
     the recipient though another table of the family contains it. A family no dataset
-    publishes declares the axes its rows hold. Any other shape declares the axes of its
+    publishes declares the axes in its rows. Any other shape declares the axes of its
     members' roles (`role_names_by_axis`)."""
     index = get_index()
     family = shape_family(shape, index)
@@ -423,12 +420,12 @@ def lacks_query_axis(state: ResolveState, shape: ShapeDraft) -> bool:
     """Whether `shape` cannot have an axis the query needs (`query_role_axes`): a
     role-bearing shape that declares no role on it (`_declares_axes`), such as a
     provider-only shape for "aid to Kenya" or "top recipients of US aid", or a one-way
-    subject-only series whose declared side (`series_declarations.declared_side`) is not
-    among the query's axes, such as the series of climate finance provided for "climate
+    subject-only variable whose declared side (`series_declarations.declared_side`) is not
+    among the query's axes, such as climate finance provided for "climate
     finance to Bangladesh". A ratio whose datasets declare the axis whose party's total
     it divides by (`bound_values.ratio_base_axis`) lacks the query's axes when that axis is
     not among them, as DAC2a's ODA as a share of the recipient's GNI does for "ODA as a
-    share of GNI from Norway", which asks for Norway's own. It could not place the query's places, or its
+    share of GNI from Norway", which asks for Norway's GNI. It could not place the query's places, or its
     answer could not run the operation, so admissibility refuses it `role_incompatible`
     (`admissibility.judge_measure_and_roles`). Any other subject-only shape lacks no axis:
     it binds a directed place as its subject."""
@@ -467,7 +464,7 @@ def without_unasked_axes(
     only on the five-tuple or constraint value it names (`bound_values.held_codes`), so
     "ODA commitments from Japan" keeps commitments over DAC1's disbursements, and "aid
     attributed to providers via multilaterals" keeps the imputed tables, whose measure reads
-    "attributed to donors".
+    `"attributed to donors"`.
     "Grant equivalent ODA from France" elects DAC1's grant-equivalent total over the CRS
     grant equivalents: recall adds a row of that DAC1 family beside the CRS hits
     (`clients/graph.with_rival_families`, applied by `recall_hits`), it reads the measure
@@ -475,13 +472,13 @@ def without_unasked_axes(
     reads none on any table, so "aid from France" leaves an imputed table of another
     five-tuple for DAC1 as it leaves CRS. A shape recall added for its five-tuple
     (`ShapeDraft.rival`) displaces only shapes of that five-tuple: the query did not recall
-    it, so "adolescent birth rate", whose cut holds CRS commitments and flows, keeps the CRS
+    it, so "adolescent birth rate", whose recall cut includes CRS commitments and flows, keeps the CRS
     flows beside the DAC1 commitments total added for the commitments.
 
     Both shapes must be ones the index includes (`shape_family`). Any other has its
     recalled members alone, a sample of its family, as in `without_open_axis_gaps`. Its
     axes are the sample's, and it reads no index code, so its empty reading would lie within
-    any other's ("debt from France" would leave a debt series for DAC1 aid). The rule
+    any other's ("debt from France" would leave a debt measure for DAC1 aid). The rule
     stands down when a named place has no direction that a rule settles: "imputed rent
     Kenya" leaves the axis the place fills open, so no axis is unasked. A place whose
     direction a rule settles (`ResolveState.undirected_axis`) asks for that axis, so "ODA
@@ -530,7 +527,7 @@ def directed_axes(state: ResolveState) -> frozenset[RoleAxis]:
 
 
 def operation_axes(state: ResolveState) -> frozenset[RoleAxis]:
-    """The flow axes the part's operations run over ("top donors" ranks over the origin)."""
+    """The flow axes the part's operations run over (`"top donors"` ranks over the origin)."""
     return frozenset(
         operation.over
         for operation in state.operations
@@ -545,10 +542,10 @@ def on_undirected_axis(state: ResolveState, shapes: Sequence[ShapeDraft]) -> lis
     so electing it would merge the place into a named side or refuse its direction.
 
     "Aid from Germany in Kenya" reads Kenya as the recipient. DAC1's provider totals declare
-    only the provider axis, which Germany holds, so they could read Kenya only as a second
+    only the provider axis, already filled by Germany, so they could read Kenya only as a second
     provider, "from Germany and Kenya", and they leave the menu for DAC2a. "Germany external
     debt stocks" names no directed place, so the debt stocks stay though a currency share
-    by creditor holds Germany as a creditor and settles that axis, and their one required
+    by creditor places Germany as a creditor and settles that axis, and their one required
     role reads Germany as the debtor (`_undirected_place_axis`).
 
     It runs only once the axis is settled, the case where the part reads the place on one
@@ -566,12 +563,11 @@ def on_undirected_axis(state: ResolveState, shapes: Sequence[ShapeDraft]) -> lis
 
 
 def without_open_axis_gaps(state: ResolveState, shapes: Sequence[ShapeDraft]) -> list[ShapeDraft]:
-    """`shapes` less the role-bearing shapes the index includes that declare no role on an
-    axis the query asks every member of (`state.open_axes`), each axis read beside the
-    axes the query needs (`query_role_axes`).
+    """Consider each axis requested in full (`state.open_axes`) alongside every required
+    axis (`query_role_axes`). Drop an indexed role-bearing shape lacking any of those axes
+    only if another role-bearing shape covers them all (`_declares_axes`).
 
-    Such a shape leaves only when a role-bearing shape of `shapes` declares the axis
-    (`_declares_axes`): "aid from France to every recipient" leaves a provider-only shape
+    "aid from France to every recipient" leaves a provider-only shape
     for one that lists recipients, and with no such shape the provider-only one stays and
     answers France's total. A subject-only shape stays, and so does a role-bearing shape
     the index does not include: its recalled members are a sample of its family, so a debt
@@ -592,9 +588,8 @@ def names_a_place(state: ResolveState) -> bool:
 
 
 def first_spellings(names: Iterable[str], place_sets: Mapping[str, PlaceSet]) -> dict[str, str]:
-    """The first of `names` that spells each place a set it names holds: a group's members
-    and any other set's node. A region's members and a group's node are spelled by no
-    name."""
+    """Map each place to its first spelling in `names`. Use group members and other sets'
+    nodes. Skip region members and group nodes."""
     spelled: dict[str, str] = {}
     for name in names:
         place_set = place_sets.get(name)
@@ -609,9 +604,8 @@ def first_spellings(names: Iterable[str], place_sets: Mapping[str, PlaceSet]) ->
 
 
 def place_texts(names: Iterable[str], place_sets: Mapping[str, PlaceSet]) -> dict[str, str]:
-    """The request's text for each place a set named in `names` holds, at its first
-    spelling (`first_spellings`): a set's name for its node, and the resolver's name
-    for a group's member. A place has one text whichever Spec binds it."""
+    """Use each place's first spelling in `names` (`first_spellings`). Use the set's name
+    for its node and the resolver's name for a group member, whichever Spec binds the place."""
     return {
         dcid: (
             place_sets[name].member_names.get(dcid, dcid)
@@ -624,7 +618,7 @@ def place_texts(names: Iterable[str], place_sets: Mapping[str, PlaceSet]) -> dic
 
 def named_place(place_set: PlaceSet) -> str:
     """What makes two named sets one place: the node, or for a set with none its member
-    dcids, sorted. A set with no node is a resolver group, which holds members, so two texts
+    dcids, sorted. A set without a node is a resolver group, so two texts
     the resolver reads as one group are one set."""
     if place_set.node is not None:
         return place_set.node.dcid
@@ -633,8 +627,8 @@ def named_place(place_set: PlaceSet) -> str:
 
 def place_key(place_set: PlaceSet) -> str:
     """What makes two sets one: the place they name (`named_place`), and for a set read on
-    one end alone (`PlaceSet.end`) that end. A request's own sets read on no one end, so
-    their key is their place."""
+    one end alone (`PlaceSet.end`), that end too. Use only the place for a set that reads
+    on either end."""
     place = named_place(place_set)
     return place if place_set.end is None else f"{place}@{place_set.end}"
 
@@ -668,10 +662,9 @@ def part_sets(state: ResolveState) -> dict[str, PlaceSet]:
 
 
 def _asks_members(state: ResolveState, name: str, axis: RoleAxis) -> bool:
-    """Whether the request asks for the members of the set `name` names on the `axis` end:
-    the name's words read as its members (`Resolved.reading`) wherever it is placed, and the
-    door asks for them on the ends it asks them on (`role_text.asks_members`), every end
-    of a name whose set reads as its members when no occurrence states an end."""
+    """Whether `name` requests its members on `axis`. A resolution with member reading
+    (`Resolved.reading`) applies to every axis. Otherwise use the axes specified at the
+    door (`role_text.asks_members`), or every axis for a member reading without a direction."""
     resolution = None if state.rcl is None else state.rcl.resolutions.get(name)
     if isinstance(resolution, Resolved | Group) and resolution.reading == "members":
         return True
@@ -691,7 +684,7 @@ def _members_asked(
     sets: Mapping[EntityRoleKey, tuple[PlaceSet, ...]],
     named: Mapping[str, PlaceSet],
 ) -> frozenset[str]:
-    """The place keys of the sets in `sets` whose members the request asks for, where
+    """The place keys in `sets` requested as members, where
     `named` is every set of the part (`part_sets`).
 
     A set named for its members is one. So is a set a `rank` runs over, since one place
@@ -788,7 +781,7 @@ def _fills_with_kind(
     where: Mapping[RoleAxis, str],
 ) -> bool:
     """Whether `assignment` fills every axis of `where` with sets of the named kind, as
-    `parties_of_kind` reads it. An empty `where` holds."""
+    `parties_of_kind` reads it. Return `True` for an empty `where`."""
     names = role_names_by_axis(shape)
 
     def admits(key: EntityRoleKey, graph_type: str) -> bool:
@@ -986,9 +979,9 @@ def placed_roles(
     settles is returned beside it (`PlacedRoles.region_record`).
 
     The assignment binds no total on a side the part leaves unnamed. Binding repair offers
-    one there (`whole_total_candidates`) and keeps it only where the bindings it settles
-    under have its series (`holds_whole_total`), so every reader before repair, and each
-    alternate before its walk, reads the named places alone."""
+    one there (`whole_total_candidates`) and keeps it only when the settled bindings have
+    data for the total (`holds_whole_total`). Before repair or an alternate's walk, read
+    only the named places."""
     assignment = assign_named_places(state, shape, direction=direction)
     if isinstance(assignment, str):
         return PlacedRoles(assignment)
@@ -1013,7 +1006,7 @@ def placed_roles(
 
 
 def _region_sets(assignment: PlaceAssignment) -> tuple[tuple[PlaceSet, PartyRow], ...]:
-    """Each recipient set of `assignment` that holds members, with the total that sums them
+    """Each recipient set of `assignment` with members, with the total that sums them
     with residuals (`PartyRow.sums_members`, `PartyRow.residuals`)."""
     parties = get_index().parties
     found = []
@@ -1148,8 +1141,8 @@ def _named_wholes(
     """`assignment` with the sets of each whole population a text names
     (`ResolveState.whole_named`) on its side, after any place named there, on a role-bearing
     `shape` that declares that side. Such a text names its parties as any named party does:
-    "official donors to Ethiopia" binds "Official Donors, Total", and "France and official
-    providers to Ethiopia" binds France beside it. Where no series has the total, the answer
+    `"official donors to Ethiopia"` binds `"Official Donors, Total"`, and "France and official
+    providers to Ethiopia" binds France beside it. If there are no data for the total, the answer
     departs `entity_unavailable` for it or refuses, as for any party. A text the request's
     words direct to the side other than its population's is refused before any shape binds
     (`phase_intake._phase_check_entities`).
@@ -1161,10 +1154,10 @@ def _named_wholes(
     Spec reads it again over its window (`spec_build.answer_identity`), as a resubmit of
     the Spec does, so the label depends only on the identity and its roles. A
     side no place is named on stays unnamed where, for every population named on it, no
-    dataset the shape answers from publishes its total and every party they hold there is
+    dataset the shape answers from publishes its total and every party they report there is
     of a class it covers (`whole_totals.covers_unpublished`), as the CRS's recipients do for
-    "all recipients": its sum over the side is every party the population holds. A side
-    where one population covers and another does not ("official donors and all donors" on
+    "all recipients": summing that side covers every party in the population. A side
+    where one population covers and another does not (`"official donors and all donors"` on
     the CRS) binds both as named parties. The assignment includes the sides left unnamed
     (`PlaceAssignment.unnamed_wholes`), where each population states itself
     (`whole_totals.whole_total_unpublished_facts`) in place of a `role_scope_defaulted`
@@ -1216,7 +1209,7 @@ def totalled_axes(state: ResolveState) -> tuple[RoleAxis, ...]:
     every member of it (`ResolveState.open_axes`). An operation over an axis needs every
     member's value (`Operation.over`): it may filter, rank or count them, so the side's
     total cannot stand in for them, an `aggregate` included. "ODA to Ethiopia" and a sum
-    over no axis total the providers; "ODA to Ethiopia by donor", "top donors to Ethiopia",
+    over no axis total the providers. `"ODA to Ethiopia by donor"`, `"top donors to Ethiopia"`,
     a sum over the providers and a share or growth over them list them."""
     directed = {role.axis for name in state.entities for role in state.entity_roles.get(name) or ()}
     over = {operation.over for operation in state.operations}
@@ -1251,12 +1244,12 @@ def whole_total_candidates(
     the total of every party there, origin first: both sides unnamed offer the providers'
     total, then the recipients' total, one at a time, since the source publishes no figure
     between two whole totals. For the same reason a side a text names a whole population on
-    ("official donors") offers none, and once that population binds there (`_named_wholes`)
+    (`"official donors"`) offers none, and once that population binds there (`_named_wholes`)
     neither side does. A total of the bilateral destinations ("developing countries",
     `scope_conventions.bilateral_side_total`) has no whole marker, and the source
     publishes the providers' total to it, so bound there it leaves the provider side's total on
-    offer. Whether a candidate binds is `holds_whole_total`'s question, asked under the
-    bindings settled for its role keys. The first that holds binds."""
+    offer. Use the first candidate with data under the bindings settled for its role keys
+    (`holds_whole_total`)."""
     named_axes = named_whole_axes(state)
     parties = get_index().parties
     marked_axes = frozenset(
@@ -1468,11 +1461,10 @@ def _closures_reported_apart(
     parties two or more reporting organisations of one dataset `shape` answers from that
     declares `members_report_overlapping_accounts` file at the part's places within its
     requested window (`coverage_series.reporters_at`). Their accounts can count one flow twice,
-    so the answer names no group for them. Either way the answer reads one series per party.
-    one reporting organisation's parties include their party's group (`EntityGroup`), so a
-    planner can sum them. An
-    aggregate the part states over the origin axis or the places sums them whatever files
-    them, and the sum states the reporting organisations it folds."""
+    so omit their `EntityGroup`. Read each party separately regardless of who files it.
+    Include the group if one organisation files its parties, so a planner can sum them.
+    An explicit aggregate over origin or place sums them either way and lists the reporting
+    organisations it includes."""
     closures = [s for placed in sets.values() for s in placed if s.party_closure]
     if not closures or any(
         operation.verb == "aggregate" and operation.over in ("origin", "place")
@@ -1535,8 +1527,8 @@ def _wholes(
 def _roles_take(node: PlaceNode, roles: Sequence[EntityRoleKey], *, index: CodeIndex) -> bool:
     """Whether every flow role of `roles` takes `node` by its kind under the code index
     `index` (`role_kinds.role_takes`), the rule a resubmit and the Datasets mint refuse a
-    bound entity by, so no answer binds a node its resubmit refuses: no DAC or CRS series
-    lists a continent or subregion as a provider. The kind is the resolver's
+    bound entity by, so no answer binds a node its resubmit refuses. DAC and CRS data
+    never list a continent or subregion as a provider. The kind is the resolver's
     (`PlaceNode.kind`), else the one its graph types give. The subject role takes any node."""
     kind = node.kind
     if kind is None:
@@ -1572,13 +1564,13 @@ def set_choices(
     `admits(role key, graph type)` says whether a role admits a type and `index` is the code
     index whose parties say which kinds each flow role takes (`_roles_take`).
 
-    A reading is used only on roles that admit its type. A set the request asks the members
-    of reads its members when every role it fills admits their type, and has no reading
+    A reading is used only on roles that admit its type. A set requested as members
+    reads its members when every role it fills admits their type, and has no reading
     otherwise. Any other set with members can read them when every role it fills admits their
     type, and can read itself whole (`_wholes`) at its node when every role admits one of the
     node's types or at its total on flow roles: `either` when it can read both ways, its node
     when only the node is admitted, its members when it cannot read whole, and no reading
-    when neither holds. A set with no member reads its node, and a set with no node its
+    when neither qualifies. A set with no member reads its node, and a set with no node its
     members, when admitted. Members that do not share any stated type are admitted on no role, as role
     admission judges them (`phase_intake._admission_types`). A node is read only on flow roles
     that take its kind (`_roles_take`), so a set with no member whose node no role takes has no
@@ -1641,7 +1633,7 @@ def settle_place_sets(
     its dataset publishes for it ("Africa (DAC)") only when that dataset publishes the total
     on the role, and its members otherwise. When such sets fill different roles, one each,
     they are first read together whole, each combination of their wholes in order, and bind
-    the first the Spec contains data at: data held between two nodes, aid from one subregion to
+    the first with data: observations between two nodes, aid from one subregion to
     another, or between two totals, G7 aid to Africa, is that pairing. Otherwise each is read
     whole on each role it fills, every other set at its members. A set on two roles is read
     whole on both and takes one reading. Two sets on one role settle apart, so the role can
@@ -1929,7 +1921,7 @@ def direction_readings(state: ResolveState) -> tuple[dict[str, RoleAxis], ...]:
 
 
 def _contradicted_names(state: ResolveState, names: Iterable[str]) -> tuple[str, ...]:
-    """The names in `names`, in order, one of whose stated directions the query's own
+    """The names in `names`, in order, one of whose stated directions the query's
     wording contradicts (`role_text.role_contradicted`): the occurrences the door tied the
     role to, else every occurrence in the role query."""
     return tuple(
@@ -1955,16 +1947,15 @@ def request_named_groups(state: ResolveState, roles: PlaceRoles) -> tuple[NamedG
     group with its graph node takes that node's type and the graph's label for it. A
     resolver group without one takes the registry's label and names its registry id
     (`PlaceSet.group_id`). A group whose node the graph does not give any label keeps the query's
-    name, or a pin's graph label. Each states the
-    members the query also named as places of their own, on the role `roles`, one Spec's
-    binding, puts each of those places on (`PlaceRoles.named_alone`). A place read on each
+    name, or a pin's graph label. List group members named separately, on the roles
+    they fill in the Spec (`PlaceRoles.named_alone`). A place read on each
     end alone names the group of each end's reading once, so "aid from sub-Saharan African
     countries to sub-Saharan Africa" read as the OECD's region on the recipient end names
     the graph region and the OECD's. A party read with its descendants
     (`PlaceSet.party_closure`) is named as its party's group, with the party's node, when one
-    reporting organisation files its parties, so a planner can sum their series; where two or
-    more file them (`PlaceRoles.reported_apart`) it names none. Either way the role reads one
-    series per party.
+    reporting organisation files its parties, so a planner can sum the data. Omit the group
+    where two or more file them (`PlaceRoles.reported_apart`). Read each party separately
+    in either case.
     """
 
     def group(place_set: PlaceSet) -> NamedGroup:
@@ -2006,7 +1997,7 @@ def _bound_readings(readings: Mapping[str, PlaceSet], place_set: PlaceSet) -> tu
 
 
 def _whole_bound(place_set: PlaceSet, bound: Collection[str]) -> str | None:
-    """The whole of `place_set` that `bound` holds: its node, else its total, else `None`."""
+    """Return `place_set`'s node if in `bound`, otherwise its total if bound, or `None`."""
     node = None if place_set.node is None else place_set.node.dcid
     return next((d for d in (node, place_set.total) if d is not None and d in bound), None)
 
@@ -2021,13 +2012,13 @@ def _end_reading(readings: Mapping[str, PlaceSet], place_set: PlaceSet, axis: Ro
 def group_request_names(state: ResolveState) -> dict[str, str]:
     """The query's name for each group `request_named_groups` labels otherwise, keyed by that
     label ("EU" for "European Union"), so a departure asks for the group in the request's
-    words (`RegionResult.entity_words`). Each set is keyed by every label it can take: its
-    own, its OECD reading's (`PlaceSet.oecd`, the registry's label for the DAC group: "South
+    words (`RegionResult.entity_words`). Key each set by its label, its OECD reading's label
+    (`PlaceSet.oecd`, the registry's label for the DAC group: "South
     of Sahara (DAC)" for "Sub-Saharan Africa"), and its total's and its OECD reading's total's
     (`whole_reading.total_label`: "DAC countries" for "DAC"). Every label maps to the set's
     name (`part_sets`), the words of its first text that is no pin, whichever text gave the
-    set its reading. A label the request posts as a text of its own is left out, so no text
-    of the request is read as another of its texts. A whole population the query names ("all
+    set its reading. Skip labels already posted as separate query texts. A whole population
+    the query names ("all
     providers", `ResolveState.whole_named`) is keyed by the label the side reading it includes
     (`whole_totals.named_whole_label`)."""
     groups = {
@@ -2065,19 +2056,18 @@ def single_node_dcids(state: ResolveState) -> dict[str, str]:
 
 
 def bound_entity_refs(state: ResolveState) -> dict[str, tuple[str, ...]]:
-    """The places the part's settled binding (`ResolveState.place`) holds for each entity
+    """The places the part's settled binding (`ResolveState.place`) assigns to each entity
     text (`RegionResult.entity_refs`).
 
     A text is read on the flow ends it is directed to where the binding has them, and on
     every role otherwise. On each, its set as the binding read that end
     (`PlaceRoles.readings`) binds one reading (`settle_place_sets`): its node when the
-    binding contains it there, else its total (`PlaceSet.total`), else the members the binding
-    holds there. A text bound whole on each end that binds it states those wholes, so a text
-    bound whole on one end and holding none of its members on another keeps that ref. A set
-    whose members some end not bound whole holds states its ref first, so a client
-    matches the set it named (`_own_ref`, as read on the first such end), then those
-    members in `place_order`. A text naming a whole population ("all donors",
-    `ResolveState.whole_named`) binds the parties it names that the binding holds, and one
+    binding contains it there, else its total (`PlaceSet.total`), else its members present
+    in the binding. If no end binds it as members, return its node or total refs from the
+    ends that bind it whole. If any end binds its members, return the set's ref from the
+    first end read as members (`_own_ref`), followed by those members in `place_order`.
+    A text naming a whole population (`"all donors"`, `ResolveState.whole_named`) binds
+    the parties it names that are present in the binding, and one
     asked member by member (`ResolveState.whole_listed_parties`) states the parties it names,
     whose side the answer lists open, so "developing countries" states
     `DACDevelopingCountries` read whole or listed. A text no end binds, ambiguous or

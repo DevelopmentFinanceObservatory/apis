@@ -198,13 +198,13 @@ def _no_observations_concept(
 
 @dataclass(frozen=True)
 class UnlistedPopulation:
-    """A whole population a request asked member by member (`"official donors"` with
-    `members: true`) on a side no source of the data lists exactly beside the others the
-    request asks so. An open side lists every party its source holds, so such a population
+    """A whole population requested member by member (`"official donors"` with
+    `members: true`) on a side no source lists exactly alongside the other populations
+    requested the same way. An open side lists every party its source reports, so such a population
     refuses `entity_role_not_admitted`.
 
     `axis` is its side. Where no source lists it exactly, `left_out` is the classes of party,
-    totals aside, that every source holds there and the population leaves out, sorted, and
+    totals aside, that every source reports there and the population leaves out, sorted, and
     never empty: a population whose sources do not share any such class has no account here. Where
     some source lists it exactly, but none that also lists the request's other populations,
     `listed_alone` is true and `left_out` empty."""
@@ -233,7 +233,7 @@ def _unlisted_phrase(
     terms: Sequence[str], unlisted: Mapping[str, UnlistedPopulation], variable_term: str | None
 ) -> str:
     """The entity_role_not_admitted phrase for populations no source lists exactly
-    (`UnlistedPopulation`): for each, the classes of party every source holds beside it, and
+    (`UnlistedPopulation`): for each, the classes of party every source reports beside it, and
     the two ways to ask instead. Populations each listed alone are named together, as ones
     no source lists side by side."""
     data = f'the "{variable_term}" data' if variable_term else "the data"
@@ -283,7 +283,7 @@ def no_data_phrase(
     role_incompatible. Entity terms are quoted and joined for
     entity_not_resolved, entity_ambiguous, entity_role_not_admitted, and
     role_not_resolved, which asks who among them is giving and who receiving.
-    ``entity_groups`` holds role_not_resolved's terms grouped by the place each names, and
+    ``entity_groups`` groups the `role_not_resolved` terms by the place each names, and
     the phrase counts and names places from it, one place named by several texts as one
     (`_untold_places`). Without it each term is a place.
     ``ambiguous_candidates`` adds graph matches to
@@ -312,8 +312,8 @@ def no_data_phrase(
     (`ResolvedQualifier.held_by`) named after (`_held_by_sentences`). Otherwise,
     ``no_vocabulary``
     terms name distinctions the data does not record and advise omitting them.
-    With neither, a part read under a source ``scope`` says no series comes from the
-    sources it names, or from any source but those it leaves out (`_scope_verdict`).
+    With neither, a part read under a source ``scope`` uses `No series for this query comes from`
+    and names the included or excluded sources (`_scope_verdict`).
     Empty terms and unsupported reasons use the term-free phrase. Embedded
     double quotes pass through unchanged.
     """
@@ -465,7 +465,7 @@ def _ambiguous_wordings(
 ) -> list[tuple[str, str]]:
     """The words before and after each quoted entity_ambiguous wording of `termed`. A
     wording written once has none. Each repeat of a wording written more than once reads
-    its axis in parentheses where every repeat has its own (`"Congo" (from)`), else its
+    its axis in parentheses if every repeat has a distinct axis (`"Congo" (from)`), else its
     order (`the second "Congo"`), capitalised when it opens the phrase."""
     at: dict[str, list[int]] = {}
     for position, (_, term, _) in enumerate(termed):
@@ -528,9 +528,9 @@ def _source_code_phrase(reason: NoDataReason, refusal: SourceCodeRefusal | None)
     """The phrase of a source-code refusal, quoting the code and the sources or codes
     `refusal` names. A `source_code_not_held` phrase states its cause: no source this search
     reads has the code (`unknown`), the query's sources leave out its holders
-    (`excluded`), the search serves none of its series (`not_served`), its series cannot
-    answer the query as asked (`unanswerable`), or the query asks for another unit than the
-    one the code names (`unit`)."""
+    (`excluded`), none of the code's variables are served (`not_served`), its variables
+    cannot answer the question (`unanswerable`), or the requested unit differs from the
+    unit the code names (`unit`)."""
     if refusal is None:
         return _NO_DATA_PHRASES[reason]
     code = f'"{refusal.code}"'
@@ -568,7 +568,7 @@ def _source_code_phrase(reason: NoDataReason, refusal: SourceCodeRefusal | None)
 
 
 def _code_unit_words(refusal: SourceCodeRefusal) -> str:
-    """The words naming the unit a series code pins (`SourceCodeRefusal.unit`): "in US
+    """The words naming the unit a publisher code pins (`SourceCodeRefusal.unit`): "in US
     dollars" for a currency, `"in each place's own currency"` for the national currency."""
     unit = refusal.unit
     if unit is None:
@@ -580,7 +580,7 @@ def _code_unit_words(refusal: SourceCodeRefusal) -> str:
 
 
 def _scope_verdict(scope: ScopeSources) -> str:
-    """The qualifier_not_bound verdict of a part whose scope does not leave any series for it."""
+    """Explain that no matching reading comes from sources allowed by `scope`."""
     joined = join_labels(list(scope.labels))
     if scope.polarity == "include":
         return f"No series for this query comes from {joined}."
@@ -632,8 +632,7 @@ def _text(text: str) -> SentenceToken:
     return SentenceToken(kind="text", text=text)
 
 
-# Guidance added to a bare no_observations phrase, the only reason without
-# its own "Try ..." instruction.
+# Add guidance only to a bare no_observations phrase, which lacks a "Try ..." instruction.
 _NO_OBSERVATIONS_BARE_GUIDANCE = "Try a different place, time period, or indicator."
 
 
@@ -706,8 +705,8 @@ def misdirected_sentence(
     reason: NoDataReason, entity_terms: list[str] | None, side: EntityRoleKey | None = None
 ) -> str | None:
     """The sentence a role_incompatible refusal closes on for the whole populations the
-    request directs to the side other than their own (`entity_terms`), all on `side`: what
-    they name and the side they cannot be, worded from the side alone so it holds for any flow:
+    request directs to the opposite side (`entity_terms`), all on `side`. Name the populations
+    and the side they cannot fill, using wording that applies to any flow:
     '"developing countries" names recipients, so it cannot be the providing side of this
     flow.' It does not give any swap advice: "aid from
     developing countries to Africa" asks about aid the developing countries give, which no
@@ -733,8 +732,8 @@ def misdirected_sentence(
 
 def denominator_sentence(denominator: NoDataDenominator) -> str:
     """The sentence, with its leading space, naming the denominator a question named and
-    the one the closest series divides by: " The question names GDP as the base, and the
-    closest series divides by gross national income." Empty when it names neither."""
+    the one the closest reading divides by: `" The question names GDP as the base, and the
+    closest series divides by gross national income."` Empty when it names neither."""
     asked = _lower_first_word(denominator.asked.label) if denominator.asked else None
     found = _lower_first_word(denominator.found.label) if denominator.found else None
     if asked and found:
@@ -755,7 +754,7 @@ def _denominator_plan(
     denominator: NoDataDenominator | None,
 ) -> list[SentenceToken]:
     """A denominator_not_available refusal's plan: the phrase, the denominators compared
-    (`denominator_sentence`), the flagged match offered as the closest series, and the
+    (`denominator_sentence`), the flagged match described as `closest series`, and the
     first nearest_real level as data that exists. ``phrase`` stays the first token, which
     the envelope reframes."""
     plan = [_text(phrase)]
@@ -794,7 +793,7 @@ def _ambiguous_entity_plan(
     The tokens join to `no_data_phrase`'s text, a repeated wording told apart by its axis
     or its order outside its token (`_ambiguous_wordings`). Each wording's token includes the flow
     axis the door gave it as `role` (`ambiguous_roles`, parallel to `entity_terms`, so two
-    wordings written alike keep their own), and the place axis unless that role is origin,
+    identical wordings keep their respective roles), and the place axis unless that role is origin,
     as an entity read-back does; it has no `entity_refs`, since the wording names no node.
     Its `entity_choice` is the wording's position in `entity_terms`, which is its group's
     in `NoData.ambiguous_entities`. Return `None` when no wording is left after stripping.
@@ -825,10 +824,10 @@ def _ambiguous_entity_plan(
 def _compose_nearest_series(
     phrase: str, reason: NoDataReason, lead: list[SentenceToken]
 ) -> list[SentenceToken]:
-    """Name a series that contains data after the phrase ("Data exists for Kenya's GDP,
+    """Name a reading with data after the phrase ("Data exists for Kenya's GDP,
     1960 to 2024."), or return the bare phrase when ``lead`` is empty.
 
-    The series is the search's nearest by ranking, not by meaning, so add a caution
+    The match comes from Search ranking. Add a caution
     unless the phrase already gives the reader a "Try ..." instruction.
     """
     if not lead:
@@ -847,7 +846,7 @@ def _compose_nearest_series(
 def _compose_matching_series(
     phrase: str, reason: NoDataReason, lead: list[SentenceToken]
 ) -> list[SentenceToken]:
-    """Compose a flagged match for the elected variable as a matching series, not a substitute."""
+    """Describe a flagged match for the elected variable with `The matching series is`."""
     if not lead:
         return _bare_no_data_plan(phrase, reason)
     caution = (
@@ -869,11 +868,11 @@ def _checked_match_plan(
     *,
     checked: bool,
 ) -> list[SentenceToken]:
-    """The plan for a flagged match. A ``checked`` match, the series the gate read, is
+    """The plan for a flagged match. A ``checked`` match, the reading the gate tested, is
     stated in claim form (`_claim_plan`) unless the reason quotes the variable
-    (`composed_variable_outcome`). The envelope swaps such a plan's first token for its
-    own framing, so the plan keeps ``phrase`` first and names the match after it, as a
-    matching series when its statistical variables are the elected ones and a nearest one otherwise.
+    (`composed_variable_outcome`). Otherwise keep ``phrase`` first so the envelope can
+    reframe it. Name a match with the elected variables as `matching series`.
+    For other matches say that data exists for the reading.
     """
     heading = _near_match_heading(flagged_match)
     if checked and composed_variable_outcome(reason) is None:
@@ -894,7 +893,7 @@ def _near_match_heading(
 
 
 def _claim_plan(heading: Heading) -> list[SentenceToken]:
-    """The checked series' heading in claim form, "No data for {heading}.", as text
+    """The checked reading's heading in claim form, "No data for {heading}.", as text
     tokens, or [] when the heading states nothing. The heading names the entity,
     measure, counterpart, and span that were checked. Its byline is left out."""
     claim = _text_tokens(heading_tokens(heading, claim=True))
@@ -962,7 +961,7 @@ def no_data_sentence_plan(
 
     Apply these branches in order:
     - A place-availability gate with ``flagged_match`` states, in claim form, the
-      heading of the series that was checked: "No data for Gates Foundation's gross ODA
+      heading of the reading that was checked: "No data for Gates Foundation's gross ODA
       disbursements to Nigeria." (`_claim_plan`), naming the entity, measure, and
       counterpart.
     - ``only_alternate_has_data`` shows ``alternate_match`` only when its
@@ -971,13 +970,13 @@ def no_data_sentence_plan(
     - ``role_incompatible`` or ``qualifier_not_bound`` with a flagged match
       returns the bare refusal to avoid contradicting it with the match.
     - ``denominator_not_available`` with a flagged match names the denominator asked and
-      found (``denominator``), offers the flagged match as the closest series and the
+      found (``denominator``), describes the flagged match as `closest series` and the
       first ``nearest_real`` entry, its level reading, as data that exists
       (`_denominator_plan`).
-    - Another flagged match whose statistical variables equal the elected set is the checked
-      series too and takes the same claim form, unless the reason quotes the
+    - Another flagged match whose statistical variables equal the elected set is a checked
+      reading and takes the same claim form, unless the reason quotes the
       variable (`composed_variable_outcome`), whose phrase the envelope reframes.
-      Other flagged matches and a ``nearest_real`` entry use nearest-series wording.
+      Other flagged matches and a ``nearest_real`` entry say that data exists for the reading.
     - With no match, return the bare phrase. The bare entity_ambiguous phrase
       marks each ambiguous wording as a slot token, so a client can hang the
       candidate menu on it.
@@ -988,7 +987,7 @@ def no_data_sentence_plan(
     The first token is the complete no-data phrase, except in the bare
     entity_ambiguous form, which splits the phrase around its slot tokens. A
     near-match lead-in, its plain-text sentence tokens, and its place-gap or
-    nearest-series tail follow as later tokens. This lets the envelope
+    nearest-match tail follow as later tokens. This lets the envelope
     composer replace a term-quoting phrase without parsing rendered prose.
 
     ``entity_terms`` are omitted for the place-availability gate to avoid

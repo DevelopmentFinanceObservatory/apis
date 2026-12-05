@@ -301,7 +301,7 @@ class SettledShape:
         assert self.repair is not None  # `settle_shape` repairs every shape vetting admits
         if self.repair.asked_in_full:
             return "asked_in_full"
-        assert self.repair.settled is not None  # set wherever the series code admits
+        assert self.repair.settled is not None  # set wherever the publisher code admits
         return None if self.repair.settled.served else "not_served"
 
 
@@ -473,14 +473,14 @@ def _settle_vetted(
 ) -> SettledShape:
     """Vet the reply's `drafts` on the elected `shape`, writing nothing to `state`: settle
     them on the shape (`_settle_reply`), name the dataset the part is served from under
-    them, and find the codes no table of a source-scoped part holds. The result has no
+    them, and find codes absent from all tables in the part's source scope. The result has no
     binding repair (`SettledShape.repair`).
 
     A part with a source scope refuses ``qualifier_not_bound`` when no row of its tables
     has a code the bindings bind (`_unheld_bound_codes`), naming those codes and, since it
     judges no answer, each requirement only an answer can meet
     (`requirements.settle_unanswered`), as every refusal of this stage does. A code term
-    the elected shape's reading does not hold in full refuses once the bindings are
+    the elected shape's reading cannot apply in full refuses once the bindings are
     final, with the elected shape as its near match (`phase_rank_bind._unavailable_qualifiers`).
     The elected shape then names the dataset the part is served from wherever its unnamed
     identity would resolve to another at the mint (`_name_served_dataset`), so every later
@@ -533,8 +533,8 @@ def _settle_vetted(
 
 
 def _install_vetted(state: ResolveState, vetted: SettledShape) -> RegionResult | None:
-    """Install what vetting settled (`_settle_vetted`), or return the refusal of a code no
-    table of a source-scoped part holds.
+    """Install vetted bindings (`_settle_vetted`) or refuse a code absent from all tables
+    in the part's source scope.
 
     The reply's settled bindings and records go on the state (`_install_reply`), then the
     region record the places settled (`_install_region_record`), and the shape naming the
@@ -590,14 +590,14 @@ def _install_vetted(state: ResolveState, vetted: SettledShape) -> RegionResult |
     state.bind_result.bindings = vetted.bindings
 
     # Record measure values the elected shape includes and warn on unsupported or conflicting
-    # values. Raw-text warnings own dropped phrases. This path warns only for its phrases.
+    # values. Leave dropped phrases to the raw-text warnings.
     # A conflict phrase names two values on one axis, so it does not keep any single match. A
     # two-reading span is satisfied when the shape reads it as the measure value, and was
     # admitted above when the shape reads it as the code. It is unapplied when the shape
     # includes both readings or neither. A measure value that a bound constraint value reads
     # is satisfied too (`bound_value_reads_measure`). A measure value the shape does not
     # include here is judged on each final answer (`ResolveState.require_measure`), since
-    # binding repair can bind a value that reads it after this. One the raw text owns is
+    # binding repair can bind a value that reads it after this. A value the raw-text path handles is
     # judged without departing, so the part admits it when the final answer meets it.
     unsatisfied: dict[str, QualifierMatch | None] = dict.fromkeys(
         state.measure_qualifier_conflict_phrases
@@ -685,11 +685,11 @@ def _settle_reply(
     ``sole_option`` value (`_claim_single_member_slots`). A
     ``sole_option`` claim on a value the shape's population shows the slot a reading
     without leaves the slot unbound (`_validate_sole_option_bindings`), as does a value the
-    measure's headline series already means (`_unbind_implied_values`). A claim a recall
+    headline measure already implies (`_unbind_implied_values`). A claim a recall
     sample alone backs stays bound, marked `SlotBindingDraft.sampled`, until the walk of the
     family confirms or refutes it (`phase_place_materialise._judge_sampled_claims`). Every
     step after the implied values reads it open (`without_sampled_claims`). One value drafted
-    on two properties no member holds together keeps the property a measure noun pins
+    on two properties that never appear together on a member keeps the property a measure noun pins
     (`_keep_the_noun_pinned_property`). An operation
     over a category slot opens that slot, and so does a breakdown phrase naming it ("by
     wealth quintile", `_open_breakdown_slots`), ahead of `bind_partition_values` in
@@ -835,10 +835,10 @@ def require_narrowed_out(
     """Record each of `values`, removed on `prop` from a set the reply drafted because the
     family of `shape` contains none of it, as a requirement that does not refuse. The answer,
     which binds the rest of the set, departs ``measure_not_applied`` under the value's
-    label. The label is `shape`'s own (`ShapeDraft.value_labels`), else the one the part
-    holds with no read (`value_labels.held_value_labels`, a menu shape's then the code
-    index's), else its dcid. "male and female literacy rate" on a reading whose members
-    hold Female alone binds Female and departs "Male". Grounding removes such a value on a
+    label. Use `shape`'s label (`ShapeDraft.value_labels`) if present. Otherwise use a label
+    available without a read (`value_labels.held_value_labels`, from a menu shape or the
+    code index), or its dcid. "male and female literacy rate" on a reading whose members
+    include only Female binds Female and departs "Male". Grounding removes such a value on a
     whole family (`_require_narrowed_out`), and the walk on a recall sample
     (`phase_place_materialise._narrow_to_walked`)."""
     values = tuple(values)
@@ -953,7 +953,7 @@ def _with_every_slot_drafted(
     bindings: list[SlotBindingDraft], shape_draft: ShapeDraft
 ) -> list[SlotBindingDraft]:
     """`bindings` with an ``unbound`` engine draft for each constraint slot of
-    `shape_draft` they have no draft for, in slot order after the reply's own.
+    `shape_draft` without a draft, in slot order after the reply's drafts.
 
     The bind prompt asks the reply for one binding per constraint slot, and a reply can
     leave one out. Every pass after it reads the slot through its draft: a single-member
@@ -1043,7 +1043,7 @@ def _claim_single_member_slots(
     where the taxonomy has only ``Years0``. The claim is the one the prompt asks of the
     reply, so it is stamped as the reply's (`SlotBindingDraft.drafted_by`) and every reader
     of the reply's claims judges it. A taxonomy read from a recall sample can show one value
-    the family's total does not hold (a population shape whose sample has one gender).
+    absent from the family's total (a population shape whose sample has one gender).
     `_validate_sole_option_bindings` refutes the claim where the sample shows it, and
     otherwise marks it `SlotBindingDraft.sampled`, so the walk of the family reads the slot
     open and refutes it on the total (`phase_place_materialise._judge_sampled_claims`). A
@@ -1079,24 +1079,24 @@ def _validate_sole_option_bindings(
     about it. The population is the family the shape's identity denotes
     (`identity_member_facts`): the rows the index includes for the dataset the part names,
     or for every dataset of the family when it names none, else the members of the family
-    the catalogue holds for it beside its recalled ones, else its recalled members alone.
+    from the catalogue alongside recalled members, else its recalled members alone.
     A part excluding a dataset names none, so it mints the identity of the whole family,
     and a row of the excluded dataset with another value keeps the slot open. The phrase did not name the value and a slot that
     the population leaves a reading without it does not force it, so no binding rule
     produced the draft and the slot is left unbound.
 
-    On the index's family or a held family, which the claim is judged on as complete
-    (`bind.claim_needs_walk`) even where a walk may extend the held family, the slot forces
+    For a family from the index or catalogue, judge the claim as if the family were complete
+    (`bind.claim_needs_walk`), even if a walk may extend it. The slot forces
     a value only when every member asserts the property with that one value (`sole_shared_value`,
     the rule the engine binds a shared value by). A member asserting another value or
     none fails the claim: "life expectancy" offers ``Resident`` as the one value of
-    ``residentStatus``, but members of the held family have no resident status.
+    ``residentStatus``, but the catalogue's members have no resident status.
 
-    A recalled sample is part of the family, so what it shows holds for the family too,
-    but a member missing from it may assert the value. There a claim fails when a member
+    A recalled sample can disprove a family-wide claim. Members outside the sample may
+    still assert the value. A claim fails when a sampled member
     asserts another value, when a total of the sample asserts none, or when a member
     asserting none states nothing a member asserting the value does not (`_sample_forces`).
-    The last holds where the sample has no total: "net transfers on external debt" beside
+    The last case can apply when the sample has no total: "net transfers on external debt" beside
     "net flows on external debt" splits on what the flow is net of, and the member stating
     no maturity band is the reading without one on its side of the split.
     The IDS "debt service" shape is such a sample, since the catalogue has its family
@@ -1145,12 +1145,12 @@ def _unbind_implied_values(
 
     The code index declares the value an open slot of the measure means
     (`CodeIndex.implied_values_of`): life expectancy is life expectancy at age 0. The
-    headline series states nothing on the property, so a member stating the value is
-    never the family's total and the binding elects a narrower series in its place. The
+    headline variable omits the property. A member stating the value is a narrower variable
+    than the family's total, and the binding elects it instead. The
     binding is released where the family has totals under the other bindings
     (`family_totals`) and none of them asserts the property, so the total answers. A
     family with no total keeps the value, as does one whose totals assert the property or
-    have unknown constraints: there the value may separate readings the family holds. The
+    have unknown constraints, where the value may distinguish members of the family. The
     population is the one `_validate_sole_option_bindings` reads (`identity_member_facts`).
 
     The draft's evidence does not matter: the recorded bind reply to "life expectancy"
@@ -1184,7 +1184,7 @@ def _keep_the_noun_pinned_property(
     bindings: list[SlotBindingDraft], shape_draft: ShapeDraft
 ) -> list[SlotBindingDraft]:
     """Keep one of two reply-drafted ``mentioned`` bindings of one value on two properties
-    that no member of the shape's population holds together, and leave the other unbound.
+    that never occur together on a member of the shape's population. Leave the other binding open.
 
     "External debt service" names ``ServicingPayment`` as the flow type, and the debt
     statistics also contain it as what net transfers are net of. The bind reply to an external
@@ -1342,7 +1342,7 @@ def _name_served_dataset(
     """`shape`, the elected shape, naming the dataset the part is served from under
     `bindings`, where it names none and its unnamed identity would resolve to another
     dataset at the mint (`bound_values.part_source`): a part excluding the table that would
-    serve, or a shape whose slot keys select another family than its own. `role_keys` gives
+    serve, or a shape whose slot keys select a different family. `role_keys` gives
     the query's role keys, read where several tables could serve. Otherwise `shape` as
     candidacy stamped it, and the part mints the plain question's identity. An alternate is
     named the same way under its bindings when it is settled (`settle_shape`).
@@ -1553,8 +1553,8 @@ def query_rule_bindings(
     before the measure vote, so a default code published at one basis elects that basis. A
     value above the default that no code the question names (`QueryRuleFacts.named_codes`)
     reads gives way to the default where it fires ("total aid" read as official and private
-    flows binds total ODA). Where a `when_named` word fires it on a system whose bound code
-    names the measure, an unnamed reply value beside the default gives way too ("IATI
+    flows binds total ODA). If a `when_named` word triggers the default and the bound
+    code identifies the system's measure, the default also replaces an unnamed reply value ("IATI
     disbursements" read as expenditure binds type 3), and a default word a union connective
     joins to a code the query names adds its code. A bound value the code index reads more
     broadly unless the query identifies a value on another slot binds the broader value
@@ -1630,8 +1630,8 @@ def _settle_repair(
     `engine_authored_properties` the properties an engine rule bound, which trigger no
     declared default.
 
-    In order, bind the values an unexported family shares, bind the values a series code's
-    statistical variables share, then apply the rules that read the query (`query_rule_bindings`): the
+    Bind the values an unexported family shares, then values shared by the variables for
+    the publisher code. Then apply the rules that read the query (`query_rule_bindings`): the
     values a stretch left out of the query names, the declared defaults (none on a slot an
     invariant of the dataset the part names fixes), and the broad readings. None of these
     reads the query's role keys. The query's places then bind to the elected shape
@@ -1658,9 +1658,8 @@ def _settle_repair(
     # members share, so its identity resolves apart from the exported family.
     repaired, _shared_bindings = bind_shared_values(shape, repaired)
 
-    # A part's series code identifies its statistical variables, so each value they all share binds, and the
-    # identity minted from the bindings elects those statistical variables alone. A slot the query asked
-    # to see in full that they have one value on is a part the code cannot answer.
+    # Bind values shared by the variables for the publisher code, so minting the identity
+    # elects only those variables. Refuse if they fix a slot requested in full to one value.
     if state.source_code is not None:
         repaired, asked_in_full = bind_member_values(shape, repaired, state.source_code.dcids)
         if asked_in_full:
@@ -1700,8 +1699,8 @@ def _settle_repair(
         for reading in ruled.broad_readings
     )
 
-    # The query's places bind to the elected shape once, here, with a whole total where the
-    # shape offers one and the bindings settled under its role keys have its series
+    # Assign the query's places to the elected shape here. Use a whole total where the
+    # shape offers one and the bindings settled for its role keys confirm data
     # (`_settle_query_places`). Place binding reads the assignment.
     basis = _part_basis(state, shape, admitted_qualifiers)
     placed = assign_places(shape)
@@ -1795,11 +1794,11 @@ def _default_disclosures(
 
 
 def _install_repaired(state: ResolveState, repair: _RepairedBindings) -> RegionResult | None:
-    """Install what binding repair settled (`_settle_repair`), or return its refusal: a
-    series code that cannot answer a slot asked for in full refuses
-    ``variable_not_resolved``, and a part no table serves refuses as `_install_settled`
-    does. The query records the coverage rule reads as recorded (`_query_records`) are then
-    kept, so an unbinding reads the terms that name its values (`unrealisable.asked_terms`).
+    """Install binding repair (`_settle_repair`) or return its refusal. A publisher code
+    that cannot answer a slot requested in full yields ``variable_not_resolved``. If no
+    table serves the part, use `_install_settled`'s refusal. Keep the query records read by
+    the coverage rule (`_query_records`) so an unbinding can explain which terms named its
+    values (`unrealisable.asked_terms`).
     Stated-word coverage is judged once the pass reaches its answer (`judge_coverage`)."""
     if repair.asked_in_full:
         state.bindings = repair.member_bindings
@@ -1909,12 +1908,10 @@ async def judge_answer_coverage(
     the two was elected. The binder rates the words the lexical readers leave on each
     candidate, one call per candidate that leaves any, all at once (`_rated_words`).
 
-    Each record no requirement of the part's ledger has a phrase of is recorded as the
-    elected reading's records are (`requirements.record_coverage`). Return each answer's
-    records, in the order of `answers`, which the judgement reads it on and its trace names
-    its phrases by, as two answers can name different codes for one phrase
-    (`requirements.judge`). In log mode no record is a requirement, so no binder is asked
-    and every answer has no record."""
+    Add records for phrases absent from the part's ledger (`requirements.record_coverage`).
+    Return records in `answers` order so judgement and tracing can use each answer's codes
+    for a phrase (`requirements.judge`). In log mode skip the binder and return empty
+    records for each answer."""
     if settings().qualifier_coverage != "refuse":
         return tuple(() for _answer in answers)
     views = [answer_view(state, shape, bindings, read) for shape, bindings, read in answers]
@@ -1964,7 +1961,7 @@ async def _rated_words(state: ResolveState, answer: ResolveState) -> dict[str, f
     (`LLMInfraError`) rates no word, so each counts as stated, and is noted as lost
     (`note_degraded_read`), so the response cache stores no answer read without it. A read
     that leaves a word unrated is noted the same way, once: Jev leaving its question
-    unanswered or holding none for a shape outside the menu, or Gemini answering no index
+    unanswered or returning no rating for a shape outside the menu, or Gemini answering no index
     for the word or answering it both ways. A shape seated after the binder's menu
     (`ResolveState.bind_menu_size`), such as the basis sibling or the house rule's dataset
     the election moved to, or a stand-in for a declined menu, is off that menu
@@ -1974,9 +1971,9 @@ async def _rated_words(state: ResolveState, answer: ResolveState) -> dict[str, f
     from the shape's label (`stated_words_read.serves_beyond_label`), so a word one of them
     does not state reads as narrower than the answer. Where a served member has no name,
     the request names none and the bind's rating on the label stands, as the coverage rule
-    then reads the named members' words (`phase_rank_bind._member_measure_words`). A read
-    serving the one series the shape contains under the bindings serves the series the label
-    names (`_serves_the_labelled_series`), so the request names none."""
+    then reads the named members' words (`phase_rank_bind._member_measure_words`). If the
+    read serves exactly the member the shape's label names under the final bindings,
+    omit its name from the binder request (`_serves_the_labelled_series`)."""
     words = _unrated_words(answer)
     if not words:
         return {}
@@ -2023,15 +2020,13 @@ async def _rated_words(state: ResolveState, answer: ResolveState) -> dict[str, f
 
 
 def _serves_the_labelled_series(answer: ResolveState, served: Mapping[str, str | None]) -> bool:
-    """Whether the read of `answer`'s elected answer served, as `served`
-    (`served_member_names`), the one member the elected shape holds under the final
-    bindings (`phase_rank_bind._selected_members`). The label names that series however
-    its name reads: "net disbursements (interest received on OOF and export credits,
-    non-grant (DAC type of finance))" is the series named "Interest received on OOF and
-    export credits (net disbursements)", and naming it again drops what the label states.
-    A shape holding another member under the bindings, as "Refugee population" beside the
-    total population does, labels the series the bind elected, which the read may not
-    serve."""
+    """Whether `served` (`served_member_names`) is the sole member of `answer`'s elected
+    shape under the final bindings (`phase_rank_bind._selected_members`). The shape's label
+    may give more context than that member's name: "net disbursements (interest received on
+    OOF and export credits, non-grant (DAC type of finance))" labels the variable named
+    "Interest received on OOF and export credits (net disbursements)". If the bindings allow
+    another member, the label can identify a different variable from the read, as with
+    "Refugee population" beside the total population."""
     return (
         len(served) == 1
         and served.keys() == _selected_members(answer.shape_draft, answer.bindings).keys()
@@ -2111,12 +2106,10 @@ def _settle_query_places(
     The bindings are settled on `basis`, the measure basis the part is counted on
     (`_part_basis`). Where the convention elected that basis and no entry asked for it, the
     coverage snapshot judges it against the shape's declared default basis at the places
-    (`_coverage_rank`): when the default's members have a series there and the convention's
-    do not, or the snapshot holds members of the default and none of the convention's, the
-    part is settled on the default. A convention so never leaves unanswered a part its
-    shape answers, nor refuses it on a basis the shape's dataset has no series of. The
-    basis record of an answer then names the served basis as differing from the
-    convention's (`_record_basis`). `bindings` have `claims`, the claims a recall sample
+    (`_coverage_rank`). If coverage does not confirm the convention, use the default when
+    it ranks higher. For example, prefer a default with data at the places or with known
+    absence over a convention with unknown coverage. Record the served basis as a
+    departure from the convention (`_record_basis`). `bindings` have `claims`, the claims a recall sample
     alone backs, open, and each settling returns them (`_settle_role_bindings`)."""
     place_roles, settled = _settle_places(state, shape, assignment, bindings, claims, basis)
     if basis is not None and basis.entry is None:
@@ -2144,7 +2137,7 @@ def _settle_places(
     The places bind as named (`assignment`). Where the shape offers whole totals on sides
     they leave unnamed (`place_roles.whole_total_candidates`), the bindings are settled under
     each total's role keys in the order offered, and the first total binds whose bindings a
-    table serves and, read without the claims, have its series in the requested years
+    table serves and that have data in the requested years when read without the claims
     (`coverage_series.series_reach`). Where none does, they are settled under the named
     places' role keys, where no total remains to judge. With at most one total per side,
     the part settles at most three times: once per offered total, and once without. Each
@@ -2152,11 +2145,10 @@ def _settle_places(
     keys, as the flagged identity of a role refusal binds no entity and does not leave any axis
     open.
 
-    A total whose series runs outside the requested years alone (`coverage_series.series_reach`)
-    is the side's total all the same, so the first such one stays the answer's where the
-    named places' bindings have no series in those years either (`_coverage_rank`): the
-    answer then reads the years the total holds. Where they do have one, the answer lists
-    the side's members and states where the total's years stop
+    If all totals with data fall outside the requested years (`coverage_series.series_reach`),
+    keep the first one when the named places have confirmed absence (`_coverage_rank`).
+    The answer then reads the years covered by the total. Otherwise list the side's members
+    and state where the total's years stop
     (`departures.whole_total_ended_fact`)."""
     if not isinstance(assignment, PlaceAssignment):
         return assignment, _settle_role_bindings(
@@ -2204,9 +2196,8 @@ def _settle_places(
     return assignment, replace(settled, inferred_facts=(*settled.inferred_facts, fact))
 
 
-# How far the coverage snapshot shows settled bindings answer at the places
-# (`_coverage_rank`): it has no member of their family, it holds members and no series at
-# the places, it has a series there.
+# Coverage at the requested places, from unknown to confirmed absence to confirmed data
+# (`_coverage_rank`).
 _UNKNOWN, _UNHELD, _HELD = 0, 1, 2
 
 
@@ -2215,11 +2206,11 @@ def _coverage_rank(
     place_roles: PlaceAssignment | PlaceRoleRefusal,
     settled: _SettledBindings,
 ) -> int:
-    """How far the coverage snapshot shows the family `settled` elects, read without the
-    claims, has a series at the places `place_roles` binds (`coverage_series.holds_series`):
-    `_HELD`, `_UNHELD` for bindings no table serves and a family with no series there, and
-    `_UNKNOWN` for places that refuse to bind, no place bound on a flow role, and a family
-    the snapshot has no member of."""
+    """Rank coverage at bound places, ignoring sampled claims (`coverage_series.holds_series`).
+
+    Use `_HELD` for data and `_UNHELD` if no table serves the bindings or the family has
+    confirmed absence there. Use `_UNKNOWN` for a place refusal, no bound flow role, or a
+    family absent from the snapshot."""
     if not isinstance(place_roles, PlaceAssignment):
         return _UNKNOWN
     if not settled.served:
@@ -2485,7 +2476,7 @@ def _with_basis_flows(
 
 
 def _record_basis(state: ResolveState, settled: _SettledBindings, basis: BasisElection) -> None:
-    """Record the measure basis the part's served bindings hold
+    """Record the measure basis of the part's served bindings
     (`ResolveState.scope_selection`), with the entry that settled it when they have the
     option the entry asked for. A part whose convention is the OECD headline per year and
     which has its net shape records the headline option, which the scope serves from the
