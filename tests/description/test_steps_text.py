@@ -23,6 +23,7 @@ from description.steps import (
     SimpleUnit,
     Step,
     StepRef,
+    Summed,
     VersionRef,
 )
 from description.steps_text import (
@@ -321,15 +322,40 @@ def test_a_pooled_count_of_a_role_with_no_noun_reads_parties_with_a_gap() -> Non
 
 
 @pytest.mark.parametrize(
-    ("labels", "stored", "at_mint", "label", "gap"),
+    ("labels", "stored", "evidence", "label", "at_mint", "gap"),
     [
-        pytest.param({"country/NGA": "Nigeria"}, "Old name", True, "Nigeria", False, id="today"),
-        pytest.param({}, "Old name", True, "Old name", False, id="stored-keeps-at-mint"),
-        pytest.param({}, None, False, None, True, id="none-is-a-gap"),
+        pytest.param(
+            {"country/NGA": "Nigeria"}, "Old name", {}, "Nigeria", False, False, id="today"
+        ),
+        pytest.param({}, "Old name", {}, "Old name", True, False, id="stored-keeps-at-mint"),
+        pytest.param(
+            {},
+            "Old name",
+            {"country/NGA": "Kept name"},
+            "Old name",
+            True,
+            False,
+            id="stored-before-evidence",
+        ),
+        pytest.param(
+            {},
+            None,
+            {"country/NGA": "Kept name"},
+            "Kept name",
+            True,
+            False,
+            id="evidence-marks-at-mint",
+        ),
+        pytest.param({}, None, {}, None, False, True, id="none-is-a-gap"),
     ],
 )
-def test_a_ref_takes_todays_label_then_the_stored_one_else_a_gap(
-    labels: dict[str, str], stored: str | None, at_mint: bool, label: str | None, gap: bool
+def test_a_ref_takes_todays_label_then_the_stored_one_then_the_kept_one_else_a_gap(
+    labels: dict[str, str],
+    stored: str | None,
+    evidence: dict[str, str],
+    label: str | None,
+    at_mint: bool,
+    gap: bool,
 ) -> None:
     entity = (
         StepRef(ref="country/NGA", label=stored, at_mint=True)
@@ -343,14 +369,39 @@ def test_a_ref_takes_todays_label_then_the_stored_one_else_a_gap(
         entity_coverage=[EntityCoverage(entity=entity, periods=15, of=15)],
     )
 
-    described = describe_steps([_retrieve("s1", _ODA), rank], _vocabulary(labels))
+    described = describe_steps(
+        [_retrieve("s1", _ODA), rank], _vocabulary(labels), evidence=evidence
+    )
 
     assert described.served is not None
     step: dict[str, Any] = described.served[-1]
     served = step["entity_coverage"][0]["entity"]
     assert served.get("label") == label
-    assert ("at_mint" in served) is (label is not None and label == stored and at_mint)
+    assert served.get("at_mint", False) is at_mint
     assert ("steps.s2.entity_coverage.0.entity.label" in described.gaps) is gap
+
+
+def test_a_summed_variable_s_sentence_names_it_by_the_label_its_record_kept() -> None:
+    """A sum step's sentence names a variable with no label today and none stored by the
+    label its record kept at mint, as the served reference beside it does."""
+    summed = Step(
+        id="s1",
+        op="sum_variables",
+        policy="sum_family_members",
+        summed=Summed(count=2, variables=[StepRef(ref="dc/aid"), StepRef(ref="dc/grants")]),
+    )
+
+    described = describe_steps(
+        [summed], _vocabulary({"dc/aid": "Aid"}), evidence={"dc/grants": "Grants"}
+    )
+
+    assert described.served is not None
+    assert described.served[0]["text"] == "Summed 2 variables: Aid and Grants."
+    assert described.served[0]["summed"]["variables"] == [
+        {"ref": "dc/aid", "label": "Aid"},
+        {"ref": "dc/grants", "label": "Grants", "at_mint": True},
+    ]
+    assert described.gaps == []
 
 
 def test_an_input_with_no_label_is_named_by_its_id_with_a_gap() -> None:

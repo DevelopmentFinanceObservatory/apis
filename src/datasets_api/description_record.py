@@ -1963,23 +1963,22 @@ def source_evidence(citation: Mapping[str, object]) -> list[SourceEvidence]:
     return sources
 
 
-def named_refs(record: DescriptionRecord) -> list[str]:
+def named_refs(record: DescriptionRecord, *, dimension_values: bool = True) -> list[str]:
     """The dcids a record's facts name, sorted: its one variable, fixed values, dimension
     values and the codes they narrow to, the refs inside its steps and the entities their
     sides hold or are narrowed to (`bound_entities`), the variables a unit counts, such as
     the population of a per-capita denominator, and the series and entities its caveats
-    name."""
+    name. Without `dimension_values` a dimension names only the codes it narrows to."""
     refs: set[str] = set()
     if (variables := record.variables) is not None:
         if variables.variable is not None:
             refs.add(variables.variable)
         refs.update(item.value for item in variables.fixed)
         for dimension in variables.dimensions or []:
-            refs.update(value.value for value in dimension.values or ())
+            if dimension_values:
+                refs.update(value.value for value in dimension.values or ())
             refs.update(dimension.narrowed_to)
-    for step in record.known_steps:
-        refs.update(ref.ref for ref in _step_refs(step))
-        refs.update(bound_entities(step))
+    refs.update(step_named_refs(record))
     units: list[Unit] = [count.unit for count in record.series.by_source_unit or []]
     for step in record.known_steps:
         units.extend(unit for unit in (step.unit, step.converted_from) if unit is not MISSING)
@@ -1994,6 +1993,54 @@ def named_refs(record: DescriptionRecord) -> list[str]:
         refs.update(caveat.series)
         refs.update(caveat.entities)
     return sorted(refs)
+
+
+def step_named_refs(record: DescriptionRecord) -> list[str]:
+    """The dcids a record's steps name, each once, in step order and within a step in its own
+    order: the source a step chose, then the sources it chose over, the variables it summed,
+    then the entities its sides hold or are narrowed to (`bound_entities`). A step's sentence
+    names its first refs first, so a read capped in this order keeps the refs the text
+    names."""
+    refs: dict[str, None] = {}
+    for step in record.known_steps:
+        refs.update(dict.fromkeys(ref.ref for ref in _step_refs(step)))
+        refs.update(dict.fromkeys(bound_entities(step)))
+    return list(refs)
+
+
+def graph_named_refs(
+    record: DescriptionRecord,
+    *,
+    inputs: Sequence[DescriptionRecord],
+    index: CodeIndex,
+    indexed: Vocabulary,
+    dimension_values: bool = True,
+) -> set[str]:
+    """The dcids a description of `record` labels from a graph read: those its facts name
+    (`named_refs`) and the fixed and dimension properties of its variables that the code index
+    does not word (`unlabelled`), with the refs each of `inputs`, the records of the versions
+    `record` was computed from, names in its title (`title_named`). `indexed` is a vocabulary
+    of the code index's words alone.
+
+    The Datasets description door reads every one. The presentation frame store reads them
+    without `dimension_values`: a card labels only the dimension values it draws, which are
+    the frame's own cells, so the door's set holds the frame store's."""
+    variables = record.variables
+    properties = (
+        []
+        if variables is None
+        else [
+            *(fixed.property for fixed in variables.fixed),
+            *(dimension.property for dimension in variables.dimensions or []),
+        ]
+    )
+    named = unlabelled(
+        named_refs(record, dimension_values=dimension_values),
+        properties,
+        index=index,
+        indexed=indexed,
+    )
+    return named.union(*(title_named(held, index=index, indexed=indexed) for held in inputs))
 
 
 def title_refs(record: DescriptionRecord) -> list[str]:

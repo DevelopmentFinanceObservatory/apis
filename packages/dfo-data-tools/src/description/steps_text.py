@@ -6,10 +6,12 @@ strings such as a source step's description. `name_computed` names what a step l
 disbursements per gross national income". `left_out_of` words what one step left out, for a
 caveat that points at it. `bound_entities` lists the entities a step's sides hold, whose
 labels the vocabulary must hold for a sentence to name them. All are pure and read only the
-steps and the vocabulary.
+steps, the vocabulary and, for `describe_steps`, the labels the record kept at mint.
 
 Every noun comes from data. An input is named by the vocabulary's label of its version, then
-the label stored with the step, and an earlier step by the name of what it produced. The two
+the label stored with the step, and an earlier step by the name of what it produced. A
+variable a step summed or chose, or an entity it covered, is named by the vocabulary's label,
+then the label stored with the step, then the label the record kept at mint. The two
 inputs of a comparison are told apart by the one role column of its `sides` (`{"left":
 {"donor": "dcid:country/GBR"}, ...}`) whose entity differs between them, each named by the
 vocabulary's label of its entity. A side the step itself narrows (`left_entity`,
@@ -30,7 +32,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Final
 
 from pydantic.experimental.missing_sentinel import MISSING
@@ -88,6 +90,7 @@ def describe_steps(
     *,
     grain: str | None = None,
     family: FlowFamily | None = None,
+    evidence: Mapping[str, str] | None = None,
 ) -> DescribedSteps:
     """Word each step and join its labels.
 
@@ -98,12 +101,16 @@ def describe_steps(
             they read "periods".
         family: the flow family whose role wording names the parties. Without one the
             generic wording ("providers", "recipients") applies.
+        evidence: the labels the record kept at mint, by dcid, which word a step reference
+            that has no label today and none stored with it, marked `at_mint`.
     """
     if steps is None:
         return DescribedSteps(served=None, gaps=["steps"])
     gaps: list[str] = []
     served: list[_Json] = []
-    for words in _walk(steps, vocabulary, grain=grain, family=family, gaps=gaps):
+    for words in _walk(
+        steps, vocabulary, grain=grain, family=family, gaps=gaps, evidence=evidence or {}
+    ):
         step = words.step
         record = step.model_dump(mode="json")
         _join_labels(step, record, words)
@@ -225,9 +232,11 @@ def _walk(
     family: FlowFamily | None,
     gaps: list[str],
     join: Join = _spaced,
+    evidence: Mapping[str, str] | None = None,
 ) -> Iterator[_Words]:
     """The words of each step in order, each naming the earlier steps by what they produce,
-    with two-sided names joined by `join`."""
+    with two-sided names joined by `join` and step references worded from `evidence` where
+    nothing else labels them."""
     names: dict[str, str] = {}
     earlier: dict[str, Step] = {}
     for step in steps:
@@ -240,6 +249,7 @@ def _walk(
             family=family,
             gaps=gaps,
             join=join,
+            evidence=evidence or {},
         )
         yield words
         earlier[step.id] = step
@@ -256,7 +266,8 @@ _KEEPS_VARIABLE: Final = frozenset({"retrieve", "select", "filter", "rank", "agg
 @dataclass(slots=True)
 class _Words:
     """One step and the words around it: earlier steps' names, the period and party nouns,
-    and how a two-sided name joins its sides."""
+    how a two-sided name joins its sides, and the labels the record kept at mint
+    (`evidence`), by dcid."""
 
     step: Step
     vocabulary: Vocabulary
@@ -266,6 +277,7 @@ class _Words:
     family: FlowFamily | None
     gaps: list[str]
     join: Join = _spaced
+    evidence: Mapping[str, str] = field(default_factory=dict)
 
     def input_name(self, role: str | None = None) -> str | None:
         """The name of the step's input, or of its input in `role`."""
@@ -731,17 +743,23 @@ def _join(words: _Words) -> str:
     return _sentence(head, words)
 
 
-def _ref_words(ref: StepRef, vocabulary: Vocabulary) -> str:
-    return ref_label(ref, vocabulary) or ref.ref
+def _ref_words(ref: StepRef, words: _Words) -> str:
+    return ref_label(ref, words.vocabulary) or _kept_label(ref, words) or ref.ref
+
+
+def _kept_label(ref: StepRef, words: _Words) -> str | None:
+    """The label the record kept at mint for a step reference, which words it when it has no
+    label today and none stored with it."""
+    return words.evidence.get(ref.ref)
 
 
 def _choose_source(words: _Words) -> str:
     choice = words.step.choice
     if choice is MISSING:
         return _sentence("Chose one source of several", words)
-    head = f"Chose {_ref_words(choice.chosen, words.vocabulary)}"
+    head = f"Chose {_ref_words(choice.chosen, words)}"
     if choice.others:
-        others = [_ref_words(ref, words.vocabulary) for ref in choice.others]
+        others = [_ref_words(ref, words) for ref in choice.others]
         head += f" over {series_text(others)}"
     ranking = ", then ".join(name.replace("_", " ") for name in choice.ranking)
     return _sentence(f"{head}, ranking by {ranking}", words)
@@ -756,7 +774,7 @@ def _sum_variables(words: _Words) -> str:
     if summed is MISSING:
         return _sentence("Summed several variables into one series", words)
     head = f"Summed {counted(summed.count, 'variable', 'variables')}"
-    named = [_ref_words(ref, words.vocabulary) for ref in summed.variables[:_SUMMED_NAMED]]
+    named = [_ref_words(ref, words) for ref in summed.variables[:_SUMMED_NAMED]]
     if named:
         rest = summed.count - len(named)
         head += ": " + series_text([*named, f"{rest} more"] if rest > 0 else named)
@@ -992,11 +1010,19 @@ def _set_label(served: _Json, label: str | None, *, current: bool) -> bool:
 
 
 def _join_ref(ref: StepRef | VersionRef, served: _Json, words: _Words, path: str) -> None:
+    """Join today's label, else the one stored with `ref`, else for a step reference the label
+    its record kept at mint (`_kept_label`), marked `at_mint`, into the served `ref`, or name
+    its `label` path in `gaps`."""
     key = ref.ref if isinstance(ref, StepRef) else ref.id
     current = words.vocabulary.label(key)
     stored = _held(ref.label)
-    if not _set_label(served, current or stored, current=current is not None):
-        words.gaps.append(f"{path}.label")
+    if _set_label(served, current or stored, current=current is not None):
+        return
+    if isinstance(ref, StepRef) and (kept := _kept_label(ref, words)) is not None:
+        served["label"] = kept
+        served["at_mint"] = True
+        return
+    words.gaps.append(f"{path}.label")
 
 
 def _join_unit(unit: Unit, served: _Json | None, words: _Words, path: str) -> None:

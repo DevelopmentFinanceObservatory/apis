@@ -45,7 +45,7 @@ from dc_graph.errors import (
     ReadErrorFactory,
 )
 from dc_graph.presence import presence_is_checked
-from dc_graph.read_tally import note_answered, note_sent
+from dc_graph.read_tally import note_answered, note_probe, note_sent, note_unread
 from dc_graph.visible_arcs import dfo_visible
 from dfo_platform.cloud_run_auth import cloud_run_auth
 from dfo_platform.executor import submit_with_context
@@ -1490,13 +1490,15 @@ class GraphClient:
         An empty result from a multi-dcid batch is read again alone (a probe). With
         `individual_probe_budget=None` every such dcid is probed. A positive budget first reads
         the empties again as a group and probes those still empty up to the budget, which covers
-        the whole call; a group retry of one dcid is that dcid read alone, so it gets no probe. A
+        the whole call; a group retry of one dcid reads that dcid alone, so it is itself the
+        dcid's probe, sent once and counted as one on the bound read tally (`note_probe`). A
         budget of 0 sends neither: the first read's answer stands, and a dcid it omits maps to
         `None`. Probes run on the process-wide probe pool, 16 at a time across all calls, each
         holding a `node_arc_many_total_concurrency` slot. Missing retry or probe entries raise the read
         error, and a failed probe raises after cancelling the probes not yet sent. Unprobed
-        entries map to `None` and are counted in one log message. A single-dcid empty result is
-        trusted.
+        entries map to `None` and are counted in one log message and, with a budget of 0's
+        unconfirmed `None` entries, held as unread on the bound read tally (`note_unread`). A
+        single-dcid empty result is trusted.
 
         One absolute `deadline` bounds every request. An entry without `dcid` or `value` contributes
         `UNRESOLVED_NODE`, distinct from an absent arc. This method is uncached.
@@ -1684,15 +1686,24 @@ class GraphClient:
         probed. With a budget, the empties are first read again as a group, and each still
         empty is probed up to the budget; a group of one is that read alone. Probes run on the
         process-wide probe pool. Only an empty answer for a dcid read alone is
-        kept as `None`, beside the unprobed ones, which one log message counts. A dcid a retry
+        kept as `None`, beside the unprobed ones, which one log message counts and the bound
+        read tally holds as unread (`note_unread`). A dcid a retry
         or probe omits raises the read error, and a failed probe raises its error after
         cancelling the probes not yet sent. A budget of 0 sends no retry or probe and returns
-        the first read's answers, `None` for a dcid it omits. Each read carries the caller's
+        the first read's answers, `None` for a dcid it omits, each `None` but a single dcid's
+        empty answer held as unread. Each read carries the caller's
         deadline, and the wait for the probes ends at it (`_probe_alone`), so a read past it
         raises and stops the probes."""
         data = read_all(dcids)
         if individual_probe_budget == 0:
-            return {dcid: (data.get(dcid) or {}).get("arcs") or None for dcid in dcids}
+            answered = {dcid: (data.get(dcid) or {}).get("arcs") or None for dcid in dcids}
+            # Only a single dcid's empty answer is confirmed; an omitted dcid never is.
+            note_unread(
+                dcid
+                for dcid, arcs in answered.items()
+                if arcs is None and not (len(dcids) == 1 and dcid in data)
+            )
+            return answered
         result: dict[str, dict | None] = {}
         suspects: list[str] = []
         single_dcid = len(dcids) == 1
@@ -1714,6 +1725,9 @@ class GraphClient:
             self._probe_alone(suspects, read_again=read_again, result=result, deadline=deadline)
             return result
 
+        if len(suspects) == 1:
+            # A group retry of one dcid reads it alone, as a probe does.
+            note_probe()
         retry_data = read_again(suspects)
         still_missing = [dcid for dcid in suspects if dcid not in retry_data]
         if still_missing:
@@ -1739,6 +1753,7 @@ class GraphClient:
         self._probe_alone(to_probe, read_again=read_again, result=result, deadline=deadline)
         for dcid in unprobed:
             result[dcid] = None
+        note_unread(unprobed)
         if unprobed:
             logger.info(
                 "node_arcs_many: %d dcid(s) left unprobed beyond individual_probe_budget=%d",
@@ -1760,9 +1775,11 @@ class GraphClient:
         the read error. The first failure cancels the reads not yet sent and raises. The wait
         ends at `deadline`, narrowed by a bound request deadline, whether the probes still
         queue behind other callers' or are in flight: it cancels the probes not yet sent and
-        raises the deadline error. Each probe's read carries the same deadline."""
+        raises the deadline error. Each probe's read carries the same deadline and counts on
+        the bound read tally (`note_probe`)."""
 
         def probe(dcid: str) -> dict | None:
+            note_probe()
             probe_data = read_again([dcid])
             if dcid not in probe_data:
                 omitted = GraphOmittedDcidsError(
