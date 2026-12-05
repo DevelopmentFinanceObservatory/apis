@@ -16,7 +16,7 @@ A coverage facet with no provenance, or one the catalogue does not admit, adds t
 `StatVar` in two groups is one `StatVar` of the union.
 
 `variable_rows` gives one `VariableRow` per `StatVar` of the union, sorted by dcid. `origins`
-names the groups holding it, in `ORIGIN_GROUPS` order. `datasets` names, sorted and once each,
+names the groups that include it, in `ORIGIN_GROUPS` order. `datasets` names, sorted and once each,
 the Dataset refs that have it. A provenance's ref is its source-index entry
 (`origin_catalogue.entry_ref`, its parent Dataset, else the provenance), unless that entry
 has some member provenances of a declared code index dataset and not all of them
@@ -35,23 +35,23 @@ not a served variable names it. The refs with a variable come from:
   where that entry is a ref, or else the code index's dataset id itself. This is the map
   `GET /api/graph/node/{dcid}/members?relation=variables` reads, so each Dataset's rows are
   the code index variables that route lists for it.
-- the admitted provenance of each coverage facet holding it, where its group serves it.
+- the admitted provenance of each coverage facet containing it, where its group serves it.
 
 `sources` names, sorted and once each, the sources the caller lists any of those entries under
 (`dataset_sources`), so a row identifies a source exactly when the source's entries and the row's
 share one. A ref that is no source-index entry, a code index dataset id or a provenance under
 a split entry, takes the sources every one of its member provenances is under. That is, for
-each member the sources of the entry holding it, intersected across the members, and none if
+each member the sources of the entry containing it, intersected across the members, and none if
 any member is unadmitted or sits under no source. A row names only a source `dataset_sources`
 names.
 
 `label` is the `dc_graph.display_name` of the variable's `name` arcs, read from memory as
 `graph_api.origin_usage` reads them: `UnVariable.arcs` for a UN variable, else
-`Catalogue.held_arcs`, the bound graph release's arcs for a DFO variable it holds and the arc
-tables' for a base variable. A variable neither holds, such as a build's DFO variable the
-release does not hold or a coverage variable no table has, has a null label and counts in
-`VariableRows.unlabelled`, since only a graph read could name it. A held variable with no name
-has a null label and does not count there.
+`Catalogue.held_arcs`, the bound graph release's arcs for a DFO variable in the release and the arc
+tables' for a base variable. A variable absent from memory, such as a build's DFO variable
+absent from the release or a coverage variable no table has, has a null label and counts in
+`VariableRows.unlabelled`, since only a graph read could name it. A variable present in memory
+without a name also has a null label and does not count there.
 
 The rows share their `origins`, `datasets` and `sources` tuples: one tuple object per distinct
 value, so the 207,678 rows of the dfo-dev build have a few hundred tuples, and a writer can
@@ -90,7 +90,7 @@ GROUP_OF: Final[Mapping[OriginId, OriginGroup]] = {
 @dataclass(frozen=True, slots=True)
 class VariableRow:
     """One served `StatVar`: its dcid, its label (`None` where memory has no name), the groups
-    serving it, the source-index entries holding it and the sources listing those entries."""
+    serving it, the source-index entries containing it and the sources listing those entries."""
 
     ref: str
     label: str | None
@@ -132,7 +132,7 @@ _ORIGIN_SUBSETS: Final[tuple[tuple[OriginGroup, ...], ...]] = tuple(
 
 def split_dataset(index: CodeIndex, entry: str, provenances: Sequence[str]) -> str | None:
     """The declared dataset whose member provenances (`CodeIndex.provenances_of`) the
-    source-index entry `entry` has some of and not all, `provenances` being the entry's own.
+    source-index entry `entry` has some of and not all, with `provenances` listing the entry's members.
     Each provenance reads as the dataset it is a member of (`CodeIndex.dataset_of`), the first
     such dataset in `provenances` order answers, and a dataset with the entry's id never
     does. `None` where the entry has every member of each dataset it has one of. The code
@@ -263,8 +263,7 @@ def _variable_datasets(
     served: Mapping[OriginGroup, frozenset[str]],
 ) -> dict[str, frozenset[str]]:
     """Each variable's Dataset refs. The variables of one base provenance tuple, one UN segment
-    or one code index dataset share one frozenset, so a variable named once does not cost any set of
-    its own."""
+    or one code index dataset share one frozenset, so a variable named once does not require another set."""
     found: dict[str, frozenset[str]] = {}
 
     def ref(row: ProvenanceRow) -> str:

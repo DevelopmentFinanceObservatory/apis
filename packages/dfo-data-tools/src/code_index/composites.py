@@ -75,8 +75,8 @@ def components_splice(composite: CompositeDeclaration) -> bool:
     """Whether a Datasets groupby whose `by` does not keep any `stat_var` splices the members of
     `composite`'s different components into one indicator per cell: true for a spliced
     composite, whose components each serve their years, so each cell takes the members of
-    the one component holding it and no two components' values are added. The mint refuses a
-    cell holding rows of two components (`datasets_api.groupby.SpliceCheck`). The mint
+    the one component serving that year. Values from different components are never added. The mint refuses a
+    cell with rows from two components (`datasets_api.groupby.SpliceCheck`). The mint
     splices by it (`datasets_api.groupby.splices_components`) and Search serves it
     (`ResolvedStatVars.splices_components`), so the two cannot disagree."""
     return composite.kind == "spliced"
@@ -319,7 +319,7 @@ def component_identities(
     for an identity that binds no composite.
 
     Each component's identity is `identity` with the composite's provenance binding replaced
-    by the recipe's own (`ComponentRecipe.provenance`), its measure edited as the recipe indicates,
+    by the recipe's provenance (`ComponentRecipe.provenance`), its measure edited as the recipe indicates,
     the recipe's slots bound and its undeclared slots removed, and its window clipped to the
     recipe's periods. A spliced component whose periods the window does not reach is left out.
     Slots stay sorted by property.
@@ -389,7 +389,7 @@ def table_identity(index: CodeIndex, identity: Mapping[str, object]) -> TableIde
     A composite whose first component binds its destinations (`ComponentRecipe.destinations`)
     binds them here as that component does, so Search elects within the population the mint
     reads, and `TableIdentity.populations` names the keys bound to a population. The read
-    has the first component's rows alone: a party only another component holds, such as a
+    includes only the first component's rows: a party appearing only in another component, such as a
     recipient of the imputed line with no total ODA row, is not in it, so a reader counting
     what the composite serves reads every component (`component_identities`).
 
@@ -687,7 +687,7 @@ def _forget(
 
 def population_check(index: CodeIndex, coverage: CoverageIndex) -> PopulationCheck:
     """Check every population `index` declares (`destination_population`) against the
-    recipients `coverage` holds for the population's variables: the rows of the dataset that
+    recipients `coverage` lists for the population's variables: the rows of the dataset that
     have every code a component binding the population binds (`ComponentRecipe.bind`). A
     recipient the code index does not publish there as a destination is one
     `destination_side` cannot place, and the population's members would leave it out without
@@ -703,7 +703,7 @@ def population_check(index: CodeIndex, coverage: CoverageIndex) -> PopulationChe
     coverage index taken over by later releases (`graph_release.service.ViewReuse`) outlives
     the code indexes it met. Whichever index goes first detaches the other's finaliser, so
     neither index gathers finalisers of the pairs it outlived. The code index's memo goes
-    with the code index, which the finalisers hold weakly. The release
+    with the code index. The finalisers keep weak references. The release
     service builds it when a release opens (`graph_release.service.build_release_views`), so
     a request reads it from the memo. The mint and Search refuse a composite reading an
     unavailable population (`PopulationCheck.refusal`)."""
@@ -751,13 +751,13 @@ def _population_check(index: CodeIndex, coverage: CoverageIndex) -> PopulationCh
 def _covered_recipients(
     coverage: CoverageIndex, variable: str, dataset: str
 ) -> frozenset[str] | None:
-    """The recipients `coverage` holds for `variable` in the facets whose provenance is
+    """The recipients `coverage` lists for `variable` in the facets whose provenance is
     `dataset`, or None when it has rows of `variable` but no facet of it names `dataset`:
     rows with no provenance, or another one, whose recipients coverage cannot attribute.
 
-    A variable coverage has no row of contributes no recipients. The check reads the
-    snapshot, so it is only as fresh as the snapshot: where the source publishes rows of a
-    variable the snapshot does not yet hold, a destination there goes unchecked until the
+    A variable with no coverage row contributes no recipients. The check reads the
+    snapshot, so it is only as fresh as the snapshot: destinations from source rows absent from
+    the snapshot go unchecked until the
     next coverage build."""
     summary = coverage.facet_summary.variable(variable)
     if summary is None:
@@ -777,8 +777,8 @@ def _published_destinations(index: CodeIndex, dataset: str) -> frozenset[str]:
 
 
 def _population_variables(index: CodeIndex, dataset: str) -> tuple[str, ...]:
-    """The statistical variables of `dataset` a component binding its destinations reads: those holding
-    every code such a component binds (`ComponentRecipe.bind`)."""
+    """The statistical variables of `dataset` used by a component binding its destinations:
+    those with every code that component binds (`ComponentRecipe.bind`)."""
     binds = [
         recipe.bind
         for composite in COMPOSITES

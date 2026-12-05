@@ -98,7 +98,7 @@ _CODE_KIND: EntityKind = "code"
 _GROUP_KIND: EntityKind = "group"
 _UNCLASSED_KIND = "other"
 
-# The default projection holds countries alone, so every member a `Group` includes is one.
+# The default projection includes countries alone, so every member a `Group` includes is one.
 _MEMBER_KIND: EntityKind = "country"
 _MEMBER_GRAPH_TYPE = "Country"
 
@@ -323,7 +323,7 @@ def _unless_expired[*Ts, R](deadline: float | None, fn: Callable[[*Ts], R], /, *
 
 @dataclass(frozen=True, slots=True)
 class _GroupNodes:
-    """The dcids `Group.entity` can hold (`dcids`), and each of them with the first
+    """The dcids `Group.entity` can return (`dcids`), and each of them with the first
     registered group name that resolves to its group alone (`names`)."""
 
     dcids: frozenset[str]
@@ -331,7 +331,7 @@ class _GroupNodes:
 
 
 def _group_nodes_job(shared: ResolverPack) -> _GroupNodes:
-    """The dcids `Group.entity` can hold, for every group resolvekit knows: the group's own
+    """The dcids `Group.entity` can return, for every group resolvekit knows: the group
     id as a dcid, and each organisation that survives the gate beside it
     (`EntityResolver._assemble_group`). A region the membership policy has is left out,
     since the policy answers its members ("Africa (DAC)" resolves to `africa`).
@@ -339,7 +339,7 @@ def _group_nodes_job(shared: ResolverPack) -> _GroupNodes:
     Each dcid takes the first registered name that resolves to its group alone: a name whose
     top survivor is a group the registry has (`_group_hit`), which `resolve` answers as
     that `Group` whatever else survives. A name whose top survivor the registry does not
-    hold is an ordinary hit, which can be ambiguous, so its dcids take a later name or none.
+    has registered is an ordinary hit, which can be ambiguous, so its dcids take a later name or none.
     Runs on the shared resolver's single worker."""
     context = ResolutionContext(entity_types=ADMITTED_TYPES)
     dcids: set[str] = set()
@@ -513,7 +513,7 @@ class EntityResolver:
 
     async def group_node_dcids(self) -> frozenset[str]:
         """The dcids that are the node of a group the resolver knows, such as
-        `EuropeanUnion`: every dcid a `Group.entity` can hold. The pack of the bound release fixes
+        `EuropeanUnion`: every dcid a `Group.entity` can return. The pack of the bound release fixes
         the set, so it is computed once per pack and no graph is read."""
         return (await self._group_node_lookup()).dcids
 

@@ -207,7 +207,8 @@ class IndexFamily:
     elects among (`code_index.members.elect_dataset`), what a Search shape is built from,
     and what an identity's named dataset or slot keys select
     (`code_index.members.query_family`). A row no dataset publishes joins the one family
-    whose properties have its own, else a family of its own with no dataset."""
+    whose properties include the row's. If there is no unique match, it joins a family
+    without a dataset."""
 
     five_tuple: FiveTuple
     properties: frozenset[str]
@@ -250,7 +251,7 @@ def _families_by_five_tuple(
         groups: dict[frozenset[str], list[str]] = defaultdict(list)
         for provenance, properties in carried.items():
             groups[frozenset(properties)].append(provenance)
-        # Rows no dataset publishes join the one family whose properties hold theirs.
+        # Rows no dataset publishes join the one family whose properties include theirs.
         holding = [properties for properties in groups if unpublished <= properties]
         home = holding[0] if len(holding) == 1 else frozenset(unpublished)
         if any(not row.datasets for row in rows):
@@ -363,7 +364,7 @@ def _check_acyclic_parents(parent_of: Mapping[str, str | None], *, relation: str
     """Raises `CyclicParent` when a chain of `parent_of` revisits a dcid. Each dcid has at
     most one parent. `relation` names the relation in the error.
 
-    Chains reaching a resolved dcid or one `parent_of` does not hold terminate."""
+    Chains reaching a resolved dcid or one absent from `parent_of` terminate."""
     resolved: set[str] = set()
     for start_dcid in parent_of:
         if start_dcid in resolved:
@@ -1102,7 +1103,7 @@ class CodeIndex:
     def codes_by_tokens(self, tokens: Sequence[Token]) -> tuple[CodeRow, ...]:
         """Every code row whose label or synonym matches the query span `tokens`
         (`code_index.tokens`). The words are equal casefolded, and each separator the span
-        holds sits where the text has it. A row appears once, whichever of its texts
+        separators appear where they do in the text. A row appears once, whichever of its texts
         match, and rows of several systems are all returned."""
         return self._codes_by_tokens.get(tokens)
 
@@ -1168,7 +1169,7 @@ class CodeIndex:
         return fold_word(word) in self._codes_by_word
 
     def words_shared(self, dcid: str, words: Iterable[str]) -> frozenset[str]:
-        """The words of `words` the label or a synonym of the code `dcid` holds, compared
+        """The words of `words` present in the label or a synonym of code `dcid`, compared
         as `candidate_codes` compares them: casefolded, less one trailing "s" on a word
         longer than two letters, and returned in that form. Empty for an unknown code."""
         held = self._words_by_code.get(dcid, frozenset())
@@ -1177,9 +1178,9 @@ class CodeIndex:
     # --- Source codes ---
 
     def source_code_members(self, code: str) -> Mapping[str, tuple[str, ...]]:
-        """The statistical variables the indicator code `code` names, by the dataset with it (`dataset_of`
-        of each provenance holding it, so a declared dataset's members holding it are one
-        holder), each sorted, and datasets in order. `code` compares upper-cased. Empty when
+        """The statistical variables named by indicator code `code`, grouped by dataset (`dataset_of`
+        for each provenance with the code. A declared dataset's members map to one
+        dataset), each group sorted, with datasets in order. `code` compares upper-cased. Empty when
         no provenance has the code."""
         return self._members_by_source_code.get(code.upper(), MappingProxyType({}))
 
@@ -1201,7 +1202,7 @@ class CodeIndex:
         `StatVar` answers either code, so it cannot stand for `code` alone. IDS gives one
         net-flow `StatVar` both `DT.NFL.IMFC.CD` and `DT.NFL.MIDA.CD`. `code` compares
         upper-cased. Empty for a code no `StatVar` shares, and for one the dataset does not
-        hold. A member provenance reads as its dataset. `code_stands_alone` says whether a
+        list. A member provenance reads as its dataset. `code_stands_alone` says whether a
         code stands alone in its unit."""
         code = code.upper()
         dataset = self.dataset_of(provenance)
@@ -1281,7 +1282,7 @@ class CodeIndex:
     ) -> tuple[dict[str, frozenset[str]], ...]:
         """`bound` (code system to codes) split into the bindings `counterpart` reads one at a
         time, in code-system order: the codes of each member binding several code systems,
-        where `bound` holds exactly that member's codes on each, then each remaining code
+        where `bound` contains exactly that member's codes on each, then each remaining code
         system alone. CRS type of flow 10 bound with type of finance 100 is one binding,
         DAC2a's ODA grants. Type of flow 10 bound with type of finance 110 is two."""
         remaining = {system: frozenset(codes) for system, codes in bound.items()}
@@ -1303,7 +1304,7 @@ class CodeIndex:
         all of whose code systems `dataset` declares (`code_systems_of`): the binding's
         member where the dataset has it, else the first in declaration order. The
         `relation` compares the counterpart's scope with the binding's: `exact` where both
-        members state the concept exactly or the member is the binding's own, the target
+        members state the concept exactly or the member matches the binding, the target
         member's relation where the binding's is exact, the inverse of the binding's where the
         target's is exact, and `overlapping` where both differ from the concept on the same
         side. With no member, the result is `absent` where the concept names one of the
@@ -1342,7 +1343,7 @@ class CodeIndex:
         return self._code_systems_by_dataset.get(dataset, frozenset())
 
     def is_table_local(self, code_system: str) -> bool:
-        """Whether `code_system` declares its codes one table's own
+        """Whether `code_system` declares its codes local to one table
         (`CodeSystemDeclaration.table_local`). False for a system the index does not declare."""
         declaration = self.declarations.get(code_system)
         return declaration is not None and declaration.table_local

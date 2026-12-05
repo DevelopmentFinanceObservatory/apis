@@ -6,8 +6,8 @@ unchanged definition, each member a token that exists today.
   id with the newest of its Dataset node's and its members' dates.
 - `revisions`: each dispatched declared dataset's id with its members revision
   (`member_folds.members_revision`), a digest of each member and its date, so a member
-  that moves under a newer member's date, or a member added or removed, changes the
-  fingerprint where the newest date holds. The revision is `None` while a member's date is
+  whose date changes, or a member added or removed, changes the fingerprint even when the
+  newest date stays the same. The revision is `None` while a member's date is
   unknown. A plain table has no entry.
 - `member_sets`: each dispatched declared dataset's id with the digest of its member
   provenances alone (`member_folds.member_set_digest`). The bound code index always names the
@@ -23,12 +23,12 @@ unchanged definition, each member a token that exists today.
 - `latest_years`: for each member of a `latest` run, the year the coverage index elected for
   it and the year its rows have, with the facets and omitted entities the election counted
   (`window.LatestYear`).
-- `held_back`: for each source, the horizon the read's held-back rule applied to it: its
+- `held_back`: for each source, the horizon applied to partial and projected periods: its
   partial marks in the bound origin catalogue (`partial:<ref>`, the marks joined by commas, a
   declared dataset's being its member provenances' distinct marks) and the
   `measurementMethod`s declared its projections (`projected:<ref>`, the sorted methods joined by
   commas). A source with no mark or declaration has no entry. The catalogue is built apart from
-  the graph, so a mark can move while `lastDataRefreshDate` holds, and this member moves the
+  the graph, so a mark can change while `lastDataRefreshDate` stays the same, and this member moves the
   head with it (`materialise.held_back`).
 - `composites`: for a composite run, the composite provenance with the digest of the
   declaration the run composed it by (`code_index.composites.composite_digest`).
@@ -238,13 +238,13 @@ def _latest_members(
 
 def run_imported_data(*, stat_vars: Iterable[str], provenances: Iterable[str | None]) -> str | None:
     """The bound graph release's `imported_data` digest when the bound origin catalogue names
-    DFO alone as holding each of `stat_vars` and lists each of `provenances`, which must not be
+    DFO alone as the listed provider for each `stat_vars` entry and lists each of `provenances`, which must not be
     empty, as DFO's. Otherwise `None`, also for a `None` provenance (a facet naming none), and
     with no release bound. A declared dataset's id among `provenances` reads as its member
     provenances in the release's code index (`member_folds.members_of`), the provenances the
     catalogue lists, so a dataset of DFO's provenances keys the run.
 
-    Holding is the catalogue's `data_commons`, every origin with admitted data for the
+    The catalogue's `data_commons` lists every origin with admitted data for the
     `StatVar` at any place, so a base or UN facet that facet election could rank above DFO's
     (`facets.rank_candidates`, `facets.dfo_precedence`) unkeys the run whatever it
     dispatched."""
@@ -422,7 +422,7 @@ def _decode_latest_years(entries: object) -> tuple[tuple[str, LatestYear], ...] 
 def decode_dependencies(encoded: Mapping[str, object]) -> Dependencies | None:
     """The fingerprint `Dependencies.as_json` stored as `encoded`, or `None` when its schema is
     unknown or its shape malformed. One stored with no `latest_years` has none, one with no
-    `imported_data` is keyed on no import, and one with no `revisions` or `member_sets` holds
+    `imported_data` is keyed on no import, and one with no `revisions` or `member_sets` contains
     none of either."""
     members = encoded.get("members")
     if encoded.get("schema") != DEPENDENCIES_SCHEMA or not isinstance(members, str):
@@ -516,7 +516,7 @@ def refreshed_dependencies(
     elected one year did, is recorded as serving nothing and differs, and the head rebuilds.
 
     Each stored composite takes the digest of the declaration deployed now under
-    `code_index` (`declared_composite_digest`), `None` for one no longer declared or one
+    `code_index` (`declared_composite_digest`), `None` for one absent from the current declaration or one
     reading a population of destinations `code_index` cannot place
     (`code_index.composites.PopulationUnavailable`), which is logged as
     `composite_digest_unavailable`. Either differs from the stored digest, so the head
@@ -601,7 +601,7 @@ def refreshed_dependencies(
 
 def _composite_digest_now(provenance: str, *, code_index: CodeIndex) -> str | None:
     """The digest of the composite `provenance` as deployed now under `code_index`
-    (`declared_composite_digest`), or `None` where it is no longer declared or its population
+    (`declared_composite_digest`), or `None` where it is absent from the current declaration or its population
     is unavailable."""
     try:
         return declared_composite_digest(provenance, index=code_index)

@@ -160,7 +160,7 @@ type _SubjectsRequest = tuple[str, str, frozenset[tuple[str, str]], int]
 @dataclass(frozen=True)
 class _Refusal:
     """A walk's refusal that rests on arcs a read showed present, which no later read under
-    the same generation can withdraw: a constraint arc holding two or more values, at least
+    the same generation can withdraw: a constraint arc with two or more values, at least
     one of which the slot's binding admits (`MultiValuedConstraint`), or an
     `observationProperties` arc naming `observationAbout` (`DegenerateObservationProperties`).
     A read can drop an arc but never add one, so a later walk of the same candidates refuses
@@ -223,15 +223,15 @@ def _impugns(
     *,
     reads: _PageReads,
 ) -> bool:
-    """Whether a walk over a stored page ended in an outcome that rests on the page's own
-    reads and that a fresh read of the page could change, so the page is dropped.
+    """Whether a walk over a stored page ended in an outcome that rests on reads recorded
+    for that page and that a fresh read could change, so the page is dropped.
 
     Only a walk the page served (`_PageReads.served`) can impugn it. Of the outcomes the group
     cache does not store:
 
     - A group a later walk can settle otherwise (`MemberGroup.undismissed_rereadable`)
       impugns the page when one of its undismissed candidates is a page subject `reads` does
-      not hold complete: its state rests on the page's batch read, which may have dropped an
+      does not fully cover: its state rests on the page's batch read, which may have dropped an
       arc. An undismissed seed is read live under its probe budget.
     - `MemberEnumerationTooLarge`, `MemberRoleDisagreement` and `NotAStatisticalVariable` do
       not. The first counts members confirmed on arcs a read showed present, and a read
@@ -395,7 +395,7 @@ def _ttu[K: (_CacheKey, _PageKey)](key: K, value: object, now: float) -> float:
 
 @dataclass
 class _Flight:
-    """One group key's walk lock, the calls holding or waiting for it, and what the last walk
+    """One group key's walk lock, the calls using or waiting for it, and what the last walk
     under it left the calls still waiting: the group it returned, stored or not, or the refusal
     it stored."""
 
@@ -594,7 +594,7 @@ class MemberEnumerator:
             return group
 
     def clear(self) -> None:
-        """Drop every stored group, refusal and page. A walk in flight still stores its own."""
+        """Drop every stored group, refusal and page. A walk in flight still stores its result."""
         with self._lock:
             self._groups.clear()
             self._pages.clear()
@@ -740,7 +740,7 @@ class MemberEnumerator:
     ) -> Iterator[_Flight]:
         """Have `key`'s walk lock, waiting at most until `deadline`, narrowed by the bound
         request deadline (`bounded_deadline`), for another call's walk, and yield its flight.
-        The narrowing holds a caller to a nearer bound, such as a fail-open budget, whatever
+        The narrowed deadline limits a caller to a nearer bound, such as a fail-open budget, whatever
         deadline it passes."""
         deadline = bounded_deadline(deadline)
         with self._lock:
