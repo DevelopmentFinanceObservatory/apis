@@ -483,7 +483,6 @@ class ObservationsEvent(BaseModel):
     def stating_degraded(self, degraded: bool) -> ObservationsEvent:
         """A copy whose `degraded` is `degraded`."""
         stated = self.model_copy()
-        # Pydantic sets a private attribute on a frozen model, but ty reads it as a field.
         stated._degraded = degraded  # noqa: SLF001
         return stated
 

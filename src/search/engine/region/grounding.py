@@ -156,7 +156,6 @@ type EntityRoles = Mapping[str, EntityRoleKey] | EntityRoleBindings
 def role_bindings(roles: EntityRoles) -> EntityRoleBindings:
     """Preserve every (dcid, role) pair while accepting legacy maps at seams."""
     if isinstance(roles, Mapping):
-        # `isinstance` loses Mapping's generic arguments to ty.
         return list(roles.items())
     return roles
 

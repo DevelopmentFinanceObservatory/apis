@@ -123,8 +123,7 @@ class PlatformCORSMiddleware(CORSMiddleware):
 
 def _fold_vary(headers: MutableHeaders) -> None:
     """Fold the `Vary` lines into one naming each header once. `CORSMiddleware` appends
-    `Origin` to every reply to a request that sends one, beside the `Origin` a route names
-    for the replies to requests that send none."""
+    `Origin` to every reply, so a route that names `Origin` itself would list it twice."""
     names: list[str] = []
     for name in _names(",".join(headers.getlist("vary"))):
         if name.lower() not in {seen.lower() for seen in names}:
