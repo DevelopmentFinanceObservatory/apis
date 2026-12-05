@@ -87,11 +87,10 @@ executes under holds a delete grant on either bucket."""
 
 
 class Tier(StrEnum):
-    """The two buckets this deployment writes artifacts to.
-    `dev-fin-observatory-datasets-working` (`working`) carries a 30-day
-    age-based delete rule; `dev-fin-observatory-datasets-pinned` (`pinned`)
-    carries a 90-day soft delete and no expiry. Both have uniform bucket-level
-    access -- no per-object ACL is ever set here.
+    """The two buckets this deployment writes artefacts to.
+    `dev-fin-observatory-datasets-working` (`working`) has a 30-day age-based deletion rule.
+    `dev-fin-observatory-datasets-pinned` (`pinned`) has 90-day soft-delete retention
+    and no expiry rule. Both use uniform bucket-level access without per-object ACLs.
     """
 
     working = "working"
@@ -144,8 +143,8 @@ class ArtifactSink(Protocol):
 
 
 class ExistsRead(StrEnum):
-    """How patiently `ArtifactStore.exists` reads: `short` for a caller holding a work permit,
-    `long` for the sweep, which holds none."""
+    """Budgets for `ArtifactStore.exists`. Use `short` while a work permit is active and
+    `long` for the sweep, which runs without a permit."""
 
     short = "short"
     long = "long"

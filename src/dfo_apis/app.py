@@ -51,10 +51,10 @@ _TRUTHY_VALUES = frozenset({"1", "true"})
 
 
 class _SurfaceFlags(BaseSettings):
-    """Read mount flags on each call. Only `1` and `true` are truthy, ignoring case and
-    surrounding whitespace. Unset and unrecognised values are false. The worker flag
-    selects a separate ASGI app because its route lives under `/internal/`, outside
-    the platform `Surface` prefix.
+    """Read mount flags on each call. Only `1` and `true` enable a flag, ignoring case
+    and surrounding whitespace. Unset and unrecognised values are false. The worker flag
+    selects a separate ASGI app for its `/internal/` route, outside the platform
+    `Surface` prefix.
     """
 
     model_config = SettingsConfigDict(env_prefix="DFO_")
