@@ -2,25 +2,24 @@
 
 The Datasets API materialises a mint or definition request synchronously whenever it can, and
 routes it to an async operation when it can't. The routing decision comes from an exact cost
-estimate against the published `series_coverage` artifact, computed before any network call.
+estimate against the published `series_coverage` artefact, computed before any network call.
 
 ## Admission
 
 `datasets_api.admission.sync_estimate(requests, index=..., member_concurrency=...)` groups a
 request's `MaterialisationRequest`s by dispatch key (`materialise.generation.request_batch_key`) and
-window years, splits each group into the StatVar chunks that materialisation dispatches
+window years, splits each group into the indicator chunks that materialisation dispatches
 (`dispatch_lanes`, `stat_var_chunk_positions`), and calls
 `series_coverage.index.CoverageIndex.estimate` once per chunk, summing the results into an
 `Estimate(rows, requests, uncovered_requests)`. `requests` counts SDMX `/data` GETs the way a real
-fetch sends them. The estimate is exact for a StatVar coverage carries rows for; a safe
-over-estimate for a `"latest"` window (coverage has no per-window-kind mode, so it prices the full
-representable year range while the request-size estimate keeps `c[TIME_PERIOD]=LATEST`) and for a
-role bound through `dc_sdmx.ContainedIn` (a place-hierarchy filter this module treats as unbound
-rather than resolving with a graph read); and `rows=0`/`requests=0` for a StatVar coverage carries
-no row for at all, which means coverage has nothing to say about that request's cost, not that it
-costs nothing. Those members count in `uncovered_requests`, and more than `UNCOVERED_MEMBER_CAP`
-(700) of them refuse `over_ceiling` (`ceiling_kind` `member_cardinality`, 422) before any cost is
-computed.
+fetch sends them. The estimate is exact when the coverage index has rows for an indicator. It safely
+overestimates a `"latest"` window (coverage has no per-window-kind mode, so it prices the full
+representable year range while the request-size estimate keeps `c[TIME_PERIOD]=LATEST`) and a role
+bound through `dc_sdmx.ContainedIn` (a place-hierarchy filter this module treats as unbound rather
+than resolving with a graph read). When coverage has no row for an indicator, it returns
+`rows=0`/`requests=0`; coverage then has nothing to say about that request's cost, not that it costs
+nothing. Those members count in `uncovered_requests`, and more than `UNCOVERED_MEMBER_CAP` (700) of
+them refuse `over_ceiling` (`ceiling_kind` `member_cardinality`, 422) before any cost is computed.
 
 `datasets_api.admission.within_sync_budget(estimate, sync_budget_rows=..., sync_budget_requests=...)`
 returns `True` when both `estimate.rows` and `estimate.requests` stay at or under
@@ -30,8 +29,8 @@ within budget runs inline.
 
 `datasets_api.admission.refuse_excel_over_estimate(estimate, format=...)` raises `ExcelLimitError`
 (problem code `excel_limit`, 422) before any fetch when the format is `xlsx` and `estimate.rows`
-plus the header row exceeds `EXCEL_MAX_ROWS` (1,048,576, Excel's own row ceiling,
-`materialise.formats.EXCEL_MAX_ROWS`). `write_excel`'s own post-fetch column and cell-character
+plus the header row exceeds `EXCEL_MAX_ROWS` (1,048,576, Excel's row ceiling,
+`materialise.formats.EXCEL_MAX_ROWS`). `write_excel`'s post-fetch column and cell-character
 checks still run for what an estimate can't predict.
 `datasets_api.admission.refuse_inline_over_ceiling(estimate, ceiling=...)` raises `OverCeilingError`
 (`over_ceiling`, `ceiling_kind` `rows`, 422) before any fetch when the estimate exceeds the row
@@ -44,13 +43,13 @@ mint path in `datasets_api.kinds.spec_id` and from the definition door's admissi
 `datasets_api.current` once `within_sync_budget` says no. An estimate over `DATASETS_ASYNC_MAX_ROWS`
 (2,000,000) or `DATASETS_ASYNC_MAX_REQUESTS` (800) refuses `over_ceiling` (`ceiling_kind`
 `operation_rows` or `operation_requests`) before any row is written. Otherwise the call computes the
-operation id from the request's own `subject_id` (a `spec_` identifier a registry write or read has
+operation id from the request's  `subject_id` (a `spec_` identifier a registry write or read has
 already resolved), the origin catalogue build bound to the request, and the rendering key of the
 options, so a mint of `spec_x` and a later `GET /api/datasets/spec_x` asking for the same rendering
 land on the same row. The coverage stamp the estimate ran against is stored on the row and stays out
 of the id, so a coverage build never orphans a done operation.
 
-A definition's operation also stores, and hashes into its id, `member_dcids`: the StatVars the
+A definition's operation also stores, and hashes into its id, `member_dcids`: the indicators the
 submitting door resolved, as sorted bare dcids. The worker resolves members again from the
 identity alone, as the door does, and compares them with `member_dcids`. When they differ, the
 graph changed after submission, and the row fails `upstream_version_changed`, retryable, so a
@@ -72,12 +71,12 @@ counts the other live rows (every `pending` or `running` row not abandoned) unde
 lock and refuses `service_unavailable` (503, retryable) at `DATASETS_OPERATION_BACKLOG_MAX` (20). A backlog refusal re-reads the subject's head, and when the head serves the request it answers 200 from the head.
 Every mint and definition door call that reaches this point raises `OperationSubmitted`, caught by
 the door itself. The response is `202 Accepted` with a `Location` header pointing at
-`/api/datasets/operations/{operation_id}` and a body carrying `operation_id`, `status`, `poll`, and
-`retry_after_ms`. A `Retry-After` header carries the same wait in whole seconds, rounded up.
+`/api/datasets/operations/{operation_id}` and a body including `operation_id`, `status`, `poll`, and
+`retry_after_ms`. A `Retry-After` header includes the same wait in whole seconds, rounded up.
 `retry_after_ms` is a quarter of the time since the operation's current submission (`submitted_at`),
-held between 1,500 and 8,000, so a submission that joins a long build gets the slow value and a
-resubmission that restarts a failed build starts at 1,500. Every pending or running poll carries
-both. A done poll carries neither.
+clamped to the range 1,500 to 8,000, so a submission that joins a long build gets the slow value and a
+resubmission that restarts a failed build starts at 1,500. Every pending or running poll includes
+both. A done poll includes neither.
 
 ### Dispatch
 
@@ -85,11 +84,11 @@ both. A done poll carries neither.
 to a new submission, and tells only the submit whose statement wrote the row that it did. That
 submit creates the Cloud Tasks task through `datasets_api.operations.dispatch.dispatch_if_due`,
 outside any transaction or lock, and records `dispatched_at` with `mark_dispatched` once the
-create returns or reports that the task already exists. A submit that joins the row creates no
+create returns or reports that the task already exists. A submit that joins the row does not create any
 task. The task name is
 `{queue}/tasks/{operation_id}-{submission_count}`, the same for every create of one submission, so
-a repeated create answers `AlreadyExists`, which counts as success, and the queue holds one task.
-The task body carries `operation_id` and `submission_count`.
+a repeated create answers `AlreadyExists`, which counts as success, and the queue contains one task.
+The task body includes `operation_id` and `submission_count`.
 
 A create that raises or runs past `ENQUEUE_TIMEOUT_SECONDS` (10) has an unknown outcome, and so
 does a process that dies between the commit and the create. Either leaves `dispatched_at` NULL.
@@ -105,17 +104,17 @@ and runs enqueue recovery. An unknown id answers `operation_not_found` (404). A 
 `running` row answers 200 with its progress, rows written against the estimate the worker enforces.
 A `done` row reads its manifest through the same path `GET /api/datasets/{id}/{content_version}`
 uses, with no principal check. It is the manifest the public mint returns and the public snapshot
-route lists for any caller. Each artifact in it carries the stable link
+route lists for any caller. Each artefact in it includes the stable link
 `/api/datasets/{id}/{content_version}/files/{digest}`, which answers `302` to a URL signed for five
-minutes (`DOWNLOAD_SIGNED_URL_TTL`) when it is followed, so the manifest holds no signed URL and no
-expiry time. A `done` row whose rendering the snapshot lists no servable artifact for is failed
+minutes (`DOWNLOAD_SIGNED_URL_TTL`) when it is followed, so the manifest has no signed URL and no
+expiry time. A `done` row whose rendering the snapshot does not list any servable artefact for is failed
 `internal_error`, retryable, by that poll (`OperationStore.fail_unservable_done`), and a resubmit
 re-runs it. A `failed` row answers `operation_failed` (500) with the row's
 refusal code in `cause.code`. A row the worker failed deterministically also stores the refusal
-it classified (`refusal`), and the body carries that refusal's `detail`, `pointer`, `alternatives`,
+it classified (`refusal`), and the body includes that refusal's `detail`, `pointer`, `alternatives`,
 `issues`, `constraint_id`, `ceiling_kind`, `count` and `cap`, and its `cause.entities`, as
 `GET /api/datasets/{id}` renders them for the same failure: the worker classifies with that door's
-classifier, so `member_not_resolvable` carries no `/input/spec_id` pointer. A row with no stored
+classifier, so `member_not_resolvable` includes no `/input/spec_id` pointer. A row with no stored
 refusal (a transient failure on its last attempt, an abandoned run, or a failure recorded before
 the column existed) names the refusal code in `detail`, and so does a row whose stored refusal the
 reading image cannot parse, which it logs.
@@ -123,13 +122,13 @@ reading image cannot parse, which it logs.
 Migration `0024_operation_attempt_fencing.sql` goes in before any API or worker image that reads its
 columns. Such an image selects `refusal`, `attempt_count`, `claimed_at` and `lease_seconds` in every
 operation-store statement, so against a table without them every poll, over-budget submit and worker
-claim fails as `DatasetsStoreUnavailable`; mints within the sync budget are unaffected. The
+claim fails as `DatasetsStoreUnavailable`. Mints within the sync budget are unaffected. The
 migration only adds columns and maps rows, so the image before it runs unchanged against the
 migrated table.
 The body's `retryable` is the stored row's flag: a failed operation stays
 failed on every poll, and resubmitting the mint resets a retryable row. Terminal
 operations stay pollable for `operation_retention_days` (30,
-`dataset_store.snapshot.WORKING_TIER_RETENTION`, the same working-tier artifact clock every other
+`dataset_store.snapshot.WORKING_TIER_RETENTION`, the same working-tier artefact clock every other
 mint/definition response is bound by), published on `GET /api/datasets/capabilities` alongside
 `operation_envelope_active` (`true`), `sync_budget_rows`, and `sync_budget_requests`. The daily
 `datasets-maintenance age-operations` job then deletes `done` and `failed` rows last updated longer
@@ -154,15 +153,15 @@ claims reach `DATASETS_OPERATION_MAX_ATTEMPTS`, false when a later run is due. A
   (1,680 seconds) puts that delivery after the lease (1,620 seconds).
 - A `pending` row once the same deadline has passed since its dispatch or else its submission.
 
-`DATASETS_OPERATION_DEADLINE_SECONDS` is the application's own deadline for one submission. It
-makes no claim about the queue: Cloud Tasks may still hold the task. The claim refuses a row
+`DATASETS_OPERATION_DEADLINE_SECONDS` is the application's deadline for one submission. It
+does not make any claim about the queue: Cloud Tasks may still contain the task. The claim refuses a row
 past the deadline, so a delivery that arrives after it runs nothing: the run route fails the row
 through `OperationStore.abandon`, or finds it already failed, and answers 200 with the failed
 state. The default lets
 every delivery wait behind a full backlog and then run to its dispatch deadline, with the backoff
 between deliveries and a margin: `attempts x (ceil(backlog_max / dispatch_concurrency) x
 dispatch_deadline + dispatch_deadline) + (attempts - 1) x backoff + margin`, 3 x (5 x 1,800 +
-1,800) + 2 x 1,680 + 240 = 36,000 seconds. `infra` computes it from the queue's own locals.
+1,800) + 2 x 1,680 + 240 = 36,000 seconds. `infra` computes it from the queue's locals.
 
 The poll fails an abandoned row with `refusal_code` `internal_error`, retryable, through
 `OperationStore.abandon`, one `UPDATE` fenced on the attempt the poll read, so a delivery that
@@ -177,15 +176,15 @@ deletes aged terminal rows, so an abandoned row nobody polls leaves `pending` or
 ## The worker service
 
 Setting `DFO_WORKER_SURFACE` (truthy: `1`/`true`) swaps the whole app composition for a standalone
-ASGI app carrying exactly one route, `POST /internal/datasets/operations/{operation_id}/run`
+ASGI app including exactly one route, `POST /internal/datasets/operations/{operation_id}/run`
 (`datasets_api.operations.worker_app.build_worker_app`), with no Search or public Datasets routes.
 The worker's Cloud Run service takes internal-only ingress. The deployed worker runs at Cloud Run
 concurrency 1 on 2 vCPU and 6 GiB, with up to four instances (the `infra` repository's
 `infra/stacks/apis/datasets_worker.tf`), so the app builds one `DefinitionDeps` at startup and runs
 each dispatch's materialisation on a worker thread.
 
-Two authorization layers gate the run route. Cloud Run IAM (`run.invoker`, granted only to the
-invoker service account, ingress internal) is the one that actually keeps an unauthenticated
+Two authorisation layers gate the run route. Cloud Run IAM (`run.invoker`, granted only to the
+invoker service account, ingress internal) is the one that keeps an unauthenticated
 caller out. `datasets_api.operations.oidc.LiveOidcVerifier` is the second, backup layer. It verifies
 the bearer token's signature, expiry, issuer, and audience (`DFO_WORKER_URL`) through
 `google.oauth2.id_token.verify_oauth2_token`, and checks that the token's `email` claim matches
@@ -196,13 +195,13 @@ The run route reads `submission_count` from the task body and claims the row wit
 (`LEASE_SECONDS`, 1,620) and `final_delivery`. The row must belong to that submission, be `pending` or
 `running` with its lease ended, and be inside the operation deadline. The lease is static and never renewed. A task from an earlier
 submission of a since-reset row answers 200 `{"status": "superseded"}`, and a malformed or missing
-`submission_count`, or one ahead of the row's own, answers 400. An unknown operation answers 404. A
+`submission_count`, or one ahead of the row's `submission_count`, answers 400. An unknown operation answers 404. A
 delivery that finds another attempt inside its lease answers 409. A delivery that finds the row past
 the operation deadline fails it retryable and answers 200 `{"status": "failed"}`. A terminal
 operation answers 200 with its state, so a duplicate delivery tells Cloud Tasks not to retry.
 `attempt_count` is the fencing token. Every later write of the run (progress, the estimate record, `complete`, `fail`,
 `release`) matches `state = 'running' AND attempt_count = <attempt>`, so an attempt whose lease
-ended and was reclaimed can no longer write.
+ended and was reclaimed cannot write.
 
 After the claim the run binds one origin catalogue build and has a work deadline
 (`RUN_DEADLINE_SECONDS`) 1,500 seconds after `claimed_at`, which bounds its SDMX and member reads.
@@ -218,13 +217,13 @@ that coverage with `sync_estimate`, the same estimator admission uses. It record
 checks the async ceilings again (a breach fails the operation `over_ceiling`, not retryable), and
 sizes the raw-fetch guard from the fresh estimate. A release published between submission and
 execution is therefore enforced against the data the run fetches once the worker serves it. The run then serves through
-`current.serve_current`, so a current head that holds the request's rendering answers with no fetch,
+`current.serve_current`, so a current head that contains the request's rendering answers with no fetch,
 and a rebuild advances the head.
 
-The worker checks its estimate against its own `DATASETS_ASYNC_MAX_ROWS`, which its fold ceiling,
+The worker checks its estimate against `DATASETS_ASYNC_MAX_ROWS`; the fold ceiling,
 `DATASETS_WORKER_GROUPBY_FOLD_MAX_ROWS`, covers: unset, the fold ceiling is that async ceiling, and
 set below it the worker refuses to start. So the worker builds no frame estimated past what it
-folds. The API and the worker each read their own environment, and no process compares the
+folds. The API and the worker each read their environment, and no process compares the
 two. An operation the API admits past the worker's async ceiling fails `over_ceiling`
 (`operation_rows`, not retryable) at the worker's estimate check, before any fetch, so the
 mismatch costs a queued operation refused at once. An estimate does not bound the frame: the
@@ -233,13 +232,13 @@ whose frame grows past the fold ceiling still refuses `over_ceiling` (`rows`) at
 its fetch.
 
 Each finished chunk adds to the running total in memory
-(`datasets_api.operations.worker._FencedProgress`), so a build holding a ledger reservation writes
+(`datasets_api.operations.worker._FencedProgress`), so a build with a ledger reservation writes
 no record. A writer thread, started before the build and stopped after it, writes `rows_written`
 at once after a change and then at most every `PROGRESS_WRITE_SECONDS` (1.5 s, the shortest poll
 interval), and writes the final total after the build. A write the fence refuses cancels the run's
 `materialise.RowProgress`. The next finished chunk raises, so the run stops within the interval
-and one chunk, writes nothing more, and the route answers 200 `superseded`. The head advance carries the claim as a
-`HeadFence`: `LiveHeadStore.advance_head` locks the operation row in the head's own transaction
+and one chunk, writes nothing more, and the route answers 200 `superseded`. The head advance includes the claim as a
+`HeadFence`: `LiveHeadStore.advance_head` locks the operation row in the head's transaction
 and, when another attempt has claimed it, raises `HeadFenceLost` with the head and the
 materialisation table unchanged, which ends the run the same way. A deterministic failure
 (`classify_definition_exception` says not retryable) calls `fail` and answers 200. A run is the
@@ -273,21 +272,21 @@ to verify, and `DFO_TASKS_QUEUE` to schedule its retries, with the queue's enque
 ## The mid-fetch and post-fetch backstop
 
 The worker, and every synchronous door, passes an explicit `ceiling` to each
-`materialise_group` call, sized to the request's own estimate rather than
+`materialise_group` call, sized to the request's estimate rather than
 a fixed number. `datasets_api.serve.raw_fetch_guard(estimate, floor=...)` returns
 `max(floor, ceil(estimate.rows * 1.5))`, 50% headroom over the estimate to absorb drift between
-the coverage snapshot and the live SDMX read, and not a second admission decision. `floor` covers a
-StatVar coverage carries no row for, and a caller with no estimate at all. It is
-`datasets_api.publish_models.MAX_ROWS` (1,000,000). This value feeds both `generation.py`'s own
-mid-fetch raw-row budget and `materialise.ceiling.check_ceiling`'s post-fetch `OverCeilingError`
-(problem code `over_ceiling`, 422) as a final backstop against a response that has genuinely
-ballooned past what coverage predicted. `materialise.ceiling.DEFAULT_SYNC_CEILING_ROWS` (250,000) is
-a separate number, `dfo-data-tools`' own generic default for a caller of `materialise_*` outside
-`datasets_api` that supplies no `ceiling` of its own. The Datasets API always supplies its own.
+the coverage snapshot and the live SDMX read, and not a second admission decision. `floor` covers
+cases where the coverage index has no row for an indicator and where a caller has no estimate.
+It is `datasets_api.publish_models.MAX_ROWS` (1,000,000). This value feeds the mid-fetch raw-row
+budget in `generation.py` and the post-fetch `OverCeilingError` from
+`materialise.ceiling.check_ceiling` (problem code `over_ceiling`, 422), as a final backstop when
+the response exceeds the coverage prediction. `materialise.ceiling.DEFAULT_SYNC_CEILING_ROWS`
+(250,000) is the general default in `dfo-data-tools` for callers of `materialise_*` outside
+`datasets_api` that supply no `ceiling`. The Datasets API always supplies a ceiling.
 
 ## Publish
 
-`POST /frames/publish` has no coverage view to estimate against, so it keeps its own fixed,
+`POST /frames/publish` has no coverage view to estimate against, so it keeps its fixed,
 non-env-tunable row ceiling, `PUBLISH_MAX_ROWS = 250_000`
 (`datasets_api.doors.publish.PUBLISH_MAX_ROWS`), enforced by the same `OverCeilingError` the
 mid-fetch backstop raises. The door builds the whole frame in memory before it stores the canonical
@@ -296,15 +295,14 @@ frame, so the ceiling bounds that build. Mints store the canonical frame at ever
 The door accepts a request body with `Content-Encoding: gzip`, `identity`, or none, and refuses any
 other encoding with `request_invalid` (400) before reading the body. Every body must declare its
 `Content-Length`. A publish may decode to `MAX_PUBLISH_BODY_BYTES` (129,065,536 bytes: 512 bytes a
-row at the row ceiling plus the recipe and steps allowances), or fewer where its caller class's
-ledger cap cannot hold the charge of that many (`datasets_api.doors.publish.publish_decoded_cap`).
+row at the row ceiling plus the recipe and steps limits), or fewer where its caller class's
+ledger cap cannot contain the charge of that many (`datasets_api.doors.publish.publish_decoded_cap`).
 The door decodes, validates and builds the rows a slice of about 4 MiB of JSON at a time
-(`datasets_api.publish_body`) and takes series statistics a run of series at a time, so its peak
-grows with the body's bytes whatever its rows hold. It reserves 128 MiB and six times the decoded
+(`datasets_api.publish_body`) and takes `series` statistics a run of `series` at a time, so its peak
+grows with the body's bytes whatever its rows contain. It reserves 128 MiB and six times the decoded
 size (`publish_charge`). On Linux with the image's allocator settings a publish peaked at up to 26.9
 MiB above the idle process at 10,000 rows, 194.9 MiB at 250,000 rows of 73 bytes, and 721.5 MiB at
-240,000 rows of 532 bytes, about six times its 121.8 MiB, the larger of rows that each start a
-series and rows in series of 50 periods. At the defaults `MAX_PUBLISH_BODY_BYTES` is charged 866.5
+240,000 rows of 532 bytes, about six times its 121.8 MiB, the larger of two cases: one row per observation group and groups with 50 periods each. At the defaults `MAX_PUBLISH_BODY_BYTES` is charged 866.5
 MiB, within the 960 MiB outside cap, so it binds for Studio and outside callers. A `Content-Length`
 past the cap refuses `over_ceiling` (422, `ceiling_kind` `publish_body_decoded_bytes`) before the
 body is read, an identity or a gzip body alike, and so does a gzip body that decodes past it, with
@@ -313,14 +311,14 @@ body is read, an identity or a gzip body alike, and so does a gzip body that dec
 
 The door admits each publish in this order: principal, work seat, body read, then one job on the
 seat's thread that measures, reserves, decodes and builds. It checks the principal from the headers,
-so an unauthorized caller gets `publish_not_permitted` (403) without holding a seat or having its
+so an unauthorized caller gets `publish_not_permitted` (403) without taking a seat or having its
 body read. The seat is one of the work executor's for the request's caller class
 (`datasets_api.door_executor.ClassSeats`), taken without waiting: with none free the door answers
 `service_unavailable` (503). A body still arriving 30 seconds after the seat was taken answers the
-same retryable 503, so a slow sender holds a seat no longer than that. On the thread the job
+same retryable 503, so a slow sender can occupy a seat for at most 30 seconds. On the thread the job
 inflates a gzip body in 1 MiB steps keeping nothing, which gives its true size, reserves
 `publish_charge` of that size on the byte ledger and no more, so a small publish fits beside builds
-that leave no build charge free, waiting up to `DATASETS_MATERIALISE_WAIT_SECONDS`, and then
+that use the full build budget, waiting up to `DATASETS_MATERIALISE_WAIT_SECONDS`, and then
 inflates it again, decodes, validates and builds it a slice at a time inside the reservation. A gzip
 bomb costs one step past the cap. Corrupt, truncated, or multi-member gzip data refuses with
 `request_invalid`. A request cancelled while its job runs leaves the job its seat and its bytes

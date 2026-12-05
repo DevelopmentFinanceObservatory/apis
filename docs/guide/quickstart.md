@@ -4,7 +4,7 @@ description: Build a Parquet dataset from a plain-English development-finance qu
 
 # Get started with the API
 
-The DFO API lets software request DFO data directly, without anyone visiting the website. It's the same process as searching on /data, done by code: you send a question in plain English, the DFO works out which data you mean, and it packages that data as a file your program can download. This makes it useful for developers building tools, dashboards, or regular reports that need to pull in up-to-date development finance figures automatically. The example on this page asks how much aid Germany gave Nigeria for basic health care and returns the figures for each year. If you don't write code, you can get the same data from Get data on /data, or by asking an AI assistant connected to the DFO.
+Search resolves a plain-English question to a dataset definition. Use Datasets to get a downloadable file. The example asks how much aid Germany gave Nigeria for basic health care and returns the numbers for each year. If you don't write code, you can get the same data from Get data on /data, or by asking an AI assistant connected to the DFO.
 
 ## How it works
 
@@ -28,11 +28,11 @@ You need `curl`, `jq`, and `unzip`. The Python version also needs [uv](https://d
 export DFO_API=https://developmentfinance.org
 ```
 
-An API key is optional. Anonymous calls work, with a per-minute limit for each address, and every call on this page runs without a key. Calls made with a key from your account on developmentfinance.org count against the account instead of your address: the per-minute call limit rises to the account's, a daily call quota applies, and the daily pin, share and card allowances become the account's, shared by every key and address you call from, so a key does not raise them. Send it as `Authorization: Bearer <key>` or `X-API-Key`. [Use an API key](../hub/build/api-keys.md) covers creating and sending one.
+An API key is optional. Anonymous calls work, with a per-minute limit for each address, and every call on this page runs without a key. Calls made with a key from your account on developmentfinance.org count against the account instead of your address: the per-minute call limit rises to the account's, a daily call limit applies, and the daily pin, share and card limits become the account's, shared by every key and address you call from, so a key does not raise them. Send it as `Authorization: Bearer <key>` or `X-API-Key`. [Use an API key](../hub/build/api-keys.md) covers creating and sending one.
 
 ## Resolve the question
 
-Send a question with explicit donor and recipient roles. The confirmation sentence is the first check on the resulting data.
+Send a question with explicit provider and recipient roles. The confirmation sentence is the first check on the resulting data.
 
 An example response contains these selected fields. The date range depends on the available observations.
 
@@ -66,7 +66,7 @@ Check `kind` before reading `parts`.
 
 ## Create the dataset
 
-Create a Parquet bundle from the `spec_id` and definition returned by Search. A successful synchronous response is a manifest with a `content_version`, coverage, and artifacts. A background response has an `operation` object.
+Create a Parquet bundle from the `spec_id` and definition returned by Search. A successful synchronous response is a manifest with a `content_version`, coverage, and artefacts. A background response has an `operation` object.
 
 ```bash
 jq -e '.kind == "resolution" and .parts[0].status == "definite"' resolve.json > /dev/null || {
@@ -123,7 +123,7 @@ The poll URL is saved from the initial response because a completed operation om
 
 ## Download the Parquet bundle
 
-Select the requested bundle by its rendering and download it. Each artifact's `url` is a stable download link relative to the API host. It answers `302` with a storage URL signed for five minutes, which `-L` follows.
+Select the requested bundle by its rendering and download it. Each artefact's `url` is a stable download link relative to the API host. It answers `302` with a storage URL signed for five minutes, which `-L` follows.
 
 ```bash
 bundle_url="$(jq -r 'first(.artifacts[] | select(.rendering.format == "parquet" and .rendering.bundle == true)) | .url' manifest.json)"
@@ -224,4 +224,4 @@ uv run --with httpx --with pandas --with pyarrow python quickstart.py
 
 ## Next
 
-[How the APIs fit together](concepts.md) explains specs, versions, StatVars, series, rows, and source selection. [Get a dataset](get-a-dataset.md) covers CSV, Excel, background operations, snapshots, and retention.
+[How the APIs fit together](concepts.md) explains specs, versions, indicators, observation groups, rows, and source selection. [Get a dataset](get-a-dataset.md) covers CSV, Excel, background operations, snapshots, and retention.

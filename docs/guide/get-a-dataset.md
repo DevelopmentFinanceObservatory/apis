@@ -101,9 +101,9 @@ This page stores the Search response in `resolve.json`, the response to the crea
    Path("manifest.json").write_text(json.dumps(manifest))
    ```
 
-   Operations can be `pending`, `running`, `done`, or `failed`. Poll responses for pending and running work carry `retry_after_ms`, which grows from 1,500 to 8,000 as the build runs (a resubmission that restarts a failed build starts again at 1,500), and a `Retry-After` header with the same wait in whole seconds, rounded up. Wait that long between polls. A done response omits `poll` and places the manifest beside `operation`. A failed poll returns `500 operation_failed`, so `raise_for_status()` stops the script.
+   Operations can be `pending`, `running`, `done`, or `failed`. Poll responses for pending and running work include `retry_after_ms`, which grows from 1,500 to 8,000 as the build runs (a resubmission that restarts a failed build starts again at 1,500), and a `Retry-After` header with the same wait in whole seconds, rounded up. Wait that long between polls. A done response omits `poll` and places the manifest beside `operation`. A failed poll returns `500 operation_failed`, so `raise_for_status()` stops the script.
 
-5. Select the data artifact by `rendering`, then download it from its link.
+5. Select the data artefact by `rendering`, then download it from its link.
 
    ```python
    import json
@@ -125,9 +125,9 @@ This page stores the Search response in `resolve.json`, the response to the crea
    Path("bundle.zip").write_bytes(response.content)
    ```
 
-   Each `url` is a download link relative to the API host, `/api/datasets/{spec_id}/{content_version}/files/{artifact_digest}`. The path carries no version prefix and works as returned. The address of the link is stable. Once the file behind it passes retention, the link renews it where it can and otherwise answers `410 artifact_expired` (see [Retention and capacity](#retention-and-capacity)). A request to it answers `302` with a storage URL signed for five minutes, so follow redirects (`curl -L`, or `follow_redirects=True` in httpx). Once the version is taken down, the link answers `410 snapshot_revoked`.
+   Each `url` is a download link relative to the API host, `/api/datasets/{spec_id}/{content_version}/files/{artifact_digest}`. The path includes no version prefix and works as returned. The address of the link is stable. Once the file behind it passes retention, the link renews it where it can and otherwise answers `410 artifact_expired` (see [Retention and capacity](#retention-and-capacity)). A request to it answers `302` with a storage URL signed for five minutes, so follow redirects (`curl -L`, or `follow_redirects=True` in httpx). Once the version is taken down, the link answers `410 snapshot_revoked`.
 
-   A manifest can include several artifacts for one `content_version`, including a Parquet series-statistics file. Select the requested `format` and `bundle` fields inside `rendering`. Bundle renderings also carry a rendition token that can change when the archive layout changes. The statistics artifact has one row per series and is separate from the observation table.
+   A manifest can include several artefacts for one `content_version`, including a Parquet `series-statistics/1` file. Select the requested `format` and `bundle` fields inside `rendering`. Bundle renderings also include a rendition token that can change when the archive layout changes. The statistics artefact has one row per `series` and is separate from the observation table.
 
    `datapackage.json` lists each data resource and its path inside a bundle. Read it before opening a data file.
 
@@ -140,17 +140,17 @@ This page stores the Search response in `resolve.json`, the response to the crea
    jq '{content_version, artifacts: [.artifacts[] | {rendering, url}]}' snapshot.json
    ```
 
-   A snapshot reads the stored version and lists the same download links while its artifacts remain servable.
+   A snapshot reads the stored version and lists the same download links while its artefacts remain servable.
 
-   To fetch a stored version in another format, ask the file selector. `GET /api/v1/datasets/$spec_id/$content_version/file?format=csv&bundle=false` answers `302` with a signed URL for that rendering, laid over the version's own options, and renders it from the stored frame when the version holds none yet. `layout` takes `frame`, and any other query key answers `400 request_invalid`. `GET /api/v1/datasets/$spec_id/versions` lists the dataset's stored versions, newest first, with their `rendering`. It takes `limit` (1 to 500, default 100) and `cursor`, and the body carries `next_cursor` and `complete`.
+   To fetch a stored version in another format, ask the file selector. `GET /api/v1/datasets/$spec_id/$content_version/file?format=csv&bundle=false` answers `302` with a signed URL for that rendering, laid over the version's options, and renders it from the stored frame when the version contains none yet. `layout` takes `frame`, and any other query key answers `400 request_invalid`. `GET /api/v1/datasets/$spec_id/versions` lists the dataset's stored versions, newest first, with their `rendering`. It takes `limit` (1 to 500, default 100) and `cursor`, and the body includes `next_cursor` and `complete`.
 
 ## Verify it worked
 
-A manifest has a `content_version`, coverage, and an artifact whose rendering matches the requested format. The selected link downloads a file whose SHA-256 digest equals its `artifact_digest`.
+A manifest has a `content_version`, coverage, and an artefact whose rendering matches the requested format. The selected link downloads a file whose SHA-256 digest equals its `artifact_digest`.
 
 ## Retention and capacity
 
-Generated artifacts are working-tier by default and expire after the retention period published by `GET /api/v1/datasets/capabilities` (30 days), measured from `stored_at`. A pinned artifact is kept indefinitely. After a working-tier artifact expires, its download link renews the file while the file's bytes survive, renders it again from the version's stored frame when they are gone, and answers `410 artifact_expired` when the frame is gone too. Only a csv, xlsx or parquet data file in the current bundle rendition and layout renders again, so a statistics file, a superseded bundle and a bare file in an old layout answer `410 artifact_expired` with the frame intact. A snapshot can return `410 artifact_expired` when no listable artifact location is servable, or `410 snapshot_revoked` for a revoked version.
+Generated artefacts are working-tier by default and expire after the retention period published by `GET /api/v1/datasets/capabilities` (30 days), measured from `stored_at`. A pinned artefact is kept indefinitely. After a working-tier artefact expires, its download link renews the file while the file's bytes survive, renders it again from the version's stored frame when they are gone, and answers `410 artifact_expired` when the frame is gone too. Only a csv, xlsx or parquet data file in the current bundle rendition and layout renders again, so a statistics file, a superseded bundle and a bare file in an old layout answer `410 artifact_expired` with the frame intact. A snapshot can return `410 artifact_expired` when no listable artefact location is servable, or `410 snapshot_revoked` for a revoked version.
 
 Terminal operations are guaranteed pollable for the retention period in the Datasets capabilities response. An older operation can still be present. `404 operation_not_found` means the API does not know that operation.
 
@@ -190,4 +190,4 @@ Use `layout: "frame"` for a bare Parquet file in the frame layout. The request n
 
 ## Next
 
-[How the APIs fit together](concepts.md) explains versions, rows, series, and facets. [API conventions](conventions.md) documents response envelopes and problem details.
+[How the APIs fit together](concepts.md) explains versions, rows, `series`, and facets. [API conventions](conventions.md) documents response envelopes and problem details.
