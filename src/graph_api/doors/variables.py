@@ -737,7 +737,7 @@ async def list_variables(
 
 
 async def get_variables_table(request: Request, deps: GraphDepsDep) -> Response:
-    """The Parquet table of every `StatVar` Search serves, under the weak `ETag` of its digest,
+    """The Parquet table of every StatVar Search serves, under the weak `ETag` of its digest,
     the sha256 hex of its identity bytes. An `If-None-Match` naming the digest answers 304.
     The body and its digest arrive in one response, so no request can meet an instance on
     another build."""
