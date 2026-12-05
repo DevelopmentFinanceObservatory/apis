@@ -2,7 +2,7 @@
 
 ``resolve_events`` streams typed events. ``resolve_async`` buffers them into
 one response, and ``resolve`` supplies a synchronous wrapper. Per-variable
-work from recall through assembly lives in ``region.resolve_variable``.
+work from recall through assembly is in ``region.resolve_variable``.
 """
 
 from __future__ import annotations
@@ -138,9 +138,9 @@ class ResolveRecord:
     (`CacheScope.second_sample_usage`), which the response does not wait for and the log
     line's `llm_usage` adds. `pre_ms` is the time from the platform middleware receiving the
     request to the route body having passed its input checks, and `refresh_ms` is the part of
-    it spent in the generation refresh; both stay None when the route does not set them.
+    it spent in the generation refresh. Both stay None when the route does not set them.
     `parser_replay` is a dev parser replay's record (`search.engine.parser_replay`), None
-    for every other request. `studio_route` is what a routed request decided
+    for every other request. `studio_route` records a routed request's decision
     (`studio_router.RouteRecord`), None for a request that is not routed. `graph_reads`
     tallies the graph requests the pipeline sent, by the leg phase that sent them
     (`dc_graph.read_tally`), None until `resolve_events` binds it.
@@ -173,9 +173,9 @@ async def resolve_line(
 ) -> AsyncGenerator[None]:
     """Write `request`'s `resolve` log line when the block ends.
 
-    A route holds the block outside the hard cap. A failure reaching it reads the code
+    A route has the block outside the hard cap. A failure reaching it reads the code
     `served_code` names, the one the route serves for it, and any other ending is a
-    cancellation, since `asyncio.timeout` has turned the cap's own into a `TimeoutError`. A
+    cancellation, since `asyncio.timeout` has turned the cap's into a `TimeoutError`. A
     logging failure neither replaces the response nor reaches the route.
 
     The SSE route sets `record.delivered` when its last frame has left, and reads delivery:
@@ -186,12 +186,12 @@ async def resolve_line(
 
     The trace ids and the delivery identity are read on entry, and the trace ids bound for the
     line, which `JsonFormatter` stamps at format time, because an SSE body abandoned at a
-    `yield` closes later in a task of its own, outside the request's context, where the
+    `yield` closes later in a separate task, outside the request's context, where the
     identity reads `UNRESOLVED_IDENTITY`.
 
     Before the line, the block queues the resolve's Langfuse trace (`queue_resolve_trace`) and
-    awaits its export for up to `resolve_trace.EXPORT_WAIT_S`, so the line's `trace` field
-    says what became of it. A block ended by cancellation or a closed body, or run in a task
+    waits up to `resolve_trace.EXPORT_WAIT_S` for export and records the outcome
+    in `trace`. A block ended by cancellation or a closed body, or run in a task
     being cancelled, queues the trace without waiting, and a cancellation during the wait still
     writes the line before it propagates.
     """
@@ -244,7 +244,7 @@ async def resolve_line(
 
 def _close_each(closers: Iterable[Callable[[], object]]) -> None:
     """Run every closer, logging a failure, so one cannot skip the rest or replace the
-    request's own outcome."""
+    request's outcome."""
     for close in closers:
         try:
             close()
@@ -275,31 +275,29 @@ def _log_resolve(
     JSON object. A refusal at the route ahead of the pipeline logs none, and neither does a
     direct caller of `resolve_events`, `resolve_async` or `resolve`.
 
-    The object carries the request's `trace_id`, the input kind, the caller's User-Agent, the
+    The object includes the request's `trace_id`, the input kind, the caller's User-Agent, the
     posted `include_*` flags (an unposted flag is absent), the transport (`sse` or
     `buffered`), the response cache outcome, whether the extraction samples agreed
     (`ResolveRecord.extraction_agreed`), the part memo's hits and misses, the envelope's
-    `timing_ms` total and `by_step`, and each part's own `by_step`.
+    `timing_ms` total and `by_step`, and each part's `by_step`.
 
     `graph_requests` counts the graph requests the pipeline sent, retries included, and
     `graph_request_ms` sums each one's milliseconds from sending to its response headers.
     `graph_by_phase` splits both by the leg phase that sent the request
     (`leg_phase.enter_phase`), `{phase: {"requests": n, "request_ms": ms}}`, with
     `unphased` for reads outside a leg's phases, such as extraction's. Request time is
-    summed, so reads sent at once each add their own and a phase's `request_ms` can exceed
-    its wall time. All three are null when the pipeline never started.
+    summed across concurrent reads, so a phase's `request_ms` can exceed its wall time. All three are null when the pipeline never started.
 
     `studio_route` is null on every request but a raw_text one routed to Studio
     (`studio_router.routing_for`), which logs its decision, the route's probability and
-    Jev's own, the first parse's kind, and how the router's Jev call stood when the parse
+    Jev's probability, the first parse's kind, and how the router's Jev call stood when the parse
     returned with its failure kind and wall time (`studio_router.RouteRecord.log_fields`).
     A raw_text request that set `studio_routing` while the router is off logs `decision`
     ``none`` and `jev` ``off``.
 
     `parser_replay` is null on every request but a dev parser replay, which logs its
-    `ReplayRecord.log_fields` there. A replay's `extraction_agreed` is the served
-    extraction's verdict that `ReplayRecord.extraction_agreed` holds, since a replay keeps
-    no response cache and settles no agreement of its own, and its `query_hmac` is null.
+    `ReplayRecord.log_fields` there. Replays use the stored `ReplayRecord.extraction_agreed`
+    verdict, bypass the response cache and leave `query_hmac` null.
 
     `outcome` is the response's `status` for a resolution and its `kind` otherwise.
     `part_statuses` lists each part's status in order, `no_data_reasons` each no_data part's
@@ -321,7 +319,7 @@ def _log_resolve(
     It is null for other input kinds, on a parser replay and when the key is unset. It counts
     repeats within a deployment: digests do not compare across deployments, guessing a query
     offline needs the key, and rotating the key breaks repeat counts across the rotation. The
-    line carries no query text.
+    line has no query text.
 
     Every response-derived field is null, and every list empty, when the request ended before
     its response event.
@@ -475,7 +473,7 @@ def _build_live_graph_client() -> LiveGraphClient:
 
     Used only when resolve_events/resolve_async is called with no injected
     graph client (a script or test running outside search_surface()'s
-    lifespan, which builds and injects its own shared instance instead).
+    lifespan, which builds and injects its shared instance instead).
     """
     return LiveGraphClient.from_search_settings(config.settings())
 
@@ -579,9 +577,9 @@ async def resolve_events(
             admission if admission is not None else Admission(graph=_graph, generation=generation)
         )
 
-        # The request binds one artifact set: the catalogue bound at entry, this coverage
+        # The request binds one artefact set: the catalogue bound at entry, this coverage
         # snapshot, the process's code index and each cache scope's one generation stamp.
-        # Separate coverage reads could straddle an artifact swap and mismatch its index and
+        # Separate coverage reads could straddle an artefact swap and mismatch its index and
         # stamp. Both reads sit inside the `try`, so the clients are released whatever raises.
         # The snapshot's time is a once-per-request step on the envelope's timing.
         coverage_t0 = now_ms()
@@ -696,11 +694,10 @@ def _with_response_warning(event: ResponseEvent, warning: Warning | None) -> Res
 
 
 def _with_index_drift_warning(event: Event, *, warn: bool) -> Event:
-    """A response event carrying `catalogue_index_drift` when the bound catalogue's arcs
-    and the code index disagree on a StatVar it serves (`index_drift_warning`). It runs
-    before the response cache stores the answer: the cache key holds the catalogue build
-    and the build commit that packages the code index, so the warning holds for every
-    answer served under that key. A cached answer's Specs state no members, so it is
+    """A response event including `catalogue_index_drift` when the bound catalogue's arcs
+    and the code index disagree on a `StatVar` it serves (`index_drift_warning`). It runs
+    before the response cache stores the answer: the cache key has the catalogue build
+    and the build commit that packages the code index, so the warning applies to every answer under that key. A cached answer's Specs state no members, so it is
     checked once, when computed."""
     if not isinstance(event, ResponseEvent):
         return event
@@ -713,7 +710,7 @@ def _with_index_drift_warning(event: Event, *, warn: bool) -> Event:
 
 
 def _with_stale_catalogue_warning(event: Event) -> Event:
-    """A response event carrying `origin_catalogue_stale` in its diagnostics when the bound
+    """A response event including `origin_catalogue_stale` in its diagnostics when the bound
     catalogue is stale. Any other event passes through unchanged. It runs after the response
     cache, so a cached answer reports the catalogue's age when it is served."""
     if not isinstance(event, ResponseEvent):
@@ -814,7 +811,7 @@ async def _resolve_pipeline_events(
         shared_skills_index.index if shared_skills_index is not None else None
     )
 
-    # Every door shares the server's candidate cap. A candidates part holds at least two.
+    # Every door shares the server's candidate cap. A candidates part has at least two.
     _max_cand = max(2, config.settings().max_candidates)
 
     # Parsed and raw-text doors use the same server-side PAC setting.
@@ -1020,7 +1017,7 @@ async def _settle_replay_agreement(
     until `finalise_grace_s` before `hard_deadline` at most, so the `done` frame still lands
     before the hard cap ends the stream. A sample still running then reads as None. The wait
     leaves the sample running, so `scope.release` still cancels one that has not ended. The
-    sample's own bound, `llm_second_sample_settle_s` after the first was read, usually ends
+    sample's bound, `llm_second_sample_settle_s` after the first was read, usually ends
     it first."""
     agreement = scope.extraction_agreement
     if agreement is None:
@@ -1061,7 +1058,7 @@ async def resolve_async(
     no trailing SSE events, so ``place_options_pool`` launches no tasks.
     ``budget``, ``record``, ``binder`` and ``extract_llm`` reach ``resolve_events``.
 
-    Returns a ``ResolveResponse``: a ``Resolution`` carries one part per requested
+    Returns a ``ResolveResponse``: a ``Resolution`` includes one part per requested
     variable.
     """
     response: ResolveResponse | None = None
@@ -1145,7 +1142,7 @@ def resolve(request: ResolveRequest) -> ResolveResponse:
     """Synchronous wrapper around ``resolve_async``.
 
     When called inside a running event loop, runs the pipeline in a worker
-    thread with its own loop. Use ``resolve_async`` for dependency injection.
+    thread with its loop. Use ``resolve_async`` for dependency injection.
     """
     try:
         asyncio.get_running_loop()

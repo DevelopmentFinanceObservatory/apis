@@ -1,6 +1,6 @@
-"""Whether a StatVar's constraint value names a resolved graph node.
+"""Whether a `StatVar`'s constraint value identifies a resolved graph node.
 
-`code_index.export.export_statvars` refuses a release whose StatVar binds a constraint
+`code_index.export.export_statvars` refuses a release whose `StatVar` binds a constraint
 property to a value that fails this test, and `graph_api.schema_check` reports a candidate
 row that would meet the same refusal.
 """
@@ -21,12 +21,12 @@ def constraint_value_fault(types: Collection[str] | None) -> ConstraintValueFaul
 
     Args:
         types: the value node's `typeOf` values as a batched read answers them, or `None`
-            when the graph holds no node. `dc_graph.UNRESOLVED_NODE`, a target the graph
+            when the graph has no node. `dc_graph.UNRESOLVED_NODE`, a target the graph
             could not resolve, counts as no type, so a caller may pass the values filtered
             or not.
 
     Returns:
-        `"not_held"` when the graph holds no node, `"untyped"` when the node carries no
+        `"not_held"` when the graph has no node, `"untyped"` when the node includes no
         resolved `typeOf`, `"provisional"` when its only type is `ProvisionalNode`, and `None`
         otherwise. A `ProvisionalNode` type beside a real type is resolved.
     """

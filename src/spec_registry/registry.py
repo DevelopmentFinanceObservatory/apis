@@ -73,10 +73,10 @@ class SpecRegistry(Protocol):
         `schema_version` when absent, and bind it to `posted_spec_id` when one is given.
 
         One transaction reads, registers and binds, and the binding is its last write. A
-        binding already held adds no row, and a call that raises binds nothing.
+        An existing binding does not add any row, and a call that raises binds nothing.
         Raises `IdentityQuarantined` when the served id, the posted id or a served id already
         bound to either is quarantined, the rule every `SpecReader` read applies. Raises `IdentityCollision`, quarantining the served id, when the registry
-        holds other identity bytes under it.
+        contains other identity bytes under it.
         """
         ...
 
@@ -84,7 +84,7 @@ class SpecRegistry(Protocol):
 @dataclass(frozen=True)
 class _Registration:
     """What one registration attempt found: whether it inserted the registry row, the bytes
-    the registry holds, and whether the id is quarantined."""
+    the registry has, and whether the id is quarantined."""
 
     inserted: bool
     held_bytes: bytes
@@ -98,7 +98,7 @@ def _register_in(
     schema_version: int,
     trace_id: str | None,
 ) -> _Registration:
-    """Inside `tx`, insert the registry row of `recomputed` or read the bytes held under its id,
+    """Inside `tx`, insert the registry row of `recomputed` or read the bytes stored under its id,
     and store its definition when the bytes match and the id is not quarantined."""
     inserted_row = tx.fetch_one(
         "INSERT INTO datasets.spec_registry "
@@ -281,7 +281,7 @@ class LiveSpecRegistry:
         *,
         trace_id: str | None,
     ) -> None:
-        """Quarantine and raise `IdentityCollision` when the registry holds other bytes under
+        """Quarantine and raise `IdentityCollision` when the registry has other bytes under
         the id of `recomputed`, and raise `IdentityQuarantined` for a quarantined id."""
         if registration.held_bytes != recomputed.identity_bytes:
             self._quarantine(

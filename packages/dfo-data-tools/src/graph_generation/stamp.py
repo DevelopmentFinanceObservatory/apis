@@ -38,7 +38,7 @@ class GenerationStamp:
     def max_age_s(self) -> float:
         """Uses `GRAPH_CACHE_MAX_AGE_SECONDS` when the token is known and
         `GRAPH_CACHE_UNKNOWN_GENERATION_MAX_AGE_SECONDS` when it is unknown. An unknown token
-        gives no invalidation signal, so its lifetime is shorter."""
+        does not give any invalidation signal, so its lifetime is shorter."""
         return (
             float(GRAPH_CACHE_MAX_AGE_SECONDS)
             if self.token is not None

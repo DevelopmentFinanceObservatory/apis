@@ -1,12 +1,11 @@
-"""The definition a World Development Indicators StatVar's graph description gives.
+"""The definition a World Development Indicators `StatVar`'s graph description gives.
 
-The WDI import writes each series' World Bank note into its StatVar's `description` and
-appends the series code in parentheses, sometimes with the note's source after it:
-"... (WorldBank Series Code: NY.GDP.MKTP.CD)", "... (WorldBank Series Code: CC.EST, Source:
-Detailed documentation of the WGI (...))". The code is no part of the definition, so it is
-cut. WDI StatVars sit in the `worldBank/` namespace. World Bank IDS StatVars sit outside it,
-and their descriptions are abbreviated series titles ("Debt buyback (current US$)"), so they
-give no definition.
+The WDI import stores the World Bank note in `description` and appends the publisher's
+code. Strip suffixes such as `"... (WorldBank Series Code: NY.GDP.MKTP.CD)"` and
+`"... (WorldBank Series Code: CC.EST, Source: Detailed documentation of the WGI (...))"`.
+WDI statistical variables use the `worldBank/` namespace. World Bank IDS variables sit
+outside it. Their descriptions give abbreviated titles ("Debt buyback (current US$)")
+without a definition.
 """
 
 from __future__ import annotations
@@ -23,12 +22,12 @@ nested parentheses, as a source note's can."""
 
 
 def world_bank_definition(stat_var: str, description: str | None) -> str | None:
-    """The definition `description`, a StatVar's graph `description`, gives `stat_var`.
+    """The definition `description`, a `StatVar`'s graph `description`, gives `stat_var`.
 
     Returns:
-        For a StatVar in the `worldBank/` namespace, `description` without the series code
-        that ends it, stripped; `None` when nothing is left, as when the description holds
-        only the code. `None` for any other StatVar and for no description.
+        For a `StatVar` in the `worldBank/` namespace, trim the publisher's code suffix
+        and any surrounding whitespace. Return `None` for an empty result, a variable
+        outside that namespace, or a missing description.
     """
     if description is None or not stat_var.startswith(WORLD_BANK_NAMESPACE):
         return None

@@ -3,7 +3,7 @@
 Recipe and rate-coverage errors return 422 with their shared `cause` extension. Non-currency
 units return 422 without it. Invalid rate tables return `capability_unavailable` (501). The
 classifier preserves each exception's status and code. The binding comes from the stored identity,
-so the refusal carries no pointer.
+so the refusal has no pointer.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ def classify_conversion_exception(exc: BaseException) -> ProblemSpec | None:
     """Return the error's status, code, and detail, plus `cause` where present. Otherwise return
     `None`.
 
-    `RoleAxisNotDeclaredError` follows the `RecipeNotDeclaredError` arm and carries
+    `RoleAxisNotDeclaredError` follows the `RecipeNotDeclaredError` arm and includes
     `role_undeclared`. Wire status and code come from the exception's `MaterialisationError`
     attributes.
     """

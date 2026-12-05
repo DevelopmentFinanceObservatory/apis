@@ -1,34 +1,34 @@
-"""Build a version's `DescriptionRecord` from what the site that writes its version row holds.
+"""Build a version's `DescriptionRecord` from what the site that writes its version row has.
 
-A record holds a version's facts and evidence, fixed when the version is made. Three builders
+A record has a version's facts and evidence, fixed when the version is made. Three builders
 cover the four version-writing sites. Each is pure but for one side effect: `publish_record`
 and `backfill_record` can log the `FIGURES_UNORDERED_EVENT` warning through `frame_figures`, and
 `published_frame_facts` through `frame_summary`.
 
 - `mint_record` builds a `spec_` version's record from its stored facts (`ManifestFacts`), the
-  `SeriesFigures` of its series statistics, and the code index.
+  `SeriesFigures` of its observation-group statistics, and the code index.
 - `collapsed_record` derives a multi-contributor collapse's record, at mint or from a collapsed
-  head, from its base version's record and the collapse's own figures, adding one step that
+  head, from its base version's record and the collapse's numbers, adding one step that
   names what was summed.
 - `publish_record_of` builds an `ops_` version's record from its lineage (`FrameLineage`), the
   posted step records and the facts read from the published frame before it was freed
-  (`published_frame_facts`), since publish stores no statistics artifact. `publish_record`
+  (`published_frame_facts`), since publish stores no statistics artefact. `publish_record`
   builds the same record from the frame itself.
 - `backfill_record` builds the record of a version made before records existed, from its
-  stored facts, what its artifacts still hold, and today's code index.
+  stored facts, what its artefacts still contain, and today's code index.
 
 A builder states every field. A fact nothing recorded is `None`, and a count of nothing is 0.
 Labels are evidence read by the caller: `named_refs` lists the dcids a record's facts name, and
 `with_labels` adds the labels read for them. Every text the builders copy in, such as a label,
 a source's name and licence, or a pipeline step, passes through `bounded_text`, which drops its
-U+0000 characters and clips it to the bound its field holds, so a record never fails the mint
+U+0000 characters and clips it to the bound its field has, so a record never fails the mint
 or publish whose transaction it is inserted in.
 
-`WARNING_DESTINATIONS` says where each Datasets warning code goes once descriptions carry the
+`WARNING_DESTINATIONS` says where each Datasets warning code goes once descriptions include the
 version's facts. The builders read the facts behind a step or caveat from the trace, so a
 version whose manifest still lists the warning gets the same record as one whose does not.
 `backfill_record` is the one builder that reads stored warning codes: a version made before
-records existed holds some of those facts only in its warnings.
+records existed has some of those facts only in its warnings.
 """
 
 from __future__ import annotations
@@ -132,7 +132,7 @@ caveat, the manifest's warnings, or nowhere for a retired code."""
 
 
 class WarningRoute(NamedTuple):
-    """A warning code's destination and the wire member that carries it there."""
+    """A warning code's destination and the wire member that includes it there."""
 
     destination: WarningDestination
     member: str | None
@@ -177,7 +177,7 @@ _RETRIEVE_OP = "retrieve"
 _COMBINED = "reporters_combined"
 
 # `materialise.facets` names this reason when a deployment's default policy picks one of
-# several candidates that disagree; an unopposed fallback is no choice.
+# several candidates that disagree. An unopposed fallback is no choice.
 _CHOSEN_OVER_DISAGREEMENT = "most_observations_over_disagreement"
 # Conversion gaps a trace minted before conversions counted what they left out names only in
 # its warnings: a caveat points at the conversion, with no count.
@@ -211,13 +211,13 @@ def mint_record(
     Args:
         version: the version as recorded. On a mint that found the version already recorded,
             its facts are the stored ones, so the record cites and dates as the stored row.
-        figures: the version's series figures (`SeriesStatisticsFile.figures`), which also
+        numbers: the version's statistics by observation group (`SeriesStatisticsFile.figures`), which also
             give its open roles' values.
         code_index: the code index the dimension facts are derived through.
         title: the title composed at mint, or `None` when none was composed.
 
     Raises:
-        ValueError: `version` holds a published frame's lineage.
+        ValueError: `version` has a published frame's lineage.
     """
     facts = _manifest_facts(version)
     trace = facts.trace
@@ -279,26 +279,26 @@ def collapsed_record(
 ) -> DescriptionRecord:
     """The record of a derived version (`datasets_api.render.DerivedVersion`), derived from
     its base version's record. A `summed` version that `adds` nothing, a re-key keeping each
-    StatVar in a tuple of its own (`groupby.adds_stat_vars`), holds no `sum_variables` step and
-    keeps the base's steps and caveats. `variables` are the StatVars the sum added, as bare
+    `StatVar` in a separate tuple (`groupby.adds_stat_vars`), has no `sum_variables` step and
+    keeps the base's steps and caveats. `variables` are the statistical variables the sum added, as bare
     dcids, where a `groupby.codes` selection kept some of those with data
-    (`selected_summed_refs`); `None` reads every one with data in the trace (`summed_refs`).
+    (`selected_summed_refs`). `None` reads every one with data in the trace (`summed_refs`).
     `reporters_summed` says a total of the sum adds the rows of two or more reporting
     organisations (`groupby.ReporterCheck`): the `sum_variables` step states it and a
     `reporters_summed` caveat points at that step.
 
-    It keeps the base's population, sources and builds, takes its series facts and its
-    dimensions from the derived version's own figures and coverage (`_collapsed_variables`).
+    It keeps the base's population, sources and builds, takes its observation-group facts and its
+    dimensions from the derived version's numbers and coverage (`_collapsed_variables`).
     A `summed` version, a multi-contributor collapse, adds a `sum_variables` step naming the
-    variables with data that were summed. Its caveats are the base's as they hold for the sum
+    variables with data that were summed. Its caveats are those from the base that still apply to the sum
     (`_collapsed_caveats`), and the base's labels stay for the refs the collapse still names.
     A base whose steps are unknown leaves the steps before the sum unknown, and the record
-    holds the sum as the step known to follow them (`DescriptionRecord.steps_after_unknown`).
+    records the sum as the next step (`DescriptionRecord.steps_after_unknown`).
     A version that is not `summed`, a party-totals cut of the base's frame, keeps the base's
     steps and caveats.
 
     Raises:
-        ValueError: `collapsed` holds a published frame's lineage, or names another subject.
+        ValueError: `collapsed` has a published frame's lineage, or names another subject.
     """
     facts = _manifest_facts(collapsed)
     if collapsed.subject_id != base.id:
@@ -332,11 +332,11 @@ def _collapsed(
     added: Sequence[str] | None = None,
     reporters_summed: bool = False,
 ) -> DescriptionRecord:
-    """`base` as the record of the derived version `content_version`, holding `series` and the
-    dimensions its role `columns` keep. A `summed` version that `adds` StatVars adds, after the
+    """`base` as the record of the derived version `content_version`, with `series` and the
+    dimensions its role `columns` keep. A `summed` version that `adds` statistical variables adds, after the
     base's steps, a `sum_variables` step naming `added`, else the variables with data in
     the trace, stating `reporters_summed` (`collapse_steps`), and where the base's steps are
-    unknown the sum is the step known to follow them. Its caveats are the base's as they hold
+    unknown the sum is the step known to follow them. Its caveats are those from the base that apply
     for the sum, then the `reporters_summed` caveat the sum step gives (`_step_caveats`). Any
     other keeps the base's steps and caveats."""
     variables = (
@@ -409,10 +409,10 @@ def _collapsed_variables(
     A collapse keeps each role as a column, and each code axis its groupby keeps as the column
     `stat_var_<property>` (`datasets_api.render.GroupbyCollapseRendering`); every other axis
     is summed away. A kept dimension takes its values from the derived version's figure for its
-    column, unknown where the figure is not held. In a `summed` version, a summed-away
+    column, unknown when the value is missing. In a `summed` version, a summed-away
     dimension narrowed `within` a code is that code's total, so the code becomes a fixed value,
     and one narrowed to a set is the set's total, a dimension that keeps the set and varies
-    over no value; a version that is not `summed` keeps every dimension it holds no column for as the base
+    over no value. A version that is not `summed` keeps every dimension it has no column for as the base
     states it. With `columns` `None` the derived version's columns are unknown, and so are its
     dimensions.
     """
@@ -467,12 +467,12 @@ def _collapsed_caveats(
 ) -> list[CaveatFact]:
     """The base's `caveats` on a collapse, whose one `variable` sums the `summed` members.
 
-    A caveat naming no series stays as it is. One naming series and no entities, such as an
-    estimate, holds for the sum and names `variable`. A caveat naming entities and one member
-    says that member has no data there, which holds for the sum only where every summed
+    A caveat without observation groups stays as it is. One naming groups and no entities, such as an
+    estimate, applies to the sum and names `variable`. A caveat naming entities and one member
+    says that member has no data there, which applies to the sum only where every summed
     member has none: those entities, in first-appearance order, become one caveat of the kind
-    on `variable`, at the place of the first, leaving out any a caveat naming no series
-    already names. An entity only some members lack still holds a summed value, so it is left
+    on `variable`, at the place of the first, leaving out any a caveat naming no observation groups
+    already names. An entity only some members lack still has a summed value, so it is left
     out, and so is each member caveat's `count`, since a place past a member caveat's names
     is not known to be missing from it.
     """
@@ -563,10 +563,10 @@ def selected_summed_refs(
 
 @dataclass(frozen=True)
 class PublishedFrameFacts:
-    """What a publish's checks and record read of its frame, taken while the frame is held so
+    """What a publish's checks and record read of its frame, taken while the frame is stored so
     the frame can be freed before any record is read (`published_frame_facts`).
 
-    Every field is a count, a digest, or a set the records written from it hold: `cells` is
+    Every field is a count, a digest, or a set recorded in its output records: `cells` is
     one entry per distinct `(provenance, stat_var)` cell, as the version's `incomplete_after`
     record lists them (`lineage_incomplete.derived_incomplete_after`), and `summary` one entry
     per distinct provenance, unit and method sequence, as its record's `by_source_unit` list
@@ -581,7 +581,7 @@ class PublishedFrameFacts:
 
 def published_frame_facts(frame: Frame) -> PublishedFrameFacts:
     """The `PublishedFrameFacts` of the published `frame`: its hash (`frame_sha256`), its row
-    and period counts, its cells and its series summary (`frame_summary`)."""
+    and period counts, its cells and its summary by observation group (`frame_summary`)."""
     table = frame.table
     return PublishedFrameFacts(
         frame_sha256=frame_sha256(frame),
@@ -621,7 +621,7 @@ def publish_record(
     `frame` itself.
 
     Raises:
-        ValueError: `version` holds a dataset version's facts.
+        ValueError: `version` has a dataset version's facts.
     """
     return publish_record_of(
         version, steps=steps, facts=published_frame_facts(frame), computed_at=computed_at
@@ -637,7 +637,7 @@ def publish_record_of(
 ) -> DescriptionRecord:
     """The record of a published `ops_` version.
 
-    Its inputs are the root versions its `retrieve` steps name, each with its id. Series facts
+    Its inputs are the root versions its `retrieve` steps name, each with its id. Observation-group facts
     come from the frame's rows, counted from `facts` under the continuations `version`'s
     lineage stores (`SeriesSummary.counted`), as `frame_figures` counts them from the frame.
     Each step that left data out gets a `coverage_gap` caveat pointing at it. Without steps,
@@ -647,12 +647,12 @@ def publish_record_of(
 
     Args:
         version: the version as recorded, with its frame lineage.
-        steps: the posted step records, or `None` when the publish carried none.
+        steps: the posted step records, or `None` when the publish included none.
         facts: what the publish read of its frame (`published_frame_facts`).
         computed_at: when the version was computed, which its citation gives as its date.
 
     Raises:
-        ValueError: `version` holds a dataset version's facts.
+        ValueError: `version` has a dataset version's facts.
     """
     lineage = version.facts
     if not isinstance(lineage, FrameLineage):
@@ -745,39 +745,39 @@ def backfill_record(
 
     A `spec_` version's variable facts derive through today's code index, whose stamp the
     record names, and its open roles' values come from `statistics`; without them each role
-    the trace declares and the definition leaves open is a dimension with unknown values. Its series, row, provider and year counts come from its stored facts, and
-    the counts only series statistics hold come from `statistics`, unknown without them. Its
+    the trace declares and the definition leaves open is a dimension with unknown values. Its observation group, row, provider and year counts come from its stored facts, and
+    the counts available only in the statistics by observation group come from `statistics`, unknown without them. Its
     steps and caveats are the mint's, read from the trace and from the stored warning codes
     `WARNING_DESTINATIONS` routes to a step or caveat; a code whose fact cannot be stated is
     left out and listed in `unstated_warnings` (see `stored_warning_facts`).
 
     A multi-contributor collapse, a `spec_` version with `base_content_version` set, is derived
     from `base`, its base version's record, as `collapsed_record` derives it at mint, with its
-    own series facts and the dimensions its `statistics`, else its stored output profile, say
+    observation-group facts and the dimensions its `statistics`, else its stored output profile, say
     its frame keeps.
 
     An `ops_` version's inputs are its stored content versions with unknown ids, its composed
     variables come from its stored lineage, its steps and what derives from them (caveats,
-    label evidence) are unknown, and its series facts come from `frame`, counted under its
+    label evidence) are unknown, and its observation-group facts come from `frame`, counted under its
     stored continuations, all unknown when `frame` is `None`.
 
-    Each label today's code index holds for a dcid the record names is read on the backfill's
+    Each label today's code index has for a dcid the record names is read on the backfill's
     date.
 
     Args:
         version: the stored version.
-        statistics: a `spec_` version's series figures, from its series statistics artifact or
-            its body's inline statistics; `None` when neither is held.
-        frame: an `ops_` version's stored frame; `None` when it is not readable.
+        statistics: a `spec_` version's statistics by observation group, from its observation-group statistics artefact or
+            its body's inline statistics. `None` when both are missing.
+        frame: an `ops_` version's stored frame. `None` when it is not readable.
         code_index: today's code index.
         recorded_at: when the version row was recorded, an `ops_` version's computed date.
         backfilled_at: when the backfill runs.
-        base: a collapse's base version's record; `None` when `version` is no collapse.
+        base: a collapse's base version's record. `None` when `version` is no collapse.
         summed: whether a collapse's frame sums the definition's variables
             (`collapsed_record`).
 
     Raises:
-        ValueError: a `spec_` version's stored facts state no series count and `statistics`
+        ValueError: a `spec_` version's stored facts state no observation-group count and `statistics`
             is `None`, or `version` is a collapse and `base` is `None`.
     """
     facts = version.facts
@@ -874,10 +874,10 @@ def _backfilled_collapse(
     statistics: SeriesFigures | None,
     summed: bool,
 ) -> DescriptionRecord:
-    """A collapse's backfilled record: derived from `base` with `own`'s series facts and the
+    """A collapse's backfilled record: derived from `base` with `own`'s observation-group facts and the
     dimensions its `statistics`, else its stored output profile, say its frame keeps. Its sum
     step states `reporters_summed`, and a `reporters_summed` caveat points at it, when the
-    stored warnings hold that code, as the minted record does (`collapsed_record`)."""
+    stored warnings have that code, as the minted record does (`collapsed_record`)."""
     record = _collapsed(
         base,
         facts,
@@ -906,8 +906,7 @@ _UNKNOWN_SERIES = SeriesFacts(
 
 
 def _stored_series_facts(facts: ManifestFacts, statistics: SeriesFigures | None) -> SeriesFacts:
-    """Series facts from the stored counts, and from `statistics` for the counts only series
-    statistics hold."""
+    """Observation-group facts from the stored counts, and from `statistics` for the counts available only in the statistics by observation group."""
     series = facts.series_count
     if series is None and statistics is not None:
         series = statistics.series
@@ -960,8 +959,8 @@ def stored_warning_facts(
     states them on the sum it appends (`collapse_steps`).
 
     A code whose fact cannot be stated, because its message names nothing in a format its
-    producer wrote or the steps hold none for it to point at, adds nothing and is listed in
-    the third member; `reporters_summed` with no `sum_variables` step is one. A step it should
+    producer wrote or the steps have none for it to point at, adds nothing and is listed in
+    the third member. `reporters_summed` with no `sum_variables` step is one. A step it should
     have stated leaves the steps incomplete, so they are `None`, served as a gap, and each
     caveat pointing at a step goes with them.
     """
@@ -993,7 +992,7 @@ def _caveat_route(warning: Mapping[str, object]) -> bool:
 
 class _Unstated(Exception):
     """A stored warning's fact cannot be stated: its message names nothing in a format its
-    producer wrote, or the trace holds no step for it to point at."""
+    producer wrote, or the trace has no step for it to point at."""
 
 
 type _Translation = Callable[
@@ -1084,7 +1083,7 @@ def _reporters_caveat(
     steps: list[Step],
     caveats: list[CaveatFact],
 ) -> None:
-    # The caveat points at the last sum step; with none it has nothing to point at.
+    # The caveat points at the last sum step. With none it has nothing to point at.
     summed = [index for index, step in enumerate(steps) if step.op == _SUM_VARIABLES_OP]
     if not summed:
         raise _Unstated
@@ -1104,16 +1103,16 @@ def served_record(
     the description states, as step members and as caveats, so the description and the manifest
     agree whoever wrote the record.
 
-    Where the warnings hold `reporters_summed`, the steps the record flags `reporters_summed`
+    Where the warnings have `reporters_summed`, the steps the record flags `reporters_summed`
     keep their flags, since the warning names no step and the run that flagged them knew which
     one summed; a record flagging none gets the flag on a dataset version's last sum step, as a
     mint states it, or on a computed version's last step, the step whose result is the frame.
     Each flagged step has a caveat pointing at it, and a record with no step to flag keeps the
-    `reporters_summed` caveats it stores. Else, where they hold `reporters_combined`, one caveat
+    `reporters_summed` caveats it stores. Else, where they have `reporters_combined`, one caveat
     naming nothing counts its `reporting_organisation_count`, and a computed version's last step
     states the same count. Every other reporter flag, count and caveat gives way. A reporter
     caveat the served record states takes the place of a stored one, in order, and one with no
-    stored place is appended; a record already stating the verdict is returned as it is. A pure
+    stored place is appended. A record already stating the verdict is returned as it is. A pure
     function of the warnings, reading no frame. A record whose caveats are unknown keeps them
     unknown, and its steps are restated."""
     summed = any(warning.get("code") == REPORTERS_SUMMED for warning in warnings)
@@ -1198,9 +1197,9 @@ def _combined_caveat(
 
 
 def _combined_caveats(warnings: Sequence[Mapping[str, object]]) -> list[CaveatFact]:
-    """The `reporters_combined` caveat of a version whose `warnings` hold that code, counting
+    """The `reporters_combined` caveat of a version whose `warnings` have that code, counting
     the reporting organisations its `reporting_organisation_count` states. It names nothing: it
-    holds for the whole frame. A warning stated without a count of two or more gives none."""
+    applies to the whole frame. A warning stated without a count of two or more gives none."""
     for warning in warnings:
         count = warning.get("reporting_organisation_count")
         if warning.get("code") == REPORTERS_COMBINED and isinstance(count, int) and count >= 2:
@@ -1209,9 +1208,9 @@ def _combined_caveats(warnings: Sequence[Mapping[str, object]]) -> list[CaveatFa
 
 
 def _counted_refs(warning: Mapping[str, object], field: str) -> tuple[list[str], int | None]:
-    """The bare dcids of the refs a warning's counted `field` carries, and how many it counts
-    in all when it carries only some (`CountedRefsModel`). Raises `_Unstated` when the warning
-    carries no such field."""
+    """The bare dcids of the refs a warning's counted `field` includes, and how many it counts
+    in all when it includes only some (`CountedRefsModel`). Raises `_Unstated` when the warning
+    has no such field."""
     counted = cast("Mapping[str, object] | None", warning.get(field))
     if not counted or not counted.get("refs"):
         raise _Unstated
@@ -1245,23 +1244,23 @@ def variable_facts(
     roles: Sequence[RoleFigure] | None,
 ) -> VariableFacts:
     """A `spec_` version's population, from its definition, its trace, the code index and the
-    entities filling each role of its series, `None` where nothing recorded them.
+    entities filling each role in its observation groups, `None` where nothing recorded them.
 
     `shape` keeps each member the identity's shape names, by its graph property, and
     `variable` the one variable the trace resolved, when it resolved one. The definition fixes each role it binds to one entity and each constraint its slots bind
     to one code. A role, fixed or open, is named by its graph property, which an identity's
     `entities` key resolves to through `declared_role_for`, as at mint. Every other role in `roles` is an open dimension, and so is every other
     constraint the variables declare. Roles come first, those the definition's entities name
-    in its order and then the rest in `roles` order; then the slots that leave their
+    in its order and then the rest in `roles` order. Then the slots that leave their
     constraint open, in slot order; then the other constraints by name. A role's values
-    count the variables with data that hold each entity (`role_dimensions`). A slot bound to a
+    count the variables with data that have each entity (`role_dimensions`). A slot bound to a
     code with descendants narrows its dimension `within` that code, and a slot bound to a set
     of two or more codes narrows it to that set (`within_set`). With `roles` `None`, each
-    role the trace says the mint declared and the definition leaves open is a dimension whose
+    role the trace indicates the mint declared and the definition leaves open is a dimension whose
     values are unknown. A constraint's values count
-    the variables with data that hold each, or every resolved variable where the trace records
+    the variables with data that have each, or every resolved variable where the trace records
     no observation counts. `dimensions`, role dimensions included, is `None` when the index
-    holds none of the variables. A constraint dimension is `partial` when a variable with data
+    has none of the variables. A constraint dimension is `partial` when a variable with data
     is missing from the index.
     """
     identity = cast("Mapping[str, object]", definition["identity"])
@@ -1330,7 +1329,7 @@ def minted_flow_family(
 
 
 def _declared_roles(trace: Mapping[str, object], roles: Sequence[RoleFigure]) -> tuple[str, ...]:
-    """The roles the version's series fill, else the roles its trace says the mint declared."""
+    """The roles in the version's observation groups, else the roles its trace indicates the mint declared."""
     if roles:
         return tuple(figure.role for figure in roles)
     entries = cast("Sequence[Mapping[str, object]]", trace.get("resolved_stat_vars", ()))
@@ -1400,12 +1399,12 @@ def unrecorded_sets(
     record: DescriptionRecord, *, definition: Mapping[str, object], code_index: CodeIndex
 ) -> UnrecordedSets:
     """The sets `definition`, the `spec_` version's stored definition, narrows a dimension of
-    `record` to that `record` does not hold.
+    `record` to that `record` does not have.
 
     A slot bound to a set of two or more codes narrows its dimension to that set, read as
-    `variable_facts` reads it (`_bindings`). A dimension of that property holding neither
+    `variable_facts` reads it (`_bindings`). A dimension of that property with neither
     `within` nor `within_set` was recorded before sets were, and is in `fills`. A
-    property with no dimension in a record that holds dimensions is in `dropped`. A record
+    property with no dimension in a record with dimensions is in `dropped`. A record
     whose dimensions are unknown, or a computed one, leaves out none."""
     variables = record.variables
     if variables is None or variables.dimensions is None or record.computed is not None:
@@ -1431,7 +1430,7 @@ def role_dimensions(
 
     An identity's `entities` key resolves to a role through `declared_role_for`, as at mint.
     The roles it names come first, in its order, then the rest in `roles` order. A role
-    holding more than `ROLE_VALUES_MAX` entities keeps those the most variables hold, ties by
+    with more than `ROLE_VALUES_MAX` entities keeps those shared by the most variables, ties by
     ref, and is `partial`; each kept value's count is whole. A role whose name `bounded_text`
     would change is left out, as the record cannot name it.
     """
@@ -1527,15 +1526,15 @@ def _resolved(trace: Mapping[str, object]) -> list[tuple[str, int | None]]:
     return resolved
 
 
-# Series facts
+# Observation-group facts
 
 
 def series_facts(
     figures: SeriesFigures | SeriesCounts, *, rows: int | None, periods: int | None
 ) -> SeriesFacts:
-    """A version's series facts, from its series figures, or the counts of its series summary
+    """A version's observation-group facts, from its statistics by observation group, or the counts from its group summary
     under its continuations (`SeriesSummary.counted`), and its row and period counts. Role
-    names and source refs pass through `bounded_text`, since a published frame's cells hold
+    names and source refs pass through `bounded_text`, since a published frame's cells have
     longer text than a record does."""
     return SeriesFacts(
         series=figures.series,
@@ -1574,12 +1573,12 @@ per-slice time."""
 
 
 def frame_figures(frame: Frame, *, lineage: FrameLineage) -> SeriesFigures:
-    """The series figures of an `ops_` version's frame, folded as a mint folds its statistics
-    tables, a series and the estimates continuing it counting once under the continuations its
+    """The statistics by observation group for an `ops_` version's frame, folded as a mint folds its statistics
+    tables, an observation group and the estimates continuing it counting once under the continuations its
     `lineage` stores (`FrameLineage.continuations`), as Presentation groups them.
 
     The statistics are computed over `_series_slices` of the frame and folded with no
-    Parquet file, so one pass holds at most one slice's rows in working memory; the figures
+    Parquet file, so one pass has at most one slice's rows in working memory; the numbers
     equal one pass over the whole frame. Two cases defeat the slicing: a frame in which a
     group appears in more than one run is folded in one pass (logged as
     `FIGURES_UNORDERED_EVENT`, only for a frame longer than `FIGURES_SLICE_ROWS`; a shorter
@@ -1595,9 +1594,9 @@ def frame_figures(frame: Frame, *, lineage: FrameLineage) -> SeriesFigures:
 
 
 def frame_summary(frame: Frame) -> SeriesSummary:
-    """The series summary of an `ops_` version's frame (`materialise.statistics.SeriesSummary`),
+    """The summary by observation group for an `ops_` version's frame (`materialise.statistics.SeriesSummary`),
     computed over the slices `frame_figures` folds, so `frame_summary(frame).counted(continuing)`
-    gives the figures `frame_figures` gives under the lineage storing those continuations."""
+    gives the numbers `frame_figures` gives under the lineage storing those continuations."""
     return summarise_series(
         compute_series_statistics_table(part)
         for part in _series_slices(frame, rows=FIGURES_SLICE_ROWS)
@@ -1608,16 +1607,16 @@ def _series_slices(frame: Frame, *, rows: int) -> Iterator[Frame]:
     """`frame` in consecutive slices of at most `rows` rows, each cut where the
     `(stat_var, role cells)` group changes, so a group longer than `rows` is one slice.
 
-    A series' grain adds unit, method and provenance to that group, and a continuing row pairs
-    with a row of the same group (`continued_series.continuation_leads`), so no series and no
+    An observation group also uses unit, method and provenance to identify its rows, and a continuing row pairs
+    with a row of the same group (`continued_series.continuation_leads`), so no observation groups and no
     continuation spans two slices. Slices keep the frame's row order, so the statistics rows of
     the slices, in order, are the rows of the whole frame in its order, and the fold
-    (`fold_series_figures`) gives the same figures.
+    (`fold_series_figures`) gives the same numbers.
 
     A canonical frame orders its rows by `collation_sort_keys` over `stat_var`, the role
     columns, then the rest of its grain (`grammar.derive_columns`), so each group's rows are
-    contiguous; a publish checks that order when it hashes the frame (`frame_sha256`). Groups
-    contiguous in any order slice alike, and the figures stay in first-appearance order. A
+    contiguous. A publish checks that order when it hashes the frame (`frame_sha256`). Groups
+    contiguous in any order slice alike, and the numbers stay in first-appearance order. A
     frame in which a group appears in more than one run is one slice."""
     table = frame.table
     count = table.num_rows
@@ -1665,7 +1664,7 @@ def _group_starts(frame: Frame) -> np.ndarray | None:
 
 
 def _period_count(table: pa.Table) -> int:
-    """How many distinct `time_period` cells `table` holds, a null counting as one."""
+    """How many distinct `time_period` cells `table` has, a null counting as one."""
     return pc.count_distinct(table.column(TIME_PERIOD_COLUMN), mode="all").as_py()
 
 
@@ -1705,7 +1704,7 @@ def mint_steps(
 ) -> list[Step]:
     """The DFO's choices at the mint of a version with `trace` and `definition`, in order:
     each source chosen by the default policy over disagreeing candidates, naming the others in
-    rank order where the trace records them (`trace.choices`), then each series the same
+    rank order where the trace records them (`trace.choices`), then each observation group the same
     source's estimates continue, with the continuing method and the periods it supplies
     (`trace.continuations`), then each conversion with what it left out (`left_out`), into
     the unit `definition` requests, deflated by `deflation_basis`'s prices when that unit's
@@ -1805,13 +1804,13 @@ def _mint_caveats(facts: ManifestFacts, steps: Sequence[Step]) -> list[CaveatFac
 
 
 def _origin_gaps(facts: ManifestFacts) -> Sequence[Mapping[str, object]]:
-    """The places the origin reads found the answer holds no data at (`trace.origin_gaps`)."""
+    """The places the origin reads found the answer has no data at (`trace.origin_gaps`)."""
     return cast("Sequence[Mapping[str, object]]", facts.trace.get("origin_gaps", ()))
 
 
 def _entities_caveat(entities: Sequence[str], *, series: Sequence[str] = ()) -> CaveatFact:
     """A coverage gap naming every one of `entities` by bare dcid. They are places the request
-    named, so the trace holding them bounds the caveat; the composer serves up to 50 and
+    named, so the trace with them bounds the caveat; the composer serves up to 50 and
     counts the rest."""
     return CaveatFact(
         kind="coverage_gap",
@@ -1966,8 +1965,8 @@ def source_evidence(citation: Mapping[str, object]) -> list[SourceEvidence]:
 def named_refs(record: DescriptionRecord, *, dimension_values: bool = True) -> list[str]:
     """The dcids a record's facts name, sorted: its one variable, fixed values, dimension
     values and the codes they narrow to, the refs inside its steps and the entities their
-    sides hold or are narrowed to (`bound_entities`), the variables a unit counts, such as
-    the population of a per-capita denominator, and the series and entities its caveats
+    sides contain or are narrowed to (`bound_entities`), the variables a unit counts, such as
+    the population of a per-capita denominator, and the observation groups and entities its caveats
     name. Without `dimension_values` a dimension names only the codes it narrows to."""
     refs: set[str] = set()
     if (variables := record.variables) is not None:
@@ -1996,9 +1995,9 @@ def named_refs(record: DescriptionRecord, *, dimension_values: bool = True) -> l
 
 
 def step_named_refs(record: DescriptionRecord) -> list[str]:
-    """The dcids a record's steps name, each once, in step order and within a step in its own
+    """The dcids a record's steps name, each once, in step order and then in each step's local
     order: the source a step chose, then the sources it chose over, the variables it summed,
-    then the entities its sides hold or are narrowed to (`bound_entities`). A step's sentence
+    then the entities present on, or selected for, its sides (`bound_entities`). A step's sentence
     names its first refs first, so a read capped in this order keeps the refs the text
     names."""
     refs: dict[str, None] = {}
@@ -2024,7 +2023,7 @@ def graph_named_refs(
 
     The Datasets description door reads every one. The presentation frame store reads them
     without `dimension_values`: a card labels only the dimension values it draws, which are
-    the frame's own cells, so the door's set holds the frame store's."""
+    the frame's cells, so the door's set has the frame store's."""
     variables = record.variables
     properties = (
         []
@@ -2076,7 +2075,7 @@ def title_named(record: DescriptionRecord, *, index: CodeIndex, indexed: Vocabul
 def unlabelled(
     refs: Iterable[str], properties: Iterable[str], *, index: CodeIndex, indexed: Vocabulary
 ) -> set[str]:
-    """The `refs` the code index gives no label, and the `properties` no role, code system or
+    """The `refs` the code index does not give any label, and the `properties` no role, code system or
     measure axis names. `indexed` is a vocabulary of the code index's words alone."""
     return {dcid for dcid in refs if index.code_by_dcid(dcid) is None} | {
         prop
@@ -2089,7 +2088,7 @@ def with_labels(
     record: DescriptionRecord, labels: Mapping[str, str], *, read: datetime.date
 ) -> DescriptionRecord:
     """`record` with the label, read on `read`, of each dcid its facts name that `labels`
-    holds and its evidence does not. A label that is empty once its U+0000 characters are
+    matches and its evidence does not. A label that is empty once its U+0000 characters are
     gone is left out."""
     held = {label.ref for label in record.evidence.labels or []}
     added = [
@@ -2173,7 +2172,7 @@ def _leading_date(value: object) -> datetime.date | None:
 
 def bounded_text(value: object, *, limit: int = TEXT_MAX_LENGTH) -> str | None:
     """`value` as a record stores text read at mint: without its U+0000 characters, clipped
-    to `limit` characters ending in "…" when longer, and `None` when it is not text or holds
+    to `limit` characters ending in "…" when longer, and `None` when it is not text or contains
     nothing else. Every text the builders copy in passes through here, so text read from the
     graph or a source's document can never fail the record, whose insert would roll back
     the version row."""

@@ -2,8 +2,8 @@
 
 `CloudRunAdmin.serving` reads the service and names the revisions that take traffic.
 `CloudRunAdmin.created_at` reads one revision's creation time. The builder compares that time
-with the import's completion, because the mixer reads Spanner as of the last ingestion it saw
-when it started. `graph_generation.source` derives its generation token from the same read.
+with the import's completion, because the mixer uses the Spanner snapshot from the last ingestion
+visible when it started. `graph_generation.source` derives its generation token from the same read.
 `CloudRunAdmin.run_job` starts an execution of a Cloud Run job, which the builder uses to start
 the search catalogue job after each publish.
 
@@ -114,8 +114,8 @@ class CloudRunAdmin:
         return parsed
 
     def run_job(self, job: str) -> str:
-        """Starts an execution of `job` (`projects/<p>/locations/<r>/jobs/<j>`) with its own
-        configuration, and returns the name of the long-running operation tracking it. Returns
+        """Starts an execution of `job` (`projects/<p>/locations/<r>/jobs/<j>`) without
+        configuration overrides, and returns the name of the long-running operation tracking it. Returns
         once the Admin API accepts the request, without waiting for the execution."""
         payload = self._request("POST", f"/{job}:run", body={})
         operation = payload.get("name")

@@ -1,6 +1,6 @@
 """Build and collapse the ``also_plausible`` candidate fan-out.
 
-Each candidate carries its own shape, bindings, materialised result and place context
+Each candidate includes its shape, bindings, materialised result and place context
 (`_Candidate`). ``resolve_candidates`` returns ``None`` when no ambiguity survives.
 Its sibling modules import helpers here, so it imports those modules locally
 to avoid a cycle. Materialisation uses the shared retrieval interface.
@@ -108,7 +108,7 @@ class _Candidate:
     mint states of the members its walk settled (`MembershipResolution.walked`), and why the
     status rule offers it beside the elected shape (`status_rule`), `None` for the elected
     shape itself and for a reading that rides on a refusal, and the records of the words its
-    own read leaves unread, its coverage records (`phase_election.judge_answer_coverage`), `None`
+    read leaves unread, its coverage records (`phase_election.judge_answer_coverage`), `None`
     for the elected shape, which reads the elected answer's (`requirements.judge`).
 
     `date_request` is the request its Spec states and its option coverage and related
@@ -123,7 +123,7 @@ class _Candidate:
     candidate's Spec is minted as that composite (`candidate_grounding._candidate_answer`).
 
     `text_recognized` and `grouped` are the properties an alternate binds as the query's
-    text reads them (`_Alternate`) that still hold values, which its Spec marks as the
+    text reads them (`_Alternate`) that still contain values, which its Spec marks as the
     elected Spec marks `ResolveState.text_recognized_properties` and
     `ResolveState.grouped_properties`. `measure_elected` and `defaulted` are the properties
     its settling's measure election forced and its declared and slot defaults bound
@@ -159,7 +159,7 @@ def _prewarm_places(
 ) -> dict[str, tuple[str, ...]]:
     """The places a shape's facet prewarm reads each of `members` at: on a default scope,
     each member the presence read covers for `shape` under `bindings` and `role_keys`
-    (`presence_stat_vars`), which the resolve reads at its own scope, at that scope
+    (`presence_stat_vars`), which the resolve reads at its scope, at that scope
     (`ConsultedPresence.warming_places`), else every member at
     `read_places`, the places the settling of the shape's place sets reads
     (`UnsettledPlace.read_places`), else at the shape's probe places, else at every named
@@ -189,7 +189,7 @@ class _Alternate:
     (`phase_election._SettledBindings.measure_forced`), and `defaulted` those its fired
     declared defaults and the shape's slot defaults bound, as a question electing the
     shape installs them (`phase_election._install_repaired`, `_install_settled`). A twin
-    or a breakdown carries none."""
+    or a breakdown includes none."""
 
     shape: ShapeDraft
     bindings: list[SlotBindingDraft]
@@ -204,7 +204,7 @@ class _Alternate:
 def alternate_representative(
     shape: ShapeDraft, *, elected_bindings: list[SlotBindingDraft], elected_has_data: bool
 ) -> str | None:
-    """The StatVar a registry twin of the elected reading is offered as, whose constraint
+    """The `StatVar` a registry twin of the elected reading is offered as, whose constraint
     bindings are the twin's (`phase_place_materialise._walk_plan`), or `None` when it has
     none.
 
@@ -240,9 +240,9 @@ def walk_alternate(
 ) -> _Alternate | None:
     """Narrow an alternate bound as `bindings` to the role class its entities elect, or
     return `None` when the mint refuses its identity, when no table the part may answer the
-    alternate from holds a row for those bindings (`bound_values.PartNotServed`), so an
+    alternate from has a row for those bindings (`bound_values.PartNotServed`), so an
     alternate is never served from a table outside the part's source scope or from a table
-    of another family, or when no member of a role-bearing family it reads whole holds the
+    of another family, or when no member of a role-bearing family it reads whole has the
     bindings together (`role_resolve.unrealisable_bound_values`). The alternate has no way
     to state the departure an unbinding would make. `text_recognized`, `grouped`,
     `measure_elected` and `defaulted` ride on the result (`_Alternate`).
@@ -256,7 +256,7 @@ def walk_alternate(
     their canonical form as the chosen shape's do (`canonical_pin_bindings`), so its slots
     state what its canonical identity binds.
 
-    ``role_keys`` are the keys the alternate's own identity binds the query's places under
+    ``role_keys`` are the keys the alternate's identity binds the query's places under
     and the axes it leaves open (`PlaceAssignment.role_keys`). They elect one role class
     among its members (``elected_role_class_shape``), settled by the mint's walk when
     ``role_class_walks`` is given, whether or not the alternate declares a flow role, as the
@@ -264,7 +264,7 @@ def walk_alternate(
     family it settles confirms the claim, which then binds, or refutes it, which leaves the
     slot open (`_judged_claims`). The election reads no place, so it runs before the places
     settle. An alternate whose members the walk does not settle is marked `unverified`, and
-    its result carries ``membership_unverified``. A walk that meets role sets the election
+    its result includes ``membership_unverified``. A walk that meets role sets the election
     cannot order, or a member at fault, drops the alternate, as the mint refuses its
     identity. The walk can change the roles the shape declares, so the caller assigns the
     returned shape's places (`place_roles.bound_after_election`) and settles them after
@@ -370,8 +370,8 @@ class _AlternatesRead(NamedTuple):
 
     candidates: list[_Candidate]
     blocking: UnsupportedDraft | None
-    # Each alternate's own record of the scopes its reading consulted and the reads it lost,
-    # in `alternates` order. The caller carries those of the readings its rule compared
+    # Each alternate's record of the scopes its reading consulted and the reads it lost,
+    # in `alternates` order. The caller includes those of the readings its rule compared
     # (`degraded_reads.carry`).
     consulted: tuple[DegradedReads, ...]
 
@@ -392,20 +392,20 @@ def _materialise_alt_shapes(
     excluded: frozenset[str],
     over_bound: list[_Alternate] | None = None,
 ) -> _AlternatesRead:
-    """Materialise alternates (`walk_alternate`), each in its own place context.
+    """Materialise alternates (`walk_alternate`), each in its place context.
 
     Each read elects its provider reading first, at the place it tries, under the part's
     provider entries `selection`, `operations` and the member provenances its source
     mentions exclude (`excluded`), and reads the composite the reading names within its
     population, as the elected shape's read does (`reading.ElectedReads`). The alternates'
-    elections share one set of scope facts (`reading.ElectionFacts`). The candidate carries
+    elections share one set of scope facts (`reading.ElectionFacts`). The candidate includes
     the election of the place it settled on (`_Candidate.reading`), and a reading whose composite refuses its table read
     reads nothing, so the alternate is dropped as one without data.
 
-    ``places`` holds each alternate's places, in ``alternates`` order, for the shape the
-    alternate holds. An alternate whose place sets are unsettled settles them on its own
+    ``places`` has each alternate's places, in ``alternates`` order, for the shape the
+    alternate contains. An alternate whose place sets are unsettled settles them on its
     read (`place_context.settle_sets`): its where slot, role entities and probe places come
-    from the context it settles to, and each result carries that context settled on it. An
+    from the context it settles to, and each result includes that context settled on it. An
     alternate whose places exceed the bound on the places a Spec binds
     (`PlaceSetTooLargeError`) is dropped and appended to ``over_bound`` when one is given,
     so the caller can tell it from an alternate read and found empty. A context with no probe
@@ -415,7 +415,7 @@ def _materialise_alt_shapes(
     without data are dropped, and so is one whose member the mint refuses because only a
     dataset the code index does not record for it publishes its observations
     (`DatasetDisagreementError`). An ``UnsupportedDraft`` blocks candidate collapse because
-    the alternate is unevaluated. An alternate whose bindings no member holds together
+    the alternate is unevaluated. An alternate whose bindings no member contains together
     (`BoundValuesUnrealisable`) is dropped. Its bindings are those a question electing it
     binds (`phase_election.settle_shape`), and it has no way to state the departure an
     unbinding would make.
@@ -423,19 +423,19 @@ def _materialise_alt_shapes(
     Batched observation-facet requests warm the cache before the loop, avoiding up to
     ``max_candidates - 1`` sequential reads. A role-bearing shape resolves from coverage
     and is not warmed. Shapes probed over the same places share one
-    batch, and every default-scoped shape joins one batch that reads each member at its own
+    batch, and every default-scoped shape joins one batch that reads each member at its
     scope (`_prewarm_places`, `facets_at_own_places`), in first-shape order. A shape whose
     read decides a place set is warmed at every place either reading binds
     (`UnsettledPlace.read_places`). Each batch reads the members its materialisation reads,
-    those of the family the alternate's own query elects (its bindings and role keys,
-    `shape_query`), so its resolve hits the cache keyed by StatVar, entity, and date need.
+    those of the family the alternate's query elects (its bindings and role keys,
+    `shape_query`), so its resolve hits the cache keyed by `StatVar`, entity, and date need.
     Each batch is capped at ``region_max_members``: index
-    populations may span the full CRS vocabulary, while a recall-sourced shape holds
+    populations may span the full CRS vocabulary, while a recall-sourced shape contains
     only the members recall found. Materialisation is uncapped.
     """
     # Prewarm key: one for every default-scoped shape, else the probe places themselves.
     # Each batch maps its members to the places they are read at, the first shape's first.
-    # What each alternate's own reading consulted and lost, in a record of its own.
+    # What each alternate's reading consulted and lost, in its record.
     consulted = tuple(DegradedReads() for _ in alternates)
     readable: list[tuple[_Alternate, PlaceContext | UnsettledPlace, DegradedReads]] = []
     prewarms: dict[tuple[str, ...] | None, dict[str, tuple[str, ...]]] = {}
@@ -535,7 +535,7 @@ def _materialise_alt_shapes(
                 continue
             except DatasetDisagreementError:
                 # The mint refuses this alternate's identity, so it is dropped as one whose walk
-                # the mint refuses is; the elected answer stands.
+                # the mint refuses is. The elected answer stands.
                 logger.warning(
                     "alternate %r dropped: a member's dataset disagrees with the code index",
                     alternate.shape.shape_id,
@@ -544,7 +544,7 @@ def _materialise_alt_shapes(
                 continue
             if isinstance(result, BoundValuesUnrealisable):
                 # The bindings come from the request, as a question electing the alternate
-                # binds them, and no member holds them together. An election would unbind
+                # binds them, and no member contains them together. An election would unbind
                 # some and state the departure, but an alternate states none, so it is
                 # dropped.
                 logger.info(
@@ -597,7 +597,7 @@ async def resolve_candidates(
     """Return a definite or candidates result when ambiguity yields data.
 
     Return ``None`` when a capped alternate blocks the path, when no alternate was
-    evaluated, or when none survives beside an elected shape holding data only outside the
+    evaluated, or when none survives beside an elected shape with data only outside the
     years read.
     ``rate_cache`` is passed to bound-unit probes and single-survivor
     observations. Its default is a no-op.

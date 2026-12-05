@@ -1,5 +1,5 @@
 """The register door writes definitions. Minting handles
-materialisation and artifact writes.
+materialisation and artefact writes.
 
 It maps six exception types. Identity mismatches return 422. Collisions and
 quarantines return non-retryable 500s. Registry and executor capacity failures
@@ -8,7 +8,7 @@ return retryable 503s. Invalid identity documents return `request_invalid`
 schema versions.
 
 Callers reach the API through the website's proxy, which answers `429` once an
-IP passes its allowance, 120 calls a minute on `/api/*` by default, counted in a
+IP passes its limit, 120 calls a minute on `/api/*` by default, counted in a
 fixed window that every proxy instance shares in Postgres. A call whose count
 fails goes through. The proxy passes `Authorization` upstream unread. The deployment platform
 limits request-body size.
@@ -107,7 +107,7 @@ def build_register_door(*, deps: DepsCell) -> DoorContribution:
             )
             body_json = DefinitionResponse(
                 definition=CanonicalDefinition(
-                    # The request carries the validated `Literal[1]`.
+                    # The request includes the validated `Literal[1]`.
                     # The registry result has no schema-version field.
                     schema_version=definition.schema_version,
                     spec_id=result.spec_id,

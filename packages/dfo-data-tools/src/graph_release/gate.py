@@ -8,7 +8,7 @@ counts.
 A result has two kinds of failure, and notices, which fail nothing. A finding is deterministic: the same inputs fail the same
 way, so the builder records them as the last failed build and does not retry them. An
 unavailable entry means a dependency could not answer, so the builder records nothing and
-retries on the next tick. An unavailable dependency never counts as a pass. Reports carry
+retries on the next tick. An unavailable dependency never counts as a pass. Reports include
 counts that inform and decide nothing.
 
 The samples are seeded, so one seed and one release always check the same variables and rows.
@@ -133,10 +133,10 @@ class Dependency(StrEnum):
 
 @dataclass(frozen=True)
 class GateFinding:
-    """A deterministic failure. `examples` holds a few of the rows or ids at fault, sorted.
-    A finding raised for a step's own coded refusal carries that step's code in `detail_code`
-    and its first offending rows in `rows` (`PlatformRefusal.detail_code`, `.rows`), at most
-    as many as `examples` holds, with `rows_omitted` counting the rest: the refusal's rows past
+    """A deterministic failure. `examples` has a few of the rows or ids at fault, sorted.
+    A finding raised for a step's coded refusal includes that step's code in `detail_code`
+    and its first offending rows in `rows` (`PlatformRefusal.detail_code`, `.rows`), up to
+    the gate's example limit. `rows_omitted` counts the refusal's rows past
     that cut and the rows it left out itself (`PlatformRefusal.omitted`). Any other finding
     leaves `detail_code` `None`, `rows` empty and `rows_omitted` zero."""
 
@@ -156,7 +156,7 @@ class GateFinding:
         detail: str | None = None,
         examples: tuple[str, ...] = (),
     ) -> GateFinding:
-        """The finding for `refusal`: under its own code and message unless `code` and
+        """The finding for `refusal`: under its code and message unless `code` and
         `detail` name others, with its `detail_code` and its first rows."""
         return cls(
             GateCode(refusal.code) if code is None else code,
@@ -195,7 +195,7 @@ class GateUnavailable:
 class GateResult:
     """One gate run. A finding decides the outcome when there is one, since it is deterministic.
     Otherwise any unavailable entry does. A notice is a finding that decides nothing, for a
-    fault the gate cannot confirm, which the job's events carry for an alert."""
+    fault the gate cannot confirm, which the job's events include for an alert."""
 
     findings: tuple[GateFinding, ...] = ()
     unavailable: tuple[GateUnavailable, ...] = ()
@@ -243,7 +243,7 @@ class FamilyReader(Protocol):
     """The reads `unlisted_candidates` makes, `dc_graph.GraphClient`'s and
     `statvar_members.MemberArcReader`'s. `node_subjects` answers the subjects pointing to a
     dcid through a property; `node_arcs_many` answers each dcid's values per property, `None`
-    for a node the graph does not hold."""
+    for a node the graph does not have."""
 
     def node_subjects(
         self,
@@ -326,7 +326,7 @@ def run_gate(
 
 
 def read_back(staged: Sequence[StagedPart]) -> PlatformParts:
-    """The platform parts as the staged files hold them, each part's files mapped, joined and
+    """The platform parts as the staged files have them, each part's files mapped, joined and
     put back in key order without decoding a dictionary (`join_part_files`)."""
     files: dict[str, list[pa.Table]] = {}
     for part in staged:
@@ -353,8 +353,8 @@ def check_invariants(
     variable, and no dangling edge.
 
     The rest of the subset chain, variables with arcs within the live variables, needs the
-    live variables, which come from `TimeSeries` and which no platform part holds. `series`
-    lacks a live variable with no observation, and `edges` holds the arcs of the second-hop
+    live variables, which come from `TimeSeries` and which no platform part has. `series`
+    lacks a live variable with no observation, and `edges` has the arcs of the second-hop
     variables the closure keeps."""
     findings: list[GateFinding] = []
     series = parts.series
@@ -420,7 +420,7 @@ def check_invariants(
 
 
 def _observation_properties(edges: pa.Table) -> dict[str, tuple[str, ...]]:
-    """Each variable's `observationProperties` values, sorted into the order of its series'
+    """Each variable's `observationProperties` values, sorted into the order of its indicator's
     entities."""
     rows = edges.filter(pc.equal(_decoded(edges["predicate"]), pa.scalar(_OBSERVATION_PROPERTIES)))
     found: dict[str, set[str]] = {}
@@ -552,8 +552,7 @@ def _views(
 
 def check_size(staged: Sequence[StagedPart], *, max_part_bytes: int) -> tuple[GateFinding, ...]:
     """`release_over_size_ceiling` when the staged parts' bytes sum past `max_part_bytes`. A
-    serving instance holds every part in memory, so a release past the ceiling would leave
-    no room to swap, or to open at all."""
+    serving instance has every part in memory, so a release past the ceiling would leave too little room to swap the parts or open the release."""
     total = sum(part.ref.bytes for part in staged)
     if total <= max_part_bytes:
         return ()
@@ -577,7 +576,7 @@ def check_mixer(
     variables whose arcs changed since the previous release's `previous_edges`, every variable
     counting as changed when it is `None`, plus `MIXER_RANDOM` others.
 
-    The comparison covers the properties the sampled release arcs hold. Variables with an
+    The comparison covers the properties the sampled release arcs have. Variables with an
     authored `nodes` row are left out: the mixer answers them from the base graph, which the
     release does not copy. The variables the mixer omits are read once more, and a second
     omission is a mismatch. A read error is unavailable.
@@ -585,7 +584,7 @@ def check_mixer(
     The `mixer_only` report reads the `->*` arcs of `MIXER_ONLY_VARIABLES` of the sampled
     variables, chosen by `seed`, and counts, per property outside the compared ones, those with
     a DFO-visible target. It decides nothing, since `->*` also answers arcs from the base graph
-    the release does not copy; a failed read is reported as `unread`.
+    the release does not copy. A failed read is reported as `unread`.
     """
     edges = visible_edges(parts.edges)
     candidates = dfo_variables(parts)
@@ -717,10 +716,10 @@ def check_blind_spots(
     origin: ReleaseOrigin, *, parts: PlatformParts, graph: FamilyReader
 ) -> GateResult:
     """Finds the variables a member walk over the release's reader may miss
-    (`ReleaseOrigin.holds_family`) in a family the release holds, one of the five-tuples of its
+    (`ReleaseOrigin.holds_family`) in a family the release includes, one of the five-tuples of its
     DFO variables (`release_five_tuples`).
 
-    A StatisticalVariable the release's edges declare with no observation in its series
+    A StatisticalVariable the release's edges declare with no observation in its indicator
     (`unobserved_variables`) whose five-tuple is such a one is a `release_family_blind_spot`
     finding: the catalogue leaves it out as the release does, so serving walks the release and
     misses it. So is a reverse read that stops at `DEFAULT_SUBJECT_CEILING`, since the gate
@@ -815,7 +814,7 @@ def unlisted_candidates(
     graph: FamilyReader, five_tuple: FiveTuple, *, listed: Collection[str]
 ) -> tuple[tuple[str, ...], bool]:
     """The variables of `five_tuple` that `graph`'s reverse read finds and `listed` does not
-    hold: each subject of the walk's reverse query, up to `DEFAULT_SUBJECT_CEILING`, whose
+    include: each subject of the walk's reverse query, up to `DEFAULT_SUBJECT_CEILING`, whose
     five-tuple arcs match `five_tuple` exactly. Also whether the read stopped at that
     ceiling, leaving subjects unread."""
     if five_tuple.measured_property is None:
@@ -844,7 +843,7 @@ def unlisted_candidates(
 
 
 def unobserved_variables(*, series: pa.Table, edges: pa.Table) -> dict[str, FiveTuple]:
-    """Each node a release's `edges` type `StatisticalVariable` that its `series` holds no
+    """Each node a release's `edges` type `StatisticalVariable` that its `series` has no
     observation of, with the five-tuple its edges give it. The origin view leaves them out, as
     the catalogue job does, though the mixer serves them to a member walk."""
     edge_columns = [
@@ -890,7 +889,7 @@ def _five_tuple_label(five_tuple: FiveTuple) -> str:
 def check_sdmx(parts: PlatformParts, *, sdmx: SeriesReader, seed: str) -> GateResult:
     """Compares `observation_count` with the rows SDMX `/data` returns for `SDMX_ROWS` seeded
     `series` rows. Each row's entities fill its variable's sorted `observationProperties`, or
-    `observationAbout` for a variable with none. A refused query is a finding; any other SDMX
+    `observationAbout` for a variable with none. A refused query is a finding. Any other SDMX
     error is unavailable."""
     series = parts.series
     rng = np.random.default_rng(int.from_bytes(hashlib.sha256(seed.encode()).digest()[:8]))

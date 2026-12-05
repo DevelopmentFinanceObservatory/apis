@@ -96,9 +96,9 @@ def _compute_graph_capability_version(
     code_catalogue: CodeCatalogue = GRAPH_CODE_CATALOGUE,
     wire_schemas: Mapping[str, Mapping[str, object]] | None = None,
 ) -> str:
-    """Deterministic `capability_version` token for this surface's own
+    """Deterministic `capability_version` token for this surface's
     responses: a short content hash over every input named in this
-    module's own docstring.
+    module's docstring.
     """
     if capability_document is None:
         capability_document = build_capabilities(
@@ -121,6 +121,6 @@ def _compute_graph_capability_version(
     return f"graph_{digest}"
 
 
-# This surface's own `capability_version`, stamped on every graph_api
+# This surface's `capability_version`, stamped on every graph_api
 # response (see `dfo_platform.app.create_app`'s per-surface envelope).
 GRAPH_CAPABILITY_VERSION: str = _compute_graph_capability_version()

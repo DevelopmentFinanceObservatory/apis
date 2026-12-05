@@ -8,23 +8,23 @@ Unknown ids return `operation_not_found` (404). Pending and running operations
 return progress (200), with rows written against the estimate. Failed operations
 return `operation_failed` (500) as RFC 9457 problem details, with the stored
 refusal code in `cause.code`. A deterministic failure also stores the refusal the
-worker classified, and the body carries its detail, pointer, alternatives, issues,
+worker classified, and the body includes its detail, pointer, alternatives, issues,
 ceiling fields and cause entities, as `GET /api/datasets/{id}` renders them for
 the same failure.
 A done operation returns the mint manifest narrowed to the rendering its request
-posted, each artifact under its stable download link. The rendering keys are
+posted, each artefact under its stable download link. The rendering keys are
 `resolved_rendering_keys` of the row's stored `options` under this service's site
 settings, the keys the synchronous definition door narrows by, so the poll lists
-that rendering's artifact plus statistics artifacts, as the synchronous mint does.
-Its `trace` carries `served_from: materialise` and the `confirmed_at` the row
+that rendering's artefact plus statistics artefacts, as the synchronous mint does.
+Its `trace` includes `served_from: materialise` and the `confirmed_at` the row
 recorded at completion, the currency pair a synchronous mint that materialised
 reports, and the family fields the run served (`Operation.family`) in place of the
 stored version's, or the family stated unknown when the row recorded none at its
 `confirmed_at` under the serving basis (`adapter.family_basis`). A row an image
-recording no `confirmed_at` completed carries neither currency field and states the
+recording no `confirmed_at` completed includes neither currency field and states the
 family unknown.
-When the snapshot lists no artifact under that key (a bundle the worker could not
-link, a bundle of a superseded rendition, an expired working-tier artifact), the
+When the snapshot does not list any artefact under that key (a bundle the worker could not
+link, a bundle of a superseded rendition, an expired working-tier artefact), the
 poll calls `OperationStore.fail_unservable_done` and answers retryable
 `operation_failed` with `cause.code` `internal_error`. A resubmit resets the row and
 re-runs it. Other snapshot errors keep their `datasets.snapshot` wire codes, so this
@@ -41,16 +41,16 @@ The operations poll checks no caller, as the public mint and snapshot reads
 check none.
 
 A poll of an abandoned row calls `OperationStore.abandon`, fenced on the attempt it read, and
-answers the retryable `operation_failed` with `cause.code` `internal_error`; a resubmit resets
+answers the retryable `operation_failed` with `cause.code` `internal_error`. A resubmit resets
 the row under a new task. A lease that has ended (`claimed_at + lease_seconds` before now) means
 the attempt has stopped owning the row. The row is abandoned (`Operation.abandoned`) only when
 nothing will finish it:
 
 - `running` with its lease ended, claimed by the task's final delivery (`final_delivery` true),
-  so no delivery is left;
+  so no delivery is left.
 - `running` with no `claimed_at` and an `updated_at` `LEASE_SECONDS` old, so the earlier image
   that claimed it and renewed its lease through `updated_at` has stopped, and the row records
-  no delivery to wait for;
+  no delivery to wait for.
 - `running` with its lease ended, claimed by an earlier delivery (`final_delivery` false), or
   `pending`, once `operation_deadline_seconds` have passed since its dispatch, or its submission
   when no dispatch is recorded.
@@ -154,7 +154,7 @@ class OperationFailed(Exception):
     """A failed operation. Maps to `operation_failed` (500) with the stored refusal code as
     `cause.code` and the stored `retryable` flag. `refusal` is the classified refusal a
     deterministic failure stored, whose detail, pointer, alternatives, issues, ceiling fields
-    and cause entities the problem body carries. Without one the detail names the refusal
+    and cause entities the problem body includes. Without one the detail names the refusal
     code alone."""
 
     def __init__(
@@ -198,7 +198,7 @@ def classify_meta_exception(exc: BaseException) -> ProblemSpec | None:
         if stored is None:
             return problem
         # The status, code and retryable flag stay the operation's. The stored refusal's code
-        # is `cause.code`, beside the entities its own cause names. Its status and its own
+        # is `cause.code`, beside the entities its cause names. Its status and its
         # cause code are not rendered.
         cause = problem.cause
         if cause is not None and stored.cause is not None:
@@ -239,20 +239,20 @@ def _load_done_manifest(
 ) -> Manifest | None:
     """The done operation's manifest, narrowed to the rendering its request posted.
 
-    Its `trace` carries the currency pair a synchronous mint that materialised reports:
+    Its `trace` includes the currency pair a synchronous mint that materialised reports:
     `served_from: materialise` and the `confirmed_at` the row recorded, with the member family
     the row recorded in place of the stored version's while it was recorded at that
     `confirmed_at` under the basis `serving_basis` returns (`adapter.family_basis`), read only
     for a done row, and the family stated unknown otherwise
-    (`materialise.trace.family_stated_at`). It carries the version's `retention`
+    (`materialise.trace.family_stated_at`). It includes the version's `retention`
     (`datasets_api.retention`).
 
     The rendering keys are `resolved_rendering_keys` of the row's `options` under this
     service's `settings.site` and the serving code index's `enrichment_digest`, the keys the
     synchronous definition door narrows by. A kind-column file linked under an older digest
-    matches none of them. The read lists that rendering's artifact plus statistics artifacts.
-    Returns `None` when it lists no artifact other than statistics, as for a bundle the worker
-    could not link, a bundle of a superseded rendition or an expired working-tier artifact.
+    matches none of them. The read lists that rendering's artefact plus statistics artefacts.
+    Returns `None` when it does not list any artefact other than statistics, as for a bundle the worker
+    could not link, a bundle of a superseded rendition or an expired working-tier artefact.
 
     Stored options that fail `MintOptions` validation raise `ValidationError`, and snapshot
     failures raise `RuntimeError`. This route maps both to `internal_error`.
@@ -411,7 +411,7 @@ def _resolve_operation(
         # `datasets.rendering_name` existed gains its name when a poll lists it.
         record_rendering_names(manifest, writer=version_writer)
         # A mint answered 202 logs nothing, so each poll that serves the manifest logs a line
-        # under its own caller, as a manifest read does.
+        # under its caller, as a manifest read does.
         record_manifest(manifest)
         return OperationResource(
             operation=OperationEnvelope(operation_id=operation.id, status="done"),
@@ -481,7 +481,7 @@ def build_meta_door(
 
     @router.get("/api/datasets/capabilities", response_model=Capabilities)
     async def get_capabilities(request: Request) -> Response:
-        # The document carries the serving code index's stamp and the bound release's read
+        # The document includes the serving code index's stamp and the bound release's read
         # time, so it is frozen per index and read time.
         return capabilities_document(serving_index()).respond(request)
 

@@ -2,9 +2,9 @@
 
 Each eligible case becomes one ``pydantic_evals.Case`` named by its case id. Its inputs are
 the request as the case file authors it (``CaseInputs``), which a task turns into the HTTP
-request it posts. The inputs carry the case id because two cases in different files may
+request it posts. The inputs include the case id because two cases in different files may
 author the same request, and a Pydantic Evals task receives only its inputs. The metadata
-(``CorpusCase``) carries the validated case, its file and its ``expectation_hash``, which
+(``CorpusCase``) includes the validated case, its file and its ``expectation_hash``, which
 evaluators and run records read. Eligibility and ``expectation_hash`` are ``search.eval.cases``'s,
 unchanged.
 """
@@ -53,9 +53,9 @@ class CorpusCase(BaseModel):
     def source(self) -> str:
         """The case file's path in the repository's corpus, such as ``corpus/dac.yaml``.
 
-        It names the file as the repository's ``corpus/`` holds it, whatever directory the
+        It names the file as the repository's ``corpus/`` contains it, whatever directory the
         cases were loaded from, since run records tag results with it across runs. It is a
-        property, so a dump of the model carries ``file`` and not ``source``.
+        property, so a dump of the model includes ``file`` and not ``source``.
         """
         return f"corpus/{self.file}.yaml"
 
@@ -83,7 +83,7 @@ def corpus_dataset(
     Args:
         by_file: Cases keyed by case file stem, as ``load_case_files`` returns them.
         implemented_checks: Names of the checks with an evaluator, which decide eligibility
-            (``ineligibility``); callers pass ``search.eval.checks.base.CHECKS``.
+            (``ineligibility``). Callers pass ``search.eval.checks.base.CHECKS``.
 
     Returns:
         The dataset, named ``apis-search``, with no evaluators. Each case's expected output

@@ -5,7 +5,7 @@ several that share its state asks the same questions of the same state, and only
 run-to-run noise can move an answer. `split_questions` keeps a request whole when its
 estimate is within the budget, else splits its questions into the fewest chunks that each
 fit with the state, balanced by size. Jev refuses a request over 64k tokens and a question
-over 32k; the 24k budget keeps every chunk well inside both.
+over 32k. The 24k budget keeps every chunk well inside both.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from collections.abc import Mapping
 from typesafe_sdk import JSONContent
 
 # Estimated input tokens per character of the JSON body. On the dev first requests Jev's
-# input tokens ran 0.235 to 0.378 per character (p50 0.26); 0.3 errs towards more chunks.
+# input tokens ran 0.235 to 0.378 per character (p50 0.26). 0.3 errs towards more chunks.
 TOKENS_PER_CHAR = 0.3
 SPLIT_BUDGET = 24_000
 
@@ -38,7 +38,7 @@ def split_questions[Q](
     """`questions` in the fewest chunks whose estimate with `state` is within `budget`.
 
     Questions go to the least-loaded chunk, largest first, so the chunks come out of nearly
-    equal size; each chunk keeps the original question order.
+    equal size. Each chunk keeps the original question order.
 
     Raises:
         RequestTooLarge: The state alone, or the state with one question, exceeds

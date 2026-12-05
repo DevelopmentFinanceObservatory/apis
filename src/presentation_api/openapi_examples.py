@@ -1,13 +1,13 @@
 """The request examples the Presentation routes publish in the OpenAPI document.
 
-The cards chart net bilateral ODA disbursements from DAC donors to Kenya, the spec the Search and
-Datasets examples use (`datasets_api.openapi_examples`). A card names the spec alone, so each
+The cards chart net bilateral ODA disbursements from DAC providers to Kenya, the spec the Search and
+Datasets examples use (`datasets_api.openapi_examples`). A card identifies the spec alone, so each
 environment draws it on its newest version. The frame reads name the version stored in dev and
 production.
 
 Cards and shares are named by ids an earlier call returns: `POST /api/presentation/components`
 returns a `cmp_` id, and `POST /api/presentation/shares` an eight-character share id. No card or
-share is kept as a fixture, so their examples hold ids of the right shape made of zeros, which
+share is kept as a fixture, so their examples use ids of the right shape made of zeros, which
 every environment answers 404.
 
 `ComponentIdPath`, `RevisionPath` and `ShareIdPath` declare a path parameter with its example,

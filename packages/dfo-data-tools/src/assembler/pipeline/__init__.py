@@ -8,7 +8,7 @@ frame and its stored rendering because `frame_ref` is create-only. No write pins
 its frame. A share pins the frames of the cards it includes
 (`presentation_store.pin_card_frames`).
 
-A create may carry a client-minted `cmw_` token. `write_component` looks its digest up
+A create may include a client-minted `cmw_` token. `write_component` looks its digest up
 before resolving a frame: a stored create with the same request hash is replayed from its
 revision 1, and one with another request is refused. A create that loses the race for the
 token's unique index replays the winner the same way.
@@ -23,7 +23,7 @@ and no write token, for a maintenance job that composes cards' descriptions agai
 pins nothing, and appends no revision.
 
 `note_narration` has no frame. `source_card` reads frame provenance without
-selecting or binding series. HTTP doors wrap these library operations.
+selecting or binding observation group. HTTP doors wrap these library operations.
 """
 
 from __future__ import annotations

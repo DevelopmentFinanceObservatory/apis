@@ -44,7 +44,7 @@ from dfo_platform.trace import set_trace_id
 _EXEMPLAR_CAPABILITY_VERSION = "dset_exemplar_placeholder"
 _EXEMPLAR_BUILD = "dset-exemplar-build-placeholder"
 
-# The capability document does not carry the website origin, so the import-time build
+# The capability document does not include the website origin, so the import-time build
 # supplies a placeholder and the module loads without `DFO_PUBLIC_SITE_URL`.
 _EXEMPLAR_SITE = PublicSiteSettings(public_site_url="https://exemplar.invalid")
 
@@ -125,9 +125,9 @@ def _compute_datasets_capability_version(
     schema_document: Mapping[str, object] | None = None,
     warning_catalogue: Mapping[str, tuple[str, str, str]] = DATASETS_WARNING_CATALOGUE,
 ) -> str:
-    """Deterministic `capability_version` token for this surface's own
+    """Deterministic `capability_version` token for this surface
     responses: a short content hash over every input named in this module's
-    own docstring.
+    docstring.
     """
     if capability_document is None:
         capability_document = build_capabilities(
@@ -158,6 +158,6 @@ def _compute_datasets_capability_version(
     return f"dset_{digest}"
 
 
-# This surface's own `capability_version`, stamped on every datasets_api
+# This surface's `capability_version`, stamped on every datasets_api
 # response (see `dfo_platform.app.create_app`'s per-surface envelope).
 DATASETS_CAPABILITY_VERSION: str = _compute_datasets_capability_version()

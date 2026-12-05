@@ -33,9 +33,9 @@ def build_scope(
     labels: dict[str, str],
     types: dict[str, str],
 ) -> ResolvedScope:
-    """Build a scope; missing labels or types remain `None`. A place scope
+    """Build a scope. Missing labels or types remain `None`. A place scope
     (`observationAbout`) is in `scope_places` order, by dcid with Earth last, as the datasets
-    door states a default scope; a discovered role scope is sorted by dcid."""
+    door states a default scope. A discovered role scope is sorted by dcid."""
     ordered = scope_places(member_dcids) if axis == "observationAbout" else sorted(member_dcids)
     return ResolvedScope(
         axis=axis,
@@ -53,7 +53,7 @@ def build_scope(
 
 def stated_scope_members(mat_result: Materialised, plan: ReadPlan | None) -> list[str] | None:
     """The members an answer lists as its defaulted scope: those `plan`, its read plan under
-    the request's facet filter, serves (`coverage.scope_members`), so the list holds the
+    the request's facet filter, serves (`coverage.scope_members`), so the list has the
     members the coverage breadth dimension counts. A carrier with no plan lists the members
     its resolver recorded. None when no scope was defaulted."""
     if mat_result.scope_member_dcids is None:
@@ -66,7 +66,7 @@ def stated_scope_members(mat_result: Materialised, plan: ReadPlan | None) -> lis
 def fetch_scope_members(
     member_dcids: list[str], *, graph: EngineGraphClient
 ) -> tuple[dict[str, str], dict[str, str]]:
-    """Fetch labels and first types in two batches; empty input makes no graph calls.
+    """Fetch labels and first types in two batches. Empty input does not make any graph calls.
 
     Callers pass the union of all specs' member dcids once per response.
     """

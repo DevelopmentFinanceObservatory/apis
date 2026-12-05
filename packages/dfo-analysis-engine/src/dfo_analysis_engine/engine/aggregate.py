@@ -16,18 +16,18 @@ number and `status` is reserved, always `None` (see
 `tests/frame_fixtures.py`'s module docstring) -- so "skip nulls" for this verb
 can only mean "skip grid cells the frame never materialised a row for."
 `expected_cell_count` is the cartesian product of each `group_by` column's
-own distinct values across the (unit-resolved) input rows; `present_cell_count`
-is the number of group keys that actually appear; the difference is
+distinct values across the (unit-resolved) input rows. `present_cell_count`
+is the number of group keys that appear. The difference is
 `skipped_cell_count`. This is exactly `sparse_coverage_frame`'s shape: some
-`(recipient, year)` cells are simply missing rows. With
+`(recipient, year)` cells are missing rows. With
 `allow_sparse_breakdowns` the floor reads a grid without the
 `stat_var_<axis>` columns in `group_by` (`engine.common.grid_columns`,
 `AggregateResult.floor_grid`): a cell of the other columns is present when
 any of its breakdown cells is. The published counts still describe the
-groups the result holds.
+groups the result has.
 
 The reduction runs after `dfo_analysis_engine.engine.common.narrow_and_resolve`.
-On the pinned path, narrowing to `pinned_unit`'s own rows already excludes
+On the pinned path, narrowing to `pinned_unit`'s rows already excludes
 a row leaving `unit` unbound for free (`None` never matches a real pinned
 unit). On the unpinned path, `narrow_and_resolve` resolves once first to
 learn whether this slice has a real unit at all; only if it does, it drops
@@ -35,12 +35,12 @@ rows leaving `unit` unbound and resolves a second time over what remains.
 A frame where no row declares any unit at all is left alone either way:
 there is no declared unit for "unitless" to mean anything relative to, and
 every such row is already part of one consistent, dimensionless whole.
-Either path's own exclusion, when it drops anything, is reported as a
+Either path's exclusion, when it drops anything, is reported as a
 warning -- unit safety is load-bearing, so it is checked first, not folded
 into the reduction loop.
 
 Every function here raises a typed exception on refusal rather than
-returning one; `dfo_analysis_engine.refusal.refusal_for_engine_error` maps
+returning one. `dfo_analysis_engine.refusal.refusal_for_engine_error` maps
 them to a `Refusal` once, at the top.
 """
 
@@ -109,20 +109,20 @@ from dfo_analysis_engine.time_grain import span_label
 
 # The closed aggregation vocabulary. `AggregateOpSpec.aggregation` is
 # a plain `str`, not a pydantic `Literal`, precisely so a value outside this
-# tuple reaches `UnsupportedAggregationError`, the tool's own
+# tuple reaches `UnsupportedAggregationError`, the tool's
 # `operation_uncovered` refusal, rather than a generic schema error.
 AGGREGATIONS: tuple[str, ...] = ("sum", "mean", "max", "min")
 
-# Never a valid `group_by` dimension. `value` is what's being reduced;
+# Never a valid `group_by` dimension. `value` is what's being reduced.
 # `status` is reserved and always `None` at this grammar version (grouping
 # by it would always yield exactly one, uninformative group); `unit` and the
 # facet axes are resolved to a single value (or refused) before this engine
 # ever groups anything, so grouping by them too would be redundant at best
-# -- and, since a `unit` cell can be `None` or carry a `grammar.UnitRequest`
+# -- and, since a `unit` cell can be `None` or include a `grammar.UnitRequest`
 # rather than a plain string, allowing it here would break the "every
 # group_by column is string-valued" guarantee the rest of this function
 # relies on (stat_var, time_period, and every role column are always plain,
-# non-null strings by construction -- see `Frame.build`'s own normalisation).
+# non-null strings by construction -- see `Frame.build`'s normalisation).
 # `reporting_organisation` names the member that reported a row, an attribute
 # outside the grain, so it keys no group either: a group's row shows the
 # member its rows share, null where they differ (`columnar.group_cells`).
@@ -146,13 +146,13 @@ class UnsupportedAggregationError(Exception):
 
 
 class ComposedUnitSumError(Exception):
-    """A sum was asked over values in `unit`, a composed unit. Two figures
+    """A sum was asked over values in `unit`, a composed unit. Two numbers
     of the form "X per Y" added together are not a figure per Y, so no verb
     writes their total under that unit. `aggregate` and `rank` raise it for
     the `sum` aggregation and `sum_of` for either side, where `side` is
     `left` or `right`; a mean, max or min over a composed unit computes.
     `two_sided.sum_side` raises it for a `numerator` or `denominator` side
-    whose (key, period) cell holds more than one row.
+    whose (key, period) cell has more than one row.
     """
 
     def __init__(self, unit: ComposedUnit, *, side: str | None = None) -> None:
@@ -181,7 +181,7 @@ class UnknownGroupByColumnError(Exception):
 
 class UntypedCodeGroupError(Exception):
     """A key column of a keyed verb, named by its `parameter`, is an ISO code column of a role
-    the frame holds (`<role>_iso2` or `<role>_iso3`) whose `untyped` cells, the places with no
+    the frame has (`<role>_iso2` or `<role>_iso3`) whose `untyped` cells, the places with no
     code, belong to more than one place, so the key would merge places the column cannot tell
     apart."""
 
@@ -202,7 +202,7 @@ type KeyedColumn = tuple[str, str]
 
 
 def _iso_role(frame: Frame, column: str) -> str | None:
-    """The role `frame` holds whose ISO code column `column` is, else `None`."""
+    """The role `frame` has whose ISO code column `column` is, else `None`."""
     return next(
         (
             column.removesuffix(suffix)
@@ -222,11 +222,11 @@ def _untyped(table: pa.Table, column: str) -> pa.Table:
 
 def refuse_untyped_code_groups(frame: Frame, keys: Mapping[str, str], *, table: pa.Table) -> None:
     """Raise `UntypedCodeGroupError` for the first of `keys`, the columns a verb keys `frame`
-    on, each mapped to the parameter naming it, that is an ISO code column of a role `frame`
-    holds and whose `untyped` cells in `table` name more than one place of that role. `table`
+    on, each mapped to the parameter naming it, that is an ISO code column for a role `frame`
+    has and whose `untyped` cells in `table` name more than one place of that role. `table`
     is the rows of `frame` the verb keeps once it has narrowed them, so places whose rows it
     leaves out merge nothing. Keyed with the role column too, the places stay apart, so such
-    keys pass. A key `table` lacks is the verb's own check to refuse. Every keyed verb runs
+    keys pass. A key `table` lacks is the verb's check to refuse. Every keyed verb runs
     this on each input it keys: `aggregate`'s `group_by` and `rank`'s `rank_by` and
     `partition_by` (`calls.refuse_untyped_keys`), `growth`'s `entity_by` over its window's rows
     (`engine.growth.run_growth`), and the keys of every two-input verb on each input, the
@@ -243,9 +243,9 @@ def refuse_untyped_code_groups(frame: Frame, keys: Mapping[str, str], *, table: 
 class UntypedCodeMatchError(Exception):
     """A key of a two-input verb, named by its `parameter`, pairs an ISO code column of a role
     (`<role>_iso2` or `<role>_iso3`) with a column of the other input, and some key tuple both
-    inputs hold in one period reads `untyped` there, the code of a place with none. The key pairs no
+    inputs share in one period reads `untyped` there, the code of a place with none. The key pairs no
     place-identifier column of the two, so the match cannot tell which places it equates, and
-    `places` are the places the matched tuples hold on either side, sorted."""
+    `places` are the places in the matched tuples on either side, sorted."""
 
     def __init__(self, column: str, *, parameter: str, role: str, places: Sequence[str]) -> None:
         self.column = column
@@ -285,16 +285,16 @@ def refuse_untyped_code_matches(
 ) -> None:
     """Raise `UntypedCodeMatchError` for the first of `pairs`, a two-input verb's key
     position by position as the left input's column beside the right input's, at which an ISO
-    code column of either side reads `untyped` in a key tuple both inputs hold. `left_table`
+    code column of either side reads `untyped` in a key tuple present in both inputs. `left_table`
     and `right_table` are the rows of `left` and `right` the verb matches once it has narrowed
     them, and a key tuple is the `pairs` columns with `time_period`, which every two-input verb
     matches beside its key. A match there equates places with no code, so it stands only when
     the key pairs the left ISO column's role with the right one's at another position: the
-    tuples then also match on the place identifier. A column a table lacks is the verb's own
+    tuples then also match on the place identifier. A column a table lacks is the verb's
     check to refuse. Each side's tuples are deduplicated and kept by a semi-join on the other
-    side's, so the check holds at most one row per distinct tuple, however many rows match.
+    side's, so the check has at most one row per distinct tuple, however many rows match.
     `join`, the paired `compare` and `sum_of`, and `share_of` and `quotient_of` over a keyed
-    denominator run this before they match, once each input's own kept rows pass
+    denominator run this before they match, once each input's kept rows pass
     `refuse_untyped_code_groups`."""
     left_columns = [*(column for (column, _), _ in pairs), TIME_PERIOD_COLUMN]
     right_columns = [*(column for _, (column, _) in pairs), TIME_PERIOD_COLUMN]
@@ -340,7 +340,7 @@ def refuse_untyped_code_matches(
 
 
 class StatVarUnresolvedError(Exception):
-    """The input frame carries no rows, or carries more than one distinct
+    """The input frame has no rows, or includes more than one distinct
     `stat_var` with no way to tell them apart in the result.
 
     `distinct_stat_vars` is empty for the "no rows at all" case.
@@ -366,20 +366,20 @@ def _reduce[Period: (str, int)](
 ) -> tuple[float, Period | None]:
     """The reduction `run_aggregate` and `run_rank` both apply: `sum`
     (`sums.summed_total`), `mean` (that same sum divided by the member count), or the
-    `max`/`min` member's own value, each value paired by position with
+    `max`/`min` member's value, each value paired by position with
     `periods`. Returns the reduced value paired with a period. For
     `max`/`min` that period is the member that supplied the value, the
-    earliest period among any tie, so the result holds under any row order.
+    earliest period among any tie, so the result is unchanged under any row order.
     For `sum` and `mean` the period is `None`, since no single member
     supplies the answer.
 
-    `periods` holds either the periods themselves or their `GroupMembers`
+    `periods` contains either the periods themselves or their `GroupMembers`
     codes, which order as the periods do. `values` and `periods` are the
     same length and never empty. Both
-    callers build them from one group's own member rows. A sum whose exact
+    callers build them from one group's member rows. A sum whose exact
     value exceeds the finite double range is `inf` or `-inf`, a `max` or `min`
     over a NaN member is NaN, and the caller converts any non-finite result to
-    its own typed refusal carrying its own group or entity context.
+    its typed refusal with its group or entity context.
     """
     if aggregation in ("sum", "mean"):
         result = summed_total(values)
@@ -400,9 +400,9 @@ def _reduce[Period: (str, int)](
 
 @dataclass(frozen=True, kw_only=True)
 class GroupSummary:
-    """One realised group's computed result, addressed by its own
+    """One realised group's computed result, identified by its
     `group_by`-keyed identity rather than by position in `AggregateResult.frame`.
-    Frame construction sorts rows by the frame grammar's own total ordering, so
+    Frame construction sorts rows by the frame grammar's total ordering, so
     a caller matching a summary back to a group by list position would be
     matching against an order this module never chose.
 
@@ -422,28 +422,28 @@ class GroupSummary:
 @dataclass(frozen=True, kw_only=True)
 class AggregateResult:
     """Everything `dfo_analysis_engine.calls.call_verb` needs to mint identity, write the store,
-    and render the digest -- the frame is here for the store write and replay;
+    and render the digest -- the frame is here for the store write and replay.
     the digest itself renders from `group_summaries`, never `frame.rows`.
 
     `collapsed_periods` is every distinct `time_period` this call's narrowed
-    input rows carried, across every group, sorted. `period_label` is the
-    one `time_period` every row of `frame` carries under sum or mean with
+    input rows included, across every group, sorted. `period_label` is the
+    one `time_period` every row of `frame` includes under sum or mean with
     `time_period` outside `group_by`, `span_label(collapsed_periods)`, and
     `None` otherwise. `calls.call_verb` passes `collapsed_periods` to
     the call's interval (`calls.call_verb`) as `observed` when that label
     collapses more than one point, to say whether the span is contiguous.
 
-    `entity_count` is how many output entities hold a total: the distinct
+    `entity_count` is how many output entities have a total: the distinct
     value combinations across the entity roles (`engine.common.entity_roles`) in
     `group_by`, and `None` when `group_by` names none. `period_entities`
     maps each of `collapsed_periods` to how many input entities its totals
     pool: the distinct value combinations, across all groups, of the entity
     roles outside `group_by`, or of the grouped ones when every one is
-    grouped, since each total then pools only its own entity. A place's
+    grouped, since each total then pools only its entity. A place's
     type or a party's kind, class or whole cell describes an entity and
     counts as none.
 
-    `pooled_parties` holds, under `sum`, for each flow party role the call pooled,
+    `pooled_parties` records, under `sum`, for each flow party role the call pooled,
     how many parties it summed and how many of them are of the private class,
     with their value. It is empty under any other aggregation.
 
@@ -452,13 +452,13 @@ class AggregateResult:
     adds together, every one those rows read (`columnar.group_cells`), and 0
     under any other aggregation: a mean, maximum or minimum of two accounts of
     one flow counts it once, and a total of one row adds none. Every
-    aggregation carries on the overlapping reporters its rows read, a mean
+    aggregation continues the overlapping reporters its rows read, a mean
     since it is a sum over its rows; a maximum or minimum is one row's figure,
-    so carrying every row's reporters over-states it.
-    `summed_reporters` holds the distinct sets of them each total adding two or
+    so including every row's reporters over-states it.
+    `summed_reporters` has the distinct sets of them each total adding two or
     more adds (`columnar.summed_sets_of`), none when `reporters_summed` is 0.
-    `reporter_cells` holds, per row of `frame`, its reporter cell, which names
-    the overlapping reporters its value reads (`columnar.reported`) for a next verb;
+    `reporter_cells` contains one reporter cell per row of `frame`, which names
+    the overlapping reporters its value reads (`columnar.reported`) for a next verb.
     None when no cell names any beside the member it shows.
     """
 
@@ -496,7 +496,7 @@ class CheckedAggregateInput:
 
     `frame` is the input less the party totals `without_party_totals` left out,
     `pooled` the roles the call pools (`pooled_roles`), `stat_vars` the distinct
-    StatVars of `frame`, and `table`, `resolved` and `exclusions` what
+    statistical variables of `frame`, and `table`, `resolved` and `exclusions` what
     `narrow_and_resolve` gave over `frame`, with the party exclusions first.
     """
 
@@ -519,7 +519,7 @@ def checked_aggregate_input(
     order it makes them, and the rows it reduces. `run_aggregate` calls this
     first, and `calls.checked_call` calls it, for `calls.call_verb` and
     `calls.move_facts` alike. Raises the exceptions `run_aggregate` documents for
-    the aggregation, `group_by`, StatVar, place-level, party-kind, unit, facet
+    the aggregation, `group_by`, `StatVar`, place-level, party-kind, unit, facet
     and composed-unit checks.
     """
     if aggregation not in AGGREGATIONS:
@@ -556,7 +556,7 @@ def checked_aggregate_input(
     # path already gets this for free (`None` never matches a real
     # `pinned_unit`), so the unpinned path opts in explicitly to agree with
     # it, rather than silently summing an unbound row in. Either path warns
-    # when this actually drops a row.
+    # when this drops a row.
     table, resolved, exclusions = narrow_and_resolve(
         frame, pinned_unit=pinned_unit, exclude_unitless=True
     )
@@ -602,7 +602,7 @@ def aggregate_grid(
     table = checked.table
     # Every `group_by` column left after `_DISALLOWED_GROUP_BY_COLUMNS` is
     # stat_var, time_period, or a role, always a plain, non-null string by
-    # the frame grammar's own normalisation. A column named twice groups
+    # the frame grammar's normalisation. A column named twice groups
     # once.
     groups = group_rows(table, tuple(dict.fromkeys(group_by)))
 
@@ -621,7 +621,7 @@ def aggregate_grid(
     expected_cell_count = _grid_size(pre_exclusion_table, group_by)
     present_cell_count = groups.count
     # With `allow_sparse_breakdowns` the floor reads the grid without the
-    # breakdown columns, and the counts above still describe the groups held.
+    # breakdown columns, and the counts above still describe the input groups.
     counted = grid_columns(group_by, allow_sparse_breakdowns=allow_sparse_breakdowns)
     return AggregateGrid(
         groups=groups,
@@ -646,7 +646,7 @@ def _group_keys(
     keys: pa.Table, columns: Sequence[str], *, count: int
 ) -> list[tuple[tuple[str, str], ...]]:
     """Each group's key as `(column, value)` pairs in `columns` order, one pair built per
-    distinct value of a column, a null among them, and shared by the groups holding it."""
+    distinct value of a column, a null among them, and shared by the groups with that value."""
     if not columns:
         return [()] * count
     per_column = []
@@ -666,7 +666,7 @@ def _key_order(
 ) -> list[int]:
     """The groups in order of their keys, as `sorted` orders the `group_keys` tuples. Arrow
     sorts string columns by UTF-8 bytes, which order as Python orders the code points, so
-    the sort runs in Arrow unless a key column is not a string column or holds a null."""
+    the sort runs in Arrow unless a key column is not a string column or has a null."""
     if (
         all(
             pa.types.is_string(keys.schema.field(column).type)
@@ -706,11 +706,11 @@ def reduce_aggregate(
     group_keys = _group_keys(groups.keys, key_columns, count=groups.count)
 
     # Under sum or mean with `time_period` outside `group_by`, every output
-    # row carries the one label covering every period the call collapsed,
+    # row includes the one label covering every period the call collapsed,
     # across all groups. A single-span input keeps its span and a
-    # one-period input keeps its point. Under max or min a row carries the
+    # one-period input keeps its point. Under max or min a row includes the
     # period its value came from. A grouped `time_period` is overwritten by
-    # the group's own key below.
+    # the group's key below.
     period_label = (
         span_label(periods)
         if aggregation in ("sum", "mean") and TIME_PERIOD_COLUMN not in key_columns
@@ -765,7 +765,7 @@ def reduce_aggregate(
         **facet_columns(resolved.facet_selections, count=groups.count),
         **attribute_column(cells_of(cells)),
     }
-    # A grouped stat_var, time_period or role is the group's own key.
+    # A grouped stat_var, time_period or role is the group's key.
     for column in key_columns:
         columns[column] = groups.keys.column(column)
     output_frame, reporter_cells = reported(
@@ -816,8 +816,8 @@ def run_aggregate(
     `aggregation`. See the module docstring for the coverage and unit/facet
     resolution rules. `overlapping_reporters` names the member provenances whose
     accounts overlap, which `AggregateResult.reporters_summed` counts. See each
-    raised exception's own docstring for its refusal condition. Never raises a
-    bare exception type. Every refusal condition below has its own named class.
+    raised exception's docstring for its refusal condition. Never raises a
+    bare exception type. Every refusal condition below has its named class.
 
     The three stages are `checked_aggregate_input`, `aggregate_grid` and
     `reduce_aggregate`.

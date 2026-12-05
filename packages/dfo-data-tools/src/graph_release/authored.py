@@ -1,8 +1,8 @@
 """The graph rows DFO authors because Spanner lacks them.
 
-Live variables name eleven nodes DFO's Spanner holds no `Node` row for: the base Data Commons
+Live variables name eleven nodes DFO's Spanner has no `Node` row for: the base Data Commons
 variable `Count_Person`, four measure values and six properties. The mixer answers them from the
-base graph. A release copies only DFO's Spanner, so it carries them as `nodes` rows flagged
+base graph. A release copies only DFO's Spanner, so it includes them as `nodes` rows flagged
 `authored`, and the four measure values' descriptions as literal nodes joined by `edges` rows
 under `AUTHORED_PROVENANCE`: 15 nodes and 4 edges.
 

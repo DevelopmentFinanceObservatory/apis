@@ -1,23 +1,23 @@
-"""The runs of partly reported and projected years an answer's read's sources hold, which
-Search states on `resolved.coverage.held_back` whatever the read's window and which decide a
-named window's opt-in.
+"""Partly reported and projected runs in an answer's sources. Search reports them
+on `resolved.coverage.held_back` regardless of the window and uses them to decide
+a named window's opt-in.
 
 The runs are read from facet metadata by the rules the mint records its cut runs by
 (`materialise.held_runs.read_runs`), over the entries the mint reads: each member's
 candidates merged across the places or role tuples the answer names, and the facet ids the
-plan dispatches of them. A per-series read takes each member's probe (`PairPlan.probes`,
+plan dispatches of them. A pair plan takes each member's probe (`PairPlan.probes`,
 the probe a mint builds from its bound places), and a role-bearing one without a probe the
 candidates of the coverage probe a mint reads (`materialise.facets.coverage_probe`), read
 alone, with the group's selection and continuation for a bulk read. Every bulk plan is
 role-bearing (`read_plan.plan_role_read`).
 
-A `partial` run is a served source's partly reported period through the newest year its
-served facets hold. A `projected` run holds the years a projection facet continues a served
-series past its actual years. Only the mint, which reads the rows, states a partial run's
+A `partial` run is the partly reported period through the newest year in the
+served facets. A `projected` run extends a served observation group past its
+actual years. Only the mint, which reads the rows, states a partial run's
 reported share, so Search states none.
 
 Every run is stated, whatever the read's window. It is served when the window's `include`
-names its kind and the window holds a year of it. Several answers merged into one state the
+names its kind and the window has a year of it. Several answers merged into one state the
 union of their runs (`merged_held_back`).
 """
 
@@ -91,7 +91,7 @@ def _member_reads(
 
 
 def held_runs(plan: ReadPlan, *, coverage_index: CoverageIndex | None) -> tuple[HeldRun, ...]:
-    """Every run of held-back years `plan`'s sources hold past its served actual years,
+    """Every run of excluded years in `plan`'s sources past its served actual years,
     whatever its window (module docstring), partial runs first.
 
     Raises:
@@ -102,7 +102,7 @@ def held_runs(plan: ReadPlan, *, coverage_index: CoverageIndex | None) -> tuple[
 
 
 def plan_runs(plan: ReadPlan, *, coverage_index: CoverageIndex | None) -> tuple[HeldRun, ...]:
-    """The runs `plan` holds as the answer stating it read them (`ReadPlan.held_runs`, set
+    """The runs recorded on `plan` when the answer reported them (`ReadPlan.held_runs`, set
     by `region.facets.plan_answer`), else read now (`held_runs`), for a plan no answer
     stated, such as one a preview derived from it."""
     if plan.held_runs is not None:
@@ -111,8 +111,8 @@ def plan_runs(plan: ReadPlan, *, coverage_index: CoverageIndex | None) -> tuple[
 
 
 def _overlaps(years: PlanYears, run: HeldRun) -> bool:
-    """Whether a read of `years` holds a year of `run`: every date, `latest` (which serves
-    each series' newest year, a held run's when the read opts in to it), or a range sharing
+    """Whether a read of `years` has a year of `run`: every date, `latest` (which serves
+    each group's newest year, including a later run when the read opts in), or a range sharing
     a year with it."""
     if not isinstance(years, TimeWindow):
         return True
@@ -122,14 +122,14 @@ def _overlaps(years: PlanYears, run: HeldRun) -> bool:
 
 
 def contained_kinds(window: TimeWindow, runs: Iterable[HeldRun]) -> frozenset[HeldKind]:
-    """The kinds of `runs` holding a year inside `window`, the opt-in a window naming those
+    """The kinds of `runs` overlapping `window`, the opt-in a window naming those
     years needs to serve them."""
     return frozenset(run.kind for run in runs if _overlaps(window, run))
 
 
 def held_back(plan: ReadPlan, runs: Iterable[HeldRun]) -> list[HeldBack]:
     """Every run of `runs`, whatever the read's window, as Search states them, each served
-    when the window's `include` names its kind (`read_plan.opt_in`) and the window holds a
+    when the window's `include` names its kind (`read_plan.opt_in`) and the window has a
     year of it, and named by the origin catalogue's provenance table."""
     return _stated(runs, years=plan.years, include=opt_in(plan.years), names=_catalogue_names())
 
@@ -139,7 +139,7 @@ def window_held_back(window: IdentityWindow, runs: Iterable[HeldRun]) -> list[He
     `region.composite_answer.read_composite_plans`), as Search states them under the
     identity's `window`, as a mint of the composite states them
     (`datasets_api.manifest.held_back_coverage`): each served when the window's `include`
-    names its kind and the years a read of the window covers hold a year of it
+    names its kind and the years a read of the window covers have a year of it
     (`_window_read`), and named by the origin catalogue's provenance table."""
     years, include = _window_read(window)
     return _stated(runs, years=years, include=include, names=_catalogue_names())
@@ -164,7 +164,7 @@ def _window_read(window: IdentityWindow) -> tuple[PlanYears, frozenset[HeldKind]
     """The years a read of the identity's `window` covers and the kinds it serves: a range
     ending where a read of it ends (`read_plan.read_range`), so an open end stops at the
     clock year as the mint's election does, or every date for an `all` or `latest` window,
-    and the kinds its `include` names. A range holding no year serves none."""
+    and the kinds its `include` names. An empty range serves neither kind."""
     include = frozenset(window.include or ())
     if not isinstance(window, IdentityWindowRange):
         return None, include
@@ -174,7 +174,7 @@ def _window_read(window: IdentityWindow) -> tuple[PlanYears, frozenset[HeldKind]
 
 def _catalogue_names() -> Callable[[str], str | None]:
     """The name the bound origin catalogue's provenance table gives each source, as a mint's
-    held-back run names it (`materialise.member_folds.dataset_name`): for a declared dataset's
+    excluded run names it (`materialise.member_folds.dataset_name`): for a declared dataset's
     id, the name its members' rows share, else its declared label."""
     catalogue = cut_catalogue()
     return lambda source: dataset_name(source, catalogue=catalogue)
@@ -188,7 +188,7 @@ def _stated(
     names: Callable[[str], str | None],
 ) -> list[HeldBack]:
     """`runs` as Search states them, each served when `include` names its kind and a read of
-    `years` holds a year of it (`_overlaps`), and named by `names`."""
+    `years` has a year of it (`_overlaps`), and named by `names`."""
     assert include <= HELD_KINDS, include
     return [
         HeldBack(

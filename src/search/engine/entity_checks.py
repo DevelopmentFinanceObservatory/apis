@@ -155,8 +155,8 @@ def check_entity_count(parts: Sequence[ParsedPart], *, pointer: str) -> None:
 
 
 def _entity_words_for_part(part: ParsedPart) -> dict[str, str]:
-    """Each entity's identity mapped to the request's own words for it, where they differ:
-    the text of the first row holding that identity. Bind masks them in the variable phrase
+    """Each entity's identity mapped to the request's words for it, where they differ:
+    the text of the first row with that identity. Bind masks them in the variable phrase
     (`ResolveState.entity_texts`) and refusals quote them (`RegionResult.entity_words`)."""
     words: dict[str, str] = {}
     for entity in part.entities or ():

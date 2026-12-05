@@ -1,8 +1,8 @@
 """The blocks of a description, worded from a vocabulary over a record's facts and evidence.
 
-Each builder returns JSON-ready wire data. `Words` carries the vocabulary and the labels the
+Each builder returns JSON-ready wire data. `Words` includes the vocabulary and the labels the
 record stored as evidence, and collects the dotted path of every member a builder could not
-fill. A member left `null` with its path in the gaps is unknown; one left `null` without a
+fill. A member left `null` with its path in the gaps is unknown. One left `null` without a
 gap is one the data declares none of.
 """
 
@@ -145,7 +145,7 @@ class Words:
 
     def defined_ref(self, dcid: str, path: str) -> Wire:
         """A served reference to `dcid` at `path`, with its label and, where the vocabulary
-        holds one, its definition (`Vocabulary.definition`)."""
+        has one, its definition (`Vocabulary.definition`)."""
         wire = self.ref(dcid, path)
         if (text := self.vocabulary.definition(dcid)) is not None:
             wire["definition"] = text
@@ -245,7 +245,7 @@ def fixed_values(
     variables: VariableFacts, words: Words, *, named: Collection[str] = ()
 ) -> list[Wire]:
     """The properties the definition fixes, in its order, each with its value and the value's
-    definition where the vocabulary holds one. Properties in `named` are left out."""
+    definition where the vocabulary has one. Properties in `named` are left out."""
     fixed = [item for item in variables.fixed if item.property not in named]
     return [
         {
@@ -259,7 +259,7 @@ def fixed_values(
 def named_by_measure(named: MeasureWords | None) -> frozenset[str]:
     """The properties whose fixed values the measure `named` names, which are those its label
     or noun states (`MeasureWords.stated`). A partition label states every measure axis the
-    constraints hold ("gross disbursements" states `financialFlowType` and `nettingBasis`).
+    constraints include ("gross disbursements" states `financialFlowType` and `nettingBasis`).
     A noun states the constraints its key covers ("gross capital formation" states
     `finalExpenditureType`), so a measure axis it leaves uncovered keeps its fixed value
     ("external debt service" leaves `nettingBasis`). With no measure named, the result is
@@ -272,10 +272,10 @@ def named_by_measure(named: MeasureWords | None) -> frozenset[str]:
 def open_dimensions(
     record: DescriptionRecord, variables: VariableFacts, words: Words
 ) -> list[Wire]:
-    """The dimensions the definition leaves open, in its order. A dimension holding one value
-    stays open, since another version of the same definition may hold more. One that no
-    variable with data holds a value of varies over nothing and is left out, unless it is
-    `partial`, when a variable that left the index may have held one."""
+    """The dimensions the definition leaves open, in its order. A dimension with one value
+    stays open, since another version of the same definition may have more. One that no
+    variable with data has a value of varies over nothing and is left out, unless it is
+    `partial`, when a variable that left the index may have had one."""
     held = [
         dimension
         for dimension in variables.dimensions or []
@@ -298,7 +298,7 @@ def ranked_values(
 def _open_dimension(
     record: DescriptionRecord, dimension: DimensionFacts, words: Words, path: str
 ) -> Wire:
-    """`count` values hold data. `top` leads with up to `TOP_VALUES` of them in
+    """`count` values have data. `top` leads with up to `TOP_VALUES` of them in
     `ranked_values` order, and `more` counts the rest. A dimension whose values are
     unknown serves `count: null` with a gap, and no `top`, `more` or values link."""
     wire: Wire = {"property": words.property(dimension.property, f"{path}.property")}
@@ -327,7 +327,7 @@ def _open_dimension(
 
 
 def variable_counts(variables: VariableFacts, words: Words) -> Wire:
-    """How many variables the definition admitted at mint, and how many hold data."""
+    """How many variables the definition admitted at mint, and how many have data."""
     return {
         "admitted_at_mint": variables.admitted_at_mint,
         "with_data": words.known(variables.with_data, "about.variables.with_data"),
@@ -352,8 +352,9 @@ def span(window: Span | None, grain: str | None) -> Wire | None:
 
 
 def series_unit(series: SeriesFacts, words: Words, path: str = "about.unit") -> Wire | None:
-    """The unit every series holds. Unknown when the series per unit are, or when the series
-    hold several units; `None` without a gap when they declare none."""
+    """The unit shared by every observation group. Mark a gap when counts by unit
+    are unavailable or the groups use different units. Return `None` without
+    a gap when no unit is declared."""
     if series.by_source_unit is None:
         words.gap(path)
         return None
@@ -375,18 +376,18 @@ def _one_unit(units: Sequence[Unit], words: Words, path: str) -> Wire | None:
 
 
 def drawn(record: DescriptionRecord, selection: SelectionFacts, words: Words) -> Wire:
-    """What a card draws against what its version holds: per open dimension, how many of the
-    version's values the drawn series hold, and the card's window.
+    """What a card draws against what its version has: per open dimension, how many of the
+    version's values in the drawn observation groups, and the card's window.
 
-    A drawn series names a code through a coordinate on the dimension's own column, or
+    A drawn observation group names a code through a coordinate on the dimension's column, or
     through a variable the code index lists with that code. A dimension whose values are
     unknown is left out. A dimension lists the codes drawn on it in `values`, in the order the
-    series first draw them, each with its definition where the vocabulary holds one, unless it
+    observation group first draw them, each with its definition where the vocabulary has one, unless it
     draws more than `DRAWN_VALUES_MAX`, so a list that is served is complete. A dimension
     with a drawn code that neither the vocabulary nor the evidence labels serves no `values`,
     with one gap naming the list, so a served list labels every code. A value the drawn
-    variables declare on their own index rows carries the publisher codes of the series
-    holding it (`source_codes`). The lists are held to `DRAWN_VALUES_BUDGET_BYTES`
+    variables declare on their index rows includes the publisher codes of the observation group
+    with data for it (`source_codes`). The lists are limited to `DRAWN_VALUES_BUDGET_BYTES`
     (`_within_budget`)."""
     held = {
         dimension.property: {value.value for value in dimension.values}
@@ -461,7 +462,7 @@ def _drawn_dimension(
 
 
 def _within_budget(dimensions: list[Wire], words: Words) -> list[Wire]:
-    """`dimensions` with their `values` held to `DRAWN_VALUES_BUDGET_BYTES` together.
+    """`dimensions` with their `values` limited to `DRAWN_VALUES_BUDGET_BYTES` together.
 
     Over the budget, the dimensions give up their values' definitions, keeping the labels,
     one dimension at a time, the largest list first, until the lists fit. Still over, they
@@ -508,7 +509,7 @@ def _series_codes(series: DrawnSeries, vocabulary: Vocabulary) -> Iterator[tuple
 
 
 def drawn_unit(selection: SelectionFacts, words: Words) -> Wire | None:
-    """The unit every drawn series holds; unknown when they hold several."""
+    """The unit shared by the drawn observation groups. Unknown when the units differ."""
     return _one_unit([series.unit for series in selection.series], words, "about.unit")
 
 
@@ -522,8 +523,8 @@ from."""
 def source_codes(
     record: DescriptionRecord, series: Sequence[DrawnSeries], vocabulary: Vocabulary
 ) -> list[Wire] | None:
-    """The publisher codes of the variables `series` hold (`served_codes`). A series of a
-    computed version whose variable the code index gives no code takes the codes of the
+    """The publisher codes of the variables in `series` (`served_codes`). A group of a
+    computed version whose variable the code index does not give any code takes the codes of the
     variables it was composed from (`_variable_codes`)."""
     composed = {
         variable.variable: variable
@@ -540,7 +541,7 @@ def source_codes(
 
 def version_source_codes(record: DescriptionRecord, vocabulary: Vocabulary) -> list[Wire] | None:
     """The publisher codes of the one variable a dataset version's definition resolved to,
-    read from each source its series name (`served_codes`). `None` for a version of several
+    read from each source its observation group name (`served_codes`). `None` for a version of several
     variables, which its record does not list."""
     variables = record.variables
     if variables is None or variables.variable is None:
@@ -563,15 +564,15 @@ def served_codes(
     code, as Search serves `stat_vars.source_codes`. `None` when there are none, or more
     than `SOURCE_CODES_MAX`, so a list that is served is complete.
 
-    A code is `exact`, as Search's is when its Spec is the series the provenance files
-    under it (`search.engine.source_code.stands_for_code`), when every series of `held` is
+    A code is `exact`, as Search's is when its Spec is the observation group the provenance files
+    under it (`search.engine.source_code.stands_for_code`), when every observation group of `held` is
     read from its provenance and named by it, and the code stands alone in `unit`, the one
-    unit every series is served in unconverted (`_served_unit`), `None` otherwise
-    (`CodeIndex.code_stands_alone`). A code that pins no unit and shares no variable with
+    unit every observation group is served in unconverted (`_served_unit`), `None` otherwise
+    (`CodeIndex.code_stands_alone`). A code that pins no unit and does not share any variable with
     another code of its provenance stands alone in any unit. A code that pins one stands
     alone only in it: WEO's `NGDPD` stands alone only in US dollars.
     A code pinned to each place's national currency is not exact here, since a record
-    does not say which currency is each place's own. A computed version's series were made
+    does not say which currency is native to each place. A computed version's observation groups were made
     from the variables the codes name, so none of their codes is exact."""
     pairs = sorted({pair for codes, _ in held for pair in codes})
     if not pairs or len(pairs) > SOURCE_CODES_MAX:
@@ -638,7 +639,7 @@ def _variable_codes(
 
 
 def dataset_sources(record: DescriptionRecord, words: Words) -> list[Wire]:
-    """Each source the version used, with its series count."""
+    """Each source the version used, with its observation groups count."""
     return [
         source_entry(
             source,
@@ -657,7 +658,7 @@ sets on `sources`."""
 
 @dataclass(frozen=True, slots=True)
 class Credit:
-    """A source a computed version's inputs credit, and how many described series draw on
+    """A source a computed version's inputs credit, and how many described observation groups draw on
     it, `None` where unknown."""
 
     source: SourceEvidence
@@ -680,9 +681,9 @@ def drawn_sources(
     *,
     inputs: Sequence[DescriptionRecord] = (),
 ) -> ServedSources:
-    """The sources of the series a card draws, each with how many it draws.
+    """The sources of the observation group a card draws, each with how many it draws.
 
-    A drawn series of a computed version that names no source of its own was computed from
+    A drawn observation group of a computed version that names no direct source was computed from
     the inputs its variable depends on (`drawn_credits`). The sources those inputs' records
     (`inputs`) credit follow the named sources, then those inputs (`computed_sources`). A
     computed version's card cites the sources it serves; any other card cites none here, and
@@ -711,12 +712,12 @@ def drawn_sources(
 def drawn_credits(
     record: DescriptionRecord, selection: SelectionFacts, inputs: Sequence[DescriptionRecord]
 ) -> tuple[list[Credit], list[InputVersion]]:
-    """The sources a card's drawn series that name no source draw on, and the inputs of the
+    """The sources a card's drawn observation group that name no source draw on, and the inputs of the
     computed version they were computed from, in the version's input order.
 
-    Each such series reads the inputs its variable depends on (`_read_inputs`), and draws on
-    every source the records of those inputs (`inputs`) credit. A credit counts the series
-    drawing on it, and the drawn series naming it. An input whose record is not held credits
+    Each such observation group reads the inputs its variable depends on (`_read_inputs`), and draws on
+    every source the records of those inputs (`inputs`) credit. A credit counts the observation group
+    drawing on it, and the drawn observation group naming it. An input with no available record credits
     nothing."""
     computed = record.computed
     assert computed is not None, "a computed version's record holds what it was computed from"
@@ -747,7 +748,7 @@ def drawn_credits(
 
 
 def drawn_inputs(record: DescriptionRecord, selection: SelectionFacts) -> list[InputVersion]:
-    """The inputs of a computed version that the drawn series naming no source were computed
+    """The inputs of a computed version that the drawn observation group naming no source were computed
     from (`_read_inputs`), in the version's input order."""
     computed = record.computed
     assert computed is not None, "a computed version's record holds what it was computed from"
@@ -759,7 +760,7 @@ def drawn_inputs(record: DescriptionRecord, selection: SelectionFacts) -> list[I
 
 
 def _drawn_variable(series: DrawnSeries) -> str | None:
-    """The bare dcid of the variable a drawn series holds, `None` where it names none."""
+    """A drawn observation group's bare variable dcid, `None` where it names none."""
     return next((one.value for one in series.coordinates if one.column == STAT_VAR_COLUMN), None)
 
 
@@ -815,7 +816,7 @@ def input_source(version: InputVersion, words: Words, *, path: str) -> Wire:
 
 def input_evidence(inputs: Sequence[DescriptionRecord]) -> list[SourceEvidence]:
     """The sources the records of a computed version's inputs credit, each once by ref, in
-    input order and then each input's own order. An input that credits no source, such as a
+    input order and then each input's order. An input that credits no source, such as a
     computed version, adds none."""
     credited: dict[str, SourceEvidence] = {}
     for record in inputs:
@@ -826,11 +827,11 @@ def input_evidence(inputs: Sequence[DescriptionRecord]) -> list[SourceEvidence]:
 
 def version_credits(record: DescriptionRecord, inputs: Sequence[DescriptionRecord]) -> list[Credit]:
     """The sources the records of a computed version's inputs credit (`input_evidence`), each
-    counting the version's series naming it and those naming none, which were computed from
-    the inputs. The version's counts by source hold no variable to trace a series to the inputs
-    it read, so a series naming no source counts toward every credit. With its counts by
+    counting the version's observation group naming it and those naming none, which were computed from
+    the inputs. The version's counts by source have no variable to trace an observation group to the inputs
+    it read, so an observation group naming no source counts towards every credit. With its counts by
     source unknown, each count is unknown. The credit reaches one level, since an input that
-    is itself a computed version credits no source of its own and adds none."""
+    is itself a computed version credits no direct source and adds none."""
     counts = source_counts(record.series)
     return [
         Credit(
@@ -849,7 +850,7 @@ def computed_sources(
     start: int = 0,
 ) -> ServedSources:
     """A computed version's sources from path `sources.{start}` on: its credits, then each
-    input with the link to its own description (`input_source`). The credits served, which
+    input with the link to its description (`input_source`). The credits served, which
     the citation line names, are those that fit in `MAX_SOURCES` beside the inputs
     (`_most_drawn`)."""
     kept = _most_drawn(credits, room=MAX_SOURCES - start - len(inputs))
@@ -865,7 +866,7 @@ def computed_sources(
 
 
 def _most_drawn(credits: Sequence[Credit], *, room: int) -> list[Credit]:
-    """`credits`, or past `room` the `room` that most series draw on, an unknown count
+    """`credits`, or past `room` the `room` that most observation group draw on, an unknown count
     last and ties to the earlier, in their order. The inputs are always served, since each
     links to the description that credits what is left out."""
     if len(credits) <= room:
@@ -879,7 +880,7 @@ def _most_drawn(credits: Sequence[Credit], *, room: int) -> list[Credit]:
 
 
 def source_counts(series: SeriesFacts) -> dict[str | None, int] | None:
-    """A version's series by the source each names, `None` for those naming none, or `None`
+    """A version's observation group by the source each names, `None` for those naming none, or `None`
     where its counts by source are unknown."""
     if series.by_source_unit is None:
         return None
@@ -890,8 +891,8 @@ def source_counts(series: SeriesFacts) -> dict[str | None, int] | None:
 
 
 def recorded_sources(record: DescriptionRecord, refs: Sequence[str]) -> list[SourceEvidence]:
-    """The evidence `record` holds for each source in `refs`, in their order; a source it
-    holds none for is its bare ref."""
+    """The evidence `record` has for each source in `refs`, in their order; a source it
+    has none for is its bare ref."""
     recorded = {source.ref: source for source in record.evidence.sources}
     return [
         recorded.get(ref)
@@ -903,7 +904,7 @@ def recorded_sources(record: DescriptionRecord, refs: Sequence[str]) -> list[Sou
 def card_sources(
     record: DescriptionRecord, sources: Sequence[SourceEvidence], words: Words
 ) -> list[Wire]:
-    """A source card's sources, each with the series the version holds from it."""
+    """A source card's sources, each with the observation group the version has from it."""
     return [
         source_entry(
             source, series=_series_of(record.series, source.ref), words=words, path=f"sources.{n}"
@@ -1031,7 +1032,7 @@ def partial_periods(
     marked: Sequence[Mapping[str, object]] | None, record: DescriptionRecord, words: Words
 ) -> Wire:
     """The `partial_periods` member of `freshness`: each source the version's record marks
-    partial (`datasets_api.manifest_models.IncompleteAfter`), with the period its import held
+    partial (`datasets_api.manifest_models.IncompleteAfter`), with the period its import recorded
     only in part, once per source and period, in source order. `[]` when the record marks none,
     `null` when the version stores no record (`marked` `None`), and no member at all while the
     pinned schema lacks it (`STATES_PARTIAL_PERIODS`)."""
@@ -1063,7 +1064,7 @@ def partial_periods(
 
 
 def latest(series: SeriesFacts, words: Words) -> Wire:
-    """The latest period and how many series reach it."""
+    """The latest period and how many observation groups reach it."""
     return {
         "latest_period": words.known(series.latest_period, "freshness.latest_period"),
         "series_reaching_it": words.known(
@@ -1073,7 +1074,7 @@ def latest(series: SeriesFacts, words: Words) -> Wire:
 
 
 def status(counts: StatusCounts, words: Words) -> Wire:
-    """How many values are estimated and how many provisional; a known 0 stays 0."""
+    """How many values are estimated and how many provisional. A known 0 stays 0."""
     return {
         "estimated_values": words.known(counts.estimated, "freshness.estimated_values"),
         "provisional_values": words.known(counts.provisional, "freshness.provisional_values"),
@@ -1081,8 +1082,8 @@ def status(counts: StatusCounts, words: Words) -> Wire:
 
 
 def drawn_freshness(selection: SelectionFacts, words: Words) -> Wire:
-    """The latest period of the drawn series inside the card's window, how many reach it, and
-    their status counts summed. One series with an unknown count makes the sum unknown."""
+    """The latest period of the drawn observation group inside the card's window, how many reach it, and
+    their status counts summed. One observation group with an unknown count makes the sum unknown."""
     ends = [series.last_period for series in selection.series if series.last_period is not None]
     newest = max(ends) if ends else None
     return {

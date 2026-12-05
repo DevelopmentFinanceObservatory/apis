@@ -98,7 +98,7 @@ IMPLEMENTATION_VERSIONS: Mapping[str, str] = {
 
 
 def observed_shape(frame: Frame) -> tuple[tuple[str, ...], int]:
-    """`frame`'s own role columns and its distinct `stat_var` count, read off
+    """`frame`'s role columns and its distinct `stat_var` count, read off
     the built frame. `grammar.derive_columns` pins the column order as
     `stat_var`, the role columns, `time_period`, `value`, `unit`, the facet
     columns, `status`, so the role columns are every column between the

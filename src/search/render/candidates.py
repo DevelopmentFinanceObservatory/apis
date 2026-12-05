@@ -250,12 +250,12 @@ def candidates_sentence_plan(
     apart, then the part's departures, then its assumptions clause (`clause_tokens`).
 
     ``specs`` are the shown readings. Each reads its heading and byline (`heading_for`)
-    as its own sentence plan does, keeping the how properties its siblings differ on
+    as its sentence plan does, keeping the how properties its siblings differ on
     (`sibling_how_properties`). A reading's span moves from its heading to its byline,
     after the source. The byline's other items (latest-year label, unit) follow, then,
     for readings that would otherwise read alike, what sets each apart
     (`_telling_names`). Every reading's tokens are text tokens, since their slots belong
-    to that reading's Spec, which carries them.
+    to that reading's Spec, which includes them.
     ``truncated`` and ``total`` say whether more readings exist than are shown
     (`readings_text`). When no shown reading has data, the count says so.
     """
@@ -282,7 +282,7 @@ def _telling_names(
     """For each reading in `specs` that reads the same as another (`readings`, in the
     same order), the graph name that sets it apart. That name comes from the first of
     the readings' population type, measured property, stat type, measurement qualifier,
-    denominator and StatVars on which the readings that read alike carry distinct graph
+    denominator and statistical variables on which the readings that read alike include distinct graph
     names. A reading none of them sets apart has None."""
     alike: dict[str, list[int]] = defaultdict(list)
     for position, reading in enumerate(readings):
@@ -303,8 +303,8 @@ def _telling_names(
 
 def _identifying_names(spec: Spec) -> tuple[str | None, ...]:
     """The graph names of what identifies a reading's measure, in the order
-    `_telling_names` tries them and ending with the StatVars' names joined. An entry is
-    None where the graph gives no name."""
+    `_telling_names` tries them and ending with the statistical variables' names joined. An entry is
+    None where the graph does not give any name."""
     shape = spec.resolved.shape
     refs = (
         shape.population_type,

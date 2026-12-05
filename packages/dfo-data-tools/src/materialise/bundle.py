@@ -4,7 +4,7 @@
 one presentation card revision's exported rows. Each returns `datapackage.json`, `README.md`
 and `SOURCES.md` (from `materialise.bundle_docs`), `CITATION.cff` (from
 `materialise.bundle_citation`), and `data/codes.csv` when the caller passes codes. The caller
-writes each member's data file at its `ArtifactEntry.path`; its `digest` becomes the resource
+writes each member's data file at its `ArtifactEntry.path`. Its `digest` becomes the resource
 `hash` verbatim.
 
 A bundle is a pure function of its inputs. Nothing here reads a clock, so the same inputs give
@@ -195,7 +195,7 @@ class SourceProvenance:
 
 @dataclass(frozen=True)
 class CompositeNote:
-    """A composite provenance (`code_index.composites`) a member's rows carry in their
+    """A composite provenance (`code_index.composites`) a member's rows include in their
     `provenance` column. Its component tables are the member's `sources`."""
 
     ref: str
@@ -311,7 +311,7 @@ class BundleContext:
 
 @dataclass(frozen=True)
 class ComponentExport:
-    """The presentation component revision whose shown rows a bundle holds, and the frame
+    """The presentation component revision whose shown rows a bundle contains, and the frame
     those rows come from. `frame_ref` is `{spec_id, content_version}`, and `select` and
     `window` are the revision's stored intent fields, `None` where the intent has none."""
 
@@ -338,7 +338,7 @@ def assemble_bundle(
     Raises `MaterialisationUsageError` for no members, an identity mismatch, a column
     description naming no schema field, colliding resource names or paths, an invalid slug, a
     naive `prepared_at`, a code listed twice with different entries, or a code a spreadsheet
-    would read as a formula. Every member must carry the spec's `spec_id`."""
+    would read as a formula. Every member must include the spec's `spec_id`."""
     if not members:
         raise MaterialisationUsageError("assemble_bundle requires at least one member")
     _validate_identity(spec, members)
@@ -372,10 +372,10 @@ def assemble_component_bundle(
 ) -> dict[str, bytes]:
     """Assembles the bundle for one component revision's exported rows.
 
-    `members` carries the rendered files and their sources, the rows the card shows first
+    `members` includes the rendered files and their sources, the rows the card shows first
     and then, for a card that shows some members of its frame, every member's rows. The README's
     instructions for opening the data name the first. The descriptor's `dfo`
-    property holds `component` (`component_id`, `revision`, `frame_ref`, `select`, `window`),
+    property has `component` (`component_id`, `revision`, `frame_ref`, `select`, `window`),
     `prepared_at`, `links`, and `reproducing_call`, the export route itself. The README names
     the frame's `spec_id` and `content_version`, the Datasets identity of the rows.
     `reproducing_call=None` omits `dfo.reproducing_call`, for rows no public route serves again.
@@ -686,7 +686,7 @@ def _resource_entry(member: MemberProvenance, *, has_codes: bool) -> dict[str, o
 
 
 def _table_schema(member: MemberProvenance, *, has_codes: bool) -> dict[str, object]:
-    """The artifact's schema with each documented field's `title` and `description`, and a
+    """The artefact's schema with each documented field's `title` and `description`, and a
     foreign key from each coded column to `codes.code` when the bundle has codes."""
     schema = dict(member.artifact.table_schema)
     fields = [

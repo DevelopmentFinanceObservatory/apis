@@ -1,15 +1,15 @@
 """The step record of one verb call (`steps.Step`): what the call did to its inputs, built from
 its engine result as each of dfo-ai's verb tools built it (`steps.build_step`).
 
-A call's step names its inputs by the frame pairs its op-spec's slots hold, its id is the
+A call's step names its inputs by the frame pairs its op-spec's slots have, its id is the
 call's `ops_` id, and its policy is the verb's one fixed policy (`VERB_POLICIES`). A call's
 values are a ratio already when its derived marker says so (`calls.DerivedMarker`): a
-single-input verb and `sum_of` read the call's own marker, and `compare` and `join` each
-input's, since their sides keep their own units.
+single-input verb and `sum_of` read the call's marker, and `compare` and `join` each
+input's, since their sides keep their units.
 
 `compare` and `sum_of` paired member by member (`engine.paired`) record the periods both sides
-match, the paired keys, and the keys either side holds that the other does not match or holds
-in no shared period, as entities.
+match, the paired keys, and the keys either side has that the other does not match,
+or that occur in no shared period, as entities.
 
 A step list over a byte bound sheds its coverage members, largest first, until it fits
 (`shed_coverage`), as dfo-ai's publisher sheds the list it sends.
@@ -112,11 +112,11 @@ def call_step(
     """The step of the call that ran `op_spec` and gave `result`, its engine result.
 
     Args:
-        op_spec: The call's op-spec, its slots holding its inputs' pairs.
+        op_spec: The call's op-spec, its slots with its inputs' pairs.
         result: The engine's result for `op_spec`.
         op_spec_hash: The call's `ops_` id.
         canonical_op_spec: The op-spec's RFC 8785 canonical JSON text.
-        ratio: Whether the call's own values are a ratio already (its derived marker).
+        ratio: Whether the call's values are a ratio already (its derived marker).
         input_ratios: The same of each input, the first slot first.
     """
     trace = _CallTrace(
@@ -164,7 +164,7 @@ def shed_coverage(
     shed = 0
     for member in COVERAGE_MEMBERS:
         # A member's bytes in its step: `"name":value` and the comma before it, since no step
-        # holds it alone.
+        # has it alone.
         sizes = {
             index: len(rfc8785.dumps({member: step[member]})) - 1
             for index, step in enumerate(fitted)

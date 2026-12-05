@@ -44,14 +44,14 @@ class EntryParams:
     skills_index: SkillsIndex | None
 
     # Single coverage snapshot shared by consumers and the cache key, keeping its
-    # index and stamp from the same artifact generation. Required at construction.
+    # index and stamp from the same artefact generation. Required at construction.
     coverage: CoverageSnapshot
 
     # The binder the request was routed to (`binders.configured_binder`), which every part
     # of every door reads its quantity and binds through, and the cache keys name.
     binder: Binder
 
-    # The client both raw-text parses call, None for the request's own LLM. Only a parser
+    # The client both raw-text parses call, None for the request's LLM. Only a parser
     # replay (`search.engine.parser_replay`) sets it.
     extract_llm: SupportsLLM | None = None
 

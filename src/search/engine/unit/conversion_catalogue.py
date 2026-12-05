@@ -10,9 +10,9 @@ recipe's tables, the base year the tables declare, and each place's one national
 so the app loads them once at startup (`load_conversion_catalogue`) and each request reads
 the loaded catalogue from memory.
 
-`ConversionCatalogueService` holds the loaded catalogue. The app's lifespan starts its load
+`ConversionCatalogueService` has the loaded catalogue. The app's lifespan starts its load
 beside its other startup work, waits for it at most a bounded time, and requests a reload
-when the graph generation changes, since every fact here lives in the graph. One daemon
+when the graph generation changes, since every fact here is in the graph. One daemon
 thread runs the loads in order, retrying a failed one with backoff until a load succeeds.
 A failed load logs an ERROR and leaves the last loaded catalogue in place, or none. The
 app's request scope binds the service's catalogue for each request
@@ -80,11 +80,11 @@ or the provenances of one Dataset. A truncated read fails the load."""
 
 @dataclass(frozen=True, slots=True)
 class RecipeTables:
-    """What one recipe's tables hold: the years its exchange-rate table holds a rate the
+    """Year coverage for one recipe's tables. Its exchange-rate years have a rate the
     recipe converts with for each ISO code a unit request accepts, the years its deflator
-    table holds a value the recipe converts with for each entity it holds any row for (none
+    table has a value the recipe converts with for each entity it has any row for (none
     for an entity whose every row is under a facet the recipe refuses), and the first and
-    last years that table holds an actual value for. A rate or deflator the recipe converts
+    last years that table has an actual value for. A rate or deflator the recipe converts
     with is under one of `materialise.convert.converted_facets`."""
 
     rate_years: Mapping[str, frozenset[int]]
@@ -94,18 +94,17 @@ class RecipeTables:
 
     @property
     def currencies(self) -> tuple[str, ...]:
-        """The ISO codes the exchange-rate table holds a rate for, sorted."""
+        """The ISO codes the exchange-rate table has a rate for, sorted."""
         return tuple(sorted(self.rate_years))
 
     @property
     def years(self) -> frozenset[int]:
-        """Every year either table holds a value the recipe converts with in."""
+        """Every year either table has a value the recipe converts with in."""
         return frozenset().union(*self.rate_years.values(), *self.deflator_years.values())
 
     def deflator_years_of(self, entity: str, *, fallback: str | None) -> frozenset[int]:
         """The years a conversion deflates `entity`'s rows in: those of the key a conversion
-        reads for it (`materialise.convert.deflator_key`), its own or `fallback`'s when the
-        table holds no row for it."""
+        reads for it (`materialise.convert.deflator_key`), the entity's key, or the `fallback` key when the table lacks the entity."""
         key = deflator_key(entity, fallback_entity=fallback, held=self.deflator_years)
         return self.deflator_years.get(key, frozenset())
 
@@ -114,13 +113,13 @@ class RecipeTables:
 class ConversionCatalogue:
     """The recipe of each provenance that names one, each recipe's `RecipeTables`, the ISO
     code of each place's one national currency, the tables' declared base year, and the
-    graph name of each entity a deflator table holds and of each place with a national
+    graph name of each entity listed in a deflator table and of each place with a national
     currency, by which an answer names the entities whose rows a missing deflator leaves
-    out. A served entity outside both, such as a multilateral donor or a regional
+    out. A served entity outside both, such as a multilateral provider or a regional
     aggregate, has no name here, and the answer counts it among the others.
 
     `revision` is a SHA-256 digest of those facts, so two catalogues share a revision
-    exactly when they hold the same facts. The response cache keys an answer on the
+    exactly when they have the same facts. The response cache keys an answer on the
     revision its request bound (`search.engine.response_cache_flow.CacheScope`)."""
 
     recipes: Mapping[str, str]
@@ -185,7 +184,7 @@ def load_conversion_catalogue(
     context: each distinct table through `cache`, one reverse read per recipe (and per
     Dataset naming one) with up to three node reads for the recipe election, one reverse and one node read for the currency units, and the
     declared base year (`declared_base_year`, read through `graph`), then one name read for
-    every entity a deflator table holds and every place with a national currency. Every
+    every entity listed in a deflator table and every place with a national currency. Every
     other read goes through `reader`. Raises the first failed read's error,
     `RateTableInvalidError` for a deflator table with no actual value, and
     `UpstreamResponseError` for a truncated listing."""
@@ -262,9 +261,9 @@ def _subjects(reader: GraphReader, dcid: str, prop: str, deadline: float | None)
 def _provenance_recipes(reader: GraphReader, deadline: float | None) -> dict[str, str]:
     """Each provenance's recipe, and each Dataset's that names one, as the materialiser elects
     it (`elect_recipe`) from the same arcs `resolve_recipe` reads. A provenance can elect a
-    recipe only when it or one of its Datasets names one with a body, so the candidates are
+    recipe only when it or one of its Datasets identifies one with a body, so the candidates are
     the nodes naming such a recipe and the provenances of every Dataset among them. A Dataset
-    naming one keeps it under its own id, which a declared dataset's answer reads
+    naming one keeps it under its id, which a declared dataset's answer reads
     (`ConversionCatalogue.recipe`). A candidate the materialiser would refuse, such as one
     naming two recipes, has none."""
     naming = sorted(
@@ -353,7 +352,7 @@ _BOUND: ContextVar[ConversionCatalogue | object | None] = ContextVar(
 def bound_conversion_catalogue(
     catalogue: ConversionCatalogue | None,
 ) -> Generator[ConversionCatalogue | None]:
-    """Binds `catalogue` for the body of the `with` block; None binds a scope whose service
+    """Binds `catalogue` for the body of the `with` block. None binds a scope whose service
     has loaded no catalogue."""
     token = _BOUND.set(catalogue)
     try:
@@ -435,7 +434,7 @@ class ConversionCatalogueService:
         return self._catalogue is not None
 
     def close(self) -> None:
-        """Stop the loading thread once its current load ends; later requests do nothing."""
+        """Stop the loading thread once its current load ends. Later requests do nothing."""
         with self._state:
             self._closed = True
             self._state.notify_all()

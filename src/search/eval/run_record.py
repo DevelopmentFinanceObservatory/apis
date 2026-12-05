@@ -1,9 +1,9 @@
 """The ``dfo-evals`` run record of an ``apis-search`` run, shared by single mode and the nightly.
 
 A run evaluates the corpus dataset (``search.eval.corpus_dataset``) with a task that returns
-each case's modal sample as a ``ScoredAnswer``. Its record holds one trial per case, tagged
-with the case file, scored by the ``answer`` check, and carrying the trace id the sample's
-response holds. A sample that failed on infrastructure, or whose ``answer`` is not a definite
+each case's modal sample as a ``ScoredAnswer``. Its record has one trial per case, tagged
+with the case file, scored by the ``answer`` check, and including the trace id the sample's
+response contains. A sample that failed on infrastructure, or whose ``answer`` is not a definite
 failure and lost a read of the graph or coverage (``evaluator.answer_is_infra``), records an
 infra fault, which the results page leaves out of its scores.
 """
@@ -23,7 +23,7 @@ from search.eval.checks import ANSWER
 from search.eval.corpus_dataset import SUITE, CorpusCase
 from search.eval.evaluator import ScoredAnswer
 
-# A run id names the run record's directory, so it follows dfo-evals' safe-name rule.
+# A run id identifies the run record's directory, so it follows dfo-evals' safe-name rule.
 _RUN_ID: TypeAdapter[str] = TypeAdapter(SafeName)
 
 
@@ -105,6 +105,6 @@ def _infra_fault(case: AnyReportCase | AnyReportCaseFailure) -> FaultClass | Non
 
 
 def _trace_id(case: AnyReportCase | AnyReportCaseFailure) -> str | None:
-    """Return the trace id the modal sample's response carries."""
+    """Return the trace id the modal sample's response includes."""
     output = getattr(case, "output", None)
     return output.trace_id if isinstance(output, ScoredAnswer) else None

@@ -5,7 +5,7 @@ and `ocv_` content version, as a format 2 ref's member names it.
   the frame's retention, its recipe, with the owner's `frozen` mark on a version 1 recipe
   accepted as never computed again, its roots with their renderings and the group totals
   each root's read left out (`party_totals_left_out`, absent when none), the citation of their
-  sources, the periods its rolling steps resolved to, `left_out`, every series a step of
+  sources, the periods its rolling steps resolved to, `left_out`, every observation group a step of
   the recipe dropped for a data gap, and `move_facts`, the record of the frame's move facts
   stored for its frame file, written by the last analysis run that computed the frame
   (`derived.read_derived_manifest`), or null.
@@ -31,16 +31,16 @@ and `ocv_` content version, as a format 2 ref's member names it.
 
 A ref's derived member gives both paths, as its `spec.spec_id` and `content_version` are the path
 segments, so a client derives the paths from the ref and `POST /api/datasets/analysis` answers no
-path of its own. Reading the frame on its datasets' newest versions is `POST /api/datasets/analysis` with
+separate path. Reading the frame on its datasets' newest versions is `POST /api/datasets/analysis` with
 the derived root as the whole tree, `{"tree": {"spec_id": ops_id, "content_version": ocv},
-"latest": true}`, which computes the stored recipe again under its own ids.
+"latest": true}`, which computes the stored recipe again under its ids.
 
 The manifest binds the `datasets.snapshot` registry endpoint, as a dataset version's manifest
 does, and answers its codes (`snapshot_not_found`, `snapshot_revoked`, `artifact_expired`). The
 file and the digest link bind `datasets.files`, whose writer refusals the file also answers
 (`excel_limit`, `parquet_size_bound`). All three admit every caller. The manifest and the
 link read and sign on the read executor, and a file renders on the work executor under a
-ledger reservation that, once the render ends, keeps the bytes the send holds until the
+ledger reservation that, once the render ends, keeps the bytes the send uses until the
 file is sent, and is given back when no slice is accepted for
 `DATASETS_DERIVED_SEND_STALL_SECONDS` (`_HeldFileResponse`). `POST /api/datasets/analysis` with `include: ["manifest"]` embeds the
 manifest this door answers (`derived_manifest_model`).
@@ -152,11 +152,11 @@ logger = logging.getLogger(__name__)
 MANIFEST_PATH = "/api/datasets/derived/{id:dfo_derived_id}/{content_version}"
 FILE_PATH = "/api/datasets/derived/{id:dfo_derived_id}/{content_version}/file"
 LINK_PATH = "/api/datasets/derived/{id:dfo_derived_id}/{content_version}/files/{digest}"
-# The characters of the `ocv_` version a download name carries, as `derived` names its files.
+# The characters of the `ocv_` version a download name includes, as `derived` names its files.
 _TAG_LENGTH = 6
 
 # What a cached redirect keeps of its signed URL's life, so a client that follows it from a
-# cache reaches storage before the URL expires. A redirect left with less carries `no-store`.
+# cache reaches storage before the URL expires. A redirect left with less includes `no-store`.
 _LINK_CACHE_MARGIN = timedelta(seconds=60)
 
 
@@ -284,7 +284,7 @@ def derived_manifest_model(
 ) -> DerivedManifest:
     """The `DerivedManifest` `GET /api/datasets/derived/{id}/{content_version}` answers, read
     now under the overlap policy of `code_index`, the request's code index, validated once, for
-    a caller that dumps it inside its own body. With `read_facts` false its `move_facts` is
+    a caller that dumps it inside its body. With `read_facts` false its `move_facts` is
     left unread, null, for a caller that states a record it read.
 
     Raises:
@@ -323,19 +323,19 @@ def derived_file[T](
 ) -> T:
     """What `then` makes of the derived frame's file in `options` (`derived.render_derived_file`),
     rendered and handed over under one ledger reservation priced by its format at the most rows
-    a derived frame holds (`pricing.derived_render`), whose wait `deadline` bounds. The frame
-    is located first (`derived.locate_derived_frame`), so the refusals its record decides and
+    a derived frame has (`pricing.derived_render`), whose wait `deadline` bounds. The frame
+    is located first (`derived.locate_derived_frame`), so the refusals its record determines and
     the reads of its recipe and citation come before the reservation, which then waits on the
     store alone. Nothing here binds the file, so the reservation is given back with
     its bytes freed once `then` keeps none. A `then` that keeps the file hands the reservation
-    over with it (`ledger.hand_over_held`), and the code holding handed bytes writes no record
+    over with it (`ledger.hand_over_held`), and the sending code writes no record
     (`pricing`, rule 7).
 
-    The render stores through a deferred view of the artifact store. A render that stored the
+    The render stores through a deferred view of the artefact store. A render that stored the
     frame file again, its stored copy gone, drops the file and ends its reservation, so the
-    file is inventoried and linked holding nothing and before any hand-over
+    file is inventoried and linked with nothing and before any hand-over
     (`derived.link_frame_file`). The frame is then located again, now listing that file, and
-    rendered again under a reservation of its own, which reads the file stored and hands it to
+    rendered again under a separate reservation, which reads the file stored and hands it to
     `then`."""
     reads = derived_reads(current)
     source = locate_derived_frame(spec_id=id, content_version=content_version, reads=reads)
@@ -430,7 +430,7 @@ def _read_link(
     *, id: str, content_version: str, digest: str, deps: Deps | DefinitionDeps
 ) -> ServableVersion:
     """The derived version the link names, with the digest checked linked to it in the same
-    transaction. A digest it no longer links, though this deployment stored its bytes, is one a
+    transaction. A digest it does not link, though this deployment stored its bytes, is one a
     re-render replaced, and refuses `ArtifactExpired`.
 
     Raises:
@@ -519,7 +519,7 @@ def _signed_link(
 def _cacheable(
     link: ResolvedLink, *, id: str, content_version: str, deps: Deps | DefinitionDeps
 ) -> tuple[ResolvedLink, str]:
-    """`link` with the `Cache-Control` its redirect carries (`link_cache_control`), capped by
+    """`link` with the `Cache-Control` its redirect includes (`link_cache_control`), capped by
     the derived frame's retention (`retention.version_retention`)."""
     now = deps.now()
     retention = version_retention(
@@ -553,12 +553,12 @@ def renew_derived_link(
     """Renew the digest's object, then resolve the link as `resolve_derived_link` does. The
     object renews when it survives (`files._renew`), else the frame file is rendered again from
     the stored frame (`derived.restore_frame_file`) under a ledger reservation, through a
-    deferred view of the artifact store, and the same bytes are inventoried and linked once the
+    deferred view of the artefact store, and the same bytes are inventoried and linked once the
     reservation ends (`derived.link_frame_file`). A digest still not servable refuses
     `ArtifactExpired`.
 
     Raises:
-        As `_read_link`; `ArtifactExpired` as above or when the stored frame is gone too.
+        As `_read_link`. `ArtifactExpired` as above or when the stored frame is gone too.
     """
     stored = _read_link(id=id, content_version=content_version, digest=digest, deps=deps)
     if stored.servable_digest(digest) is None:
@@ -731,21 +731,21 @@ class _SendStalled(Exception):
     release swap cut the send off."""
 
 
-# The most bytes a gzip-encoded send's chunks (`_chunks`) hold beside the file, measured with
+# The most bytes a gzip-encoded send's chunks (`_chunks`) need besides the file, measured with
 # tracemalloc over incompressible 1 MiB slices at `COMPRESS_LEVEL`, the consumer keeping each
 # chunk until the next arrives: 3,784,499 bytes. They are the zlib state (268,384 bytes), the
-# compressed slice the consumer holds while the next is compressed, and the output blocks the
+# compressed slice the consumer retains while the next is compressed, and the output blocks the
 # compress call fills and joins into the next. Rounded up to 3.75 MiB.
 _GZIP_STREAM_BYTES = 3_932_160
 
-# What an identity send's chunks hold beside the file and their two slices: the generator's
-# and the slice objects' own few hundred bytes, rounded up.
+# What an identity send's chunks use besides the file and their two slices: the generator's
+# and the slice objects' few hundred bytes, rounded up.
 _STREAM_OVERHEAD_BYTES = 64 * 1024
 
 
 def _stream_bytes(*, gzip: bool) -> int:
-    """The most bytes `_chunks` holds beside the file: `_GZIP_STREAM_BYTES` when it
-    compresses, else two slices, the one the consumer still holds and the next one cut, and
+    """The most bytes `_chunks` needs beyond the file: `_GZIP_STREAM_BYTES` when it
+    compresses, else two slices, the one the consumer still uses and the next one cut, and
     `_STREAM_OVERHEAD_BYTES`. `test_exports` measures both again."""
     if gzip:
         return _GZIP_STREAM_BYTES
@@ -753,18 +753,18 @@ def _stream_bytes(*, gzip: bool) -> int:
 
 
 def _send_bytes(file: DerivedFile, *, accept_encoding: str) -> int:
-    """The bytes the send of `file` to a request that sent `accept_encoding` holds: the file,
-    what its chunks hold beside it (`_stream_bytes`, gzip-encoded as `_gzips` decides), and one
-    slice the server holds."""
+    """The bytes the send of `file` to a request that sent `accept_encoding` uses: the file,
+    what its chunks need beyond the file (`_stream_bytes`, gzip-encoded as `_gzips` decides), and one
+    slice the server retains."""
     gzip = bool(_gzips(file, accept_encoding=accept_encoding))
     return len(file.data) + _stream_bytes(gzip=gzip) + _SEND_CHUNK_BYTES
 
 
 def _handed_to_send(file: DerivedFile, *, accept_encoding: str) -> tuple[DerivedFile, HandedBytes]:
-    """`file` and what gives back the ledger reservation its render holds, handed over to the
-    send (`ledger.hand_over_held`) once the render ends: it keeps the bytes the send holds
-    (`_send_bytes`) and gives the rest back now, so a client that reads slowly holds what the
-    send holds and no ledger holder."""
+    """`file` and what gives back the ledger reservation its render has, handed over to the
+    send (`ledger.hand_over_held`) once the render ends: it keeps the bytes the send uses
+    (`_send_bytes`) and gives the rest back now, so a client that reads slowly has what the
+    send uses without counting a ledger holder."""
     keep = _send_bytes(file, accept_encoding=accept_encoding)
     return file, hand_over_held(file, keep=keep)
 
@@ -772,7 +772,7 @@ def _handed_to_send(file: DerivedFile, *, accept_encoding: str) -> tuple[Derived
 def _gzips(file: DerivedFile, *, accept_encoding: str) -> bool | None:
     """Whether `file` leaves gzip-encoded for a request that sent `accept_encoding`: `None`
     for a file the platform's gzip layer would never encode, a zip bundle, an Excel or a
-    Parquet file, else whether the client accepts gzip and the file holds at least
+    Parquet file, else whether the client accepts gzip and the file has at least
     `_GZIP_MINIMUM_BYTES`. A CSV file that could leave encoded names `Accept-Encoding` in
     `Vary` either way."""
     if file.media_type.split(";", 1)[0].strip().lower() != "text/csv":
@@ -784,7 +784,7 @@ async def _chunks(file: DerivedFile, *, gzip: bool) -> AsyncIterator[bytes]:
     """`file`'s bytes in slices of `_SEND_CHUNK_BYTES`, each compressed by one gzip stream
     (`COMPRESS_LEVEL`) when `gzip`, from a view of the file, so cutting a slice to compress
     copies nothing. An identity slice is a copy, so a layer that keeps a chunk keeps that slice
-    and never the file. The generator holds `file` alone, so the file is freed once it ends or
+    and never the file. The generator has `file` alone, so the file is freed once it ends or
     is closed."""
     data = file.data
     stream = zlib.compressobj(COMPRESS_LEVEL, zlib.DEFLATED, 31) if gzip else None
@@ -801,10 +801,10 @@ async def _chunks(file: DerivedFile, *, gzip: bool) -> AsyncIterator[bytes]:
 
 class _HeldFileResponse(StreamingResponse):
     """A derived file sent in slices of `_SEND_CHUNK_BYTES` under the ledger reservation its
-    render took, handed over and shrunk to what the send holds (`_send_bytes`): the file, the
-    chunks being cut or compressed, and one slice the server holds. A CSV file whose client
+    render took, handed over and shrunk to what the send uses (`_send_bytes`): the file, the
+    chunks being cut or compressed, and one slice the server retains. A CSV file whose client
     accepts gzip leaves gzip-encoded slice by slice (`_gzips`), with no `Content-Length`. Any
-    other file leaves with its `Content-Length`. The file lives in the body's generator alone, and the
+    other file leaves with its `Content-Length`. The file is in the body's generator alone, and the
     reservation is given back as the file is freed: when the send ends, whether it completed,
     failed or the client left, and a response never sent gives it back once it is freed.
 
@@ -848,7 +848,7 @@ class _HeldFileResponse(StreamingResponse):
                 waiting.reschedule(loop.time())
 
         def cut_off() -> None:
-            # The swap's thread calls this; a loop that closed has ended the send already.
+            # The swap's thread calls this. A loop that closed has ended the send already.
             with contextlib.suppress(RuntimeError):
                 loop.call_soon_threadsafe(cut_now)
 

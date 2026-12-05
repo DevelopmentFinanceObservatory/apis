@@ -1,4 +1,4 @@
-"""`LiveFrameStore` resolves frames from dataset snapshots and digest-verified artifacts.
+"""`LiveFrameStore` resolves frames from dataset snapshots and digest-verified artefacts.
 It resolves best-effort labels for frames.
 
 A published `ops_` frame's version stores only its lineage, so `load()` adds a citation as
@@ -6,13 +6,13 @@ A published `ops_` frame's version stores only its lineage, so `load()` adds a c
 derived manifest cites it, its roots' citations merged (`datasets_api.derived.recipe_citation`),
 and those are filled as a dataset version's stored citation is. A frame with no recipe, or
 whose roots cite nothing, is cited with the sources its `provenance` column names, read from
-the graph. That read covers the first 300 distinct refs in row order; later refs are cited by
+the graph. That read covers the first 300 distinct refs in row order. Later refs are cited by
 their ref alone. A dataset version's stored citation is served with its empty documentation and licence fields
 filled from a live read of the sources with an empty field
 (`datasets_api.manifest.citation_healed_from`), as a Datasets bundle cites it; a stored
-citation with every field set reads nothing. A frame that holds a description record reads
+citation with every field set reads nothing. A frame that has a description record reads
 every cited source, since its card words what each source's document says. Either citation
-read documents each source it reads, one read per load, and the frame carries what each
+read documents each source it reads, one read per load, and the frame includes what each
 source's document says, its publisher, last download and next release, as
 `ResolvedFrame.source_documents`.
 
@@ -30,93 +30,92 @@ both, so a card's vocabulary revision names the read its labels came from. A cac
 words, its labels, its anchor's left-out labels, its citation and its source documents, are
 read again from its cached bytes once the graph generation or the bound catalogue build moves
 past those stamps, or once they are older than that generation's graph cache lifetime (a day
-for a known generation, an hour for an unknown one), as the graph client's own caches expire.
+for a known generation, an hour for an unknown one), as the graph client's caches expire.
 A load that re-reads them stamps the frame afresh. A re-read whose label, left-out label or
 citation read fails keeps the cached words and their stamps and is tried again once
-`_RECHECK` has passed, so no card is composed from fallbacks where good words were held; a
-load in between that retries only a citation or a record keeps that wait. A card revision
+`_RECHECK` has passed. Cards keep the cached wording in the meantime, even if an
+intervening load retries a citation or a record. A card revision
 already issued keeps the description it was issued with.
 
 With a `recipe_reader`, `load()` reads a published `ops_` frame's recipe and attaches its
-replay key as `ResolvedFrame.replay_key` and its `anchor` as `ResolvedFrame.anchor`: the period "latest" names on that frame, and the series its
-rule left out. A left-out series is absent from the derived frame, so its label is built here
-from its coordinates as a series label is, through the same graph and family reads as the
-frame's own refs, with the raw ref where they hold no name. A recipe that states a label keeps
-it. Stored coordinates that name no series are labelled by their raw content, so no stored
+replay key as `ResolvedFrame.replay_key` and its `anchor` as `ResolvedFrame.anchor`: the period "latest" identifies for that frame and the observation groups the rule
+left out. A left-out observation group is absent from the derived frame, so its label is built here
+from its coordinates as an observation group label is, through the same graph and family reads as the
+frame's refs, with the raw ref where they have no name. A recipe that states a label keeps
+it. Stored coordinates that name no observation groups are labelled by their raw content, so no stored
 recipe fails a load. A frame with no recipe, or a recipe with a null anchor, loads with no anchor.
 
 With a `description_reader`, `load()` reads the version's description record and attaches it as
 `ResolvedFrame.description_record`. A version with no record yet loads with none, and a load
 `_RECHECK` (a minute) or more later reads the record again, as it does for a
-computed version's record holding `steps: null`, which a later publish fills. A failed record
+computed version's record with `steps: null`, which a later publish fills. A failed record
 read raises `DatasetsStoreUnavailable`, as a failed version read does, so no frame loads
-without the record its version holds. A stored record that fails validation is logged as an
+without the record its version has. A stored record that fails validation is logged as an
 error, and its frame loads and is cached with none.
 
-A computed version's record names the versions it was computed from. The load that reads the
+A computed version's record identifies the versions it was computed from. The load that reads the
 record reads theirs too, in one batched read (`DescriptionReader.read_descriptions`), and
-attaches them as `ResolvedFrame.input_records`, so a card names each input by its title. The
+attaches them as `ResolvedFrame.input_records`, so a card identifies each input by its title. The
 refs each input's title names (`datasets_api.description_record.title_named`) join the frame's
 label read under their bare dcids, within the label read's cap. An input with no record yet
-is left out, and an input record holding `steps: null` is held, and either leaves the frame's
+is left out, and an input record with `steps: null` is stored, and either leaves the frame's
 record not final, so a later load reads the inputs again. A
 failed input read raises as a failed record read does.
 
 The other refs a card's description of the version labels, such as the variables a step summed
 or chose between (`datasets_api.description_record.graph_named_refs`, without dimension
-values), are read in a label read of their own, beside the frame's, in step order and under
-their own cap (`_DESCRIPTION_LABEL_CAP`), and stop at a share of the load's time
+values), are read in a separate label read, beside the frame's, in step order and under
+their cap (`_DESCRIPTION_LABEL_CAP`), and stop at a share of the load's time
 (`_DESCRIPTION_READ_SHARE`) of the time left when the read starts, so the reads after them keep
 theirs. A failure or deadline in that read, or an answer that leaves refs unread past its probe
-budget, costs only the refs it left unread: the frame keeps its own labels and is cached, a load
+budget, costs only the refs it left unread: the frame keeps its labels and is cached, a load
 once `_RECHECK` has passed reads only those refs again and names the computed variables afresh
-from them, and a refresh keeps the labels the cached frame held for those refs alone. A ref the
+from them, and a refresh keeps the labels the cached frame had for those refs alone. A ref the
 read confirms the graph names nothing for is final: it is not read again, and loses any label a
 refresh kept for it. A card words a ref no read labelled with the label its record kept at
 mint.
 
-A version's warnings carry by ref the entities, group members, series and provenances they
-count: the bound entities and members that served nothing, the entities a conversion left out,
-and the series and provenances the registry withheld. A stored warning's message may name
+A version's warnings identify the bound entities and group members with no data,
+the entities omitted during conversion, and the observation groups and provenances
+the registry withheld. A stored warning's message may name
 none of them (`assembler.mint.warned_refs`, `assembler.mint.warned_provenance_refs`). The
-entities, members and series hold no row, so their refs join the frame's label read ahead of
-its own refs. A provenance is named as a source citation names it (`read_source_citations`):
-its catalogue row, else its parent Dataset's name, else its own. A card names them all by
+entities, members and observation groups have no row, so their refs join the frame's label read ahead of
+its refs. A provenance is named as a source citation names it (`read_source_citations`):
+use its catalogue row, its parent Dataset's name or the provenance's name, in that order. A card names them all by
 label.
 
-A decoded `stat_var_<code_system>` column holds code dcids (`datasets_api.decode`). Each is
+A decoded `stat_var_<code_system>` column has code dcids (`datasets_api.decode`). Each is
 labelled from the code index (`_code_labels`), with no graph read and outside the label read's
-caps, so a series split by a breakdown is named by the code's label.
+caps, so an observation group split by a breakdown is named by the code's label.
 
 A frame's continuation (`ResolvedFrame.continuation`, `assembler.frame_view.frame_continuation`)
 comes from its stored version alone: a dataset version's `trace.continuations`, or the
 `continuations` a computed version stored when it was published, inherited from the versions it
-was computed from, so a derived frame over a series its source's estimates continue groups
-those rows into one series, as the root does, from its first load. Description records arriving
+was computed from, so a derived frame over an observation group its source's estimates continue groups
+those rows into one observation group, as the root does, from its first load. Description records arriving
 later do not change it. A computed version published without steps stores the continuations its
 lineage gives, and the publish that fills its steps replaces them with those its retrieved
-versions give; its record holds `steps: null` until then, so a cached frame of it is read again
+versions give; its record has `steps: null` until then, so a cached frame of it is read again
 at most once per `_RECHECK`, and a load that finds the stored continuations changed computes the
-structural view again. A computed version recorded before versions stored continuations holds
-them as unknown (`continuations: null`, `assembler.frame_view.continuation_known`) until the
+structural view again. A computed version published before continuation storage marks them unknown (`continuations: null`, `assembler.frame_view.continuation_known`) until the
 `backfill-descriptions` task fills them; it loads ungrouped meanwhile, and its cached frame is not
 final, so it is read again at most once per `_RECHECK` and groups once the backfill lands.
 
-A computed version's rows sit under variables the graph does not hold, which its record names
+A computed version's rows sit under variables the graph does not have, which its record names
 (`_computed_labels`). A step that writes a new variable names it in `stat_var`, and the variable
 takes the name of that step's output (`description.steps_text.step_output_names`), each input
 named by its title (`description.compose.version_title`) as the card's description names it. A
 variable no step names takes the name `description.steps_text.composed_names` words from the
 record's `computed.composed` entry, a body stored before steps named their variables. A
 version with no record, before the backfill describes it or after its publish could not,
-words the composed variables its stored lineage holds (`composed_stat_vars`) the same way. A
+words the composed variables in its stored lineage (`composed_stat_vars`) the same way. A
 variable named by neither keeps its ref. The graph read leaves out the variables the record
 names and reads the variables of composed entries' sides first, so the entries' sides are
 labelled in the same read. A record that arrives or changes after the first load re-reads all
 the frame's labels as the first load reads them, under a fresh generation stamp. That load
 re-reads the frame's other words too, so a record arriving on a frame cached without one
 widens its citation read to every cited source. When its label read fails, the new record is
-cached with its names over the labels the frame held, under the old stamps, and both the
+cached with its names over the labels the frame had, under the old stamps, and both the
 record and the words are read again once `_RECHECK` has passed. A name of two sides keeps both
 sides and the word between them within `LABEL_MAX` characters
 (`assembler.limits.joined_label`), and each name is capitalised and cut to `LABEL_MAX`
@@ -124,12 +123,12 @@ characters.
 
 `load()` reads a version's stored frame (`datasets_api.render.servable_frame_location`): its
 canonical frame, Parquet, built into the parsed frame1 document the assembler reads
-(`materialise.formats.canonical_frame_document`), or for a version holding only a frame1
+(`materialise.formats.canonical_frame_document`), or for a version with only a frame1
 document, that document. Distinct cells of the built document are shared objects, so a
 250,000-row frame costs far less resident memory than a parsed frame1 document. A canonical
 frame of more rows than `PUBLISH_MAX_ROWS` (250,000) refuses `missing_rendering`. A dataset
 version, whose facts record `coverage.rows`, refuses on that count before its object is
-fetched, which bounds the bytes and the document one load holds. A published `ops_` frame,
+fetched, which bounds the bytes and documents in one load. A published `ops_` frame,
 whose lineage records no count, is fetched whole and refuses on its Parquet footer's count
 before its rows are decoded, which bounds the document; the publish door bounds its rows at
 the write.
@@ -144,9 +143,9 @@ load once `_RECHECK` has passed re-runs only the citation read, until one comple
 failing read costs at most one read a minute and never refetches the frame bytes. A cached
 frame without a final description record is read the same way, at most once
 per `_RECHECK`: a load that late reads only the record, and the labels it names,
-until the record is final. One load at a time refreshes a cached frame; a load that finds it
-refreshing waits for that load and serves what it cached, or, once its own deadline passes,
-the words the cache holds. A load caches its result only over the entry it read, so it never
+until the record is final. One load at a time refreshes a cached frame. A load that finds it
+refreshing waits for that load and serves what it cached, or, once its deadline passes,
+the words the cache has. A load caches its result only over the entry it read, so it never
 replaces a newer entry another load cached meanwhile. `load()` re-checks revocation and working-tier servability on every
 call, cache hit or not, so a later takedown refuses the next load.
 
@@ -154,16 +153,16 @@ call, cache hit or not, so a later takedown refuses the next load.
 on every load from the version record and the files linked under it, the read the revocation
 check makes (`datasets_api.recorded_rendering.rendering_of`, as `StoredRendering.to_record`), since
 a later fetch can link a file of another rendering under the same version. A version whose
-records do not say has none. A derived frame has none: its recipe row in the recipe store holds
+records do not say has none. A derived frame has none: its recipe row in the recipe store has
 its identity, which the render routes read there (`presentation_api.doors.render`).
 
-`pin()` records a presentation reference and promotes working artifacts to pinned. A derived
+`pin()` records a presentation reference and promotes working artefacts to pinned. A derived
 frame pins with the root versions its recipe names, and theirs in turn, by the rule
-`LiveFrameStore.pin` states: the frame itself must pin, and each root pins while it is held. A
+`LiveFrameStore.pin` states: the frame itself must pin, and each root pins while it is still available. A
 derived frame with no recipe that a reference already names pins alone, and once a recipe
 is written for it a pin names the roots again (`LiveFrameStore._recipe_roots`).
 Each new pinned copy, the frame's or a root's, is admitted by
-`datasets_api.retention_admission.copy_to_pinned` against the store's allowance ledger, and a
+`datasets_api.retention_admission.copy_to_pinned` against the store's limit ledger, and a
 copy skipped because its frame is pinned already spends nothing.
 """
 
@@ -382,9 +381,9 @@ class _ProbeSlots:
     @contextmanager
     def budget(self) -> Generator[int]:
         """The `individual_probe_budget` a read takes: the free slots divided among
-        `_GRAPH_BACKENDS`, reserved for the block. 0 when too few are free, which sends no
-        group retry and no probe, so the read leaves every dcid answered empty unread and
-        fails (`LiveFrameStore._described_labels`)."""
+        `_GRAPH_BACKENDS`, reserved for the block. If the result is zero, skip group
+        retries and individual probes. The read fails with every empty dcid marked
+        unread (`LiveFrameStore._described_labels`)."""
         with self._lock:
             budget = self._free // _GRAPH_BACKENDS
             self._free -= budget * _GRAPH_BACKENDS
@@ -480,7 +479,7 @@ class DescriptionReader(Protocol):
     """Reads versions' description records (`datasets_api.description_store`)."""
 
     def read_description(self, *, id: str, content_version: str) -> DescriptionRecord | None:
-        """Return the version's record, or `None` when it holds none.
+        """Return the version's record, or `None` when it has none.
 
         Raises:
             DatasetsStoreUnavailable: The store could not be read.
@@ -490,8 +489,8 @@ class DescriptionReader(Protocol):
     def read_descriptions(
         self, *, versions: Sequence[tuple[str, str]]
     ) -> dict[tuple[str, str], DescriptionRecord]:
-        """Return the records `versions` hold, by `(id, content_version)`, in one read,
-        leaving out a version that holds none.
+        """Return the records `versions` have, by `(id, content_version)`, in one read,
+        leaving out a version that has none.
 
         Raises:
             DatasetsStoreUnavailable: The store could not be read.
@@ -527,7 +526,7 @@ def drawable_frame(stored: ServableVersion, *, now: datetime.datetime) -> Stored
     Raises:
         FrameUnavailable: `expired` when no location of the version is servable, as for a
             version whose working links aged out, and `missing_rendering` when no servable
-            location holds a canonical frame or a frame1 document.
+            location has a canonical frame or a frame1 document.
     """
     version = stored.version
     if not stored.servable:
@@ -563,7 +562,7 @@ def _revoked(*, spec_id: str, content_version: str, reason: str | None) -> Frame
 def _io_failure(
     *, action: str, digest: str, exc: Exception, retry_after_s: float | None = None
 ) -> FrameUnavailable:
-    """Build a retryable I/O refusal that carries only the exception class."""
+    """Build a retryable I/O refusal that includes only the exception class."""
     return FrameUnavailable(
         reason="io",
         detail=f"{action} artifact_digest {digest!r} raised {type(exc).__name__}",
@@ -634,7 +633,7 @@ def _structural_view(
 def _decode_frame(
     data: bytes, *, location: StoredArtifactLocation, max_rows: int
 ) -> tuple[Mapping[str, object], int]:
-    """The frame1 document `data` holds and the bytes the cache counts for it, `_document_bytes`
+    """The frame1 document `data` has and the bytes the cache counts for it, `_document_bytes`
     of its rows and columns. Both stored forms read into a canonical frame table and build the
     document from it through `canonical_frame_document`, so their cells are shared alike: a
     canonical frame refused past `max_rows` on its Parquet footer (`frame_refusal`) before any
@@ -692,8 +691,8 @@ def frame_refusal(
     reference gate share. The defaults are the bounds the load runs with in production.
 
     A frame1 document is refused when `size_bytes`, its recorded size, passes
-    `frame1_max_bytes`, and holds no row bound. A canonical frame is refused when it holds more
-    than `max_rows` rows: by `rows`, a count its version records or the caller holds, or else by
+    `frame1_max_bytes`, and has no row bound. A canonical frame is refused when it has more
+    than `max_rows` rows: by `rows`, a count its version records or the caller has, or else by
     the count the Parquet footer of `data`, its bytes, states, read before any row is decoded.
     Its size does not bound it.
 
@@ -757,7 +756,7 @@ def _document_bytes(*, rows: int, columns: int) -> int:
 def _provenance_cells(
     *, columns: Sequence[str], rows: Sequence[Sequence[object]]
 ) -> frozenset[str]:
-    """The provenance dcids the `provenance` column of `rows` holds."""
+    """The provenance dcids the `provenance` column of `rows` has."""
     if PROVENANCE_COLUMN not in columns:
         return frozenset()
     index = columns.index(PROVENANCE_COLUMN)
@@ -765,8 +764,8 @@ def _provenance_cells(
 
 
 # The `provenance` column is labelled like stat_var and entity refs. measurementMethod keeps raw
-# refs. Unit dcid refs are labelled under their own cap. Converted units need no label. A
-# composed unit is labelled side by side, a string side as a unit ref and a StatVar side as a
+# refs. Unit dcid refs are labelled under their cap. Converted units do not need any label. A
+# composed unit is labelled side by side, a string side as a unit ref and a `StatVar` side as a
 # stat_var ref.
 def _capped_refs(
     *,
@@ -779,7 +778,7 @@ def _capped_refs(
     """The refs to label in `rows`, each mapped to the bare dcid a graph read takes: stat_var,
     entity, and provenance refs up to `_LABEL_RESOLUTION_CAP`, then unit dcid refs up to
     `_UNIT_LABEL_CAP`, each in row order. `leading_refs`, then the bare dcids in `worded`,
-    then a composed unit's StatVar sides, count under the first cap ahead of the columns' own
+    then a composed unit's `StatVar` sides, count under the first cap ahead of the columns'
     refs, and a composed unit's string sides as unit refs. A ref in `named` is left out."""
     index_by_column = {column: position for position, column in enumerate(columns)}
     facets = facet_dimension_names()
@@ -800,8 +799,8 @@ def _capped_refs(
 
     # Keep frame refs as label keys. Graph calls use bare stat_var dcids. The sides of a
     # composed variable, the refs inputs' titles and steps' names word and the sides of a
-    # composed unit come first, since each labels the whole card and frames hold few of them.
-    # A bare dcid is its own key and strips to itself.
+    # composed unit come first, since each labels the whole card and frames have few of them.
+    # A bare dcid is its key and strips to itself.
     leading = [*leading_refs, *worded]
     leading += [
         cast("Mapping[str, str]", part)["stat_var"]
@@ -835,7 +834,7 @@ def _named_by_arcs(
     arcs_by_bare: Mapping[str, Mapping[str, Sequence[str]] | None],
     bare_to_refs: Mapping[str, Sequence[str]],
 ) -> dict[str, str]:
-    """Each ref of `bare_to_refs` labelled by the `name` arcs its bare dcid holds in
+    """Each ref of `bare_to_refs` labelled by the `name` arcs of its bare dcid in
     `arcs_by_bare` (`label_or_self_name`). A dcid with no name labels none of its refs."""
     labels: dict[str, str] = {}
     for bare, arcs in arcs_by_bare.items():
@@ -851,8 +850,8 @@ def _described_refs(
     described: Sequence[str], *, read: Collection[str], named: Collection[str]
 ) -> tuple[str, ...]:
     """The bare dcids of `described` the description label read takes, in their order, up to
-    `_DESCRIPTION_LABEL_CAP`: each once, less those the frame's own read takes (`read`) and
-    those `named` holds bare or as a `dcid:` ref."""
+    `_DESCRIPTION_LABEL_CAP`: each once, less those the frame's read takes (`read`) and
+    those present in `named`, either bare or as a `dcid:` ref."""
     kept = dict.fromkeys(
         ref
         for ref in described
@@ -870,7 +869,7 @@ def _description_deadline(deadline: float) -> float:
 
 
 def _axis_positions(*, columns: Sequence[str], rows: Sequence[Sequence[object]]) -> dict[int, str]:
-    """The position of each decoded `stat_var_<code_system>` column of `rows` that holds a code
+    """The position of each decoded `stat_var_<code_system>` column of `rows` that has a code
     cell, mapped to its code system. Empty for a frame with no breakdown cell to label, which
     then reads no code index."""
     return {
@@ -888,9 +887,9 @@ def _code_labels(
     index: Callable[[], CodeIndex],
 ) -> dict[str, str]:
     """The code index's label of each code dcid a decoded `stat_var_<code_system>` column of
-    `rows` holds (`datasets_api.decode`), the label the long layout's `<code_system>_label`
+    `rows` has (`datasets_api.decode`), the label the long layout's `<code_system>_label`
     writes. A breakdown cell is named so with no graph read and outside the label read's caps.
-    `index` is called only when some such column holds a code cell."""
+    `index` is called only when some such column has a code cell."""
     axes = _axis_positions(columns=columns, rows=rows)
     if not axes:
         return {}
@@ -913,8 +912,8 @@ def _overlapping_under(
     doc: Mapping[str, object], *, index: Callable[[], CodeIndex]
 ) -> frozenset[str]:
     """The overlap policy a card counts the frame `doc`'s reporting organisations under
-    (`reporter_counts.overlapping_reporters`), none for a frame holding no reporter column.
-    `index` is called only for a frame holding one."""
+    (`reporter_counts.overlapping_reporters`), none for a frame with no reporter column.
+    `index` is called only for a frame with one."""
     if REPORTING_ORGANISATION_COLUMN not in cast("Sequence[str]", doc["columns"]):
         return frozenset()
     return overlapping_reporters(index())
@@ -926,10 +925,10 @@ def _codes_by_label(
     rows: Sequence[Sequence[object]],
     index: Callable[[], CodeIndex],
 ) -> dict[str, dict[str, str]]:
-    """For each decoded `stat_var_<code_system>` column of `rows`, each code dcid it holds by
-    the code's label, for the labels no other code of the code system carries
-    (`ResolvedFrame.codes_by_label`). A frame whose cells hold labels holds these, each naming
-    one code. `index` is called only when some such column holds a code cell."""
+    """For each decoded `stat_var_<code_system>` column of `rows`, each code dcid in that column by
+    the code's label, for the labels no other code of the code system includes
+    (`ResolvedFrame.codes_by_label`). A frame whose cells have labels has these, each naming
+    one code. `index` is called only when some such column has a code cell."""
     axes = _axis_positions(columns=columns, rows=rows)
     if not axes:
         return {}
@@ -958,7 +957,7 @@ def _composed(
     record: DescriptionRecord | None, *, stored: StoredVersion
 ) -> Sequence[ComposedVariable]:
     """The composed variables of a computed version: its record's `computed.composed` entries,
-    or for a version with no record, those its stored lineage holds as `composed_stat_vars`
+    or for a version with no record, those in the stored lineage under `composed_stat_vars`
     (`datasets_api.description_record.composed_variables`), which a record is built from. A
     stored list that does not read as composed variables is logged and names none, so no
     stored lineage fails a load."""
@@ -979,8 +978,8 @@ def _composed(
 
 
 def _settled(record: DescriptionRecord) -> bool:
-    """Whether `record` holds every member Datasets fills after the write. A computed record
-    holding `steps: null` does not, since a later publish fills its steps
+    """Whether `record` has every member Datasets fills after the write. A computed record
+    with `steps: null` does not, since a later publish fills its steps
     (`datasets_api.version_descriptions.PublishDescriber.settle`)."""
     return record.computed is None or record.steps is not None
 
@@ -1057,8 +1056,8 @@ def _dataset_rendering(
 
 
 def _left_out_label(coordinates: Mapping[str, str], *, labels: Mapping[str, str]) -> str:
-    """A left-out series' label, as `assembler.bind.series_label` builds a series label.
-    Coordinates that hold neither `stat_var` nor an entity role are labelled by their raw
+    """An omitted observation group's label, built as in `assembler.bind.series_label`.
+    Coordinates that have neither `stat_var` nor an entity role are labelled by their raw
     content, so a stored recipe never fails its frame's load."""
     columns = tuple(coordinates)
     if STAT_VAR_COLUMN in coordinates or role_columns(columns=columns):
@@ -1074,17 +1073,17 @@ class _CachedFrame:
     that failed, or whose documentation read failed, is retried once `_RECHECK` has passed, and
     the frame serves the citation that read left in between. The anchor of a derived frame is final
     once its recipe has been read, and that of any other frame always. The description record
-    is final once a read finds it holding every member Datasets fills later
+    is final once a read finds every member Datasets fills later
     (`_description_records`), and always for a store with no description reader. No load reads
-    a final record again (`None`); a load reads one that is not final once
+    a final record again (`None`). A load reads one that is not final once
     `_RECHECK` has passed since its last read. The frame's words are its labels,
     its anchor's left-out labels, its citation and its source documents, all read from the
     graph and the origin catalogue under the frame's stamps (`LiveFrameStore._words_stale`).
     `words_retry_at` is when a load next tries to refresh stale words whose last refresh
-    failed, `None` when none has. `unread_described` holds the refs a card's description labels
-    that the last description label read left unread (`LiveFrameStore._read_described`), and
-    `ref_labels` the frame's labels before its computed variables were named from them, held
-    while any is unread; a load from `described_retry_at` on reads only those refs again,
+    failed, `None` when none has. `unread_described` has the refs a card's description labels
+    that the last description label read left unread (`LiveFrameStore._read_described`).
+    While any ref is unread, `ref_labels` keeps the labels from before the computed
+    variables were named. A load from `described_retry_at` on reads only those refs again,
     under the frame's stamps, and names the computed variables afresh. A failed refresh puts
     the retry off with the words', so words gone stale on a moved graph generation or
     catalogue build are always refreshed whole first (`LiveFrameStore._words_stale`)."""
@@ -1118,7 +1117,7 @@ class _Words:
     """A frame's labels as `LiveFrameStore._resolve_labels` reads them: every label, the ref
     labels the computed variables' names were worded from, the World Development Indicators
     descriptions, whether the frame's reads succeeded, and the refs a card's description labels
-    that their own read left unread."""
+    that their read left unread."""
 
     labels: dict[str, str]
     ref_labels: dict[str, str]
@@ -1129,8 +1128,8 @@ class _Words:
 
 class LiveFrameStore:
     """`graph` supplies entity/provenance labels, and `None` disables them. `spec_reader`
-    supplies family labels and the served id a frame ref's revocation check covers; `None`
-    disables those labels and narrows the check to the ref's own id. Every other dependency is
+    supplies family labels and the served id a frame ref's revocation check covers. `None`
+    disables those labels and narrows the check to the ref's id. Every other dependency is
     required.
     `recipe_reader` supplies a derived frame's rolling anchor, and `None` loads every frame
     without one. `description_reader` supplies each version's description record, and `None`
@@ -1141,7 +1140,7 @@ class LiveFrameStore:
     indexes the request reads (`get_index`, `get_measure_index`), which can change between
     requests. `now` supplies the clock for expiry checks and reference timestamps.
     `read_budget_seconds` bounds the graph reads of one `load()` from its start, as the module
-    docstring describes, for a caller that sets no door deadline. `frame_max_rows` bounds the
+    docstring describes, for a caller that does not set any door deadline. `frame_max_rows` bounds the
     rows of a canonical frame `load()` decodes, since the whole frame is built in memory. A
     larger frame refuses `missing_rendering`, before its object is fetched when the version's
     facts record its row count. `frame1_max_bytes` is Datasets' `frame1_decode_max_bytes`
@@ -1224,7 +1223,7 @@ class LiveFrameStore:
             rendering=rendering,
         )
         # A file of another rendering linked under the version since the frame was cached. The
-        # frame loaded afresh carries `rendering`, so the usual load returns the cached frame
+        # frame loaded afresh includes `rendering`, so the usual load returns the cached frame
         # itself and copies it only after such a link.
         return frame if frame.rendering == rendering else replace(frame, rendering=rendering)
 
@@ -1237,8 +1236,8 @@ class LiveFrameStore:
         deadline: float,
         rendering: Mapping[str, object] | None = None,
     ) -> ResolvedFrame:
-        """`_cached_or_resolved_frame`, its manifest holding the `incomplete_after` `stored`
-        holds (`_with_stored_record`)."""
+        """Return `_cached_or_resolved_frame` with the stored `incomplete_after` in its
+        manifest (`_with_stored_record`)."""
         frame = self._cached_or_resolved_frame(
             frame_ref, stored=stored, canonical=canonical, deadline=deadline, rendering=rendering
         )
@@ -1253,10 +1252,10 @@ class LiveFrameStore:
         load reads, and on the way out the reporter verdict its manifest serves
         (`_served_record`). A later mint of a dataset version replaces the first
         (`datasets_api.version_store`), so a cached frame takes it on its next load, as it takes
-        a version's changed continuations, and the cache keeps the frame that holds it. The
+        a version's changed continuations, and the cache keeps the frame that has it. The
         cache keeps the stored description record, so a recheck compares stored with stored,
         and every load states the verdict afresh: a backfill rewrites a dataset version's
-        warnings and a run a computed version's run warning row. Neither reads a frame; a
+        warnings and a run a computed version's run warning row. Neither reads a frame. A
         computed version's verdict reads its recipe and run warning rows in one store read."""
         held = stored.facts.incomplete_after
         record = None if held is None else [dict(entry) for entry in held]
@@ -1288,7 +1287,7 @@ class LiveFrameStore:
         rendering: Mapping[str, object] | None = None,
     ) -> ResolvedFrame:
         """The cached frame while it is fresh, else the frame `_resolve` loads or refreshes,
-        a frame loaded afresh carrying `rendering`."""
+        a frame loaded afresh with `rendering`."""
         cache_key = (frame_ref.spec_id, frame_ref.content_version)
         cached = self._cache_get(cache_key)
         if cached is None:
@@ -1305,7 +1304,7 @@ class LiveFrameStore:
         with self._refresh_turn(cache_key, deadline=deadline) as turn:
             if not turn:
                 # Another load's refresh of this frame outlasted this load's budget, so this
-                # load serves the words the cache holds, as a failed refresh does.
+                # load serves the words the cache has, as a failed refresh does.
                 return cached.resolved
             # A load that waited takes the entry the refresh before it left.
             cached = self._cache_get(cache_key)
@@ -1333,7 +1332,7 @@ class LiveFrameStore:
     @contextmanager
     def _refresh_turn(self, cache_key: tuple[str, str], *, deadline: float) -> Generator[bool]:
         """Run one refresh of a cached frame at a time: wait until no other load refreshes the
-        frame under `cache_key`, then hold the turn for the body. Yields `False`, holding no
+        frame under `cache_key`, then have the turn for the body. Yields `False`, with no
         turn, when the wait reaches the monotonic `deadline` first."""
         with self._refresh_ended:
             turn = self._refresh_ended.wait_for(
@@ -1387,9 +1386,9 @@ class LiveFrameStore:
         deadline: float,
         rendering: Mapping[str, object] | None,
     ) -> ResolvedFrame:
-        """Load the frame afresh when `cached` is `None`, or refresh what `cached` holds that is
-        due, and cache the result in place of `cached` if the cache still holds it. A frame
-        loaded afresh carries `rendering`."""
+        """Load the frame afresh when `cached` is `None`, or refresh what `cached` has that is
+        due, and cache the result in place of `cached` if the cache still has it. A frame
+        loaded afresh includes `rendering`."""
         cache_key = (frame_ref.spec_id, frame_ref.content_version)
         now = self._now()
         document = version_document(stored)
@@ -1502,7 +1501,7 @@ class LiveFrameStore:
                 unread, ref_labels, described_read = words.unread, words.ref_labels, True
                 if record_changed and not labels_resolved:
                     # The new record's names stand, over the cached labels of the refs the
-                    # failed read left unlabelled; the cached stamps keep the words due.
+                    # failed read left unlabelled. The cached stamps keep the words due.
                     labels = {**frame.labels, **labels}
                     descriptions = {**frame.descriptions, **descriptions}
                     graph_generation, catalogue_build = (
@@ -1571,7 +1570,7 @@ class LiveFrameStore:
             and not (labels_resolved and citation_retry_at is None)
         ):
             # A failed refresh of stale words keeps the cached words and their stamps, so no
-            # card is composed from fallbacks where good words were held, and tries again once
+            # card falls back where it already has a label, and tries again once
             # `_RECHECK` has passed.
             self._cache_put(
                 cache_key,
@@ -1623,7 +1622,7 @@ class LiveFrameStore:
 
     def _words_stale(self, cached: _CachedFrame, *, now: datetime.datetime) -> bool:
         """Whether a load at `now` reads the cached frame's words again, as the graph client's
-        caches decide for their own entries: once the graph generation or the bound catalogue
+        caches decide for their entries: once the graph generation or the bound catalogue
         build differs from the one they were read under (`_read_under`, read without I/O), or
         once they are older than that generation's cache lifetime
         (`graph_generation.stamp.GenerationStamp.max_age_s`: a day for a known generation, an
@@ -1659,7 +1658,7 @@ class LiveFrameStore:
 
         A failed read raises `DatasetsStoreUnavailable`, which the doors answer as a retryable
         503, as they answer the version read every load makes from the same store. A frame
-        loaded without the record it holds would mint a card with no description and its
+        loaded without its stored record would mint a card with no description and its
         computed variables named by ref, and the card keeps both.
 
         Raises:
@@ -1692,7 +1691,7 @@ class LiveFrameStore:
         record lists them, read in one batch, and whether that answer is final. An input
         without an id is left out, finally. An input with no record yet is left out, not final,
         since the backfill (`datasets_api.maintenance.run_backfill_descriptions`) can write one
-        later. An input record that is not settled (`_settled`) is held, not final, since a
+        later. An input record that is not settled (`_settled`) is kept for now, since a
         later publish fills its steps. A stored input record that fails validation is logged as an error and leaves
         none, finally. A failed read raises `DatasetsStoreUnavailable`."""
         versions = input_versions(record)
@@ -1720,7 +1719,7 @@ class LiveFrameStore:
 
         A frame that is not derived, and any frame of a store with no recipe reader, has no
         recipe and no anchor, finally. A derived frame with no recipe has none yet, since a recipe can be
-        written after the frame is published. Each left-out series is labelled from its
+        written after the frame is published. Each left-out observation group is labelled from its
         coordinates (`_left_out_label`), over the frame's labels plus one `_label_refs` read of
         the refs the frame does not label. A label the recipe states is kept."""
         spec_id = frame.frame_ref.spec_id
@@ -1774,9 +1773,9 @@ class LiveFrameStore:
         Any other derived frame cites its provenance refs from the graph. A root frame's stored
         citation has its empty fields filled
         (`datasets_api.manifest.citation_healed_from`) from a read of its distinct sources with
-        an empty `HEALED_FIELDS` member, or of all its distinct sources when the frame holds a
+        an empty `HEALED_FIELDS` member, or of all its distinct sources when the frame has a
         description record, whose card words what each source's document says. The read
-        covers the first `_CITATION_READ_CAP` of those; a source beyond the cap stands as
+        covers the first `_CITATION_READ_CAP` of those. A source beyond the cap stands as
         stored and documents nothing. A root frame with no source to read reads nothing. With no
         graph, or no stored citation on a root frame, the stored manifest stands, documents
         nothing and is complete."""
@@ -1837,11 +1836,11 @@ class LiveFrameStore:
 
         Each frame or root not pinned yet is copied through
         `retention_admission.copy_to_pinned`, spending the pin budget and, for an open `caller`,
-        the open callers' budget and its `pin` allowance. A spent budget or allowance refuses
+        the open callers' budget and its `pin` limit. A spent budget or limit refuses
         the call at the copy it stops, and the copies made before it stand with their units.
 
         The frame `frame_ref` names is what the card draws, so it must pin or the call refuses.
-        Its roots pin so the data it was computed from stays fetchable, and the frame is held
+        Its roots pin so the data it was computed from stays fetchable, and the frame is stored
         without them. The recipes are read first, so a refusal over them pins nothing. A
         derived frame, or a derived root, whose recipe is not written yet refuses
         `recipe_pending`, since the recipe a publish writes after its frame, or a later recipe
@@ -1849,7 +1848,7 @@ class LiveFrameStore:
         already names pins with no roots (`_recipe_roots`). A store with no recipe reader, and
         a recipe root that names no dataset version, refuse `recipe_unreadable`, a server
         fault no retry clears (`presentation_api.refusals`). Then the frame pins,
-        and a refusal there pins nothing either. Then each root pins while it is still held: a
+        and a refusal there pins nothing either. Then each root pins while it is still available: a
         root that aged out of the working tier, was revoked, or cannot be read is left unpinned
         and logged. A root whose pin fails transiently (`TRANSIENT_FRAME_REASONS`) raises it, and
         a retry pins what is left.
@@ -1859,9 +1858,9 @@ class LiveFrameStore:
                 root's pin failed transiently.
             PinBudgetExhausted: The day's pin budget is spent.
             OpenPinBudgetExhausted: The open callers' pin budget is spent.
-            PinUnitHeld: A claim holds the last unit of a limit.
+            PinUnitHeld: A claim has the last unit of a limit.
             CopyClaimUnsettled: The copy ran out of lease before it began.
-            AllowanceExhausted: `caller`'s `pin` allowance is spent.
+            AllowanceExhausted: `caller`'s `pin` limit is spent.
         """
         roots = self._root_closure(frame_ref)
         changed = self._pin_frame(frame_ref, component_id=component_id, caller=caller)
@@ -2035,7 +2034,7 @@ class LiveFrameStore:
         return write.changed
 
     def release_pin(self, *, frame_ref: FrameRef, component_id: str) -> None:
-        """Remove this component's reference after resolving the artifact digest. The pinned
+        """Remove this component's reference after resolving the artefact digest. The pinned
         copy stays available for other references or inventory sweeps.
         """
         _, canonical = self._resolve_canonical_location(frame_ref)
@@ -2156,9 +2155,9 @@ class LiveFrameStore:
         in row order, a declared composite's cited by its component tables
         (`code_index.composites.provenance_datasets`) as a version of it is, shaped as a dataset
         version manifest's `citation`, each source with its documentation and the text written
-        for the `retrieved` date; what each source's document says; and whether every read
+        for the `retrieved` date; what each source's document says, and whether every read
         behind them completed. The line routes through the DFO as the steps its description
-        record knows (`steps`) decide
+        the record's `steps` decide
         (`description.citation.figures_processed`). The read covers the first
         `_CITATION_READ_CAP` refs. With no graph, and for refs beyond the cap, each source is
         named by its ref alone. A failed or overdue citation read leaves the citation out and
@@ -2236,16 +2235,16 @@ class LiveFrameStore:
         deadline: float,
     ) -> _Words:
         """Resolve the frame's ref labels (`_resolve_ref_labels`), with the entities, group
-        members and series its version's warnings count (`warned`, `assembler.mint.warned_refs`)
+        members and observation groups counted in its version's warnings (`warned`, `assembler.mint.warned_refs`)
         under their `dcid:` refs, since what served nothing, was left out or was withheld has no
         row, the provenances they count (`warned_provenances`), and the refs
         each of `inputs` names in its title (`datasets_api.description_record.title_named`) and the
         entities `record`'s steps record on their sides (`bound_entities`) under their bare dcids,
-        and in a label read of their own the other refs a card's description of `record`
+        and in a label read of their the other refs a card's description of `record`
         labels (`graph_named_refs` without dimension values), in step order
         (`step_named_refs`) and then by dcid, then add the name of each variable
-        `record` and `composed` name (`_computed_labels`), under the ref its `stat_var` cells
-        hold, and read the description of the World Development Indicators variable `record`
+        `record` and `composed` name (`_computed_labels`), under the ref in its `stat_var` cells,
+        and read the description of the World Development Indicators variable `record`
         resolved to (`_world_bank_descriptions`). `_Words.resolved` says the frame's label
         reads and the World Development Indicators description read succeeded, and
         `_Words.unread` names the refs the description label read left unread."""
@@ -2331,16 +2330,16 @@ class LiveFrameStore:
         deadline: float,
     ) -> tuple[dict[str, str], bool, tuple[str, ...]]:
         """Resolve labels for stat_var, entity, and provenance refs, capped at 300 in row
-        order, with each code dcid a decoded axis column holds labelled from the code index outside
+        order, with each code dcid a decoded axis column has labelled from the code index outside
         the caps (`_code_labels`), then unit dcid refs, capped at 100 in row order, with the `dcid:`
         refs of `warned_provenances` past both caps, and say whether the graph read succeeded. The
         provenance cells and `warned_provenances` are named as `_label_refs` names a provenance.
-        `leading_refs`, then a composed unit's StatVar sides, count as stat_var refs ahead of the
-        columns' own refs, and a composed unit's string sides as unit refs. A ref in `named` is left
+        `leading_refs`, then a composed unit's `StatVar` sides, count as stat_var refs ahead of the
+        columns' refs, and a composed unit's string sides as unit refs. A ref in `named` is left
         out of the read. Each bare dcid in `worded` counts under the first cap after `leading_refs`.
         A ref in `described` that is a provenance cell past the cap joins the frame's read.
-        The other bare dcids in `described` that no frame ref reads and `named` does not hold
-        are read in their order, up to `_DESCRIPTION_LABEL_CAP`, in a label read of their own
+        The other bare dcids in `described` that no frame ref reads and `named` omits
+        are read in their order, up to `_DESCRIPTION_LABEL_CAP`, in a separate label read
         (`_read_described`), whose failure leaves the frame's labels and flag as they are and
         returns the refs it left unread.
         `dcid:spec_...` family refs use stored definitions and `CodeIndex`. Other refs use one graph
@@ -2445,7 +2444,7 @@ class LiveFrameStore:
         dcid is in `provenances` is named by `materialise.provenance_doc.provenance_names`,
         timed as the call's `provenance_names` phase, and a family ref by its stored
         definition. Every other graph ref of `refs` is labelled by one `node_arcs_many` of
-        `name`. `described` is labelled by reads of its own (`_read_described`), which stop
+        `name`. `described` uses separate label reads (`_read_described`), which stop
         at a share of the time left when they start, so they leave the load's later reads
         their time. When several read the graph, the name read and the
         description reads run beside the label read, so neither adds a serial step. When a
@@ -2629,7 +2628,7 @@ class LiveFrameStore:
         """Label family refs with one batched definition read and `family_label`, and say
         whether the read succeeded. Missing readers, definitions, or code-index labels omit the
         label without failing the load. A quarantined identity omits every label and counts as
-        a successful read; an unavailable or failing registry returns `False`.
+        a successful read. An unavailable or failing registry returns `False`.
         """
         if self._spec_reader is None:
             return {}, True
@@ -2663,7 +2662,7 @@ class LiveFrameStore:
         self, cache_key: tuple[str, str], entry: _CachedFrame, *, expected: _CachedFrame | None
     ) -> None:
         """Byte-bounded insertion-order cache keyed by `(spec_id, content_version)`. Frame refs
-        identify immutable bytes, so entries need no expiry; `load` refreshes an entry's words
+        identify immutable bytes, so entries do not need any expiry; `load` refreshes an entry's words
         and record in place (`_words_stale`, `_CachedFrame.description_due`). `entry` replaces
         the entry under `cache_key` only while that entry is `expected`, the one its load read
         (`None` for a key it found absent), so a load never overwrites a newer entry another

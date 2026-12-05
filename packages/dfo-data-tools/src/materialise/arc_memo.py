@@ -10,7 +10,7 @@ change signal such as `lastDataRefreshDate`, which the rate-table version
 guard reads on both sides of a fetch, always reaches the graph. Facet, label,
 and policy reads pass through unchanged.
 
-The memo holds graph state for the life of one request and has no expiry, so
+The memo stores graph state for the life of one request and has no expiry, so
 build a fresh reader per request, and per retry after revision drift.
 """
 
@@ -42,8 +42,7 @@ class MemoGraphReader:
 
     `batch` names nodes read together: the first memoised `node_arcs_many`
     read of any of them fetches `batch_properties` for all of them, together with that
-    read's own nodes and properties, in one call, and a reader that never reads one makes
-    no such call. Every node that call fetched is memoised for the union of the properties.
+    read's nodes and properties, in one call. Reading a batch node triggers the batch call. Cache each fetched node for the union of the properties.
     """
 
     def __init__(
@@ -70,7 +69,7 @@ class MemoGraphReader:
     ) -> None:
         """Fetch the batch once, on the first read touching one of its nodes, folding in
         that read's `dcids` and `properties`. A concurrent read waits for the batch rather
-        than fetching its own node."""
+        than fetching its node."""
         if not self._batch_pending or set(dcids).isdisjoint(self._batch):
             return
         with self._batch_lock:
@@ -124,7 +123,7 @@ class MemoGraphReader:
     def _store(
         self, dcid: str, wanted: frozenset[str], arcs: dict[str, tuple[str, ...]] | None
     ) -> None:
-        """Merge one fetched node into the memo. Caller holds the lock."""
+        """Merge one fetched node into the memo. Caller keeps the lock."""
         self._fetched[dcid] = self._fetched.get(dcid, frozenset()) | wanted
         if arcs is None:
             self._nodes.setdefault(dcid, None)
@@ -134,7 +133,7 @@ class MemoGraphReader:
         self._nodes[dcid] = merged
 
     def _view(self, dcid: str, wanted: frozenset[str]) -> dict[str, tuple[str, ...]] | None:
-        """The memoised node narrowed to `wanted`. Caller holds the lock."""
+        """The memoised node narrowed to `wanted`. Caller keeps the lock."""
         node = self._nodes.get(dcid)
         if node is None:
             return None

@@ -2,7 +2,7 @@
 
 A describer builds the version's description record (`datasets_api.description_record`) inside
 the transaction that writes the version row, from the version as stored, and settles a record
-the version already holds. It reads nothing there. Its site reads the labels of every dcid the
+the version already has. It reads nothing there. Its site reads the labels of every dcid the
 record names before the transaction, in one batched graph read (`read_labels`), so a record
 stores each label it could read, dated by the day of the read. A failed read stores none, and
 the composer words those refs from today's vocabulary or leaves a gap.
@@ -11,18 +11,18 @@ the composer words those refs from today's vocabulary or leaves a gap.
   of a collapse at mint, derived from the raw version's record.
 - `collapse_describer`: a collapsed head's record, derived from its base version's record.
 - `publish_describer`: an `ops_` publish's record, with the posted step records. On a version
-  that already holds a record without steps it fills them once, together with what derives
+  that already has a record without steps it fills them once, together with what derives
   from them, replacing the inputs its lineage listed with those its steps retrieve, the
-  series facts with those counted under the continuations those inputs carry, and the version
+  observation-group facts with those counted under the continuations those inputs include, and the version
   row's continuations with them, and it refuses steps whose facts differ from the stored
   ones (`step_facts`).
 
 A defect while building a record, here or inside the transaction, never fails the version
 write: the failure is logged once at error level (`versions.log_description_build_failure`),
 and the version is stored without a record, which the `backfill-descriptions` task fills once
-the defect is fixed. A mint or collapse factory then gives no describer. A publish factory gives
+the defect is fixed. A mint or collapse factory then does not give any describer. A publish factory gives
 one that describes nothing and still refuses posted steps that differ from stored ones, since
-comparing them needs no record built; it fills no late steps.
+comparing them does not need any record built. It fills no late steps.
 """
 
 from __future__ import annotations
@@ -81,7 +81,7 @@ def read_labels(
 ) -> dict[str, str]:
     """The graph label of each of `refs` that has one, in one batched read bounded by the
     absolute monotonic `deadline`. A failed read, including one past its deadline or its size
-    cap, gives no label."""
+    cap, does not give any label."""
     requested = sorted(set(refs))
     if not requested:
         return {}
@@ -98,8 +98,8 @@ def read_labels(
 def mint_title(
     record: DescriptionRecord, *, labels: Mapping[str, str], code_index: CodeIndex
 ) -> str | None:
-    """The title the composer gives `record`, which holds none of its own, in the words
-    `labels` and the code index hold, or `None` when they cannot word it. It composes the title
+    """The title the composer gives `record`, which has no title, in the words
+    `labels` and the code index have, or `None` when they cannot word it. It composes the title
     alone, by the rule `describe_version` titles a version by (`version_title`). Only the title
     leaves, and the record stores its labels dated by their read, so no graph generation or
     catalogue build joins the vocabulary's revision."""
@@ -117,7 +117,7 @@ def mint_title(
 
 @dataclass(frozen=True)
 class MintDescriber:
-    """A `spec_` version's record, built from its stored facts and this mint's figures."""
+    """A `spec_` version's record, built from its stored facts and this mint's numbers."""
 
     figures: SeriesFigures
     code_index: CodeIndex
@@ -140,10 +140,10 @@ class MintDescriber:
 @dataclass(frozen=True)
 class CollapseDescriber:
     """A derived version's record, derived from its base version's stored record. A base that
-    holds no record leaves the derived version without one. `summed` is set for a
+    has no record leaves the derived version without one. `summed` is set for a
     multi-contributor collapse (`description_record.collapsed_record`). `variables` are the
-    StatVars a `groupby.codes` selection kept (`description_record.selected_summed_refs`),
-    `None` for a sum of every StatVar with data. `reporters_summed` says a total of the
+    statistical variables a `groupby.codes` selection kept (`description_record.selected_summed_refs`),
+    `None` for a sum of every `StatVar` with data. `reporters_summed` says a total of the
     collapse adds the rows of two or more reporting organisations."""
 
     figures: SeriesFigures
@@ -303,7 +303,7 @@ def collapse_describer(
     """The describer of a head's derived `version`, which `summed` says sums the definition's
     variables and `groupby` summed, adding the rows of two or more reporting organisations
     into one total where `reporters_summed` says so, with the labels of what it names, or
-    `None` when building it failed. The version's facts hold its base's trace, which stands in for the base's
+    `None` when building it failed. The version's facts have its base's trace, which stands in for the base's
     record here."""
 
     def build() -> CollapseDescriber:
@@ -338,18 +338,18 @@ class PublishDescriber:
     """An `ops_` version's record, built from what this publish read of its frame (`facts`)
     and its posted steps.
 
-    It describes and settles only a stored version holding this publish's frame and lineage,
+    It describes and settles only a stored version with this publish's frame and lineage,
     which the door verifies apart. A version without a record gets one, unless `describes` is
-    false because building it failed. A record holding `steps: null` takes the posted steps
+    false because building it failed. A record with `steps: null` takes the posted steps
     once, with the caveats, label evidence and inputs a first publish with them records, the
     inputs replacing those the lineage listed, and with `continuations`, those the publish
     derived from the versions the steps retrieve, which replace the version row's and the
-    record's series facts counted under the earlier ones; a
-    record holding steps refuses posted steps whose facts differ. A publish without steps
+    record's observation-group facts counted under the earlier ones. A
+    record with steps refuses posted steps whose facts differ. A publish without steps
     settles nothing. `built` is the posted lineage and the record built from it before the
-    write, which a stored version holding that lineage takes as it is; one holding another
-    lineage, as a stored version holding composed variables does (the door posts none), gets
-    its own.
+    write, which a stored version with that lineage takes as it is; one with another
+    lineage, as a stored version with composed variables does (the door posts none), gets a
+    record built from that lineage.
     """
 
     steps: tuple[Step, ...] | None
@@ -414,10 +414,10 @@ def publish_describer(
 ) -> PublishDescriber:
     """The describer of a publish of `version`, computed now from `facts`, what the publish
     read of its frame, with the labels its record names, read within
-    `_PUBLISH_LABEL_READ_SECONDS`. `version` holds this publish's lineage and frame hash.
+    `_PUBLISH_LABEL_READ_SECONDS`. `version` has this publish's lineage and frame hash.
     `enrichment` `None` reads no label. When building the record fails, the describer
-    describes nothing and still settles a stored record. The describer holds no frame, so the
-    publish door reads the labels holding no ledger reservation (`doors.publish`)."""
+    describes nothing and still settles a stored record. The describer has no frame, so the
+    publish door reads the labels with no ledger reservation (`doors.publish`)."""
     assert version.frame_sha256 is not None
     lineage = version.facts
     assert isinstance(lineage, FrameLineage)
@@ -450,8 +450,8 @@ def _late_steps(
 ) -> LateFields:
     """The members a late `steps` fills from `record`, a publish's record with steps: the
     steps, the caveats and label evidence that derive from them, and the inputs they retrieve,
-    which replace the lineage's inputs with unknown ids in the same write, as the series facts
-    counted under `continuations`, those the retrieved inputs carry, replace the record's and
+    which replace the lineage's inputs with unknown ids in the same write, as the observation-group facts
+    counted under `continuations`, those the retrieved inputs include, replace the record's and
     `continuations` the version row's."""
     assert record.computed is not None, "a published record holds what it was computed from"
     return LateFields(

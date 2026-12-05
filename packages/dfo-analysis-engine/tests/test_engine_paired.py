@@ -98,7 +98,7 @@ def _compare(data: Frame, other: Frame, on: dict[str, str] = _ON) -> PairedResul
 
 
 def _rows(result: PairedResult) -> list[tuple[str, str, float]]:
-    """Each output row's member, period and value; every row carries `result.unit`."""
+    """Each output row's member, period and value; every row includes `result.unit`."""
     assert result.unit == _USD
     columns = result.frame.table.to_pydict()
     return sorted(
@@ -221,7 +221,7 @@ def test_a_column_both_sides_name_alike_pairs_with_itself() -> None:
 
 
 def _measured(stat_vars: dict[str, str], value: float, *, provenance: str | None = None) -> Frame:
-    """Each recipient of `stat_vars` reporting its own StatVar in 2022 and 2023,
+    """Each recipient of `stat_vars` reporting its `StatVar` in 2022 and 2023,
     under `provenance` when one is given."""
     sourced = {"provenance": provenance} if provenance else {}
     return Frame.build(
@@ -253,7 +253,7 @@ def _measured(stat_vars: dict[str, str], value: float, *, provenance: str | None
 def test_the_same_stat_var_count_counts_the_cells_both_sides_measure_alike(
     run: Callable[..., PairedResult], other: dict[str, str], same: int
 ) -> None:
-    """Crossed members hold equal StatVar sets on both sides and pair no cell with
+    """Crossed members have equal `StatVar` sets on both sides and pair no cell with
     itself, so the count reads each cell's two rows."""
     data = _measured({"country/KEN": "dcid:A", "country/TZA": "dcid:B"}, 10.0)
 
@@ -265,8 +265,8 @@ def test_the_same_stat_var_count_counts_the_cells_both_sides_measure_alike(
 
 def test_a_compare_refuses_a_facet_clash_only_in_a_cell_holding_one_stat_var() -> None:
     """Crossed members, KEN:A and TZA:B under P1 against KEN:B and TZA:A under P2,
-    pair two StatVars in every cell, so the difference runs with provenance left
-    unbound; a member holding one StatVar on both sides refuses, naming it."""
+    pair two statistical variables in every cell, so the difference runs with provenance left
+    unbound; a member with one `StatVar` on both sides refuses, naming it."""
     data = _measured({"country/KEN": "dcid:A", "country/TZA": "dcid:B"}, 10.0, provenance="dcid:P1")
     crossed = _measured(
         {"country/KEN": "dcid:B", "country/TZA": "dcid:A"}, 1.0, provenance="dcid:P2"

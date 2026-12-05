@@ -1,5 +1,5 @@
 """Build the live `FrameStore` shared by the components, frames and shares doors, with the
-snapshot, recipe and description readers it reads through. Its pins spend from the allowance
+snapshot, recipe and description readers it reads through. Its pins spend from the limit
 ledger the door passes (`datasets_api.retention_admission`). Beside it comes a store over the
 same readers whose pins spend nothing, which the share import pins through. The render routes decide whether a target frame may stand in for a stored one from the snapshot and
 recipe readers.
@@ -37,7 +37,7 @@ __all__ = ["LiveFrames", "build_live_frame_store"]
 class LiveFrames:
     """A live frame store, the graph client to close at teardown, and the readers over the
     datasets pool the frame store was built on. `unmetered_frame_store` pins over the same
-    readers and spends no allowance or budget, for the share import; it reads no graph."""
+    readers and spends no limit or budget, for the share import; it reads no graph."""
 
     frame_store: LiveFrameStore
     unmetered_frame_store: LiveFrameStore

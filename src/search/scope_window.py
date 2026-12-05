@@ -35,7 +35,7 @@ class ScopeWindowSettings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="SEARCH_", extra="forbid")
 
     # The earliest year a role-bearing read reaches: an open or earlier start floors here.
-    # Coverage paths also floor at the artifact's epoch_year, the first year its bitmask holds.
+    # Coverage paths also floor at the artefact's epoch_year, the first year its bitmask records.
     scope_min_year: int = 1960
 
     # The most years a role-bearing read lists before they become one SDMX year filter. A
@@ -114,7 +114,7 @@ def read_range(
 
 class WindowTooLong(Exception):
     """A window whose role-bearing read lists more than `scope_max_window_years` years
-    (`role_read_years`). `read` holds the years counted, and `first_year` and `last_year` the
+    (`role_read_years`). `read` has the years counted, and `first_year` and `last_year` the
     floor and horizon end they were counted within. Search's role routes refuse it as
     `scope_too_broad`, and the Datasets mint as `request_invalid`."""
 
@@ -143,7 +143,7 @@ def role_read_years(
     asked_years: int | None = None,
 ) -> TimeWindow | None:
     """The years a role-bearing read of `window` lists over `horizon`: `read_range` floored at
-    `max(scope_min_year, horizon.epoch_year)` and capped at `horizon.max_year`, which carries
+    `max(scope_min_year, horizon.epoch_year)` and capped at `horizon.max_year`, which includes
     projection years. None when no year is left. Raises `WindowTooLong` when the years number
     more than `scope_max_window_years`; for a span counted back from now, `asked_years`, the
     count it asks for, is what the cap counts."""

@@ -123,3 +123,8 @@ repos:
         # The conformance matrix is excluded: its table cells are paragraph-sized,
         # and mdformat's table normalisation would rewrite the whole file.
         files: ^(README\.md|corpus/README\.md|CONTRIBUTING\.md|deploy/README\.md|deploy/postgres\.md|docs/development\.md|docs/reference\.md|packages/dfo-data-tools/README\.md)$
+
+  - repo: https://github.com/ONEcampaign/ci-tools
+    rev: abcbb7fc60062afc7aebaa6bdd0571b603043310 # frozen: prose-v0.3.2
+    hooks:
+      - id: prose

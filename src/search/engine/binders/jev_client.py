@@ -21,11 +21,11 @@ is the probe: its success closes the breaker, its unhealthy failure opens it aga
 failure particular to the request (a refusal, a missing key, an unanswered question), a
 cut that a wait for a slot shares in (``slot_wait``, ``queued_timeout``) or a cut by a
 caller's shorter ceiling (``deadline_cut``) moves the breaker neither way, since the
-process's own queue or the caller's deadline spent the ceiling.
+process's queue or the caller's deadline spent the ceiling.
 
 The breaker and the concurrency slots belong to a `JevLane`. The binder's calls take the
 process's default lane. A caller whose failures must not open the binder's breaker or take
-its slots, such as the Studio router (`search.engine.studio_router`), passes its own.
+its slots, such as the Studio router (`search.engine.studio_router`), passes a separate lane.
 """
 
 from __future__ import annotations
@@ -105,7 +105,7 @@ _HEALTH_KINDS: frozenset[JevErrorKind] = frozenset(
 # is left of the ceiling.
 _RETRY_STATUSES = frozenset({429, *range(500, 600)})
 
-# The SDK's own pool limits, which it applies only to a client it builds its transport for.
+# The SDK's pool limits, which it applies only to a client it builds its transport for.
 _LIMITS = httpx2.Limits(
     max_connections=JEV_POOL_CONNECTIONS,
     max_keepalive_connections=JEV_POOL_CONNECTIONS,
@@ -114,7 +114,7 @@ _LIMITS = httpx2.Limits(
 
 
 class JevError(Exception):
-    """A Jev call that returned no usable answer.
+    """A Jev call that did not return any usable answer.
 
     `status` is the HTTP status of the failed response, or None when no response came
     back (a timeout, a connection failure, an open breaker, a missing key). `kind` names
@@ -139,7 +139,7 @@ class JevUsage:
 class JevResponse:
     """Jev's answers to one `ask`, keyed by question id.
 
-    `nouls` holds each noul question's probability of yes, `choices` each choice
+    `nouls` has each noul question's probability of yes, `choices` each choice
     question's probability per label. `model` is the versioned id that answered,
     `seconds` the wall time of the whole call, chunks and retry included, and `chunks` the
     requests the call was split into (`jev_split.split_questions`).
@@ -252,7 +252,7 @@ def build_client(
 _CLIENT: AsyncTypeSafeClient | None = None
 _CLIENT_LOCK = threading.Lock()
 _BREAKER = CircuitBreaker()
-# The running loop's Jev request semaphore; an asyncio semaphore serves one loop.
+# The running loop's Jev request semaphore. An asyncio semaphore serves one loop.
 _SEMAPHORES: LoopLocal[asyncio.Semaphore] = LoopLocal()
 
 
@@ -275,7 +275,7 @@ class JevLane:
 
     @classmethod
     def fresh(cls, *, slots: Callable[[SearchSettings], int] = _binder_slots) -> JevLane:
-        """A lane with a closed breaker and no slots taken, each loop holding `slots`."""
+        """A lane with a closed breaker and no slots taken, each loop using `slots`."""
         return cls(breaker=CircuitBreaker(), semaphores=LoopLocal(), slots=slots)
 
 
@@ -288,7 +288,7 @@ def _client(settings: SearchSettings) -> AsyncTypeSafeClient:
 
 
 def _jev_error(exc: TypeSafeError) -> JevError:
-    """`exc` as a `JevError`. 402 and 408 have no SDK class of their own and are read off
+    """`exc` as a `JevError`. 402 and 408 have no SDK class and are read off
     `.status`."""
     if isinstance(exc, TypeSafeAPITimeoutError):
         return JevError(None, "timeout")
@@ -317,7 +317,7 @@ def _jev_error(exc: TypeSafeError) -> JevError:
 @dataclass(slots=True)
 class _Attempt:
     """One chunk's request: whether every slot was taken when it asked for one (`queued`),
-    and whether it holds its slot and started (`sent`)."""
+    and whether it has its slot and started (`sent`)."""
 
     queued: bool = False
     sent: bool = False
@@ -401,7 +401,7 @@ async def _ask_chunks(
             return [task.result() for task in tasks]
         kind = _cut_kind(cut)
         if kind == "timeout" and ceiling < settings.jev_ceiling_s:
-            # A cut by the caller's shorter ceiling says nothing of Jev's health; binds call
+            # A cut by the caller's shorter ceiling says nothing of Jev's health. Binds call
             # Jev at its full ceiling, and their cuts open the breaker if Jev hangs.
             kind = "deadline_cut"
         raise JevError(None, kind) from exc

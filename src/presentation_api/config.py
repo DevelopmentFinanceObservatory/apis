@@ -1,7 +1,7 @@
 """Safe-default settings load at import. Required settings load from
 `PresentationSettings.from_env()` during a door lifespan. The surface reuses `DatasetsSettings`
-for its graph URL and artifact buckets. That class also requires
-`DATASETS_SDMX_BASE_URL` for the datasets SDMX client. `presentation_store` loads its own
+for its graph URL and artefact buckets. That class also requires
+`DATASETS_SDMX_BASE_URL` for the datasets SDMX client. `presentation_store` loads separate
 connection settings.
 """
 
@@ -51,7 +51,7 @@ class _PresentationDefaults(BaseSettings):
     # Separate capacity keeps frame reads independent of component writes.
     frames_max_concurrency: int = Field(default=4, ge=1)
 
-    # A bare `spec_id` read can rebuild its dataset, so it has its own executor and pair reads
+    # A bare `spec_id` read can rebuild its dataset, so it has its executor and pair reads
     # keep theirs.
     frames_bare_max_concurrency: int = Field(default=2, ge=1)
 

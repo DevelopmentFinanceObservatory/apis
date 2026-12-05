@@ -1,9 +1,9 @@
-"""One summary row per five-tuple family of the variables a build holds.
+"""One summary row per five-tuple family of the variables a build includes.
 
 Search groups recalled variables by five-tuple and role class
 (`search.engine.retrieval.derive`). A group whose membership the code index
 does not decide reads its slot keys, slot taxonomy and label from every member
-of its family the catalogue holds, and its members are that family's, where it would
+of its family the catalogue has, and its members are that family's, where it would
 otherwise read all of them from the recalled sample alone. The catalogue job computes that
 summary once per family (`family_tables`) from the variables of the `dfo` and `base` arc
 tables and, apart, from the admitted UN variables, so serving reads one row
@@ -13,8 +13,8 @@ A variable's family key is its five-tuple as search reads it from the
 variable's `->*` arcs (`search.engine.retrieval.facts.read_five_tuple`) and
 whether it declares a role (`derive.member_group_class`): a property's first
 literal, else its first node; a missing population type, measured property or
-stat type reads as the empty string; a `measurementQualifier` whose every
-target is typed only `ProvisionalNode` reads as none; a `measurementDenominator`
+stat type reads as the empty string. A `measurementQualifier` whose every
+target is typed only `ProvisionalNode` reads as none. A `measurementDenominator`
 with targets but no value, or whose every target is a `ProvisionalNode`, is
 unresolved. A variable declares a role when its `observationProperties` arc
 names any node (`materialise.roles.declared_roles` reads an arc naming only
@@ -51,7 +51,7 @@ class FamilyKey(NamedTuple):
 
 @dataclass(frozen=True, slots=True)
 class FamilySummary:
-    """What a shape reads from the members of one family a build holds.
+    """What a shape reads from the members of one family a build includes.
 
     `members` names them in table order. `values` maps each constraint property some member
     asserts to the distinct values the members assert, properties and values in first-seen
@@ -84,7 +84,7 @@ class FamilyTables:
         release: ReleaseFamilies,
     ) -> FamilySummary | None:
         """The summary of every member of `key`: `release`'s arc-table part, then the build's
-        UN variables, left out with the UN origin off. None when they hold none."""
+        UN variables, left out with the UN origin off. None when they have none."""
         return _joined(release.family(key), self.un.get(key) if un_system_enabled else None)
 
 
@@ -97,11 +97,11 @@ class ReleaseFamilies:
     """The arc tables' part of each family with a graph release answering the DFO half:
     `dfo`, the release's summaries of its DFO variables
     (`graph_release.origin.ReleaseOrigin.families`), joined to `base`, a build's summaries of
-    its `base` arc table alone (`summarise_table`). `family_tables` joins the build's own
+    its `base` arc table alone (`summarise_table`). `family_tables` joins the build's
     DFO and base summaries the same way, so for one import the two agree.
 
     `base_without_dfo` answers in place of `base` for each family a base variable the
-    release holds as DFO belongs to (`base_without`), so that variable is a member once,
+    release lists as DFO-owned (`base_without`), so that variable is a member once,
     with the release's arcs. None there means no other base variable is left."""
 
     dfo: Mapping[FamilyKey, FamilySummary]
@@ -171,7 +171,7 @@ def family_tables(
     un: UnMirror,
 ) -> FamilyTables:
     """The summaries of the `dfo` and `base` variables, each table in dcid order, and of
-    `un`'s admitted variables in dcid order. A variable held empty has no family. A family's
+    `un`'s admitted variables in dcid order. A variable with no arcs has no family. A family's
     `arcs` summary is its `dfo` summary joined to its `base` one, which is the summary of
     both tables read in turn, since a summary's members, values and total keep the order
     its members are read in."""

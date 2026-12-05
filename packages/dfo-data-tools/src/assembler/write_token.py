@@ -6,7 +6,7 @@ replacing and deleting that share (`presentation_api.doors.shares`). Each token 
 `secrets.token_urlsafe(16)`, 128 random bits. The store keeps only the unsalted SHA-256
 digest, and the reply returns the token once.
 
-A client may instead send its own `cmw_` token with a component create, or its own `shw_` token
+A client may instead send its `cmw_` token with a component create, or its `shw_` token
 with a share create, in the same format (`require_client_write_token`). The token then keys the
 create: `create_request_digest` and `request_digest` hash the request it came with, and a
 retried create with the same token and the same request returns what the first create made.
@@ -86,7 +86,7 @@ def request_digest(request: Mapping[str, object], *, pointer: str) -> bytes:
     """SHA-256 of the RFC 8785 canonical JSON of `request` as sent.
 
     Canonical JSON makes the digest independent of key order. A request RFC 8785 cannot
-    represent, such as one holding an integer beyond 2**53 or a non-finite number, raises
+    represent, such as one with an integer beyond 2**53 or a non-finite number, raises
     `CreateRequestInvalid` at `pointer`."""
     try:
         canonical = rfc8785.dumps(dict(request))  # ty: ignore[invalid-argument-type]  # rfc8785 checks values

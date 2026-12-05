@@ -1,11 +1,9 @@
 """Build slot, open-role, and facet options for responses or trailing events.
 
-Every slot menu is counted from the series its answer serves (`count_slot_options`) before
-the Spec takes it; the coverage probe counts only the menus that leaves uncounted.
-Disabled `include_option_coverage` adds no slot-coverage probe and no entity-option label
-read. Facet options are built for every definite Spec and candidate either way
-(`_maybe_build_facet_options`). The materialised result supplies
-open-role membership and counts. Observation previews use a separate dispatch.
+Count slot options from the answer's served observation groups (`count_slot_options`).
+Probe only menus still uncounted, and skip that probe and entity-option label reads if
+`include_option_coverage` is off. Build facet options either way (`_maybe_build_facet_options`).
+Use the materialised result for open-role members and counts. Dispatch previews separately.
 """
 
 from __future__ import annotations
@@ -130,13 +128,12 @@ def role_axis_facts_for_materialised(
 
     An open origin uses `open_origin_dcids`. Discovered scope supplies its axis and members.
     When both axes are open, the companion population comes from `role_index_by_sv`.
-    Each population is the one the answer's `plan` serves on the axis's role
-    (`read_plan.served_role_entities`), so the count the sentence states is the count of
-    parties its data holds; a population the resolver found holds parties in years or
-    series the plan does not read. Without a plan, or for an axis the shape names no role
-    on, the resolver's population stands. Unknown role-index data yields
+    Use the population the answer's `plan` serves on the role (`read_plan.served_role_entities`)
+    so the count reflects the parties served by the plan. The resolver can include parties
+    outside the plan's observations. Use its population if there is no plan or the shape
+    declares no role on the axis. Unknown role-index data yields
     `member_dcids=None`. A known empty population is an empty set. Returns `[]` when no
-    role axis is open. These facts add no SDMX reads and feed both the resolved spec and
+    role axis is open. These facts do not add any SDMX reads and feed both the resolved spec and
     entity options.
     """
     role_names = role_names_by_axis(shape)
@@ -231,7 +228,7 @@ def _enrich_entity_options(
 ) -> list[EntityOptions]:
     """Resolve member labels in one batch, using the dcid when a label lookup misses, and give
     each member the party kind the code index lists for it on its axis in the datasets that
-    publish the Spec's member StatVars `sv_dcids` (`materialise.enrichment.read_party_kinds`).
+    publish the Spec's member statistical variables `sv_dcids` (`materialise.enrichment.read_party_kinds`).
     Without such a dataset every dataset is read, where a party whose kind differs between
     datasets has none.
 
@@ -285,25 +282,25 @@ class _FacetSource(NamedTuple):
 class RoleServedFilter:
     """The served test of a role-bearing answer, read in memory from the coverage index.
 
-    A series is a StatVar at one recipient and one donor, as an answer's download counts it
-    (`CoverageIndex.served_extent`). It is served when the coverage index holds a row of it
+    An observation group is a `StatVar` at one recipient and one provider, as an answer's download counts it
+    (`CoverageIndex.served_extent`). It is served when the coverage index has a row of it
     at the answer's bound roles with a point inside `years` in a facet its elected dataset
     publishes, the rows the role paths elect a facet from
-    (`materialise.role_bearing_facets`). Its rows are the years those facets hold, ORed,
-    and under `latest` the one year the read elects over the pooled rows of every member
-    (`CoverageIndex.elected_family_year`), from the series holding it, as the download counts
-    them (`CoverageIndex.series_years`). `probe_entities` maps each
-    declared role name to its bound entities (`coverage_probe_role_entities`); a role it
+    (`materialise.role_bearing_facets`). Use the union of years across those facets. For
+    `latest`, count groups with data in the shared year elected over all members' rows
+    (`CoverageIndex.elected_family_year`, `CoverageIndex.series_years`). `probe_entities` maps each
+    declared role name to its bound entities (`coverage_probe_role_entities`). A role it
     omits stays open. No graph or SDMX request is made.
 
-    A member's rows are exact when its series sit in one collapse group
-    (`series_coverage.index.KeptFacets.groups`): a per-series read elects one group per
-    member across every role tuple, so of several it can serve fewer. `bulk_read`, for an
-    answer read in bulk (`read_plan.BulkPlan`), carries each member's facet ids, so a
+    A member's count is exact when its observations fall in one facet collapse group
+    (`series_coverage.index.KeptFacets.groups`). A pair read elects one facet group per
+    member across role tuples, and may serve fewer observations when several groups exist.
+    `bulk_read`, for an
+    answer read in bulk (`read_plan.BulkPlan`), includes each member's facet ids, so a
     pick whose members sit in more than one facet counts an upper bound
     (`bound_values.served_rows`). `facets_pinned` marks every count an upper bound, for
     an answer whose identity binds a facet value (a unit, a provenance or a method), which
-    this test does not apply. A unit request instead keeps of each series the years its
+    this test does not apply. A unit request instead keeps of each observation group the years its
     `conversion` keeps (`unit.conversion.CountedConversion`), and its counts are exact by
     the same rule as the answer's download (`unit.conversion.counted_exact`).
     """
@@ -319,8 +316,7 @@ class RoleServedFilter:
     conversion: CountConversion = None
 
     def served(self, member_facts: Mapping[str, MemberFacts]) -> Mapping[str, ServedSeriesRows]:
-        """The series this filter serves of each member of `member_facts` it serves any of,
-        with their rows."""
+        """Return the served observation groups and their rows for each covered member."""
         window = self.years if isinstance(self.years, TimeWindow) else None
         latest = self.years == "latest"
         datasets = elected_datasets(member_facts)
@@ -433,9 +429,9 @@ def role_served_filter(
 def _plan_series(
     plan: PairPlan, *, facets_pinned: bool, conversion: CountConversion
 ) -> Mapping[str, ServedSeriesRows]:
-    """The series `plan` serves a point of inside its years, by StatVar, each with the rows
-    the download counts for it (`download.series_rows`) in the years `conversion` keeps;
-    an upper bound under `facets_pinned`, and exact otherwise by the download's rule
+    """Group the plan's served observations by `StatVar` and count each group's rows
+    in the years `conversion` keeps (`download.series_rows`). Treat counts as upper
+    bounds under `facets_pinned`. Otherwise use the download's exactness rule
     (`unit.conversion.counted_exact`)."""
     counted = conversion if isinstance(conversion, CountedConversion) else None
     found: dict[str, dict[ServedSeries, SeriesRows]] = {}
@@ -461,7 +457,7 @@ class _PickPopulation:
     constraints: Mapping[str, Mapping[str, str]]
 
     def picks(self, prop: str, values: Sequence[str]) -> dict[str, list[str]]:
-        """For each of `values`, the members a pick of it on `prop` reads: those carrying it
+        """For each of `values`, the members a pick of it on `prop` reads: those including it
         or a descendant, reduced to their antichain-minimal members as a mint reduces the
         family that pick resolves."""
         admitted = members_by_value({sv: c.get(prop) for sv, c in self.constraints.items()}, values)
@@ -480,9 +476,9 @@ def _pick_population(
 ) -> _PickPopulation | None:
     """The members an answer over `shape` under `bindings` reads from (`query_members`).
     None when `index_only` and neither the code index decides the family nor the catalogue
-    holds it whole for the shape (`held_family_exact`): a graph-walked family holds the
-    answer's own bindings alone, so it cannot stand for bindings that differ from them,
-    where a family held whole holds every member whatever the bindings."""
+    contains it whole for the shape (`held_family_exact`): a graph-walked family has the
+    answer's bindings alone, so it cannot stand for bindings that differ from them,
+    while a complete catalogue family includes every member under those bindings."""
     role_keys = entity_role_keys(served_filter.probe_entities, open_axes=served_filter.open_axes)
     query = shape_query(shape, bindings, role_keys.bound, open_role_keys=role_keys.open)
     members, index_sourced = query_members(shape, query)
@@ -563,40 +559,39 @@ def option_axis_facts(
     facets_pinned: bool,
     conversion: CountConversion = None,
 ) -> tuple[OptionServedFact, ...]:
-    """What an answer's slot menus are counted from: for each what or how constraint slot
-    of `shape` with a menu in `menus` (property to option value dcids), the series a pick
-    of each option would serve, with their rows.
+    """Return the observation groups and rows each option would serve for what and how
+    slots in `menus` (property to option value dcids).
 
     A role-bearing family counts in memory (`served_filter`), each option over the members
     its pick reads: the family the code index elects with the option bound where the index
     decides the picks (`_index_option_picks`), so a pick another dataset serves counts that
     dataset's rows, else those of the pick's population, reduced as that pick's family is
-    (`_PickPopulation.picks`). Each pick counts the facets of the dataset its own election
+    (`_PickPopulation.picks`). Each pick counts the facets of the dataset its election
     serves, though another pick elects another dataset for a row both publish. An
-    unbound slot's pick reads the answer's own family, whether the code index or the mint's
+    unbound slot's pick reads the answer's family, whether the code index or the mint's
     graph walk decides it, so an answer serving its family total still counts the parts a
     pick would serve. A bound slot's pick reads the family with that slot left unbound and
-    every other binding kept, which only the code index resolves without a graph walk; a
-    graph-walked family's bound slots get no fact. Under an answer that leaves flow axes
-    open, a pick whose members do not declare every open axis counts no series
-    (`_serving_open_keys`). A menu counted at zero for every option while members carry
+    every other binding kept, which only the code index resolves without a graph walk.
+    Skip bound slots of graph-walked families. Under an answer that leaves flow axes
+    open, a pick whose members do not declare every open axis gets a zero count
+    (`_serving_open_keys`). A menu counted at zero for every option while members include
     some of them, under an answer that serves data, means the coverage index and the
     members disagree (a facet without metadata, a population that differs from the one
     materialised) when the slot is unbound or an option overlaps its bound value, so it
-    gets no fact and the coverage probe counts it (`_drifted`). A bound root's menu of the
+    does not get any fact and the coverage probe counts it (`_drifted`). A bound root's menu of the
     other roots alone overlaps nothing and may count zero throughout.
 
-    A subject-place family's served test needs graph reads, so an unbound slot reads the
-    series `plan` serves inside its years (`_plan_series`), unless none of their StatVars
+    A subject-place family's served test needs graph reads, so an unbound slot uses the
+    observation groups `plan` serves in its years (`_plan_series`), unless none of their variables
     declares it: an answer serving its family total leaves the slot to the coverage probe
     (`_maybe_enrich_slot_options`), as it does every bound slot. A family the code index
-    decides with more than one eligible dataset gets no fact, since a pick may elect a
-    dataset the plan does not read (`_options_may_elect_elsewhere`); the probe counts its
+    decides with more than one eligible dataset does not get any fact, since a pick may elect a
+    dataset the plan does not read (`_options_may_elect_elsewhere`). The probe counts its
     menus, each option over the dataset its election serves. A subject-place plan is
-    always per-series: only a role-bearing read plans in bulk (`read_plan.plan_role_read`),
+    always a pair plan. Only a role-bearing read plans in bulk (`read_plan.plan_role_read`),
     and every role-bearing answer has a served filter (`role_served_filter`). Without a
     plan no slot is counted. `facets_pinned` marks the plan's counts upper bounds, as
-    `RoleServedFilter.facets_pinned` does the filter's, and the plan's series keep the
+    `RoleServedFilter.facets_pinned` does the filter's, and the plan's groups keep the
     years `conversion` keeps, as `RoleServedFilter.conversion` does the filter's.
     """
     if plan is None:
@@ -623,7 +618,7 @@ def option_axis_facts(
     role_keys = entity_role_keys(served_filter.probe_entities, open_axes=served_filter.open_axes)
     # Each pick is counted over the members of the group it reads from: the dataset its
     # election serves, or the population it is drawn from. A row two datasets publish thus
-    # counts the facets of each pick's own dataset. The picks of one group overlap, so the
+    # counts the facets of each pick's dataset. The picks of one group overlap, so the
     # coverage index is read once per group.
     groups: dict[_PickGroup, dict[str, MemberFacts]] = {}
     prop_picks: dict[str, dict[str, tuple[_PickGroup, Sequence[str]]]] = {}
@@ -680,7 +675,7 @@ def _options_may_elect_elsewhere(shape: ShapeDraft, bindings: Sequence[SlotBindi
     """Whether a pick of an option of an answer over `shape` under `bindings` may elect a
     dataset other than the answer's: the code index decides the family and more than one
     dataset is eligible for it (`code_index.members.eligible_datasets`). The answer's plan
-    holds only its own dataset's series, so it cannot count such an option."""
+    has only its dataset's observations, so it cannot count such an option."""
     query = shape_query(shape, bindings, ())
     index = get_index()
     return index_decides(index, query) and len(eligible_datasets(index, query)) > 1
@@ -689,7 +684,7 @@ def _options_may_elect_elsewhere(shape: ShapeDraft, bindings: Sequence[SlotBindi
 def _pick_series(
     served: Mapping[str, ServedSeriesRows], members: Sequence[str]
 ) -> ServedSeriesRows:
-    """The series a pick reading `members` serves, of those `served` holds by member."""
+    """The served observation groups for a pick of `members`."""
     return {key: rows for sv in members for key, rows in served.get(sv, {}).items()}
 
 
@@ -700,7 +695,7 @@ def _serving_open_keys(
     open: all of them when each declares a role on every open key (`covers_role_keys`),
     else none. A pick whose elected members leave an open axis undeclared serves the
     total, and its resubmit, which inherits the answer's `open_roles`, refuses
-    `open_role_unavailable`, so its option counts no series."""
+    `open_role_unavailable`, so its option gets a zero count."""
     if not open_keys:
         return list(members)
     if all(covers_role_keys(facts[sv].read_declared_roles(), open_keys) for sv in members):
@@ -715,10 +710,10 @@ def _drifted(
     current: Sequence[str] | None,
     shape_id: str,
 ) -> bool:
-    """Whether `fact` counts no series for any option of its menu while members carry some
+    """Whether `fact` counts zero for every option while members include some
     of them (`picks`), logged as a warning. A definite answer serves its bound slot's
     `current` values or, for an unbound slot, the family its options partition. `current`
-    holds the bound values as `CodeIndex.expansion` widens them
+    has the bound values as `CodeIndex.expansion` widens them
     (`bound_values_from_bindings`): with their descendants in a system declared
     `disjoint_from_children`, and alone in one whose parent is the total of its children
     (`dac1AidType`, `dac2aAidType`). An empty count is the coverage index disagreeing with
@@ -726,7 +721,7 @@ def _drifted(
     or an option overlaps the current values: it lies under one of them, as the current
     value itself or a child does, or one lies under it, as under the parent. A bound root's
     menu of the other roots alone may count
-    zero throughout, as may a menu none of whose options any member carries; each serves
+    zero throughout, as may a menu none of whose options any member includes; each serves
     nothing and is dropped."""
     if any(fact.served.values()) or not any(picks.values()):
         return False
@@ -756,14 +751,14 @@ def _plan_facts(
     facets_pinned: bool,
     conversion: CountConversion,
 ) -> tuple[OptionServedFact, ...]:
-    """Each of `properties` counted from the series `plan` serves whose StatVars carry each
-    option (`option_axis_facts`), skipping a property none of them declares."""
+    """Count served groups whose variables declare each option in `properties`. Skip a
+    property that none of the served variables declares (`option_axis_facts`)."""
     served = _plan_series(plan, facets_pinned=facets_pinned, conversion=conversion)
     constraints = {sv: m.read_constraints() for sv, m in member_facts.items() if sv in served}
     facts: list[OptionServedFact] = []
     for prop in properties:
         values = {sv: c.get(prop) for sv, c in constraints.items()}
-        # Served StatVars none of which declares the slot are its family total, and an
+        # Served statistical variables none of which declares the slot are its family total, and an
         # option binds a part the answer does not read: they cannot count it.
         if all(value is None for value in values.values()):
             continue
@@ -855,7 +850,7 @@ def counted_slot_options(
     facets_pinned: bool,
     conversion: CountConversion = None,
 ) -> CountedSlotOptions:
-    """An answer's grounded slot menus counted from its own facts (`option_axis_facts`,
+    """An answer's grounded slot menus counted from its facts (`option_axis_facts`,
     `count_slot_options`). `facets_pinned` is whether the answer's identity binds a facet
     value, which makes every count an upper bound, and `conversion` how its unit request
     changes the counts (`unit.conversion.counted_conversion`)."""
@@ -889,7 +884,7 @@ def measure_served_counter(
     def count(identity: BaseIdentity) -> ServedRows | None:
         if not isinstance(identity.shape, IdentityShapeSchema):
             return None
-        # The index's family alone is counted, so the shape holds no members of its own.
+        # Count only the index family, without adding members to the synthetic shape.
         shape = replace(synthetic_shape_for_identity(identity.shape), sv_arc_facts_complete=False)
         return _family_rows(shape, identity_query(identity), served_filter)
 
@@ -928,7 +923,7 @@ def merged_served_filter(filters: Sequence[RoleServedFilter | None]) -> RoleServ
 
 
 def _uncounted(so: SlotOptions) -> bool:
-    """Whether no option of `so` carries served rows, so the coverage probe counts it."""
+    """Whether no option of `so` includes served rows, so the coverage probe counts it."""
     return all(o.served_rows is None for o in so.options)
 
 
@@ -942,16 +937,16 @@ def _pick_members(
     reads. Where the code index decides the picks, each reads the family the index elects
     with the option bound (`_index_option_picks`), so a pick another dataset serves reads
     that dataset's rows. Otherwise each reads, as `_PickPopulation.picks` selects them, the
-    members of the pick's population carrying the option or a descendant, reduced to their
-    antichain-minimal members. An unbound slot's pick reads the answer's own population, a
+    members of the pick's population including the option or a descendant, reduced to their
+    antichain-minimal members. An unbound slot's pick reads the answer's population, a
     bound slot's the population with that slot left unbound (`query_members`).
 
-    An option no member carries maps to an empty list when the population is exact, so the
+    An option no member includes maps to an empty list when the population is exact, so the
     pick serves nothing, and to None when it is not, so the option stays uncounted. A
-    population is exact when the code index decides it, when the catalogue's tables hold its
+    population is exact when the code index decides it, when the catalogue's tables have its
     family whole (`held_family_exact`), whatever the bindings, or for an unbound slot when the
-    shape holds its family exactly (`ShapeDraft.sv_arc_facts_complete`); a walked family
-    holds the answer's own bindings alone, so it cannot rule out an option of a bound slot.
+    shape has its family exactly (`ShapeDraft.sv_arc_facts_complete`). A walked family
+    has the answer's bindings alone, so it cannot rule out an option of a bound slot.
     A pick whose members do not declare every open key of `role_keys` reads none of them
     (`_serving_open_keys`).
     """
@@ -997,7 +992,7 @@ def _pick_members(
 def _counted_from_probe(so: SlotOptions, kept: frozenset[str]) -> SlotOptions:
     """`so` after the coverage probe: each option the probe counted dropped when it serves
     nothing, unless it is the slot's current value (`kept`). An option the probe could not
-    count keeps no count."""
+    count does not keep any count."""
     return so.model_copy(
         update={
             "options": [
@@ -1030,8 +1025,8 @@ def _maybe_enrich_slot_options(
     returned as given: its count is exact and the probe, which conditions on the place
     alone, would only weaken it. Each uncounted menu is probed (`standard_option_coverage`)
     over the members a pick of each option reads (`_pick_members`), each option counted
-    from the series that pick serves, and an option serving nothing dropped unless it is
-    the slot's current value (`_counted_from_probe`); a menu left empty is dropped.
+    from the observation groups that pick serves, and an option with zero count dropped unless it is
+    the slot's current value (`_counted_from_probe`). A menu left empty is dropped.
     Disabled coverage, a missing `materialise_graph`, or nothing to probe returns inputs
     unchanged. A `GraphInfraError` also returns the original options with an
     `OPTION_COVERAGE_PROBE_FAILED` warning, distinguishing failure from an empty result.
@@ -1162,8 +1157,8 @@ def _stream_slot_options_events(
     an empty list with a warning. Other errors propagate. Empty slot entries and facet axes are
     omitted, while a nonempty slot whose candidates all have `coverage=None` emits an event. Every
     supplied entity entry emits, including one with unknown membership. Facets follow slot
-    probes to reuse graph caches. Places the UN front door refused during the probes carry an
-    `un_system_unavailable` warning, since the answer's own warnings are built before this runs.
+    probes to reuse graph caches. Places the UN front door refused during the probes include an
+    `un_system_unavailable` warning, since the answer's warnings are built before this runs.
     Its variables are named from `variable_labels`, the names of the Spec's members.
     """
 
@@ -1185,7 +1180,7 @@ def _stream_slot_options_events(
         entity_warn: Warning | None = None
         if entity_options:
             try:
-                # `variable_labels` is keyed by the Spec's member StatVars.
+                # `variable_labels` is keyed by the Spec's member statistical variables.
                 enriched_entities = _enrich_entity_options(
                     entity_options, graph=graph, sv_dcids=variable_labels
                 )
@@ -1300,10 +1295,10 @@ def _launch_slot_options_task(
 
 
 class _ObservedFacets(NamedTuple):
-    """`by_sv`: each StatVar's candidate facets, the ones a pin's refusal is judged against.
-    `windowed`: every candidate with a point inside the window, its StatVar and its in-window
+    """`by_sv`: each `StatVar`'s candidate facets, the ones a pin's refusal is judged against.
+    `windowed`: every candidate with a point inside the window, its `StatVar` and its in-window
     points. `every_unit`: under a national-currency unit pin, the same read before each
-    place keeps only its facets in its own currency, which the unit axis lists; None when
+    place keeps only its facets in its currency, which the unit axis lists; None when
     no such pin narrowed the read."""
 
     by_sv: dict[str, list[Facet]]
@@ -1335,29 +1330,29 @@ def _observed_facets(
     datasets: ElectedDatasets = NO_DATASETS,
     national_currencies: Mapping[str, str] | None = None,
 ) -> _ObservedFacets:
-    """Read each StatVar's candidate facets from the source its pin refusal reads, a member
+    """Read each `StatVar`'s candidate facets from the source its pin refusal reads, a member
     of an index-resolved family keeping only those its elected dataset publishes
     (`datasets`), the facets a mint of the Spec can serve.
 
     Under a unit pinned to each place's national currency (`national_currencies`, each
-    place's ISO code), each subject entity keeps only its facets in its own currency, as the
+    place's ISO code), each subject entity keeps only its facets in its currency, as the
     answer serves it (`facets.currency_native_matches`), and a place with no national
-    currency, or a role-bearing read, which knows no place's own currency, keeps none. The
+    currency, or a role-bearing read, which knows no place's currency, keeps none. The
     read before that narrowing is `_ObservedFacets.every_unit`.
 
     Subject entities (`observationAbout`) read cached graph facets per entity, the facets
-    `facet_refusals.facet_refusal` judges unwindowed. A facet is in the window when it holds
-    a point under `years`, the answer's read plan years, and counts the points every plan
+    `facet_refusals.facet_refusal` judges unwindowed. Include a facet in the window if it
+    has a point under `years`, and count the points every plan
     election weighs it by (`read_plan.points_in_years`).
-    Role-bearing StatVars read `materialise.role_bearing_facets` over the coverage index
+    Role-bearing statistical variables read `materialise.role_bearing_facets` over the coverage index
     instead: the bound roles' rows within `years`, with a role the map omits left open, the
-    rows the role paths' refusals judge, each holding the points a read of `years` serves
+    rows the role paths' refusals judge, each containing the points served under `years`
     (`read_plan.opt_in`): with no opt-in, none of a source's partial period and none of a
     projection pair, so a facet a read serves nothing of is left out, as
     `points_in_years` counts a subject facet. Materialisation selects from the same
-    candidates. No graph or SDMX request is made on that path, and a StatVar the index does
+    candidates. No graph or SDMX request is made on that path, and a `StatVar` the index does
     not cover is left out. With no range, or `latest`, every observation counts. The one
-    period a `latest` read serves each StatVar (`materialise.window.latest_period`) does not
+    period a `latest` read serves each `StatVar` (`materialise.window.latest_period`) does not
     narrow a facet's weight.
     """
     year_window = years if isinstance(years, TimeWindow) else None
@@ -1365,9 +1360,8 @@ def _observed_facets(
     by_sv: dict[str, list[Facet]] = {}
     windowed: list[tuple[str, Facet, int]] = []
     if subject:
-        # The unit menu lists every currency the scope admits, so the read lifts a series
-        # code's unit hold (`origin_catalogue.unit_lifted_reads`) and narrows by the
-        # identity's own unit below.
+        # The unit menu lists every currency the scope admits. Lift the publisher code's
+        # unit filter (`origin_catalogue.unit_lifted_reads`) and apply the identity's unit below.
         with unit_lifted_reads():
             facets_batch = graph.observation_facets_batch(list(sv_dcids), subject, needs_dates=True)
         for sv in sv_dcids:
@@ -1438,18 +1432,18 @@ def _facet_options(
 
     `probe_entities` maps each bound role to its entities (`_observed_facets` reads it). A
     value is offered when pinning it together with `pins`' bindings on the other axes is
-    not refused, `facet_refusals.pin_admitted` over every StatVar's candidates, and a facet
-    carrying it that honours those other pins has an observation inside `years`: binding a
+    not refused, `facet_refusals.pin_admitted` over every `StatVar`'s candidates, and a facet
+    including it that honours those other pins has an observation inside `years`: binding a
     value with no point in the window returns `no_data` with reason `no_observations`. A
-    value only some StatVars carry is withheld, since its pin is refused. The value
-    replaces any pin its own axis holds, so a pinned axis lists its alternatives. Values come from `materialise.facet_axis_value`, the rule a pinned ref
+    value only some statistical variables include is withheld, since its pin is refused. The value
+    replaces the existing pin on its axis, so a pinned axis lists its alternatives. Values come from `materialise.facet_axis_value`, the rule a pinned ref
     matches. On a `NULL_REF_FACET_AXES` axis, facets that declare no value form one more
     option, with no `ref`, which a null identity ref pins. It is listed only beside a
     declared value, so an axis no facet declares stays omitted. Rank by summed in-window
     observation points, descending, then dcid, ascending, with the ref-less option last
     among equals. Results cap at `settings().max_options` and mark truncation. Beside a unit
     pinned to each place's national currency, the provenance and method axes read each
-    place's facets in its own currency alone, and the unit axis every facet
+    place's facets in its currency alone, and the unit axis every facet
     (`_observed_facets`).
     Omit axes without values. Cached facet reads avoid duplicate graph calls. Resolve labels
     in one batch and use the dcid for unnamed nodes. Provenances join no batch: each is named
@@ -1571,8 +1565,8 @@ def _maybe_build_facet_options(
 
 
 # Probe inputs follow _stream_slot_options_events' positional fields, then its
-# `facets_pinned`, `variable_labels` and `date_request`, the probed Spec's own. A missing
-# facet probe skips facets. `entity_options` carries the raw list for streamed events.
+# `facets_pinned`, `variable_labels` and `date_request` from the probed Spec. A missing
+# facet probe skips facets. `entity_options` includes the raw list for streamed events.
 _SlotOptionsProbe = tuple[
     str,
     ShapeDraft,

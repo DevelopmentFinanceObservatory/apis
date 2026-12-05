@@ -8,7 +8,7 @@ from .base import StrictModel
 from .vocab import AssumptionKind
 
 # The model is also the request type of `ResubmitIdentityEntry.assumptions`, so its strings
-# carry the identity's bounds: a value dcid is an identity string (1,024 code points).
+# include the identity's bounds: a value dcid is an identity string (1,024 code points).
 _MAX_REF_CHARS = 1024
 # A declared default fixes one code (`DeclaredDefault.code`, `ShapeSlotDefault.value_dcid`), and
 # a name correction reads one entity.

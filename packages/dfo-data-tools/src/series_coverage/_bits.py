@@ -17,7 +17,7 @@ _ONE = np.uint64(1)
 
 
 def popcount64(values: np.ndarray) -> np.ndarray:
-    """Bits set in each uint64 element (SWAR popcount), vectorized.
+    """Bits set in each uint64 element (SWAR popcount), vectorised.
     Matches `int.bit_count()` element-wise.
     """
     x = values.astype(np.uint64, copy=True)

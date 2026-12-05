@@ -5,7 +5,7 @@ resolves is a word of the place's name: "unspecified" in "developing countries
 unspecified" is the place's, not CRS purpose 998. A code whose words run past the place
 keeps its reading, so "regional aid to least developed countries" is DAC2a aid type 299
 though "least developed countries" is a place. A code naming the whole place keeps its
-reading only where the place is not the part's provider: DAC1 aid type 2102 is a donor's
+reading only where the place is not the part's provider: DAC1 aid type 2102 is a provider's
 contribution to the EU institutions, so "contributions to EU institutions" reads it and
 "budget support from EU institutions", which names them as the provider, does not. Every
 reader of the raw query's codes reads them through `outside_places`, the value support
@@ -46,7 +46,7 @@ type Spans = tuple[PlaceSpan, ...]
 
 def provider_texts(state: ResolveState) -> tuple[str, ...]:
     """The texts naming the places the part directs to the origin end: each name, and the
-    request's own words for it (`ResolveState.entity_words`)."""
+    request's words for it (`ResolveState.entity_words`)."""
     names = [place.name for place in state.frame.places if place.direction == "origin"]
     return (*names, *(state.entity_words[name] for name in names if name in state.entity_words))
 
@@ -55,7 +55,7 @@ def place_spans(
     text: str | None, places: Iterable[str], *, providers: Collection[str] = ()
 ) -> Spans:
     """Each span of `text` naming one of `places` (`token_occurrences`), marked a
-    provider's when `providers` holds its place, none for no text."""
+    provider's when `providers` has its place, none for no text."""
     if not text:
         return ()
     tokens = tokenize(text)

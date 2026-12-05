@@ -3,9 +3,9 @@
 `anchored_draft` is the draft a slot's admitted qualifier matches and its taxonomy fix
 before any reading of the phrase. `elected_result` turns an elected menu shape and its
 grounded slot drafts (`bind.ground_bind_output`) into the `BindResult` the engine reads,
-holding the election to the shape the house policies chose. The Jev and Gemini binders
+    mapping the election to the shape the house policies chose. The Jev and Gemini binders
 call it on a reply that elects a shape, and the code-pinned bind
-(`code_pinned.code_pinned_bind`) on the one shape a series code fixes.
+    (`code_pinned.code_pinned_bind`) on the one shape a publisher code fixes.
 """
 
 from __future__ import annotations
@@ -78,7 +78,7 @@ def elected_result(
     `reply` is a model's reply in the bind schema, whose other fields (`also_plausible`,
     `unplaced`, `measuring`) the result keeps; None for a bind no model wrote. `drafted` are
     the drafts before grounding (`bind._UniversalBindOutput.drafted`), where `reply` does
-    not carry them. Raises
+    not include them. Raises
     `PolicyContractError` when `elected` is not the shape the policies chose."""
     if elected != choice.survivor or not 0 <= elected < len(request.shapes):
         raise PolicyContractError(

@@ -4,7 +4,7 @@ The surface combines health, list, fetch, and resource doors. Its lifespan binds
 skills index and per-door response caches in a fresh `SkillsDeps` for each entry. Door
 classifiers run in registration order, and the platform envelope renders RFC 9457 problem
 responses. Callers reach the API through the website's proxy, which answers `429` once an IP
-passes its allowance, 120 calls a minute on `/api/*` by default, counted in a fixed window that
+passes its limit, 120 calls a minute on `/api/*` by default, counted in a fixed window that
 every proxy instance shares in Postgres. A call whose count fails goes through. The proxy passes
 `Authorization` upstream unread.
 """
@@ -59,7 +59,7 @@ def skills_surface(
     async def lifespan(_app: FastAPI):
         shared_index = skills_index
         if shared_index is None:
-            # Startup does not wait for the first build; the doors wait for it
+            # Startup does not wait for the first build. The doors wait for it
             # (`skills_api.deps.built_index`).
             shared_index = await acquire_shared_index(graph=None, wait_for_first_build=False)
 

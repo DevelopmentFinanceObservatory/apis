@@ -8,17 +8,17 @@ in process:
 - `children`: a code's direct children, from the code index (`CodeIndex.children`), ordered by
   code. A leaf answers an empty list.
 - `datasets`: a source's upstream Datasets, from the origin catalogue through the source index
-  (`build_source_catalogue`), ordered by dcid. A provenance with no Dataset is its own entry, as
+  (`build_source_catalogue`), ordered by dcid. A provenance with no Dataset is its entry, as
   the source index lists it.
-- `variables`: the variables held under a Dataset or a Provenance, ordered by dcid. The
+- `variables`: the variables listed under a Dataset or a Provenance, ordered by dcid. The
   catalogue maps a Dataset to its Provenances, each Provenance is read as the dataset it is a
   member of in the code index (`CodeIndex.dataset_of`), and the code index's map from dataset to
   variables (`CodeIndex.variables_by_provenance`) gives the items, or, for a base provenance,
   the origin catalogue's variable table (`Catalogue.provenance_variables`). A dataset neither
-  table lists variables under adds no items, and the answer says `complete: false` with the gap
-  `variables_not_indexed`. A member provenance of a declared dataset has no list of its own,
+  table lists variables under does not add any items, and the answer says `complete: false` with the gap
+  `variables_not_indexed`. A member provenance of a declared dataset has no separate list,
   since the code index records variables by dataset, so the door refuses it 400 at `/relation`,
-  naming the dataset whose list holds its variables.
+  naming the dataset whose list has its variables.
 - `members`: a group's members under a projection and an `as_of` date, from the membership
   policy, ordered by dcid.
 - `countries`: a region's countries under its policy and a projection, ordered by dcid.
@@ -27,21 +27,21 @@ in process:
   `source`, `unit` and `measurement_method` query values filter them; an empty
   `measurement_method` selects the facets that state no method. A profile that could not be
   read lists nothing with the gap `facets_not_read`, and names not read by the deadline leave
-  the unit and method labels null with `labels_not_read`; both answer `no-store`. A surface
+  the unit and method labels null with `labels_not_read`. Both answer `no-store`. A surface
   that reads no profiles, because it has no profile cache, lists nothing with the permanent gap `facets_not_served` and answers `public`. A profile
-  whose default scope fell back to the countries with data carries the card's permanent gap
+  whose default scope fell back to the countries with data includes the card's permanent gap
   `stat_var.availability.countries_only`, since each facet's `places` then counts countries
   only. Every other relation refuses a filter at its pointer.
 
-A membership answer carries the authority's gap (`membership_incomplete`) where it holds the
+A membership answer includes the authority's gap (`membership_incomplete`) where it has the
 projection only in part, and `projection_not_recorded` with no items where it records none. Both
-answer `complete: false`. Items carry the owner's label: the code index's for codes, the
+answer `complete: false`. Items include the owner's label: the code index's for codes, the
 catalogue's for Datasets, and the membership authority's canonical name for members. A
 `variables` page takes its labels from one batched graph name read on the DCP-read executor,
 under `GRAPH_NODE_TIMEOUT_SECONDS`; a read that fails, runs past it, or that the executor
-refuses leaves them `null` with the gap `labels_not_read`. A label is `null` where its owner holds no name.
+refuses leaves them `null` with the gap `labels_not_read`. A label is `null` where its owner has no name.
 
-A page holds `MEMBERS_PAGE_DEFAULT` items unless `limit` asks for up to `MEMBERS_PAGE_MAX`. The
+A page has `MEMBERS_PAGE_DEFAULT` items unless `limit` asks for up to `MEMBERS_PAGE_MAX`. The
 cursor (`graph_api.cursor`) is bound to the node, relation, projection, `as_of` date and order,
 and for `facets` to the filter values, and continues after the last item's sort key, with the dcid breaking ties. `complete` is true
 when the page reaches the end of a whole list, and `total` is the list's length, `null` where
@@ -49,11 +49,11 @@ the list is partial. `built_from` names the build of each table the list read.
 
 Refusals are 400 `request_invalid` with a pointer: `/limit` for a limit that is no whole
 number from 1 to `MEMBERS_PAGE_MAX`, `/cursor` for a cursor that does not decode or belongs to
-another walk, `/relation` for a relation a held node lacks, `/projection` and
+another walk, `/relation` for a relation a stored node lacks, `/projection` and
 `/as_of` for a parameter the relation does not take, and `/as_of` for a date asked of an
-undated membership. A dcid the deployment does not hold answers 404 `node_not_held` in place
+undated membership. An absent dcid returns 404 `node_not_held` in place
 of the `/relation` refusal, as the node route does; one node read (`holds_node`) tells the two
-apart, and only a refusal makes it. A group or region the membership policy holds is held
+apart, and only a refusal makes it. The membership policy suffices to recognise a group or region
 with or without a graph node. A membership policy the surface has not published refuses 503, as does a
 `facets` request whose node's types were not read by the deadline. A failed node read refuses
 as the node route's does: 502 `upstream_error` where the graph answered 4xx, 504 `timeout` at
@@ -283,8 +283,8 @@ def limit_openapi(*, default: int, maximum: int) -> dict[str, Any]:
 
 class RelationLacked(ListRequestInvalid):
     """The node has no list of the requested relation. The door refuses it 400 at `/relation`
-    where the node is held, and 404 `node_not_held` where it is not. `listed_under` names the
-    node whose list holds what the request asked for, when there is one."""
+    when the node exists and 404 `node_not_held` otherwise. `listed_under` names the
+    node with the requested list, if one exists."""
 
     def __init__(
         self, dcid: str, relation: MembersRelation, *, listed_under: str | None = None
@@ -321,7 +321,7 @@ class _Listing[R]:
     built_from: dict[BuiltFromTable, str]
     gaps: tuple[str, ...] = ()
     whole: bool = True
-    # The page's labels come from one graph name read, as no in-process table names its items.
+    # The page's labels come from one graph name read, as no in-process table identifies its items.
     graph_labels: bool = False
     # A gap comes from a failed read, so the page is not cached.
     transient: bool = False
@@ -340,8 +340,7 @@ class _CatalogueLists:
 @functools.lru_cache(maxsize=1)
 def _catalogue_lists(build_id: str) -> _CatalogueLists:
     """The lists of the bound catalogue, built once per catalogue build from the source index,
-    so they hold what `GET /api/graph/sources` holds. `build_id` keys the cache and must be the
-    bound catalogue's own."""
+    to match `GET /api/graph/sources`. `build_id` keys the cache and must identify the bound catalogue."""
     index = build_source_catalogue(registry=load_registry(), catalogue=current_catalogue())
     sources: dict[str, str] = {}
     datasets: dict[str, dict[str, MemberItem]] = {}
@@ -374,8 +373,8 @@ def _variable_unions(catalogue: Catalogue, index: CodeIndex) -> _Unions:
     it reads lists its variables, filled as dcids are asked for, so each page of one
     listing reads the union built once. The unions belong to the catalogue and code index
     objects themselves, so another catalogue or index starts empty whatever build id or
-    stamp it carries. A process serves one loaded pair until it reloads either, and the
-    unions hold neither alive."""
+    stamp it includes. A process serves one loaded pair until it reloads either, and the
+    unions have neither alive."""
     global _held_unions
     held = _held_unions
     if held is not None and held[0]() is catalogue and held[1]() is index:
@@ -459,12 +458,12 @@ def _variables(dcid: str, index: CodeIndex) -> _Listing[str]:
     """A Dataset's variables are the union of the variables of the datasets its provenances
     belong to, each provenance read as the dataset it is a member of
     (`CodeIndex.dataset_of`), which keys the code index's variables. A dataset the code
-    index does not hold takes the variables the origin catalogue's variable table lists
+    index does not have takes the variables the origin catalogue's variable table lists
     under it (`Catalogue.provenance_variables`), which covers base provenances. A dcid the
-    catalogue lists as no Dataset is read as a Provenance, if either table holds it. A
+    catalogue lists as no Dataset is read as a Provenance, if either table has it. A
     member provenance of a declared dataset raises `RelationLacked` naming the dataset,
-    since the index records which variables the dataset holds and not which of its members
-    holds each. For the same reason a catalogue Dataset holding some members of a declared
+    since the index records which variables the dataset has and not which of its members
+    has each. For the same reason a catalogue Dataset with some members of a declared
     dataset and not all (`CodeIndex.provenances_of`) raises `RelationLacked` naming the
     declared dataset."""
     if (dataset := index.dataset_of(dcid)) != dcid:
@@ -823,7 +822,7 @@ def classify_members_exception(exc: BaseException) -> ProblemSpec | None:
     if isinstance(exc, MembershipUnavailable | NodeTypesUnread):
         return ProblemSpec(status=503, code="service_unavailable", detail=str(exc), retryable=True)
     if isinstance(exc, DcidTooLong | NodeNotHeld | GraphDeadlineExceededError):
-        # The node read that tells a held node from an unheld one refuses as the node route does.
+        # The node read that tells a stored node from an unheld one refuses as the node route does.
         return classify_node_exception(exc)
     if isinstance(exc, GraphReadError):
         return graph_read_problem(exc)._replace(

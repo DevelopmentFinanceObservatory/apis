@@ -6,33 +6,33 @@ call that asks for a rendering from the recorded version as it answers a head
 
 1. Build (`build_version`), inside one ledger reservation of the build charge
    (`ServeDeps.materialise_ledger`, `pricing.build`): materialise the resolved requests, then
-   store the canonical frame and the series statistics. It returns a `BuiltVersion`, which holds
-   no frame, so the frame is freed before the reservation is given back. Holding nothing, the
-   serve then writes the inventory rows the two stores owe in their own transaction
+   store the canonical frame and the observation-group statistics. It returns a `BuiltVersion` containing
+   no frame, so the frame is freed before the reservation is given back. With nothing, the
+   serve then writes the inventory rows the two stores owe in their transaction
    (`VersionRecordWriter.write_inventory`).
-2. Describe (`describe_version`), holding nothing: read the output profile's labels
+2. Describe (`describe_version`), with nothing: read the output profile's labels
    (`labelled_profile`), recording why when the read fails, so the stored work is still
    recorded, read the stored version when the caller's head
    names the result, read the citation and the origin findings from the graph, judge the rows
    (`manifest.judged_record`), count the year coverage (`manifest.year_coverage`), assemble the
    manifest and read the description record's labels (`version_descriptions.mint_describers`).
-3. Record, holding nothing: write the version and its canonical frame and statistics links in
+3. Record, with nothing: write the version and its canonical frame and statistics links in
    one transaction (`VersionRecordWriter.write_version`), then record the run and advance the
    head (`_record_run`).
 
-No graph read runs under the build charge but materialisation's own (`_materialise_scoped`),
+No graph read runs under the build charge but materialisation's graph reads (`_materialise_scoped`),
 whose SDMX and graph reads produce the rows the charge prices, the empty-probe refusal checks
 included. Group members materialise across `member_concurrency` workers. The materialise timing
 covers the full fan-out, and the build records output-profile CPU in a separate `Server-Timing`
 phase. The canonical frame streams into the store from every frame chunk under `store_frame`,
 and the statistics under `store_statistics`.
 
-A serve's store work is a fixed set of transactions, each holding one `dataset_store` borrow at
+A serve's store work is a fixed set of transactions, each with one `dataset_store` borrow at
 a time: the head read its caller makes, a read of the stored version only when that head names
 the result's `content_version`, one write transaction for the inventory rows of the canonical
 frame and statistics, one for the version record and their links, and one for the
 materialisation row and head advance. Artifacts are stored through a `deferred` view of the
-artifact store, whose writes add their inventory rows to an `InventoryBatch` and read no
+artefact store, whose writes add their inventory rows to an `InventoryBatch` and read no
 inventory for new bytes, so the build's reservation waits on no record write. A failed
 canonical frame write logs `CANONICAL_FRAME_STORE_FAILED_MARKER` and records nothing, so a head
 names a version only once its canonical frame, statistics and materialisation row are durable.
@@ -45,7 +45,7 @@ statistics beside its record and answers its stored body.
 Every run records one `datasets.materialisation` row (`MaterialisationRecord`) after the version
 record commits: the trigger, release, code index, catalogue, coverage and graph generation it ran
 under, its dependency fingerprint, selection and conversion. The head advances in the same
-transaction as that insert, so the head names the run that produced it and carries its
+transaction as that insert, so the head names the run that produced it and includes its
 fingerprint for `current.serve_current`'s freshness check. A worker run's operation claim
 (`ServeDeps.head_fence`) is checked under a row lock in that transaction, and a claim another
 attempt has taken raises `HeadFenceLost` with neither row written. The caller reads the head before
@@ -223,7 +223,7 @@ from series_coverage.index import CoverageIndex, Estimate
 from spec_registry.reader import StoredDefinition
 
 if TYPE_CHECKING:
-    # The deps name the ledger the build reserves on; nothing here calls into it.
+    # The deps name the ledger the build reserves on. Nothing here calls into it.
     from datasets_api.ledger import ByteLedger
 
 logger = logging.getLogger(__name__)
@@ -232,9 +232,9 @@ logger = logging.getLogger(__name__)
 # fails the serve alone or beside another write's failure. The value is the name the alert matches.
 CANONICAL_FRAME_STORE_FAILED_MARKER = "frame1_store_failed"
 
-# Logs an artifact linked as incomplete because a graph metadata read failed, with the subject,
+# Logs an artefact linked as incomplete because a graph metadata read failed, with the subject,
 # `content_version` and cited refs. The next render of that version reads again and links a
-# complete artifact beside it on success.
+# complete artefact beside it on success.
 BUNDLE_LINKED_INCOMPLETE_MARKER = "bundle_linked_incomplete"
 
 # Logs an output profile recorded without its labels because their graph read failed, with the
@@ -298,7 +298,7 @@ class ServeDeps:
     # Records each run and advances the head to it. Callers read the head before materialising.
     # The default writer reads nothing and treats writes as no-ops.
     head_store: HeadStore = field(default_factory=NullHeadWriter)
-    # Bounds the bytes frames hold at once across every door sharing the ledger. A serve holds
+    # Bounds the bytes frames have at once across every door sharing the ledger. A serve reserves
     # one reservation of the build charge for its frame's whole life. `None` disables the bound.
     materialise_ledger: ByteLedger | None = None
     # Absolute monotonic deadline for the ledger wait, SDMX fetches, and every graph read: the
@@ -307,7 +307,7 @@ class ServeDeps:
     # Absolute monotonic deadline of a whole worker run, checked before the canonical frame write
     # and before the version record. `None` checks nothing.
     work_deadline: float | None = None
-    # A worker run's operation claim, checked in the head advance's own transaction
+    # A worker run's operation claim, checked in the head advance's transaction
     # (`HeadWriter.advance_head`). `None` fences nothing.
     head_fence: HeadFence | None = None
     # Supplies queue-wait and pivot-cell caps plus capability limits embedded in manifests. The
@@ -329,7 +329,7 @@ def _persisted_state(
     """The stored version and its linked locations when the head names `content_version`, so
     the version is on record, else `None` with no read.
 
-    A version on record that the head does not name, such as one a concurrent first mint just
+    A version on record that the head does not name, such as one a concurrent first mint recently
     recorded, is found by the write transaction instead (`VersionRecordWriter.write_version`).
     """
     if snapshot_reader is None or content_version != head_content_version:
@@ -360,8 +360,8 @@ def persisted_response(
     `persisted` is the stored record and `locations` the locations linked to it, read after
     this write's links.
 
-    The record stays as stored. The write still links this call's artifacts, each
-    under its own `rendering_key`; an existing key keeps its artifact while that one is
+    The record stays as stored. The write still links this call's artefacts, each
+    under its `rendering_key`. An existing key keeps its artefact while that one is
     servable, and the response lists whichever the store links (`with_linked_artifacts`).
     `enrichment_digest` and `move_facts_stamp` are `with_linked_artifacts`'s.
     """
@@ -386,30 +386,30 @@ def with_linked_artifacts(
     move_facts_stamp: str | None = None,
     judged: str | None = None,
 ) -> Manifest:
-    """`manifest` with each artifact replaced by the one linked under its rendering key in
+    """`manifest` with each artefact replaced by the one linked under its rendering key in
     `locations`, the version's linked locations, when that one is servable
-    (`select_servable_locations`), listed as a snapshot read lists it. An artifact whose key
-    has no servable link stays as this call rendered it. An incomplete artifact
-    (`incomplete_artifact`) gives way to a servable artifact linked under its complete
-    rendering, and otherwise to the one linked under its own.
+    (`select_servable_locations`), listed as a snapshot read lists it. An artefact whose key
+    has no servable link stays as this call rendered it. An incomplete artefact
+    (`incomplete_artifact`) gives way to a servable artefact linked under its complete
+    rendering, and otherwise to the one linked under the version being served.
 
     `enrichment_digest` is the serving code index's (`CodeIndex.enrichment_digest`). A file
     with party-kind cells is looked up under the keys it salts
     (`version_store.current_rendering_keys`), so one linked under an older digest is not
     listed: this call's render of it, linked under the current one, is. Each listed file
-    carries the digest as its `enrichment_stamp` when it holds party-kind cells read under it
+    includes the digest as its `enrichment_stamp` when it contains party-kind cells read under it
     (`render.stored_artifact_entry`), as this call's render does. With no digest the keys are
-    unsalted and no file carries a stamp.
+    unsalted and no file includes a stamp.
 
-    A linked artifact stays linked while it is servable, so every mint, re-mint and head hit of
+    A linked artefact stays linked while it is servable, so every mint, re-mint and head hit of
     a version lists the same bytes under one key, whatever this call's render read from the
     graph; once it is not, the next linked render replaces it (`version_store`). Every write
-    renders from the stored record, so a linked artifact carries the record's `prepared_at` and
-    citation whichever writer linked it. A linked artifact carries the move facts stored for its
+    renders from the stored record, so a linked artefact includes the record's `prepared_at` and
+    citation whichever writer linked it. A linked artefact includes the move facts stored for its
     bytes under `move_facts_stamp`, the serving code index's (`move_facts.facts_stamp`), and
     the judged digest this call's render read under, else `judged`, the version's
     (`move_facts.stored_judged`), or this call's when none is stored under that key and it
-    holds the bytes this call rendered.
+    has the bytes this call rendered.
     """
     if not manifest.artifacts:
         return manifest
@@ -448,7 +448,7 @@ def with_linked_artifacts(
             and artifact.move_facts_stamp is not None
             and linked.artifact_digest == artifact.artifact_digest
         ):
-            # The same bytes hold the same frame, whose facts this call read.
+            # The same bytes have the same frame, whose facts this call read.
             linked = linked.model_copy(
                 update={
                     "move_facts": artifact.move_facts,
@@ -471,7 +471,7 @@ def bundle_citations(
     """The sources a render of `options` from the recorded version whose citation is `citation`
     cites by ref, and whether the graph reads behind them answered.
 
-    Only a bundle carries documentation and licences. Its sources come from `healed_citation`,
+    Only a bundle includes documentation and licences. Its sources come from `healed_citation`,
     which fills the stored citation's empty fields with a read within `deadline`. Any other
     rendering cites the stored citation as it is.
     """
@@ -500,7 +500,7 @@ def incomplete_artifact(
 
     The caller links it under that rendering, so the download link the response lists
     resolves and the digest can be pinned. No request's rendering key matches it, so the next
-    render of the version reads the graph again and links a complete artifact beside it.
+    render of the version reads the graph again and links a complete artefact beside it.
     """
     logger.warning(
         "%s subject_id=%s content_version=%s refs=%s documentation_read_complete=%s "
@@ -517,8 +517,8 @@ def incomplete_artifact(
 
 @dataclass(frozen=True)
 class SeriesStatisticsFacts:
-    """The facts of a stored `series-statistics/1` file the describe stage reads: its series
-    count and the figures folded from it, without the file's bytes
+    """The facts of a stored `series-statistics/1` file the describe stage reads: its observation-group
+    count and the numbers folded from it, without the file's bytes
     (`manifest.StatisticsFacts`)."""
 
     series_count: int
@@ -555,14 +555,14 @@ class _BuildFacts:
 
 @dataclass(frozen=True)
 class BuiltVersion(_BuildFacts):
-    """What a build hands on once its canonical frame and series statistics are stored
-    (`build_version`). It holds no frame, no table and no `MaterialisationResult`, so the build's
-    reservation ends with the frame freed and the stages after it hold nothing.
+    """What a build hands on once its canonical frame and observation-group statistics are stored
+    (`build_version`). It has no frame, no table and no `MaterialisationResult`, so the build's
+    reservation ends with the frame freed and the stages after it have nothing.
 
     The members a manifest, a version record and a judged record read of the materialisation
     (`manifest.MintFacts`) keep `MaterialisationResult`'s names. `un_blocked` is the UN reads a
     plain identity's run recorded as unserved, and `component_runs` what a composite's
-    component runs read (`_ComponentRun`); each is `None` for the other kind of identity. The
+    component runs read (`_ComponentRun`). Each is `None` for the other kind of identity. The
     origin reads of the describe stage take them (`_origin_findings`, `_component_findings`).
     `frame_record` and `statistics_artifact` are the stored canonical frame and statistics, and
     `inventory` the inventory rows their writes owe, which the serve writes once the build's
@@ -571,7 +571,7 @@ class BuiltVersion(_BuildFacts):
     `reporter_policy_key` is the key of the overlap policy `warnings`' reporter verdict was
     counted under (`reporter_counts.FramedReporters.policy_key`), which the version row stores.
     `year_members` is the frame's year coverage (`manifest.year_members`), counted from the
-    series the `latest` read served while the build held them, so no served table outlives
+    observation groups the `latest` read served while the build had them, so no served table outlives
     the build.
     """
 
@@ -599,7 +599,7 @@ def labelled_profile(
     resolved_stat_vars: Iterable[str] | None = None,
 ) -> tuple[OutputProfile, LabelsIncomplete | None]:
     """`profile` with its graph fields read through `enrichment` within `deadline`
-    (`MeasuredProfile.labelled`), stating whether its frame's StatVars are all among
+    (`MeasuredProfile.labelled`), stating whether its frame's statistical variables are all among
     `resolved_stat_vars`, the trace's, when they are given, and `None`. A read the graph
     client fails, by
     `GraphReadError` or `GraphCapExceededError`, gives the profile with every
@@ -644,9 +644,9 @@ def _labelled(
     built: BuiltVersion, *, subject_id: str, enrichment: EnrichmentLookup, deadline: float | None
 ) -> LabelledVersion:
     """`built` with its output profile's graph fields read through `enrichment`, within
-    `deadline` (`labelled_profile`), stating whether every StatVar of its frame is one its
+    `deadline` (`labelled_profile`), stating whether every `StatVar` of its frame is one its
     trace resolved (`OutputProfile.stat_vars_within_trace`), which bounds a groupby's groups
-    (`groupby.recorded_fold_groups`). Every build's profile is labelled here, once, holding
+    (`groupby.recorded_fold_groups`). Every build's profile is labelled here, once, with
     nothing."""
     profile, labels_incomplete = labelled_profile(
         built.output_profile,
@@ -664,14 +664,14 @@ def _labelled(
 class DescribedVersion:
     """A built version with what the describe stage read and assembled for its record
     (`describe_version`). `manifest` is the response a call with no rendering answers while
-    the version is not on record, with no artifacts.
+    the version is not on record, with no artefacts.
 
     `built`'s trace records the places its origin warnings name. `persisted` is the stored
     version and its links when the caller's head names this version (`_persisted_state`), else
     `None`. `judged` is how complete the rows are, judged per source against the catalogue
     bound to the mint, with the `held_back` runs judged with it (`manifest.judged_record`),
     `None` when it could not be judged. `provenance_refs` are the provenance refs the rows
-    carry (`provenance_refs_of`), a composite's own. `describer` describes the version in the
+    include (`provenance_refs_of`), the composite's provenance. `describer` describes the version in the
     transaction that writes it (`version_descriptions.mint_describers`), `None` when building
     it failed.
     """
@@ -837,7 +837,7 @@ def _materialise_components(
     `ceiling` (`materialise.ceiling.check_ceiling`). Each run gets the rows the runs before
     it may keep: a stacked composite keeps rows only in years every component's table covers
     in `coverage_index` (`materialise.composite.read_table_years`), each read before any run
-    under its own pinned provenances, as its rows are, so a run is charged its rows in those
+    under its pinned provenances, as its rows are, so a run is charged its rows in those
     years. The composite's years are then settled from the rows the runs read
     (`materialise.composite.stacked_years`), and the composed frame's rows checked against
     `ceiling`. Composing reads no graph: its output profile is measured, and the describe stage
@@ -845,7 +845,7 @@ def _materialise_components(
     record (`_component_findings`). A component no request names, a spliced one whose periods the window does not reach, is
     left out. Raises `MaterialisationUsageError` without `coverage_index`, which a composite's
     years are read from, and `DestinationUnclassifiedError` before any read when a component
-    reads a population `coverage_index` holds a destination outside of, or cannot list the
+    reads a population `coverage_index` has a destination outside of, or cannot list the
     recipients of (`code_index.composites.population_check`)."""
     if coverage_index is None:
         raise MaterialisationUsageError(
@@ -956,14 +956,14 @@ def build_version(
     progress: RowProgress | None = None,
 ) -> BuiltVersion:
     """Materialise one pinned request or the resolved members of a described-arm spec into one
-    frame, version and trace, store its canonical frame and series statistics, and return what
-    the stages after the build read (`BuiltVersion`), which holds no frame. The caller holds a
+    frame, version and trace, store its canonical frame and observation-group statistics, and return what
+    the stages after the build read (`BuiltVersion`), which has no frame. The caller has a
     ledger reservation of the build charge across this call (`serve_definition`), and the frame
     is freed when it returns.
 
     A supplied `precomputed_probe` reuses a facet probe the caller already made. `deps.deadline`
     bounds SDMX fetches and graph reads, and `deps.member_concurrency` limits concurrent member
-    fetches. `ceiling` is the raw-fetch guard. Role-bearing requests require `coverage_index`;
+    fetches. `ceiling` is the raw-fetch guard. Role-bearing requests require `coverage_index`.
     its absence raises `MaterialisationUsageError` before fetching. Subject-only requests may
     omit it. `progress` forwards worker progress. Profile CPU is recorded separately from
     materialisation.
@@ -980,13 +980,13 @@ def build_version(
     (`adapter.pinned_provenance_scope`), so a pinned source is admitted before DFO
     precedence. A composite identity's requests materialise per component, each under its
     component identity's pins, and compose into one frame (`_materialise_components`), and its
-    rows carry the composite's provenance. `precomputed_probe` serves a plain identity alone.
+    rows include the composite's provenance. `precomputed_probe` serves a plain identity alone.
 
     The canonical frame streams into the store from every frame chunk, which counts the
     reporting organisations of an overlapping-accounts dataset it sets side by side
     (`reporter_counts.FramedReporters`) and adds `reporters_combined` to the version's stored
     warnings when it names two or more. Then the statistics are stored, both through a
-    `deferred` view of the artifact store, whose inventory rows the caller writes once the reservation ends (`BuiltVersion.inventory`). A failed canonical
+    `deferred` view of the artefact store, whose inventory rows the caller writes once the reservation ends (`BuiltVersion.inventory`). A failed canonical
     frame write logs `CANONICAL_FRAME_STORE_FAILED_MARKER` and propagates. `deps.work_deadline`
     is checked before either write.
     """
@@ -1111,22 +1111,22 @@ def describe_version(
     head_content_version: str | None = None,
     documented: bool = True,
 ) -> DescribedVersion:
-    """Describe `built` for its record, holding no reservation: read its output profile's
+    """Describe `built` for its record, with no reservation: read its output profile's
     labels (`_labelled`), a failed read giving a profile without them and its reason, so the
     version is recorded all the same, then read the stored version when
     the caller's head names it (`head_content_version`, `_persisted_state`), the citation of
-    the sources its figures come from (`manifest.source_refs_of`), with each source's
+    the sources its numbers come from (`manifest.source_refs_of`), with each source's
     documentation only when `documented` and the version is not on record, and the origin
     findings of its reads when it is not on record (`_origin_findings`, `_component_findings`).
     Then judge its rows (`manifest.judged_record`), count its year coverage
-    (`manifest.year_coverage`), assemble its manifest with no artifacts, and read the labels
+    (`manifest.year_coverage`), assemble its manifest with no artefacts, and read the labels
     its description record names (`version_descriptions.mint_describers`). Every graph read is
     bounded by `deps.deadline`.
 
     A plain identity's reads run under its pinned provenances
     (`adapter.pinned_provenance_scope`), so the withheld re-reads name no source the pin
     leaves out, and a composite's origin reads under each component identity's. A
-    composite's citation names its component tables. `coverage_stamp` adds lineage, and
+    composite's citation identifies its component tables. `coverage_stamp` adds lineage, and
     `coverage_index` is the snapshot materialisation read, for the documentation read and the
     year coverage. A documentation read that fails is recorded on the citation, so the next
     render of the version reads again.
@@ -1251,7 +1251,7 @@ def serve_definition(
     """Build the version (`build_version`), describe it (`describe_version`) and record it with
     its canonical frame and statistics, then record the run as a materialisation under
     `trigger`, advancing the head in the same transaction as that record. It renders nothing
-    and returns the described manifest with no artifacts, or the stored body
+    and returns the described manifest with no artefacts, or the stored body
     (`persisted_manifest`) when the version is on record. The caller reads the head and passes
     it as `expected_head` (`None` for no head). The head advances only while it names the run
     `expected_head` names, and the describe stage reads the stored version only when that head
@@ -1260,12 +1260,12 @@ def serve_definition(
     `ceiling` overrides the raw-fetch guard. `None` uses `deps.ceiling`. `coverage_stamp` adds
     manifest lineage, while `coverage_index` feeds materialisation.
 
-    The build holds one ledger reservation of the build charge, waiting up to the earlier of
+    The build has one ledger reservation of the build charge, waiting up to the earlier of
     `settings.materialise_wait_seconds` and `deps.deadline`. A full ledger, or a swap that
     replaced the request's bound release, raises retryable `MintBackpressure` (503) before
-    anything is fetched. The build returns a `BuiltVersion`, which holds no frame, so the frame
+    anything is fetched. The build returns a `BuiltVersion`, which has no frame, so the frame
     is freed before the reservation is given back, and the describe and record stages, which
-    wait on the graph and the store, hold nothing. The inventory rows the build's stores owe are
+    wait on the graph and the store, have nothing. The inventory rows the build's stores owe are
     written before the describe stage, whatever the work deadline says (`_record_inventory`), so
     a work deadline that passed during the build, or a describe or record stage that raises,
     leaves the stored bytes inventoried.
@@ -1315,7 +1315,7 @@ def serve_definition(
 
 
 def _record_inventory(built: BuiltVersion, *, subject_id: str, deps: ServeDeps) -> None:
-    """Write the inventory rows `built`'s stores owe in their own transaction
+    """Write the inventory rows `built`'s stores owe in their transaction
     (`VersionRecordWriter.write_inventory`), for `subject_id`, whatever the work deadline says,
     since the bytes are already stored, then check the deadline. The version write links
     them."""
@@ -1341,7 +1341,7 @@ def _base_record(
     older build judged it than the one that judged the stored record
     (`VersionRecordWriter.write_version`), and every stored body takes the reads this call's
     build made of the frame again (`_with_rebuilt_reads`), which the write stores too unless
-    the stored record was judged by a later build than this call's own judgement, or this call
+    the stored record was judged by a later build than this call's judgement, or this call
     judged none (`VersionWrite.judged_built_at`)."""
     judged = described.judged
     record = definition_version_record(
@@ -1379,16 +1379,16 @@ def _with_rebuilt_reads(stored: ManifestFacts, rebuilt: ManifestFacts) -> Manife
     trace resolved (`resolved_stat_vars`) and the rows its coverage counts (`rows`), each where
     `rebuilt` states it, and `rebuilt`'s output profile and marker (`labels_incomplete`) only
     when the stored profile's labels were not read and `rebuilt`'s were. Every other pair keeps
-    the stored profile and marker, so a build whose own label read failed never puts its
+    the stored profile and marker, so a build whose label read failed never puts its
     profile over a stored one. A rebuild exists to replace what the stored record cannot serve,
-    such as a trace written before traces carried the members, and the write stores the members
+    such as a trace written before traces included the members, and the write stores the members
     and rows on the version (`version_store._refresh_rebuilt_reads`), and the profile it takes
     here (`version_store._refresh_labelled_profile`). The reporter verdict is `rebuilt`'s, in
     place of the stored one: the build counted the frame's reporters under the policy the
     record is stamped with, and the write stores the two together
     (`version_store._refresh_reporter_verdict`).
 
-    A kept profile takes `rebuilt`'s word on whether every StatVar of the frame is among the
+    A kept profile takes `rebuilt`'s word on whether every `StatVar` of the frame is among the
     members (`OutputProfile.stat_vars_within_trace`) with those members, since the stored
     word was said of the members they replace (`with_stat_vars_within_trace`)."""
     trace, coverage = dict(stored.trace), dict(stored.coverage)
@@ -1411,7 +1411,7 @@ def _with_rebuilt_reads(stored: ManifestFacts, rebuilt: ManifestFacts) -> Manife
 
 def _judged_facts(facts: ManifestFacts, judged: JudgedIncompleteAfter | None) -> ManifestFacts:
     """`facts`, a stored version's, stating `judged`, this call's judged record, in place of
-    their own `incomplete_after`, the build that judged it and `coverage.held_back`, as they
+    their `incomplete_after`, the build that judged it and `coverage.held_back`, as they
     stand when this call judged none. The frame's rows can be the same while its sources'
     partial marks moved, so a version stored before versions stated runs, or under an earlier
     mark, states this call's."""
@@ -1469,7 +1469,7 @@ def _record_version(
 def _option_free(
     statistics_artifact: ArtifactEntryModel, frame_record: ArtifactRecord
 ) -> tuple[ArtifactRecord, ...]:
-    """The artifacts every write links, whoever recorded the version. They are the series statistics
+    """The artefacts every write links, whoever recorded the version. They are the observation-group statistics
     and the canonical frame."""
     return (_artifact_record(statistics_artifact), frame_record)
 
@@ -1490,7 +1490,7 @@ def derived_statistics_file(
     derived: DerivedVersion, *, continuing: Sequence[ContinuedSeries]
 ) -> SeriesStatisticsFile:
     """The `series-statistics/1` file of `derived`'s frame, one statistics table per chunk,
-    with `continuing` the continuations of its base's series."""
+    with `continuing` the continuations of its base's observation groups."""
     sink = SeriesStatisticsSink(continuing=continuing)
     for chunk in derived.frame_chunks():
         sink.write(compute_series_statistics_table(chunk))
@@ -1515,7 +1515,7 @@ def _materialisation_record(
     trace_id: str | None,
     coverage_stamp: str | None,
 ) -> MaterialisationRecord:
-    """The `datasets.materialisation` row of the run `described` holds."""
+    """The `datasets.materialisation` row of the run in `described`."""
     built = described.built
     trace = built.trace
     return MaterialisationRecord(
@@ -1547,8 +1547,7 @@ def _record_run(
     """Record the run and advance the subject's head to its version, with the family its trace
     states and the member-resolution inputs it was resolved under (`adapter.family_basis`), by
     compare-and-set on the observed run in the same transaction, returning the head written. A
-    lost race keeps the run's row, leaves the head the winner wrote, and returns `None`. A worker
-    run's `deps.head_fence` that no longer holds raises `HeadFenceLost` and writes neither."""
+    lost race keeps the run's row, leaves the head the winner wrote, and returns `None`. An invalid worker `deps.head_fence` raises `HeadFenceLost` before either write."""
     built = described.built
     with phase("head_advance"):
         materialisation = _materialisation_record(

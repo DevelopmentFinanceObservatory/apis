@@ -1,7 +1,7 @@
 """Health and capability endpoints for the Graph surface.
 
 The capability document answers `public, max-age=300` with a strong `ETag` over its
-body and honours `If-None-Match` with 304. It carries the data builds this process
+body and honours `If-None-Match` with 304. It includes the data builds this process
 serves, so its body and `ETag` move with them while `capability_version` stays put.
 Before the surface lifespan publishes its dependencies, or while the graph generation is
 unknown, the document serves those builds null and answers `no-store` (`gapped_public_json`).

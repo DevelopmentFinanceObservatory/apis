@@ -1,7 +1,7 @@
 """Admit callers of the Presentation render routes.
 
 The render routes admit the `refresh` grant alone (`datasets_api.principals`), which only
-`LIVE_REFRESH_PRINCIPAL` holds. `LiveRefreshPrincipal` is that one-secret view, built by the
+`LIVE_REFRESH_PRINCIPAL` grants. `LiveRefreshPrincipal` is that one-secret view, built by the
 composition and handed to the Presentation surface, and an unset or empty principal refuses
 every caller with `refresh_not_permitted` (403). The Datasets frame refresh reads the same
 secret through `Principals`.

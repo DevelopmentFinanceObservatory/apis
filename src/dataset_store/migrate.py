@@ -1,6 +1,6 @@
 """Forward-only migrations. Fix an applied migration with a new file.
 
-SQL files run in filename order, each in its own transaction. The bookkeeping
+SQL files run in filename order, each in its transaction. The bookkeeping
 table stores each file's raw-byte SHA-256 and detects edits, deletion, or
 renaming of applied files. Placeholder values and bookkeeping identifiers
 are validated before interpolation into DDL.
@@ -127,12 +127,12 @@ def apply_pending(
     bookkeeping_schema: str = _BOOKKEEPING_SCHEMA,
     bookkeeping_table: str = _BOOKKEEPING_TABLE,
 ) -> list[str]:
-    """Apply pending files in filename order, each in its own transaction.
+    """Apply pending files in filename order, each in its transaction.
 
     Return applied filenames and open one connection. A failure rolls back
     only its migration. Missing or changed applied files raise
     `MigrationChecksumError`. Legacy rows with missing hashes are backfilled in
-    their own transaction. The bookkeeping schema and table can be set for
+    their transaction. The bookkeeping schema and table can be set for
     a sibling package.
     """
     _validate_bookkeeping_identifiers(

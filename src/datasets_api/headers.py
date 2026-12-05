@@ -1,6 +1,6 @@
-"""Mint, definition, snapshot and download responses carry `no-store`, so a cache never
-serves a listing or a signed redirect for an artifact revoked or expired since. Meta responses
-use `public, max-age=300`. Pin responses carry only `PinnedCoordinates` and bypass this helper.
+"""Mint, definition, snapshot and download responses include `no-store`, so a cache never
+serves a listing or a signed redirect for an artefact revoked or expired since. Meta responses
+use `public, max-age=300`. Pin responses include only `PinnedCoordinates` and bypass this helper.
 
 `GET /api/datasets/{id}` answers 200 and 304 with `no-cache` (`head_answer_headers`): a cache
 may store the answer and must revalidate it, by the strong `ETag` the route sets over the body
@@ -28,7 +28,7 @@ relay it."""
 
 
 def no_store_headers(*, server_timing: str) -> dict[str, str]:
-    """A fresh dict holding `NO_STORE_HEADERS` plus a `Server-Timing` value."""
+    """A fresh dict with `NO_STORE_HEADERS` plus a `Server-Timing` value."""
     return {**NO_STORE_HEADERS, "Server-Timing": server_timing}
 
 

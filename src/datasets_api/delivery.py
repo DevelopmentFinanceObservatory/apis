@@ -1,37 +1,37 @@
 """One `datasets.delivery` log line per successful data-serving door call.
 
 A door that serves data opens its `door_call` with `delivers=True`, which binds a `Delivery`
-for the call. The door, or code it runs on an executor, which carries the request's context,
+for the call. The door, or code it runs on an executor, which includes the request's context,
 fills it from facts already in hand: `record_manifest` from a manifest, `record_version` from a
 stored version, `record_file` from a stored version and the file it serves, `record_export` from
 an export's facts, `record_derived_manifest` from a derived frame's ids, `record_derived_file`
 from a rendered derived file, `record_analysis` from an analysis answer and `record_rows_served`
-from what left. Each `record_*` function logs a fault of its own at WARNING and returns, so a
+from what left. Each `record_*` function logs a fault of its at WARNING and returns, so a
 recording fault never fails the response. Once the door has built its response, it logs the line
 through `DoorCall.delivered` (`datasets_api.timings`), which logs only once a spec id is recorded.
 A mint or definition read that answers 202 logs nothing, and each operations poll that serves
-the done manifest logs a line under its own request's identity.
+the done manifest logs a line under its request's identity.
 
-The line carries the request's `dfo_platform.caller.DeliveryIdentity` beside the facts, as
+The line includes the request's `dfo_platform.caller.DeliveryIdentity` beside the facts, as
 structured fields (`dfo_platform.cloud_logging.JSON_FIELDS_ATTR`) and a short message:
 
 - `door`, `trace_id`, and `admission`, `caller`, `caller_source`, `upstream`, `surface`,
   `client`, `user_agent`, `turn_id`, `mcp_client` from the identity;
 - `spec_id` (an `ops_` id on the derived manifest, derived file and analysis doors),
   `content_version`, and `export_id` on the export doors;
-- `measures`, the sorted bare StatVar dcids of the manifest's `resolved_stat_vars`, only where
-  the door holds a manifest (mint, definition, snapshot, operations poll), else `None`, cut
-  to `MEASURES_CAP` with `measures_truncated` set; `measure_count` wherever the StatVars are
-  known;
+- `measures`, the sorted bare `StatVar` dcids of the manifest's `resolved_stat_vars`, only where
+  the door has a manifest (mint, definition, snapshot, operations poll), else `None`, cut
+  to `MEASURES_CAP` with `measures_truncated` set. `measure_count` wherever the statistical variables are
+  known.
 - `series_count`, `rows_available` (the version's `coverage.rows`, an export's rows, or a
   derived file's data rows) and `rows_served`, the rows that left: observation points, a data
   file's rows, an export link's rows, a derived file's rows, and 0 on the manifest doors (an
-  operations poll included), an export prepare, an analysis answer and a series statistics
+  operations poll included), an export prepare, an analysis answer and an observation group statistics
   file. A file whose rendering reshapes rows (`RESHAPING_KEYS`) or leaves total rows out (a
-  bare long CSV) stores no row count of its own, so its `rows_served` is `None`. A call that
+  bare long CSV) stores no separate row count, so its `rows_served` is `None`. A call that
   records none, including a file whose row count raised, still logs its line with null;
 - `revalidated`, true on a definition read answered 304 to a matching `If-None-Match`, which
-  sends no body and so can be left out of a count of deliveries, and false otherwise.
+  does not send any body and so can be left out of a count of deliveries, and false otherwise.
 """
 
 from __future__ import annotations
@@ -136,7 +136,7 @@ def _record(
     raw_spec_id = definition.get("spec_id")
     rows = coverage.get("rows")
     stat_vars = _stat_vars(trace)
-    # Every field is computed before the first assignment, so a fault leaves no partial line.
+    # Every field is computed before the first assignment, so a fault does not leave any partial line.
     delivery.spec_id = raw_spec_id if isinstance(raw_spec_id, str) else delivery.spec_id
     delivery.content_version = content_version
     delivery.rows_available = rows if isinstance(rows, int) else None
@@ -148,7 +148,7 @@ def _record(
 
 @_never_raises
 def record_manifest(manifest: Manifest) -> None:
-    """Record the version `manifest` describes, with its StatVars, on the bound delivery. It
+    """Record the version `manifest` describes, with its statistical variables, on the bound delivery. It
     serves no rows, so `rows_served` is 0."""
     _record(
         definition={"spec_id": manifest.definition.spec_id},
@@ -165,7 +165,7 @@ def record_manifest(manifest: Manifest) -> None:
 
 @_never_raises
 def record_version(stored: StoredVersion) -> None:
-    """Record the stored dataset version `stored`, without its StatVar list, on the bound
+    """Record the stored dataset version `stored`, without its `StatVar` list, on the bound
     delivery. A published frame's lineage records only its ids."""
     facts = stored.facts
     if not isinstance(facts, ManifestFacts):
@@ -194,8 +194,8 @@ def record_version(stored: StoredVersion) -> None:
 @_never_raises
 def record_file(stored: StoredVersion, location: StoredArtifactLocation) -> None:
     """Record the stored version `stored` and the file at `location` it serves. Rows served are 0
-    for a series statistics file, the version's rows for a file that keeps them one for one, and
-    `None` otherwise, as the location stores no row count of its own. A fault in that count
+    for an observation group statistics file, the version's rows for a file that keeps them one for one, and
+    `None` otherwise, as the location stores no separate row count. A fault in that count
     leaves `None`, so the line still logs, with `rows_served` null."""
     record_version(stored)
     delivery = _current.get()
@@ -253,7 +253,7 @@ def record_derived_manifest(*, spec_id: str, content_version: str) -> None:
 @_never_raises
 def record_derived_file(*, spec_id: str, content_version: str, file: DerivedFile) -> None:
     """Record the derived frame `spec_id` (an `ops_` id) at `content_version`, served whole as
-    `file`. `rows_available` is the file's own data rows, the rows it serves."""
+    `file`. `rows_available` is the file's data rows, the rows it serves."""
     delivery = _current.get()
     if delivery is None:
         return
@@ -275,7 +275,7 @@ def record_analysis(answer: Mapping[str, Any]) -> None:
     content_version = member["content_version"]
     rows = answer["rows"]
     measure_count = answer["stat_var_count"]
-    # Every field is read before the first assignment, so a fault leaves no partial line.
+    # Every field is read before the first assignment, so a fault does not leave any partial line.
     delivery.spec_id = spec_id
     delivery.content_version = content_version
     delivery.rows_available = rows

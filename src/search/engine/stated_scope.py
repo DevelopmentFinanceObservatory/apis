@@ -9,13 +9,12 @@ Two axes are read:
   negation or exclusion ("excluding multilateral", "not multilateral institutions",
   `bind_repair.occurrence_negated`). "including multilateral" (also "incl.", "inclusive of",
   "plus", and "bilateral plus imputed multilateral") states `provider:inclusive`. Where
-  "bilateral plus multilateral" names no imputed share, the part's dataset reads it as its
-  own option summing the two lines (`provider.with_summed_provider`): the inclusive
+  "bilateral plus multilateral" names no imputed share, the part's dataset reads it as the dataset's option that sums the two lines (`provider.with_summed_provider`): the inclusive
   composite on the CRS and DAC2a, total ODA (`provider:contributions`) on DAC1. Words
-  naming a donor's core contributions to the multilaterals, "multilateral ODA" (not
+  naming a provider's core contributions to the multilaterals, "multilateral ODA" (not
   "imputed multilateral ODA") or "to multilaterals" ("what share of US ODA goes to
   multilaterals"), state `provider:multilateral`, DAC1's multilateral ODA. A part whose
-  provider table offers no such option, as on the CRS or DAC2a, drops that entry
+  provider table does not offer any such option, as on the CRS or DAC2a, drops that entry
   (`provider.without_unoffered_multilateral`), so it is neither applied nor reported. Any
   other mention of "multilateral" ("multilateral development banks", "bilateral/multilateral", "aid from
   multilaterals", "including multilateral lenders") names a kind of provider and leaves the
@@ -25,20 +24,20 @@ Two axes are read:
   states none. A word that heads another measure ("net worth", "gross national income", "ODA net
   of debt relief") states none.
 
-A negated or excluded occurrence ("not just gross disbursements", "non-bilateral") states
+A negated or excluded occurrence (`"not just gross disbursements"`, "non-bilateral") states
 nothing. An axis whose words state two options ("both gross and net ODA", "commitments and
 gross disbursements") is left unstated, since the text asks for both and neither is the
-scope. "total" ("total health aid", "totalled across donors") states the total intent the
+scope. "total" ("total health aid", `"totalled across donors"`) states the total intent the
 provider default reads. It is a fact about the request and sits outside the entries.
 
-A phrase that states the provider scope and names nothing else a table holds ("including
+A phrase naming only the provider scope ("including
 imputed multilateral", "not including multilateral") leaves the text a part's binders and
 qualifier matching read, and the raw-text door's dropped phrases (`without_scope_phrases`),
-so its words bind the scope alone. It stays where the part's own words state no provider entry,
+so its words bind the scope alone. It stays where the part's words state no provider entry,
 and a dropped phrase stays on a request of several parts.
 
 Which text a part is read from is the door's choice (`part_scope_intakes`): a request of one
-part reads the user's message, and a request of several reads each part's own text, so
+part reads the user's message, and a request of several reads each part's text, so
 each part's words stay with that part.
 """
 
@@ -126,13 +125,13 @@ _BILATERAL = re.compile(r"\bbilateral\b", re.IGNORECASE)
 _MULTILATERAL = re.compile(r"\bmultilaterals?\b", re.IGNORECASE)
 # `bilateral` and `imputed` mark the phrase summing the bilateral and multilateral lines
 # with no imputed share named ("bilateral plus multilateral"), which each dataset reads as
-# its own option summing the two (`StatedScope.sums_providers`).
+# its option summing the two (`StatedScope.sums_providers`).
 _INCLUSIVE = re.compile(
     r"\b(?P<bilateral>bilateral\s+)?(?:including|incl\b\.?|inclusive\s+of|plus)\s+"
     r"(?:the\s+)?(?P<imputed>imputed\s+)?multilaterals?\b" + _heads(_PROVIDER_HEADS),
     re.IGNORECASE,
 )
-# Words naming a donor's core contributions to the multilaterals, DAC1's multilateral ODA:
+# Words naming a provider's core contributions to the multilaterals, DAC1's multilateral ODA:
 # "multilateral ODA", short of DAC2a's "imputed multilateral ODA", and "to multilaterals".
 _MULTILATERAL_ROW = re.compile(
     r"(?<!imputed\s)\bmultilateral\s+(?:oda|official\s+development\s+assistance)\b"
@@ -143,7 +142,7 @@ _TOTAL = re.compile(r"\btotal(?:s|led|ed|ling|ing)?\b", re.IGNORECASE)
 _CUE_REACH_WORDS = 3
 # Words that ask about the future or about projections, read with accents folded: English,
 # French and Spanish. "due" counts as a payment falling due, and "due to" (a cause) is excluded. French
-# "perspectives" is also English ("the perspectives of donors"), so it counts only beside a
+# "perspectives" is also English (`"the perspectives of donors"`), so it counts only beside a
 # French word: a determiner before it or a preposition or adjective after it.
 _PROJECTION = re.compile(
     r"\b(?:projected|projections?|expected|forecasts?|forecasted|outlook"
@@ -168,7 +167,7 @@ class StatedScope:
     the text names, in order of first occurrence, read before the collapse that leaves an
     axis stating two options without an entry ("bilateral aid as a share of aid including
     imputed multilateral" has no entry and mentions `provider:bilateral` and
-    `provider:inclusive`); it is empty where a mention of a kind of provider leaves the axis
+    `provider:inclusive`). It is empty where a mention of a kind of provider leaves the axis
     unstated. `named_years` lists the calendar years the text names (`time_bind.scan_named_years`),
     and `projection` is whether it asks about the future (`_PROJECTION`). All three are readings
     for clients and do not enter the response cache key."""
@@ -285,10 +284,9 @@ def without_scope_phrases(text: str, intake: ScopeIntake | None) -> str:
     is not this part's, so each stays, reaches the binders and the dropped-qualifier warning,
     and the part says what it did not apply.
 
-    Such a phrase states the provider scope and names nothing else a table holds, so the
-    scope entry it states is its whole reading. Left in the text, its words would read
+    Such a phrase contributes only its provider-scope entry. Left in the text, its words would read
     again as code terms ("imputed" names DAC2a's imputed multilateral aid type), which the
-    part's tables do not hold. The other scope words stay: "bilateral", "net", "gross" and
+    part's tables do not publish. The other scope words stay: "bilateral", "net", "gross" and
     "commitments" also name measures and parties outside the scope axes ("net FDI
     inflows", "bilateral creditors")."""
     spans = scope_phrase_spans(text, intake)
@@ -313,7 +311,7 @@ def scope_phrase_spans(text: str, intake: ScopeIntake | None) -> list[tuple[int,
 
 def _stated_provider(intake: ScopeIntake | None) -> str | None:
     """The option of the explicit provider entry `intake` read from the part's words, None
-    when it holds none."""
+    when it contains none."""
     return next(
         (
             entry.option_id
@@ -343,12 +341,12 @@ def part_scope_intakes(
 ) -> list[ScopeIntake]:
     """The scope each part is posted with, in part order.
 
-    A request of one part reads `message`, or the part's own text when there is none; a
-    request of several reads each part's own text. The text is read normalised
+    A request of one part reads `message`, or the part's text when there is none; a
+    request of several reads each part's text. The text is read normalised
     (`response_cache_keys.normalise_query`), and every text origin of the part indexes it
     (`ScopeIntake.text`), so requests the response cache serves alike (layer 1 by the
     normalised query, layer 2 by a single part's whitespace-collapsed query or by each
-    part's own text) point at the same words. Every part also takes every `carried` entry,
+    part's text) point at the same words. Every part also takes every `carried` entry,
     which attaches to it by axis and concept once its binders have run
     (`ScopeState.attached`)."""
     raw = [message] if len(part_texts) == 1 and message is not None else part_texts
@@ -369,7 +367,7 @@ def part_scope_intakes(
 def intake_key_document(intake: ScopeIntake) -> dict[str, object] | None:
     """`intake` as the response cache key states it, every entry whole, since its origin
     reaches the answer, and `sums_providers` where it is set, since it moves the provider
-    option a dataset settles; None when it posts nothing."""
+    option a dataset settles. None when it posts nothing."""
     if not intake.entries and not intake.total:
         return None
     return {

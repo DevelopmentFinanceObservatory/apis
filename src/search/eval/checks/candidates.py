@@ -39,7 +39,7 @@ def _family_match(form: MeasureForm, answer: Answer, ctx: ScoreContext) -> Resul
 def candidates(
     block: StatusExpect, part: PartView, response: Mapping[str, Any], ctx: ScoreContext
 ) -> Result:
-    """Each expected family pairs with its own candidate."""
+    """Each expected family pairs with its candidate."""
     if not isinstance(block, CandidatesExpect) or not block.include_families:
         return NA
     if part.status != "candidates":

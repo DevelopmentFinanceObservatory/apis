@@ -83,7 +83,7 @@ class FakeFrameStore:
 
 
 class FakeRevisionStore:
-    """Dict-backed `RevisionStore` fake. Holding an id grants read, as in the live store, and
+    """Dict-backed `RevisionStore` fake. With an id grants read, as in the live store, and
     each draft keeps the write-token digest its create stored.
 
     An unknown component or composition id raises `DraftNotFound`. `begin_write`
@@ -100,9 +100,9 @@ class FakeRevisionStore:
         self._clock = clock
         self._revisions: dict[str, list[RevisionRecord]] = {}
         self._compositions: dict[str, list[CompositionAppend]] = {}
-        # Composition membership is set once, at a component's own creation,
+        # Composition membership is set once, at a component's creation,
         # and stays fixed after that. This is a plain id map, independent of
-        # `_compositions`, which carries no `component_id` of its own.
+        # `_compositions`, which has no `component_id` field.
         self._component_compositions: dict[str, str] = {}
         self._write_token_digests: dict[tuple[WriteSubjectKind, str], bytes | None] = {}
         self._create_request_digests: dict[str, bytes | None] = {}

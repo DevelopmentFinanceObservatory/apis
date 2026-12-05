@@ -1,4 +1,4 @@
-"""Own the process-wide, reference-counted presentation database pool, separate from
+"""Manage the process-wide, reference-counted presentation database pool, separate from
 `dataset_store.provider`'s pool.
 """
 

@@ -1,7 +1,7 @@
-"""Typed Search pipeline events and their SSE frame serializer.
+"""Typed Search pipeline events and their SSE frame serialiser.
 
 `resolve_events` yields these transport-neutral models. `engine.app` maps them to SSE.
-The module lives under `search.engine` because `ExtractedDate` is engine-specific and the
+The module is under `search.engine` because `ExtractedDate` is engine-specific and the
 engine package requires the `engine` extra.
 """
 
@@ -211,7 +211,7 @@ class RouteEvent(BaseModel):
         """The event announcing the offer `route` of the request traced as `trace_id`.
 
         Raises:
-            ValueError: `route` is not an offer, or carries no probability.
+            ValueError: `route` is not an offer, or has no probability.
         """
         if route.mode != "offer" or route.probability is None:
             raise ValueError(f"not an offer with a probability: {route!r}")
@@ -601,12 +601,11 @@ EventSink = Callable[[Event], Awaitable[None]]
 
 
 class HeldEvents:
-    """A leg's event sink that holds its `frame` and `shape` events until the part's words
+    """A leg's event sink that has its `frame` and `shape` events until the part's words
     are known to name its measure (`release`), for a text that may answer as a catalogue
-    (`ResolveState.sources_alone`). Once one event is held, every later one is held behind
-    it, so the leg's events reach `sink` in the order it sent them. `withheld` is what is
-    still held when the leg ends, which the door sends once every leg ends while the
-    request stays a resolution; a catalogue answer sends its `step` events alone
+    (`ResolveState.sources_alone`). Buffer later events behind the first buffered event to preserve order at `sink`.
+    `withheld` lists the events still buffered when the leg ends, which the door sends once every leg ends while the
+    request stays a resolution. A catalogue answer sends its `step` events alone
     (`fanout._FanOutResult.withheld`)."""
 
     def __init__(self, sink: EventSink) -> None:
@@ -614,19 +613,19 @@ class HeldEvents:
         self._held: deque[Event] | None = deque()
 
     async def emit(self, event: Event) -> None:
-        """Send `event` to the sink, or hold it: a `frame` or `shape` event, or any event
-        once one is held, before `release`."""
+        """Send `event` directly, or buffer it before `release` if it is a `frame`, a
+        `shape`, or follows an event already buffered."""
         if self._held is not None and (self._held or isinstance(event, FrameEvent | ShapeEvent)):
             self._held.append(event)
             return
         await self._sink(event)
 
     async def release(self) -> None:
-        """Send every held event in order and pass every later one through."""
+        """Flush buffered events in order, then send later events directly."""
         held = self._held
         if held is None:
             return
-        # An event sent while the held ones go out joins them behind the rest. Each leaves
+        # Events emitted during the flush join the end of the buffer. Each leaves
         # the queue only once the sink took it.
         while held:
             await self._sink(held[0])
@@ -635,7 +634,7 @@ class HeldEvents:
 
     @property
     def withheld(self) -> tuple[Event, ...]:
-        """The events held and never released, in the order the leg sent them."""
+        """The events still buffered, in the order the leg sent them."""
         return tuple(self._held or ())
 
 

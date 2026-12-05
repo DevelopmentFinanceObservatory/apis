@@ -2,7 +2,7 @@
 
 The lock protects writes from worker threads while the event loop reads
 snapshots. Callers bind the collector inside a worker with
-`run_with_timings`, and a pool that does not carry the caller's context binds it
+`run_with_timings`, and a pool that does not include the caller's context binds it
 with `carrying_timings`. Overlapping phases accumulate by name and can exceed
 the call's wall-clock total. Store layers such as `dataset_store` record
 phases here, and the graph and SDMX clients count their requests (`count`), without
@@ -128,7 +128,7 @@ def count(name: str, n: int = 1) -> None:
 
 
 def carrying_timings[**P, R](fn: Callable[P, R]) -> Callable[P, R]:
-    """`fn`, run with the calling thread's collector bound, for a pool that does not carry the
+    """`fn`, run with the calling thread's collector bound, for a pool that does not include the
     caller's context. `fn` itself when none is bound."""
     timings = _current.get()
     if timings is None:
@@ -156,7 +156,7 @@ def collecting(timings: PhaseTimings) -> Generator[None]:
 def run_with_timings[T](fn: Callable[..., T], timings: PhaseTimings, /, **kwargs: object) -> T:
     """Bind `timings` on this thread while calling `fn(**kwargs)`.
 
-    Executor workers use their own context, so doors bind the collector here.
+    Executor workers use their context, so doors bind the collector here.
     """
     with collecting(timings):
         return fn(**kwargs)

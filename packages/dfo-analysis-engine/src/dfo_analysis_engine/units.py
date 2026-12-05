@@ -37,8 +37,7 @@ def _price_basis(unit: UnitRequest) -> str:
 def converted_unit_label(unit: UnitRequest) -> str:
     """`unit` in the price-basis words `get_data`'s digest uses, such as
     "converted to constant 2020 prices, euros" or, for a cell that names whose
-    prices deflated it, "converted to constant 2024 prices, NGN, donor
-    prices"."""
+    prices deflated it, `"converted to constant 2024 prices, NGN, donor prices"`."""
     return f"converted to {_price_basis(unit)}"
 
 
@@ -46,7 +45,7 @@ def _part_name(part: UnitPart) -> str:
     """One side of a composed unit as text names it: a ref as itself, a
     converted unit by its price basis ("constant 2020 prices, euros", plus its
     deflation basis when it names one), and a side that declares no unit by
-    the id of the StatVar it counts, without the `dcid:` prefix."""
+    the id of the `StatVar` it counts, without the `dcid:` prefix."""
     if isinstance(part, str):
         return part
     if isinstance(part, UnitRequest):
@@ -65,8 +64,8 @@ def unit_name(unit: UnitCell) -> str:
 
 
 def unit_json(unit: UnitCell | None) -> str | dict[str, object] | None:
-    """`unit` as JSON carries it, in the frame grammar's own form: a ref as
+    """`unit` as JSON includes it, in the frame grammar's form: a ref as
     itself, a converted unit as its request object (the `unit_request` a
-    refusal's candidate carries), a composed unit as its
+    refusal's candidate includes), a composed unit as its
     `{numerator, denominator}` object."""
     return unit_cell_to_json(unit)
